@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 188 / 10,000 (1.88%)
+Tasks passed: 194 / 10,000 (1.94%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 224, Wave 28, including 9 padding-audit
+entries through Task 232, Wave 29, including 9 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -206,13 +206,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(188/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
+(194/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v24 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v25 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -223,8 +223,9 @@ Mediums are fixed in this tree (Tasks 203–205, re-audit
 tree (Tasks 211–212, final re-audit
 `docs/audits/AUDIT5-FINAL-REAUDIT.md`). Audit6 (Wave 28 Task 219:
 0 Critical / 0 High / 9 Medium / 37 Low, `docs/audits/AUDIT6.md`)
-is recorded in this tree; its fixes are Wave 29 work, not yet
-merged. The gate
+Mediums are fixed in this tree (Tasks 227–229, re-audit
+`docs/audits/AUDIT6-REAUDIT.md`); Audit6 Lows (37) remain open,
+Wave 30 work. Board ledger search (Task 232) is in this tree. The gate
 re-check (Task 200) records 16 PASS / 8 OPEN, launch still
 BLOCKED. The public
 repository is live at https://github.com/Kunal650/gharbase (pushed at
@@ -294,7 +295,7 @@ pushed repo).
   Wave 25 Task 195 Audit5: 0 Critical / 0 High / 16 Medium /
   22 Low, Mediums and Lows fixed Tasks 203–205/211–212, see `docs/audits/AUDIT5.md`; and
   Wave 28 Task 219 Audit6: 0 Critical / 0 High / 9 Medium /
-  37 Low, fixes pending Wave 29, see `docs/audits/AUDIT6.md`). None is an external audit. This is
+  37 Low, Mediums fixed Tasks 227–229, Lows open, see `docs/audits/AUDIT6.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

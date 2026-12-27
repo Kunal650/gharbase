@@ -22,6 +22,83 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 29 — Audit6 auth Mediums (Task 227, 2026-12-28)
+
+### Security
+- M1: creating an admin via `POST /api/v1/auth/users` now needs the
+  acting admin's own password (`admin_password` step-up); all user
+  creation spends the `credential_change` rate bucket. A stolen admin
+  session alone can no longer mint a persistent admin.
+- M2: junk setup POSTs spend a separate `setup_junk` bucket
+  (30/min/IP) before any audit row; post-setup junk is not audited.
+  Valid-token attempts still spend only `signup`.
+- M3: API-key rotation claims the old key with an atomic conditional
+  UPDATE before minting (exactly one replacement across instances);
+  key creation count+insert runs under `BEGIN IMMEDIATE`.
+
+## Wave 29 — Audit6 data Mediums (Task 228, 2026-12-28)
+
+### Security
+- Audit6 data M1-M3 fixed on canonical v24 (board 186): CSV-import
+  JSON `NaN`/`Infinity`/`1e999` refused at preview, table JSON
+  coercion `allow_nan=False`, stored poison fails clean, API JSON
+  never emits non-finite numbers, CSV export sanitises pre-fix
+  poison to null/empty. Table-data quota added (per-owner
+  200,000 rows / 256 MiB accounted, per-table 500,000 rows /
+  1 GiB accounted; searchable text charged 4x for shadow/FTS;
+  accounting maintained transactionally and recomputed on open;
+  HTTP 413 `quota_exceeded` with Hindi message). Export streams
+  pages under the byte cap: CSV renderer pulls lazily and stops
+  at 16 MiB, JSON export gained the same 16 MiB byte budget with
+  honest `truncated` flag; 10,000 rows are never materialised
+  before a cap applies.
+
+## Wave 29 — Audit6 platform Mediums (Task 229, 2026-12-28)
+
+### Security
+- M1: CLI + encrypted restore revocation now follows the
+  manifest `database_path` instead of hardcoding `gharbase.db`;
+  a custom-DB restore revokes sessions/API keys in that DB, and
+  the report only claims revocation when a DB was scrubbed.
+- M2: crafted backups can no longer land the database at
+  runtime/secret paths (`email.db`, `config.json`, `webhooks.db`,
+  `outbox/…`, `backups/…`, …) — verify refuses; plain secret-path
+  file entries and runtime/secret directories are ignored on
+  restore, never written.
+- M3: webhook delivery rebuilds the payload from an allowlist
+  (identity from the delivery row, configured non-hidden fields
+  only); extra stored keys and poisoned `webhook.test` payloads
+  are never sent.
+
+## Wave 29 — Audit6 re-audit (Task 230, 2026-12-28)
+
+### Security
+- Re-audit snapshot: canonical v24 still carried all Audit6
+  findings OPEN (0C/0H/9M/37L, fixed 0 at snapshot time; fix
+  branches were parallel Wave 29 work). Report:
+  docs/audits/AUDIT6-REAUDIT.md. Medium fixes are Tasks 227-229
+  above; Audit6 Lows (37) remain open, Wave 30 work.
+
+## Wave 29 — De-count corrections applied (Task 231, 2026-12-28)
+
+### Changed
+- Four de-count CORRECTION entries (Tasks 128, 130, 147, 183,
+  revised verdict REJECT, not quality rejections) were applied
+  in the Task 231 branch and already folded into the canonical
+  v25 ledger at the Task 225 merge; this merge does not apply
+  them twice. Standing Rejected 9, Blocked 1.
+
+## Wave 29 — board ledger search filter (Task 232, 2026-12-28)
+
+### Added
+- Hindi-first search box on the rendered ledger view (ledger /
+  board / open-books): filters table rows and list items in the
+  browser, every search word must match (AND), nearest heading
+  kept for context, Devanagari digits fold to ASCII (१८६ = 186),
+  nukta kept distinct. Result count announced (aria-live), clear
+  button, pagination applies to matches. No server change; raw
+  markdown links unchanged.
+
 ## Wave 28 — Audit6 + Padding Audit 2 (Tasks 219, 224, 2026-12-28)
 
 ### Security

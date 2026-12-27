@@ -124,6 +124,14 @@
       <a id="ledger-raw-link" href="/public/LEDGER.md" data-i18n="ledger_raw">कच्चा markdown देखो</a> ·
       <a href="#/board" data-i18n="ledger_back">बोर्ड पर वापस</a>
     </p>
+    <div class="ledger-search">
+      <label for="ledger-search" data-i18n="ledger_search_label">इस काग़ज़ में खोजो</label>
+      <input id="ledger-search" type="search" autocomplete="off"
+             data-i18n-placeholder="ledger_search_placeholder"
+             placeholder="जैसे: audit, templates, BLOCKED…">
+      <button type="button" id="ledger-search-clear" class="btn ghost" data-i18n="ledger_search_clear" hidden>खोज साफ़ करो</button>
+    </div>
+    <p class="note" id="ledger-search-results" role="status" aria-live="polite" hidden></p>
     <p class="note" id="ledger-status" role="status" aria-live="polite" hidden></p>
     <nav id="ledger-pager-top" class="ledger-pager" aria-label="Ledger के पेज" hidden>
       <button type="button" class="btn ghost" data-ledger-page="first" data-i18n="ledger_page_first">पहला पेज</button>

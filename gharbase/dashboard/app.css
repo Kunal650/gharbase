@@ -244,6 +244,9 @@ footer p { color: var(--muted); margin: 0; }
   background: var(--accent); color: var(--accent-ink);
   border-color: var(--accent); font-weight: 700;
 }
+.ledger-search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+.ledger-search label { font-weight: 600; }
+.ledger-search input { flex: 1 1 14rem; min-width: 0; }
 .md-doc { display: grid; gap: .8rem; overflow-wrap: anywhere; }
 .md-doc > * { margin: 0; min-width: 0; }
 .md-doc h3 { font-size: 1.25rem; }

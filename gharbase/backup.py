@@ -66,6 +66,7 @@ __all__ = [
     "verify_backup",
     "restore_backup",
     "is_runtime_restore_path",
+    "is_secret_restore_path",
     "MANIFEST_NAME",
     "FORMAT_VERSION",
     "MODULE_VERSION",
@@ -163,6 +164,26 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
         ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal",
         ".sqlite-wal", ".sqlite-shm", ".sqlite-journal",
     ))
+def is_secret_restore_path(restore_rel: str) -> bool:
+    """True for secret/derived paths restore must never write.
+
+    Audit6 M2: config.json holds the server secret; backups/ and
+    storage tmp/extracts are derived trees. A plain file entry at
+    one of these paths is hash-verified then ignored on restore
+    (like runtime state), and a manifest database entry may never
+    claim one of these (or a runtime path) as its restore target.
+    """
+    if not isinstance(restore_rel, str):
+        return False
+    restore_rel = "/".join(
+        part for part in restore_rel.split("/") if part not in ("", "."))
+    if restore_rel in ("config.json", "config.json.tmp"):
+        return True
+    parts = restore_rel.split("/")
+    return parts[:1] == ["backups"] or parts[:2] in (
+        ["storage", "tmp"], ["storage", "extracts"])
+
+
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 
 
@@ -880,6 +901,11 @@ def verify_backup(
                     f"manifest database restore_path {db_restore!r} "
                     f"does not match file entry restore_path "
                     f"{db_entry.get('restore_path')!r} for {db_arc!r}")
+            if is_runtime_restore_path(db_restore) or \
+                    is_secret_restore_path(db_restore):
+                raise TamperedBackupError(
+                    f"manifest database restore_path {db_restore!r} "
+                    "is a runtime/secret path; refusing")
             if db_entry.get("kind") != "database":
                 raise TamperedBackupError(
                     f"manifest database entry {db_arc!r} has kind "
@@ -999,6 +1025,9 @@ def restore_backup(
     try:
         os.chmod(staging, 0o700)  # audit M9: restored tree stays private
         for directory in manifest.get("directories", []):
+            if is_runtime_restore_path(directory) or \
+                    is_secret_restore_path(directory):
+                continue
             target_dir = staging / directory
             target_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(target_dir, 0o700)
@@ -1013,8 +1042,8 @@ def restore_backup(
                 # sidecars. Verified above; never written. The
                 # manifest database entry is exempt -- if someone
                 # backed up a DB under such a name, it IS the data.
-                if entry["path"] != database.get("arcname") and \
-                        is_runtime_restore_path(entry["restore_path"]):
+                if is_runtime_restore_path(entry["restore_path"]) or \
+                        is_secret_restore_path(entry["restore_path"]):
                     ignored_files.append(entry["restore_path"])
                     continue
                 target = staging / entry["restore_path"]
@@ -1209,9 +1238,9 @@ def _main(argv: list[str] | None = None) -> int:
                     os.unlink(tmp)
             # Audit2 M17: a restored install must not resurrect old
             # logins or revoked API keys, on this CLI path too.
-            db_file = Path(args.dest) / "gharbase.db"
+            db_file = Path(report["database_path"]) if report.get("database_path") else None
             keys_revoked = 0
-            if db_file.is_file():
+            if db_file is not None and db_file.is_file():
                 conn = sqlite3.connect(str(db_file))
                 try:
                     for table in ("sessions", "setup_tokens",
@@ -1248,7 +1277,7 @@ def _main(argv: list[str] | None = None) -> int:
                     conn.commit()
                 finally:
                     conn.close()
-            report["sessions_revoked"] = True
+            report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
             report["api_keys_revoked"] = keys_revoked
             print(json.dumps(report, indent=2, ensure_ascii=False))
             print("Purane session aur saari API keys band kar di gayi "

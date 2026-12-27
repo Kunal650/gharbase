@@ -453,6 +453,23 @@ def _normalise_number(value: str, grouped_re: re.Pattern) -> Optional[str]:
     return value
 
 
+def _finite_json_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON number")
+    return value
+
+
+def _sanitise_json(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _sanitise_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitise_json(v) for v in value]
+    return value
+
+
 def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
     """One CSV cell (string) -> typed Python value for TableAPI.
 
@@ -557,7 +574,14 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
         return dt.isoformat(timespec="seconds")
     if col_type == "json":
         try:
-            return json.loads(text)
+            # Audit6 data-M1: bare json.loads accepts NaN/Infinity
+            # (and 1e999 -> inf); stored, they poison every later
+            # API response with invalid JSON. Reject all spellings.
+            return json.loads(
+                text,
+                parse_constant=lambda name: (_ for _ in ()).throw(
+                    ValueError(f"non-standard JSON constant {name}")),
+                parse_float=_finite_json_float)
         except (ValueError, RecursionError):
             raise _CellError(
                 f"{_shown(raw)} is not valid JSON for column {_shown(col_name)}.",
@@ -730,10 +754,20 @@ def formula_safe_cell(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, float) and not math.isfinite(value):
+        return ""  # pre-fix poisoned real: never export NaN/Infinity
     if isinstance(value, (int, float)):
         return repr(value)
-    text = value if isinstance(value, str) else json.dumps(
-        value, ensure_ascii=False)
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except ValueError:
+            # Pre-fix poisoned json cell: export the strict-JSON
+            # sanitised form (non-finite -> null), not invalid JSON.
+            text = json.dumps(_sanitise_json(value),
+                              ensure_ascii=False, allow_nan=False)
     if cell_is_formula(text):
         return "'" + text
     return text

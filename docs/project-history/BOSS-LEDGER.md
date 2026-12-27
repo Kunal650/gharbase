@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **194 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **199 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -245,11 +245,11 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | PASS (Audit6 re-audit) | 2026-12-28 |
 | 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | PASS (de-count board 182) | 2026-12-28 |
 | 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | PASS (board search) | 2026-12-28 |
-| 233 | Merge engineer | Merge v26 (UNCOUNTED) | wave30/task233-merge-v26/ | RUNNING | 2026-12-28 |
-| 234 | QA engineer | Clean-clone v26 (UNCOUNTED) | wave30/task234-clean-clone/ | RUNNING | 2026-12-28 |
+| 233 | Merge engineer | Merge v26 (UNCOUNTED) | wave30/task233-merge-v26/ | DONE-UNCOUNTED (canonical v26 board 194) | 2026-12-28 |
+| 234 | QA engineer | Clean-clone v26 (UNCOUNTED) | wave30/task234-clean-clone/ | DONE-UNCOUNTED (v25 39/39) | 2026-12-28 |
 | 235 | Security engineer | Audit6 Lows batch1 | wave30/task235-lows1/ | RUNNING | 2026-12-28 |
-| 236 | Security engineer | Audit6 Lows batch2 | wave30/task236-lows2/ | RUNNING | 2026-12-28 |
-| 237 | Auditor | Audit6 final re-audit | wave30/task237-reaudit/ | RUNNING | 2026-12-28 |
-| 238 | Template engineer | 4 templates batch | wave30/task238-templates/ | RUNNING | 2026-12-28 |
-| 239 | QA engineer | Browser QA4 | wave30/task239-browser4/ | RUNNING | 2026-12-28 |
-| 240 | Auditor | Gate re-check 2 | wave30/task240-gate2/ | RUNNING | 2026-12-28 |
+| 236 | Security engineer | Audit6 Lows batch2 | wave30/task236-lows2/ | PASS (Audit6 Lows batch2) | 2026-12-28 |
+| 237 | Auditor | Audit6 final re-audit | wave30/task237-reaudit/ | PASS (Audit6 final re-audit) | 2026-12-28 |
+| 238 | Template engineer | 4 templates batch | wave30/task238-templates/ | PASS (validator 30/30 templates) | 2026-12-28 |
+| 239 | QA engineer | Browser QA4 | wave30/task239-browser4/ | PASS (browser QA4 23+36) | 2026-12-28 |
+| 240 | Auditor | Gate re-check 2 | wave30/task240-gate2/ | PASS (gate 15/24, CI fix pushed) | 2026-12-28 |

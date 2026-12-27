@@ -569,9 +569,9 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
         decrypt_backup_file(enc_path, plain, password)
         report = restore_backup(plain, dest_dir, **restore_kwargs)
     removed = _scrub_restored_secrets(dest_dir)
-    db_file = Path(dest_dir) / "gharbase.db"
+    db_file = Path(report["database_path"]) if report.get("database_path") else None
     keys_revoked = 0
-    if db_file.is_file():
+    if db_file is not None and db_file.is_file():
         conn = sqlite3.connect(str(db_file))
         try:
             for table in _RESTORED_SECRET_TABLES:
@@ -584,8 +584,8 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
         finally:
             conn.close()
         keys_revoked = revoke_all_api_keys_in_db(db_file)
-    report["sessions_revoked"] = True
-    report["mfa_challenges_cleared"] = True
+    report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
+    report["mfa_challenges_cleared"] = report["sessions_revoked"]
     report["secret_entries_removed"] = removed
     report["api_keys_revoked"] = keys_revoked
     return report

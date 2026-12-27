@@ -251,10 +251,11 @@ class EncryptedRestoreScrubTest(unittest.TestCase):
                 self.assertFalse((dest / gone).exists(), msg=gone)
             self.assertTrue(report["mfa_challenges_cleared"])
             # Merge v13 (Audit3 H1): outbox/email.db never enter
-            # the archive at all now, so there is nothing to scrub;
-            # config.json (include_secrets) is still scrubbed.
-            self.assertIn("config.json",
-                          report["secret_entries_removed"])
+            # the archive at all now. Audit6 M2 (Task 229):
+            # config.json is ignored at restore, never written,
+            # so the post-restore scrub has nothing to remove.
+            self.assertNotIn("config.json",
+                             report["secret_entries_removed"])
 
 
 class DocsTest(unittest.TestCase):

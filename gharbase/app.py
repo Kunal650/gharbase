@@ -171,6 +171,7 @@ from .storage import (NotFoundError as StorageNotFound,
                       QuotaExceededError, StorageError, UploadJail)
 from .storage import ValidationError as StorageValidation
 from .table_api import (Actor, ConflictError, NotFound, PermissionDenied,
+                        QuotaExceededError as TableQuotaExceeded,
                         TableAPI, ValidationError as TableValidation)
 from .webhooks import WebhookError, WebhookNotFound, WebhookService
 
@@ -213,6 +214,10 @@ _PUBLIC_RATE_RULES = {
     "public_board_docs": Rule(limit=60, window_seconds=60),
     "public_health": Rule(limit=60, window_seconds=60),
     "setup_status": Rule(limit=60, window_seconds=60),
+    # Audit6 M2: junk setup POSTs get their own small bucket so they
+    # cannot grow the audit log unrated or burn the owner's signup
+    # budget (valid-token attempts spend "signup", never this).
+    "setup_junk": Rule(limit=30, window_seconds=60),
     "public_probe": Rule(limit=60, window_seconds=60),
 }
 # Audit4 L5: known public paths and the methods they actually serve,
@@ -305,6 +310,15 @@ _DAILY_AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _AUDIT_CTX: contextvars.ContextVar = contextvars.ContextVar(
     "gharbase_audit_ctx", default={})
 EXPORT_MAX_ROWS = 10_000
+# Audit6 data-M3: JSON export byte budget (CSV already had 16 MiB).
+EXPORT_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _chain_first(first, rest):
+    """Yield an eagerly-fetched first item, then the lazy rest."""
+    if first is not None:
+        yield first
+    yield from rest
 
 
 def session_cookie_header(token: str, *, secure: bool, max_age: int) -> str:
@@ -2442,7 +2456,19 @@ def _make_handler(app: GharBaseApp):
 
         def _send_json(self, status, payload, started, extra_headers=None,
                        head_only=False):
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            try:
+                # Audit6 data-M1: never emit NaN/Infinity (invalid
+                # JSON strict parsers reject), whatever the payload.
+                body = json.dumps(payload, ensure_ascii=False,
+                                  allow_nan=False).encode("utf-8")
+            except (ValueError, TypeError):
+                body = json.dumps({"ok": False, "error": {
+                    "code": "internal",
+                    "message_en": "Internal error.",
+                    "message_hinglish": "Andar kuch gadbar hui.",
+                    "message_hi": "अंदर कुछ गड़बड़ हुई।",
+                }}, ensure_ascii=False).encode("utf-8")
+                status = 500
             self._send(status, body, "application/json; charset=utf-8",
                        started, extra_headers, head_only)
 
@@ -2977,9 +3003,17 @@ def _make_handler(app: GharBaseApp):
                     # signup budget and lock the owner out for an hour.
                     # Spend it only when the real token is presented
                     # (still before the scrypt hash).
-                    if app.auth.setup_token_valid(
-                            body.get("setup_token", "")):
+                    _token_ok = app.auth.setup_token_valid(
+                        body.get("setup_token", ""))
+                    if _token_ok:
                         app.rate_check("signup", ip=self._client_ip())
+                    else:
+                        # Audit6 M2: unauthenticated junk is rated on
+                        # its own bucket before any audit row is
+                        # written; the owner's valid-token budget
+                        # ("signup") is untouched.
+                        app.rate_check("setup_junk",
+                                       ip=self._client_ip())
                     try:
                         with app._write_lock:
                             user = app.auth.create_first_admin(
@@ -2989,10 +3023,18 @@ def _make_handler(app: GharBaseApp):
                                 user["id"], ip=self._client_ip(),
                                 user_agent=self.headers.get("User-Agent", ""))
                     except Exception:
-                        app.audit_event(
-                            str(body.get("email", ""))[:128] or "anonymous",
-                            "user.create", "failure",
-                            details={"via": "setup"})
+                        # Audit6 M2: post-setup junk (setup already
+                        # complete, token invalid) is not audited at
+                        # full fidelity -- it would only dilute the
+                        # real setup events. Pre-setup failures and
+                        # valid-token failures still audit.
+                        if _token_ok or \
+                                app.auth.needs_first_admin_setup():
+                            app.audit_event(
+                                str(body.get("email", ""))[:128]
+                                or "anonymous",
+                                "user.create", "failure",
+                                details={"via": "setup"})
                         raise
                     app.audit_event(user["email"], "user.create", "success",
                                     target=f"user:{user['id']}",
@@ -3386,6 +3428,26 @@ def _make_handler(app: GharBaseApp):
                     self._check_csrf(token)
                     body = self._read_json()
                     role = body.get("role", "user")
+                    # Audit6 M1: user creation is a credential act --
+                    # rate it like deactivate/activate, and minting
+                    # another ADMIN additionally needs the acting
+                    # admin's own password (step-up), so a stolen
+                    # admin session cannot persist past password
+                    # change / logout-all by minting a fresh admin.
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    if role == "admin":
+                        try:
+                            app.auth.verify_user_password(
+                                user["id"],
+                                body.get("admin_password", ""))
+                        except Exception:
+                            app.audit_event(
+                                user["email"], "user.create", "denied",
+                                details={"role": "admin",
+                                         "reason": "step_up_failed"})
+                            raise
                     with app._write_lock:
                         created = app.auth.create_user(
                             body.get("email", ""), body.get("password", ""),
@@ -3509,7 +3571,7 @@ def _make_handler(app: GharBaseApp):
                            "संबंध हटाओ।"), started)
                 else:
                     self._fail(_err(409, "conflict", msg), started)
-            except QuotaExceededError as exc:
+            except (QuotaExceededError, TableQuotaExceeded) as exc:
                 self._fail(_err(413, "quota_exceeded", str(exc)), started)
             except (TableValidation, StorageValidation) as exc:
                 self._fail(_err(400, "validation", str(exc)), started)
@@ -3722,33 +3784,59 @@ def _make_handler(app: GharBaseApp):
                                               key_table=name)
                     app.rate_check("csv_export", ip=self._client_ip(),
                                    user_id=user["id"])  # Audit3 V-2
-                    rows, total, cursor = [], 0, None
+                    # Audit6 data-M3: page through rows encoding one
+                    # at a time under a byte budget; never materialise
+                    # 10,000 full rows before a cap applies.
+                    total, cursor = 0, None
+                    chunks: list[bytes] = []
+                    size = 0
+                    exported = 0
                     try:
-                        while len(rows) < EXPORT_MAX_ROWS:
+                        while exported < EXPORT_MAX_ROWS:
                             # Keyset paging: deep exports stay index seeks
                             # and concurrent inserts cannot shift pages.
                             page = app.tables.list_rows(
                                 name, actor, limit=100, cursor=cursor)
                             total = page["total"]
-                            rows.extend(page["rows"])
+                            stop = False
+                            for row in page["rows"]:
+                                if exported >= EXPORT_MAX_ROWS:
+                                    stop = True
+                                    break
+                                encoded = json.dumps(
+                                    row, ensure_ascii=False,
+                                    allow_nan=False).encode("utf-8")
+                                extra = len(encoded) + (1 if chunks else 0)
+                                if size + extra > EXPORT_MAX_BYTES:
+                                    stop = True
+                                    break
+                                chunks.append(encoded)
+                                size += extra
+                                exported += 1
                             cursor = page["next_cursor"]
-                            if cursor is None or not page["rows"]:
+                            if stop or cursor is None or not page["rows"]:
                                 break
                     except PermissionDenied:
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}")
                         raise
-                    rows = rows[:EXPORT_MAX_ROWS]
+                    truncated = total > exported
                     app.audit_event(
                         user["email"], "data.export", "success",
                         target=f"table:{name}",
-                        details={"rows_exported": len(rows), "total": total,
-                                 "truncated": total > len(rows)})
-                    return self._ok(200, {"table": name, "rows": rows,
-                                          "total": total,
-                                          "exported_rows": len(rows),
-                                          "truncated": total > len(rows)},
-                                    started)
+                        details={"rows_exported": exported, "total": total,
+                                 "truncated": truncated})
+                    body = (
+                        b'{"ok": true, "data": {"table": '
+                        + json.dumps(name, ensure_ascii=False).encode()
+                        + b', "rows": [' + b",".join(chunks)
+                        + b'], "total": ' + str(total).encode()
+                        + b', "exported_rows": ' + str(exported).encode()
+                        + b', "truncated": '
+                        + (b"true" if truncated else b"false") + b"}}")
+                    return self._send(
+                        200, body, "application/json; charset=utf-8",
+                        started)
 
                 if len(rest) == 3 and rest[2] == "export.csv" \
                         and method == "GET":
@@ -3764,26 +3852,41 @@ def _make_handler(app: GharBaseApp):
                                               key_table=name)
                     app.rate_check("csv_export", ip=self._client_ip(),
                                    user_id=user["id"])
-                    rows, total, cursor = [], 0, None
-                    try:
-                        desc = app.tables.describe_table(name, actor)
-                        while len(rows) < EXPORT_MAX_ROWS:
+                    # Audit6 data-M3: render_csv consumes a lazy
+                    # page generator and stops pulling pages once
+                    # its byte/row cap is hit.
+                    state = {"total": 0}
+
+                    def _export_pages():
+                        cursor = None
+                        seen = 0
+                        while seen < EXPORT_MAX_ROWS:
                             page = app.tables.list_rows(
                                 name, actor, limit=100, cursor=cursor)
-                            total = page["total"]
-                            rows.extend(page["rows"])
+                            state["total"] = page["total"]
+                            for row in page["rows"]:
+                                seen += 1
+                                yield row
                             cursor = page["next_cursor"]
                             if cursor is None or not page["rows"]:
                                 break
+
+                    try:
+                        desc = app.tables.describe_table(name, actor)
+                        # Fetch page 1 eagerly so permission errors
+                        # surface here, not inside the renderer.
+                        pages = _export_pages()
+                        first = next(pages, None)
+                        rendered = render_csv(
+                            export_columns(desc["columns"],
+                                           is_admin=actor.is_admin),
+                            _chain_first(first, pages))
+                        total = state["total"]
                     except PermissionDenied:
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}",
                                         details={"format": "csv"})
                         raise
-                    rendered = render_csv(
-                        export_columns(desc["columns"],
-                                       is_admin=actor.is_admin),
-                        rows[:EXPORT_MAX_ROWS])
                     truncated = bool(rendered["truncated"]
                                      or total > rendered["exported_rows"])
                     app.audit_event(

@@ -76,15 +76,21 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     the render before every supplied row was written; the caller
     compares against the table total for the final word.
     """
-    out = io.StringIO(newline="")
-    writer = csv.writer(out, lineterminator="\r\n",
-                        quoting=csv.QUOTE_MINIMAL)
-    writer.writerow([formula_safe_cell(c) for c in columns])
+    # Audit6 data-M3: rows may be a lazy page generator; accumulate
+    # encoded line chunks only, bounded by max_bytes, instead of a
+    # full StringIO plus a full encode copy of it.
+    chunks: list[bytes] = [b"\xef\xbb\xbf"]
+    header_io = io.StringIO(newline="")
+    csv.writer(header_io, lineterminator="\r\n",
+               quoting=csv.QUOTE_MINIMAL).writerow(
+        [formula_safe_cell(c) for c in columns])
+    header = header_io.getvalue().encode("utf-8")
+    chunks.append(header)
     exported = 0
     truncated = False
     # BOM (3 bytes) + header already written; count bytes, not chars,
     # because Hindi text is 3 bytes per Devanagari code point.
-    size = 3 + len(out.getvalue().encode("utf-8"))
+    size = 3 + len(header)
     for row in rows:
         if exported >= max_rows:
             truncated = True
@@ -93,14 +99,13 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
         csv.writer(line_io, lineterminator="\r\n",
                    quoting=csv.QUOTE_MINIMAL).writerow(
             [formula_safe_cell(row.get(c)) for c in columns])
-        line = line_io.getvalue()
-        line_bytes = len(line.encode("utf-8"))
-        if size + line_bytes > max_bytes:
+        line = line_io.getvalue().encode("utf-8")
+        if size + len(line) > max_bytes:
             truncated = True
             break
-        out.write(line)
-        size += line_bytes
+        chunks.append(line)
+        size += len(line)
         exported += 1
-    body = b"\xef\xbb\xbf" + out.getvalue().encode("utf-8")
+    body = b"".join(chunks)
     return {"body": body, "exported_rows": exported,
             "truncated": truncated}

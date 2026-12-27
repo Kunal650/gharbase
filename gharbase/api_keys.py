@@ -550,62 +550,71 @@ class ApiKeyService:
                     f"{MEMBER_MAX_TTL_SECONDS // 86400} days")
 
         with self._lock:
-            # Audit5 L6: when this DB also holds the auth users table
-            # (the real deployment: one gharbase.db), the owner must
-            # be an existing ACTIVE user -- an admin must not mint a
-            # live key for a future user id that silently activates
-            # when that account is created. Standalone module use
-            # (no users table) keeps caller-managed owner ids.
-            _has_users = self._conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
-                " AND name = 'users'").fetchone()
-            if _has_users is not None:
-                _owner_row = None
-                if owner.isascii() and owner.isdigit():
-                    _owner_row = self._conn.execute(
-                        "SELECT is_active FROM users WHERE id = ?",
-                        (int(owner),)).fetchone()
-                if _owner_row is None or not _owner_row[0]:
+            # Audit6 M3: BEGIN IMMEDIATE serialises cap-count + insert
+            # across instances sharing one DB (per-instance RLock alone
+            # let two rotates/creates both pass).
+            self._conn.execute("PRAGMA busy_timeout=5000")
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                # Audit5 L6: when this DB also holds the auth users table
+                # (the real deployment: one gharbase.db), the owner must
+                # be an existing ACTIVE user -- an admin must not mint a
+                # live key for a future user id that silently activates
+                # when that account is created. Standalone module use
+                # (no users table) keeps caller-managed owner ids.
+                _has_users = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = 'users'").fetchone()
+                if _has_users is not None:
+                    _owner_row = None
+                    if owner.isascii() and owner.isdigit():
+                        _owner_row = self._conn.execute(
+                            "SELECT is_active FROM users WHERE id = ?",
+                            (int(owner),)).fetchone()
+                    if _owner_row is None or not _owner_row[0]:
+                        raise ValidationError(
+                            "owner_id must be an existing active user")
+                # Per-owner active-key cap, counted under the lock so a
+                # concurrent burst cannot race past it. Revoked/expired
+                # keys do not count; the key being rotated away does not
+                # count either.
+                cap = (ADMIN_MAX_ACTIVE_KEYS if actor.is_admin
+                       else MEMBER_MAX_ACTIVE_KEYS)
+                active = self._conn.execute(
+                    "SELECT COUNT(*) FROM api_keys WHERE owner_id = ?"
+                    " AND revoked_at IS NULL"
+                    " AND (expires_at IS NULL OR expires_at > ?)"
+                    " AND id != ?",
+                    (owner, now, _replacing_key_id or "")).fetchone()[0]
+                if active >= cap:
                     raise ValidationError(
-                        "owner_id must be an existing active user")
-            # Per-owner active-key cap, counted under the lock so a
-            # concurrent burst cannot race past it. Revoked/expired
-            # keys do not count; the key being rotated away does not
-            # count either.
-            cap = (ADMIN_MAX_ACTIVE_KEYS if actor.is_admin
-                   else MEMBER_MAX_ACTIVE_KEYS)
-            active = self._conn.execute(
-                "SELECT COUNT(*) FROM api_keys WHERE owner_id = ?"
-                " AND revoked_at IS NULL"
-                " AND (expires_at IS NULL OR expires_at > ?)"
-                " AND id != ?",
-                (owner, now, _replacing_key_id or "")).fetchone()[0]
-            if active >= cap:
-                raise ValidationError(
-                    f"too many active api keys for this owner "
-                    f"(max {cap}); revoke an old key first "
-                    "(purani key band karo, phir nayi banao)")
-            for _attempt in range(5):  # retry on (astronomically rare) prefix clash
-                lookup = secrets.token_hex(LOOKUP_HEX_CHARS // 2)
-                prefix = f"gb_{env}_{lookup}"
-                raw_key = f"{prefix}.{secrets.token_urlsafe(SECRET_BYTES)}"
-                key_id = secrets.token_hex(16)
-                try:
-                    self._conn.execute(
-                        "INSERT INTO api_keys (id, owner_id, name, prefix,"
-                        " key_hash, scopes, created_at, expires_at,"
-                        " revoked_at, last_used_at, rate_limit_per_minute)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
-                        (key_id, owner, name, prefix, _hash_key(raw_key),
-                         json.dumps(list(canonical)), now, expiry, rate))
-                    self._conn.commit()
-                    break
-                except sqlite3.IntegrityError:
-                    self._conn.rollback()
-                    continue
-            else:  # pragma: no cover - 64-bit lookup collision x5
-                raise ApiKeyError("could not allocate a unique key prefix")
-            info = self._row_to_info(self._get_row(key_id))
+                        f"too many active api keys for this owner "
+                        f"(max {cap}); revoke an old key first "
+                        "(purani key band karo, phir nayi banao)")
+                for _attempt in range(5):  # retry on (astronomically rare) prefix clash
+                    lookup = secrets.token_hex(LOOKUP_HEX_CHARS // 2)
+                    prefix = f"gb_{env}_{lookup}"
+                    raw_key = f"{prefix}.{secrets.token_urlsafe(SECRET_BYTES)}"
+                    key_id = secrets.token_hex(16)
+                    try:
+                        self._conn.execute(
+                            "INSERT INTO api_keys (id, owner_id, name, prefix,"
+                            " key_hash, scopes, created_at, expires_at,"
+                            " revoked_at, last_used_at, rate_limit_per_minute)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
+                            (key_id, owner, name, prefix, _hash_key(raw_key),
+                             json.dumps(list(canonical)), now, expiry, rate))
+                        self._conn.commit()
+                        break
+                    except sqlite3.IntegrityError:
+                        self._conn.rollback()
+                        continue
+                else:  # pragma: no cover - 64-bit lookup collision x5
+                    raise ApiKeyError("could not allocate a unique key prefix")
+                info = self._row_to_info(self._get_row(key_id))
+            except BaseException:
+                self._conn.rollback()
+                raise
         self._emit_audit("api_key.created", info, actor)
         return CreatedApiKey(info=info, raw_key=raw_key)
 
@@ -801,31 +810,50 @@ class ApiKeyService:
                 self._emit_audit("api_key.rotate_denied", old, actor,
                                  result="denied")
                 raise KeyNotLive(reason)
+            # Audit6 M3: claim the old key atomically BEFORE minting.
+            # The conditional UPDATE is the cross-instance CAS: exactly
+            # one concurrent rotate wins; the loser mints nothing.
+            claimed = self._conn.execute(
+                "UPDATE api_keys SET revoked_at = ?"
+                " WHERE id = ? AND revoked_at IS NULL",
+                (now, key_id)).rowcount
+            self._conn.commit()
+            if claimed != 1:
+                self._emit_audit("api_key.rotate_denied", old, actor,
+                                 result="denied")
+                raise KeyNotLive("revoked")
             rate = old.rate_limit_per_minute
             if not actor.is_admin:
                 rate = min(rate, MEMBER_MAX_RATE_LIMIT_PER_MINUTE)
             env = "test" if old.prefix.startswith("gb_test_") else "live"
-            if old.expires_at is not None:
-                # Live key: expiry is in the future (checked above).
-                expires_at = old.expires_at
-                if not actor.is_admin:
-                    expires_at = min(expires_at,
-                                     now + MEMBER_MAX_TTL_SECONDS)
-                created = self.create_key(
-                    actor, old.name, old.scopes, owner_id=old.owner_id,
-                    env=env, expires_at=expires_at,
-                    rate_limit_per_minute=rate,
-                    _replacing_key_id=key_id)
-            else:
-                # Never-expiring survives rotation only for an admin
-                # actor (M1); a member gets the default finite TTL.
-                ttl = (None if actor.is_admin else DEFAULT_TTL_SECONDS)
-                created = self.create_key(
-                    actor, old.name, old.scopes, owner_id=old.owner_id,
-                    env=env, ttl_seconds=ttl,
-                    rate_limit_per_minute=rate,
-                    _replacing_key_id=key_id)
-            self.revoke_key(actor, key_id)
+            try:
+                if old.expires_at is not None:
+                    # Live key: expiry is in the future (checked above).
+                    expires_at = old.expires_at
+                    if not actor.is_admin:
+                        expires_at = min(expires_at,
+                                         now + MEMBER_MAX_TTL_SECONDS)
+                    created = self.create_key(
+                        actor, old.name, old.scopes, owner_id=old.owner_id,
+                        env=env, expires_at=expires_at,
+                        rate_limit_per_minute=rate,
+                        _replacing_key_id=key_id)
+                else:
+                    # Never-expiring survives rotation only for an admin
+                    # actor (M1); a member gets the default finite TTL.
+                    ttl = (None if actor.is_admin else DEFAULT_TTL_SECONDS)
+                    created = self.create_key(
+                        actor, old.name, old.scopes, owner_id=old.owner_id,
+                        env=env, ttl_seconds=ttl,
+                        rate_limit_per_minute=rate,
+                        _replacing_key_id=key_id)
+            except BaseException:
+                # Mint failed: un-claim so the old key stays live.
+                self._conn.execute(
+                    "UPDATE api_keys SET revoked_at = NULL"
+                    " WHERE id = ? AND revoked_at = ?", (key_id, now))
+                self._conn.commit()
+                raise
         self._emit_audit("api_key.rotated", created.info, actor)
         return created
 

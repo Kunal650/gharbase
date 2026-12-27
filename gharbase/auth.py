@@ -1420,6 +1420,11 @@ class AuthService:
                 "recovery_codes_remaining": remaining,
             }
 
+    def verify_user_password(self, user_id: int, password: str) -> dict:
+        """Public step-up proof (Audit6 M1): raises InvalidCredentials
+        unless password matches the active user's current password."""
+        return self._verify_user_password(user_id, password)
+
     def _verify_user_password(self, user_id: int, password: str) -> dict:
         """Snapshot + scrypt verify outside the lock (Task 50 shape).
         Raises InvalidCredentials; returns the user row snapshot."""

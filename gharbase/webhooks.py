@@ -1492,8 +1492,25 @@ class WebhookService:
             return None
         if not isinstance(payload, dict):
             return None
+        # Audit6 M3: rebuild from an allowlist, never preserve
+        # stored top-level keys verbatim. Identity fields come
+        # from the delivery row, not the (possibly poisoned)
+        # payload; only event_id/created_at survive, as bounded
+        # strings.
+        def _bounded_str(value):
+            return value if isinstance(value, str) \
+                and len(value) <= 128 else ""
+        base = {"id": row["id"],
+                "event_id": _bounded_str(payload.get("event_id")),
+                "event": row["event"],
+                "table": row["table_name"],
+                "created_at": _bounded_str(payload.get("created_at"))}
         if row["event"] == TEST_EVENT:
-            return json.dumps(payload, ensure_ascii=False,
+            # Test pings carry no row data by construction; a
+            # poisoned stored payload must not smuggle any out.
+            base["data"] = {"message": "GharBase webhook test — "
+                                       "sab theek hai."}
+            return json.dumps(base, ensure_ascii=False,
                               separators=(",", ":")).encode("utf-8")
         events = _stored_str_list(row["ep_events"], cap=16,
                                   allowed=EVENTS)
@@ -1524,10 +1541,10 @@ class WebhookService:
                 continue
             if field_name in data:
                 kept[field_name] = data[field_name]
-        payload["data"] = kept
-        if payload.get("truncated"):
-            payload.pop("truncated", None)
-        return json.dumps(payload, ensure_ascii=False,
+        base["data"] = kept
+        if payload.get("truncated") is True:
+            base["truncated"] = True
+        return json.dumps(base, ensure_ascii=False,
                           separators=(",", ":")).encode("utf-8")
 
     def _attempt(self, row, *,

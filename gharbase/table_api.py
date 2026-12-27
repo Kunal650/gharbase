@@ -75,6 +75,7 @@ __all__ = [
     "PermissionDenied",
     "NotFound",
     "ConflictError",
+    "QuotaExceededError",
 ]
 
 # --------------------------------------------------------------------------
@@ -165,6 +166,21 @@ ANONYMOUS_OWNER = "__anonymous__"
 # opening another connection; 16 concurrent snapshots is already past
 # what one SQLite file on a small machine serves usefully.
 MAX_READER_CONNECTIONS = 16
+# Audit6 data-M2: table-data quota. File storage always had per-owner
+# quotas; table rows did not, so any member/write key could grow the
+# one SQLite file (plus FTS/shadow indexes) until disk-full took down
+# auth/jobs/backup too. Accounted bytes charge searchable text at
+# SEARCHABLE_BYTE_FACTOR (folded shadow + trigram FTS copies) and a
+# fixed per-row overhead, so the byte cap bounds index growth too,
+# not just the base row. Caps are generous for a dukaan/school and
+# apply to every actor incl. admin and the shared anonymous owner;
+# a library caller may pass None to opt out explicitly.
+MAX_OWNER_ROWS = 200_000
+MAX_OWNER_BYTES = 256 * 1024 * 1024
+MAX_TABLE_ROWS = 500_000
+MAX_TABLE_BYTES = 1024 * 1024 * 1024
+SEARCHABLE_BYTE_FACTOR = 4
+ROW_OVERHEAD_BYTES = 128
 
 
 # --------------------------------------------------------------------------
@@ -189,6 +205,10 @@ class NotFound(GharBaseError):
 
 class ConflictError(GharBaseError):
     """Uniqueness or already-exists conflict."""
+
+
+class QuotaExceededError(GharBaseError):
+    """Audit6 data-M2: per-owner / per-table row or byte quota hit."""
 
 
 # --------------------------------------------------------------------------
@@ -263,6 +283,23 @@ def _now_iso() -> str:
 # Value coercion / validation per declared column type
 # --------------------------------------------------------------------------
 
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {name}")
+
+
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):  # 1e999 -> inf (Audit6 data-M1)
+        raise ValueError("non-finite JSON number")
+    return value
+
+
+def _strict_json_loads(text: str) -> Any:
+    """json.loads that refuses NaN/Infinity in every spelling."""
+    return json.loads(text, parse_constant=_reject_constant,
+                      parse_float=_finite_float)
+
+
 def _coerce(col_type: str, value: Any, col_name: str) -> Any:
     """Validate a client value and return the SQLite-storable form."""
     if col_type == "text":
@@ -285,7 +322,11 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
     if col_type == "real":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValidationError(f"column {col_name!r} expects a number")
-        value = float(value)
+        try:
+            value = float(value)
+        except OverflowError:
+            raise ValidationError(
+                f"column {col_name!r} expects a finite number") from None
         if not math.isfinite(value):
             raise ValidationError(f"column {col_name!r} expects a finite number")
         return value
@@ -309,7 +350,11 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         return dt.isoformat(timespec="microseconds")
     if col_type == "json":
         try:
-            encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            # Audit6 data-M1: allow_nan=False so a NaN/Infinity nested
+            # anywhere in a json value is refused at write time instead
+            # of being stored and re-emitted as invalid API JSON.
+            encoded = json.dumps(value, ensure_ascii=False,
+                                 separators=(",", ":"), allow_nan=False)
         except (TypeError, ValueError):
             raise ValidationError(f"column {col_name!r} expects JSON data") from None
         if len(encoded) > MAX_JSON_LEN:
@@ -324,7 +369,13 @@ def _decode(col_type: str, value: Any) -> Any:
     if col_type == "bool":
         return bool(value)
     if col_type == "json":
-        return json.loads(value)
+        try:
+            return _strict_json_loads(value)
+        except (ValueError, RecursionError):
+            # Pre-fix poisoned row ({"v": NaN}): fail with a clean
+            # validation error, never emit invalid JSON downstream.
+            raise ValidationError(
+                "stored JSON value is not valid strict JSON") from None
     return value
 
 
@@ -357,7 +408,23 @@ class TableAPI:
         """Whether contains/search can use the FTS5 trigram index."""
         return self._fts_available
 
-    def __init__(self, db_path: str = ":memory:") -> None:
+    def __init__(self, db_path: str = ":memory:", *,
+                 max_owner_rows: Optional[int] = MAX_OWNER_ROWS,
+                 max_owner_bytes: Optional[int] = MAX_OWNER_BYTES,
+                 max_table_rows: Optional[int] = MAX_TABLE_ROWS,
+                 max_table_bytes: Optional[int] = MAX_TABLE_BYTES) -> None:
+        for label, cap in (("max_owner_rows", max_owner_rows),
+                           ("max_owner_bytes", max_owner_bytes),
+                           ("max_table_rows", max_table_rows),
+                           ("max_table_bytes", max_table_bytes)):
+            if cap is not None and (isinstance(cap, bool)
+                                    or not isinstance(cap, int)
+                                    or cap <= 0):
+                raise ValueError(f"{label} must be a positive int or None")
+        self.max_owner_rows = max_owner_rows
+        self.max_owner_bytes = max_owner_bytes
+        self.max_table_rows = max_table_rows
+        self.max_table_bytes = max_table_bytes
         self._db_path = db_path
         # Task 51: file DBs get pooled WAL readers; :memory: cannot be
         # shared across connections, so it stays on the writer connection.
@@ -415,6 +482,7 @@ class TableAPI:
             self._migrate_indexes()
             self._migrate_search()
             self._migrate_hindi_search()
+            self._init_usage()
             chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
 
     def _migrate_relations(self) -> None:
@@ -1074,6 +1142,107 @@ class TableAPI:
 
     # -- schema administration (admin only) --------------------------------
 
+    # -- table-data quota accounting (Audit6 data-M2) ---------------------
+    # gb_usage(owner_id, table_name, rows, bytes) is maintained in the
+    # same transaction as every insert/update/delete and recomputed
+    # from the physical tables on open, so a restored or hand-edited
+    # database cannot carry stale (too-low) accounting. Recompute is
+    # one scan of user tables at startup; writes stay O(1) lookups.
+
+    @staticmethod
+    def _value_bytes(col: Column, value: Any) -> int:
+        if value is None:
+            return 0
+        if isinstance(value, str):
+            size = len(value.encode("utf-8", "surrogatepass"))
+            if col.type == "text" and col.searchable:
+                size *= SEARCHABLE_BYTE_FACTOR
+            return size
+        return 16  # int / real / bool / reference scalar
+
+    def _row_bytes(self, meta: dict, values: dict) -> int:
+        return ROW_OVERHEAD_BYTES + sum(
+            self._value_bytes(col, values.get(col.name))
+            for col in meta["columns"])
+
+    def _init_usage(self) -> None:
+        with self._conn:
+            self._conn.execute(
+                'CREATE TABLE IF NOT EXISTS "gb_usage" ('
+                '"owner_id" TEXT NOT NULL, "table_name" TEXT NOT NULL, '
+                '"rows" INTEGER NOT NULL, "bytes" INTEGER NOT NULL, '
+                'PRIMARY KEY ("owner_id", "table_name"))')
+            self._conn.execute('DELETE FROM "gb_usage"')
+            names = [r[0] for r in self._conn.execute(
+                'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
+            for name in names:
+                try:
+                    meta = self._load_table(name, self._conn)
+                    totals: dict[str, list[int]] = {}
+                    for row in self._conn.execute(
+                            f'SELECT * FROM {_quote(name)}'):
+                        entry = totals.setdefault(row["owner_id"], [0, 0])
+                        entry[0] += 1
+                        entry[1] += self._row_bytes(
+                            meta, {c.name: row[c.name]
+                                   for c in meta["columns"]})
+                except (sqlite3.Error, ValidationError, NotFound,
+                        KeyError, IndexError):
+                    continue  # corrupt registry handled elsewhere
+                for owner, (rows, size) in totals.items():
+                    self._conn.execute(
+                        'INSERT INTO "gb_usage" VALUES (?, ?, ?, ?)',
+                        (owner, name, rows, size))
+
+    def _usage_totals(self, owner: str, table: str) -> tuple[int, int, int, int]:
+        owner_rows, owner_bytes = self._conn.execute(
+            'SELECT COALESCE(SUM("rows"), 0), COALESCE(SUM("bytes"), 0) '
+            'FROM "gb_usage" WHERE "owner_id" = ?', (owner,)).fetchone()
+        table_rows, table_bytes = self._conn.execute(
+            'SELECT COALESCE(SUM("rows"), 0), COALESCE(SUM("bytes"), 0) '
+            'FROM "gb_usage" WHERE "table_name" = ?', (table,)).fetchone()
+        return owner_rows, owner_bytes, table_rows, table_bytes
+
+    def _check_quota(self, owner: str, table: str, add_rows: int,
+                     add_bytes: int) -> None:
+        """Refuse growth past any cap. Shrinking/neutral writes and
+        writes that stay within every cap always pass, so a table
+        already over a (lowered) cap can still be cleaned up."""
+        if add_rows <= 0 and add_bytes <= 0:
+            return
+        o_rows, o_bytes, t_rows, t_bytes = self._usage_totals(owner, table)
+        checks = (
+            (self.max_owner_rows, o_rows + add_rows,
+             "per-owner row quota reached "
+             f"({o_rows + add_rows} rows, max {self.max_owner_rows}); "
+             "purane rows mitao ya admin se bolo"),
+            (self.max_owner_bytes, o_bytes + add_bytes,
+             "per-owner table-data quota reached "
+             f"({o_bytes + add_bytes} bytes, "
+             f"max {self.max_owner_bytes}); purane rows mitao "
+             "ya admin se bolo"),
+            (self.max_table_rows, t_rows + add_rows,
+             "per-table row quota reached "
+             f"({t_rows + add_rows} rows, max {self.max_table_rows})"),
+            (self.max_table_bytes, t_bytes + add_bytes,
+             "per-table data quota reached "
+             f"({t_bytes + add_bytes} bytes, "
+             f"max {self.max_table_bytes})"),
+        )
+        for cap, projected, message in checks:
+            if cap is not None and projected > cap:
+                raise QuotaExceededError(message)
+
+    def _apply_usage(self, owner: str, table: str, d_rows: int,
+                     d_bytes: int) -> None:
+        """Adjust accounting. Caller holds lock + transaction."""
+        self._conn.execute(
+            'INSERT INTO "gb_usage" VALUES (?, ?, ?, ?) '
+            'ON CONFLICT ("owner_id", "table_name") DO UPDATE SET '
+            '"rows" = MAX(0, "rows" + excluded."rows"), '
+            '"bytes" = MAX(0, "bytes" + excluded."bytes")',
+            (owner, table, d_rows, d_bytes))
+
     def create_table(self, name: str, columns: Sequence[Column | dict],
                      actor: Actor) -> dict:
         """Create a table. Starts PRIVATE: admin-only read/write, owner-only."""
@@ -1144,7 +1313,7 @@ class TableAPI:
                             (name, col.name, col.type, int(col.required),
                              int(col.unique), int(col.writable), int(col.hidden),
                              None if col.default is None
-                             else json.dumps(col.default),
+                             else json.dumps(col.default, allow_nan=False),
                              pos, int(bool(col.indexed)),
                              int(bool(col.searchable)), col.references,
                              col.on_delete))
@@ -1307,6 +1476,8 @@ class TableAPI:
             self._validate_references(meta, values, actor)
             now = _now_iso()
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
+            row_bytes = self._row_bytes(meta, values)
+            self._check_quota(owner, name, 1, row_bytes)  # Audit6 M2
             names = ["owner_id"] + list(values) + ["created_at", "updated_at"]
             params = [owner] + list(values.values()) + [now, now]
             sql = (f"INSERT INTO {_quote(name)} "
@@ -1315,6 +1486,7 @@ class TableAPI:
             try:
                 with self._conn:
                     cur = self._conn.execute(sql, params)
+                    self._apply_usage(owner, name, 1, row_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError("a unique column value already exists") from None
             # Read-your-write on the writer connection, still under the
@@ -1345,6 +1517,9 @@ class TableAPI:
             for values in prepared:
                 self._validate_references(meta, values, actor)
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
+            batch_bytes = sum(self._row_bytes(meta, v) for v in prepared)
+            # Audit6 M2: whole batch checked up front, still atomic.
+            self._check_quota(owner, name, len(prepared), batch_bytes)
             ids: list[int] = []
             try:
                 with self._conn:  # one transaction for the batch
@@ -1360,6 +1535,8 @@ class TableAPI:
                                f"({', '.join('?' for _ in names)})")
                         cur = self._conn.execute(sql, params)
                         ids.append(cur.lastrowid)
+                    self._apply_usage(owner, name, len(prepared),
+                                      batch_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "a unique column value already exists") from None
@@ -1467,6 +1644,17 @@ class TableAPI:
                 raise ValidationError("nothing to update")
             rid = self._validate_row_id(row_id)
             where, params = self._write_owner_clause(meta, actor)
+            existing = self._conn.execute(
+                f"SELECT * FROM {_quote(name)} "
+                f'WHERE "id" = ? AND {where}', [rid] + params).fetchone()
+            if existing is None:
+                raise NotFound("row not found")
+            # Audit6 M2: growth past a cap refused; shrinking allowed.
+            delta_bytes = sum(
+                self._value_bytes(meta["by_name"][k], v)
+                - self._value_bytes(meta["by_name"][k], existing[k])
+                for k, v in values.items())
+            self._check_quota(existing["owner_id"], name, 0, delta_bytes)
             assignments = ", ".join(f"{_quote(n)} = ?" for n in values)
             sql = (f"UPDATE {_quote(name)} SET {assignments}, "
                    f"\"updated_at\" = ? WHERE \"id\" = ? AND {where}")
@@ -1474,6 +1662,9 @@ class TableAPI:
                 with self._conn:
                     cur = self._conn.execute(
                         sql, list(values.values()) + [_now_iso(), rid] + params)
+                    if cur.rowcount:
+                        self._apply_usage(existing["owner_id"], name, 0,
+                                          delta_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError("a unique column value already exists") from None
             if cur.rowcount == 0:
@@ -1676,6 +1867,9 @@ class TableAPI:
                         "action": "set_null", "count": total,
                         "sample": [(k["id"], k["owner_id"])
                                    for k in kids]})
+            doomed = self._conn.execute(
+                f"SELECT * FROM {_quote(name)} "
+                f'WHERE "id" = ? AND {where}', [rid] + params).fetchone()
             try:
                 with self._conn:
                     # Audit4 M2: one bulk UPDATE per referencing
@@ -1702,6 +1896,12 @@ class TableAPI:
                         # Roll back any force-nullify above: never
                         # mutate children for a row not deleted.
                         raise NotFound("row not found")
+                    if doomed is not None:  # Audit6 M2: free quota
+                        self._apply_usage(
+                            doomed["owner_id"], name, -1,
+                            -self._row_bytes(
+                                meta, {c.name: doomed[c.name]
+                                       for c in meta["columns"]}))
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "row is still referenced by other rows; "
@@ -1827,7 +2027,7 @@ class TableAPI:
                 unique=bool(r["unique_flag"]), writable=bool(r["writable"]),
                 hidden=bool(r["hidden"]),
                 default=(None if r["default_json"] is None
-                         else json.loads(r["default_json"])),
+                         else _strict_json_loads(r["default_json"])),
                 indexed=bool(r["indexed"])
                 if "indexed" in r.keys() else None,
                 searchable=bool(r["searchable"])

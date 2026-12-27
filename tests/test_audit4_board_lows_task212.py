@@ -82,10 +82,12 @@ class TestL3SeparateBuckets(BoardLowsCase):
         self.assertEqual(
             set(_PUBLIC_RATE_RULES),
             {"public_shell", "public_board_docs", "public_health",
-             "setup_status", "public_probe"})
+             "setup_status", "public_probe", "setup_junk"})
         for surface, rule in _PUBLIC_RATE_RULES.items():
-            self.assertEqual(rule, Rule(limit=60, window_seconds=60),
-                             surface)
+            # Task 227: junk setup POSTs get a tighter 30/min bucket.
+            expected = 30 if surface == "setup_junk" else 60
+            self.assertEqual(
+                rule, Rule(limit=expected, window_seconds=60), surface)
 
     def test_exhausting_one_surface_leaves_the_others_open(self):
         app = self.make_app(rate_rules={
