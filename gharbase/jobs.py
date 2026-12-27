@@ -29,6 +29,15 @@ Security rules (unchanged from Task 14 / Wave 1 Task 5 section 3.10):
 - Queue size, payload size, retries and backoff are all capped.
 - Errors are recorded as "TypeName: message" (truncated); payloads are
   data passed to the registered function, never executed.
+- Stored rows are revalidated at claim time (Audit5 M3): the database
+  is not trusted just because enqueue validated once. A claimed row
+  whose payload is not a size-capped JSON object, whose
+  timeout/retries/attempts are not sane numbers, is dead-lettered
+  with the reason and never raises out of process_due or blocks the
+  healthy jobs behind it. Stored timeout/max_retries can only ever
+  *lower* the registered caps (effective = min(stored, registered)):
+  a poisoned 86400s timeout / 999999 retries is clamped to what the
+  admin registered in code, never honoured.
 
 Honest limits (documented, not hidden):
 - Per-attempt timeout is a wall-time cap enforced by joining a daemon
@@ -282,11 +291,29 @@ class PersistentJobQueue:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 for row in rows:
+                    # Audit5 M3: a poisoned running row (text/float/
+                    # negative attempts or retries — SQLite type
+                    # affinity happily stores them) must not crash
+                    # open() or requeue forever; dead-letter it.
+                    attempts, retries = row["attempts"], row["max_retries"]
+                    if type(attempts) is not int or attempts < 0 \
+                            or type(retries) is not int or retries < 0 \
+                            or attempts > MAX_RETRIES_CAP + 1:
+                        self._conn.execute(
+                            "UPDATE jobs SET status='dead', finished_at=?, "
+                            "last_error=? WHERE id=? AND status='running'",
+                            (now, "PoisonedJobRow: stored attempts/"
+                                  "max_retries are not sane integers; "
+                                  "dead-lettered on crash recovery"[:500],
+                             row["id"]),
+                        )
+                        dead += 1
+                        continue
                     note = (
                         "CrashRecovery: process died during attempt "
-                        f"{row['attempts']}; attempt counted, "
+                        f"{attempts}; attempt counted, "
                     )
-                    if row["attempts"] > row["max_retries"]:
+                    if attempts > min(retries, MAX_RETRIES_CAP):
                         self._conn.execute(
                             "UPDATE jobs SET status='dead', finished_at=?, "
                             "last_error=? WHERE id=? AND status='running'",
@@ -399,8 +426,16 @@ class PersistentJobQueue:
             if reg is None:
                 raise JobError(f"unknown job {name!r}: not admin-registered")
             retries = reg.max_retries if max_retries is None else max_retries
-            if not (0 <= retries <= MAX_RETRIES_CAP):
-                raise JobError(f"max_retries must be in [0, {MAX_RETRIES_CAP}]")
+            # Audit5 M3: a per-enqueue override may only lower the
+            # registered retry cap, never raise it — the registered
+            # value is the admin's ceiling, and process_due clamps
+            # stored rows to it again at claim time.
+            if isinstance(retries, bool) \
+                    or not isinstance(retries, int) \
+                    or not (0 <= retries <= reg.max_retries):
+                raise JobError(
+                    f"max_retries must be an int in "
+                    f"[0, {reg.max_retries}] (registered cap for {name!r})")
             now = self._clock()
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -418,15 +453,33 @@ class PersistentJobQueue:
         return job_id
 
     # -- inspection ---------------------------------------------------------
+    @staticmethod
+    def _snapshot_json(raw) -> tuple[object, bool]:
+        """(value, ok) for a stored JSON column. Audit5 M3: a poisoned
+        row's payload/result must not crash admin inspection — the
+        raw bytes are never echoed, the value reads as None and the
+        *_invalid flag says why."""
+        if raw is None:
+            return None, True
+        if not isinstance(raw, str):
+            return None, False
+        try:
+            return json.loads(raw), True
+        except (ValueError, RecursionError):
+            return None, False
+
     def _snapshot(self, row: sqlite3.Row,
                   include_payload: bool = False) -> dict:
         # Audit M4: payloads/results are not exposed by default;
         # inspection callers (admin-only at the HTTP layer) must ask
         # explicitly. Payloads must never carry secrets regardless.
-        return {
+        payload, payload_ok = (self._snapshot_json(row["payload_json"])
+                               if include_payload else (None, True))
+        result, result_ok = (self._snapshot_json(row["result_json"])
+                             if include_payload else (None, True))
+        snap = {
             "id": row["id"], "name": row["name"],
-            "payload": (json.loads(row["payload_json"])
-                        if include_payload else None),
+            "payload": payload,
             "zombie_running": self._zombie_alive(row["id"]),
             "status": row["status"], "attempts": row["attempts"],
             "max_retries": row["max_retries"],
@@ -434,10 +487,13 @@ class PersistentJobQueue:
             "run_at": row["run_at"], "created_at": row["created_at"],
             "finished_at": row["finished_at"],
             "last_error": row["last_error"],
-            "result": (json.loads(row["result_json"])
-                       if include_payload
-                       and row["result_json"] is not None else None),
+            "result": result,
         }
+        if include_payload and not payload_ok:
+            snap["payload_invalid"] = True
+        if include_payload and not result_ok:
+            snap["result_invalid"] = True
+        return snap
 
     def _zombie_alive(self, job_id: int) -> bool:
         with _PROCESS_ZOMBIES_LOCK:
@@ -545,7 +601,10 @@ class PersistentJobQueue:
     # -- execution ------------------------------------------------------------
     def _backoff(self, attempts: int) -> float:
         # attempts is 1-based count of failures so far: base, 2*base, 4*base...
-        return min(self._backoff_cap, self._backoff_base * (2 ** (attempts - 1)))
+        # Exponent clamped (Audit5 M3): a poisoned attempts value must
+        # never make this raise OverflowError or wait forever.
+        exponent = max(0, min(int(attempts) - 1, 62))
+        return min(self._backoff_cap, self._backoff_base * (2 ** exponent))
 
     def _run_with_timeout(self, func: JobFunc, payload: dict,
                           timeout: float, job_id: int) -> Any:
@@ -604,9 +663,16 @@ class PersistentJobQueue:
                 if self._zombie_alive(row["id"]):
                     # Never run a retry concurrently with its zombie.
                     continue
+                # Audit5 M3: only increment a genuinely integer
+                # attempts. Plain attempts+1 would let SQLite coerce
+                # a poisoned text 'x' to 1 and hide the poison from
+                # claim-time revalidation; non-integers are claimed
+                # as-is so validation dead-letters them.
                 cur = self._conn.execute(
-                    "UPDATE jobs SET status='running', "
-                    "attempts=attempts+1 WHERE id=? AND status='queued'",
+                    "UPDATE jobs SET status='running', attempts="
+                    "CASE WHEN typeof(attempts)='integer' "
+                    "THEN attempts+1 ELSE attempts END "
+                    "WHERE id=? AND status='queued'",
                     (row["id"],))
                 if cur.rowcount == 1:
                     return self._conn.execute(
@@ -614,10 +680,66 @@ class PersistentJobQueue:
                         (row["id"],)).fetchone()
             return None
 
+    def _validate_claimed_row(self, job: sqlite3.Row,
+                              reg: _Registered) -> tuple[dict, float, int]:
+        """Revalidate a claimed stored row (Audit5 M3).
+
+        Returns (payload, effective_timeout, effective_max_retries).
+        Raises JobError with a payload-free reason when the row is
+        poisoned; the caller dead-letters it. Stored timeout/retries
+        are clamped to the registered caps (and the global caps):
+        they may lower the admin's ceiling, never raise it."""
+        attempts = job["attempts"]
+        # Claim already incremented attempts; a legitimate claimed row
+        # is 1..MAX_RETRIES_CAP+1 (it dead-letters past its retries).
+        if type(attempts) is not int \
+                or not (1 <= attempts <= MAX_RETRIES_CAP + 1):
+            raise JobError("stored attempts is not a sane integer")
+        stored_retries = job["max_retries"]
+        if type(stored_retries) is not int or stored_retries < 0:
+            raise JobError("stored max_retries is not a sane integer")
+        effective_retries = min(stored_retries, reg.max_retries,
+                                MAX_RETRIES_CAP)
+        stored_timeout = job["timeout_seconds"]
+        if isinstance(stored_timeout, bool) \
+                or not isinstance(stored_timeout, (int, float)) \
+                or not math.isfinite(stored_timeout) \
+                or stored_timeout <= 0:
+            raise JobError("stored timeout_seconds is not a finite "
+                           "positive number")
+        effective_timeout = min(float(stored_timeout),
+                                reg.timeout_seconds, MAX_TIMEOUT_SECONDS)
+        raw = job["payload_json"]
+        if not isinstance(raw, str):
+            raise JobError("stored payload is not JSON text")
+        if len(raw.encode("utf-8", errors="replace")) \
+                > self._max_payload_bytes:
+            raise JobError("stored payload exceeds size cap")
+        def no_dupes(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError("duplicate key")
+                obj[key] = value
+            return obj
+        def no_constant(name):
+            raise ValueError("non-standard JSON number")
+        try:
+            payload = json.loads(raw, object_pairs_hook=no_dupes,
+                                 parse_constant=no_constant)
+        except (ValueError, RecursionError):
+            raise JobError("stored payload is not valid JSON") from None
+        if not isinstance(payload, dict):
+            raise JobError("stored payload is not a JSON object")
+        return payload, effective_timeout, effective_retries
+
     def process_due(self, now: Optional[float] = None) -> int:
         """Run every due queued job once (one attempt each), committing
-        each transition. Returns how many attempts ran. Deterministic
-        with an injected fake clock."""
+        each transition. Returns how many claimed attempts were
+        processed (a poisoned row dead-lettered at revalidation counts
+        as one: its attempt was consumed). Deterministic with an
+        injected fake clock. A poisoned stored row never raises out
+        of here and never blocks healthy jobs behind it (Audit5 M3)."""
         if now is None:
             now = self._clock()
         ran = 0
@@ -630,16 +752,28 @@ class PersistentJobQueue:
             ran += 1
             with self._lock:
                 reg = self._registry[job["name"]]
-            payload = json.loads(job["payload_json"])
+            try:
+                payload, timeout, max_retries = \
+                    self._validate_claimed_row(job, reg)
+            except JobError as exc:
+                with self._lock:
+                    if self._closed:
+                        return ran
+                    self._conn.execute(
+                        "UPDATE jobs SET status='dead', finished_at=?, "
+                        "last_error=? WHERE id=? AND status='running'",
+                        (now, f"PoisonedJobRow: {exc}; dead-lettered "
+                              "without running"[:500], job["id"]))
+                continue
             try:
                 result = self._run_with_timeout(
-                    reg.func, payload, job["timeout_seconds"], job["id"])
+                    reg.func, payload, timeout, job["id"])
             except BaseException as exc:
                 error = f"{type(exc).__name__}: {exc}"[:500]
                 with self._lock:
                     if self._closed:
                         return ran
-                    if job["attempts"] > job["max_retries"]:
+                    if job["attempts"] > max_retries:
                         self._conn.execute(
                             "UPDATE jobs SET status='dead', finished_at=?, "
                             "last_error=? WHERE id=? AND status='running'",

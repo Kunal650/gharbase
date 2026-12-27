@@ -121,12 +121,14 @@ class ReaderPoolTests(unittest.TestCase):
 
     def test_close_wakes_queued_readers_with_refusal(self):
         release = threading.Event()
+        entered = []
         refused = []
         errors = []
 
         def hold_snapshot():
             try:
                 with self.api._read_snapshot():
+                    entered.append(1)
                     release.wait(timeout=30)
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
@@ -134,8 +136,8 @@ class ReaderPoolTests(unittest.TestCase):
         def queued_read():
             try:
                 self.api.list_rows("notes", ADMIN)
-            except GharBaseError:
-                refused.append(1)
+            except GharBaseError as exc:
+                refused.append(str(exc))
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
 
@@ -143,16 +145,26 @@ class ReaderPoolTests(unittest.TestCase):
                    for _ in range(MAX_READER_CONNECTIONS)]
         for t in holders:
             t.start()
-        # Task 163: poll with an asserted outcome -- the old loop
-        # silently fell through on deadline and the fixed 0.2s
-        # sleep guessed the waiters had queued. On loaded CI
-        # either guess flakes; _active_reads counts holders +
-        # queued waiters, so 20 proves all 4 are queued.
+        # Task 208: _reader_count == cap only proves the slots were
+        # reserved -- _checkout_reader connects OUTSIDE the gate, so
+        # on loaded CI a holder can still be connecting when close()
+        # runs and then correctly refuse with "table API is closed",
+        # landing in errors (the Wave 25 clean-clone flake: two such
+        # errors, single-test re-runs green). Wait until every
+        # holder is provably INSIDE its snapshot (entered) with its
+        # reader registered, like the sibling queue test, before
+        # queueing waiters or closing. Poll with an asserted
+        # outcome; never guess with a fixed sleep.
         deadline = time.time() + 30
         holders_in = False
         while time.time() < deadline:
             with self.api._gate:
-                if self.api._reader_count == MAX_READER_CONNECTIONS:
+                if (self.api._reader_count == MAX_READER_CONNECTIONS
+                        and len(self.api._readers)
+                        == MAX_READER_CONNECTIONS
+                        and self.api._active_reads
+                        == MAX_READER_CONNECTIONS
+                        and len(entered) == MAX_READER_CONNECTIONS):
                     holders_in = True
                     break
             time.sleep(0.01)
@@ -176,11 +188,12 @@ class ReaderPoolTests(unittest.TestCase):
         for t in waiters:
             t.join(timeout=30)
             self.assertFalse(t.is_alive())
-        self.assertEqual(len(refused), 4)
+        self.assertEqual(refused, ["table API is closed"] * 4)
         self.assertTrue(closer.is_alive())
         release.set()
         for t in holders:
             t.join(timeout=30)
+            self.assertFalse(t.is_alive())
         closer.join(timeout=30)
         self.assertFalse(closer.is_alive())
         self.assertEqual(errors, [])

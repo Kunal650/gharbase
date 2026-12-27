@@ -33,6 +33,15 @@ Honesty rules enforced here:
 - ``source`` is ``"ledger+open-books"`` and ``generated`` is true only
   when the figures really were folded from the files just now. There
   is no placeholder path left in the app.
+- Public docs (Audit5 M2): ``BOARD.md`` / ``LEDGER.md`` /
+  ``OPEN-BOOKS.md`` are served only when the file on disk is
+  byte-identical to a fresh regeneration from the verified sources
+  (``verified_public_doc``). Checking that entry-count/head marker
+  substrings merely *appear* in the file is not verification: a
+  hand-edited ``9999`` plus a fake secret line kept the markers and
+  was still served. Any mismatch — one byte, including the trailing
+  newline the generator writes — refuses the doc (the HTTP layer
+  answers its existing 503 ``public_doc_unavailable`` shape).
 
 This module only reads. Appending ledger/books entries stays with the
 transparency tooling (``tools/ledger.py`` and the Task 32 open-books
@@ -43,7 +52,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat as _stat
 from datetime import date
 from pathlib import Path
 
@@ -342,7 +353,19 @@ def _fold_ledger(entries: list[dict]) -> dict:
                            f"{where}: {event} requires artifact")
         task = tasks.setdefault(task_id, {
             "state": "RUNNING", "category": None, "assigned": False,
-            "first_verdict": None, "first_verdict_attempt": None})
+            "first_verdict": None, "first_verdict_attempt": None,
+            # Audit5 M2: per-task detail the LEDGER.md regeneration
+            # needs, folded with tools/ledger.py semantics (role/brief
+            # first non-empty wins, artifact last non-empty wins).
+            "role": None, "brief": None, "artifact": None,
+            "last_date": None, "history": [], "corrected_by": []})
+        task["history"].append(entry["entry_id"])
+        task["last_date"] = entry.get("date_ist")
+        for attr in ("role", "brief"):
+            if entry.get(attr) and task[attr] is None:
+                task[attr] = entry[attr]
+        if entry.get("artifact"):
+            task["artifact"] = entry["artifact"]
         if category and task["category"] is None:
             task["category"] = category
         if category and task["category"] != category:
@@ -406,6 +429,7 @@ def _fold_ledger(entries: list[dict]) -> dict:
                     raise _corrupt(LEDGER_FILENAME,
                                    f"{where}: revised_verdict invalid")
                 task["state"] = revised  # count can move down. The point.
+            task["corrected_by"].append(entry["entry_id"])
         by_id[entry["entry_id"]] = entry
 
     by_state = {"PASS": 0, "RUNNING": 0, "REWORK": 0, "REJECT": 0,
@@ -443,6 +467,8 @@ def _fold_ledger(entries: list[dict]) -> dict:
             first_attempt_passes / first_verdicts if first_verdicts else None),
         "category_passed": category_passed,
         "uncategorised_passed": uncategorised_passed,
+        # Internal: LEDGER.md regeneration detail (Audit5 M2).
+        "tasks_detail": tasks,
     }
 
 
@@ -836,3 +862,344 @@ def load_books_totals(path: str | Path) -> dict:
     totals["entries"] = len(entries)
     totals["head"] = entries[-1]["hash"][:12]
     return totals
+
+# --------------------------------------------------------------------------
+# Public docs: regeneration + byte-compare (Audit5 M2)
+#
+# The shipped BOARD.md / LEDGER.md / OPEN-BOOKS.md are written by
+# tools/generate_public.py (build_public.render_board/render_ledger +
+# open_books.render_open_books, escaping via chain.md_escape). The
+# renderers below reproduce that generator's output byte for byte —
+# including its footer wording and trailing newline — from the same
+# verified fold build_board uses, so a doc can be verified by
+# regeneration instead of by marker substrings. NOTE render_board_md
+# above is a *different* rendering (API numbers, gharbase footer) and
+# is deliberately NOT what the shipped BOARD.md contains; comparing
+# against it would refuse the genuine file. If the tools generator's
+# wording ever changes, these renderers must change with it — the
+# regression test cross-checks them against a real generator run.
+# --------------------------------------------------------------------------
+
+PUBLIC_DOC_FILENAMES = ("BOARD.md", "LEDGER.md", "OPEN-BOOKS.md")
+_PUBLIC_DOC_MAX_BYTES = 8 * 1024 * 1024
+
+_GENERATED_NOTE = ("Generated from `ledger.jsonl` + `open-books.jsonl` by "
+                   "`build_public.py` — do not hand-edit. Corrections are "
+                   "new ledger/books entries, never silent edits.")
+
+# tools/ledger.py field allowlist: the generator refuses unknown
+# fields, so a doc "generated" from such a ledger cannot be genuine.
+_LEDGER_ALLOWED_FIELDS = {
+    "task_id", "event", "date_ist", "wave", "attempt", "boss",
+    "role", "brief", "category", "artifact", "artifact_sha256",
+    "source_check", "tests", "reason", "corrects", "revised_verdict",
+    "seq", "entry_id", "prev_hash", "hash",
+}
+
+# Bidi/zero-width controls can visually spoof rendered text (audit2
+# M13); same table as tools/chain.py.
+_MD_INVISIBLE = dict.fromkeys(
+    [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C,
+     0x202D, 0x202E, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF], None)
+
+
+def _md_escape(text) -> str:
+    """Byte-identical copy of tools/chain.py md_escape (audit M10 +
+    audit2 M9/M13): no link/image syntax, no raw HTML or entities, no
+    autolinked URL, no @mention, no #ref, no emphasis or heading
+    spoof, no table break, no bidi/zero-width spoofing."""
+    out = str(text if text is not None else "—").translate(_MD_INVISIBLE)
+    out = out.replace("&", "&amp;")
+    out = out.replace("\\", "\\\\")
+    for ch in ("`", "[", "]", "<", ">", "|", "*", "_", "~", "#", "@",
+               "!", "(", ")", ":"):
+        out = out.replace(ch, "\\" + ch)
+    return out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+def _check_regenerable_ledger(entries: list[dict]) -> None:
+    """Refuse what the tools generator refuses (tools/ledger.py
+    _validate_fields), so regeneration never produces a doc the real
+    generator would not have written. Only the public-doc path is
+    this strict; build_board keeps its existing acceptance."""
+    for i, entry in enumerate(entries, start=1):
+        where = f"{LEDGER_FILENAME} entry {i}"
+        if set(entry) - _LEDGER_ALLOWED_FIELDS:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: unknown field(s) present — the "
+                           "generator allowlists fields, so no genuine "
+                           "generated doc exists for this ledger")
+        for opt in ("role", "brief", "artifact", "source_check",
+                    "tests", "reason"):
+            if entry.get(opt) is not None and \
+                    not isinstance(entry[opt], str):
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: {opt} must be text or null")
+        sha = entry.get("artifact_sha256")
+        if sha is not None and not (isinstance(sha, str)
+                                    and re.fullmatch(r"[0-9a-f]{64}", sha)):
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: artifact_sha256 must be 64 "
+                           "lowercase hex or null")
+        # The generator renders date_ist (never the board's `date`
+        # fallback); a missing/invalid one means no genuine doc.
+        _check_date(entry.get("date_ist"), LEDGER_FILENAME, where)
+
+
+def _doc_board_line(counts: dict, totals: dict) -> str:
+    passed, total = counts["passed"], TOTAL_TASKS
+    pct = passed / total * 100 if total else 0.0
+    pct_str = ("%.4f" % pct).rstrip("0").rstrip(".") + "%"
+    return (f"**{passed:,} / {total:,} tasks passed ({pct_str}) · "
+            f"{totals['users']} users · "
+            f"Revenue {format_inr(totals['revenue_paise'])} · "
+            f"Cost {format_inr(totals['cost_paise'])}**")
+
+
+def _render_generated_board_md(entries: list[dict], counts: dict,
+                               totals: dict) -> str:
+    """tools/build_public.py render_board, byte for byte."""
+    rate = counts["first_attempt_pass_rate"]
+    rate_str = "— (no verdicts yet)" if rate is None else f"{rate * 100:.1f}%"
+    updated = max((e["date_ist"] for e in entries), default="—")
+    lines = [
+        "# Honest Board — 10,000 Agents, Ek Cloud (GharBase)",
+        "",
+        _doc_board_line(counts, totals),
+        "",
+        f"Running now: {counts['running']} · "
+        f"Rework: {counts['rework']} · "
+        f"Rejected: {counts['rejected']} · "
+        f"Blocked: {counts['blocked']}",
+        f"First-attempt pass rate: {rate_str}",
+        (f"Money: revenue {format_inr(totals['revenue_paise'])} · "
+         f"cost {format_inr(totals['cost_paise'])} · net "
+         f"{format_inr(totals['net_paise'])} · "
+         f"users {totals['users']} "
+         "(all derived from `open-books.jsonl`, never typed)"),
+        f"Updated: {updated} (IST) · Sources: `ledger.jsonl` "
+        f"({len(entries)} entries, head "
+        f"`{entries[-1]['hash'][:12] if entries else 'none'}`)"
+        f" + `open-books.jsonl` ({totals['entries']} entries, head "
+        f"`{totals.get('head', 'none')}`)",
+        "",
+        "10,000 = total specialist agent-tasks in a public ledger, run in "
+        "waves under Muse as boss — not 10,000 agents at once. A task "
+        "counts only after boss verification (PASS). REWORK, REJECT and "
+        "BLOCKED stay visible; corrections are new entries and can move "
+        "the count down. Zeros are shown as zeros. No income is promised.",
+        "",
+        "## Category progress",
+        "",
+        "| Category | Passed | Budget |",
+        "|---|---:|---:|",
+    ]
+    for category, budget in CATEGORY_BUDGETS.items():
+        lines.append(f"| {_md_escape(category)} | "
+                     f"{counts['category_passed'][category]} "
+                     f"| {budget:,} |")
+    if counts["uncategorised_passed"]:
+        lines.append(f"| Uncategorised (pre-tooling seed entries) | "
+                     f"{counts['uncategorised_passed']} | — |")
+    lines += ["", f"_{_GENERATED_NOTE}_", ""]
+    return "\n".join(lines)
+
+
+def _render_generated_ledger_md(entries: list[dict], counts: dict,
+                                totals: dict) -> str:
+    """tools/build_public.py render_ledger, byte for byte."""
+    tasks = counts["tasks_detail"]
+    updated = max((e["date_ist"] for e in entries), default="—")
+    lines = [
+        "# Public Ledger — 10,000 Agents, Ek Cloud (GharBase)",
+        "",
+        f"Honest board: {_doc_board_line(counts, totals)}",
+        f"Updated: {updated} (IST)",
+        "",
+        "Rules: a task counts only after boss verification. REWORK, REJECT "
+        "and BLOCKED stay visible. Corrections are new entries, never "
+        "silent edits — and a correction can move the count down.",
+        "",
+        "| Task | Role | Brief | Artifact | Boss verdict | Date |",
+        "|---:|---|---|---|---|---|",
+    ]
+    for task_id in sorted(tasks):
+        t = tasks[task_id]
+        verdict = t["state"]
+        if t["corrected_by"]:
+            verdict += " †"
+        lines.append(
+            f"| {task_id} | {_md_escape(t['role'])} | "
+            f"{_md_escape(t['brief'])} | "
+            f"{_md_escape(t['artifact'])} | {verdict} | "
+            f"{t['last_date'] or '—'} |")
+    if not tasks:
+        lines.append("| — | — | No tasks yet | — | — | — |")
+
+    history_tasks = [tasks[i] for i in sorted(tasks)
+                     if len(tasks[i]["history"]) > 1
+                     or tasks[i]["corrected_by"]]
+    if history_tasks:
+        by_id = {e["entry_id"]: e for e in entries}
+        lines += ["", "## Entry history (tasks with more than one entry)", ""]
+        for task_id in sorted(tasks):
+            t = tasks[task_id]
+            if not (len(t["history"]) > 1 or t["corrected_by"]):
+                continue
+            lines.append(f"### Task {task_id} — standing state: {t['state']}")
+            lines.append("")
+            for entry_id in t["history"]:
+                e = by_id[entry_id]
+                detail = e["event"]
+                if e["event"] == "CORRECTION":
+                    detail += f" of {e['corrects']}"
+                    if e.get("revised_verdict"):
+                        detail += f" → verdict revised to {e['revised_verdict']}"
+                if e.get("reason"):
+                    detail += f" — {e['reason']}"
+                lines.append(f"- `{entry_id}` {e['date_ist']} · attempt "
+                             f"{e['attempt']} · {_md_escape(detail)}")
+            lines.append("")
+        lines.append("† corrected — see entry history above; the original "
+                     "entries remain in `ledger.jsonl` unchanged.")
+        lines.append("")
+    lines += ["", f"_{_GENERATED_NOTE}_",
+              f"Sources: `ledger.jsonl` ({len(entries)} entries, head "
+              f"`{entries[-1]['hash'][:12] if entries else 'none'}`) + "
+              f"`open-books.jsonl` ({totals['entries']} entries, head "
+              f"`{totals.get('head', 'none')}`)", ""]
+    return "\n".join(lines)
+
+
+def _render_generated_open_books_md(entries: list[dict],
+                                    totals: dict) -> str:
+    """tools/open_books.py render_open_books, byte for byte."""
+    lines = [
+        "# Open Books — 10,000 Agents, Ek Cloud (GharBase)",
+        "",
+        f"**Revenue {format_inr(totals['revenue_paise'])} · "
+        f"Cost {format_inr(totals['cost_paise'])} · "
+        f"Net {format_inr(totals['net_paise'])} · "
+        f"Users {totals['users']}**",
+        "",
+        "Every rupee in/out is one append-only, hash-chained entry in "
+        "`open-books.jsonl`. Corrections are new entries, never silent "
+        "edits. Counterparties are anonymised (Customer #N / User #N / "
+        "service name) — PAN, UPI IDs, phone numbers, emails, and account "
+        "numbers are scanner-blocked from ever entering. Zeros are shown "
+        "as zeros. No income is promised.",
+        "",
+        "| Entry | Date | Type | Amount | Category | Counterparty | Note |",
+        "|---|---|---|---:|---|---|---|",
+    ]
+    for e in entries:
+        note = _md_escape(e["note"])
+        if e.get("corrects"):
+            note += f" (corrects {e['corrects']})"
+        lines.append(
+            f"| {e['entry_id']} | {e['date']} | {e['type']} | "
+            f"{format_inr(e['amount_paise'])} | {e['category']} | "
+            f"{_md_escape(e['counterparty'])} | {note} |")
+    lines += [
+        "",
+        f"_Generated from `open-books.jsonl` ({len(entries)} entries, head "
+        f"`{entries[-1]['hash'][:12]}`) by `open_books.py` — do not "
+        "hand-edit._",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def regenerate_public_docs(
+        public_dir: str | Path | None = None) -> dict[str, bytes]:
+    """Regenerate BOARD/LEDGER/OPEN-BOOKS bytes from the verified
+    sources in ``public_dir`` (default: shipped ``public/``).
+
+    Raises BoardSourceError when a source is missing/corrupt, the
+    anchors disagree, or the ledger is not generator-shaped — i.e.
+    whenever no genuine generated doc can exist. The returned bytes
+    are exactly what tools/generate_public.py writes (UTF-8, trailing
+    newline included)."""
+    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    ledger_entries = _read_entries(base / LEDGER_FILENAME, LEDGER_FILENAME)
+    counts = _fold_ledger(ledger_entries)
+    _check_regenerable_ledger(ledger_entries)
+    book_entries = _read_entries(base / BOOKS_FILENAME, BOOKS_FILENAME)
+    totals = _fold_books(book_entries)
+    totals["entries"] = len(book_entries)
+    totals["head"] = book_entries[-1]["hash"][:12]
+    _check_anchor(base, ledger_entries, book_entries)
+    return {
+        "BOARD.md": _render_generated_board_md(
+            ledger_entries, counts, totals).encode("utf-8"),
+        "LEDGER.md": _render_generated_ledger_md(
+            ledger_entries, counts, totals).encode("utf-8"),
+        "OPEN-BOOKS.md": _render_generated_open_books_md(
+            book_entries, totals).encode("utf-8"),
+    }
+
+
+def _read_public_doc_file(path: Path) -> bytes | None:
+    """Bounded, symlink/FIFO-safe read (Audit4 M2/M3 shape, kept):
+    regular non-symlink file only, opened O_NONBLOCK|O_NOFOLLOW,
+    size-capped before and during the read."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode):
+        return None
+    if st.st_size > _PUBLIC_DOC_MAX_BYTES:
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                     | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        fst = os.fstat(fd)
+        if not _stat.S_ISREG(fst.st_mode) \
+                or fst.st_size > _PUBLIC_DOC_MAX_BYTES:
+            return None
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > _PUBLIC_DOC_MAX_BYTES:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def verified_public_doc(public_dir: str | Path | None,
+                        filename: str) -> bytes | None:
+    """Doc bytes to serve, or None to refuse (Audit5 M2).
+
+    ``filename`` must be one of PUBLIC_DOC_FILENAMES (fixed allowlist;
+    no user-supplied path ever reaches the filesystem). The file is
+    served only when it is byte-identical to a fresh regeneration
+    from the hash-chain-verified ledger/open-books (anchors checked
+    too). A hand-edited count, an appended fake line, a stale doc, a
+    missing trailing newline, a corrupt source, a symlink/FIFO or an
+    oversized file all return None — the HTTP layer turns that into
+    its existing 503 ``public_doc_unavailable``. Marker substrings
+    appearing in the file prove nothing and are not consulted.
+    Never raises for missing/corrupt/tampered inputs."""
+    if filename not in PUBLIC_DOC_FILENAMES:
+        return None
+    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    try:
+        expected = regenerate_public_docs(base)[filename]
+    except (BoardSourceError, OSError, KeyError, TypeError,
+            ValueError):
+        return None
+    data = _read_public_doc_file(base / filename)
+    if data is None or data != expected:
+        return None
+    return data

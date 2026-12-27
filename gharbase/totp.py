@@ -112,7 +112,8 @@ def _normalize_code(code: object, digits: int) -> str | None:
     if not isinstance(code, str):
         return None
     cleaned = "".join(code.split()).replace("-", "")
-    if len(cleaned) != digits or not cleaned.isdigit():
+    if len(cleaned) != digits or not cleaned.isascii() \
+            or not cleaned.isdigit():
         return None
     return cleaned
 

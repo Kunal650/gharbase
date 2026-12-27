@@ -1,0 +1,299 @@
+{
+  "description_en": "Services, machines, suppliers, materials, print jobs by code and daily totals for a small printing press. No customer name, phone, or print file/content record by design — jobs are identified by code only. Supplier phone, materials and jobs are admin-only.",
+  "description_hi": "छोटी printing press के लिए सेवा सूची, machine, supplier, सामग्री, कोड से छपाई काम और रोज़ का कुल। ग्राहक का नाम, फ़ोन या छपने वाली सामग्री इसमें जानबूझकर नहीं है — काम सिर्फ़ कोड से पहचाना जाता है।",
+  "money_note": "All money columns are integer paise (price_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवा सूची",
+      "labels_hi": {
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "print_services",
+      "permission_reason_hi": "सेवा का नाम और दाम दुकान की सार्वजनिक सूची है — इसमें ग्राहक या छपाई की सामग्री नहीं है। दाम सार्वजनिक न रखना हो तो admin-only कर दें।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "machine_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "machine_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Machines",
+      "label_hi": "Machine सूची",
+      "labels_hi": {
+        "is_active": "अभी चल रही है?",
+        "machine_code": "Machine कोड",
+        "machine_name": "Machine का नाम"
+      },
+      "name": "print_machines",
+      "permission_reason_hi": "Machine का नाम काम की जानकारी है — member (कर्मचारी) देख सकता है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Supplier का फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "print_suppliers",
+      "permission_reason_hi": "Supplier का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "material_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "material_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "print_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "updated_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Materials (private)",
+      "label_hi": "सामग्री stock (गुप्त)",
+      "labels_hi": {
+        "material_code": "सामग्री कोड",
+        "material_name": "सामग्री का नाम",
+        "purchase_paise": "ख़रीद दाम (पैसे में)",
+        "quantity": "मात्रा",
+        "supplier_id": "Supplier (print_suppliers से चुनें)",
+        "updated_on": "तारीख़/समय"
+      },
+      "name": "print_materials",
+      "permission_reason_hi": "सामग्री मात्रा और ख़रीद दाम सिर्फ़ admin के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "received",
+          "printing",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "job_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "print_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "machine_id",
+          "on_delete": "restrict",
+          "references": "print_machines",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "ready_on",
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Jobs by code (private)",
+      "label_hi": "छपाई काम कोड से (गुप्त)",
+      "labels_hi": {
+        "charge_paise": "शुल्क (पैसे में)",
+        "job_code": "काम कोड",
+        "machine_id": "Machine (print_machines से चुनें)",
+        "note": "नोट (ग्राहक/सामग्री मत लिखिए)",
+        "quantity": "मात्रा",
+        "ready_on": "तैयार तारीख़/समय",
+        "received_on": "मिला तारीख़/समय",
+        "service_id": "सेवा (print_services से चुनें)",
+        "status": "हालत"
+      },
+      "name": "print_jobs",
+      "permission_reason_hi": "छपाई काम सिर्फ़ कोड से पहचाना जाता है और सिर्फ़ admin के लिए है। इसमें ग्राहक का नाम, फ़ोन या छपने वाली सामग्री जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "job_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का काउंटर कुल (गुप्त)",
+      "labels_hi": {
+        "job_count": "कुल काम संख्या",
+        "sale_code": "बिक्री कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "रोज़ का कुल (पैसे में)"
+      },
+      "name": "print_counter_sales",
+      "permission_reason_hi": "रोज़ की संख्या और कुल रकम सिर्फ़ admin के लिए है — किसी ग्राहक का विवरण नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "printing-press",
+  "title_en": "Printing press",
+  "title_hi": "Printing press",
+  "version": 1
+}

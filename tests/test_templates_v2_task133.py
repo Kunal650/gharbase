@@ -126,6 +126,16 @@ EXPECTED_RELATIONS = {
         ("cour_bookings", "from_branch_id", "cour_branches"),
         ("cour_tracking_moves", "booking_id", "cour_bookings"),
         ("cour_tracking_moves", "branch_id", "cour_branches")},
+    # Task 207 additions (version 1 there; relations still restrict).
+    "optical-safe": {
+        ("opt_frames", "category_id", "opt_categories"),
+        ("opt_stock", "frame_id", "opt_frames"),
+        ("opt_stock", "supplier_id", "opt_suppliers"),
+        ("opt_lab_jobs", "frame_id", "opt_frames")},
+    "printing-press": {
+        ("print_materials", "supplier_id", "print_suppliers"),
+        ("print_jobs", "service_id", "print_services"),
+        ("print_jobs", "machine_id", "print_machines")},
 }
 
 

@@ -1,0 +1,67 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "opt_categories": [
+      {
+        "category_code": "DEMO-C001",
+        "category_name": "Demo Full Frame (nakli)",
+        "is_active": true
+      }
+    ],
+    "opt_counter_sales": [
+      {
+        "job_count": 8,
+        "sale_code": "DEMO-CS001",
+        "sale_date": "2026-12-29T10:00:00+05:30",
+        "total_paise": 960000
+      }
+    ],
+    "opt_frames": [
+      {
+        "category_id": 1,
+        "frame_code": "DEMO-F001",
+        "frame_name": "Demo Frame A (nakli)",
+        "is_active": true,
+        "price_paise": 120000
+      },
+      {
+        "category_id": 1,
+        "frame_code": "DEMO-F002",
+        "frame_name": "Demo Frame B (nakli)",
+        "is_active": true,
+        "price_paise": 180000
+      }
+    ],
+    "opt_lab_jobs": [
+      {
+        "charge_paise": 150000,
+        "frame_id": 1,
+        "job_code": "DEMO-J001",
+        "note": "Demo entry — nakli",
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "status": "received"
+      }
+    ],
+    "opt_stock": [
+      {
+        "frame_id": 1,
+        "purchase_paise": 60000,
+        "quantity": 10,
+        "stock_code": "DEMO-ST001",
+        "supplier_id": 1,
+        "updated_on": "2026-12-29T10:00:00+05:30"
+      }
+    ],
+    "opt_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-S001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "optical-safe"
+}

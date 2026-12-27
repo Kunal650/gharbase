@@ -1,0 +1,296 @@
+{
+  "description_en": "Frame categories, frame catalogue, suppliers, stock, lab jobs by code and daily totals for a small optical shop. No customer name, phone, eye prescription or medical record by design — lab jobs are identified by code only. Supplier phone, stock and jobs are admin-only.",
+  "description_hi": "छोटी optical दुकान के लिए frame श्रेणी, frame सूची, supplier, stock, कोड से lab काम और रोज़ का कुल। ग्राहक का नाम, फ़ोन, आँख का नंबर या medical रिकॉर्ड इसमें जानबूझकर नहीं है — lab काम सिर्फ़ कोड से पहचाना जाता है।",
+  "money_note": "All money columns are integer paise (price_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "category_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "category_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Frame categories",
+      "label_hi": "Frame श्रेणी",
+      "labels_hi": {
+        "category_code": "श्रेणी कोड",
+        "category_name": "श्रेणी का नाम",
+        "is_active": "अभी उपलब्ध है?"
+      },
+      "name": "opt_categories",
+      "permission_reason_hi": "Frame की श्रेणी काम की जानकारी है — member (दुकान कर्मचारी) देख सकता है। इसमें ग्राहक या आँख की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "frame_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "frame_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category_id",
+          "on_delete": "restrict",
+          "references": "opt_categories",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Frames",
+      "label_hi": "Frame सूची",
+      "labels_hi": {
+        "category_id": "श्रेणी (opt_categories से चुनें)",
+        "frame_code": "Frame कोड",
+        "frame_name": "Frame का नाम",
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)"
+      },
+      "name": "opt_frames",
+      "permission_reason_hi": "Frame का नाम और दाम दुकान की सार्वजनिक सूची है — इसमें ग्राहक, आँख का नंबर या लागत नहीं है। दाम सार्वजनिक न रखना हो तो admin-only कर दें।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Supplier का फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "opt_suppliers",
+      "permission_reason_hi": "Supplier का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)। पता या बैंक विवरण इसमें नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "stock_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "frame_id",
+          "on_delete": "restrict",
+          "references": "opt_frames",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "opt_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "updated_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Stock (private)",
+      "label_hi": "Stock (गुप्त)",
+      "labels_hi": {
+        "frame_id": "Frame (opt_frames से चुनें)",
+        "purchase_paise": "ख़रीद दाम (पैसे में)",
+        "quantity": "मात्रा",
+        "stock_code": "Stock कोड",
+        "supplier_id": "Supplier (opt_suppliers से चुनें)",
+        "updated_on": "तारीख़/समय"
+      },
+      "name": "opt_stock",
+      "permission_reason_hi": "Stock मात्रा और ख़रीद दाम सिर्फ़ admin के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "received",
+          "in_lab",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "job_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "frame_id",
+          "on_delete": "restrict",
+          "references": "opt_frames",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "ready_on",
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Lab jobs by code (private)",
+      "label_hi": "Lab काम कोड से (गुप्त)",
+      "labels_hi": {
+        "charge_paise": "शुल्क (पैसे में)",
+        "frame_id": "Frame (opt_frames से चुनें)",
+        "job_code": "काम कोड",
+        "note": "नोट (ग्राहक/आँख का नंबर मत लिखिए)",
+        "ready_on": "तैयार तारीख़/समय",
+        "received_on": "मिला तारीख़/समय",
+        "status": "हालत"
+      },
+      "name": "opt_lab_jobs",
+      "permission_reason_hi": "Lab काम सिर्फ़ कोड से पहचाना जाता है और सिर्फ़ admin के लिए है। इसमें ग्राहक का नाम, फ़ोन या आँख का नंबर जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "job_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का काउंटर कुल (गुप्त)",
+      "labels_hi": {
+        "job_count": "कुल काम संख्या",
+        "sale_code": "बिक्री कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "रोज़ का कुल (पैसे में)"
+      },
+      "name": "opt_counter_sales",
+      "permission_reason_hi": "रोज़ की संख्या और कुल रकम सिर्फ़ admin के लिए है — किसी ग्राहक का विवरण नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "optical-safe",
+  "title_en": "Optical shop (safe)",
+  "title_hi": "Optical दुकान (सुरक्षित)",
+  "version": 1
+}

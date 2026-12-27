@@ -13,9 +13,15 @@ internet, so the rules are narrow and fail closed:
   time an IP-literal URL is checked directly; at delivery time the
   hostname is resolved and *all* answers must be public — one
   private/loopback/link-local/metadata answer refuses the whole
-  delivery. IPv4-mapped, 6to4, Teredo and NAT64 embeddings are
-  unwrapped and the embedded IPv4 is checked too, so
-  ``64:ff9b::a9fe:a9fe`` (NAT64 for 169.254.169.254) is refused.
+  delivery. IPv4-mapped, 6to4, Teredo and NAT64 well-known
+  (``64:ff9b::/96``) embeddings are unwrapped and the embedded
+  IPv4 is checked too, so ``64:ff9b::a9fe:a9fe`` (NAT64 for
+  169.254.169.254) is refused. The NAT64 local-use prefix
+  ``64:ff9b:1::/48`` is refused whole (Audit5 M6): its RFC 6052
+  /48 embedding does not put the IPv4 in the last 32 bits, and a
+  local-use translator prefix is never a legitimate public
+  webhook target anyway -- even a public embedded IPv4 is
+  refused there.
 - **DNS rebinding cannot swap the target.** The default transport
   connects to a validated IP directly and wraps TLS with SNI +
   certificate hostname verification for the original hostname. The
@@ -53,12 +59,19 @@ Honest limits: delivery is at-least-once (receivers must dedupe on
 the delivery id); every attempt has a total wall-clock deadline
 (Audit4 M1: connect+TLS+trickling read+DNS together, and one
 ``deliver_due`` run has its own budget so the job queue cannot be
-stalled by slow receivers); the outbox is byte-capped as well as
+stalled by slow receivers; Audit5 M4: the deadline watchdog
+shuts the socket down before closing it, because a bare
+``close()`` does not interrupt a ``recv`` blocked in another
+thread -- e.g. ``http.client`` parsing trickled response
+headers); the outbox is byte-capped as well as
 count-capped (Audit4 M3); narrowing an endpoint's fields/tables/
-events or changing its URL drops its pending deliveries, and the
+events or changing its URL drops its pending *and* claimed
+(``sending``) deliveries (Audit5 M5: a stale claim must never be
+reclaimed and sent to the new URL under the new config), and the
 payload is re-filtered against the current config + hidden columns
 at delivery time (Audit4 M4) -- an attempt already on the wire when
-the admin edits cannot be recalled. DNS answers are validated at
+the admin edits cannot be recalled, but its conditional finish
+then writes nothing. DNS answers are validated at
 delivery time, so a hostname that later turns private simply stops
 receiving (failures recorded, endpoint auto-disabled after repeated
 dead deliveries); the dashboard Webhooks page (admin only, Task 149)
@@ -216,12 +229,23 @@ def _embedded_ipv4(ip) -> Optional[ipaddress.IPv4Address]:
     if ip.teredo is not None:
         return ip.teredo[1]
     packed = ip.packed
-    # NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48.
+    # NAT64 well-known 64:ff9b::/96 only: there the IPv4 really is
+    # the last 32 bits. The local-use 64:ff9b:1::/48 prefix is NOT
+    # unwrapped here (Audit5 M6): RFC 6052 /48 embedding puts the
+    # IPv4 at bits 48-63 and 72-87 (with the u octet at bits
+    # 64-71), so reading the last 32 bits judged e.g.
+    # 64:ff9b:1:a9fe:a9:fe00:5db8:d822 -- which embeds
+    # 169.254.169.254 -- by its public-looking suffix. is_public_ip
+    # refuses the whole local-use prefix instead.
     nat64_well_known = bytes([0x00, 0x64, 0xFF, 0x9B]) + bytes(8)
-    nat64_local = bytes([0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01])
-    if packed[:12] == nat64_well_known or packed[:6] == nat64_local:
+    if packed[:12] == nat64_well_known:
         return ipaddress.IPv4Address(packed[12:])
     return None
+
+
+# NAT64 local-use prefix 64:ff9b:1::/48 (RFC 6052): refused whole
+# by is_public_ip (Audit5 M6, see _embedded_ipv4).
+_NAT64_LOCAL_USE_PREFIX = bytes([0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01])
 
 
 def is_public_ip(value: str) -> bool:
@@ -229,6 +253,13 @@ def is_public_ip(value: str) -> bool:
     try:
         ip = ipaddress.ip_address(str(value).strip())
     except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) \
+            and ip.packed[:6] == _NAT64_LOCAL_USE_PREFIX:
+        # Audit5 M6: local-use NAT64 is a translator prefix for
+        # local networks, never a public target. Refuse it whole
+        # rather than decode the /48 embedding -- simpler, and no
+        # suffix trick can make a private embedding look public.
         return False
     embedded = _embedded_ipv4(ip)
     if embedded is not None:
@@ -444,19 +475,35 @@ def default_transport(request: WebhookRequest) -> WebhookResponse:
     the response body is read capped and discarded.
 
     Audit4 M1: one total deadline covers every IP attempt. A
-    watchdog timer closes the active socket at the deadline, so a
-    receiver trickling 1 byte per socket-timeout window (which
-    resets the per-recv timeout forever) is still cut off."""
+    watchdog timer shuts down and closes the active socket at the
+    deadline, so a receiver trickling 1 byte per socket-timeout
+    window (which resets the per-recv timeout forever) is still
+    cut off. Audit5 M4: shutdown(SHUT_RDWR) must come first -- a
+    bare close() from the watchdog thread does not interrupt a
+    recv blocked in the transport thread (notably http.client's
+    getresponse() header parsing, which has no per-chunk timeout
+    re-arming of ours), while shutdown wakes it with EOF/reset."""
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     deadline = request.deadline_monotonic
     if deadline is None:
         deadline = time.monotonic() + max(0.1, request.timeout)
-    active: dict = {"sock": None}
+    active: dict = {"sock": None, "expired": False}
 
     def _watchdog() -> None:
+        # Mark expiry before waking the transport thread, so the
+        # error it surfaces is classified "timeout" deterministically
+        # rather than racing the monotonic clock check.
+        active["expired"] = True
         sock = active.get("sock")
         if sock is not None:
+            # Audit5 M4: shutdown first -- close() alone does not
+            # wake a recv blocked in another thread (trickled
+            # response headers inside getresponse()).
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             try:
                 sock.close()
             except OSError:
@@ -525,14 +572,24 @@ def default_transport(request: WebhookRequest) -> WebhookResponse:
             except ssl.SSLError:
                 # Certificate/TLS failure is a security signal:
                 # stop here, do not shop around other IPs.
-                if deadline - time.monotonic() <= 0:
+                if active["expired"] \
+                        or deadline - time.monotonic() <= 0:
                     raise WebhookTransportError("timeout") from None
                 raise WebhookTransportError("tls") from None
             except (socket.timeout, TimeoutError):
                 last_kind = "timeout"
+            except http.client.HTTPException:
+                # Audit5 M4: watchdog shutdown mid-headers can
+                # surface as BadStatusLine/IncompleteRead (not an
+                # OSError) when the status line itself was still
+                # trickling. That is the deadline firing, not a
+                # protocol answer to record as delivered/network.
+                last_kind = ("timeout" if active["expired"]
+                             or deadline - time.monotonic() <= 0
+                             else "network")
             except OSError:
-                last_kind = ("timeout"
-                             if deadline - time.monotonic() <= 0
+                last_kind = ("timeout" if active["expired"]
+                             or deadline - time.monotonic() <= 0
                              else "connect")
             finally:
                 if raw_sock is not None:
@@ -823,6 +880,14 @@ class WebhookService:
             # deliveries are dropped, never sent under the new
             # config with old data. Widening keeps them (payloads
             # are re-filtered at delivery time regardless).
+            # Audit5 M5: claimed ('sending') rows are dropped too.
+            # A stale claim is reclaimable, and the reclaim joins
+            # the endpoint's CURRENT url/config -- so a delivery
+            # claimed under the old URL could be sent to the new
+            # host with old-config data. Deleting the row revokes
+            # it; an attempt genuinely on the wire right now cannot
+            # be recalled, but its conditional _finish (status +
+            # claimed_at) then matches nothing and writes nothing.
             old_fields = set(json.loads(row["fields_json"]))
             old_tables = set(json.loads(row["tables_json"]))
             old_events = set(json.loads(row["events_json"]))
@@ -843,20 +908,30 @@ class WebhookService:
                  int(new_enabled and not row["enabled"]),
                  self._clock(), endpoint_id))
             pending_dropped = 0
+            sending_dropped = 0
             if narrowing:
+                sending_dropped = self._conn.execute(
+                    "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+                    "endpoint_id=? AND status='sending'",
+                    (endpoint_id,)).fetchone()[0]
                 cur = self._conn.execute(
                     "DELETE FROM webhook_deliveries WHERE "
-                    "endpoint_id=? AND status='pending'",
+                    "endpoint_id=? AND status IN ('pending','sending')",
                     (endpoint_id,))
+                # pending_dropped is the honest total dropped by
+                # this update (pending + claimed); sending_dropped
+                # breaks out the claimed share.
                 pending_dropped = cur.rowcount
             self._conn.commit()
             updated = self._get_row(endpoint_id)
         self._audit({"event": "webhook.update", "result": "success",
                      "endpoint_id": endpoint_id, "host": parsed.host,
                      "actor": str(actor),
-                     "pending_dropped": pending_dropped})
+                     "pending_dropped": pending_dropped,
+                     "sending_dropped": sending_dropped})
         result = self._endpoint_dict(updated)
         result["pending_dropped"] = pending_dropped
+        result["sending_dropped"] = sending_dropped
         return result
 
     def delete_endpoint(self, endpoint_id: str,

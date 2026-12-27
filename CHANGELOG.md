@@ -22,6 +22,87 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 26 — Audit5 auth Mediums (Task 203, 2026-12-27)
+
+### Security
+- A5-M1: API-key `ttl_seconds`/`expires_at` must be finite (NaN was
+  stored as NULL = never expires, bypassing the member cap);
+  `NaN`/`Infinity` JSON constants refused at parse time.
+- A5-M2: wrong MFA guesses now count per account across challenges
+  and IPs (shared gate with disable/regenerate); 5 wrong guesses
+  lock MFA guessing for the lockout window while password login
+  still reaches step 2. Admin self-reset uses the same gate (L8);
+  Unicode-digit codes are refused and counted (L1).
+- A5-M3: MFA login, enrol-confirm, disable/regenerate, admin
+  self-reset and email-OTP issue/verify run under
+  `BEGIN IMMEDIATE` with CAS updates, so two instances on one DB
+  cannot both spend one challenge/code.
+
+## Wave 26 — Audit5 data Mediums (Task 204, 2026-12-27)
+
+### Security
+- search_hi owner-partitioned: the folded shadow carries
+  `owner_id` (migration + backfill for pre-fix databases) and
+  owner-scoped actors scan only their own partition instead of
+  the global FTS postings (work/timing oracle over other owners).
+- CSV import caps during streaming iteration: shape-error and
+  blank-line floods hit the 10,000-row cap without materialising
+  millions of rows/error dicts; preview error storage bounded.
+- Storage CSV validation streams (direct + zip-inner), inner CSV
+  byte-capped at the direct-upload cap, and the upload jail now
+  uses the exact shared `cell_is_formula` export predicate
+  (incl. `|` and form-feed/NBSP/BOM/control prefixes).
+- API-key CSV import (preview + execute) requires read scope on
+  mapped reference target tables.
+
+## Wave 26 — Audit5 platform Mediums (Task 205, 2026-12-27)
+
+### Security
+- Platform Mediums M1-M8 fixed: `./` restore_path bypass refused,
+  public docs byte-compared to regeneration, jobs stored rows
+  revalidated/clamped, webhook header-trickle deadline shutdown,
+  stale sending dropped on narrowing, NAT64 local-use refused,
+  backup database restore_path match required, create_backup
+  regular-files-only + hash-while-write + output guard.
+
+## Wave 26 — Audit5 re-audit (Task 206, 2026-12-27)
+
+### Security
+- Audit5 re-audit (`docs/audits/AUDIT5-REAUDIT.md`): snapshot
+  before the fix branches landed; canonical v21 still carried
+  all 16 Medium / 22 Low open. Tasks 203-205 fixes are merged
+  in canonical v23; Audit5 Lows remain open (Wave 27).
+
+## Wave 26 — templates (Task 207, 2026-12-27)
+
+### Added
+
+- Optical-safe (6 tables) and printing-press (6 tables) templates
+  (Task 207) with real `restrict` relations, fake labelled seed
+  data and Hindi guides — twenty-two templates total.
+  Optical-safe has no customer table and no eye prescription or
+  medical record by design; lab jobs are identified by code only,
+  supplier phone, stock and jobs stay admin-only, and the template
+  does not perform eye tests. Printing-press records jobs by code
+  only: no customer name, phone or print file/content record by
+  design; supplier phone, materials and jobs stay admin-only, and
+  the template does not print.
+
+## Wave 26 — CI flaky reader-pool test (Task 208, 2026-12-27)
+
+### Fixed
+- Test-only: `test_close_wakes_queued_readers_with_refusal` waited
+  only for `_reader_count == cap`, which proves reader slots were
+  reserved, not that holders were inside their snapshots (checkout
+  connects outside the gate). On loaded CI `close()` could start
+  while a holder was still connecting; that holder then correctly
+  refused with "table API is closed" and landed in the test's
+  `errors` list (Wave 25 clean-clone flake). The test now waits
+  until every holder is provably inside its snapshot with its
+  reader registered before queueing waiters, and asserts the four
+  queued refusals carry the exact closed message. No product code
+  changed, no check weakened.
+
 ## Wave 25 — Audit5 (Task 195, 2026-12-27)
 
 ### Security
@@ -32,8 +113,8 @@ Honesty notes that apply to every entry below:
   MFA/OTP guessing and multi-instance races, CSV/search/storage
   blowup shapes, public-docs marker-only verification, jobs
   revalidation, webhook deadline residuals and NAT64 SSRF shape.
-  Fixes are Wave 26 work (Tasks 203–205); nothing here is
-  claimed fixed.
+  Fixes landed in Wave 26 (Tasks 203–205) and are merged in
+  canonical v23; Audit5 Lows remain open.
 
 ## Wave 25 — board ledger pagination (Task 196, 2026-12-27)
 

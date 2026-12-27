@@ -1,0 +1,67 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "print_counter_sales": [
+      {
+        "job_count": 15,
+        "sale_code": "DEMO-C001",
+        "sale_date": "2026-12-29T10:00:00+05:30",
+        "total_paise": 450000
+      }
+    ],
+    "print_jobs": [
+      {
+        "charge_paise": 30000,
+        "job_code": "DEMO-J001",
+        "machine_id": 1,
+        "note": "Demo entry — nakli",
+        "quantity": 100,
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "service_id": 1,
+        "status": "received"
+      }
+    ],
+    "print_machines": [
+      {
+        "is_active": true,
+        "machine_code": "DEMO-M001",
+        "machine_name": "Demo Machine 1 (nakli)"
+      }
+    ],
+    "print_materials": [
+      {
+        "material_code": "DEMO-MAT001",
+        "material_name": "Demo Paper (nakli)",
+        "purchase_paise": 20000,
+        "quantity": 100,
+        "supplier_id": 1,
+        "updated_on": "2026-12-29T10:00:00+05:30"
+      }
+    ],
+    "print_services": [
+      {
+        "is_active": true,
+        "price_paise": 30000,
+        "service_code": "DEMO-S001",
+        "service_name": "Demo Visiting Card (nakli)"
+      },
+      {
+        "is_active": true,
+        "price_paise": 50000,
+        "service_code": "DEMO-S002",
+        "service_name": "Demo Banner (nakli)"
+      }
+    ],
+    "print_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-SUP001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "printing-press"
+}

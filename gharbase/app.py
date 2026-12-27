@@ -138,7 +138,7 @@ from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
                                EncryptedBackupUnavailable,
                                WrongPasswordError, create_encrypted_backup,
                                decrypt_backup_file, libsodium_status)
-from .board import DEFAULT_PUBLIC_DIR, build_board
+from .board import DEFAULT_PUBLIC_DIR, build_board, verified_public_doc
 from .email_otp import EmailOtpService, OutboxTransport, transport_from_env
 from .reports import (build_report, list_reports, outbox_message,
                       prune_report_outbox, prune_reports, read_report,
@@ -515,6 +515,13 @@ class ApiError(Exception):
         self.headers = headers or {}
 
 
+def _reject_json_constant(name):
+    # Audit5 M1: Python's json accepts NaN/Infinity literals, which
+    # are not JSON and poison downstream numeric checks (every NaN
+    # comparison is False). Refuse them at parse time.
+    raise ValueError(f"invalid JSON constant: {name}")
+
+
 def _err(status, code, en, hinglish=None, hi=None, headers=None):
     return ApiError(status, code, en, hinglish, hi, headers=headers)
 
@@ -727,61 +734,14 @@ class GharBaseApp:
             return _copy.deepcopy(value)
 
     def public_doc(self, filename: str) -> bytes | None:
-        """Verified public doc bytes, or None (Audit4 M1-M3).
+        """Verified public doc bytes, or None (Audit5 M2).
 
-        Served only when the live board fold is ok AND the document
-        carries the current ledger/books entry counts + heads, so a
-        stale/hand-edited .md is never served as proof. The file must
-        be a regular non-symlink file inside public_dir, opened
-        O_NONBLOCK|O_NOFOLLOW and size-capped, so a FIFO/oversized
-        doc cannot block a handler thread or blow up RAM.
+        Served only when the file is byte-identical to a fresh
+        regeneration from the hash-chain-verified ledger/open-books
+        (board.verified_public_doc); marker presence is not proof.
+        None maps to the existing 503 public_doc_unavailable.
         """
-        board = self.board()
-        if board.get("status") != "ok":
-            return None
-        doc = self.public_dir / filename
-        try:
-            st = os.lstat(doc)
-        except OSError:
-            return None
-        if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode):
-            return None
-        if st.st_size > 8 * 1024 * 1024:
-            return None
-        try:
-            fd = os.open(doc, os.O_RDONLY | os.O_NONBLOCK
-                         | getattr(os, "O_NOFOLLOW", 0))
-        except OSError:
-            return None
-        try:
-            fst = os.fstat(fd)
-            if not _stat.S_ISREG(fst.st_mode) \
-                    or fst.st_size > 8 * 1024 * 1024:
-                return None
-            chunks, total = [], 0
-            while True:
-                chunk = os.read(fd, 65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > 8 * 1024 * 1024:
-                    return None
-                chunks.append(chunk)
-            data = b"".join(chunks)
-        except OSError:
-            return None
-        finally:
-            os.close(fd)
-        text = data.decode("utf-8", errors="replace")
-        ledger_mark = (f"({board['ledger_entries']} entries, head "
-                       f"`{board['ledger_head'] or 'none'}`)")
-        books_mark = (f"({board['books_entries']} entries, head "
-                      f"`{board['books_head']}`)")
-        if filename == "OPEN-BOOKS.md":
-            ok = books_mark in text
-        else:  # BOARD.md / LEDGER.md carry both source markers
-            ok = ledger_mark in text and books_mark in text
-        return data if ok else None
+        return verified_public_doc(self.public_dir, filename)
 
     def disk_low(self, threshold_bytes: int = 200 * 1024 * 1024) -> bool:
         """True when the data disk has <200 MB free (doctor FAIL line).
@@ -1659,6 +1619,17 @@ class GharBaseApp:
                        "lock everyone out.")
         for entry in manifest.get("files", []):
             rel = entry.get("restore_path", "")
+            # Audit5 M1: judge the canonical spelling. "./config.json"
+            # and "./backups/x" name the same targets as the plain
+            # paths; a "." or empty segment must not slip the
+            # preserved-path check below (verify_backup refuses such
+            # spellings too -- defence in depth). ".." never restores.
+            parts = [p for p in str(rel).split("/") if p not in ("", ".")]
+            if ".." in parts:
+                raise _err(400, "backup_invalid",
+                           f"Backup contains a path restore must never "
+                           f"replace: {rel}")
+            rel = "/".join(parts)
             # Task 68: old CLI archives may carry rate.db / *.lock /
             # sidecars. restore_backup hash-verifies then ignores
             # them, so they never reach the live tree -- allow the
@@ -2535,7 +2506,8 @@ def _make_handler(app: GharBaseApp):
             if not body:
                 return {}
             try:
-                payload = json.loads(body.decode("utf-8"))
+                payload = json.loads(body.decode("utf-8"),
+                                     parse_constant=_reject_json_constant)
             except (ValueError, UnicodeDecodeError, RecursionError):
                 raise _err(400, "bad_json",
                            "Request body is not valid JSON.") from None
@@ -3715,6 +3687,15 @@ def _make_handler(app: GharBaseApp):
                         raise _err(400, exc.code, exc.message_en,
                                    exc.message_hinglish,
                                    exc.message_hi) from None
+                    # Audit5 M5: an API key importing reference
+                    # values must hold read scope on the target
+                    # table(s) actually mapped, on preview AND
+                    # execute -- otherwise insert errors probe
+                    # target-row existence the key cannot read.
+                    self._require_key_read_targets(
+                        name, actor,
+                        only_columns={v for v in
+                                      plan["mapping"].values() if v})
                     public = {k: v for k, v in plan.items()
                               if k != "valid_rows"}
                     public["table"] = name
@@ -3824,7 +3805,8 @@ def _make_handler(app: GharBaseApp):
                             raise _err(400, "validation",
                                        "filter must be column:op:value")
                         try:
-                            value = json.loads(bits[2])
+                            value = json.loads(bits[2],
+                                               parse_constant=_reject_json_constant)
                         except (ValueError, RecursionError):
                             value = bits[2]
                         filters.append((bits[0], bits[1], value))

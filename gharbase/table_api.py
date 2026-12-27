@@ -673,8 +673,22 @@ class TableAPI:
             '"table_name" TEXT NOT NULL, '
             '"column_name" TEXT NOT NULL, '
             '"row_id" INTEGER NOT NULL, '
+            '"owner_id" TEXT NOT NULL DEFAULT \'\', '
             '"folded" TEXT, '
             'UNIQUE ("table_name", "column_name", "row_id"))')
+        # Audit5 M1: owner-partition the shadow. Pre-fix databases
+        # gain the column here; _ensure_hindi_index detects the old
+        # triggers and backfills owner_id from the base table.
+        shadow_cols = {r[1] for r in self._conn.execute(
+            'PRAGMA table_info("gb_hi_shadow")')}
+        if "owner_id" not in shadow_cols:
+            self._conn.execute(
+                'ALTER TABLE "gb_hi_shadow" ADD COLUMN '
+                '"owner_id" TEXT NOT NULL DEFAULT \'\'')
+        self._conn.execute(
+            'CREATE INDEX IF NOT EXISTS "gb_hi_shadow_owner_idx" '
+            'ON "gb_hi_shadow" '
+            '("table_name", "column_name", "owner_id", "row_id")')
         if not self._fts_available:
             return not shadow_existed
         fts_existed = self._conn.execute(
@@ -734,11 +748,14 @@ class TableAPI:
         for col in cols:
             self._conn.execute(
                 'INSERT INTO "gb_hi_shadow" '
-                '("table_name", "column_name", "row_id", "folded") '
-                f'SELECT ?, ?, "id", gb_hi_fold({_quote(col)}) '
+                '("table_name", "column_name", "row_id", "owner_id", '
+                '"folded") '
+                f'SELECT ?, ?, "id", "owner_id", '
+                f'gb_hi_fold({_quote(col)}) '
                 f'FROM {_quote(name)} WHERE 1 '
                 'ON CONFLICT ("table_name", "column_name", "row_id") '
-                'DO UPDATE SET "folded" = excluded."folded"',
+                'DO UPDATE SET "folded" = excluded."folded", '
+                '"owner_id" = excluded."owner_id"',
                 (name, col))
 
     def _ensure_hindi_index(self, meta: dict,
@@ -755,30 +772,41 @@ class TableAPI:
         shadow_new = self._ensure_hindi_shadow_store()
         name = meta["name"]
         prefix = "gb_hi_t_" + name  # not gb_hi_: a table named "shadow" would collide with the store triggers
-        existing = {r[0] for r in self._conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+        trigger_sql = {r[0]: (r[1] or "") for r in self._conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' "
             "AND name IN (?, ?, ?)",
             (prefix + "_ai", prefix + "_ad", prefix + "_au"))}
+        existing = set(trigger_sql)
+        if existing and not all(
+                '"owner_id"' in trigger_sql.get(prefix + suffix, "")
+                for suffix in ("_ai", "_au")):
+            # Pre-Audit5 triggers do not maintain owner_id: replace
+            # them and backfill below (existing cleared).
+            for trig in existing:
+                self._conn.execute(f"DROP TRIGGER IF EXISTS {_quote(trig)}")
+            existing = set()
         # Table/column names passed the identifier allowlist, so they
         # are safe as string literals here (no quote can appear).
         values = ", ".join(
-            f"('{name}', '{col}', new.\"id\", "
+            f"('{name}', '{col}', new.\"id\", new.\"owner_id\", "
             f"gb_hi_fold(new.{_quote(col)}))" for col in cols)
         upserts = " ".join(
             'INSERT INTO "gb_hi_shadow" '
-            '("table_name", "column_name", "row_id", "folded") '
+            '("table_name", "column_name", "row_id", "owner_id", '
+            '"folded") '
             f"VALUES ('{name}', '{col}', new.\"id\", "
-            f"gb_hi_fold(new.{_quote(col)})) "
+            f"new.\"owner_id\", gb_hi_fold(new.{_quote(col)})) "
             'ON CONFLICT ("table_name", "column_name", "row_id") '
-            'DO UPDATE SET "folded" = excluded."folded";'
+            'DO UPDATE SET "folded" = excluded."folded", '
+            '"owner_id" = excluded."owner_id";'
             for col in cols)
-        col_list = ", ".join(_quote(c) for c in cols)
+        col_list = ", ".join(_quote(c) for c in cols) + ', "owner_id"'
         self._conn.execute(
             f"CREATE TRIGGER IF NOT EXISTS {_quote(prefix + '_ai')} "
             f"AFTER INSERT ON {_quote(name)} BEGIN "
             f'INSERT INTO "gb_hi_shadow" '
-            f'("table_name", "column_name", "row_id", "folded") '
-            f"VALUES {values}; END")
+            f'("table_name", "column_name", "row_id", "owner_id", '
+            f'"folded") VALUES {values}; END')
         self._conn.execute(
             f"CREATE TRIGGER IF NOT EXISTS {_quote(prefix + '_ad')} "
             f"AFTER DELETE ON {_quote(name)} BEGIN "
@@ -825,7 +853,8 @@ class TableAPI:
         try:
             row = conn.execute(
                 "SELECT COUNT(*) FROM sqlite_master WHERE "
-                "(type = 'table' AND name = 'gb_hi_shadow') OR "
+                "(type = 'table' AND name = 'gb_hi_shadow' "
+                "AND sql LIKE '%owner_id%') OR "
                 "(type = 'trigger' AND name IN (?, ?, ?))",
                 ("gb_hi_t_" + meta["name"] + "_ai",
                  "gb_hi_t_" + meta["name"] + "_ad",
@@ -2401,10 +2430,18 @@ class TableAPI:
                     f'WHERE {verify}))')
                 params.extend(owner_params + verify_params)
                 continue
+            # Audit5 M1: owner-scoped actors never touch the global
+            # FTS postings (work + timing oracle over other owners'
+            # rows). They scan only their own shadow partition via
+            # gb_hi_shadow_owner_idx, bounded by the visible-row
+            # cap. Admin/public visibility is the whole table, so
+            # the FTS path stays correct and bounded there.
+            owner_scoped = (not actor.is_admin
+                            and bool(meta["owner_only"]))
             eligible = [n for n in needles if len(n) >= 3] \
-                if fts_ready else []
+                if fts_ready and not owner_scoped else []
             rest = [n for n in needles if n not in eligible] \
-                if fts_ready else list(needles)
+                if fts_ready and not owner_scoped else list(needles)
             branches = []
             if eligible:
                 # One MATCH for all eligible needles (OR = any needle
@@ -2428,15 +2465,20 @@ class TableAPI:
                 params.extend([match, meta["name"], col_name]
                               + verify_params)
             if rest:
-                # No trigram for <3-char needles: verify on the
-                # shadow directly. Still no Python fold per row.
+                # No trigram for <3-char needles (or owner-scoped,
+                # Audit5 M1): verify on the shadow partition
+                # directly. Still no Python fold per row.
                 verify, verify_params = self._hi_verify(
                     's."folded"', rest)
+                owner_sql = ('AND s."owner_id" = ? '
+                             if owner_scoped else '')
                 branches.append(
                     '("id" IN (SELECT s."row_id" FROM "gb_hi_shadow" s '
                     'WHERE s."table_name" = ? AND s."column_name" = ? '
-                    f'AND {verify}))')
-                params.extend([meta["name"], col_name] + verify_params)
+                    f'{owner_sql}AND {verify}))')
+                params.extend([meta["name"], col_name]
+                              + ([actor.user_id] if owner_scoped else [])
+                              + verify_params)
             clauses.append("(" + " OR ".join(branches) + ")")
         return " AND ".join(clauses), params
 

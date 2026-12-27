@@ -494,6 +494,9 @@ class EmailOtpService:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Audit5 M3: BEGIN IMMEDIATE blocks (briefly) instead of
+        # erroring when another instance holds the write lock.
+        self._conn.execute("PRAGMA busy_timeout = 5000")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             cols = {row[1] for row in
@@ -600,22 +603,29 @@ class EmailOtpService:
         # and the previous still-valid code are both preserved; the
         # pending code itself never verifies.
         with self._lock:
-            self._conn.execute(
-                "DELETE FROM otp_codes WHERE pending=1 AND created_at<?",
-                (now - 120,))
-            self._check_issue_limit(buckets, now)
-            cur = self._conn.execute(
-                "INSERT INTO otp_codes(purpose, email, code_hash, "
-                "created_at, expires_at, pending) VALUES (?,?,?,?,?,1)",
-                (purpose, email, self._code_hash(purpose, email, code),
-                 now, now + self.otp_ttl_seconds))
-            pending_id = cur.lastrowid
-            issue_ids = []
-            for bucket in buckets:
+            # Audit5 M3: issue-limit check + reservation are one
+            # cross-instance transaction, not per-instance only.
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute(
+                    "DELETE FROM otp_codes WHERE pending=1 AND created_at<?",
+                    (now - 120,))
+                self._check_issue_limit(buckets, now)
                 cur = self._conn.execute(
-                    "INSERT INTO otp_issues(bucket, issued_at) VALUES (?,?)",
-                    (bucket, now))
-                issue_ids.append(cur.lastrowid)
+                    "INSERT INTO otp_codes(purpose, email, code_hash, "
+                    "created_at, expires_at, pending) VALUES (?,?,?,?,?,1)",
+                    (purpose, email, self._code_hash(purpose, email, code),
+                     now, now + self.otp_ttl_seconds))
+                pending_id = cur.lastrowid
+                issue_ids = []
+                for bucket in buckets:
+                    cur = self._conn.execute(
+                        "INSERT INTO otp_issues(bucket, issued_at) "
+                        "VALUES (?,?)", (bucket, now))
+                    issue_ids.append(cur.lastrowid)
+            except BaseException:
+                self._conn.rollback()
+                raise
             self._conn.commit()
         try:
             message_id = self.transport.send(msg)
@@ -654,23 +664,32 @@ class EmailOtpService:
         code = code.strip()
         now = self._clock()
         with self._lock:
+            # Audit5 M3: BEGIN IMMEDIATE serialises read-check-write
+            # across instances; the CAS updates below are the second
+            # line of defence. Exactly one verify can succeed.
+            self._conn.execute("BEGIN IMMEDIATE")
             row = self._conn.execute(
                 "SELECT * FROM otp_codes WHERE purpose=? AND email=? "
                 "AND used_at IS NULL AND pending=0 ORDER BY id DESC LIMIT 1",
                 (purpose, email)).fetchone()
             if row is None or now > row["expires_at"] \
                     or row["attempts"] >= self.otp_max_attempts:
+                self._conn.rollback()
                 self._audit("otp.verify", "denied", purpose)
                 return False
             ok = hmac.compare_digest(
                 row["code_hash"], self._code_hash(purpose, email, code))
             if ok:
-                self._conn.execute(
-                    "UPDATE otp_codes SET used_at=? WHERE id=?",
-                    (now, row["id"]))
+                cursor = self._conn.execute(
+                    "UPDATE otp_codes SET used_at=? WHERE id=? "
+                    "AND used_at IS NULL AND pending=0 "
+                    "AND attempts<?",
+                    (now, row["id"], self.otp_max_attempts))
+                ok = cursor.rowcount == 1
             else:
                 self._conn.execute(
-                    "UPDATE otp_codes SET attempts=attempts+1 WHERE id=?",
+                    "UPDATE otp_codes SET attempts=attempts+1 "
+                    "WHERE id=? AND used_at IS NULL AND pending=0",
                     (row["id"],))
             self._conn.commit()
         self._audit("otp.verify", "success" if ok else "denied", purpose)

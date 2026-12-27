@@ -58,6 +58,7 @@ __all__ = [
     "preview_csv",
     "coerce_cell",
     "formula_safe_cell",
+    "cell_is_formula",
 ]
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -149,82 +150,7 @@ def _detect_delimiter(header_line: str) -> str:
     return best
 
 
-def parse_csv_bytes(data: bytes) -> dict:
-    """Parse CSV bytes -> {headers, rows, delimiter, skipped_empty}.
-
-    ``rows`` is a list of ``(line_number, [cells])`` where the line
-    number is the PHYSICAL spreadsheet line the row starts on —
-    leading blank lines and multiline quoted cells count, so an
-    error points at the line the user actually sees (Audit3 L4).
-    Fatal shape problems raise CsvImportError; per-row shape
-    problems are returned as ``shape_errors`` so one short row
-    never hides the rest of the file.
-    """
-    if not isinstance(data, (bytes, bytearray)):
-        raise _fatal("csv_invalid", "CSV data must be bytes.",
-                     "CSV data सही नहीं है।", "CSV data sahi nahi hai.")
-    if len(data) == 0:
-        raise _fatal("csv_empty", "The CSV file is empty.",
-                     "CSV फ़ाइल खाली है।", "CSV file khali hai.")
-    if len(data) > MAX_IMPORT_BYTES:
-        raise _fatal(
-            "csv_too_large",
-            f"CSV file is too large for import "
-            f"(max {MAX_IMPORT_BYTES // (1024 * 1024)} MiB). "
-            f"Split it into smaller files.",
-            "CSV फ़ाइल import के लिए बहुत बड़ी है (ज़्यादा से ज़्यादा "
-            "5 MiB)। इसे छोटे हिस्सों में बाँटकर import करो।",
-            "CSV file import ke liye bahut badi hai (zyada se zyada "
-            "5 MiB). Ise chhote hisson me baantkar import karo.")
-    try:
-        text = bytes(data).decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise _fatal(
-            "csv_encoding",
-            "The CSV file is not UTF-8. In Excel use "
-            "'CSV UTF-8 (Comma delimited)' when saving.",
-            "CSV फ़ाइल UTF-8 में नहीं है। Excel में save करते समय "
-            "'CSV UTF-8' चुनो, फिर import करो।",
-            "CSV file UTF-8 me nahi hai. Excel me save karte samay "
-            "'CSV UTF-8' chuno, phir import karo.") from None
-    if "\x00" in text:
-        raise _fatal("csv_invalid", "The CSV file contains NUL bytes.",
-                     "CSV फ़ाइल खराब है (NUL byte मिला)।",
-                     "CSV file kharab hai (NUL byte mila).")
-    lines = text.splitlines()
-    first = next((ln for ln in lines if ln.strip()), "")
-    if not first:
-        raise _fatal("csv_empty", "The CSV file has no header row.",
-                     "CSV फ़ाइल में header वाली पहली line नहीं है।",
-                     "CSV file me header wali pehli line nahi hai.")
-    delimiter = _detect_delimiter(first)
-    # Track physical lines via reader.line_num (lines consumed so
-    # far): a row starts on the line after the previous row ended,
-    # which counts blank lines and multiline quoted cells (L4).
-    raw_rows: list[tuple[int, list[str]]] = []
-    try:
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter,
-                            strict=True)
-        previous_end = 0
-        for cells in reader:
-            raw_rows.append((previous_end + 1, cells))
-            previous_end = reader.line_num
-    except csv.Error as exc:
-        raise _fatal(
-            "csv_invalid",
-            f"The CSV file could not be parsed ({exc}). Check for "
-            f"unclosed quotes.",
-            "CSV फ़ाइल पढ़ी नहीं जा सकी। बंद न हुए quote (\") जाँचो।",
-            "CSV file padhi nahi ja saki. Band na hue quote jaancho."
-        ) from None
-    # Drop leading blank lines; header is the first non-blank row.
-    while raw_rows and not any(c.strip() for c in raw_rows[0][1]):
-        raw_rows.pop(0)
-    if not raw_rows:
-        raise _fatal("csv_empty", "The CSV file has no header row.",
-                     "CSV फ़ाइल में header वाली पहली line नहीं है।",
-                     "CSV file me header wali pehli line nahi hai.")
-    headers = [h.strip() for h in raw_rows[0][1]]
+def _validate_headers(headers: list[str]) -> None:
     if any(len(h) > MAX_HEADER_CHARS for h in headers):
         # Never echo the oversized header back (Audit3 L5).
         raise _fatal(
@@ -268,44 +194,142 @@ def parse_csv_bytes(data: bytes) -> dict:
                 f"Header {_shown(header)} do baar hai. Ek ka naam "
                 f"badlo.")
         seen[key] = header
+
+
+def parse_csv_bytes(data: bytes) -> dict:
+    """Parse CSV bytes -> {headers, rows, delimiter, skipped_empty}.
+
+    ``rows`` is a list of ``(line_number, [cells])`` where the line
+    number is the PHYSICAL spreadsheet line the row starts on —
+    leading blank lines and multiline quoted cells count, so an
+    error points at the line the user actually sees (Audit3 L4).
+    Fatal shape problems raise CsvImportError; per-row shape
+    problems are returned as ``shape_errors`` so one short row
+    never hides the rest of the file.
+    """
+    if not isinstance(data, (bytes, bytearray)):
+        raise _fatal("csv_invalid", "CSV data must be bytes.",
+                     "CSV data सही नहीं है।", "CSV data sahi nahi hai.")
+    if len(data) == 0:
+        raise _fatal("csv_empty", "The CSV file is empty.",
+                     "CSV फ़ाइल खाली है।", "CSV file khali hai.")
+    if len(data) > MAX_IMPORT_BYTES:
+        raise _fatal(
+            "csv_too_large",
+            f"CSV file is too large for import "
+            f"(max {MAX_IMPORT_BYTES // (1024 * 1024)} MiB). "
+            f"Split it into smaller files.",
+            "CSV फ़ाइल import के लिए बहुत बड़ी है (ज़्यादा से ज़्यादा "
+            "5 MiB)। इसे छोटे हिस्सों में बाँटकर import करो।",
+            "CSV file import ke liye bahut badi hai (zyada se zyada "
+            "5 MiB). Ise chhote hisson me baantkar import karo.")
+    try:
+        text = bytes(data).decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise _fatal(
+            "csv_encoding",
+            "The CSV file is not UTF-8. In Excel use "
+            "'CSV UTF-8 (Comma delimited)' when saving.",
+            "CSV फ़ाइल UTF-8 में नहीं है। Excel में save करते समय "
+            "'CSV UTF-8' चुनो, फिर import करो।",
+            "CSV file UTF-8 me nahi hai. Excel me save karte samay "
+            "'CSV UTF-8' chuno, phir import karo.") from None
+    if "\x00" in text:
+        raise _fatal("csv_invalid", "The CSV file contains NUL bytes.",
+                     "CSV फ़ाइल खराब है (NUL byte मिला)।",
+                     "CSV file kharab hai (NUL byte mila).")
+    # Audit5 M2: stream the reader once, capping DURING iteration.
+    # The old code materialised every raw row first, so a <=5 MiB
+    # file of ~2.6M short/blank rows built millions of lists/error
+    # dicts before the 10,000-row cap ever fired. Now data rows
+    # (valid + shape-error) and skipped blank rows are each capped
+    # at MAX_IMPORT_ROWS while scanning; memory stays bounded by
+    # the caps, never by the physical line count.
+    first = ""
+    for ln in io.StringIO(text):
+        if ln.strip():
+            first = ln
+            break
+    if not first:
+        raise _fatal("csv_empty", "The CSV file has no header row.",
+                     "CSV फ़ाइल में header वाली पहली line नहीं है।",
+                     "CSV file me header wali pehli line nahi hai.")
+    delimiter = _detect_delimiter(first)
+
+    def _too_many():
+        return _fatal(
+            "csv_too_many_rows",
+            f"Too many rows for one import "
+            f"(max {MAX_IMPORT_ROWS:,}). Split the file.",
+            f"एक import में बहुत ज़्यादा rows हैं (ज़्यादा से "
+            f"ज़्यादा {MAX_IMPORT_ROWS:,})। फ़ाइल बाँटकर import करो।",
+            f"Ek import me bahut zyada rows hain (zyada se zyada "
+            f"{MAX_IMPORT_ROWS:,}). File baantkar import karo.")
+
+    headers = None
     rows: list[tuple[int, list[str]]] = []
     shape_errors: list[dict] = []
     skipped_empty = 0
-    for index, cells in raw_rows[1:]:
-        if not any(c.strip() for c in cells):
-            skipped_empty += 1
-            continue
-        if len(cells) != len(headers):
-            shape_errors.append(_row_error(
-                index, None, None, None,
-                f"Row has {len(cells)} cells, header has "
-                f"{len(headers)}. Fix the commas/quotes in this row.",
-                f"इस row में {len(cells)} ख़ाने हैं, header में "
-                f"{len(headers)}। इस row के comma/quote ठीक करो।"))
-            continue
-        # The per-cell cap applies to unmapped cells too (L5): an
-        # ignored column must not smuggle unbounded echo/memory.
-        oversized = next(
-            (i for i, c in enumerate(cells)
-             if len(c) > MAX_CELL_CHARS), None)
-        if oversized is not None:
-            shape_errors.append(_row_error(
-                index, headers[oversized], None, cells[oversized],
-                f"Cell is too long (max {MAX_CELL_CHARS:,} "
-                f"characters).",
-                f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
-                f"{MAX_CELL_CHARS:,} अक्षर)।"))
-            continue
-        rows.append((index, cells))
-        if len(rows) + len(shape_errors) > MAX_IMPORT_ROWS:
-            raise _fatal(
-                "csv_too_many_rows",
-                f"Too many rows for one import "
-                f"(max {MAX_IMPORT_ROWS:,}). Split the file.",
-                f"एक import में बहुत ज़्यादा rows हैं (ज़्यादा से "
-                f"ज़्यादा {MAX_IMPORT_ROWS:,})। फ़ाइल बाँटकर import करो।",
-                f"Ek import me bahut zyada rows hain (zyada se zyada "
-                f"{MAX_IMPORT_ROWS:,}). File baantkar import karo.")
+    leading_empty = 0
+    data_rows = 0
+    try:
+        reader = csv.reader(io.StringIO(text), delimiter=delimiter,
+                            strict=True)
+        previous_end = 0
+        for cells in reader:
+            index = previous_end + 1
+            previous_end = reader.line_num
+            if headers is None:
+                if not any(c.strip() for c in cells):
+                    leading_empty += 1
+                    if leading_empty > MAX_IMPORT_ROWS:
+                        raise _too_many()
+                    continue
+                headers = [h.strip() for h in cells]
+                _validate_headers(headers)
+                continue
+            if not any(c.strip() for c in cells):
+                skipped_empty += 1
+                if skipped_empty > MAX_IMPORT_ROWS:
+                    raise _too_many()
+                continue
+            data_rows += 1
+            if data_rows > MAX_IMPORT_ROWS:
+                raise _too_many()
+            if len(cells) != len(headers):
+                shape_errors.append(_row_error(
+                    index, None, None, None,
+                    f"Row has {len(cells)} cells, header has "
+                    f"{len(headers)}. Fix the commas/quotes in this row.",
+                    f"इस row में {len(cells)} ख़ाने हैं, header में "
+                    f"{len(headers)}। इस row के comma/quote ठीक करो।"))
+                continue
+            # The per-cell cap applies to unmapped cells too (L5): an
+            # ignored column must not smuggle unbounded echo/memory.
+            oversized = next(
+                (i for i, c in enumerate(cells)
+                 if len(c) > MAX_CELL_CHARS), None)
+            if oversized is not None:
+                shape_errors.append(_row_error(
+                    index, headers[oversized], None, cells[oversized],
+                    f"Cell is too long (max {MAX_CELL_CHARS:,} "
+                    f"characters).",
+                    f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
+                    f"{MAX_CELL_CHARS:,} अक्षर)।"))
+                continue
+            rows.append((index, cells))
+    except csv.Error as exc:
+        raise _fatal(
+            "csv_invalid",
+            f"The CSV file could not be parsed ({exc}). Check for "
+            f"unclosed quotes.",
+            "CSV फ़ाइल पढ़ी नहीं जा सकी। बंद न हुए quote (\") जाँचो।",
+            "CSV file padhi nahi ja saki. Band na hue quote jaancho."
+        ) from None
+    if headers is None:
+        raise _fatal("csv_empty", "The CSV file has no header row.",
+                     "CSV फ़ाइल में header वाली पहली line नहीं है।",
+                     "CSV file me header wali pehli line nahi hai.")
     return {"headers": headers, "rows": rows, "delimiter": delimiter,
             "skipped_empty_rows": skipped_empty,
             "shape_errors": shape_errors}
@@ -638,7 +662,10 @@ def preview_csv(data: bytes, columns: list[dict],
                     f"ज़रूरी column {_shown(col['name'])} जुड़ा नहीं है।"))
         if row_errors:
             error_count += len(row_errors)
-            errors.extend(row_errors)
+            # Audit5 M2: exact count, bounded storage.
+            if len(errors) < MAX_ERRORS_REPORTED:
+                errors.extend(
+                    row_errors[:MAX_ERRORS_REPORTED - len(errors)])
         else:
             valid.append((line, row_data))
     return {
@@ -669,6 +696,25 @@ def preview_csv(data: bytes, columns: list[dict],
     }
 
 
+def cell_is_formula(text: Any) -> bool:
+    """Audit5 M4: THE shared spreadsheet-formula predicate.
+
+    Upload jail (storage.py) and CSV export both use this exact
+    rule: after any whitespace/control/BOM prefix a spreadsheet may
+    skip, a leading ``=``, ``@`` or ``|``, or a non-numeric ``+``/``-``
+    (Devanagari digits count as digits), is a formula. Plain signed
+    numbers are data."""
+    if not isinstance(text, str):
+        return False
+    stripped = _FORMULA_LEAD_RE.sub("", text, count=1)
+    if not stripped:
+        return False
+    if stripped[0] in ("=", "@", "|"):
+        return True
+    return stripped[0] in ("+", "-") and not _REAL_RE.match(
+        _ascii_digits(stripped))
+
+
 def formula_safe_cell(value: Any) -> str:
     """Render one value for CSV EXPORT without formula injection.
 
@@ -688,10 +734,6 @@ def formula_safe_cell(value: Any) -> str:
         return repr(value)
     text = value if isinstance(value, str) else json.dumps(
         value, ensure_ascii=False)
-    stripped = _FORMULA_LEAD_RE.sub("", text, count=1)
-    if stripped and stripped[0] in ("=", "@", "|"):
-        return "'" + text
-    if stripped and stripped[0] in ("+", "-") and not _REAL_RE.match(
-            _ascii_digits(stripped)):
+    if cell_is_formula(text):
         return "'" + text
     return text

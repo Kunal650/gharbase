@@ -64,6 +64,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -506,14 +507,29 @@ class ApiKeyService:
         if ttl_seconds is ...:
             ttl_seconds = DEFAULT_TTL_SECONDS
         if expires_at is not None:
+            # Audit5 M1: NaN comparisons are all False and SQLite
+            # stores NaN as NULL (= never expires), so a member could
+            # mint an immortal key with ttl/expires_at = NaN. Only a
+            # finite expiry (or explicit None, admin-only) is valid.
+            if isinstance(expires_at, bool) or not isinstance(
+                    expires_at, (int, float)) \
+                    or not math.isfinite(expires_at):
+                raise ValidationError(
+                    "expires_at must be a finite epoch time or None")
             expiry = float(expires_at)
         elif ttl_seconds is None:
             expiry = None
         else:
             if isinstance(ttl_seconds, bool) or not isinstance(
-                    ttl_seconds, (int, float)) or ttl_seconds <= 0:
-                raise ValidationError("ttl_seconds must be positive or None")
+                    ttl_seconds, (int, float)) \
+                    or not math.isfinite(ttl_seconds) \
+                    or ttl_seconds <= 0:
+                raise ValidationError(
+                    "ttl_seconds must be positive and finite, or None")
             expiry = now + float(ttl_seconds)
+            if not math.isfinite(expiry):
+                raise ValidationError(
+                    "ttl_seconds must be positive and finite, or None")
         if expiry is not None and expiry <= now:
             raise ValidationError("expiry must be in the future")
         # Audit2 M1 actor caps: a member session (possibly stolen) must

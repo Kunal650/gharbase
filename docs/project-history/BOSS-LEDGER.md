@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **180 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **186 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -221,11 +221,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | PASS (Audit5 re-audit snapshot) | 2026-12-27 |
 | 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | PASS (validator 22/22 templates) | 2026-12-27 |
 | 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | PASS (reader-pool flaky hardened) | 2026-12-27 |
-| 209 | Merge engineer | Merge v23 (UNCOUNTED) | wave27/task209-merge-v23/ | RUNNING | 2026-12-28 |
-| 210 | QA engineer | Clean-clone v23 (UNCOUNTED) | wave27/task210-clean-clone/ | RUNNING | 2026-12-28 |
-| 211 | Security engineer | Audit5 Lows batch 1 | wave27/task211-lows1/ | RUNNING | 2026-12-28 |
-| 212 | Security engineer | Audit5 Lows batch 2 | wave27/task212-lows2/ | RUNNING | 2026-12-28 |
-| 213 | Auditor | Audit5 final re-audit | wave27/task213-reaudit/ | RUNNING | 2026-12-28 |
-| 214 | Template engineer | Tailor-plus + laundry templates | wave27/task214-templates/ | RUNNING | 2026-12-28 |
-| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | RUNNING | 2026-12-28 |
-| 216 | Platform engineer | Load v5 merged | wave27/task216-load5/ | RUNNING | 2026-12-28 |
+| 209 | Merge engineer | Merge v23 (UNCOUNTED) | wave27/task209-merge-v23/ | DONE-UNCOUNTED (canonical v23 board 180) | 2026-12-28 |
+| 210 | QA engineer | Clean-clone v23 (UNCOUNTED) | wave27/task210-clean-clone/ | DONE-UNCOUNTED (v22 39/39) | 2026-12-28 |
+| 211 | Security engineer | Audit5 Lows batch 1 | wave27/task211-lows1/ | PASS (Audit5 Lows batch1) | 2026-12-28 |
+| 212 | Security engineer | Audit5 Lows batch 2 | wave27/task212-lows2/ | PASS (Audit5+4 Lows batch2) | 2026-12-28 |
+| 213 | Auditor | Audit5 final re-audit | wave27/task213-reaudit/ | PASS (Audit5 final re-audit) | 2026-12-28 |
+| 214 | Template engineer | Tailor-plus + laundry templates | wave27/task214-templates/ | PASS (validator 24/24 templates) | 2026-12-28 |
+| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | PASS (weekly W52 prep) | 2026-12-28 |
+| 216 | Platform engineer | Load v5 merged | wave27/task216-load5/ | PASS (load v5 4078/4078) | 2026-12-28 |
+| 217 | Merge engineer | Merge v24 (UNCOUNTED) | wave28/task217-merge-v24/ | RUNNING | 2026-12-28 |
+| 218 | QA engineer | Clean-clone v24 (UNCOUNTED) | wave28/task218-clean-clone/ | RUNNING | 2026-12-28 |
+| 219 | Auditor | Audit6 scope + run | wave28/task219-audit6/ | RUNNING | 2026-12-28 |
+| 220 | Template engineer | Pet-shop + florist templates | wave28/task220-templates/ | RUNNING | 2026-12-28 |
+| 221 | Dashboard engineer | Ever-counts dashboard surfacing | wave28/task221-evercounts/ | RUNNING | 2026-12-28 |
+| 222 | Docs writer | Hindi guide 29-32 | wave28/task222-docs/ | RUNNING | 2026-12-28 |
+| 223 | QA engineer | Fuzzing round 2 | wave28/task223-fuzz2/ | RUNNING | 2026-12-28 |
+| 224 | Auditor | Padding audit 2 | wave28/task224-padding2/ | RUNNING | 2026-12-28 |

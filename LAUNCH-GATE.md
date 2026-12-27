@@ -72,8 +72,14 @@ board ledger pagination, mobile-recharge/courier templates,
 Hindi guides 25-28, browser QA3, gate re-check 16 PASS / 8 OPEN)
 into this canonical v22 tree, appended Wave 25 PASS 195-200
 (Tasks 193 and 194 uncounted, no PASS entries), and synced
-ledger/board to 174/10,000 with Blocked: 1. Audit5 Medium fixes
-are Wave 26 work, not claimed fixed here.
+ledger/board to 174/10,000 with Blocked: 1. Task 209 (Wave 27,
+uncounted routine merge) merged the Wave 26 branches (Audit5
+auth/data/platform Medium fixes, Audit5 re-audit,
+optical-safe/printing-press templates, CI flaky reader-pool fix)
+into this canonical v23 tree, appended Wave 26 PASS 203-208
+(Tasks 201 and 202 uncounted, no PASS entries), and synced
+ledger/board to 180/10,000 with Blocked: 1. Audit5 Mediums are
+fixed here; Audit5 Lows remain open (Wave 27).
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -162,7 +168,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (174/10,000, 0 users,
+- [x] Board block matches the ledger+books (180/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 201; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

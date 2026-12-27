@@ -5,8 +5,9 @@ Task 152 (Wave 19), restaurant-dhaba + tailor in Task 158 (Wave 20),
 gym + repair-shop in Task 166 (Wave 21), library + tuition-home in
 Task 173 (Wave 22), pharmacy-safe + bakery in Task 184 (Wave 23),
 jewellery-safe + hardware-store in Task 191 (Wave 24),
-mobile-recharge-shop + courier-safe in Task 197 (Wave 25).
-Twenty ready-to-load templates with
+mobile-recharge-shop + courier-safe in Task 197 (Wave 25),
+optical-safe + printing-press in Task 207 (Wave 26).
+Twenty-two ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -32,6 +33,8 @@ published; these are local files for boss verification.
 | `hardware-store/` | hw_products, hw_suppliers, hw_stock→products/suppliers, hw_customers, hw_orders→customers, hw_order_items→orders/products | products public-read/admin-write; suppliers + stock + customers + orders + order items admin-only |
 | `mobile-recharge-shop/` | rch_services, rch_operators, rch_distributors, rch_balances→operators/distributors, rch_counter_sales→services, rch_accessory_stock→distributors | services public-read/admin-write; operators member-read/admin-write; distributors + balances + counter totals + accessory stock admin-only; **no customer table, no customer mobile number/OTP/PIN/bank/money-transfer record by design** |
 | `courier-safe/` | cour_services, cour_branches, cour_partners, cour_bookings→services/branches, cour_tracking_moves→bookings/branches, cour_counter_sales | services public-read/admin-write; branches member-read/admin-write; partners + bookings + tracking + counter totals admin-only; **no sender/receiver name, phone, address, parcel contents, declared value or COD record by design** |
+| `optical-safe/` | opt_categories, opt_frames→categories, opt_suppliers, opt_stock→frames/suppliers, opt_lab_jobs→frames, opt_counter_sales | frames public-read/admin-write; categories member-read/admin-write; suppliers + stock + lab jobs + counter totals admin-only; **no customer table, no eye prescription/medical record by design** |
+| `printing-press/` | print_services, print_machines, print_suppliers, print_materials→suppliers, print_jobs→services/machines, print_counter_sales | services public-read/admin-write; machines member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no print file/content record by design** |
 
 Each template directory holds:
 
@@ -53,7 +56,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all twenty:
+Design rules across all twenty-two:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -64,7 +67,8 @@ Design rules across all twenty:
   list, the repair price list, the library book list and the
   tuition subject/fee list, the bakery item list, the
 hardware product list, the recharge service list and the
-courier service list (all admin-write,
+courier service list, the
+optical frame list and the printing service list (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

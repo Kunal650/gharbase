@@ -90,9 +90,11 @@ from typing import BinaryIO, Iterable, Optional, Union
 from urllib.parse import quote
 
 try:
+    from .csv_import import cell_is_formula
     from .identity import (canonical_owner_id, chmod_sqlite_files,
                            prepare_private_sqlite)
 except ImportError:  # standalone module use (copied out of the package)
+    from csv_import import cell_is_formula
     from identity import (canonical_owner_id, chmod_sqlite_files,
                           prepare_private_sqlite)
 
@@ -868,39 +870,42 @@ class UploadJail:
 
     @staticmethod
     def _csv_has_formula(text: str) -> bool:
-        """Audit L4: a cell a spreadsheet would execute as a formula.
+        """Audit L4 + Audit5 M3/M4: formula check, shared predicate.
 
-        Leading whitespace/tab is stripped by spreadsheet importers, so
-        it is stripped here too. Plain signed numbers ("-5", "+3.14")
-        are data, not formulas, and stay allowed; "-2+3+cmd|..." is not
-        a plain number and is refused. Comma, semicolon, tab and pipe delimiters
-        are all checked (Audit3: import accepts all four, so the jail
-        must too; Indian Excel locales often use semicolons).
-        """
-        plain_number = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+        Kept for callers/tests holding text already; file/archive
+        validation streams via _csv_stream_has_formula instead of
+        loading whole CSVs into RAM. Comma, semicolon, tab and pipe
+        delimiters are all checked (import accepts all four)."""
+        return UploadJail._csv_stream_has_formula(
+            lambda: io.StringIO(text))
+
+    @staticmethod
+    def _csv_stream_has_formula(open_text) -> bool:
+        """Stream a CSV (one bounded pass per delimiter) and refuse
+        any cell the shared cell_is_formula predicate flags --
+        exactly the export rule, incl. ``|`` and form-feed/NBSP/
+        BOM/control prefixes (Audit5 M4). ``open_text()`` must
+        return a fresh text stream per pass; nothing is buffered
+        whole (Audit5 M3). Unparseable CSV: refuse, do not guess."""
         for delimiter in (",", ";", "\t", "|"):
             try:
-                rows = csv.reader(io.StringIO(text), delimiter=delimiter)
-                for row in rows:
-                    for cell in row:
-                        stripped = cell.strip(" \t\r\n")
-                        if not stripped:
-                            continue
-                        if stripped[0] in ("=", "@"):
-                            return True
-                        if stripped[0] in ("+", "-") and \
-                                not plain_number.match(stripped):
-                            return True
-            except csv.Error:
-                return True  # unparseable CSV: refuse, do not guess
+                with open_text() as handle:
+                    for row in csv.reader(handle, delimiter=delimiter):
+                        for cell in row:
+                            if cell_is_formula(cell):
+                                return True
+            except (csv.Error, UnicodeDecodeError):
+                return True
         return False
 
     def _validate_csv(self, path: Path) -> None:
-        text = path.read_bytes().decode("utf-8-sig")
-        if self._csv_has_formula(text):
+        # Audit5 M3: stream from disk; never read_bytes() whole.
+        if self._csv_stream_has_formula(
+                lambda: open(path, "r", encoding="utf-8-sig",
+                             newline="")):
             raise ValidationError(
-                "CSV contains a spreadsheet formula cell (=, +, -, @); "
-                "formula injection is not allowed")
+                "CSV contains a spreadsheet formula cell "
+                "(=, +, -, @, |); formula injection is not allowed")
 
     def _validate_archive(self, path: Path, extension: str) -> list[zipfile.ZipInfo]:
         """Validate a zip-based upload; return its entries.
@@ -995,16 +1000,27 @@ class UploadJail:
                             f"dangerous file inside archive: {name!r}"
                         )
                     if inner_ext == ".csv":
-                        # Audit L4: same formula rule inside archives.
+                        # Audit L4 + Audit5 M3: same formula rule
+                        # inside archives, streamed and byte-capped
+                        # (an inner CSV may not exceed the direct
+                        # upload cap; it is never read whole into
+                        # RAM before quota accounting).
+                        if entry.file_size > self.max_file_bytes:
+                            raise UnsafeArchiveError(
+                                f"CSV inside archive exceeds size "
+                                f"cap: {name!r}")
+                        def _open_inner():
+                            raw = archive.open(entry)
+                            return io.TextIOWrapper(
+                                raw, encoding="utf-8-sig", newline="")
                         try:
-                            inner_text = archive.read(entry).decode(
-                                "utf-8-sig")
-                        except (UnicodeDecodeError, RuntimeError,
-                                zipfile.BadZipFile):
+                            has_formula = \
+                                self._csv_stream_has_formula(_open_inner)
+                        except (RuntimeError, zipfile.BadZipFile):
                             raise UnsafeArchiveError(
                                 f"unreadable CSV inside archive: "
                                 f"{name!r}") from None
-                        if self._csv_has_formula(inner_text):
+                        if has_formula:
                             raise UnsafeArchiveError(
                                 f"spreadsheet formula in CSV inside "
                                 f"archive: {name!r}")

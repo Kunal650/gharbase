@@ -1423,10 +1423,14 @@ class AuthService:
         if secret is not None:
             counter = match_totp_counter(secret, code, now)
             if counter is not None and counter > row["last_counter"]:
-                self._conn.execute(
+                # Audit5 M3: CAS so a second instance that already
+                # spent this counter cannot also succeed (replay).
+                cursor = self._conn.execute(
                     "UPDATE mfa_totp SET last_counter = ?"
-                    " WHERE user_id = ?", (counter, user_id))
-                return "totp"
+                    " WHERE user_id = ? AND last_counter < ?",
+                    (counter, user_id, counter))
+                if cursor.rowcount == 1:
+                    return "totp"
         if normalize_recovery_code(code) is not None:
             cursor = self._conn.execute(
                 "UPDATE mfa_recovery_codes SET used_at = ?"
@@ -1472,10 +1476,12 @@ class AuthService:
         if password is not None:
             self._verify_user_password(user_id, password)
         with self._lock:
+            # Audit5 M3: serialise read-check-write across instances.
+            self._conn.execute("BEGIN IMMEDIATE")
             now = self._now()
             row = self._purge_expired_pending_locked(user_id, now)
-            self._conn.commit()
             if row is None or row["status"] != "pending":
+                self._conn.commit()
                 raise MfaNotEnabled(
                     "Koi pending MFA enrolment nahi hai. Pehle "
                     "enrolment shuru karo.")
@@ -1525,7 +1531,7 @@ class AuthService:
             }
 
     def _mfa_code_gate_locked(self, user_id: int, code: object,
-                              now: float) -> str:
+                              now: float, *, commit: bool = True) -> str:
         """Audit3 L4: code check with an auth-layer attempt cap for
         disable/regenerate. Caller holds _lock; commits on failure
         (and on the success reset) before returning/raising. After
@@ -1535,13 +1541,16 @@ class AuthService:
         row = self._mfa_row(user_id)
         locked_until = row["attempts_locked_until"] if row else 0
         if locked_until and locked_until > now:
-            raise InvalidMfaCode()
+            err = InvalidMfaCode()
+            err.mfa_locked = True  # type: ignore[attr-defined]
+            raise err
         if locked_until:  # lockout window passed: fresh budget
             self._conn.execute(
                 "UPDATE mfa_totp SET attempts = 0,"
                 " attempts_locked_until = 0 WHERE user_id = ?",
                 (user_id,))
-            self._conn.commit()
+            if commit:
+                self._conn.commit()
             row = self._mfa_row(user_id)
         method = self._check_mfa_code_locked(user_id, code, now)
         if method is None:
@@ -1552,7 +1561,8 @@ class AuthService:
                 "UPDATE mfa_totp SET attempts = ?,"
                 " attempts_locked_until = ? WHERE user_id = ?",
                 (attempts, lock, user_id))
-            self._conn.commit()
+            if commit:
+                self._conn.commit()
             raise InvalidMfaCode()
         self._conn.execute(
             "UPDATE mfa_totp SET attempts = 0,"
@@ -1565,11 +1575,18 @@ class AuthService:
         Other sessions and pending challenges are revoked."""
         self._verify_user_password(user_id, password)
         with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
             now = self._now()
             row = self._mfa_row(user_id)
             if row is None or row["status"] != "active":
+                self._conn.rollback()
                 raise MfaNotEnabled("MFA chalu hi nahi hai.")
-            self._mfa_code_gate_locked(user_id, code, now)
+            try:
+                self._mfa_code_gate_locked(user_id, code, now,
+                                           commit=False)
+            except InvalidMfaCode:
+                self._conn.commit()  # persist the attempt count
+                raise
             self._conn.execute(
                 "DELETE FROM mfa_totp WHERE user_id = ?", (user_id,))
             self._conn.execute(
@@ -1590,11 +1607,18 @@ class AuthService:
         every old code dies, used or not. Plaintext returned once."""
         self._verify_user_password(user_id, password)
         with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
             now = self._now()
             row = self._mfa_row(user_id)
             if row is None or row["status"] != "active":
+                self._conn.rollback()
                 raise MfaNotEnabled("MFA chalu hi nahi hai.")
-            self._mfa_code_gate_locked(user_id, code, now)
+            try:
+                self._mfa_code_gate_locked(user_id, code, now,
+                                           commit=False)
+            except InvalidMfaCode:
+                self._conn.commit()  # persist the attempt count
+                raise
             codes = self._mint_recovery_codes_locked(user_id, now)
             self._conn.commit()
             return codes
@@ -1616,12 +1640,18 @@ class AuthService:
         self._verify_user_password(admin_id, admin_password)
         if admin_id == user_id:
             with self._lock:
+                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
                 row = self._mfa_row(user_id)
                 if row is not None and row["status"] == "active":
-                    if self._check_mfa_code_locked(
-                            user_id, code, self._now()) is None:
-                        self._conn.rollback()
-                        raise InvalidMfaCode()
+                    # Audit5 L8: self-reset guesses go through the
+                    # same per-account attempt gate as disable.
+                    try:
+                        self._mfa_code_gate_locked(
+                            user_id, code, self._now(), commit=False)
+                    except InvalidMfaCode:
+                        self._conn.commit()
+                        raise
+                self._conn.commit()
         with self._lock:
             existed = self._mfa_row(user_id) is not None
             self._conn.execute(
@@ -1641,10 +1671,14 @@ class AuthService:
                            user_agent: str = "",
                            require_same_ip: bool = True) -> dict:
         """Second login step: challenge token + TOTP/recovery code ->
-        session. Wrong codes count against the challenge; at
-        mfa_max_attempts the challenge is burned and a fresh password
-        login is required. Returns the authenticate() result shape
-        plus ``mfa_method`` ('totp' or 'recovery').
+        session. Wrong codes count against the challenge AND the
+        account (Audit5 M2: mfa_max_attempts wrong guesses across
+        any challenges/IPs lock MFA guessing for
+        mfa_code_lockout_seconds; password login still reaches
+        step 2, and a correct code works again after the lockout).
+        At mfa_max_attempts the challenge is burned and a fresh
+        password login is required. Returns the authenticate()
+        result shape plus ``mfa_method`` ('totp' or 'recovery').
 
         Audit3 L3: with ``require_same_ip`` (default) a challenge
         minted from a concrete IP only completes from that same IP,
@@ -1662,6 +1696,15 @@ class AuthService:
             raise InvalidMfaCode()
         token_hash = _token_hash(challenge_token)
         with self._lock:
+            # Audit5 M3: BEGIN IMMEDIATE serialises the whole
+            # read-check-write across AuthService instances/processes
+            # on one DB, so one challenge + one code can mint exactly
+            # one session (busy_timeout makes the loser wait, then it
+            # sees the challenge gone). Audit5 M2: the code check
+            # goes through the per-account gate below, so wrong
+            # guesses count against the account across challenges
+            # and IPs, not just against one challenge.
+            self._conn.execute("BEGIN IMMEDIATE")
             now = self._now()
             row = self._conn.execute(
                 "SELECT c.*, u.email AS email, u.role AS role,"
@@ -1675,6 +1718,8 @@ class AuthService:
                         "DELETE FROM mfa_challenges WHERE token_hash = ?",
                         (token_hash,))
                     self._conn.commit()
+                else:
+                    self._conn.rollback()
                 raise InvalidMfaCode()
             if require_same_ip:
                 minted_ip = (row["ip"] or "").strip()
@@ -1683,14 +1728,24 @@ class AuthService:
                 if minted_ip not in concrete \
                         and given_ip not in concrete \
                         and minted_ip != given_ip:
+                    self._conn.rollback()
                     raise InvalidMfaCode()
             user_id = row["user_id"]
-            method = self._check_mfa_code_locked(user_id, code, now)
-            if method is None:
-                # Roll back any partial counter/recovery write (there
-                # is none on failure, but stay exact), then count the
-                # attempt; burn the challenge at the cap.
-                self._conn.rollback()
+            try:
+                method = self._mfa_code_gate_locked(
+                    user_id, code, now, commit=False)
+            except InvalidMfaCode as err:
+                if getattr(err, "mfa_locked", False):
+                    # Account lockout (Audit5 M2): refuse without
+                    # burning the challenge or counting a guess --
+                    # no code was checked. Password login still
+                    # reaches step 2; only MFA guesses are locked.
+                    self._conn.rollback()
+                    raise
+                # Wrong code: the gate already counted it against
+                # the account; count it against the challenge too
+                # and burn the challenge at its cap. One commit
+                # persists both counters atomically.
                 attempts = row["attempts"] + 1
                 if attempts >= self.config.mfa_max_attempts:
                     self._conn.execute(
@@ -1701,7 +1756,10 @@ class AuthService:
                         "UPDATE mfa_challenges SET attempts = ?"
                         " WHERE token_hash = ?", (attempts, token_hash))
                 self._conn.commit()
-                raise InvalidMfaCode()
+                raise
+            except BaseException:
+                self._conn.rollback()
+                raise
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE token_hash = ?",
                 (token_hash,))

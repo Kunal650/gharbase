@@ -47,6 +47,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import sys
 import tempfile
 import time
@@ -138,7 +139,17 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
     entries are hash-verified, then skipped -- a restored rate.db
     must not resurrect old rate-limit budgets, and a stale lock
     file must not land in the fresh tree.
+
+    Audit5 M1: canonicalise first. ``./email.db``, ``outbox//x.eml``
+    and ``./outbox/./x.eml`` name the same runtime files as their
+    plain spellings, so a ``./`` prefix must not smuggle them past
+    this check (verify_backup refuses such spellings outright; this
+    is defence in depth for callers holding an unverified manifest).
     """
+    if not isinstance(restore_rel, str):
+        return False
+    restore_rel = "/".join(
+        part for part in restore_rel.split("/") if part not in ("", "."))
     if restore_rel in ("rate.db", "email.db", "webhooks.db"):
         return True
     if restore_rel.split("/", 1)[0] in (
@@ -201,9 +212,17 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
     # Windows drive letter, e.g. "C:/evil" or "C:evil".
     if len(path) >= 2 and path[1] == ":" and path[0].isalpha():
         raise UnsafePathError(f"{what} has a drive letter: {path!r}")
-    parts = PurePosixPath(path).parts
-    if any(part in ("..", ".", "") for part in parts):
-        raise UnsafePathError(f"{what} escapes its directory: {path!r}")
+    # Audit5 M1: check the RAW segments, not PurePosixPath parts --
+    # PurePosixPath normalises "." and empty segments away, so
+    # "./config.json", "a//b", "a/./b" and "a/" used to pass here
+    # while downstream checks (is_runtime_restore_path, the app's
+    # RESTORE_PRESERVED top-segment check) saw a different path and
+    # let "./email.db" / "./config.json" / "./backups/..." through.
+    # Only the one canonical spelling create_backup writes is valid.
+    if any(part in ("..", ".", "") for part in path.split("/")):
+        raise UnsafePathError(
+            f"{what} is not a canonical relative path "
+            f"(empty, '.' or '..' segment): {path!r}")
     return path
 
 
@@ -216,10 +235,37 @@ def _is_symlink_entry(info: zipfile.ZipInfo) -> bool:
 # Hashing / SQLite helpers
 # --------------------------------------------------------------------------
 
+def _open_regular_file(path: Path):
+    """Open ``path`` for reading, refusing anything but a regular file.
+
+    Audit5 M8: a FIFO/device/socket in the data tree must never hang
+    a (scheduled) backup -- a plain ``open()`` on a FIFO blocks until
+    a writer appears. O_NONBLOCK makes the open itself return at
+    once, fstat then proves regularity before any read, and
+    O_NOFOLLOW refuses a symlink swapped in after the walk.
+    Returns a binary file object; raises BackupError otherwise.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) \
+        | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise BackupError(f"cannot read file for backup: {path}: {exc}") \
+            from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise BackupError(
+                f"refusing to back up non-regular file: {path}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def _sha256_file(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
-    with open(path, "rb") as fh:
+    with _open_regular_file(path) as fh:
         while True:
             chunk = fh.read(_CHUNK)
             if not chunk:
@@ -317,6 +363,12 @@ def create_backup(
     ``exclude`` adds fnmatch patterns (POSIX paths relative to data_dir).
     The database file and its sidecars are handled via the snapshot,
     never copied live. Symlinks in ``data_dir`` are refused.
+    Non-regular files (FIFO/device/socket) are skipped, never opened
+    (a FIFO open would hang a scheduled backup), and listed in the
+    manifest's ``skipped_non_regular`` so the gap is visible.
+    ``output_zip`` must not be the live database/config or sit in
+    the data payload area: inside ``data_dir`` only ``backups/``
+    (the app's own backup folder) is allowed (Audit5 M8).
 
     Returns the manifest dict that was written into the archive.
     The archive is written to a temp file and renamed into place, so a
@@ -326,9 +378,13 @@ def create_backup(
     if not include_secrets:
         exclude = exclude + DEFAULT_SECRET_EXCLUDES
     data_dir = Path(data_dir).resolve()
-    output_zip = Path(output_zip)
+    # Resolve once: a symlinked --out (or symlinked parent) must not
+    # alias the live database/config/payload past the checks below.
+    output_zip = Path(output_zip).resolve()
     if not data_dir.is_dir():
         raise BackupError(f"data directory does not exist: {data_dir}")
+    if output_zip.is_dir():
+        raise BackupError(f"backup output is a directory: {output_zip}")
 
     db_resolved: Path | None = None
     db_restore_rel: str | None = None
@@ -350,9 +406,52 @@ def create_backup(
             db_restore_rel = "database/" + db_resolved.name
             db_arcname = db_restore_rel
 
+    # Audit5 M8: --out must never overwrite live state or land in
+    # the payload set (where this or the next backup would read it
+    # back / replace a data file with a ZIP). Equal to the live DB
+    # (or a sidecar) or config is refused wherever they live; inside
+    # data_dir the only sanctioned spot is backups/ -- everywhere
+    # else is payload or live runtime state (email.db, outbox/...).
+    protected = {data_dir / "config.json", data_dir / "config.json.tmp"}
+    if db_resolved is not None:
+        protected.add(db_resolved)
+        protected.update(sidecars)
+    if output_zip in protected:
+        raise BackupError(
+            f"refusing to write backup over live file: {output_zip}")
+    if output_zip == data_dir or (
+            output_zip.is_relative_to(data_dir)
+            and output_zip.relative_to(data_dir).parts[:1] != ("backups",)):
+        raise BackupError(
+            f"refusing backup output inside the data directory "
+            f"(payload/live area): {output_zip}; use "
+            f"{data_dir / 'backups'} or a path outside {data_dir}")
+    if output_zip == data_dir / "backups":
+        raise BackupError(
+            f"backup output must be a file inside backups/, "
+            f"not backups itself: {output_zip}")
+    # Hardlink alias of a protected file: same inode, different name.
+    output_stat = None
+    try:
+        output_stat = os.stat(output_zip)
+    except OSError:
+        pass
+    if output_stat is not None:
+        for live in protected:
+            try:
+                live_stat = os.stat(live)
+            except OSError:
+                continue
+            if (live_stat.st_dev, live_stat.st_ino) == \
+                    (output_stat.st_dev, output_stat.st_ino):
+                raise BackupError(
+                    f"refusing to write backup over live file "
+                    f"(hardlink): {output_zip}")
+
     # Collect payload files (sorted for a stable, reviewable manifest).
     payload: list[tuple[Path, str, str]] = []  # (source, arcname, restore_rel)
     directories: list[str] = []
+    skipped_non_regular: list[str] = []
     for root, dirnames, filenames in os.walk(data_dir):
         dirnames.sort()
         root_path = Path(root)
@@ -367,17 +466,45 @@ def create_backup(
             directories.append(rel)
         for filename in sorted(filenames):
             full = root_path / filename
-            if full.is_symlink():
+            rel = full.relative_to(data_dir).as_posix()
+            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
+                continue
+            # Audit5 M8: lstat, never open, non-regular files. A FIFO
+            # (or device/socket) opened for hashing blocks forever,
+            # hanging a scheduled backup; skip it and record the
+            # skip in the manifest instead of pretending completeness.
+            try:
+                mode = os.lstat(full).st_mode
+            except OSError as exc:
+                raise BackupError(
+                    f"cannot stat file for backup: {full}: {exc}") from exc
+            if stat.S_ISLNK(mode):
                 raise BackupError(f"refusing to back up symlink file: {full}")
+            if not stat.S_ISREG(mode):
+                skipped_non_regular.append(rel)
+                continue
             resolved = full.resolve()
             if db_resolved is not None and (
                 resolved == db_resolved or resolved in sidecars
             ):
                 continue  # snapshot below replaces the live files
-            rel = full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
-                continue
             payload.append((full, "data/" + rel, rel))
+
+    # Audit5 M8 (cont.): output aliasing a payload file by hardlink
+    # (the in-data path check above cannot see another name for the
+    # same inode outside data_dir). Replacing it would destroy the
+    # very file being archived.
+    if output_stat is not None:
+        for source, _arcname, _rel in payload:
+            try:
+                source_stat = os.stat(source)
+            except OSError:
+                continue
+            if (source_stat.st_dev, source_stat.st_ino) == \
+                    (output_stat.st_dev, output_stat.st_ino):
+                raise BackupError(
+                    f"refusing to write backup over payload file "
+                    f"(hardlink): {output_zip}")
 
     output_zip.parent.mkdir(parents=True, exist_ok=True)
     # Task 56: snapshot temp lives beside the output ZIP, never in the
@@ -452,6 +579,10 @@ def create_backup(
             "file_count": len(files_meta),
             "total_bytes": sum(e["size"] for e in files_meta),
             "directories": sorted(directories),
+            # Audit5 M8: FIFO/device/socket entries skipped (never
+            # opened); named here so nobody mistakes the backup for
+            # a complete copy of the tree.
+            "skipped_non_regular": sorted(skipped_non_regular),
             "files": files_meta,
             "database": database_info,
         }
@@ -469,7 +600,48 @@ def create_backup(
                     json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
                 )
                 for entry in files_meta:
-                    zf.write(source_by_arcname[entry["path"]], entry["path"])
+                    # Audit5 M8: stream from a safely opened regular
+                    # file (zf.write would happily block opening a
+                    # FIFO swapped in after the walk) and hash the
+                    # bytes actually written. A file that changed
+                    # since the manifest hash was taken fails loudly
+                    # here instead of producing a silently invalid
+                    # archive; the tmp ZIP is verified again below
+                    # before it may replace the output.
+                    source = source_by_arcname[entry["path"]]
+                    with _open_regular_file(source) as src:
+                        info = zipfile.ZipInfo(entry["path"])
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        info.external_attr = 0o600 << 16
+                        mtime = os.fstat(src.fileno()).st_mtime
+                        info.date_time = max(
+                            time.localtime(mtime)[:6], (1980, 1, 1, 0, 0, 0))
+                        digest = hashlib.sha256()
+                        size = 0
+                        with zf.open(info, "w", force_zip64=True) as dest:
+                            while True:
+                                chunk = src.read(_CHUNK)
+                                if not chunk:
+                                    break
+                                digest.update(chunk)
+                                size += len(chunk)
+                                dest.write(chunk)
+                    if size != entry["size"] or \
+                            digest.hexdigest() != entry["sha256"]:
+                        raise BackupError(
+                            f"file changed during backup: {source}; "
+                            f"archive not written, retry the backup")
+            # Audit5 M8: never replace the output with an archive
+            # that does not verify against its own manifest (the
+            # hash-then-write race, torn writes, ...). On failure
+            # the tmp file is removed below and any previous backup
+            # at output_zip is left untouched.
+            try:
+                verify_backup(tmp_zip)
+            except BackupError as exc:
+                raise BackupError(
+                    f"new backup failed self-verification, output "
+                    f"left untouched: {exc}") from exc
             # Task 56 (bijli jaye to?): rename is atomic, but without
             # fsync a power cut can leave the renamed ZIP with
             # unflushed (zero/torn) contents. Flush file, rename,
@@ -600,6 +772,12 @@ def verify_backup(
             raise TamperedBackupError("manifest directories repeat")
         for directory in directories:
             _check_safe_relpath(directory, "manifest directory")
+        skipped = manifest.get("skipped_non_regular", [])
+        if not isinstance(skipped, list):
+            raise TamperedBackupError(
+                "manifest 'skipped_non_regular' is not a list")
+        for skipped_path in skipped:
+            _check_safe_relpath(skipped_path, "manifest skipped path")
 
         expected: dict[str, dict] = {}
         restore_paths: set[str] = set()
@@ -618,6 +796,8 @@ def verify_backup(
                 raise TamperedBackupError(
                     f"manifest restore path used twice: {restore_rel!r}"
                 )
+            if entry.get("kind") not in ("file", "database"):
+                raise TamperedBackupError(f"bad kind in manifest for {arcname!r}")
             if not isinstance(entry.get("size"), int) or entry["size"] < 0:
                 raise TamperedBackupError(f"bad size in manifest for {arcname!r}")
             sha = entry.get("sha256")
@@ -661,11 +841,34 @@ def verify_backup(
             if not isinstance(database, dict):
                 raise TamperedBackupError("manifest 'database' is not an object")
             db_arc = _check_safe_relpath(database.get("arcname"), "database arcname")
-            _check_safe_relpath(database.get("restore_path"), "database restore path")
+            db_restore = _check_safe_relpath(
+                database.get("restore_path"), "database restore path")
             if db_arc not in expected:
                 raise TamperedBackupError(
                     "manifest database arcname is not among the listed files"
                 )
+            # Audit5 M7: the database block and the file entry for
+            # its arcname must describe the SAME restore target.
+            # Otherwise restore writes the snapshot to the entry's
+            # restore_path but row-count-checks (and the app then
+            # opens) database.restore_path -- a crafted manifest
+            # could land the DB at e.g. config-adjacent or runtime
+            # paths while claiming gharbase.db, or vice versa.
+            db_entry = expected[db_arc]
+            if db_entry.get("restore_path") != db_restore:
+                raise TamperedBackupError(
+                    f"manifest database restore_path {db_restore!r} "
+                    f"does not match file entry restore_path "
+                    f"{db_entry.get('restore_path')!r} for {db_arc!r}")
+            if db_entry.get("kind") != "database":
+                raise TamperedBackupError(
+                    f"manifest database entry {db_arc!r} has kind "
+                    f"{db_entry.get('kind')!r}, not 'database'")
+            stray = [arc for arc, e in expected.items()
+                     if e.get("kind") == "database" and arc != db_arc]
+            if stray:
+                raise TamperedBackupError(
+                    f"manifest lists extra database entries: {stray!r}")
             row_counts = database.get("row_counts")
             if not isinstance(row_counts, dict) or not all(
                 isinstance(v, int) and v >= 0 for v in row_counts.values()
@@ -675,6 +878,10 @@ def verify_backup(
                 raise TamperedBackupError(
                     "manifest database total_rows does not match row_counts"
                 )
+        elif any(e.get("kind") == "database" for e in expected.values()):
+            raise TamperedBackupError(
+                "manifest lists a database entry but has no "
+                "'database' block")
 
         actual_total = 0
         for arcname, entry in expected.items():
