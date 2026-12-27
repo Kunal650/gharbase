@@ -1,0 +1,68 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "pet_categories": [
+      {
+        "category_code": "DEMO-C001",
+        "category_name": "Demo Khana (nakli)",
+        "is_active": true
+      }
+    ],
+    "pet_counter_sales": [
+      {
+        "item_count": 15,
+        "sale_code": "DEMO-CS001",
+        "sale_date": "2026-12-30T10:00:00+05:30",
+        "total_paise": 675000
+      }
+    ],
+    "pet_products": [
+      {
+        "category_id": 1,
+        "is_active": true,
+        "price_paise": 45000,
+        "product_code": "DEMO-P001",
+        "product_name": "Demo Dog Food 1kg (nakli)"
+      },
+      {
+        "category_id": 1,
+        "is_active": true,
+        "price_paise": 19900,
+        "product_code": "DEMO-P002",
+        "product_name": "Demo Grooming Brush (nakli)"
+      }
+    ],
+    "pet_stock": [
+      {
+        "expiry_on": "2027-06-30T10:00:00+05:30",
+        "product_id": 1,
+        "purchase_paise": 36000,
+        "quantity": 20,
+        "stock_code": "DEMO-ST001",
+        "supplier_id": 1,
+        "updated_on": "2026-12-30T10:00:00+05:30"
+      }
+    ],
+    "pet_stock_moves": [
+      {
+        "move_code": "DEMO-M001",
+        "move_kind": "received",
+        "moved_on": "2026-12-30T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "quantity": 20,
+        "stock_id": 1
+      }
+    ],
+    "pet_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-SUP001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "pet-shop-safe"
+}

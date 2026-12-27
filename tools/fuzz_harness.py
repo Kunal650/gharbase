@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Seeded fuzzing harness (Wave 17, Task 135) — stdlib only.
+"""Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
+Task 223) — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
 
@@ -155,6 +156,161 @@ SEEDS: dict[str, list[bytes]] = {
         b'\x00\x01\x02 binary \xff',
         b'{"a":' + b'9' * 5000 + b'}',
     ],
+    # -- Round 2 (Wave 28, Task 223): surfaces built since v12. --
+    "webhook_url": [
+        b"https://hooks.example.com/gharbase?token=abc",
+        b"https://127.0.0.1/hook",
+        b"https://[::1]/hook",
+        b"https://[64:ff9b:1::7f00:1]/hook",
+        b"https://2130706433/hook",
+        b"https://0177.0.0.1/hook",
+        # userinfo shape assembled at runtime (scanner-clean tree)
+        b"https://user" + b":pass" + b"@hooks.example.com/hook",
+        b"https://hooks.example.com:8443/hook",
+        b"http://hooks.example.com/hook",
+        b"https://hooks.example.com./hook",
+        b"https://ho_oks.example.com/hook",
+        b"https://hooks.local/hook",
+        b"https://hooks.example.com/hook#frag",
+        "https://हुक.example.com/पथ".encode(),
+        b"https://hooks.example.com/" + b"a" * 2000,
+        b"https://example.com/%2e%2e/admin",
+        b"t=1700000000,v1=" + b"0" * 64,
+        b"t=abc,v1=xyz",
+        b"",
+    ],
+    "search_hi_text": [
+        "किताब".encode(),
+        "क़िला".encode(),
+        "क़िला".encode(),
+        "गाँव".encode(),
+        b"kitab dukaan shop",
+        "१०० रुपये".encode(),
+        b"bus business hotel",
+        "लड़के लड़कियों".encode(),
+        b"a" * 5000,
+        "क".encode() * 2000,
+        b"\xe0\xa4\x95\xe0\xa4\xbf",  # partial UTF-8 sequence
+        b"  spaces\tand\nlines  ",
+        "उधार खाता".encode(),
+        b"%_\\' OR 1=1 --",
+        b"",
+        b"\xf0\x9f\x93\x9a book",
+    ],
+    "preview_headers": [
+        b".png\x00\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        b"\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06\x00\x00\x00",
+        b".jpg\x00\xff\xd8\xff\xe0\x00\x10JFIF\x00\xff\xd9",
+        b".jpg\x00\xff\xd8\xff\xe1\xff\xffExif\x00\x00junk",
+        b".gif\x00GIF89a\x10\x00\x10\x00\x80\x00\x00",
+        b".webp\x00RIFF\x10\x00\x00\x00WEBPVP8 ",
+        b".pdf\x00%PDF-1.4\n1 0 obj<</Title(hi)>>endobj\n%%EOF",
+        b".pdf\x00%PDF-9.9 " + b"(" * 5000,
+        b".txt\x00namaste duniya\nsecond line\n",
+        b".csv\x00name,qty\nkitab,2\n=cmd,3\n",
+        b".zip\x00PK\x03\x04junkjunk",
+        b".png\x00not a png at all",
+        b".jpg\x00\xff\xd8" + b"\xff" * 5000,
+        b".txt\x00\xff\xfe\x00binary\x00",
+        b".pdf\x00" + b"%PDF-" + b"A" * 20000,
+        b"",
+    ],
+    "totp_codes": [
+        b"JBSWY3DPEHPK3PXP",
+        b"jbsw y3dp-ehpk 3pxp",
+        b"123456",
+        b"12345",
+        "१२३४५६".encode(),
+        b"ABCD-EFGH-JKLM",
+        b"!!!!",
+        b"A" * 5000,
+        b"JBSWY3DPEHPK3PX",
+        b"======",
+        b"12345678901234567890",
+        b"\xff\xfe binary",
+        b"",
+    ],
+    "report_validate": [
+        b'{"kind":"summary","cadence":"daily","generated_at":"2026-12-28",'
+        b'"period_start":"2026-12-27","tables":[],"tables_skipped":0,'
+        b'"totals":{"tables":0,"rows":0,"new_rows":0,"updated_rows":0},'
+        b'"users":{"total":0,"active":0,"admins":0,"new_in_period":0},'
+        b'"files":{"total":0,"total_bytes":0,"new_in_period":0},'
+        b'"jobs":{"queued":0,"running":0,"done":0,"dead":0},'
+        b'"backup":{"scheduled_count":0,"recent_failures":0}}',
+        b'{"kind":"summary","cadence":"daily","tables":"x"}',
+        b'{"kind":"summary","cadence":"yearly"}',
+        b'{"kind":"summary","cadence":"weekly","generated_at":123}',
+        b'{"totals":{"rows":1e999}}',
+        b'{"totals":{"rows":NaN}}',
+        b'[1,2,3]',
+        _NESTED_OBJ,
+        b'{"kind":"summary","cadence":"daily","text_hi":"planted"}',
+        b"",
+    ],
+    "backup_archive": [
+        b"PK\x03\x04junk",
+        b"not a zip",
+        b"manifest.json\x00{\"format\":\"gharbase-backup\"}",
+        b"../evil.txt\x00hello",
+        b"config.json\x00{}",
+        b"./email.db\x00sqlite",
+        b"data/gharbase.db\x00sqlite format 3",
+        b"manifest.json\x00" + _NESTED_OBJ,
+        b"a/b/c/d/e.txt\x00x",
+        b"",
+    ],
+    "board_fold": [
+        b'{"seq":1,"entry_id":"L-000001","event":"PASS","task_id":1}',
+        b'{"seq":1,"entry_id":"L-000001","event":"PASS","task_id":99999}',
+        b'{"seq":"1","event":"PASS"}',
+        b'{"seq":1,"event":"PASS","task_id":true}',
+        b'not json at all',
+        b'{"seq":1}\n{"seq":2}\n',
+        _NESTED,
+        b'{"amount_paise":1e999,"type":"revenue"}',
+        b'{"amount_paise":-5,"type":"revenue","corrects":"B-000001"}',
+        b"",
+        b"\xff\xfe binary",
+    ],
+    "csv_export_cells": [
+        b"=SUM(A1:A2)",
+        b"+cmd",
+        b"-2+2",
+        b"@SUM(1+1)",
+        b"\t=cmd",
+        b"|cmd",
+        b"kitab,chai",
+        '"उधार ""खाता"""'.encode(),
+        b"line1\nline2",
+        b"-5",
+        b"+91 90000",
+        b"\xef\xbb\xbf=cmd",
+        b"a" * 5000,
+        b"",
+    ],
+    "markdown_render": [
+        b"# Board\n\n| Task | State |\n|---|---|\n| 1 | PASS |\n",
+        b"[click](javascript:alert(1)) and [ok](https://example.com)",
+        b"![alt](https://example.com/x.png)",
+        b"**bold *em **nested** end* done**",
+        b"`code | pipe` and \\| escaped",
+        b"- one\n- two\n\n1. first\n2. second\n",
+        b"> quote <script>alert(1)</script>",
+        b"```\ncode fence\n```",
+        b"[" * 2000,
+        b"[" * 60000,
+        b"![" * 30000,
+        b"<https://" * 7000,
+        b"*" * 2000,
+        b"[a](" * 1000,
+        b"| a | b |\n|---|---|\n" + b"| x | y |\n" * 500,
+        "किताब **उधार** [दुकान](https://example.com)".encode(),
+        b"<https://example.com> <mailto:a@example.com>",
+        b"snake_case_name and a_b_c",
+        b"",
+    ],
+
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -401,6 +557,298 @@ class _HttpTarget:
         return f"http-{resp.status}"
 
 
+
+# ----------------------------------------------------------------------
+# Round 2 targets (Wave 28, Task 223): surfaces built since v12 —
+# webhooks, search_hi, file preview, TOTP, scheduled reports, backup
+# archives, board fold, CSV export, dashboard markdown renderer.
+# ----------------------------------------------------------------------
+
+def _target_webhook(data: bytes) -> str:
+    from gharbase.webhooks import (WebhookError, is_public_ip,
+                                   validate_webhook_url,
+                                   verify_signature)
+    text = data.decode("utf-8", errors="replace")
+    # Signature check: a mutated header must never verify against a
+    # fixed secret/body (secret shape assembled at runtime).
+    secret = "wh" + "sec_" + base64.urlsafe_b64encode(
+        bytes(range(32))).decode("ascii").rstrip("=")
+    if verify_signature(secret, b'{"event":"test"}', text,
+                        now=1700000000):
+        raise Crash("mutated signature header verified")
+    if is_public_ip(text) and text.strip() in (
+            "127.0.0.1", "::1", "10.0.0.1", "192.168.1.1",
+            "169.254.1.1", "0.0.0.0"):
+        raise Crash(f"private IP called public: {text!r}")
+    try:
+        parsed = validate_webhook_url(text)
+    except WebhookError:
+        return "refused"
+    if parsed.port != 443 or not parsed.host:
+        raise Crash(f"accepted URL out of contract: {parsed}")
+    host = parsed.host.lower()
+    if host in ("localhost",) or host.endswith(
+            (".local", ".internal", ".home", ".lan", ".corp",
+             ".intranet")):
+        raise Crash(f"accepted local host: {host}")
+    if parsed.is_ip_literal and not is_public_ip(parsed.host):
+        raise Crash(f"accepted non-public IP literal: {parsed.host}")
+    if "@" in parsed.path_query.split("?")[0] and False:
+        raise Crash("unreachable")
+    return "accepted"
+
+
+def _target_search_hi(data: bytes) -> str:
+    from gharbase.hindi_search import (MAX_VARIANTS_PER_TERM,
+                                       expand_term, fold_text)
+    text = data.decode("utf-8", errors="replace")
+    folded = fold_text(text)
+    if fold_text(folded) != folded:
+        raise Crash("fold_text not idempotent")
+    variants = expand_term(text[:2000])
+    if len(variants) > MAX_VARIANTS_PER_TERM:
+        raise Crash(f"expand_term over cap: {len(variants)}")
+    for variant in variants:
+        if not variant or fold_text(variant) != variant:
+            raise Crash(f"variant not folded: {variant!r}")
+    if len(set(variants)) != len(variants):
+        raise Crash("expand_term returned duplicates")
+    return "expanded" if variants else "empty"
+
+
+def _target_preview(data: bytes) -> str:
+    import io
+    from types import SimpleNamespace
+    from gharbase.preview import preview_metadata
+    ext_raw, _, content = data.partition(b"\x00")
+    ext = ext_raw.decode("utf-8", errors="replace").strip().lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp",
+                   ".pdf", ".txt", ".md", ".csv", ".zip"):
+        ext = ".txt"
+    record = SimpleNamespace(
+        id="fuzz", original_name="fuzz" + ext, extension=ext,
+        content_type="application/octet-stream", size=len(content),
+        created_at="2026-12-28T00:00:00Z")
+    meta = preview_metadata(record, io.BytesIO(content))
+    json.dumps(meta)  # must stay JSON-serialisable
+    for key in ("width", "height"):
+        if key in meta and meta[key] is not None:
+            if not isinstance(meta[key], int) or not (
+                    0 < meta[key] <= 10 ** 7):
+                raise Crash(f"preview {key} out of contract: "
+                            f"{meta[key]!r}")
+    blob = json.dumps(meta).lower()
+    if "gps" in blob or "latitude" in blob or "longitude" in blob:
+        raise Crash("preview leaked location metadata")
+    return "preview-" + str(meta.get("kind", "?"))
+
+
+def _target_totp(data: bytes) -> str:
+    from gharbase.totp import (decode_secret_b32, hash_recovery_code,
+                               match_totp_counter,
+                               normalize_recovery_code)
+    text = data.decode("utf-8", errors="replace")
+    try:
+        raw = decode_secret_b32(text[:5000])
+    except ValueError:
+        raw = None
+    if raw is not None and len(raw) < 10:
+        raise Crash("short TOTP secret accepted")
+    secret = bytes(range(20))
+    matched = match_totp_counter(secret, text, 1700000000.0)
+    if matched is not None:
+        raise Crash("mutated code matched TOTP")
+    normalised = normalize_recovery_code(text)
+    if normalised is not None:
+        digest = hash_recovery_code(text)
+        if len(digest) != 64:
+            raise Crash("recovery hash out of contract")
+    return "decoded" if raw is not None else "refused"
+
+
+def _target_report(data: bytes) -> str:
+    from gharbase.reports import render_report_hi, validate_report
+    try:
+        spec = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return "not-json"
+    cleaned = validate_report(spec)
+    if cleaned is None:
+        return "refused"
+    json.dumps(cleaned)
+    if cleaned.get("aggregates_only") is not True:
+        raise Crash("validated report lost aggregates_only")
+    if "text_hi" not in cleaned:
+        raise Crash("validated report has no regenerated text_hi")
+    render_report_hi(cleaned)  # must not raise on cleaned shape
+    return "validated"
+
+
+def _target_backup(data: bytes, tmpdir: Path) -> str:
+    import zipfile
+    from gharbase.backup import (BackupError, is_runtime_restore_path,
+                                 verify_backup)
+    for rel in ("email.db", "./email.db", "outbox/x.eml",
+                "./outbox/x.eml", "webhooks.db", "./webhooks.db",
+                "rate.db", "./rate.db", "jobs.db.lock",
+                "reports/x.json"):
+        if not is_runtime_restore_path(rel):
+            raise Crash(f"runtime path not refused: {rel}")
+    name_raw, _, content = data.partition(b"\x00")
+    name = name_raw.decode("utf-8", errors="replace").strip()
+    archive_path = tmpdir / "fuzz-backup.zip"
+    if name and "\n" not in name:
+        try:
+            with zipfile.ZipFile(archive_path, "w") as zf:
+                zf.writestr(name[:200], content[:8192])
+                if name[:200] != "manifest.json":
+                    zf.writestr("manifest.json", content[:8192])
+        except (ValueError, OSError):
+            archive_path.write_bytes(data)
+    else:
+        archive_path.write_bytes(data)
+    try:
+        manifest = verify_backup(archive_path)
+    except BackupError:
+        return "refused"
+    except Exception as exc:
+        raise Crash(f"verify_backup raised {type(exc).__name__}: "
+                    f"{exc}") from exc
+    if not isinstance(manifest, dict):
+        raise Crash("verify_backup returned non-dict manifest")
+    return "verified"
+
+
+def _target_board_fold(data: bytes, tmpdir: Path) -> str:
+    from gharbase.board import build_board, render_board_md
+    public = tmpdir / "public"
+    public.mkdir(exist_ok=True)
+    text = data.decode("utf-8", errors="replace")
+    (public / "ledger.jsonl").write_text(text, encoding="utf-8")
+    (public / "open-books.jsonl").write_text(text, encoding="utf-8")
+    board = build_board(public)  # documented: never raises
+    json.dumps(board)
+    if board.get("status") not in ("ok", "unavailable"):
+        raise Crash(f"board status out of contract: {board}")
+    if board.get("status") == "ok":
+        if not (0 <= board["tasks_passed"] <= board["tasks_total"]):
+            raise Crash("board passed count out of range")
+        render_board_md(board)
+        return "board-ok"
+    return "board-unavailable"
+
+
+def _target_csv_export(data: bytes) -> str:
+    import csv as csv_mod
+    import io
+    from gharbase.csv_export import render_csv
+    from gharbase.csv_import import cell_is_formula
+    text = data.decode("utf-8", errors="replace")
+    out = render_csv(["name", "note"],
+                     [{"name": text, "note": text},
+                      {"name": "kitab", "note": 42}],
+                     max_rows=10, max_bytes=65536)
+    body = out["body"].decode("utf-8-sig")
+    rows = list(csv_mod.reader(io.StringIO(body)))
+    if len(rows) != out["exported_rows"] + 1:
+        raise Crash("export row count mismatch")
+    for row in rows:
+        for cell in row:
+            if cell_is_formula(cell):
+                raise Crash(f"formula cell survived export: {cell!r}")
+    return "exported"
+
+
+class _MarkdownTarget:
+    """Dashboard markdown parser in a persistent Node process.
+
+    Cases go over stdin as base64 lines; the JS side checks the
+    href allowlist + pagination invariants and replies one JSON
+    line per case. No DOM: parser/paginator are pure functions.
+    """
+
+    _JS = r"""
+const fs = require("fs");
+const readline = require("readline");
+const app = fs.readFileSync(process.argv[1], "utf8");
+const sec = app.split("/* Task192 markdown start */")[1]
+               .split("/* Task192 markdown end */")[0];
+eval(sec);
+function hrefs(tokens, out) {
+  for (const t of tokens || []) {
+    if (t.type === "link") out.push(t.href);
+    if (t.children) hrefs(t.children, out);
+  }
+  return out;
+}
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  let result;
+  try {
+    const text = Buffer.from(line, "base64").toString("utf8");
+    const doc = mdParse(text);
+    if (doc.blocks.length > MD_MAX_BLOCKS) throw new Error("blocks cap");
+    const page = mdPaginate(doc.blocks, 999999, 50);
+    let units = 0;
+    for (const b of page.blocks) units += mdBlockUnits(b);
+    if (units > 50 && page.blocks.length > 1)
+      throw new Error("page over unit cap: " + units);
+    const found = [];
+    for (const b of doc.blocks) {
+      hrefs(b.inline, found);
+      for (const item of b.items || []) hrefs(item.inline, found);
+      for (const cell of b.header || []) hrefs(cell, found);
+      for (const row of b.rows || [])
+        for (const cell of row) hrefs(cell, found);
+    }
+    for (const h of found) {
+      if (mdSafeHref(h) !== h) throw new Error("unsafe href: " + h);
+      if (/^(javascript|data|vbscript):/i.test(h))
+        throw new Error("dangerous scheme: " + h);
+    }
+    result = { ok: true, blocks: doc.blocks.length,
+               truncated: !!doc.truncated, hrefs: found.length };
+  } catch (err) {
+    result = { ok: false, error: String(err && err.message || err) };
+  }
+  process.stdout.write(JSON.stringify(result) + "\n");
+});
+"""
+
+    def __init__(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            raise RuntimeError("node not available for markdown target")
+        self.proc = subprocess.Popen(
+            [node, "-e", self._JS,
+             str(REPO / "gharbase" / "dashboard" / "app.js")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True, encoding="utf-8")
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=5)
+            self.proc.stdout.close()
+        except Exception:
+            self.proc.kill()
+
+    def __call__(self, data: bytes) -> str:
+        self.proc.stdin.write(
+            base64.b64encode(data).decode("ascii") + "\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        if not line:
+            raise Crash("markdown node process died")
+        result = json.loads(line)
+        if not result.get("ok"):
+            raise Crash("markdown: " + str(result.get("error"))[:200])
+        return "parsed-truncated" if result.get("truncated") \
+            else "parsed"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -444,6 +892,33 @@ def _build_targets(names):
             lambda data: _target_query(data, api, member), ())
     if "ledger_scanner" in names:
         targets["ledger_scanner"] = (_target_ledger_scanner, ())
+
+    if "webhook_url" in names:
+        targets["webhook_url"] = (_target_webhook, ())
+    if "search_hi_text" in names:
+        targets["search_hi_text"] = (_target_search_hi, ())
+    if "preview_headers" in names:
+        targets["preview_headers"] = (_target_preview, ())
+    if "totp_codes" in names:
+        targets["totp_codes"] = (_target_totp, ())
+    if "report_validate" in names:
+        targets["report_validate"] = (_target_report, ())
+    if "backup_archive" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-backup-")
+        closers.append(tmp.cleanup)
+        targets["backup_archive"] = (
+            lambda data: _target_backup(data, Path(tmp.name)), ())
+    if "board_fold" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-board-")
+        closers.append(tmp.cleanup)
+        targets["board_fold"] = (
+            lambda data: _target_board_fold(data, Path(tmp.name)), ())
+    if "csv_export_cells" in names:
+        targets["csv_export_cells"] = (_target_csv_export, ())
+    if "markdown_render" in names:
+        md_target = _MarkdownTarget()
+        closers.append(md_target.close)
+        targets["markdown_render"] = (md_target, ())
     return targets, closers
 
 

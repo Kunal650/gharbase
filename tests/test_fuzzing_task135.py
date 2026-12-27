@@ -31,7 +31,9 @@ class FuzzHarnessTest(unittest.TestCase):
         report = fuzz_harness.run(seed=135, iterations=40,
                                   deadline_seconds=60)
         self.assertEqual(report["crash_count"], 0, report["crashes"])
-        self.assertEqual(report["total_runs"], 200)
+        # Round 2 (Task 223) added targets; derive, do not hardcode.
+        self.assertEqual(report["total_runs"],
+                         40 * len(fuzz_harness.SEEDS))
         self.assertFalse(report["deadline_hit"])
         for name in fuzz_harness.SEEDS:
             self.assertEqual(report["targets"][name]["runs"], 40)

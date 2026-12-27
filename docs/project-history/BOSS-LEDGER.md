@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **188 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **194 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -237,11 +237,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 222 | Docs writer | Hindi guide 29-32 | wave28/task222-docs/ | PASS (Hindi guides 29-32) | 2026-12-28 |
 | 223 | QA engineer | Fuzzing round 2 | wave28/task223-fuzz2/ | PASS (fuzz2 27000 runs, 2 fixed) | 2026-12-28 |
 | 224 | Auditor | Padding audit 2 | wave28/task224-padding2/ | PASS (padding audit2, 4 de-counts accepted) | 2026-12-28 |
-| 225 | Merge engineer | Merge v25 (UNCOUNTED) | wave29/task225-merge-v25/ | RUNNING | 2026-12-28 |
-| 226 | QA engineer | Clean-clone v25 (UNCOUNTED) | wave29/task226-clean-clone/ | RUNNING | 2026-12-28 |
-| 227 | Security engineer | Audit6 auth Mediums fix | wave29/task227-auth-fix/ | RUNNING | 2026-12-28 |
-| 228 | Security engineer | Audit6 data Mediums fix | wave29/task228-data-fix/ | RUNNING | 2026-12-28 |
-| 229 | Security engineer | Audit6 platform Mediums fix | wave29/task229-platform-fix/ | RUNNING | 2026-12-28 |
-| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | RUNNING | 2026-12-28 |
-| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | RUNNING | 2026-12-28 |
-| 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | RUNNING | 2026-12-28 |
+| 225 | Merge engineer | Merge v25 (UNCOUNTED) | wave29/task225-merge-v25/ | DONE-UNCOUNTED (canonical v25 board 188) | 2026-12-28 |
+| 226 | QA engineer | Clean-clone v25 (UNCOUNTED) | wave29/task226-clean-clone/ | DONE-UNCOUNTED (v24 39/39, fixture fail found) | 2026-12-28 |
+| 227 | Security engineer | Audit6 auth Mediums fix | wave29/task227-auth-fix/ | PASS (Audit6 auth Mediums) | 2026-12-28 |
+| 228 | Security engineer | Audit6 data Mediums fix | wave29/task228-data-fix/ | PASS (Audit6 data Mediums) | 2026-12-28 |
+| 229 | Security engineer | Audit6 platform Mediums fix | wave29/task229-platform-fix/ | PASS (Audit6 platform Mediums) | 2026-12-28 |
+| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | PASS (Audit6 re-audit) | 2026-12-28 |
+| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | PASS (de-count board 182) | 2026-12-28 |
+| 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | PASS (board search) | 2026-12-28 |
+| 233 | Merge engineer | Merge v26 (UNCOUNTED) | wave30/task233-merge-v26/ | RUNNING | 2026-12-28 |
+| 234 | QA engineer | Clean-clone v26 (UNCOUNTED) | wave30/task234-clean-clone/ | RUNNING | 2026-12-28 |
+| 235 | Security engineer | Audit6 Lows batch1 | wave30/task235-lows1/ | RUNNING | 2026-12-28 |
+| 236 | Security engineer | Audit6 Lows batch2 | wave30/task236-lows2/ | RUNNING | 2026-12-28 |
+| 237 | Auditor | Audit6 final re-audit | wave30/task237-reaudit/ | RUNNING | 2026-12-28 |
+| 238 | Template engineer | 4 templates batch | wave30/task238-templates/ | RUNNING | 2026-12-28 |
+| 239 | QA engineer | Browser QA4 | wave30/task239-browser4/ | RUNNING | 2026-12-28 |
+| 240 | Auditor | Gate re-check 2 | wave30/task240-gate2/ | RUNNING | 2026-12-28 |

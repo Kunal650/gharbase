@@ -22,6 +22,67 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 28 — Audit6 + Padding Audit 2 (Tasks 219, 224, 2026-12-28)
+
+### Security
+- Audit6 on canonical v23 (board 180): Critical 0, High 0,
+  Medium 9, Low 37 (docs/audits/AUDIT6.md). Audit5 Mediums
+  verified fixed, not re-reported. Fixes are Wave 29 work.
+- Padding Audit 2 (Tasks 112-186): 4 de-counts accepted by boss
+  (128, 130, 147, 183 -- snapshot re-audits / repeat load
+  verification), applied as ledger CORRECTION entries at this
+  merge; count moves down honestly, never silently edited.
+  Report: docs/audits/PADDING-AUDIT-2-task224.md.
+
+## Wave 28 — templates (Task 220, 2026-12-28)
+
+### Added
+
+- Pet-shop-safe (6 tables) and florist (6 tables) templates
+  (Task 220) with real `restrict` relations, fake labelled seed
+  data and Hindi guides — twenty-six templates total.
+  Neither has a customer table: pet-shop-safe is supplies stock
+  only (no live-animal sale, breeding, treatment or vaccination
+  record by design), florist orders are identified by code only
+  (no customer name, phone, address or message-card text);
+  supplier phone, stock and orders stay admin-only, and neither
+  template sends reminders.
+
+## Wave 28 — Ever-counts dashboard (Task 221, 2026-12-28)
+
+### Added
+- Board API `tasks_ever_rejected` / `tasks_ever_blocked`: whole-history
+  counts (a later correction/pass never hides an earlier rejection or
+  block); null on the unavailable shape like every other figure.
+- Dashboard Hindi-first ever-count cards beside current
+  rejected/blocked, with an honest note distinguishing current state
+  from whole history; dashes when the board is unavailable.
+
+## Wave 28 — Hindi guides 29–32 (Task 222, 2026-12-28)
+
+### Added
+- Hindi guides 29 (ledger pagination), 30 (weekly report),
+  31 (load limits), 32 (pilot readiness) in `docs/hi/`, indexed
+  in `docs/hi/README.md`. Docs only; pilot not started, users 0.
+
+## Wave 28 — Fuzzing round 2 (Task 223, 2026-12-28)
+
+### Added
+- Fuzz harness round 2: nine new seeded targets for surfaces built
+  since canonical v12 (webhook URL/signature, search_hi text, file
+  preview headers, TOTP codes, scheduled-report validation, backup
+  archives, board fold, CSV export cells, dashboard markdown
+  renderer via a persistent Node process), each with invariants.
+
+### Fixed
+- `verify_signature` raised `TypeError` on a non-ASCII `v1` header
+  value instead of returning False (compare as bytes now).
+- Dashboard markdown inline parser was quadratic on bracket runs
+  (`[` x100000 took ~31s, `![` x50000 ~44s); link/image/autolink
+  attempts are gated on cached delimiter positions and a 2000-char
+  label cap, so those shapes parse in well under a second. Link
+  labels/alt text over 2000 chars render as literal text.
+
 ## Wave 27 — Audit5 Lows batch 1 (Task 211, 2026-12-28)
 
 ### Security

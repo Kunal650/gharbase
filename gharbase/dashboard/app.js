@@ -16,7 +16,7 @@ var STRINGS = {
     "board_title": "सच्चा बोर्ड (Honest Board)",
     "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
     "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
-    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_fetched_at": "आंकड़े लाए गए", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।", "ledger_page_first": "पहला पेज", "ledger_page_prev": "पिछला पेज", "ledger_page_next": "अगला पेज", "ledger_page_last": "आख़िरी पेज", "ledger_page_info": "पेज {page} / {pages}", "ledger_pager_label": "Ledger के पेज",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_fetched_at": "आंकड़े लाए गए", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_ever_rejected": "कभी नामंज़ूर हुए (Ever rejected)", "board_ever_blocked": "कभी रुके हुए (Ever blocked)", "board_ever_note": "ऊपर वाले नामंज़ूर/रुके अभी की हालत हैं; \"कभी\" वाले पूरे इतिहास की गिनती हैं — बाद में ठीक हो जाने पर भी पुरानी असफलता छिपती नहीं।", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।", "ledger_page_first": "पहला पेज", "ledger_page_prev": "पिछला पेज", "ledger_page_next": "अगला पेज", "ledger_page_last": "आख़िरी पेज", "ledger_page_info": "पेज {page} / {pages}", "ledger_pager_label": "Ledger के पेज",
     "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
     "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
     "setup_title": "पहला admin बनाओ",
@@ -435,7 +435,7 @@ var STRINGS = {
     "board_title": "Sachcha Board (Honest Board)",
     "board_note": "Zero matlab zero — koi jhootha number nahi.",
     "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
-    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_fetched_at": "Aankde laaye gaye", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.", "ledger_page_first": "Pehla page", "ledger_page_prev": "Pichhla page", "ledger_page_next": "Agla page", "ledger_page_last": "Aakhri page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger ke page",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_fetched_at": "Aankde laaye gaye", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_ever_rejected": "Kabhi naamanzoor hue (Ever rejected)", "board_ever_blocked": "Kabhi ruke hue (Ever blocked)", "board_ever_note": "Upar wale naamanzoor/ruke abhi ki haalat hain; \"kabhi\" wale poore itihaas ki ginti hain — baad mein theek ho jane par bhi purani asafalta chhipti nahi.", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.", "ledger_page_first": "Pehla page", "ledger_page_prev": "Pichhla page", "ledger_page_next": "Agla page", "ledger_page_last": "Aakhri page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger ke page",
     "login_title": "Login karo", "email": "Email", "password": "Password",
     "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
     "setup_title": "Pehla admin banao",
@@ -854,7 +854,7 @@ var STRINGS = {
     "board_title": "Honest Board",
     "board_note": "Zero means zero — no fake numbers.",
     "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
-    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_fetched_at": "Figures fetched at", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.", "ledger_page_first": "First page", "ledger_page_prev": "Previous page", "ledger_page_next": "Next page", "ledger_page_last": "Last page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger pages",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_fetched_at": "Figures fetched at", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_ever_rejected": "Ever rejected", "board_ever_blocked": "Ever blocked", "board_ever_note": "Rejected/blocked above are the current state; the ever counts cover the whole history — a later fix never hides an earlier failure.", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.", "ledger_page_first": "First page", "ledger_page_prev": "Previous page", "ledger_page_next": "Next page", "ledger_page_last": "Last page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger pages",
     "login_title": "Log in", "email": "Email", "password": "Password",
     "login_btn": "Log in", "go_setup": "First time? Create the first admin",
     "setup_title": "Create the first admin",
@@ -1499,6 +1499,7 @@ function dashBoard() {
      remembered numbers are never shown as current truth. */
   ["tasks-passed", "tasks-total", "users", "revenue", "cost", "net",
    "tasks-running", "tasks-rework", "tasks-rejected", "tasks-blocked",
+   "tasks-ever-rejected", "tasks-ever-blocked",
    "board-percent"].forEach(function (id) { setText(id, "–"); });
   el("board-progress-fill").style.width = "0%";
   el("board-progressbar").setAttribute("aria-valuenow", "0");
@@ -1548,6 +1549,11 @@ function renderBoard(data, fetchedAt) {
   setText("tasks-rework", data.tasks_rework);
   setText("tasks-rejected", data.tasks_rejected);
   setText("tasks-blocked", data.tasks_blocked);
+  /* Ever counts: whole-history failures, dash if API lacks them. */
+  setText("tasks-ever-rejected",
+    data.tasks_ever_rejected == null ? "–" : data.tasks_ever_rejected);
+  setText("tasks-ever-blocked",
+    data.tasks_ever_blocked == null ? "–" : data.tasks_ever_blocked);
   var pct = data.tasks_total > 0
     ? (100 * data.tasks_passed / data.tasks_total) : 0;
   setText("board-percent", pct.toFixed(2) + "%");
@@ -1679,6 +1685,18 @@ function mdParseInline(text, depth) {
      backslash escapes. Everything else is literal text. */
   depth = depth || 0;
   var out = [], buf = "", i = 0, s = String(text);
+  /* Fuzz round 2 (Task 223): cache the next "](" position. Trying
+     the link/image regex on s.slice(i) at every "[" / "![" was
+     quadratic -- 100k brackets took ~31s and froze the board page.
+     A link label/alt over 2000 chars renders as literal text. */
+  var nextClose = s.indexOf("](");
+  var nextGt = s.indexOf(">");
+  function linkAhead(from) {
+    while (nextClose !== -1 && nextClose < from) {
+      nextClose = s.indexOf("](", nextClose + 2);
+    }
+    return nextClose !== -1 && nextClose - from <= 2000;
+  }
   function flush() {
     if (buf) { out.push({ type: "text", text: mdDecodeEntities(buf) }); buf = ""; }
   }
@@ -1700,13 +1718,13 @@ function mdParseInline(text, depth) {
         i = endCode + ticks; continue;
       }
     }
-    if (ch === "!" && s.charAt(i + 1) === "[") {
+    if (ch === "!" && s.charAt(i + 1) === "[" && linkAhead(i + 2)) {
       var img = /^\!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/.exec(s.slice(i));
       if (img) { /* never load images from a document */
         buf += img[1]; i += img[0].length; continue;
       }
     }
-    if (ch === "[") {
+    if (ch === "[" && linkAhead(i + 1)) {
       var link = /^\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/.exec(s.slice(i));
       if (link) {
         flush();
@@ -1718,8 +1736,15 @@ function mdParseInline(text, depth) {
         i += link[0].length; continue;
       }
     }
-    if (ch === "<") {
-      var auto = /^<((?:https?|mailto):[^>\s]+)>/.exec(s.slice(i));
+    if (ch === "<" && (s.startsWith("<http", i) ||
+                       s.startsWith("<mailto:", i))) {
+      while (nextGt !== -1 && nextGt < i) {
+        nextGt = s.indexOf(">", nextGt + 1);
+      }
+      var auto = nextGt !== -1 && nextGt - i <= 2060
+        ? /^<((?:https?|mailto):[^>\s]{1,2048})>/
+            .exec(s.slice(i, nextGt + 1))
+        : null;
       if (auto && mdSafeHref(auto[1])) {
         flush();
         out.push({ type: "link", href: mdSafeHref(auto[1]),

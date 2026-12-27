@@ -50,6 +50,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [26-sdk-redirect-suraksha.md](26-sdk-redirect-suraksha.md) | SDK redirect सुरक्षा — base URL सीधा सही जगह रखिए |
 | [27-templates.md](27-templates.md) | Templates — तैयार table ढाँचे, नकली data, सुरक्षा नियम |
 | [28-audit-pardarshita.md](28-audit-pardarshita.md) | Audit और पारदर्शिता — कमियाँ भी खुलेआम, सीमाएँ समेत |
+| [29-ledger-pagination.md](29-ledger-pagination.md) | Ledger के पन्ने — 50 पंक्तियाँ प्रति पन्ना, raw link समेत |
+| [30-weekly-report.md](30-weekly-report.md) | हफ़्ते की रिपोर्ट — generator से, backdate कभी नहीं |
+| [31-load-seema.md](31-load-seema.md) | कितना बोझ उठेगा — छोटी दुकान का आकार, असली सीमाएँ |
+| [32-pilot-taiyaari.md](32-pilot-taiyaari.md) | Pilot की तैयारी — सहमति, काग़ज़ register, संवेदनशील data नहीं |
 
 ## भाषा और ईमानदारी का नियम
 

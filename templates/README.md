@@ -7,8 +7,9 @@ Task 173 (Wave 22), pharmacy-safe + bakery in Task 184 (Wave 23),
 jewellery-safe + hardware-store in Task 191 (Wave 24),
 mobile-recharge-shop + courier-safe in Task 197 (Wave 25),
 optical-safe + printing-press in Task 207 (Wave 26),
-laundry + car-wash in Task 214 (Wave 27).
-Twenty-four ready-to-load templates with
+laundry + car-wash in Task 214 (Wave 27),
+pet-shop-safe + florist in Task 220 (Wave 28).
+Twenty-six ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -38,6 +39,8 @@ published; these are local files for boss verification.
 | `printing-press/` | print_services, print_machines, print_suppliers, print_materials→suppliers, print_jobs→services/machines, print_counter_sales | services public-read/admin-write; machines member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no print file/content record by design** |
 | `laundry/` | laundry_services, laundry_machines, laundry_suppliers, laundry_materials→suppliers, laundry_jobs→services/machines, laundry_counter_sales | services public-read/admin-write; machines member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no customer name/phone/address record by design** |
 | `car-wash/` | carwash_services, carwash_bays, carwash_suppliers, carwash_materials→suppliers, carwash_jobs→services/bays, carwash_counter_sales | services public-read/admin-write; bays member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no customer name/phone/vehicle-number record by design** |
+| `pet-shop-safe/` | pet_categories, pet_products→categories, pet_suppliers, pet_stock→products/suppliers, pet_stock_moves→stock, pet_counter_sales | products public-read/admin-write; categories member-read/admin-write; suppliers + stock + stock moves + counter totals admin-only; **no customer table, no live-animal sale/breeding/treatment/vaccination record by design** |
+| `florist/` | flor_categories, flor_items→categories, flor_suppliers, flor_stock→items/suppliers, flor_jobs→items, flor_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address/message-card record by design** |
 
 Each template directory holds:
 
@@ -59,7 +62,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all twenty-four:
+Design rules across all twenty-six:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -72,7 +75,8 @@ Design rules across all twenty-four:
 hardware product list, the recharge service list and the
 courier service list, the
 optical frame list, the printing service list, the
-laundry service list and the car-wash service list (all admin-write,
+laundry service list, the car-wash service list, the
+pet-supply product list and the florist item list (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

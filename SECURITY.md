@@ -2,7 +2,7 @@
 
 ## Honest status
 
-GharBase is a new codebase with no release yet. Five internal
+GharBase is a new codebase with no release yet. Six internal
 security audits have been performed: Wave 3 Task 24 (20 findings,
 0 critical; Wave 7 Task 54 closed or documented the remaining
 findings), Wave 9 Task 69 Audit2 (38 findings: 0 Critical, 2 High,
@@ -19,7 +19,9 @@ canonical v20, server/SDK Lows in v21, board/public-docs Lows
 fixed in canonical v24, Task 212 — `docs/audits/AUDIT4.md`), and Wave 25 Task 195 Audit5
 (38 findings: 0 Critical, 0 High, 16 Medium, 22 Low; Mediums
 fixed in canonical v23, Tasks 203-205; Lows fixed in canonical
-v24, Tasks 211-212 — `docs/audits/AUDIT5.md`). None is an external
+v24, Tasks 211-212 — `docs/audits/AUDIT5.md`), and Wave 28 Task 219 Audit6
+(46 findings: 0 Critical, 0 High, 9 Medium, 37 Low; fixes are
+Wave 29 work, not yet merged — `docs/audits/AUDIT6.md`). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is
 currently supported for real-world deployment. Do not run it with

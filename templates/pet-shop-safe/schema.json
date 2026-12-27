@@ -1,0 +1,295 @@
+{
+  "description_en": "Categories, product price list, suppliers, stock with expiry dates, stock moves and daily totals for a small pet-supply shop. Supplies only by design — no live-animal sale, breeding, treatment or vaccination record, and no customer table. Supplier phone, stock and totals are admin-only.",
+  "description_hi": "छोटी pet-सामान दुकान के लिए श्रेणी, सामान दाम सूची, supplier, समाप्ति तारीख़ वाला stock, stock आवाजाही और रोज़ का कुल। सिर्फ़ सामान है — जीवित जानवर की बिक्री, प्रजनन, इलाज या टीके का record इसमें जानबूझकर नहीं है, और ग्राहक की टेबल भी नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "category_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "category_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Categories",
+      "label_hi": "श्रेणी सूची",
+      "labels_hi": {
+        "category_code": "श्रेणी कोड",
+        "category_name": "श्रेणी का नाम",
+        "is_active": "अभी चालू है?"
+      },
+      "name": "pet_categories",
+      "permission_reason_hi": "श्रेणी का नाम काम की जानकारी है — member (कर्मचारी) देख सकता है। इसमें ग्राहक या जानवर की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "product_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "product_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category_id",
+          "on_delete": "restrict",
+          "references": "pet_categories",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Products",
+      "label_hi": "सामान सूची",
+      "labels_hi": {
+        "category_id": "श्रेणी (pet_categories से चुनें)",
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "product_code": "सामान कोड",
+        "product_name": "सामान का नाम"
+      },
+      "name": "pet_products",
+      "permission_reason_hi": "सामान का नाम और दाम दुकान की सार्वजनिक सूची है — इसमें ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो admin-only कर दें।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी चालू है?",
+        "phone": "फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "pet_suppliers",
+      "permission_reason_hi": "Supplier का फ़ोन सिर्फ़ admin के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "stock_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "product_id",
+          "on_delete": "restrict",
+          "references": "pet_products",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "pet_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "expiry_on",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_on",
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Stock (private)",
+      "label_hi": "Stock (गुप्त)",
+      "labels_hi": {
+        "expiry_on": "समाप्ति तारीख़ (खाने पर)",
+        "product_id": "सामान (pet_products से चुनें)",
+        "purchase_paise": "ख़रीद दाम (पैसे में)",
+        "quantity": "मात्रा",
+        "stock_code": "Stock कोड",
+        "supplier_id": "Supplier (pet_suppliers से चुनें)",
+        "updated_on": "बदलाव तारीख़"
+      },
+      "name": "pet_stock",
+      "permission_reason_hi": "Stock, ख़रीद दाम और समाप्ति तारीख़ सिर्फ़ admin के लिए हैं। यह सिर्फ़ सामान का stock है — जीवित जानवर इसमें नहीं हैं।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "move_kind": [
+          "received",
+          "sold",
+          "expired",
+          "damaged",
+          "returned"
+        ]
+      },
+      "columns": [
+        {
+          "name": "move_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "stock_id",
+          "on_delete": "restrict",
+          "references": "pet_stock",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "default": "received",
+          "name": "move_kind",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "moved_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Stock moves (private)",
+      "label_hi": "Stock आवाजाही (गुप्त)",
+      "labels_hi": {
+        "move_code": "आवाजाही कोड",
+        "move_kind": "प्रकार",
+        "moved_on": "तारीख़/समय",
+        "note": "नोट (ग्राहक/जानवर मत लिखिए)",
+        "quantity": "मात्रा",
+        "stock_id": "Stock (pet_stock से चुनें)"
+      },
+      "name": "pet_stock_moves",
+      "permission_reason_hi": "Stock आवाजाही सिर्फ़ admin के लिए है। इसमें ग्राहक या किसी जानवर का record जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "item_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का कुल (गुप्त)",
+      "labels_hi": {
+        "item_count": "सामान की संख्या",
+        "sale_code": "कुल कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "pet_counter_sales",
+      "permission_reason_hi": "रोज़ की कमाई सिर्फ़ admin के लिए है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "pet-shop-safe",
+  "title_en": "Pet-supply shop (safe)",
+  "title_hi": "Pet सामान दुकान (सुरक्षित)",
+  "version": 1
+}

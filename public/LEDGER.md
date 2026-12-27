@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **186 / 10,000 tasks passed (1.86%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **188 / 10,000 tasks passed (1.88%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-28 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -133,8 +133,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 125 | Platform engineer | Audit3 CSV jail + retention scope | wave16/task125-audit3-csv/ | PASS | 2026-12-27 |
 | 126 | Security engineer | Audit3 branch Mediums hooks/relations/search | wave16/task126-audit3-branch/ | PASS | 2026-12-27 |
 | 127 | Security engineer | Audit3 Low bundle | wave16/task127-audit3-low/ | PASS | 2026-12-27 |
-| 128 | Auditor | Re-audit canonical after fixes | wave16/task128-reaudit/ | PASS | 2026-12-27 |
-| 130 | Auditor | Re-audit Audit3 closure on v13 | wave17/task130-reaudit-v13/ | PASS | 2026-12-27 |
+| 128 | Auditor | Re-audit canonical after fixes | wave16/task128-reaudit/ | REJECT † | 2026-12-28 |
+| 130 | Auditor | Re-audit Audit3 closure on v13 | wave17/task130-reaudit-v13/ | REJECT † | 2026-12-28 |
 | 132 | SDK engineer | SDK relations/search\_hi/webhooks | wave17/task132-sdk-new/ | PASS | 2026-12-27 |
 | 133 | Template engineer | Templates v2 with relations | wave17/task133-templates-v2/ | PASS | 2026-12-27 |
 | 134 | Docs writer | Hindi docs complete refresh | wave17/task134-hindi-docs/ | PASS | 2026-12-27 |
@@ -146,7 +146,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 141 | Platform engineer | Nagle floor fix + remeasure | wave18/task141-nagle/ | PASS | 2026-12-27 |
 | 142 | Platform engineer | Webhook retry audit fix | wave18/task142-webhook-audit/ | PASS | 2026-12-27 |
 | 144 | Docs writer | Pilot demo refresh v13 | wave18/task144-pilot-demo/ | PASS | 2026-12-27 |
-| 147 | QA engineer | Load test v3 | wave19/task147-load-v3/ | PASS | 2026-12-27 |
+| 147 | QA engineer | Load test v3 | wave19/task147-load-v3/ | REJECT † | 2026-12-28 |
 | 148 | Security engineer | Restrict oracle M10 decision/fix | wave19/task148-restrict/ | PASS | 2026-12-27 |
 | 149 | Dashboard engineer | Webhook admin UI | wave19/task149-webhook-ui/ | PASS | 2026-12-27 |
 | 150 | Dashboard engineer | Scheduled reports UI | wave19/task150-reports-ui/ | PASS | 2026-12-27 |
@@ -173,7 +173,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 180 | Security engineer | Audit4 board/docs Mediums fix | wave23/task180-board-fix/ | PASS | 2026-12-27 |
 | 181 | Platform engineer | Audit4 webhook Mediums fix | wave23/task181-webhook-fix/ | PASS | 2026-12-27 |
 | 182 | SDK engineer | Audit4 SDK Mediums fix | wave23/task182-sdk-fix/ | PASS | 2026-12-27 |
-| 183 | Auditor | Audit4 re-audit | wave23/task183-reaudit/ | PASS | 2026-12-27 |
+| 183 | Auditor | Audit4 re-audit | wave23/task183-reaudit/ | REJECT † | 2026-12-28 |
 | 184 | Template engineer | Pharmacy-safe + bakery templates | wave23/task184-templates/ | PASS | 2026-12-27 |
 | 187 | Security engineer | Audit4 Lows batch 1 | wave24/task187-lows1/ | PASS | 2026-12-27 |
 | 188 | Security engineer | Audit4 Lows batch 2 | wave24/task188-lows2/ | PASS | 2026-12-27 |
@@ -199,6 +199,12 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 214 | Template engineer | Laundry + car-wash templates | wave27/task214-templates/ | PASS | 2026-12-28 |
 | 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | PASS | 2026-12-28 |
 | 216 | Platform engineer | Load v5 | wave27/task216-load5/ | PASS | 2026-12-28 |
+| 219 | Auditor | Audit6 scope + run | wave28/task219-audit6/ | PASS | 2026-12-28 |
+| 220 | Template engineer | Pet-shop + florist templates | wave28/task220-templates/ | PASS | 2026-12-28 |
+| 221 | Dashboard engineer | Ever-counts dashboard surfacing | wave28/task221-evercounts/ | PASS | 2026-12-28 |
+| 222 | Docs writer | Hindi guide 29-32 | wave28/task222-docs/ | PASS | 2026-12-28 |
+| 223 | QA engineer | Fuzzing round 2 | wave28/task223-fuzz2/ | PASS | 2026-12-28 |
+| 224 | Auditor | Padding audit 2 | wave28/task224-padding2/ | PASS | 2026-12-28 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -637,15 +643,17 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000216` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000217` 2026-12-27 · attempt 1 · PASS
 
-### Task 128 — standing state: PASS
+### Task 128 — standing state: REJECT
 
 - `L-000218` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000219` 2026-12-27 · attempt 1 · PASS
+- `L-000362` 2026-12-28 · attempt 1 · CORRECTION of L-000219 → verdict revised to REJECT — De-counted per Task 224 padding audit 2, accepted by boss\: snapshot re-audit of unmerged fixes, superseded by Task 138 closure. Repeat verification does not increment the count; not a quality rejection of the work itself.
 
-### Task 130 — standing state: PASS
+### Task 130 — standing state: REJECT
 
 - `L-000220` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000221` 2026-12-27 · attempt 1 · PASS
+- `L-000363` 2026-12-28 · attempt 1 · CORRECTION of L-000221 → verdict revised to REJECT — De-counted per Task 224 padding audit 2, accepted by boss\: brief outcome not met \(audited v12 not v13\), same conclusion as Task 128. Repeat verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 132 — standing state: PASS
 
@@ -702,10 +710,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000242` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000243` 2026-12-27 · attempt 1 · PASS
 
-### Task 147 — standing state: PASS
+### Task 147 — standing state: REJECT
 
 - `L-000244` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000245` 2026-12-27 · attempt 1 · PASS
+- `L-000364` 2026-12-28 · attempt 1 · CORRECTION of L-000245 → verdict revised to REJECT — De-counted per Task 224 padding audit 2, accepted by boss\: load v3 branch shapes with merged rerun owed; Task 155 ran merged load. Repeat verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 148 — standing state: PASS
 
@@ -837,10 +846,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000296` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000297` 2026-12-27 · attempt 1 · PASS
 
-### Task 183 — standing state: PASS
+### Task 183 — standing state: REJECT
 
 - `L-000298` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000299` 2026-12-27 · attempt 1 · PASS
+- `L-000365` 2026-12-28 · attempt 1 · CORRECTION of L-000299 → verdict revised to REJECT — De-counted per Task 224 padding audit 2, accepted by boss\: Audit4 snapshot re-audit; final closure was Task 189. Repeat verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 184 — standing state: PASS
 
@@ -967,8 +977,38 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000348` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000349` 2026-12-28 · attempt 1 · PASS
 
+### Task 219 — standing state: PASS
+
+- `L-000350` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000351` 2026-12-28 · attempt 1 · PASS
+
+### Task 220 — standing state: PASS
+
+- `L-000352` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000353` 2026-12-28 · attempt 1 · PASS
+
+### Task 221 — standing state: PASS
+
+- `L-000354` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000355` 2026-12-28 · attempt 1 · PASS
+
+### Task 222 — standing state: PASS
+
+- `L-000356` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000357` 2026-12-28 · attempt 1 · PASS
+
+### Task 223 — standing state: PASS
+
+- `L-000358` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000359` 2026-12-28 · attempt 1 · PASS
+
+### Task 224 — standing state: PASS
+
+- `L-000360` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000361` 2026-12-28 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (349 entries, head `33fd383feaa0`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (365 entries, head `73a3094ae441`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

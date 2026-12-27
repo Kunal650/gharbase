@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 186 / 10,000 (1.86%)
+Tasks passed: 188 / 10,000 (1.88%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 216, Wave 27, including 5 padding-audit
+entries through Task 224, Wave 28, including 9 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -129,26 +129,27 @@ Also in this repo, each with its own tests:
   running those languages is still owed (no Dart/Go/PHP/Ruby
   toolchain on the build machine). Browser-mode JS is
   code-reviewed, not live-tested yet.
-- **Templates** (`templates/`) — twenty-four schemas (kirana dukaan,
+- **Templates** (`templates/`) — twenty-six schemas (kirana dukaan,
   school, school attendance, NGO, NGO donor register, clinic
   appointment, coaching, salon, restaurant-dhaba, tailor, gym,
   repair-shop, library, tuition-home, pharmacy-safe,
   bakery, jewellery-safe, hardware-store, mobile-recharge-shop,
   courier-safe, optical-safe, printing-press, laundry,
-  car-wash) with clearly-labelled fake
+  car-wash, pet-shop-safe, florist) with clearly-labelled fake
   seed data, validated against the real table API.
 - **Pilot pack** (`pilot/`, `docs/pilot/`) — doctor checks, fake-data
   demo loader, Hindi pilot checklist, demo script, consent/feedback
   forms and success criteria, all with strict no-sensitive-data rules.
   Preparation only: no outreach, no pilot has started; users are 0.
-- **Hindi docs** (`docs/hi/`) — Devanagari set 01–28: shuruaat,
+- **Hindi docs** (`docs/hi/`) — Devanagari set 01–32: shuruaat,
   pehli table (incl. reference/relations), auth/users, files,
   realtime, backup/restore, HTTPS suraksha, khoj/page (FTS search,
   Hindi-aware `search_hi` + cursor), API keys, jobs, purana-laptop
   ops, samasya-samadhan, encrypted backup, upgrade, FAQ, suraksha
   page, LAN/phone access, MFA, email OTP, CSV import, and hooks,
   webhooks, scheduled reports, backup copy, board/ledger,
-  SDK redirect safety, templates, and audit transparency.
+  SDK redirect safety, templates, audit transparency, ledger
+  pagination, weekly report, load limits, and pilot readiness.
 - **Dashboard API-keys + Jobs UI** (Task 62) — Hindi-first screens:
   create keys with a scope picker (raw key shown once), rotate/revoke,
   member isolation; jobs view shows queued/running/done/dead/zombie
@@ -177,10 +178,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 217 canonical merge v24 (Wave 28, uncounted
-routine merge): Wave 27 branches (Audit5 Lows batches 1-2 incl.
-Audit4 board/public-docs Lows, Audit5 final re-audit,
-laundry/car-wash templates, weekly W52 prep, load v5) merged
+This tree is the Task 225 canonical merge v25 (Wave 29, uncounted
+routine merge): Wave 28 branches (Audit6, pet-shop-safe/florist
+templates, ever-counts dashboard, Hindi guides 29-32, fuzzing
+round 2, padding audit 2 with 4 boss-accepted de-counts) merged
+into the Task 217 merge v24, which merged the Wave 27 branches
 into the Task 209 merge v23, which merged the Wave 26 branches
 into the Task 201 merge v22, which merged the Wave 25 branches into the Task 193 merge v21, which
 merged the Wave 24 branches into the Task 185 merge v20,
@@ -204,13 +206,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(186/10,000 after the Task 120 padding-audit de-counts, with
+(188/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v23 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v24 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -219,7 +221,10 @@ Lows from Audit4 are fixed in this tree (Task 212). Audit5 (Wave 25 Task 195:
 Mediums are fixed in this tree (Tasks 203–205, re-audit
 `docs/audits/AUDIT5-REAUDIT.md`); Audit5 Lows are fixed in this
 tree (Tasks 211–212, final re-audit
-`docs/audits/AUDIT5-FINAL-REAUDIT.md`). The gate
+`docs/audits/AUDIT5-FINAL-REAUDIT.md`). Audit6 (Wave 28 Task 219:
+0 Critical / 0 High / 9 Medium / 37 Low, `docs/audits/AUDIT6.md`)
+is recorded in this tree; its fixes are Wave 29 work, not yet
+merged. The gate
 re-check (Task 200) records 16 PASS / 8 OPEN, launch still
 BLOCKED. The public
 repository is live at https://github.com/Kunal650/gharbase (pushed at
@@ -279,7 +284,7 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Five internal security audits have happened (Wave 3 Task 24,
+- Six internal security audits have happened (Wave 3 Task 24,
   Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
@@ -287,7 +292,9 @@ pushed repo).
   redirect credential leak, fixed Tasks 179–182 with Lows
   batches Tasks 187–188/190, see `docs/audits/AUDIT4.md`; and
   Wave 25 Task 195 Audit5: 0 Critical / 0 High / 16 Medium /
-  22 Low, Mediums and Lows fixed Tasks 203–205/211–212, see `docs/audits/AUDIT5.md`). None is an external audit. This is
+  22 Low, Mediums and Lows fixed Tasks 203–205/211–212, see `docs/audits/AUDIT5.md`; and
+  Wave 28 Task 219 Audit6: 0 Critical / 0 High / 9 Medium /
+  37 Low, fixes pending Wave 29, see `docs/audits/AUDIT6.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

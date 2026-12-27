@@ -1,97 +1,79 @@
-# Merge v24 notes — Task 217 (Wave 28, 2026-12-28, UNCOUNTED)
+# Merge v25 notes — Task 225 (Wave 29, 2026-12-28, UNCOUNTED)
 
-Canonical v24 built from canonical v23
-(`wave27/task209-merge-v23/repo`, board 180/10,000, Blocked: 1),
-merging Wave 27 branches 211 Audit5 Lows batch 1, 212 Audit5
-Lows batch 2 + Audit4 board/public-docs Lows, 213 Audit5 final
-re-audit, 214 laundry/car-wash templates (24 total), 215 weekly
-2026-W52 final prep, 216 load v5. Branches 211/212/215/216
-based on v22, 214 on the Task 207 tree (22 templates); 3-way vs
-true bases. Routine merge, **uncounted** under the Task 120
-padding-audit rule. Nothing pushed by this task (boss pushes);
-repo is LIVE at https://github.com/Kunal650/gharbase, CI green.
-Users 0, revenue Rs0, cost Rs0. v2-v23 notes alongside.
+Canonical v25 built from canonical v24
+(`wave28/task217-merge-v24/repo`, board 186/10,000, Blocked: 1),
+merging Wave 28 branches 219 Audit6, 220 pet-shop-safe/florist
+templates (26 total), 221 ever-counts dashboard, 222 Hindi guides
+29-32, 223 fuzzing round 2, 224 padding audit 2 with 4
+boss-accepted de-count corrections (128, 130, 147, 183). Branches
+219/221/222/223 based on v23, 220 on the Task 214 tree
+(24 templates); 3-way vs true bases. Routine merge, **uncounted**
+under the Task 120 padding-audit rule. Nothing pushed by this task
+(boss pushes); repo is LIVE at https://github.com/Kunal650/gharbase,
+CI green. Users 0, revenue Rs0, cost Rs0. v2-v24 notes alongside.
 
 ## Board (generated, not typed)
 
-**186 / 10,000 tasks passed (1.86%) - 0 users - Revenue Rs0 -
-Cost Rs0 - Blocked: 1 - Rejected: 5** — ledger 349 entries, head
-`33fd383feaa0`. Wave 27 Tasks 211-216 appended ASSIGNED+PASS
-via `ledger.append_entry` from `WAVE27-REPORT.md` boss verdicts
-(date 2026-12-28 IST). Tasks 209 (merge v23) and 210
+**188 / 10,000 tasks passed (1.88%) - 0 users - Revenue Rs0 -
+Cost Rs0 - Blocked: 1 - Rejected: 9** — ledger 365 entries, head
+`73a3094ae441`. Wave 28 Tasks 219-224 appended ASSIGNED+PASS
+via `ledger.append_entry` from `WAVE28-REPORT.md` boss verdicts
+(date 2026-12-28 IST), then 4 CORRECTION de-count entries
+(128, 130, 147, 183 -> REJECT) per Task 224 padding audit 2,
+accepted by boss: 186 + 6 - 4 = 188, count moved down honestly,
+original entries unchanged. Tasks 217 (merge v24) and 218
 (clean-clone) uncounted, no PASS entries; this merge likewise.
 Board counts PASS only; Task 100 BLOCKED.
 
 ## Merge decisions
 
-- Audit5 Lows (211-212): all 22 fixed in this tree, plus the
-  Audit4 board/public-docs Lows L1-L8 (212). Auth/data batch:
-  Unicode-digit TOTP / non-ASCII CSRF, per-user authenticated
-  rate buckets, trusted-proxy exclusion documented, IPv6
-  allowed-host, login_throttle pruning, API-key owner existence,
-  config range checks, self-reset attempt gate, hidden unique
-  column naming, contains cap, zip collision refusal. Platform/
-  board batch: bounded webhook attempt-thread pool, poisoned-row
-  isolation, strict signature validation, hook unregister
-  cancels queued, realtime close discards, retention validation,
-  board unavailable on corrupt input, encrypted-backup caps,
-  CRC wrapped as TamperedBackupError, backup_copy keep exact,
-  jobs symlink lock, attempt monotonicity + ever-rejected/
-  ever-blocked API counts, separate public rate buckets,
-  ETag/304, probe budget, encoded doc shapes refused,
-  Content-Disposition attachment, board refresh/freshness.
-  Ever-counts are API-only; dashboard surfacing is a follow-up.
-- Audit5 final re-audit (213): merged as
-  `docs/audits/AUDIT5-FINAL-REAUDIT.md` (snapshot before the Low
-  fixes landed; canonical v22 still carried 16 Medium / 22 Low
-  open). Probe output stays in the task folder.
-- Templates (214): laundry + car-wash, enumerations 24. Neither
-  has a customer table by design (jobs by code only, no customer
-  name, phone, address or vehicle number).
-- Weekly (215): prep verified byte-identical on v22 and refused
-  to hand-type Wave 26 verdicts; at this merge the generated
-  `public/reports/2026-W52.md` was regenerated from the v24
-  ledger, folding Wave 26 Tasks 203-208 with their real
-  2026-12-27 dates (+185 PASS that week, zeros unchanged).
-  Wave 27 verdicts dated 2026-12-28 belong to 2026-W53, due
-  Monday 2027-01-04. `public/reports/README.md` status synced.
-- Load v5 (216): merged as `tools/load-v5/` (script, report,
-  result JSONs). Measured on v22 (4,078/4,078 ok, zero 5xx,
-  shared VM absolutes not quotable); Audit5 fixes were branches
-  at measurement time, merged-tree re-measurement still owed if
-  they touch load paths.
-- Conflicts (4): `auth.py` self-reset gate kept the v23
-  BEGIN IMMEDIATE + commit=False form (211's gate call without
-  the transaction context would have broken the Audit5 M3 race
-  fix); `totp.py` kept 211's Audit5 L1 comment over the already
-  merged isascii check; `board.py` unioned Audit5 M2 per-task
-  detail fields with Audit4 L1 attempt/ever-count fields and
-  both import lines; `webhooks.py` kept the Audit5 M5
-  stale-sending comment with 212's stored-config lines
-  (poisoned-row isolation). No check weakened.
-- Merge-found fixes: Task 212 CRC fixture manifest gained
-  `"kind": "file"` (Task 205 made kind required; fixture predated
-  it — assertion unchanged); `tools/browser-qa/qa_browser3.py`
-  raw-doc check adapted to Task 212's Content-Disposition
-  attachment (fetch asserts status, exact disposition and
-  markdown body; click then return-to-rendered still checked —
-  first v24 run failed 33/34 on the pre-212 inline expectation,
-  then 34/34). CHANGELOG unified Wave 27 sections (211-216).
+- Audit6 (219): merged as `docs/audits/AUDIT6.md` (0 Critical /
+  0 High / 9 Medium / 37 Low on v23; Audit5 Mediums verified
+  fixed, not re-reported). Probes stay in the task folder.
+  Fixes are Wave 29 work, explicitly not claimed fixed.
+- Templates (220): pet-shop-safe + florist, enumerations 26.
+  Neither has a customer table by design (stock/job-code only,
+  no live-animal, customer name/phone/address or card-message
+  records).
+- Ever-counts dashboard (221): Hindi-first ever-rejected /
+  ever-blocked cards beside the current-state cards, dash when
+  the API lacks them. The branch's `board.py` ever-counts API
+  duplicated what Task 212 already merged into v24, so the v24
+  `board.py` was kept whole; only the dashboard surfacing
+  (i18n x3, dash list, renderBoard setText) was unioned into
+  the v24 refresh/freshness renderBoard.
+- Hindi guides (222): 29 ledger pagination, 30 weekly report,
+  31 load limits, 32 pilot readiness; index synced (01-32).
+- Fuzzing round 2 (223): nine new seeded targets, 27,000 runs
+  0 crashes after fixes; `verify_signature` compares as bytes
+  (non-ASCII v1 no longer raises TypeError — unioned with the
+  Audit5 L3 strict shape validation already in v24) and the
+  dashboard markdown parser quadratic shapes fixed (cached
+  delimiter positions + 2000-char label cap; longer labels now
+  render as literal text, documented).
+- Padding audit 2 (224): merged as
+  `docs/audits/PADDING-AUDIT-2-task224.md`; 4 de-counts applied
+  as CORRECTION entries above. Snapshot re-audits are uncounted
+  from now on; next padding audit at Task 300.
+- Conflicts: `board.py` (kept v24, see above), `app.js` i18n
+  lines (kept v24 `board_fetched_at` plus 221 ever keys) and
+  loadBoard/renderBoard (kept v24 refactor, added ever setText),
+  `webhooks.py` signature compare (bytes compare under the v24
+  strict regex). CHANGELOG unified Wave 28 sections (219-224).
   README/LAUNCH-GATE/VERSIONING/SECURITY/release/contributing
-  docs synced 180 to 186, templates 22 to 24, Audit5 Mediums
-  and Lows fixed. No tag/release created.
-- QA/demo artefacts cleaned after runs (screenshots, results,
-  data-qa, demo-data, __pycache__, ledger lock).
+  docs synced 186 to 188, templates 24 to 26, guides 28 to 32,
+  audits five to six. No check weakened. No tag/release created.
+- QA/demo artefacts cleaned after runs.
 
 ## Suites (run locally on final tree)
 
-App 973 tests exit 0 - dashboard static ALL PASSED - live QA
+App 985 tests exit 0 - dashboard static ALL PASSED - live QA
 239/239 - tools 134/134 - pilot 11/11 + demo PASS + rehearsal
 all segments PASS - Python SDK 52/52 - JS SDK 66 pass / 0 fail -
 conformance Python+JS rc=0 (JS 82/82) - Dart 126/126 -
 Go 127/127 - PHP 129/129 - Ruby 120/120 (all compile owed, no
 toolchains) - browser click-through 35/35 + 44/44 + 34/34 -
-templates ALL VALID (24) - claims 0 forbidden in 149 docs -
+templates ALL VALID (26) - claims 0 forbidden in 158 docs -
 generate/build verify+check OK - decisions 10 OK -
 open-books Rs0/Rs0/0 - scanner clean incl. `--no-exemptions` -
 node --check OK.
@@ -99,6 +81,7 @@ node --check OK.
 ## Remaining blockers
 
 Launch gate not fully passed — IP India check, dedicated
-contact/conduct emails, phone/screen-reader, boss clean-clone
-of final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 16/24).
+contact/conduct emails, phone/screen-reader, boss clean-clone of
+final tree, launch decision, no tag. Task 100 BLOCKED
+(gate 16/24). Audit6 Mediums/Lows open (Wave 29 Tasks 227-229).
+Dart/Go/PHP/Ruby compile still owed.

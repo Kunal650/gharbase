@@ -145,6 +145,17 @@ EXPECTED_RELATIONS = {
         ("carwash_materials", "supplier_id", "carwash_suppliers"),
         ("carwash_jobs", "service_id", "carwash_services"),
         ("carwash_jobs", "bay_id", "carwash_bays")},
+    # Task 220 additions (version 1 there; relations still restrict).
+    "pet-shop-safe": {
+        ("pet_products", "category_id", "pet_categories"),
+        ("pet_stock", "product_id", "pet_products"),
+        ("pet_stock", "supplier_id", "pet_suppliers"),
+        ("pet_stock_moves", "stock_id", "pet_stock")},
+    "florist": {
+        ("flor_items", "category_id", "flor_categories"),
+        ("flor_stock", "item_id", "flor_items"),
+        ("flor_stock", "supplier_id", "flor_suppliers"),
+        ("flor_jobs", "item_id", "flor_items")},
 }
 
 

@@ -493,7 +493,12 @@ def verify_signature(secret_display: str, body: bytes, header: str,
     expected = hmac.new(
         raw, f"{timestamp}.".encode("ascii") + bytes(body),
         hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, fields["v1"])
+    # Fuzz round 2 (Task 223): compare as bytes -- a non-ASCII v1
+    # value made compare_digest raise TypeError instead of simply
+    # failing verification.
+    return hmac.compare_digest(
+        expected.encode("ascii"),
+        fields.get("v1", "").encode("utf-8", errors="replace"))
 
 
 # -- transport -----------------------------------------------------------------
