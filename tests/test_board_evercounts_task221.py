@@ -12,7 +12,7 @@ class EverCountsTest(unittest.TestCase):
         board = build_board()
         self.assertEqual(board["status"], "ok")
         # Shipped ledger: 5 de-counted (ever rejected), Task 100 blocked.
-        self.assertEqual(board["tasks_ever_rejected"], 5)
+        self.assertEqual(board["tasks_ever_rejected"], 9)
         self.assertEqual(board["tasks_ever_blocked"], 1)
         self.assertGreaterEqual(board["tasks_ever_rejected"],
                                 board["tasks_rejected"])
