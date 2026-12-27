@@ -22,6 +22,78 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 34 — Audit8 (Task 267, 2026-12-28)
+
+### Security
+- Eighth internal audit on canonical v29: **0 Critical / 1 High /
+  15 Medium / 19 Low = 35 new findings** (auth 1M/2L, data
+  1H/7M/6L, platform 7M/11L), report `docs/audits/AUDIT8.md`
+  (probes stay in the task folder). Audit7 Mediums verified fixed
+  in v29 and not re-reported; Audit7 Lows were branch fixes then,
+  merged at v30. The High is a quadratic regex on crafted CSV
+  cells (upload/export/import hang). Audit8 findings are **open**
+  in this tree; fixes are Wave 35 Tasks 275-277. Gate unchanged:
+  Task 100 BLOCKED (17/24 at Task 264).
+
+## Wave 34 — templates batch of four (Task 268, 2026-12-28)
+
+### Added
+
+- Bag-shop, watch-shop-safe, bedding-shop and
+  pooja-samagri-shop templates (Task 268), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — forty-two templates total. None has a customer
+  table: orders are identified by code only (no
+  customer/child name, phone, address, school, watch
+  serial-number, home-layout, body-measurement or
+  belief/ritual-purpose record by design); supplier phone,
+  stock and orders stay admin-only, and none sends reminders.
+
+## Wave 34 — Hindi guides 37-40 (Task 269, 2026-12-28)
+
+### Added
+- Hindi guides 37-40: password step-up for credential acts,
+  search_hi fallback 2 MiB budget, launch-gate status, and
+  Audit7 transparency; index rows added, guide 36 Audit7 line
+  synced (guides 37/39/40 synced at merge: masked dialog and
+  Audit7 Lows merged at v30, gate re-check 3 at 17/7). Docs only.
+
+## Wave 34 — Load v7 (Task 270, 2026-12-28)
+
+### Changed
+- Load v7 on canonical v29 (`tools/load-v7/`): 1,435 requests
+  per run, zero 5xx, only expected refusals; search totals exact;
+  the `search_hi` fallback shape that took 32-51 s per query in
+  load v6 now refuses in ~5-7 ms under the 2 MiB byte budget
+  (Task 255); page byte budget and quota race exact; step-up
+  wrong-password attempts created 0 users; denied-audit cap exact
+  (50 unauthenticated denials -> +5 audit rows). Shared-VM
+  absolutes are not quotable — shape only.
+
+## Wave 34 — Step-up masked dialog QA (Task 271, 2026-12-28)
+
+### Changed
+- Browser QA of the masked step-up dialog (`tools/browser-qa/
+  qa_dialog.py`): pristine v29 had no dialog (native unmasked
+  prompt, 12/12); merge preview with Task 259's `askSecret`
+  passed 29/29 (masked field, Cancel/Escape remove it, logout
+  clears planted secrets, mobile 390px no overflow). The five
+  Task 251 step-up sites were converted to the masked dialog at
+  merge v30. Honest UX finding kept: a wrong step-up password
+  bounces the dashboard to `#/login` while the session is alive.
+
+## Wave 34 — Weekly W53 prep (Task 272, 2026-12-28)
+
+### Added
+- Weekly 2026-W53 draft generated from the canonical v29 ledger
+  (board 212/10,000, 0 users, revenue ₹0, cost ₹0): this week so
+  far +36 PASS, 36 assigned, 4 ledger corrections, money ₹0/₹0.
+  The week (2026-12-28 to 2027-01-03 IST) has only just started,
+  so this is a draft, not the final report. Final generation is
+  owed Monday 2027-01-04 IST from the then-canonical ledger;
+  never hand-edited, never backdated. Board unchanged in this
+  branch.
+
 ## Wave 33 — Audit7 Lows batch 1 (Task 259, 2026-12-28)
 
 ### Security

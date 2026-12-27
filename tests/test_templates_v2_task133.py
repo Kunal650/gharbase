@@ -217,6 +217,27 @@ EXPECTED_RELATIONS = {
         ("paint_stock", "item_id", "paint_items"),
         ("paint_stock", "supplier_id", "paint_suppliers"),
         ("paint_jobs", "item_id", "paint_items")},
+    # Task 268 additions.
+    "bag-shop": {
+        ("bag_items", "category_id", "bag_categories"),
+        ("bag_stock", "item_id", "bag_items"),
+        ("bag_stock", "supplier_id", "bag_suppliers"),
+        ("bag_jobs", "item_id", "bag_items")},
+    "watch-shop-safe": {
+        ("watch_items", "category_id", "watch_categories"),
+        ("watch_stock", "item_id", "watch_items"),
+        ("watch_stock", "supplier_id", "watch_suppliers"),
+        ("watch_jobs", "item_id", "watch_items")},
+    "bedding-shop": {
+        ("bedshop_items", "category_id", "bedshop_categories"),
+        ("bedshop_stock", "item_id", "bedshop_items"),
+        ("bedshop_stock", "supplier_id", "bedshop_suppliers"),
+        ("bedshop_jobs", "item_id", "bedshop_items")},
+    "pooja-samagri-shop": {
+        ("pooja_items", "category_id", "pooja_categories"),
+        ("pooja_stock", "item_id", "pooja_items"),
+        ("pooja_stock", "supplier_id", "pooja_suppliers"),
+        ("pooja_jobs", "item_id", "pooja_items")},
 }
 
 

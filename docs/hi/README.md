@@ -58,6 +58,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [34-data-quota.md](34-data-quota.md) | जगह की सीमा (quota) — data कितना, सीमा पूरी हो तो क्या |
 | [35-ever-counts.md](35-ever-counts.md) | "कभी" वाली गिनती — पुरानी असफलता छिपती नहीं |
 | [36-audit6-pardarshita.md](36-audit6-pardarshita.md) | छठी सुरक्षा जाँच (Audit6) — क्या मिला, क्या ठीक हुआ |
+| [37-step-up-password.md](37-step-up-password.md) | ख़ास कामों पर password फिर से — चुराया session काफ़ी नहीं |
+| [38-search-budget.md](38-search-budget.md) | हिंदी खोज की आकार-सीमा — बड़ी खोज साफ़ मना, आधी नहीं |
+| [39-launch-gate.md](39-launch-gate.md) | Launch gate — अभी क्यों रुका है, क्या बाकी है |
+| [40-audit7-pardarshita.md](40-audit7-pardarshita.md) | सातवीं सुरक्षा जाँच (Audit7) — क्या मिला, क्या ठीक हुआ |
 
 ## भाषा और ईमानदारी का नियम
 

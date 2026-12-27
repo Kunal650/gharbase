@@ -65,17 +65,18 @@ class DemoLoadTest(unittest.TestCase):
         # 207 optical-safe+printing-press, 214 laundry+car-wash,
         # 220 pet-shop-safe+florist, 238 stationery+furniture+toy+shoe,
         # 244 clothing+sports+gift+electronics-safe,
-        # 262 cycle+book+utensils+paint.
+        # 262 cycle+book+utensils+paint,
+        # 268 bag+watch+bedding+pooja-samagri.
         self.assertEqual(
             sorted(self.loaded),
-            ["bakery", "book-shop", "car-wash", "clinic-appointment", "clothing-store", "coaching-institute",
+            ["bag-shop", "bakery", "bedding-shop", "book-shop", "car-wash", "clinic-appointment", "clothing-store", "coaching-institute",
              "courier-safe", "cycle-shop", "electronics-safe", "florist", "furniture-shop", "gift-shop", "gym",
              "hardware-store", "jewellery-safe",
              "kirana-dukaan", "laundry", "library", "mobile-recharge-shop", "ngo",
              "ngo-donor-register", "optical-safe", "paint-shop",
-             "pet-shop-safe", "pharmacy-safe", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
+             "pet-shop-safe", "pharmacy-safe", "pooja-samagri-shop", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "school",
-             "school-attendance", "shoe-store", "sports-shop", "stationery-shop", "tailor", "toy-shop-safe", "tuition-home", "utensils-shop"])
+             "school-attendance", "shoe-store", "sports-shop", "stationery-shop", "tailor", "toy-shop-safe", "tuition-home", "utensils-shop", "watch-shop-safe"])
 
     def test_seed_counts_visible_to_admin(self):
         for name, (schema, seed) in self.loaded.items():
@@ -96,7 +97,8 @@ class DemoLoadTest(unittest.TestCase):
                   "pet_products", "flor_items",
                   "stat_items", "furn_items", "toy_items", "shoe_items",
                   "cloth_items", "sport_items", "gift_items", "elec_items",
-                  "cycle_items", "bkshop_items", "utensil_items", "paint_items"}
+                  "cycle_items", "bkshop_items", "utensil_items", "paint_items",
+                  "bag_items", "watch_items", "bedshop_items", "pooja_items"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

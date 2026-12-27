@@ -59,3 +59,9 @@ The honest-board line in the generated report folds the whole
 ledger as it stands at generation time (186/10,000, including
 Wave 27 verdicts dated 2026-12-28, which belong to 2026-W53).
 2026-W53 (2026-12-28 to 2027-01-03 IST) is due Monday 2027-01-04.
+Wave 34 Task 272 prepared a W53 draft on 2026-12-28 from the
+canonical v29 ledger (board 212/10,000; this week so far +36 PASS,
+4 corrections, revenue ₹0, cost ₹0, users 0). The week had only
+just started, so the draft is not in this folder as a final
+report: final generation on 2027-01-04 folds whatever verdicts
+the ledger then contains for the whole week.

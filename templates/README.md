@@ -14,8 +14,10 @@ in Task 238 (Wave 30),
 clothing-store + sports-shop + gift-shop + electronics-safe
 in Task 244 (Wave 31),
 cycle-shop + book-shop + utensils-shop + paint-shop
-in Task 262 (Wave 33).
-Thirty-eight ready-to-load templates with
+in Task 262 (Wave 33),
+bag-shop + watch-shop-safe + bedding-shop + pooja-samagri-shop
+in Task 268 (Wave 34).
+Forty-two ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -59,6 +61,10 @@ published; these are local files for boss verification.
 | `book-shop/` | bkshop_categories, bkshop_items→categories, bkshop_suppliers, bkshop_stock→items/suppliers, bkshop_jobs→items, bkshop_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/child name/age/phone/address/school record by design** |
 | `utensils-shop/` | utensil_categories, utensil_items→categories, utensil_suppliers, utensil_stock→items/suppliers, utensil_jobs→items, utensil_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address record by design** |
 | `paint-shop/` | paint_categories, paint_items→categories, paint_suppliers, paint_stock→items/suppliers, paint_jobs→items, paint_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout record by design** |
+| `bag-shop/` | bag_categories, bag_items→categories, bag_suppliers, bag_stock→items/suppliers, bag_jobs→items, bag_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/child name/phone/address/school record by design** |
+| `watch-shop-safe/` | watch_categories, watch_items→categories, watch_suppliers, watch_stock→items/suppliers, watch_jobs→items, watch_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or watch serial-number record by design** |
+| `bedding-shop/` | bedshop_categories, bedshop_items→categories, bedshop_suppliers, bedshop_stock→items/suppliers, bedshop_jobs→items, bedshop_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address, home layout or body measurement record by design** |
+| `pooja-samagri-shop/` | pooja_categories, pooja_items→categories, pooja_suppliers, pooja_stock→items/suppliers, pooja_jobs→items, pooja_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or belief/ritual-purpose record by design** |
 
 Each template directory holds:
 
@@ -80,7 +86,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all thirty-eight:
+Design rules across all forty-two:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -95,7 +101,7 @@ courier service list, the
 optical frame list, the printing service list, the
 laundry service list, the car-wash service list, the
 pet-supply product list, the florist item list, the
-stationery, furniture, toy, shoe, clothing, sports, gift, electronics, cycle, book, utensils and paint item lists (all admin-write,
+stationery, furniture, toy, shoe, clothing, sports, gift, electronics, cycle, book, utensils, paint, bag, watch, bedding and pooja-samagri item lists (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

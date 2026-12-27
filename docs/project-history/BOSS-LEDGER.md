@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **224 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **228 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -285,11 +285,11 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 270 | QA engineer | Load v7 | wave34/task270-load7/ | PASS (load v7, zero 5xx) | 2026-12-28 |
 | 271 | Dashboard engineer | Step-up masked dialog QA | wave34/task271-dialog/ | PASS (dialog QA 12+29) | 2026-12-28 |
 | 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | PASS (weekly W53 draft) | 2026-12-28 |
-| 273 | Merge engineer | Merge v31 (UNCOUNTED) | wave35/task273-merge-v31/ | RUNNING | 2026-12-28 |
-| 274 | QA engineer | Clean-clone v31 (UNCOUNTED) | wave35/task274-clean-clone/ | RUNNING | 2026-12-28 |
+| 273 | Merge engineer | Merge v31 (UNCOUNTED) | wave35/task273-merge-v31/ | DONE-UNCOUNTED (canonical v31 board 224) | 2026-12-28 |
+| 274 | QA engineer | Clean-clone v31 (UNCOUNTED) | wave35/task274-clean-clone/ | DONE-UNCOUNTED (v30 39/39, verify 19/19) | 2026-12-28 |
 | 275 | Security engineer | Audit8 High+auth fix | wave35/task275-high-auth/ | RUNNING | 2026-12-28 |
-| 276 | Security engineer | Audit8 data Mediums fix | wave35/task276-data-fix/ | RUNNING | 2026-12-28 |
+| 276 | Security engineer | Audit8 data Mediums fix | wave35/task276-data-fix/ | PASS (Audit8 data Mediums) | 2026-12-28 |
 | 277 | Security engineer | Audit8 platform Mediums fix | wave35/task277-platform-fix/ | RUNNING | 2026-12-28 |
-| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | RUNNING | 2026-12-28 |
-| 279 | Template engineer | 4 templates batch5 | wave35/task279-templates/ | RUNNING | 2026-12-28 |
-| 280 | QA engineer | Browser QA6 | wave35/task280-browser6/ | RUNNING | 2026-12-28 |
+| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | PASS (Audit8 re-audit) | 2026-12-28 |
+| 279 | Template engineer | 4 templates batch5 | wave35/task279-templates/ | PASS (validator 46/46 templates) | 2026-12-28 |
+| 280 | QA engineer | Browser QA6 | wave35/task280-browser6/ | PASS (browser QA6 34/34) | 2026-12-28 |

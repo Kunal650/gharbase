@@ -40,9 +40,9 @@ Medium 9 · Low 37** — कुल 46 नई कमियाँ। Medium वा
   canonical v27 में merge हो गए हैं (Task 235–236, merge
   Task 241) — यानी Audit6 की सारी कमियाँ अब canonical में
   ठीक हैं। इसके बाद सातवीं जाँच (Audit7, Task 243) भी हो
-  चुकी है: Critical 0 · High 0 · Medium 14 · Low 28, और
-  उसकी कमियाँ अभी खुली हैं — रिपोर्ट
-  `docs/audits/AUDIT7.md` में है।
+  चुकी है: Critical 0 · High 0 · Medium 14 · Low 28 — उसके
+  Medium ठीक होकर canonical में आ गए हैं, Low merge बाकी हैं
+  (guide 40)।
 - Launch gate अभी भी पूरा पास नहीं हुआ है; Task 100 रुका
   हुआ है (guide 28, 35)। Audit ठीक होना launch की घोषणा
   नहीं है।
