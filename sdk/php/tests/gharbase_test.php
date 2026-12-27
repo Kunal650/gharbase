@@ -17,6 +17,7 @@ use GharBase\AuthError;
 use GharBase\GharBaseClient;
 use GharBase\GharFilter;
 use GharBase\MfaRequiredError;
+use GharBase\NetworkError;
 use GharBase\RateLimitError;
 use GharBase\ValidationError;
 use function GharBase\errorFromEnvelope;
@@ -219,6 +220,86 @@ throws('host cookie http par nahi', ValidationError::class, function () {
         'session_token' => 'fake-tok',
     ]);
 });
+
+// Audit4 L1: filter column/op allowlist, unencodable kabhi null nahi.
+throws('filter bad column colon', ValidationError::class, function () {
+    (new GharFilter('a:b', 'eq', 1))->encode();
+});
+throws('filter bad column injection', ValidationError::class, function () {
+    (new GharFilter('hidden:search_hi:"x",name', 'eq', 1))->encode();
+});
+throws('filter bad op encode', ValidationError::class, function () {
+    (new GharFilter('balance', 'like', 1))->encode();
+});
+throws('filter inf value', ValidationError::class, function () {
+    (new GharFilter('balance', 'eq', INF))->encode();
+});
+throws('filter nan value', ValidationError::class, function () {
+    (new GharFilter('balance', 'eq', NAN))->encode();
+});
+throws('filter bad utf8 value', ValidationError::class, function () {
+    (new GharFilter('title', 'eq', "\xB1\x31"))->encode();
+});
+throws('filter triple bad type', ValidationError::class, function () use ($gb) {
+    $gb->listRows('grahak', ['filters' => [[['balance'], 'eq', 1]]]);
+});
+
+// Audit4 L3: var_dump challenge na dikhaye.
+$e = new MfaRequiredError('code dalo', 'challenge-secret-188', 123);
+$info = $e->__debugInfo();
+check('mfa debugInfo redacted',
+    $info['challengeToken'] === '[redacted]');
+ob_start();
+var_dump($e);
+$dump = (string) ob_get_clean();
+check('mfa var_dump redacted',
+    strpos($dump, 'challenge-secret-188') === false
+    && strpos($dump, '[redacted]') !== false);
+
+// Audit4 L11: CRLF config/header values refuse.
+foreach (['api_key', 'language', 'session_cookie', 'session_token'] as $key) {
+    throws("crlf $key", ValidationError::class, function () use ($key) {
+        new GharBaseClient('http://127.0.0.1:8765', [
+            $key => "x\r\nInjected: y",
+        ]);
+    });
+}
+throws('api_key array type', ValidationError::class, function () {
+    new GharBaseClient('http://127.0.0.1:8765', ['api_key' => ['x']]);
+});
+
+// Audit4 L12: checkId sirf int/string.
+foreach ([true, null, 1.5, [], new stdClass()] as $badId) {
+    throws('bad id type ' . gettype($badId), ValidationError::class,
+        function () use ($gb, $badId) {
+            $gb->getRow('grahak', $badId);
+        });
+}
+
+// Audit4 L8: filename basename (private helper, reflection se).
+$safe = new ReflectionMethod(GharBaseClient::class, 'safeFilename');
+$safe->setAccessible(true);
+check('filename traversal basename',
+    $safe->invoke(null, '../../x.csv', 'fallback.csv') === 'x.csv');
+check('filename windows traversal',
+    $safe->invoke(null, '..\\..\\y.csv', 'fallback.csv') === 'y.csv');
+check('filename dotdot fallback',
+    $safe->invoke(null, '..', 'fallback.csv') === 'fallback.csv');
+check('filename null fallback',
+    $safe->invoke(null, null, 'fallback.csv') === 'fallback.csv');
+
+// Audit4 L5: fail setup stale session/user saaf kare (port 9 band).
+$stale = new GharBaseClient('http://127.0.0.1:9', [
+    'session_token' => 'stale-token',
+]);
+$stale->user = ['email' => 'purana@example.com'];
+try {
+    $stale->setup('naya@example.com', 'lamba-raaz-188', 'tok');
+    check('setup fail stale saaf', false);
+} catch (NetworkError $ignored) {
+    check('setup fail stale saaf',
+        $stale->sessionToken() === null && $stale->user === null);
+}
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

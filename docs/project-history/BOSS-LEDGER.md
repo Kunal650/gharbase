@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **168 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **174 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -205,11 +205,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 190 | SDK engineer | Ruby SDK Mediums parity | wave24/task190-ruby-parity/ | PASS (Ruby parity conformance 119) | 2026-12-27 |
 | 191 | Template engineer | Jewellery-safe + hardware templates | wave24/task191-templates/ | PASS (validator 18/18 templates) | 2026-12-27 |
 | 192 | Dashboard engineer | Board rendered ledger view | wave24/task192-board-render/ | PASS (board render, boss 8/8) | 2026-12-27 |
-| 193 | Merge engineer | Merge v21 (UNCOUNTED) | wave25/task193-merge-v21/ | RUNNING | 2026-12-27 |
-| 194 | QA engineer | Clean-clone v21 (UNCOUNTED) | wave25/task194-clean-clone/ | RUNNING | 2026-12-27 |
-| 195 | Auditor | Audit5 scope + run | wave25/task195-audit5/ | RUNNING | 2026-12-27 |
-| 196 | Platform engineer | Pagination for board ledger | wave25/task196-pagination/ | RUNNING | 2026-12-27 |
-| 197 | Template engineer | Mobile-recharge + courier templates | wave25/task197-templates/ | RUNNING | 2026-12-27 |
-| 198 | Docs writer | Hindi guide 25-28 | wave25/task198-docs/ | RUNNING | 2026-12-27 |
-| 199 | QA engineer | Browser QA board render | wave25/task199-browser3/ | RUNNING | 2026-12-27 |
-| 200 | Auditor | Task-200 gate re-check | wave25/task200-gate/ | RUNNING | 2026-12-27 |
+| 193 | Merge engineer | Merge v21 (UNCOUNTED) | wave25/task193-merge-v21/ | DONE-UNCOUNTED (canonical v21 board 168) | 2026-12-27 |
+| 194 | QA engineer | Clean-clone v21 (UNCOUNTED) | wave25/task194-clean-clone/ | DONE-UNCOUNTED (v20 39/39, flaky noted) | 2026-12-27 |
+| 195 | Auditor | Audit5 scope + run | wave25/task195-audit5/ | PASS (Audit5 0C/0H/16M/22L) | 2026-12-27 |
+| 196 | Platform engineer | Pagination for board ledger | wave25/task196-pagination/ | PASS (ledger pagination) | 2026-12-27 |
+| 197 | Template engineer | Mobile-recharge + courier templates | wave25/task197-templates/ | PASS (validator 20/20 templates) | 2026-12-27 |
+| 198 | Docs writer | Hindi guide 25-28 | wave25/task198-docs/ | PASS (Hindi guides 25-28) | 2026-12-27 |
+| 199 | QA engineer | Browser QA board render | wave25/task199-browser3/ | PASS (browser QA3 33/33) | 2026-12-27 |
+| 200 | Auditor | Task-200 gate re-check | wave25/task200-gate/ | PASS (gate 16/24, still BLOCKED honest) | 2026-12-27 |
+| 201 | Merge engineer | Merge v22 (UNCOUNTED) | wave26/task201-merge-v22/ | RUNNING | 2026-12-27 |
+| 202 | QA engineer | Clean-clone v22 (UNCOUNTED) | wave26/task202-clean-clone/ | RUNNING | 2026-12-27 |
+| 203 | Security engineer | Audit5 auth Mediums fix | wave26/task203-auth-fix/ | RUNNING | 2026-12-27 |
+| 204 | Security engineer | Audit5 data Mediums fix | wave26/task204-data-fix/ | RUNNING | 2026-12-27 |
+| 205 | Security engineer | Audit5 platform Mediums fix | wave26/task205-platform-fix/ | RUNNING | 2026-12-27 |
+| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | RUNNING | 2026-12-27 |
+| 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | RUNNING | 2026-12-27 |
+| 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | RUNNING | 2026-12-27 |

@@ -22,6 +22,89 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 24 — Audit4 Lows batch 1 (Task 187, 2026-12-27)
+
+### Security
+- Webhook/reports/force Lows L1–L9 fixed: unicode-dot host refusal
+  (+ documentation prefixes), masked-URL PATCH refusal,
+  create-disabled honoured at insert, denied attempts audit-logged
+  (actor/reason only), report run-now dedupe + `report_manage`
+  rate + outbox retention prune, picker labels capped at 200 chars
+  (+ `reference_options` rate), bidi/zero-width webhook names
+  refused, admin force-delete impact preview
+  (`GET .../rows/{id}/force-preview`, dashboard confirm shows
+  counts), stored report JSON schema-rebuilt on read with
+  regenerated Hindi text. Board/public-docs Lows remain open.
+
+## Wave 24 — Audit4 SDK Lows batch 2 (Task 188, 2026-12-27)
+
+### Security
+- Audit4 SDK Lows L1-L12 addressed across JS/Python/Dart/Go/PHP
+  (Ruby parity is Task 190): filter-column grammar validation,
+  explicit API-key route allowlist (JS/Python) and exact scope docs
+  (server legitimately honours scoped keys on table-admin routes, so
+  scope was documented, not narrowed), MFA challenge redaction in
+  default serialization, JS server `details` dropped and server
+  messages documented as untrusted text, `setup()` clears stale
+  auth, JS per-call opts cannot override body/headers or inject auth
+  headers, repeating-cursor pagination errors, export filename
+  sanitisation, Go client-state fixes, Dart/PHP SSE requires
+  200 + text/event-stream, PHP CRLF header rejection, strict
+  type validation. Dart/Go/PHP compile still owed (no runtimes).
+
+## Wave 24 — Audit4 final re-audit (Task 189, 2026-12-27)
+
+### Security
+- Final re-audit snapshot (`docs/audits/AUDIT4-FINAL-REAUDIT.md`):
+  on canonical v19 the Audit4 High + 16 Mediums were still open
+  while their fixes were verified in boss-PASS branches 179–182
+  (merged canonical in v20); 29 Lows were open at snapshot time,
+  before Tasks 187–188/190 landed in this tree. Board/public-docs
+  Lows remain open.
+
+## Wave 24 — Ruby SDK Mediums parity (Task 190, 2026-12-27)
+
+### Security
+
+- Ruby SDK Audit4 Mediums M1–M6 parity (Task 190, mirroring
+  Task 182): API key cleared on logout/MFA-required login with
+  `set_api_key`/`clear_api_key`/`set_session_token`; session-only
+  cookie jar stored only from 2xx (Expires/Max-Age/Path/Secure/
+  Domain/`__Host-` honoured, one canonical cookie sent);
+  origin-only `base_url`, plain http loopback-only, userinfo
+  never echoed; SSE `retry:` clamped 250–30000 ms; `timeout:`
+  is an overall connect+headers+body deadline; response bodies
+  capped at 16 MiB and one SSE line/event at 1 MiB. Ruby
+  compile/run still owed (no Ruby on build machine); conformance
+  harness static + live-shape only. Nothing published.
+
+## Wave 24 — templates (Task 191, 2026-12-27)
+
+### Added
+
+- Jewellery-safe (6 tables) and hardware-store (6 tables) templates
+  (Task 191) with real `restrict` relations, fake labelled seed
+  data and Hindi guides — eighteen templates total. Jewellery-safe
+  is own-stock operations only (designs, suppliers, own stock,
+  moves, daily counter totals): no customer table and no customer
+  gold custody/repair/old-gold/pawn record by design, and nothing
+  public. Hardware customers/orders/stock cost stay admin-only;
+  no address, card or bank columns.
+
+## Wave 24 — board rendered ledger view (Task 192, 2026-12-27)
+
+### Added
+
+- Rendered ledger view (Task 192): board links now open `#/ledger`
+  (also `#/ledger/board`, `#/ledger/books`), which renders the same
+  generated LEDGER/BOARD/OPEN-BOOKS documents inside the dashboard
+  instead of raw markdown. Safe markdown subset (headings, tables,
+  lists, quotes, code, emphasis, allowlisted links) built only with
+  `createElement` + `textContent`: raw HTML stays literal text,
+  images never load, unsafe link schemes stay plain text. Raw
+  markdown links remain on the board and in the view. Hindi-first,
+  trilingual strings; truncation is announced, never silent.
+
 ## Wave 23 — Audit4 fixes, re-audit, templates (Tasks 177–184, 2026-12-27)
 
 Ledger after Wave 23: 162/10,000 passed, 1 BLOCKED (Task 100).

@@ -71,7 +71,8 @@ REQUIRED_METHODS = [
     "delete_webhook", "rotate_webhook_secret", "test_webhook",
     "upload_file", "upload_file_from_path", "list_files",
     "download_file", "download_to", "delete_file", "subscribe",
-    "session_token",
+    "session_token", "set_api_key", "clear_api_key",
+    "set_session_token",
 ]
 for m in REQUIRED_METHODS:
     check(f"static method {m}",
@@ -107,8 +108,20 @@ check("static no TODO/placeholder",
       "TODO" not in all_rb and "FIXME" not in all_rb)
 requires = re.findall(r'^\s*require "([^"]+)"', all_rb, re.M)
 check("static stdlib requires only",
-      set(requires) <= {"json", "net/http", "openssl", "uri"},
+      set(requires) <= {"json", "net/http", "openssl", "time", "uri"},
       str(requires))
+# Audit4 M1-M6 parity (Task 190, mirroring Task 182).
+for name, needle in [
+        ("M1 api key cleared logout/mfa", "clear_api_key: true"),
+        ("M2 cookie jar 2xx only", "status >= 200 && status < 300"),
+        ("M2 host cookie rules", "@host_session_cookie"),
+        ("M3 loopback http only", "loopback_host?"),
+        ("M3 userinfo refused", "userinfo (user:password@)"),
+        ("M4 sse retry clamp", "clamp_sse_retry"),
+        ("M5 overall deadline", "deadline = monotonic + budget"),
+        ("M6 response cap", "DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024"),
+        ("M6 sse cap", "DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024")]:
+    check(f"static {name}", needle in client_src)
 gemspec = (HERE / "gharbase.gemspec").read_text(encoding="utf-8")
 check("static zero gem deps",
       "add_dependency" not in gemspec

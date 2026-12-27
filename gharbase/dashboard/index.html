@@ -90,12 +90,37 @@
     </div>
     <p class="note" data-i18n="board_failures_note">असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।</p>
     <p class="board-links">
-      <a href="/public/LEDGER.md" data-i18n="board_ledger_link">पूरा ledger देखो (हर काम का सबूत)</a> ·
-      <a href="/public/BOARD.md" data-i18n="board_md_link">Board काग़ज़</a> ·
-      <a href="/public/OPEN-BOOKS.md" data-i18n="board_books_link">खुला हिसाब (open books)</a>
+      <a href="#/ledger" data-i18n="board_ledger_link">पूरा ledger देखो (हर काम का सबूत)</a> ·
+      <a href="#/ledger/board" data-i18n="board_md_link">Board काग़ज़</a> ·
+      <a href="#/ledger/books" data-i18n="board_books_link">खुला हिसाब (open books)</a>
+    </p>
+    <p class="note board-raw-links">
+      <span data-i18n="ledger_raw">कच्चा markdown देखो</span>:
+      <a href="/public/LEDGER.md">LEDGER.md</a> ·
+      <a href="/public/BOARD.md">BOARD.md</a> ·
+      <a href="/public/OPEN-BOOKS.md">OPEN-BOOKS.md</a>
     </p>
     <p class="note" id="board-source"></p>
     <div id="board-categories"></div>
+  </section>
+
+  <!-- Rendered ledger (Task 192): same generated public documents,
+       readable in-dashboard. Built with textContent only; raw
+       markdown links above and below stay available. -->
+  <section id="view-ledger" class="view" aria-labelledby="ledger-title" hidden>
+    <h2 id="ledger-title" tabindex="-1" data-i18n="ledger_title">Ledger — पढ़ने लायक रूप में</h2>
+    <p class="note" data-i18n="ledger_note">ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।</p>
+    <div class="ledger-switch" role="group" aria-label="Ledger / Board / Open books">
+      <button type="button" id="ledger-doc-ledger" class="btn ghost" aria-pressed="true" data-i18n="ledger_doc_ledger">पूरा ledger</button>
+      <button type="button" id="ledger-doc-board" class="btn ghost" aria-pressed="false" data-i18n="ledger_doc_board">Board काग़ज़</button>
+      <button type="button" id="ledger-doc-books" class="btn ghost" aria-pressed="false" data-i18n="ledger_doc_books">खुला हिसाब</button>
+    </div>
+    <p class="note">
+      <a id="ledger-raw-link" href="/public/LEDGER.md" data-i18n="ledger_raw">कच्चा markdown देखो</a> ·
+      <a href="#/board" data-i18n="ledger_back">बोर्ड पर वापस</a>
+    </p>
+    <p class="note" id="ledger-status" role="status" aria-live="polite" hidden></p>
+    <article id="ledger-doc" class="card md-doc"></article>
   </section>
 
   <!-- Login -->

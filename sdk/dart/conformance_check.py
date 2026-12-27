@@ -139,6 +139,32 @@ check("static audit4 readme timeout-not-committed",
       "Timeout does not" in readme_src and "not-committed" in readme_src)
 check("static audit4 tests present", "Audit4 M1/M2/M5" in test_src)
 
+# Audit4 L1/L2/L3/L5/L7/L8/L10/L12 static regressions (Task 188).
+check("audit4 L1 filter column regex",
+      "_tableRe.hasMatch(column)" in client_src)
+check("audit4 L1 filter value json guarded",
+      "JsonUnsupportedObjectError" in client_src)
+check("audit4 L2 api key exact scope documented",
+      "describe/permissions" in client_src
+      and "admin-scope" in client_src)
+check("audit4 L3 mfa toString redacted",
+      "challengeToken=[redacted]" in errors_src)
+_setup_at = client_src.index("Future<Map<String, Object?>> setup(")
+check("audit4 L5 setup clears stale auth",
+      client_src.index("_clearAuthState();", _setup_at)
+      < client_src.index("'/api/v1/setup'", _setup_at))
+check("audit4 L7 repeating cursor guard",
+      "seenCursors" in client_src
+      and "dohraaya next_cursor" in client_src)
+check("audit4 L8 filename sanitised",
+      "_safeFilename(match?.group(1)" in client_src)
+check("audit4 L10 sse requires 200 event-stream",
+      "response!.statusCode != 200" in client_src
+      and "contentType != 'text/event-stream'" in client_src)
+check("audit4 L12 mfa code strict type",
+      "code is String" in client_src
+      and "code.toString().trim()" not in client_src)
+
 # ------------------------------------------------------------------ live
 # Dart client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

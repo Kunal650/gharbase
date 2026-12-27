@@ -1,7 +1,7 @@
 # v0.3.0 tag checklist — DO NOT TAG YET
 
-Prepared 2026-12-27 (Task 176, Wave 22) on canonical v17
-(board 162/10,000 · 0 users · Revenue ₹0 · Cost ₹0 · Blocked 1).
+Prepared 2026-12-27 (Task 176, Wave 22); board refreshed at
+canonical v21 merge Task 193 (board 168/10,000 · 0 users · Revenue ₹0 · Cost ₹0 · Blocked 1).
 **No tag and no GitHub Release were created by this task.**
 This checklist is the gate the boss/owner runs at tag time;
 every box must be honestly ticked on the exact tree being tagged,

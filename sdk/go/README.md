@@ -83,8 +83,12 @@ kadam maan le.
 Session resume: `gharbase.WithSessionToken(token)` — CSRF token
 pehli mutation se pehle `/auth/me` se khud aa jayega.
 API key: `gharbase.WithAPIKey(key)` — key sirf table routes par
-jaati hai, baaki routes par server 403 deta hai isliye SDK wahan
-bhejta hi nahi.
+jaati hai (tables list/create, describe/permissions, rows CRUD,
+reference options, export.csv, CSV import preview samet); server
+har route par key ke read/write/admin scope ki jaanch karta hai,
+isliye admin-scope key table bana/permissions badal sakti hai.
+Auth/files/webhooks/events par server 403 deta hai isliye SDK
+wahan bhejta hi nahi.
 
 ## Tables, filters, Hindi khoj
 

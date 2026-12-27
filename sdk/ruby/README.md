@@ -64,8 +64,26 @@ Session resume: `GharBase::Client.new(url, session_token: token)`
 — CSRF token pehli mutation se pehle `/auth/me` se khud aa
 jayega. API key: `api_key: key` — key sirf table routes par
 jaati hai, baaki routes par server 403 deta hai isliye SDK wahan
-bhejta hi nahi. HTTPS par certificate verification hamesha on
-hai; redirects follow nahi hote.
+bhejta hi nahi. `logout` aur MFA-required login API key bhi
+saaf kar dete hain (Audit4 M1); phir chahiye to `set_api_key(key)`
+dobara karo, `clear_api_key` se khud hata sakte ho.
+
+`base_url` sirf origin hona chahiye
+(`https://example.com` ya `http://127.0.0.1:8765`) — userinfo,
+query, fragment ya path nahi chalega, aur plain `http` sirf
+loopback (localhost/127.x/::1) par chalega taaki password/session
+cleartext na jaye (M3). Cookie jar sirf session cookie rakhta
+hai, sirf 2xx jawab se; `__Host-` cookie http par nahi jaati
+(M2). HTTPS par certificate verification hamesha on hai;
+redirects follow nahi hote.
+
+`timeout:` connect + headers + poori body ka overall deadline
+hai (M5) — timeout ka matlab ye nahi ki write hua hi nahi;
+dobara bhejne se pehle check karo, idempotency key nahi hai.
+Response body 16 MiB par capped hai (`max_response_bytes:`) aur
+ek SSE line/event 1 MiB par (`max_sse_event_bytes:`); isse badi
+file download/export SDK mana kar dega (M6). SSE `retry:` hint
+250–30000 ms mein clamp hota hai (M4).
 
 ## Tables, filters, Hindi khoj
 
@@ -128,6 +146,10 @@ server: cookie+CSRF auth with TOTP MFA second step, table CRUD
 with typed filters and cursor paging, Hindi-aware `search_hi`,
 reference picker options, jailed raw-body file upload, CSV
 import/export, SSRF-guarded webhook admin, and SSE realtime.
+Audit4 Mediums M1–M6 parity (Task 190): API key cleared on
+logout/MFA-required, session-only cookie jar from 2xx only,
+origin-only base URL with loopback-only http, SSE retry clamp,
+overall timeout deadline, and 16 MiB / 1 MiB buffering caps.
 Known limit, stated plainly: written on a machine without Ruby,
 so running the Ruby code is not yet proven there — run
 `ruby -Ilib test/gharbase_test.rb` first on a Ruby machine; wire

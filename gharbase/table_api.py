@@ -1453,6 +1453,68 @@ class TableAPI:
             return self._get_row(self._conn, meta, rid, actor,
                                  bypass_owner=actor.is_admin)
 
+    def force_delete_preview(self, name: str, row_id: Any,
+                             actor: Actor) -> dict:
+        """Audit4 L8: impact preview for admin force-delete.
+
+        Counts only (no row/owner detail), mutates nothing. Admin
+        only, checked before any existence probe like force itself.
+        ``references_nullified``/``tables`` mirror exactly what a
+        successful force-delete reports; ``required_counts`` mirrors
+        the refusal detail; set_null children are counted apart
+        (they nullify on any delete, force or not)."""
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            self._check_rule(meta, actor, "write", existing_row=True)
+            if not actor.is_admin:
+                raise PermissionDenied(
+                    "only an admin can force-delete a referenced row")
+            rid = self._validate_row_id(row_id)
+            where, params = self._write_owner_clause(meta, actor)
+            own = self._conn.execute(
+                f"SELECT 1 FROM {_quote(name)} "
+                f"WHERE \"id\" = ? AND {where}",
+                [rid] + params).fetchone()
+            if not own:
+                raise NotFound("row not found")
+            per_table: dict[str, dict] = {}
+            for ref_table, ref_col in self._referencing_columns(name):
+                try:
+                    count = self._conn.execute(
+                        f"SELECT COUNT(*) FROM {_quote(ref_table)} "
+                        f"WHERE {_quote(ref_col.name)} = ?",
+                        (rid,)).fetchone()[0]
+                except sqlite3.Error:
+                    raise ValidationError(
+                        "corrupt table registry") from None
+                if not count:
+                    continue
+                entry = per_table.setdefault(ref_table, {
+                    "table": ref_table, "nullable_restrict": 0,
+                    "required_restrict": 0, "set_null": 0})
+                if ref_col.on_delete == "set_null":
+                    entry["set_null"] += count
+                elif ref_col.required:
+                    entry["required_restrict"] += count
+                else:
+                    entry["nullable_restrict"] += count
+            breakdown = [per_table[t] for t in sorted(per_table)]
+            required = {e["table"]: e["required_restrict"]
+                        for e in breakdown if e["required_restrict"]}
+            nullified = sum(e["nullable_restrict"] for e in breakdown)
+            return {
+                "table": name, "id": rid, "force": True,
+                "can_force": not required,
+                "references_nullified": nullified,
+                "tables": sorted(e["table"] for e in breakdown
+                                 if e["nullable_restrict"]),
+                "required_counts": required,
+                "set_null_children": sum(e["set_null"]
+                                         for e in breakdown),
+                "breakdown": breakdown,
+            }
+
     def delete(self, name: str, row_id: Any, actor: Actor,
                effects_out: list | None = None,
                force: bool = False) -> bool:
@@ -2003,13 +2065,21 @@ class TableAPI:
                 (c.name for c in tmeta["columns"]
                  if c.type == "text" and not c.hidden), None)
             where, params = self._owner_clause(tmeta, actor)
-            select = '"id"' + (f", {_quote(label_col)}" if label_col
-                                else "")
+            # Audit4 L6: labels capped (200 chars + ellipsis) in SQL,
+            # so limit=500 x 10k labels cannot build a ~5MB response.
+            # The full value stays in the row API.
+            select = '"id"' + (
+                f", substr(CAST({_quote(label_col)} AS TEXT), 1, 201)"
+                f" AS {_quote(label_col)}" if label_col else "")
+
             def option_of(r):
-                return {"id": r["id"],
-                        "label": (str(r[label_col])
-                                  if label_col and r[label_col] is not None
-                                  else f"#{r['id']}")}
+                if label_col and r[label_col] is not None:
+                    label = str(r[label_col])
+                    if len(label) > 200:
+                        label = label[:200] + "…"
+                else:
+                    label = f"#{r['id']}"
+                return {"id": r["id"], "label": label}
 
             search_where, search_params = where, list(params)
             if query:

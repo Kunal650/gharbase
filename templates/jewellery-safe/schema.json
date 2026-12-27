@@ -1,0 +1,311 @@
+{
+  "description_en": "Own-stock operations for a small jewellery shop: categories, designs, suppliers, own stock items, stock moves and daily counter totals. NO customer table and NO customer gold custody/repair/old-gold/pawn record by design, and nothing public.",
+  "description_hi": "छोटी आभूषण दुकान के अपने स्टॉक का हिसाब: श्रेणियाँ, डिज़ाइन, supplier, अपना स्टॉक, आवाजाही और रोज़ का काउंटर कुल। ग्राहक की कोई टेबल नहीं है और ग्राहक का रखा सोना/मरम्मत/पुराना सोना/गिरवी का रिकॉर्ड जानबूझकर नहीं है; कुछ भी public नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "category_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "category_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Categories",
+      "label_hi": "श्रेणियाँ",
+      "labels_hi": {
+        "category_code": "श्रेणी कोड",
+        "category_name": "श्रेणी का नाम",
+        "is_active": "अभी उपयोग में है?"
+      },
+      "name": "jew_categories",
+      "permission_reason_hi": "डिज़ाइन श्रेणियाँ कर्मचारी (member) के काम की जानकारी हैं, किसी ग्राहक की नहीं। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "design_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "design_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category_id",
+          "on_delete": "restrict",
+          "references": "jew_categories",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "metal",
+          "type": "text"
+        },
+        {
+          "name": "purity_label",
+          "type": "text"
+        },
+        {
+          "name": "making_charge_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Designs",
+      "label_hi": "डिज़ाइन सूची",
+      "labels_hi": {
+        "category_id": "श्रेणी (jew_categories से चुनें)",
+        "design_code": "डिज़ाइन कोड",
+        "design_name": "डिज़ाइन का नाम",
+        "is_active": "अभी उपलब्ध है?",
+        "making_charge_paise": "बनवाई (पैसे में)",
+        "metal": "धातु (सोना/चाँदी आदि)",
+        "purity_label": "शुद्धता लेबल (जैसे 22K)"
+      },
+      "name": "jew_designs",
+      "permission_reason_hi": "डिज़ाइन और बनवाई कर्मचारी (member) देख सकता है ताकि काउंटर पर बताया जा सके। स्टॉक कितना है और लागत इसमें नहीं है — वह admin-only है। यह सूची public नहीं है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Supplier का फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "jew_suppliers",
+      "permission_reason_hi": "Supplier का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)। पता या बैंक विवरण इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "in_stock",
+          "sold",
+          "returned_to_supplier",
+          "damaged"
+        ]
+      },
+      "columns": [
+        {
+          "name": "item_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "design_id",
+          "on_delete": "restrict",
+          "references": "jew_designs",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "jew_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "weight_grams",
+          "type": "real"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "in_stock",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "label_en": "Own stock items (private)",
+      "label_hi": "अपना स्टॉक (गुप्त)",
+      "labels_hi": {
+        "design_id": "डिज़ाइन (jew_designs से चुनें)",
+        "item_code": "स्टॉक कोड",
+        "purchase_paise": "खरीद लागत (पैसे में)",
+        "quantity": "मात्रा (नग)",
+        "received_on": "आने की तारीख़",
+        "status": "हालत",
+        "supplier_id": "Supplier (jew_suppliers से चुनें)",
+        "weight_grams": "वज़न (ग्राम)"
+      },
+      "name": "jew_stock_items",
+      "permission_reason_hi": "यह सिर्फ़ दुकान का अपना खरीदा स्टॉक है — कितना सोना/चाँदी दुकान में है, यह सुरक्षा की जानकारी है, सिर्फ़ admin। ग्राहक का रखा/मरम्मत/पुराना सोना इसमें कभी न डालें; उसके लिए यह टेम्पलेट बना ही नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "reason": [
+          "received",
+          "sold",
+          "returned_to_supplier",
+          "damaged",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "move_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "item_id",
+          "on_delete": "restrict",
+          "references": "jew_stock_items",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "moved_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Stock moves (private)",
+      "label_hi": "स्टॉक आवाजाही (गुप्त)",
+      "labels_hi": {
+        "item_id": "स्टॉक सामान (jew_stock_items से चुनें)",
+        "move_code": "आवाजाही कोड",
+        "moved_on": "तारीख़",
+        "quantity": "मात्रा (नग)",
+        "reason": "कारण"
+      },
+      "name": "jew_stock_moves",
+      "permission_reason_hi": "अपने स्टॉक की आवाजाही सुरक्षा की जानकारी है — सिर्फ़ admin। कारण सिर्फ़ दुकान के अपने सामान के लिए है; ग्राहक का सामान आया/गया इसमें कभी न लिखें।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "total_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "bill_count",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का काउंटर कुल (गुप्त)",
+      "labels_hi": {
+        "bill_count": "बिलों की संख्या",
+        "sale_date": "तारीख़",
+        "total_paise": "रोज़ का कुल (पैसे में)"
+      },
+      "name": "jew_counter_sales",
+      "permission_reason_hi": "रोज़ की कुल बिक्री सिर्फ़ admin के लिए है। इसमें किसी ग्राहक का नाम या सामान नहीं है — सिर्फ़ दिन का कुल है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "jewellery-safe",
+  "title_en": "Jewellery shop (safe, own stock only)",
+  "title_hi": "आभूषण दुकान (सुरक्षित, सिर्फ़ अपना स्टॉक)",
+  "version": 1
+}

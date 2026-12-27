@@ -67,8 +67,12 @@ dependencies:
 - **Errors:** typed (`AuthError`, `MfaRequiredError`,
   `RateLimitError` retry-after ke saath, ...), Hindi message pehle,
   English `messageEn` mein.
-- **API key:** `apiKey:` sirf table routes par jata hai (server
-  contract). **Session resume:** `sessionToken:` do,
+- **API key:** `apiKey:` sirf table routes par jata hai — tables
+  list/create, describe/permissions, rows CRUD, reference options,
+  export.csv, CSV import (preview samet); server har route par key
+  ke read/write/admin scope ki jaanch karta hai, isliye admin-scope
+  key table bana/permissions badal sakti hai. Auth/files/webhooks/
+  events par key kabhi nahi jati. **Session resume:** `sessionToken:` do,
   `gb.sessionToken` se lo — password jaisa rakho, app ki surakshit
   storage mein.
 

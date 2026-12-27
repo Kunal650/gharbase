@@ -154,6 +154,34 @@ check("static audit4 readme timeout-not-committed",
       "Timeout does not" in readme_src and "not-committed" in readme_src)
 check("static audit4 tests present", "Audit4" in test_src)
 
+# Audit4 L1/L2/L3/L5/L7/L8/L9 static regressions (Task 188).
+check("audit4 L1 filter column regex",
+      "tableNameRe.MatchString(f.Column)" in client_src)
+check("audit4 L2 api key exact scope documented",
+      "describe/permissions" in client_src
+      and "admin-scoped key" in client_src)
+check("audit4 L3 mfa Format/String redacted",
+      "func (e *MFARequiredError) Format" in errors_src
+      and "func (e *MFARequiredError) String" in errors_src
+      and "ChallengeToken:[redacted]" in errors_src)
+_setup_at = client_src.index("func (c *Client) Setup(")
+check("audit4 L5 setup clears stale auth",
+      client_src.index("c.clearAuthState()", _setup_at)
+      < client_src.index('"/api/v1/setup"', _setup_at))
+check("audit4 L7 repeating cursor guard",
+      "seenCursors" in client_src
+      and "dohraaya next_cursor" in client_src)
+check("audit4 L8 filename sanitised",
+      "safeFilename(match[1], filename)" in client_src)
+check("audit4 L9 user map copy",
+      "return copyUserMap(c.user)" in client_src)
+check("audit4 L9 options resolve after apply",
+      "pendingTimeout" in client_src
+      and "pendingSessionToken" in client_src
+      and "clone := *c.httpClient" in client_src)
+check("audit4 L9 nil id rejected",
+      'text == "<nil>"' in client_src)
+
 # ------------------------------------------------------------------ live
 # Go client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

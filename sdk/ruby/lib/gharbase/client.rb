@@ -24,6 +24,7 @@
 require "json"
 require "net/http"
 require "openssl"
+require "time"
 require "uri"
 
 require_relative "errors"
@@ -35,6 +36,20 @@ module GharBase
   FILTER_OPS = %w[eq ne gt gte lt lte contains search search_hi
                   in is_null].freeze
   MAX_LIMIT = 100 # server hard clamp (Task 12)
+
+  # Audit4 M6: default cap for one buffered response body.
+  DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+  # Audit4 M6: default cap for one buffered SSE line/event.
+  DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024
+  # Audit4 M4: server SSE retry: hints are clamped into this range.
+  SSE_RETRY_MIN_MS = 250
+  SSE_RETRY_MAX_MS = 30_000
+  COOKIE_NAME_RE = /\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\z/
+
+  # Clamp a server SSE retry hint to 250..30000 ms (Audit4 M4).
+  def self.clamp_sse_retry(ms)
+    [[Integer(ms), SSE_RETRY_MIN_MS].max, SSE_RETRY_MAX_MS].min
+  end
 
   # One realtime Server-Sent Event. data is parsed JSON when
   # possible, otherwise the raw text.
@@ -53,44 +68,111 @@ module GharBase
   # (the CSRF token is then fetched lazily via /auth/me before the
   # first mutation). api_key: is sent as Authorization: Bearer on
   # table routes only (Task 33 server contract; scopes enforced,
-  # other routes answer 403).
+  # other routes answer 403). logout and an MFA-required login
+  # clear the API key too (Audit4 M1) -- set_api_key re-enables it.
+  # base_url must be an http(s) origin (no userinfo/query/
+  # fragment/path); plain http is loopback-only (M3). timeout is
+  # an overall deadline for connect + headers + the whole non-SSE
+  # body (M5); a timeout does NOT mean a write was not committed
+  # -- check before retrying, there is no idempotency key. Bodies
+  # are capped (max_response_bytes:, default 16 MiB) and one SSE
+  # line/event at max_sse_event_bytes: (default 1 MiB) (M6).
   #
   # TLS certificate verification is always on for https URLs.
   # Redirects are not followed: a 3xx is surfaced as an error
   # rather than silently re-sending credentials elsewhere.
   class Client
-    attr_reader :base_url, :user
+    attr_reader :base_url, :user, :max_response_bytes,
+                :max_sse_event_bytes, :session_cookie
 
     def initialize(base_url, timeout: 15, session_token: nil,
                    session_cookie: "gb_session", api_key: nil,
-                   language: "hi")
-      uri = begin
-        URI.parse(base_url.to_s)
-      rescue URI::InvalidURIError
-        nil
-      end
-      if uri.nil? || !%w[http https].include?(uri.scheme) ||
-         uri.host.nil? || uri.host.empty?
+                   language: "hi",
+                   max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+                   max_sse_event_bytes: DEFAULT_MAX_SSE_EVENT_BYTES)
+      # Audit4 M3: origin only, http loopback-only, no userinfo
+      # ever stored (so inspect/errors cannot leak it).
+      @base_url, @scheme, @host = parse_base_url(base_url)
+      @timeout = check_timeout(timeout)
+      @max_response_bytes = check_cap(max_response_bytes,
+                                      "max_response_bytes")
+      @max_sse_event_bytes = check_cap(max_sse_event_bytes,
+                                       "max_sse_event_bytes")
+      unless session_cookie.is_a?(String) &&
+             COOKIE_NAME_RE.match?(session_cookie)
         raise GharBase.validation_error(
-          "base_url http(s)://host[:port] hona chahiye, mila #{base_url.inspect}")
+          "session_cookie sahi cookie naam hona chahiye / " \
+          "session_cookie must be a valid cookie name")
       end
-      @base_url = base_url.to_s.sub(%r{/+\z}, "")
-      @timeout = timeout
-      @session_cookie = session_cookie
-      @api_key = api_key
+      # Accept either the plain name or its __Host- variant; the
+      # jar only ever stores these two names (Audit4 M2).
+      @session_cookie = session_cookie.sub(/\A__Host-/, "")
+      @host_session_cookie = "__Host-#{@session_cookie}"
+      @api_key = nil
+      set_api_key(api_key) unless api_key.nil? ||
+                                  (api_key.is_a?(String) && api_key.empty?)
+      unless language.is_a?(String) &&
+             !language.match?(/[\x00-\x1f\x7f]/)
+        raise GharBase.validation_error("language sahi nahi hai")
+      end
       @language = language
+      # name -> {value:, path:, secure:, domain:, expires_at:}
       @cookies = {}
       @csrf_token = nil
       @user = nil
       @mutex = Mutex.new
-      @cookies[session_cookie] = session_token if session_token
+      set_session_token(session_token) unless session_token.nil?
+    end
+
+    # -- credential setters (Audit4 M1/M2) --------------------------
+
+    # Set/replace the table-route API key; nil/"" clears it.
+    def set_api_key(api_key)
+      @api_key = if api_key.nil? ||
+                    (api_key.is_a?(String) && api_key.empty?)
+                   nil
+                 else
+                   check_secret_value(api_key, "api_key")
+                 end
+      nil
+    end
+
+    # Drop the API key: table requests send no Authorization
+    # after this (also done by logout / MFA-required login).
+    def clear_api_key
+      @api_key = nil
+      nil
+    end
+
+    # Resume/replace the session token (plain cookie, Path=/).
+    # nil/"" clears both session cookie names. Values with ';'
+    # or whitespace are rejected (cookie injection, M2).
+    def set_session_token(token)
+      if token.nil? || (token.is_a?(String) && token.empty?)
+        @mutex.synchronize do
+          @cookies.delete(@session_cookie)
+          @cookies.delete(@host_session_cookie)
+        end
+        return nil
+      end
+      check_secret_value(token, "session_token")
+      @mutex.synchronize do
+        @cookies.delete(@host_session_cookie)
+        @cookies[@session_cookie] = { value: token, path: "/",
+                                      secure: false, domain: nil,
+                                      expires_at: nil }
+      end
+      nil
     end
 
     # Current session token (for resume via session_token:), or nil
     # when logged out. Treat it like a password.
     def session_token
       @mutex.synchronize do
-        @cookies[@session_cookie] || @cookies["__Host-#{@session_cookie}"]
+        prune_cookies_locked
+        entry = @cookies[@host_session_cookie] ||
+                @cookies[@session_cookie]
+        entry && entry[:value]
       end
     end
 
@@ -158,9 +240,11 @@ module GharBase
           "Server ne mfa_required bheja par challenge_token nahi",
           status: 200)
       end
-      # No session was minted; drop any stale local auth so it
-      # cannot be mistaken for this pending login.
-      clear_auth_state
+      # No session was minted; drop any stale local auth AND the
+      # API key (Audit4 M1) so neither can be mistaken for this
+      # pending login. One-call MFA completion does not resurrect
+      # the key -- set_api_key again after MFA if wanted.
+      clear_auth_state(clear_api_key: true)
       required = MfaRequiredError.new(
         "Password accepted; MFA code required.",
         code: "mfa_required", status: 200,
@@ -207,13 +291,14 @@ module GharBase
 
     alias login_mfa complete_mfa_login
 
-    # Log out server-side and drop local cookies/CSRF (always,
-    # even if the request fails).
+    # Log out server-side and drop local cookies/CSRF/user AND
+    # the API key (always, even if the request fails; Audit4
+    # M1). set_api_key re-enables key access.
     def logout
       begin
         request_json("POST", "/api/v1/auth/logout", body: {})
       ensure
-        clear_auth_state
+        clear_auth_state(clear_api_key: true)
       end
       nil
     end
@@ -640,10 +725,19 @@ module GharBase
       raw
     end
 
-    # Download into dest path (mode 0600); returns the path.
+    # Download into dest path (mode 0600, via temp file + rename
+    # so a failed/over-cap download never truncates dest);
+    # returns the path. Bodies over max_response_bytes: (default
+    # 16 MiB) are refused (Audit4 M6).
     def download_to(file_id, dest)
       content = download_file(file_id)
-      File.open(dest.to_s, "wb", 0o600) { |f| f.write(content) }
+      tmp = "#{dest}.tmp-#{Process.pid}"
+      begin
+        File.open(tmp, "wb", 0o600) { |f| f.write(content) }
+        File.rename(tmp, dest.to_s)
+      ensure
+        File.delete(tmp) if File.exist?(tmp)
+      end
       dest.to_s
     end
 
@@ -660,11 +754,15 @@ module GharBase
     # row.updated / row.deleted with data = {"table", "row"}.
     # Heartbeat comment frames are skipped. This blocks until the
     # server closes the stream or the block raises/breaks;
-    # timeout: bounds the read (nil = stream is long-lived, the
-    # default). Without a block, returns an Enumerator -- note it
-    # still opens the connection only when enumerated.
+    # timeout: bounds connect/headers and each read (nil = stream
+    # is long-lived, the default). One SSE line/event is capped
+    # at max_sse_event_bytes: (default 1 MiB, Audit4 M6) and
+    # retry: hints are clamped 250..30000 ms (M4). Without a
+    # block, returns an Enumerator -- note it still opens the
+    # connection only when enumerated.
     def subscribe(table, timeout: nil)
       check_table(table)
+      timeout = check_timeout(timeout) unless timeout.nil?
       unless block_given?
         return enum_for(:subscribe, table, timeout: timeout)
       end
@@ -673,6 +771,7 @@ module GharBase
       @sse_data = []
       @sse_id = nil
       @sse_retry = nil
+      @sse_bytes = 0
       uri = build_uri("/api/v1/events", [["table", table]])
       request = Net::HTTP::Get.new(uri)
       apply_headers(request, "/api/v1/events",
@@ -687,18 +786,35 @@ module GharBase
               message_hinglish:
                 "Server ne redirect bheja; suraksha ke liye roka gaya.")
           end
-          store_cookies(response)
+          store_cookies(response, status)
           if status >= 400
-            raw = response.read_body.to_s
+            raw = "".b
+            response.read_body do |chunk|
+              raw << chunk.b
+              break if raw.bytesize > @max_response_bytes
+            end
             raise envelope_error(status, raw, response)
           end
           buffer = "".b
           response.read_body do |chunk|
             buffer << chunk.b
+            if buffer.bytesize > @max_sse_event_bytes &&
+               !buffer.include?("\n")
+              raise ProtocolError.new(
+                "SSE line #{@max_sse_event_bytes} bytes se badi " \
+                "hai / SSE line exceeds max_sse_event_bytes cap",
+                code: "sse_event_too_large", status: status)
+            end
             while (index = buffer.index("\n"))
               line = buffer.slice!(0, index + 1)
                            .force_encoding(Encoding::UTF_8)
                            .sub(/\r?\n\z/, "")
+              if line.bytesize > @max_sse_event_bytes
+                raise ProtocolError.new(
+                  "SSE line #{@max_sse_event_bytes} bytes se badi " \
+                  "hai / SSE line exceeds max_sse_event_bytes cap",
+                  code: "sse_event_too_large", status: status)
+              end
               event = sse_feed(line)
               yield event if event
             end
@@ -754,6 +870,126 @@ module GharBase
       code.strip
     end
 
+    def check_cap(value, name)
+      unless value.is_a?(Integer) && value >= 1
+        raise GharBase.validation_error(
+          "#{name} positive int (bytes) hona chahiye / " \
+          "#{name} must be a positive integer byte cap")
+      end
+      value
+    end
+
+    def check_timeout(value, name = "timeout")
+      unless value.is_a?(Numeric) && !value.is_a?(Complex) &&
+             value.finite? && value.positive?
+        raise GharBase.validation_error(
+          "#{name} positive number hona chahiye / " \
+          "#{name} must be a positive finite number of seconds")
+      end
+      value.to_f
+    end
+
+    # Loopback per Audit4 M3: localhost, 127.0.0.0/8, ::1.
+    def loopback_host?(hostname)
+      host = hostname.to_s.strip.downcase.sub(/\.\z/, "")
+      return true if host == "localhost" || host == "::1"
+
+      parts = host.split(".")
+      parts.length == 4 && parts[0] == "127" &&
+        parts.all? { |p| p.match?(/\A\d{1,3}\z/) && p.to_i <= 255 }
+    end
+
+    # Validate base_url (Audit4 M3); return [origin, scheme, host].
+    # Must be an http(s) ORIGIN: host present, no userinfo, no
+    # query, no fragment, path empty or "/" only. Plain http is
+    # refused for non-loopback hosts. Errors never echo the raw
+    # value, so userinfo can never leak into logs/inspect.
+    def parse_base_url(base_url)
+      bad = lambda do |why|
+        GharBase.validation_error(
+          "base_url sahi nahi hai (#{why}) / base_url must be an " \
+          "http(s) origin like 'https://example.com' or " \
+          "'http://127.0.0.1:8765' -- no userinfo, query, " \
+          "fragment or path")
+      end
+      raise bad.call("string chahiye") unless base_url.is_a?(String) &&
+                                              !base_url.empty?
+      if base_url.match?(/[\s\x00-\x1f\x7f\\]/)
+        raise bad.call("whitespace/control/backslash")
+      end
+      if base_url.include?("?") || base_url.include?("#")
+        raise bad.call("query/fragment nahi chalega")
+      end
+
+      uri = begin
+        URI.parse(base_url)
+      rescue URI::InvalidURIError, URI::InvalidComponentError
+        nil
+      end
+      raise bad.call("host/port sahi nahi hai") if uri.nil?
+
+      scheme = uri.scheme.to_s.downcase
+      unless %w[http https].include?(scheme)
+        raise bad.call("sirf http/https chalega")
+      end
+      if !uri.userinfo.nil? && !uri.userinfo.empty?
+        raise bad.call("userinfo (user:password@) nahi chalega")
+      end
+
+      host = uri.host.to_s.downcase
+      raise bad.call("host khali hai") if host.empty?
+      raise bad.call("host sahi nahi hai") if host.include?("%")
+      unless uri.path.nil? || uri.path.empty? || uri.path == "/"
+        raise bad.call("path nahi chalega")
+      end
+
+      port = begin
+        uri.port
+      rescue URI::InvalidComponentError
+        raise bad.call("host/port sahi nahi hai")
+      end
+      # URI#port fills in the scheme default; only keep an
+      # explicitly written port in the origin.
+      explicit_port = base_url.match?(%r{\Ahttps?://(?:\[[^\]]+\]|[^/:]+):\d+/?\z}i)
+      if scheme == "http" && !loopback_host?(host)
+        raise GharBase.validation_error(
+          "base_url http://#{host} loopback nahi hai -- password/" \
+          "session/API key cleartext jayenge. https use karo, ya " \
+          "server isi machine par hai to http://127.0.0.1 / " \
+          "http://localhost / http://[::1] use karo / plain http " \
+          "is loopback-only; use https for #{host}")
+      end
+      host_display = host.include?(":") ? "[#{host}]" : host
+      origin = "#{scheme}://#{host_display}"
+      origin += ":#{port}" if explicit_port
+      [origin, scheme, host]
+    end
+
+    # Token/API-key values must not inject cookies/headers (M2):
+    # no ';', whitespace or control characters.
+    def check_secret_value(value, what)
+      unless value.is_a?(String) && !value.empty? &&
+             !value.match?(/[;\s\x00-\x1f\x7f]/)
+        raise GharBase.validation_error(
+          "#{what} khali nahi ho sakta aur usme ';' ya whitespace " \
+          "nahi chalega / #{what} must be a non-empty string " \
+          "without ';' or whitespace")
+      end
+      value
+    end
+
+    # RFC 6265 path-match: /admin matches /admin/x, not
+    # /administrator.
+    def cookie_path_matches?(cookie_path, request_path)
+      return true if cookie_path.nil? || cookie_path.empty? ||
+                     cookie_path == "/"
+      return true if request_path == cookie_path
+
+      request_path.start_with?(cookie_path) &&
+        (cookie_path.end_with?("/") ||
+         request_path[cookie_path.length] == "/")
+    end
+
     def filter_parts(item)
       if item.is_a?(Hash)
         column = item["column"] || item[:column]
@@ -781,11 +1017,58 @@ module GharBase
 
     # -- auth state -----------------------------------------------------
 
-    def clear_auth_state
+    def clear_auth_state(clear_api_key: false)
       @mutex.synchronize do
         @cookies = {}
         @csrf_token = nil
         @user = nil
+      end
+      # Audit4 M1: logout / MFA-pending must not leave the scoped
+      # API key working behind a "logged out" client.
+      clear_api_key if clear_api_key
+    end
+
+    # Caller must hold @mutex.
+    def prune_cookies_locked
+      now = Time.now.to_f
+      @cookies.delete_if do |_name, entry|
+        !entry[:expires_at].nil? && entry[:expires_at] <= now
+      end
+    end
+
+    # At most one session cookie (canonical, Audit4 M2): on https
+    # only __Host- when eligible, on http only the plain name.
+    # Path/Secure/Domain/Expires honoured; Secure plain cookies
+    # also go over http loopback, __Host- never http.
+    def cookie_header(request_path)
+      @mutex.synchronize do
+        prune_cookies_locked
+        eligible = lambda do |name|
+          entry = @cookies[name]
+          next nil if entry.nil?
+          next nil unless cookie_path_matches?(entry[:path],
+                                               request_path)
+
+          domain = entry[:domain]
+          if domain && !(@host == domain ||
+                         @host.end_with?(".#{domain}"))
+            next nil
+          end
+          if name == @host_session_cookie
+            next(@scheme == "https" ? entry : nil)
+          end
+          if entry[:secure] && @scheme != "https" &&
+             !(@scheme == "http" && loopback_host?(@host))
+            next nil
+          end
+          entry
+        end
+        if @scheme == "https"
+          entry = eligible.call(@host_session_cookie)
+          return "#{@host_session_cookie}=#{entry[:value]}" if entry
+        end
+        entry = eligible.call(@session_cookie)
+        entry ? "#{@session_cookie}=#{entry[:value]}" : nil
       end
     end
 
@@ -798,22 +1081,102 @@ module GharBase
       end
     end
 
-    def store_cookies(response)
+    # Cookie jar (Audit4 M2): only the session cookie name and
+    # its __Host- variant, only from 2xx responses (never 3xx or
+    # >=400). Expires/Max-Age honoured (past/<=0/empty deletes);
+    # __Host- refused unless https + Secure + Path=/ + no Domain;
+    # Path/Secure/Domain honoured when sending.
+    def store_cookies(response, status)
+      return unless status >= 200 && status < 300
+
       fields = response.get_fields("set-cookie") || []
+      now = Time.now.to_f
       @mutex.synchronize do
         fields.each do |raw|
-          first, _sep, attrs = raw.partition(";")
+          first, _sep, attr_text = raw.partition(";")
           name, _eq, value = first.partition("=")
           name = name.strip
           value = value.strip
-          next if name.empty?
+          next unless [@session_cookie,
+                       @host_session_cookie].include?(name)
 
-          if value.empty? ||
-             attrs.downcase.gsub(" ", "").include?("max-age=0")
-            @cookies.delete(name)
-          else
-            @cookies[name] = value
+          if value.length >= 2 && value.start_with?('"') &&
+             value.end_with?('"')
+            value = value[1...-1]
           end
+          attrs = {}
+          attr_text.split(";").each do |part|
+            key, sep, attr_value = part.partition("=")
+            key = key.strip.downcase
+            next if key.empty? || attrs.key?(key)
+
+            attrs[key] = sep.empty? ? true : attr_value.strip
+          end
+          expires_at = nil
+          delete = value.empty?
+          max_age = attrs["max-age"]
+          if max_age.is_a?(String) && max_age.match?(/\A-?\d+\z/)
+            if max_age.start_with?("-") ||
+               max_age.gsub("0", "").empty?
+              delete = true
+            elsif max_age.length > 12
+              expires_at = now + (10**12) # effectively permanent
+            else
+              expires_at = now + max_age.to_i
+            end
+          elsif attrs["expires"].is_a?(String)
+            stamp = begin
+              Time.httpdate(attrs["expires"]).to_f
+            rescue ArgumentError
+              nil
+            end
+            unless stamp.nil?
+              if stamp <= now
+                delete = true
+              else
+                expires_at = stamp
+              end
+            end
+          end
+          if delete
+            @cookies.delete(name)
+            next
+          end
+          begin
+            check_secret_value(value, "session cookie")
+          rescue ValidationError
+            next # malformed value never enters the jar
+          end
+          path_attr = attrs["path"]
+          path = if path_attr.is_a?(String) &&
+                    path_attr.start_with?("/")
+                   path_attr
+                 else
+                   "/"
+                 end
+          secure = attrs.key?("secure")
+          domain = nil
+          domain_attr = attrs["domain"]
+          if domain_attr.is_a?(String) && !domain_attr.empty?
+            domain = domain_attr.downcase.sub(/\A\.+/, "")
+                                .sub(/\.\z/, "")
+            next if name == @host_session_cookie # __Host- forbids Domain
+
+            ip_like = @host.match?(/\A\d+\.\d+\.\d+\.\d+\z/) ||
+                      @host.include?(":")
+            if ip_like
+              next if @host != domain
+            elsif !(@host == domain || @host.end_with?(".#{domain}"))
+              next # Domain does not cover this host
+            end
+          end
+          if name == @host_session_cookie &&
+             (@scheme != "https" || !secure || path != "/")
+            next # __Host- over http / no Secure / Path != /
+          end
+          @cookies[name] = { value: value, path: path,
+                             secure: secure, domain: domain,
+                             expires_at: expires_at }
         end
       end
     end
@@ -864,15 +1227,14 @@ module GharBase
       request["Accept"] = "application/json"
       request["Accept-Language"] = @language
       request["User-Agent"] = "GharBase-Ruby-SDK/#{VERSION}"
-      cookies, csrf = @mutex.synchronize { [@cookies.dup, @csrf_token] }
-      unless cookies.empty?
-        request["Cookie"] =
-          cookies.map { |k, v| "#{k}=#{v}" }.join("; ")
-      end
+      csrf = @mutex.synchronize { @csrf_token }
+      cookie = cookie_header(path || "/")
+      request["Cookie"] = cookie if cookie
       # The wired server (Task 33) accepts keys ONLY as
       # Authorization: Bearer and ONLY on table routes -- sending
       # it elsewhere earns 403 api_key_not_allowed_here, so scope it.
       if @api_key && path.start_with?("/api/v1/tables")
+        check_secret_value(@api_key, "api_key")
         request["Authorization"] = "Bearer #{@api_key}"
       end
       request["X-CSRF-Token"] = csrf if csrf
@@ -880,13 +1242,27 @@ module GharBase
       request
     end
 
-    def network_error(cause)
+    def network_error(cause, code: "network")
       NetworkError.new(
         "cannot reach #{@base_url}: #{cause.class}: #{cause.message}",
-        code: "network",
+        code: code,
         message_hinglish:
           "GharBase server tak nahi pahunch paye. " \
           "Server chal raha hai kya, ye check karo.")
+    end
+
+    def timeout_error(budget)
+      NetworkError.new(
+        "Server ne #{budget}s me jawab nahi diya / request " \
+        "timed out after #{budget}s",
+        code: "timeout",
+        message_hinglish:
+          "Server ne samay par jawab nahi diya. Kaam hua ya " \
+          "nahi, dobara bhejne se pehle check karo.")
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     # One raw HTTP round trip. Returns [status, body, headers]
@@ -907,27 +1283,70 @@ module GharBase
         request["Content-Type"] = content_type if content_type
         request.body = raw_body
       end
+      # Audit4 M5/M6: timeout is an overall deadline for connect
+      # + headers + whole body (drip-feed cannot stretch past
+      # it), and the buffered body is capped. read_timeout is
+      # re-armed to the remaining budget after every chunk, so a
+      # blocked read also dies at the deadline.
+      budget = @timeout
+      deadline = monotonic + budget
+      status = nil
+      headers = {}
+      body = "".b
       begin
-        response = http_for(uri).request(request)
+        http = http_for(uri, timeout: budget)
+        http.request(request) do |response|
+          status = response.code.to_i
+          if status >= 300 && status < 400
+            # Audit4 H1: Net::HTTP redirect follow nahi karta; 3xx
+            # typed error hai aur cookie store nahi hoti.
+            raise ProtocolError.new(
+              "server sent a redirect; refused for safety",
+              code: "redirect_refused", status: status,
+              message_hinglish:
+                "Server ne redirect bheja; suraksha ke liye roka gaya.")
+          end
+          store_cookies(response, status)
+          response.each_header do |name, value|
+            unless headers.key?(name.downcase)
+              headers[name.downcase] = value
+            end
+          end
+          declared = headers["content-length"]
+          if declared && declared.match?(/\A\d+\z/) &&
+             declared.to_i > @max_response_bytes
+            raise ProtocolError.new(
+              "Response body #{@max_response_bytes} bytes se bada " \
+              "hai / response exceeds max_response_bytes cap",
+              code: "response_too_large", status: status)
+          end
+          response.read_body do |chunk|
+            body << chunk.b
+            if body.bytesize > @max_response_bytes
+              raise ProtocolError.new(
+                "Response body #{@max_response_bytes} bytes se " \
+                "bada hai / response exceeds max_response_bytes cap",
+                code: "response_too_large", status: status)
+            end
+            remaining = deadline - monotonic
+            raise timeout_error(budget) if remaining <= 0
+
+            http.read_timeout = remaining
+          end
+        end
+      rescue NetworkError, ProtocolError
+        raise
       rescue StandardError => e
+        if monotonic >= deadline ||
+           e.is_a?(Net::ReadTimeout) || e.is_a?(Net::OpenTimeout)
+          raise timeout_error(budget)
+        end
+
         raise network_error(e)
       end
-      status = response.code.to_i
-      if status >= 300 && status < 400
-        # Audit4 H1: Net::HTTP redirect follow nahi karta; 3xx ko
-        # typed error banao aur cookie store mat karo.
-        raise ProtocolError.new(
-          "server sent a redirect; refused for safety",
-          code: "redirect_refused", status: status,
-          message_hinglish:
-            "Server ne redirect bheja; suraksha ke liye roka gaya.")
-      end
-      store_cookies(response)
-      headers = {}
-      response.each_header do |name, value|
-        headers[name.downcase] = value unless headers.key?(name.downcase)
-      end
-      [status, response.body.to_s, headers]
+      raise timeout_error(budget) if monotonic > deadline
+
+      [status, body, headers]
     end
 
     def parse_envelope(raw, status)
@@ -1021,7 +1440,16 @@ module GharBase
     def sse_feed(line)
       @sse_name ||= "message"
       @sse_data ||= []
+      @sse_bytes ||= 0
+      @sse_bytes += line.bytesize + 1
+      if @sse_bytes > @max_sse_event_bytes
+        raise ProtocolError.new(
+          "SSE event #{@max_sse_event_bytes} bytes se bada hai / " \
+          "SSE event exceeds max_sse_event_bytes cap",
+          code: "sse_event_too_large")
+      end
       if line.empty?
+        @sse_bytes = 0
         return nil if @sse_data.empty? && @sse_name == "message"
 
         text = @sse_data.join("\n")
@@ -1049,7 +1477,9 @@ module GharBase
       when "event" then @sse_name = value.empty? ? "message" : value
       when "id" then @sse_id = value unless value.include?("\0")
       when "retry"
-        @sse_retry = Integer(value) if value.match?(/\A\d+\z/)
+        if value.match?(/\A\d+\z/)
+          @sse_retry = GharBase.clamp_sse_retry(Integer(value))
+        end
       end
       nil
     end

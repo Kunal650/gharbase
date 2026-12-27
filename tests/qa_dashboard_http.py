@@ -165,6 +165,14 @@ def main():
         check("GET /public/LEDGER.md serves generated ledger",
               s == 200 and "text/markdown" in h["content-type"][0]
               and b"10,000" in body, s)
+        # Task 192: rendered ledger view in the shell; board links go
+        # to it and the raw markdown links remain.
+        check("rendered ledger view + raw links (Task 192)",
+              'id="view-ledger"' in html and 'id="ledger-doc"' in html
+              and 'href="#/ledger"' in html
+              and 'href="#/ledger/board"' in html
+              and 'href="#/ledger/books"' in html
+              and 'href="/public/OPEN-BOOKS.md"' in html, s)
         s, _, _, body = c.req("HEAD", "/public/BOARD.md", cookie=None)
         check("HEAD /public/BOARD.md empty body", s == 200 and body == b"")
         for bad in ("/public/ledger.jsonl", "/public/../gharbase/app.py",

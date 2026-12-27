@@ -103,6 +103,18 @@ EXPECTED_RELATIONS = {
         ("bakery_order_items", "order_id", "bakery_orders"),
         ("bakery_order_items", "item_id", "bakery_items"),
         ("bakery_production", "item_id", "bakery_items")},
+    # Task 191 additions (version 1 there; relations still restrict).
+    "jewellery-safe": {
+        ("jew_designs", "category_id", "jew_categories"),
+        ("jew_stock_items", "design_id", "jew_designs"),
+        ("jew_stock_items", "supplier_id", "jew_suppliers"),
+        ("jew_stock_moves", "item_id", "jew_stock_items")},
+    "hardware-store": {
+        ("hw_stock", "product_id", "hw_products"),
+        ("hw_stock", "supplier_id", "hw_suppliers"),
+        ("hw_orders", "customer_id", "hw_customers"),
+        ("hw_order_items", "order_id", "hw_orders"),
+        ("hw_order_items", "product_id", "hw_products")},
 }
 
 

@@ -37,6 +37,12 @@ require_once __DIR__ . '/Errors.php';
 /** Ek filter: column + operator + typed value. */
 class GharFilter
 {
+    private const COLUMN_RE = '/^[a-z][a-z0-9_]{0,62}$/';
+    private const OPS = [
+        'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'search',
+        'search_hi', 'in', 'is_null',
+    ];
+
     public string $column;
     public string $op;
     /** @var mixed */
@@ -53,11 +59,33 @@ class GharFilter
     /** Wire shape: column:op:<JSON value> (Task 35 server format). */
     public function encode(): string
     {
+        // Audit4 L1: column/op seedha filter grammar mein jate
+        // hain, isliye dono allowlist se jaanche jate hain; aur
+        // JSON na ban paye (INF/NAN, galat UTF-8, recursion) to
+        // chupchaap null bhejne ki jagah saaf error.
+        if (preg_match(self::COLUMN_RE, $this->column) !== 1) {
+            throw new ValidationError(
+                "Invalid filter column '{$this->column}': "
+                . '^[a-z][a-z0-9_]{0,62}$ se mile'
+            );
+        }
+        if (!in_array($this->op, self::OPS, true)) {
+            throw new ValidationError(
+                "Unknown filter operator '{$this->op}'; allowed: "
+                . implode(', ', self::OPS)
+            );
+        }
         $json = json_encode(
             $this->value,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         );
-        return $this->column . ':' . $this->op . ':' . ($json === false ? 'null' : $json);
+        if ($json === false) {
+            throw new ValidationError(
+                'Filter value JSON mein nahi badla: '
+                . json_last_error_msg()
+            );
+        }
+        return $this->column . ':' . $this->op . ':' . $json;
     }
 }
 
@@ -90,7 +118,15 @@ class GharBaseEvent
  *                  se pehle /auth/me se aa jayega)
  *   session_cookie cookie naam (default 'gb_session')
  *   api_key        sirf table routes par Authorization: Bearer
- *                  (Task 33 contract; baaki routes 403 dete hain)
+ *                  (Task 33 contract; baaki routes 403 dete hain).
+ *                  Audit4 L2 exact scope: key har table route par
+ *                  jati hai — tables list/create, describe/
+ *                  permissions, rows CRUD, reference options,
+ *                  export.csv, CSV import (preview samet). Server
+ *                  har route par key ke read/write/admin scope ki
+ *                  jaanch karta hai, isliye admin-scope key table
+ *                  bana/permissions badal sakti hai. Auth/files/
+ *                  webhooks/events par key kabhi nahi jati.
  *   language       Accept-Language (default 'hi')
  */
 class GharBaseClient
@@ -136,6 +172,18 @@ class GharBaseClient
         $this->host = $host;
         $this->timeout = isset($options['timeout'])
             ? (float) $options['timeout'] : 15.0;
+        // Audit4 L11: header mein jane wali har config string
+        // CRLF-mukt aur asal string honi chahiye; warna header
+        // splitting ka raasta khulta hai.
+        foreach (['session_cookie', 'api_key', 'language',
+                  'session_token'] as $key) {
+            if (isset($options[$key])) {
+                if (!is_string($options[$key])) {
+                    throw new ValidationError("$key string hona chahiye");
+                }
+                self::assertNoCrlf($options[$key], $key);
+            }
+        }
         $this->sessionCookie = isset($options['session_cookie'])
             ? (string) $options['session_cookie'] : 'gb_session';
         if (preg_match('/^[!#$%&\'*+\-.^_`|~0-9A-Za-z]+$/', $this->sessionCookie) !== 1) {
@@ -318,9 +366,52 @@ class GharBaseClient
         return $table;
     }
 
+    /**
+     * Audit4 L11: CR/LF wali value kabhi header line mein na jaye.
+     */
+    private static function assertNoCrlf(string $value, string $what): void
+    {
+        if (preg_match('/[\r\n]/', $value) === 1) {
+            throw new ValidationError(
+                "$what mein CR/LF nahi ho sakta"
+            );
+        }
+    }
+
+    /**
+     * Audit4 L8: server ke Content-Disposition filename ko
+     * surakshit basename banao — separators/control hatao, taaki
+     * directory se jodne par traversal na ho.
+     */
+    private static function safeFilename(
+        ?string $raw,
+        string $fallback
+    ): string {
+        if ($raw === null) {
+            return $fallback;
+        }
+        $base = basename(str_replace('\\', '/', $raw));
+        $cleaned = trim((string) preg_replace(
+            '/[\x00-\x1F\x7F]/',
+            '',
+            $base
+        ));
+        if ($cleaned === '' || $cleaned === '.' || $cleaned === '..') {
+            return $fallback;
+        }
+        return $cleaned;
+    }
+
     /** @param mixed $value */
     private static function checkId($value, string $what = 'id'): string
     {
+        // Audit4 L12: sirf int ya string id chalega; bool/array/
+        // object/null/float ko cast karke aage nahi bhejte.
+        if (!is_int($value) && !is_string($value)) {
+            throw new ValidationError(
+                "Invalid $what: id int ya string hona chahiye"
+            );
+        }
         $text = trim((string) $value);
         if ($text === '' || strpos($text, '/') !== false
             || strpos($text, '\\') !== false
@@ -375,6 +466,10 @@ class GharBaseClient
         }
         $lines = [];
         foreach ($headers as $k => $v) {
+            // Audit4 L11: cookie/CSRF/language/key jo bhi ho,
+            // CRLF wali header line kabhi bahar na jaye.
+            self::assertNoCrlf((string) $k, 'header name');
+            self::assertNoCrlf((string) $v, "header $k");
             $lines[] = $k . ': ' . $v;
         }
         return $lines;
@@ -444,6 +539,14 @@ class GharBaseClient
                 continue;
             }
             $value = trim(substr($first, $eq + 1));
+            // Audit4 L11: CRLF/control wala cookie naam/value
+            // jar mein mat rakho; woh agli request mein header
+            // splitting ban sakta hai.
+            if (preg_match('/[\x00-\x20\x7F]/', $name) === 1
+                || preg_match('/[\x00-\x1F\x7F]/', $value) === 1
+            ) {
+                continue;
+            }
             $attrs = [];
             foreach (array_slice($parts, 1) as $part) {
                 $attrEq = strpos($part, '=');
@@ -783,6 +886,10 @@ class GharBaseClient
      */
     public function setup(string $email, string $password, string $setupToken): array
     {
+        // Audit4 L5: login ki tarah setup bhi pehle stale auth
+        // saaf karta hai; fail setup purana session/user nahi
+        // chhodta aur request purani cookie/CSRF nahi le jati.
+        $this->clearAuthState();
         $data = $this->requestJson('POST', '/api/v1/setup', [
             'email' => $email,
             'password' => $password,
@@ -1037,12 +1144,10 @@ class GharBaseClient
         foreach (($options['filters'] ?? []) as $item) {
             if ($item instanceof GharFilter) {
                 $filter = $item;
-            } elseif (is_array($item) && count($item) === 3) {
-                $filter = new GharFilter(
-                    (string) $item[0],
-                    (string) $item[1],
-                    $item[2]
-                );
+            } elseif (is_array($item) && count($item) === 3
+                && is_string($item[0]) && is_string($item[1])
+            ) {
+                $filter = new GharFilter($item[0], $item[1], $item[2]);
             } else {
                 throw new ValidationError(
                     'Filter GharFilter ya [column, operator, value] hona chahiye'
@@ -1080,6 +1185,10 @@ class GharBaseClient
         $offset = isset($options['offset']) ? (int) $options['offset'] : 0;
         $cursor = $options['cursor'] ?? null;
         unset($options['offset'], $options['cursor'], $options['limit']);
+        $seenCursors = [];
+        if (is_string($cursor) && $cursor !== '') {
+            $seenCursors[$cursor] = true;
+        }
         while (true) {
             $pageOptions = $options;
             $pageOptions['limit'] = $pageSize;
@@ -1096,6 +1205,15 @@ class GharBaseClient
             }
             $cursor = $page['next_cursor'] ?? null;
             if ($cursor) {
+                // Audit4 L7: dohraaya cursor matlab server aage
+                // nahi badh raha; hamesha ke loop ki jagah error.
+                if (isset($seenCursors[(string) $cursor])) {
+                    throw new ProtocolError(
+                        'Server ne dohraaya next_cursor bheja; '
+                        . 'paging roki'
+                    );
+                }
+                $seenCursors[(string) $cursor] = true;
                 $offset = 0;
                 continue;
             }
@@ -1375,7 +1493,7 @@ class GharBaseClient
         if ($disposition !== null
             && preg_match('/filename="([^"]+)"/', $disposition, $m) === 1
         ) {
-            $filename = $m[1];
+            $filename = self::safeFilename($m[1], $filename);
         }
         $text = $raw;
         if (strpos($text, "\xEF\xBB\xBF") === 0) {
@@ -1703,10 +1821,11 @@ class GharBaseClient
             )),
             'ignore_errors' => true,
             'follow_location' => 0,
+            // Audit4 L10: timeout na do to bhi lamba explicit
+            // timeout rakho, warna wrapper default_socket_timeout
+            // (aam taur par 60s) stream ko beech mein kaat deta hai.
+            'timeout' => $timeoutSeconds ?? 86400.0,
         ];
-        // Bina timeout ke bhi default_socket_timeout (60s) stream
-        // na kaate, isliye lamba wrapper timeout rakho.
-        $httpOptions['timeout'] = $timeoutSeconds ?? 86400.0;
         $context = stream_context_create([
             'http' => $httpOptions,
             'ssl' => [
@@ -1764,13 +1883,30 @@ class GharBaseClient
                 self::retryAfter($http_response_header)
             );
         }
-        if ($timeoutSeconds !== null) {
-            $sec = (int) floor($timeoutSeconds);
-            $usec = (int) round(($timeoutSeconds - $sec) * 1000000);
-            stream_set_timeout($stream, $sec, $usec);
-        } else {
-            stream_set_timeout($stream, 86400);
+        // Audit4 L10: redirect follow nahi hota, isliye 3xx body ko
+        // SSE samajhkar parse mat karo. Sirf 200 +
+        // text/event-stream asal stream hai.
+        $contentType = '';
+        foreach ($http_response_header as $line) {
+            if (stripos($line, 'Content-Type:') === 0) {
+                $contentType = trim(substr($line, strlen('Content-Type:')));
+            }
         }
+        if ($status !== 200
+            || stripos($contentType, 'text/event-stream') !== 0
+        ) {
+            fclose($stream);
+            throw new ProtocolError(
+                'Events stream 200 text/event-stream nahi hai '
+                . "(HTTP $status, $contentType)",
+                null,
+                $status
+            );
+        }
+        $effectiveTimeout = $timeoutSeconds ?? 86400.0;
+        $sec = (int) floor($effectiveTimeout);
+        $usec = (int) round(($effectiveTimeout - $sec) * 1000000);
+        stream_set_timeout($stream, $sec, $usec);
         $count = 0;
         try {
             foreach (self::parseSse($stream) as $event) {

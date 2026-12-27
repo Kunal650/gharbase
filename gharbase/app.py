@@ -141,7 +141,8 @@ from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
 from .board import DEFAULT_PUBLIC_DIR, build_board
 from .email_otp import EmailOtpService, OutboxTransport, transport_from_env
 from .reports import (build_report, list_reports, outbox_message,
-                      prune_reports, read_report, write_report)
+                      prune_report_outbox, prune_reports, read_report,
+                      write_report)
 from .csv_import import (MAX_IMPORT_BYTES, CsvImportError,
                          preview_csv)
 from .csv_export import export_columns, render_csv
@@ -1465,6 +1466,10 @@ class GharBaseApp:
                     outbox_message(sender=sender, to=admins[0]["email"],
                                    report=report))
                 delivered = True
+                # Audit4 L5: report outbox copies follow retention
+                # too (OTP mail in the same outbox is untouched).
+                prune_report_outbox(self.data_dir / "outbox",
+                                    clean["retention"])
         result = {
             "filename": written["filename"],
             "cadence": clean["cadence"],
@@ -1483,18 +1488,28 @@ class GharBaseApp:
 
     def run_report_schedule_now(self, *, actor: str = "admin") -> dict:
         status = self.report_schedule_status()
-        job_id = self.jobs.enqueue(
-            REPORT_SCHEDULE_JOB,
-            {"cadence": status["cadence"],
-             "daily_at": status["daily_at"],
-             "weekday": status["weekday"],
-             "retention": status["retention"],
-             "deliver_outbox": status["deliver_outbox"],
-             "manual": True})
+        # Audit4 L5: dedupe -- a queued/running report job already
+        # covers this click; 15 rapid run-nows queue one job, not 15
+        # (and write one audit entry, not 15).
+        with self._write_lock:
+            for job in self.jobs.list_jobs(limit=200):
+                if job["name"] == REPORT_SCHEDULE_JOB and \
+                        job["status"] in ("queued", "running"):
+                    return {"job_id": job["id"], "deduped": True,
+                            "schedule": status}
+            job_id = self.jobs.enqueue(
+                REPORT_SCHEDULE_JOB,
+                {"cadence": status["cadence"],
+                 "daily_at": status["daily_at"],
+                 "weekday": status["weekday"],
+                 "retention": status["retention"],
+                 "deliver_outbox": status["deliver_outbox"],
+                 "manual": True})
         self.audit_event(actor, "report.schedule.run", "success",
                          target=f"job:{job_id}",
                          details={"cadence": status["cadence"]})
-        return {"job_id": job_id, "schedule": status}
+        return {"job_id": job_id, "deduped": False,
+                "schedule": status}
 
     def _checkpoint_all(self) -> None:
         self._checkpoint(self.db_path)
@@ -2563,6 +2578,22 @@ def _make_handler(app: GharBaseApp):
                            "Ye sirf admin kar sakta hai.")
             return user, token
 
+        def _audit_denied(self, action: str, reason: str,
+                          target: str = "") -> None:
+            """Audit4 L4: one denied entry per refused admin-route /
+            SSRF / force / picker-scope attempt. Actor + route class
+            + reason class only -- never URL, query or secret."""
+            actor = "anonymous"
+            token = self._session_token()
+            user = app.auth.validate_session(token) if token else None
+            if user is not None:
+                actor = user["email"]
+            elif self.headers.get("Authorization"):
+                actor = "api_key"
+            app.audit_event(actor, action, "denied", target=target,
+                            details={"reason": reason,
+                                     "method": self.command})
+
         # -- trusted proxy (Task 34; proxy.py has the design) ----------
         def _peer_ip(self) -> str:
             return self.client_address[0]
@@ -3508,15 +3539,30 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
-                    self._require_key_read_targets(
-                        name, actor, only_columns={rest[3]})
+                    try:
+                        self._require_key_read_targets(
+                            name, actor, only_columns={rest[3]})
+                    except ApiError:
+                        self._audit_denied(
+                            "reference.options", "scope_denied",
+                            target=f"table:{name}")
+                        raise
+                    app.rate_check("reference_options",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])  # Audit4 L6
                     selected_raw = (query.get("selected") or [None])[0]
-                    result = app.tables.reference_options(
-                        name, rest[3], actor,
-                        limit=_int_query(query, "limit", 100),
-                        query=(query.get("q") or [None])[0],
-                        selected=(None if selected_raw is None else
-                                  _int_query(query, "selected", 0)))
+                    try:
+                        result = app.tables.reference_options(
+                            name, rest[3], actor,
+                            limit=_int_query(query, "limit", 100),
+                            query=(query.get("q") or [None])[0],
+                            selected=(None if selected_raw is None else
+                                      _int_query(query, "selected", 0)))
+                    except PermissionDenied:
+                        self._audit_denied(
+                            "reference.options", "forbidden",
+                            target=f"table:{name}")
+                        raise
                     app.audit_event(
                         user["email"], "reference.options", "success",
                         target=f"table:{name}",
@@ -3804,6 +3850,33 @@ def _make_handler(app: GharBaseApp):
                         row = app.tables.insert(name, body, actor)
                     app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
                     return self._ok(201, {"row": row}, started)
+                if len(rest) == 5 and rest[2] == "rows" \
+                        and rest[4] == "force-preview" \
+                        and method == "GET":
+                    # Audit4 L8: admin-only impact preview, counts
+                    # only, mutates nothing, audited.
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    if getattr(self, "_key_scopes", None) is not None \
+                            or not actor.is_admin:
+                        self._audit_denied(
+                            "row.force_preview", "not_admin",
+                            target=f"table:{name}")
+                        raise PermissionDenied(
+                            "only an admin can preview force-delete")
+                    preview = app.tables.force_delete_preview(
+                        name, _row_id(rest[3]), actor)
+                    app.audit_event(
+                        user["email"], "row.force_preview", "success",
+                        target=f"table:{name}",
+                        details={
+                            "row_id": preview["id"],
+                            "references_nullified":
+                                preview["references_nullified"],
+                            "required_tables":
+                                sorted(preview["required_counts"])})
+                    return self._ok(200, {"preview": preview}, started)
                 if len(rest) == 4 and rest[2] == "rows":
                     row_id = _row_id(rest[3])
                     if method == "GET":
@@ -3836,6 +3909,9 @@ def _make_handler(app: GharBaseApp):
                         force = (query.get("force") or [""])[0] in (
                             "1", "true")
                         if force and getattr(self, "_key_scopes", None) is not None:
+                            self._audit_denied(
+                                "row.force_delete", "api_key",
+                                target=f"table:{name}")
                             raise PermissionDenied(
                                 "API keys cannot force-delete")
                         with app._write_lock:
@@ -3852,6 +3928,12 @@ def _make_handler(app: GharBaseApp):
                                 app.tables.delete(
                                     name, row_id, actor,
                                     effects_out=effects, force=force)
+                            except PermissionDenied:
+                                if force:  # Audit4 L4
+                                    self._audit_denied(
+                                        "row.force_delete", "not_admin",
+                                        target=f"table:{name}")
+                                raise
                             except ConflictError:
                                 # Audit3 R-2: refusal audited for
                                 # admin (generic error to deleter).
@@ -4081,6 +4163,15 @@ def _make_handler(app: GharBaseApp):
                 self.close_connection = True
 
         def _reports_route(self, rest, method, started):
+            try:
+                return self._reports_route_inner(rest, method, started)
+            except ApiError as exc:
+                if exc.status in (401, 403):  # Audit4 L4
+                    self._audit_denied("report.access", exc.code,
+                                       target="reports")
+                raise
+
+        def _reports_route_inner(self, rest, method, started):
             # Task 118: aggregates-only Hindi summary. Every route is
             # admin-session only; API keys never reach here (the
             # _actor admin gate refuses key auth on non-table routes).
@@ -4091,6 +4182,8 @@ def _make_handler(app: GharBaseApp):
                     started)
             if rest == ["reports", "schedule"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("report_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit4 L5
                 body = self._read_json()
                 return self._ok(200, {"schedule":
                     app.set_report_schedule(body, actor=user["email"])},
@@ -4098,6 +4191,8 @@ def _make_handler(app: GharBaseApp):
             if rest == ["reports", "schedule", "run"] \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("report_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit4 L5
                 self._read_body(cfg.max_body_bytes)
                 return self._ok(202, app.run_report_schedule_now(
                     actor=user["email"]), started)
@@ -4372,6 +4467,22 @@ def _make_handler(app: GharBaseApp):
             raise _err(404, "not_found", "Route not found.")
 
         def _webhooks_route(self, rest, method, started):
+            try:
+                return self._webhooks_route_inner(rest, method, started)
+            except ApiError as exc:
+                if exc.status in (401, 403):  # Audit4 L4
+                    self._audit_denied("webhook.access", exc.code,
+                                       target="webhooks")
+                raise
+            except WebhookError as exc:
+                # Audit4 L4: SSRF/invalid-URL refusals audited (code
+                # only, never the URL/query). 404s are not denials.
+                if exc.code != "webhook_not_found":
+                    self._audit_denied("webhook.access", exc.code,
+                                       target="webhooks")
+                raise
+
+        def _webhooks_route_inner(self, rest, method, started):
             """Admin-only webhook management (Task 117). Session only:
             API keys never reach here (_actor without key_action
             refuses Bearer). Signing secret is shown exactly once on
@@ -4390,7 +4501,10 @@ def _make_handler(app: GharBaseApp):
                     body.get("name", ""), body.get("url", ""),
                     events=body.get("events"),
                     tables=body.get("tables"),
-                    fields=body.get("fields"), actor=user["email"])
+                    fields=body.get("fields"),
+                    # Audit4 L3: honoured at insert, never briefly on.
+                    enabled=body.get("enabled", True),
+                    actor=user["email"])
                 return self._ok(201, {
                     "webhook": endpoint,
                     "signing_secret": secret,

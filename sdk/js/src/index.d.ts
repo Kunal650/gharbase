@@ -6,14 +6,19 @@ export class GharBaseError extends Error {
   messageHi: string | null;
   messageHinglish: string | null;
   messageEn: string | null;
+  /** Always null for server errors: server `details` are dropped
+   *  (Audit4 L4). Server messages are untrusted text. */
   details: unknown;
   requestId: string | null;
+  /** Safe serialisation: no challenge token, no server details. */
+  toJSON(): Record<string, unknown>;
 }
 export class ValidationError extends GharBaseError {}
 export class AuthError extends GharBaseError {}
 /** Password accepted, session NOT minted yet (Task 92/102).
  *  Finish with completeMfaLogin(challengeToken, code).
- *  Treat challengeToken like a password — never log it. */
+ *  Treat challengeToken like a password — never log it. It is
+ *  non-enumerable and redacted in toJSON() (Audit4 L3). */
 export class MfaRequiredError extends AuthError {
   challengeToken: string | null;
   /** Epoch seconds when the challenge dies. */
@@ -61,6 +66,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Cap for this response body in bytes (default 16 MiB). */
   maxResponseBytes?: number;
+  /** Extra headers. Authorization/Cookie/X-CSRF-Token are refused
+   *  (Audit4 L6); other opts keys (body/query/...) are ignored. */
   headers?: Record<string, string>;
 }
 export declare const DEFAULT_MAX_RESPONSE_BYTES: number;
@@ -169,7 +176,11 @@ export interface GharBaseOptions {
   /** Session token to resume (sent as gb_session cookie).
    *  Must not contain ";" or whitespace. */
   token?: string | null;
-  /** Sent as Authorization: Bearer on table routes only (Task 33).
+  /** Sent as Authorization: Bearer only on explicit table routes:
+   *  list/create tables, describe, permissions, rows (incl.
+   *  search_hi), reference-options, CSV import/preview, export.
+   *  Server enforces scopes (admin routes need admin scope);
+   *  never sent to auth/health/files/events/webhooks (Audit4 L2). */
    *  Cleared by logout() and MFA-required login; setApiKey()
    *  re-enables it. */
   apiKey?: string | null;
@@ -180,6 +191,8 @@ export interface GharBaseOptions {
   maxResponseBytes?: number;
   /** Cap for one buffered SSE line/event (default 1 MiB). */
   maxSseEventBytes?: number;
+  /** Extra headers on every request; Authorization/Cookie/
+   *  X-CSRF-Token are refused (Audit4 L6). */
   headers?: Record<string, string>;
 }
 
@@ -188,6 +201,7 @@ export class GharBaseClient {
   baseUrl: string;
   user: Record<string, unknown> | null;
   readonly token: string | null;
+  /** Throws ValidationError on `;`/whitespace/control in token. */
   setToken(token: string | null): void;
   /** Set/replace the API key; null/"" clears it. */
   setApiKey(apiKey: string | null): void;

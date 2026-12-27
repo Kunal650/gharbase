@@ -1,0 +1,72 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real shop, customer, or order. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दुकान, ग्राहक या ऑर्डर नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "hw_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Grahak 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      }
+    ],
+    "hw_order_items": [
+      {
+        "order_id": 1,
+        "product_id": 1,
+        "quantity": 20.0,
+        "unit_price_paise": 38000
+      }
+    ],
+    "hw_orders": [
+      {
+        "advance_paise": 200000,
+        "customer_id": 1,
+        "needed_on": "2026-12-30T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "order_code": "DEMO-O001",
+        "status": "booked",
+        "total_paise": 760000
+      }
+    ],
+    "hw_products": [
+      {
+        "category": "Cement",
+        "is_active": true,
+        "price_paise": 38000,
+        "product_code": "DEMO-P001",
+        "product_name": "Demo Cement Bag (nakli)",
+        "unit": "bag"
+      },
+      {
+        "category": "Pipe",
+        "is_active": true,
+        "price_paise": 25000,
+        "product_code": "DEMO-P002",
+        "product_name": "Demo Pipe (nakli)",
+        "unit": "piece"
+      }
+    ],
+    "hw_stock": [
+      {
+        "product_id": 1,
+        "purchase_paise": 34000,
+        "quantity": 50.0,
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "reorder_level": 10.0,
+        "stock_code": "DEMO-K001",
+        "supplier_id": 1
+      }
+    ],
+    "hw_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-S001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "hardware-store"
+}

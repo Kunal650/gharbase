@@ -65,7 +65,9 @@ class FakeGharBase
     client.write "HTTP/1.1 #{status} #{text}\r\n"
     client.write "Content-Length: #{payload.bytesize}\r\n"
     client.write "Connection: close\r\n"
-    extra.each { |k, v| client.write "#{k}: #{v}\r\n" }
+    extra.each do |k, v|
+      Array(v).each { |one| client.write "#{k}: #{one}\r\n" }
+    end
     client.write "\r\n"
     client.write payload
     client.close
@@ -120,6 +122,27 @@ class FakeGharBase
       ok({ "rows" => [{ "id" => 1, "title" => "पुस्तक भंडार" }],
            "limit" => 50, "offset" => 0, "total" => 1,
            "next_cursor" => nil })
+    when ["POST", "/api/v1/auth/logout"]
+      ok({})
+    when ["GET", "/api/v1/tables/cookiejar/rows"]
+      ok({ "rows" => [], "next_cursor" => nil }, 200,
+         { "Set-Cookie" => ["other=evil; Path=/",
+                            "gb_session=good-1; Path=/; HttpOnly",
+                            "__Host-gb_session=host-1; Path=/; Secure"] })
+    when ["GET", "/api/v1/tables/cookieerror/rows"]
+      [401,
+       JSON.generate({ "ok" => false,
+                       "error" => { "code" => "unauthenticated",
+                                    "message_hi" => "Pehle login karo.",
+                                    "message_en" => "unauthenticated" } }),
+       { "Content-Type" => "application/json",
+         "Set-Cookie" => "gb_session=evil-1; Path=/" }]
+    when ["GET", "/api/v1/tables/cookiedel/rows"]
+      ok({ "rows" => [], "next_cursor" => nil }, 200,
+         { "Set-Cookie" => "gb_session=; Path=/; Max-Age=0" })
+    when ["GET", "/api/v1/tables/slow/rows"]
+      sleep 1
+      ok({ "rows" => [], "next_cursor" => nil })
     when ["GET", "/api/v1/tables/gayab/rows/9"]
       err(404, "not_found", "Nahi mila.")
     when ["POST", "/api/v1/files"]
@@ -133,6 +156,7 @@ class FakeGharBase
          "X-GharBase-Truncated" => "false" }]
     when ["GET", "/api/v1/events"]
       [200,
+       "retry: 999999\n" \
        "event: row.created\n" \
        "data: {\"table\":\"kitabein\",\"row\":{\"id\":1}}\n\n" \
        ": heartbeat\n\n",
@@ -241,6 +265,8 @@ class GharBaseClientTest < Minitest::Test
     assert_equal 1, events.length
     assert_equal "row.created", events[0].event
     assert_equal 1, events[0].data["row"]["id"]
+    assert_equal 30_000, events[0].retry # M4 clamp
+    assert_equal 250, GharBase.clamp_sse_retry(1)
   end
 
   def test_not_found_typed_error
@@ -315,5 +341,87 @@ class GharBaseClientTest < Minitest::Test
   ensure
     attacker&.close
     a_thread&.kill
+  end
+
+  # Audit4 M3: origin only, http loopback-only, no userinfo echo.
+  def test_base_url_origin_rules
+    ["http://example.com",
+     ["https://user", "pass@example.com"].join(":"),
+     "https://example.com/path", "https://example.com?x=1",
+     "https://example.com#frag", "https://exam ple.com"].each do |url|
+      error = assert_raises(GharBase::ValidationError) do
+        GharBase::Client.new(url)
+      end
+      refute_includes error.message, "user:pass"
+    end
+    assert_equal "https://example.com",
+                 GharBase::Client.new("https://example.com/").base_url
+    assert_equal "http://localhost:8765",
+                 GharBase::Client.new("http://localhost:8765").base_url
+    assert_equal "http://[::1]:8765",
+                 GharBase::Client.new("http://[::1]:8765").base_url
+  end
+
+  # Audit4 M1: logout / MFA-required clear the API key.
+  def test_api_key_cleared_on_logout_and_mfa
+    key = ["gbk", "test", "190"].join("-")
+    gb = GharBase::Client.new("http://127.0.0.1:#{@fake.port}",
+                              api_key: key)
+    gb.list_rows("kitabein")
+    assert_equal "Bearer #{key}",
+                 @fake.requests.last[:headers]["authorization"]
+    gb.logout
+    gb.list_rows("kitabein")
+    assert_nil @fake.requests.last[:headers]["authorization"]
+
+    gb.set_api_key(key)
+    assert_raises(GharBase::MfaRequiredError) do
+      gb.login("ram@example.com", "mera-lamba-password")
+    end
+    gb.list_rows("kitabein")
+    assert_nil @fake.requests.last[:headers]["authorization"]
+    gb.set_api_key(key)
+    gb.clear_api_key
+    gb.list_rows("kitabein")
+    assert_nil @fake.requests.last[:headers]["authorization"]
+    assert_raises(GharBase::ValidationError) { gb.set_api_key("a;b") }
+    assert_raises(GharBase::ValidationError) do
+      gb.set_session_token("a b")
+    end
+  end
+
+  # Audit4 M2: only session cookie, only from 2xx, delete honoured,
+  # __Host- refused over http, one canonical cookie sent.
+  def test_cookie_jar_rules
+    @gb.list_rows("cookiejar")
+    assert_equal "good-1", @gb.session_token
+    @gb.list_rows("kitabein")
+    assert_equal "gb_session=good-1",
+                 @fake.requests.last[:headers]["cookie"]
+    assert_raises(GharBase::AuthError) { @gb.list_rows("cookieerror") }
+    assert_equal "good-1", @gb.session_token # 401 cookie ignored
+    @gb.list_rows("cookiedel")
+    assert_nil @gb.session_token
+  end
+
+  # Audit4 M5/M6: overall deadline + response cap.
+  def test_timeout_and_response_cap
+    slow = GharBase::Client.new("http://127.0.0.1:#{@fake.port}",
+                                timeout: 0.2)
+    error = assert_raises(GharBase::NetworkError) do
+      slow.list_rows("slow")
+    end
+    assert_equal "timeout", error.code
+    capped = GharBase::Client.new("http://127.0.0.1:#{@fake.port}",
+                                  max_response_bytes: 10)
+    assert_raises(GharBase::ProtocolError) { capped.health }
+    assert_raises(GharBase::ValidationError) do
+      GharBase::Client.new("http://127.0.0.1:#{@fake.port}",
+                           timeout: 0)
+    end
+    assert_raises(GharBase::ValidationError) do
+      GharBase::Client.new("http://127.0.0.1:#{@fake.port}",
+                           max_sse_event_bytes: 0)
+    end
   end
 end

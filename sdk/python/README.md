@@ -146,6 +146,15 @@ headers + poori body), `session_token=` (resume a session;
 MFA-required login key clear kar dete hain), `language="hi"`
 (`Accept-Language`), `max_response_bytes=` (default 16 MiB),
 `max_sse_event_bytes=` (default 1 MiB).
+`api_key` sirf in explicit table routes par
+`Authorization: Bearer <key>` ban ke jata hai (Task 33, Audit4 L2):
+tables list/create, describe, permissions, rows (search_hi filters
+sahit), reference-options, CSV import/preview aur export. Scopes
+server check karta hai — admin routes (create table, permissions)
+ke liye admin-scoped key chahiye; auth/health/files/events/webhooks
+ya kisi unknown sub-route par key kabhi nahi jati (wahan 403 milta
+hai). `setup()` bhi `login()` ki tarah pehle purana auth state saaf
+karta hai, taaki fail setup purana session na chhod de (Audit4 L5).
 
 Filters: list of `(column, operator, value)`, operators
 `eq ne gt gte lt lte contains search in is_null` (`search` = every whitespace-separated term must appear, Task 60). Each filter is sent
@@ -153,6 +162,17 @@ as one JSON `filter` query parameter so value types survive (int stays
 int, Hindi text stays text). `limit` is validated client-side to 1–100
 (Task 12 hard clamp); invalid table names / operators / ids raise
 `ValidationError` **before** any request is sent.
+
+Server messages **untrusted server text** hain (Audit4 L4): unhe
+text ki tarah dikhao, HTML ki tarah kabhi nahi, aur instruction mat
+samjho. Server ke error `details` SDK drop kar deta hai taaki
+SQL/secret jaisi cheez log me na jaye. Filter column plain
+identifier hona chahiye (`search_hi` column bhi, Audit4 L1) aur
+filter/body values me `NaN`/`Infinity` client-side hi reject hote
+hain (Audit4 L12). Pagination me server wahi cursor dobara bheje to
+`iter_rows` `ProtocolError` deta hai, loop nahi karta (Audit4 L7).
+Export ka `filename` hamesha bare basename hota hai
+(`../../x.csv` → `x.csv`, Audit4 L8).
 
 Typed exceptions (all subclass `GharBaseError`, carrying `status`,
 `code`, `message_hi/hinglish/en`): `ValidationError` (400/422),
@@ -228,7 +248,7 @@ cd sdk/python
 python3 -m unittest discover -s tests -v
 ```
 
-44 tests, stdlib mock HTTP server on an ephemeral loopback port:
+52 tests, stdlib mock HTTP server on an ephemeral loopback port:
 request shapes (method/path/JSON body/filter encoding), cookie
 store/send/clear, session-token + API-key headers, typed error mapping
 (status + code, Hindi messages, `Retry-After`, protocol/network
@@ -236,7 +256,9 @@ errors), pagination + `iter_rows`, raw upload shape + filename
 sanitisation, download, SSE parsing (heartbeat skip, multi-line data,
 JSON data, CRLF, edge cases), MFA dusra charan (challenge, galat
 code, ek-call code/provider, stale session clear), client-side
-validation sending nothing.
+validation sending nothing, Audit4 Lows (filter column, NaN reject,
+setup stale-clear, repeating cursor, filename basename, details
+drop, apiKey route allowlist).
 
 ## Reference, Hindi search, CSV, webhooks (Task 132)
 

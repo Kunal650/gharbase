@@ -329,6 +329,113 @@ Future<void> main() async {
   slowClient.close();
   await server.close(force: true);
 
+  // Audit4 L1: filter column grammar injection band.
+  checkThrows('filter bad column colon',
+      () => const GharFilter('a:b', 'eq', 1).encode());
+  checkThrows('filter bad column injection',
+      () => GharFilter('hidden_col:search_hi:"x",name', 'eq', 1)
+          .encode());
+  checkThrows('filter bad column uppercase',
+      () => const GharFilter('Balance', 'eq', 1).encode());
+  checkThrows('filter bad column empty',
+      () => const GharFilter('', 'eq', 1).encode());
+  checkThrows('filter nan value',
+      () => GharFilter('balance', 'eq', double.nan).encode());
+  await checkThrowsAsync('search_hi bad column',
+      () => gb.searchHi('kitabein', 'a:b', 'kitab'));
+
+  // Audit4 L12: MFA code sirf string/int.
+  await checkThrowsAsync(
+      'mfa bool code', () => gb.completeMfaLogin('chal', true));
+  await checkThrowsAsync(
+      'mfa double code', () => gb.completeMfaLogin('chal', 1.5));
+  await checkThrowsAsync('mfa list code',
+      () => gb.completeMfaLogin('chal', [1, 2, 3]));
+  await checkThrowsAsync(
+      'mfa negative int code', () => gb.completeMfaLogin('chal', -1));
+
+  // Audit4 L3: challenge toString mein nahi.
+  check('mfa toString redacted',
+      !mfa.toString().contains('ch-1') &&
+          mfa.toString().contains('[redacted]'));
+
+  // Audit4 L5: fail setup stale session/user saaf kare.
+  final stale = GharBaseClient('http://127.0.0.1:9',
+      sessionToken: 'stale-token');
+  stale.user = {'email': 'purana@example.com'};
+  var setupThrew = false;
+  try {
+    await stale.setup('naya@example.com', 'lamba-raaz-151', 'tok');
+  } on GharBaseError {
+    setupThrew = true;
+  }
+  check('setup fail stale saaf',
+      setupThrew && stale.sessionToken == null && stale.user == null);
+  stale.close(force: true);
+
+  // Audit4 L7/L8/L10 + L2 scope: local fake server.
+  final seenAuth = <String, String?>{};
+  final server = await HttpServer.bind('127.0.0.1', 0);
+  server.listen((request) async {
+    seenAuth[request.uri.path] =
+        request.headers.value(HttpHeaders.authorizationHeader);
+    final path = request.uri.path;
+    if (path.endsWith('/rows')) {
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({
+        'ok': true,
+        'data': {
+          'rows': [
+            {'id': 1}
+          ],
+          'limit': 100,
+          'offset': 0,
+          'total': 99,
+          'next_cursor': 'SAME',
+        },
+      }));
+    } else if (path.endsWith('/export.csv')) {
+      request.response.headers.set('content-disposition',
+          'attachment; filename="../../x.csv"');
+      request.response.write('id\n1\n');
+    } else if (path.endsWith('/events')) {
+      request.response.statusCode = 302;
+      request.response.headers
+          .set(HttpHeaders.locationHeader, 'http://127.0.0.1/elsewhere');
+      request.response.write('data: {"table":"x"}\n\n');
+    } else {
+      request.response.headers.contentType = ContentType.json;
+      request.response
+          .write(jsonEncode({'ok': true, 'data': {'tables': []}}));
+    }
+    await request.response.close();
+  });
+  final local = GharBaseClient('http://127.0.0.1:${server.port}',
+      apiKey: 'test' '-key');
+  var cursorThrew = false;
+  try {
+    await local.iterRows('grahak').toList();
+  } on ProtocolError {
+    cursorThrew = true;
+  }
+  check('iterRows dohraaya cursor error', cursorThrew);
+  final exported = await local.exportCsv('grahak');
+  check('export filename basename', exported['filename'] == 'x.csv');
+  var sseThrew = false;
+  try {
+    await local.subscribe('grahak').first;
+  } on ProtocolError {
+    sseThrew = true;
+  }
+  check('subscribe 302 protocol error', sseThrew);
+  await local.listTables();
+  check('api key table route par',
+      seenAuth['/api/v1/tables'] == 'Bearer test-key');
+  check('api key events par nahi',
+      seenAuth['/api/v1/events'] == null);
+  local.close(force: true);
+  await server.close(force: true);
+
   print('$_passed passed, $_failed failed');
   if (_failed > 0) exitCode = 1;
 }

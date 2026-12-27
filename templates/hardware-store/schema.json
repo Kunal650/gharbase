@@ -1,0 +1,312 @@
+{
+  "description_en": "Products, suppliers, stock, customers, orders and order items for a small hardware store. Customer name/phone, stock cost and orders are admin-only. No home/site address, card, or bank record by design.",
+  "description_hi": "छोटी हार्डवेयर दुकान के लिए सामान, supplier, स्टॉक, ग्राहक, ऑर्डर और ऑर्डर सामान। ग्राहक का नाम-फ़ोन, स्टॉक लागत और ऑर्डर सिर्फ़ admin के लिए है। घर/साइट का पता, कार्ड या बैंक रिकॉर्ड इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "product_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "product_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category",
+          "type": "text"
+        },
+        {
+          "name": "unit",
+          "type": "text"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Products",
+      "label_hi": "सामान सूची",
+      "labels_hi": {
+        "category": "श्रेणी",
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "product_code": "सामान कोड",
+        "product_name": "सामान का नाम",
+        "unit": "इकाई (piece/kg/bag आदि)"
+      },
+      "name": "hw_products",
+      "permission_reason_hi": "सामान का नाम और दाम दुकान की सार्वजनिक मूल्य सूची है (जैसे काउंटर पर लगी सूची) — इसमें किसी ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Supplier का फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "hw_suppliers",
+      "permission_reason_hi": "Supplier का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)। पता या बैंक विवरण इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "stock_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "product_id",
+          "on_delete": "restrict",
+          "references": "hw_products",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "hw_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "real"
+        },
+        {
+          "name": "reorder_level",
+          "type": "real"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Stock (private)",
+      "label_hi": "स्टॉक (गुप्त)",
+      "labels_hi": {
+        "product_id": "सामान (hw_products से चुनें)",
+        "purchase_paise": "खरीद लागत (पैसे में)",
+        "quantity": "मात्रा",
+        "received_on": "आने की तारीख़",
+        "reorder_level": "फिर मँगाने का स्तर",
+        "stock_code": "स्टॉक कोड",
+        "supplier_id": "Supplier (hw_suppliers से चुनें)"
+      },
+      "name": "hw_stock",
+      "permission_reason_hi": "कितना स्टॉक है और खरीद लागत क्या है — यह व्यापार की निजी जानकारी है, सिर्फ़ admin। सामान सूची public है, पर लागत और बचा स्टॉक public नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "hw_customers",
+      "permission_reason_hi": "ग्राहक/ठेकेदार का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/काउंटर)। घर/साइट का पता, जन्मतिथि या कार्ड विवरण इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "order_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "hw_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "needed_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        },
+        {
+          "name": "advance_paise",
+          "type": "int"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Orders",
+      "label_hi": "ऑर्डर",
+      "labels_hi": {
+        "advance_paise": "अग्रिम रकम (पैसे में)",
+        "customer_id": "ग्राहक (hw_customers से चुनें)",
+        "needed_on": "चाहिए तारीख़/समय",
+        "note": "नोट (पता मत लिखिए)",
+        "order_code": "ऑर्डर कोड",
+        "status": "हालत",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "hw_orders",
+      "permission_reason_hi": "ऑर्डर ग्राहक से जुड़ा है और इसमें रकम है — सिर्फ़ admin। घर/साइट का पता नोट में मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "order_id",
+          "on_delete": "restrict",
+          "references": "hw_orders",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "product_id",
+          "on_delete": "restrict",
+          "references": "hw_products",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "real"
+        },
+        {
+          "name": "unit_price_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Order items",
+      "label_hi": "ऑर्डर सामान",
+      "labels_hi": {
+        "order_id": "ऑर्डर (hw_orders से चुनें)",
+        "product_id": "सामान (hw_products से चुनें)",
+        "quantity": "मात्रा",
+        "unit_price_paise": "प्रति इकाई दाम (पैसे में)"
+      },
+      "name": "hw_order_items",
+      "permission_reason_hi": "किस ऑर्डर में क्या है, यह ग्राहक के ऑर्डर का हिस्सा है — सिर्फ़ admin। सामान सूची public है, पर किसी का ऑर्डर public नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "hardware-store",
+  "title_en": "Hardware store",
+  "title_hi": "हार्डवेयर दुकान",
+  "version": 1
+}

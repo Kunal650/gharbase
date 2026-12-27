@@ -543,3 +543,202 @@ func TestBodyCapRetryClampAndTimeoutAudit4(t *testing.T) {
 		t.Fatal("oversize SSE event was dispatched")
 	}
 }
+
+// Audit4 L1/L3/L5/L7/L8/L9/L2 regressions (Task 188).
+
+func TestAudit4FilterColumnValidated(t *testing.T) {
+	for _, column := range []string{"a:b", `hidden:search_hi:"x",name`,
+		"Balance", "", "9lives", "a b"} {
+		if _, err := (Filter{Column: column, Op: OpEq, Value: 1}).encode(); err == nil {
+			t.Fatalf("bad filter column %q accepted", column)
+		}
+	}
+	if got, err := (Filter{Column: "balance", Op: OpGTE, Value: 100}).encode(); err != nil || got != "balance:gte:100" {
+		t.Fatalf("good filter = %q, %v", got, err)
+	}
+}
+
+func TestAudit4MFAErrorRedacted(t *testing.T) {
+	err := &MFARequiredError{
+		Error: &Error{Code: "mfa_required", Status: 200,
+			MessageEn: "Password accepted; MFA code required."},
+		ChallengeToken: "chal-secret-188",
+		ExpiresAt:      123,
+	}
+	for name, rendered := range map[string]string{
+		"Error":  err.Error(),
+		"String": err.String(),
+		"v":      fmt.Sprintf("%v", err),
+		"+v":     fmt.Sprintf("%+v", err),
+		"#v":     fmt.Sprintf("%#v", err),
+		"s":      fmt.Sprintf("%s", err),
+		"q":      fmt.Sprintf("%q", err),
+	} {
+		if strings.Contains(rendered, "chal-secret-188") {
+			t.Fatalf("%s leaks challenge token: %s", name, rendered)
+		}
+	}
+	if !strings.Contains(fmt.Sprintf("%+v", err), "[redacted]") {
+		t.Fatalf("+v should show redaction: %s", fmt.Sprintf("%+v", err))
+	}
+	if err.ChallengeToken != "chal-secret-188" {
+		t.Fatal("field itself must stay readable for CompleteMFALogin")
+	}
+}
+
+func TestAudit4SetupClearsStaleAuth(t *testing.T) {
+	var sawCookie, sawCSRF string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawCookie = r.Header.Get("Cookie")
+		sawCSRF = r.Header.Get("X-CSRF-Token")
+		w.WriteHeader(400)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":    false,
+			"error": map[string]any{"code": "validation", "message_en": "no"},
+		})
+	}))
+	defer srv.Close()
+
+	gb, _ := NewClient(srv.URL, WithSessionToken("stale-token"))
+	gb.mu.Lock()
+	gb.csrfToken = "stale-csrf"
+	gb.user = map[string]any{"email": "purana@example.com"}
+	gb.mu.Unlock()
+	if _, err := gb.Setup(context.Background(),
+		"naya@example.com", "pw", "tok"); err == nil {
+		t.Fatal("setup should fail")
+	}
+	if gb.SessionToken() != "" || gb.User() != nil {
+		t.Fatalf("stale auth survived setup: token=%q user=%v",
+			gb.SessionToken(), gb.User())
+	}
+	if sawCookie != "" || sawCSRF != "" {
+		t.Fatalf("setup carried stale cookie/csrf: %q %q", sawCookie, sawCSRF)
+	}
+}
+
+func TestAudit4IterRowsRepeatingCursor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		envelopeOK(w, map[string]any{
+			"rows": []any{map[string]any{"id": 1}},
+			"limit": 100, "offset": 0, "total": 99,
+			"next_cursor": "SAME",
+		})
+	}))
+	defer srv.Close()
+
+	gb, _ := NewClient(srv.URL)
+	count := 0
+	err := gb.IterRows(context.Background(), "grahak", nil,
+		func(Row) error { count++; return nil })
+	var protoErr *ProtocolError
+	if !errors.As(err, &protoErr) {
+		t.Fatalf("err = %T %v, want *ProtocolError", err, err)
+	}
+	if count == 0 || count > 5 {
+		t.Fatalf("rows before repeat error = %d", count)
+	}
+}
+
+func TestAudit4ExportFilenameSanitised(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition",
+			`attachment; filename="../../x.csv"`)
+		fmt.Fprint(w, "id\n1\n")
+	}))
+	defer srv.Close()
+
+	gb, _ := NewClient(srv.URL)
+	exported, err := gb.ExportCSV(context.Background(), "grahak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exported.Filename != "x.csv" {
+		t.Fatalf("filename = %q, want x.csv", exported.Filename)
+	}
+	if got := safeFilename(`..\..\y.csv`, "fallback.csv"); got != "y.csv" {
+		t.Fatalf("windows traversal filename = %q", got)
+	}
+	if got := safeFilename("..", "fallback.csv"); got != "fallback.csv" {
+		t.Fatalf("dotdot filename = %q", got)
+	}
+}
+
+func TestAudit4ClientStateFootguns(t *testing.T) {
+	// User() copy: caller mutation must not corrupt client state.
+	gb, _ := NewClient("http://127.0.0.1:8765")
+	gb.mu.Lock()
+	gb.user = map[string]any{
+		"email": "ram@example.com",
+		"prefs": map[string]any{"lang": "hi"},
+	}
+	gb.mu.Unlock()
+	user := gb.User()
+	user["email"] = "badla@example.com"
+	user["prefs"].(map[string]any)["lang"] = "en"
+	if gb.User()["email"] != "ram@example.com" ||
+		gb.User()["prefs"].(map[string]any)["lang"] != "hi" {
+		t.Fatalf("User() shares internal map: %v", gb.User())
+	}
+
+	// WithTimeout either order; caller client never mutated.
+	caller := &http.Client{Timeout: 9 * time.Second}
+	gb1, _ := NewClient("http://127.0.0.1:8765",
+		WithHTTPClient(caller), WithTimeout(3*time.Second))
+	if caller.Timeout != 9*time.Second {
+		t.Fatalf("caller client mutated: %v", caller.Timeout)
+	}
+	if gb1.httpClient == caller || gb1.httpClient.Timeout != 3*time.Second {
+		t.Fatalf("timeout-after-client = %v", gb1.httpClient.Timeout)
+	}
+	gb2, _ := NewClient("http://127.0.0.1:8765",
+		WithTimeout(4*time.Second), WithHTTPClient(caller))
+	if gb2.httpClient.Timeout != 4*time.Second ||
+		caller.Timeout != 9*time.Second {
+		t.Fatalf("timeout-before-client = %v caller=%v",
+			gb2.httpClient.Timeout, caller.Timeout)
+	}
+
+	// WithSessionToken before WithSessionCookie keeps the token
+	// under the final cookie name.
+	gb3, _ := NewClient("http://127.0.0.1:8765",
+		WithSessionToken("tok-188"), WithSessionCookie("custom_session"))
+	if gb3.SessionToken() != "tok-188" ||
+		gb3.cookies["custom_session"] != "tok-188" {
+		t.Fatalf("session token under wrong name: %v", gb3.cookies)
+	}
+
+	// Nil id rejected client-side, never sent as "<nil>".
+	if _, err := gb.GetRow(context.Background(), "grahak", nil); err == nil {
+		t.Fatal("nil row id accepted")
+	}
+	var nilID *int
+	if _, err := gb.GetRow(context.Background(), "grahak", nilID); err == nil {
+		t.Fatal("typed nil row id accepted")
+	}
+}
+
+func TestAudit4APIKeyScopeDocumentedRoutes(t *testing.T) {
+	seen := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen[r.URL.Path] = r.Header.Get("Authorization")
+		envelopeOK(w, map[string]any{"tables": []any{}})
+	}))
+	defer srv.Close()
+
+	gb, _ := NewClient(srv.URL, WithAPIKey("secret-key"))
+	if _, err := gb.ListTables(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gb.ListWebhooks(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Documented exact scope (Audit4 L2): every table route,
+	// including list/create/permissions; never webhooks/auth.
+	if seen["/api/v1/tables"] != "Bearer secret-key" {
+		t.Fatalf("list-tables auth = %q", seen["/api/v1/tables"])
+	}
+	if seen["/api/v1/webhooks"] != "" {
+		t.Fatalf("api key leaked to webhooks: %q", seen["/api/v1/webhooks"])
+	}
+}

@@ -42,6 +42,8 @@ PERIOD_HOURS = {"daily": 24, "weekly": 24 * 7}
 REPORT_NAME_RE = re.compile(
     r"^gharbase-report-(daily|weekly)-[0-9TZ.\-]+\.(json|txt)$")
 MAX_TABLES_IN_REPORT = 200
+MAX_REPORT_BYTES = 1024 * 1024  # Audit4 L9: stored-report read cap
+REPORT_OUTBOX_MARKER = "X-GharBase-Report"
 
 
 def _connect_ro(db_path: Path) -> sqlite3.Connection | None:
@@ -361,9 +363,120 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
     return out[:limit]
 
 
+def _clean_int(value, *, cap: int = 10 ** 12) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not (0 <= value <= cap):
+        return None
+    return value
+
+
+def _clean_str(value, *, cap: int = 64) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > cap:
+        return None
+    return value
+
+
+def validate_report(data) -> dict | None:
+    """Audit4 L9: rebuild a stored report from allowlisted keys/types.
+
+    A planted file in reports/ (local FS access, future import path)
+    must not surface verbatim: extra keys/PII are dropped and
+    ``text_hi`` is regenerated from the cleaned counts, never taken
+    from disk. A legit build_report() dict round-trips unchanged.
+    Returns None when the core shape is not a summary report."""
+    if not isinstance(data, dict) or data.get("kind") != "summary" \
+            or data.get("cadence") not in CADENCES:
+        return None
+    generated = _clean_str(data.get("generated_at"))
+    period_start = _clean_str(data.get("period_start"))
+    if not generated or not period_start:
+        return None
+    raw_tables = data.get("tables")
+    if not isinstance(raw_tables, list) \
+            or len(raw_tables) > MAX_TABLES_IN_REPORT:
+        return None
+    tables = []
+    for entry in raw_tables:
+        if not isinstance(entry, dict):
+            return None
+        name = entry.get("name")
+        counts = [_clean_int(entry.get(k)) for k in
+                  ("total_rows", "new_rows", "updated_rows")]
+        if not isinstance(name, str) or not IDENTIFIER_RE.match(name) \
+                or name.startswith(("gb_", "sqlite_")) \
+                or any(c is None for c in counts):
+            return None
+        tables.append({"name": name, "total_rows": counts[0],
+                       "new_rows": counts[1],
+                       "updated_rows": counts[2]})
+    def _counts(raw, keys):
+        if not isinstance(raw, dict):
+            return None
+        out = {k: _clean_int(raw.get(k)) for k in keys}
+        return None if any(v is None for v in out.values()) else out
+    totals = _counts(data.get("totals"),
+                     ("tables", "rows", "new_rows", "updated_rows"))
+    users = _counts(data.get("users"),
+                    ("total", "active", "admins", "new_in_period"))
+    files = _counts(data.get("files"),
+                    ("total", "total_bytes", "new_in_period"))
+    jobs = _counts(data.get("jobs"),
+                   ("queued", "running", "done", "dead"))
+    skipped = _clean_int(data.get("tables_skipped"))
+    if None in (totals, users, files, jobs) or skipped is None:
+        return None
+    raw_backup = data.get("backup")
+    if not isinstance(raw_backup, dict):
+        return None
+    age = raw_backup.get("last_backup_age_hours")
+    if age is not None and (isinstance(age, bool)
+                            or not isinstance(age, (int, float))
+                            or not (0 <= age <= 10 ** 7)):
+        return None
+    size = raw_backup.get("last_backup_size_bytes")
+    if size is not None:
+        size = _clean_int(size)
+        if size is None:
+            return None
+    scheduled = _clean_int(raw_backup.get("scheduled_count"))
+    failures = _clean_int(raw_backup.get("recent_failures"))
+    if scheduled is None or failures is None:
+        return None
+    report = {
+        "kind": "summary",
+        "cadence": data["cadence"],
+        "generated_at": generated,
+        "period_start": period_start,
+        "period_hours": PERIOD_HOURS[data["cadence"]],
+        "tables": tables,
+        "tables_skipped": skipped,
+        "totals": totals,
+        "users": users,
+        "files": files,
+        "jobs": jobs,
+        "backup": {
+            "schedule_enabled":
+                bool(raw_backup.get("schedule_enabled")),
+            "schedule_cadence":
+                _clean_str(raw_backup.get("schedule_cadence"), cap=16),
+            "next_run": _clean_str(raw_backup.get("next_run")),
+            "scheduled_count": scheduled,
+            "last_backup_age_hours": age,
+            "last_backup_size_bytes": size,
+            "recent_failures": failures,
+        },
+        "aggregates_only": True,
+    }
+    report["text_hi"] = render_report_hi(report)
+    return report
+
+
 def read_report(reports_dir: Path, filename: str) -> dict | None:
     """Jailed read: strict own-pattern name, resolved parent must be
-    the reports dir itself. Returns the stored report dict."""
+    the reports dir itself. Returns the schema-rebuilt report dict
+    (Audit4 L9 -- stored JSON is never returned verbatim)."""
     if not isinstance(filename, str) \
             or not REPORT_NAME_RE.match(filename) \
             or not filename.endswith(".json"):
@@ -371,12 +484,13 @@ def read_report(reports_dir: Path, filename: str) -> dict | None:
     path = reports_dir / filename
     try:
         if path.resolve().parent != reports_dir.resolve() \
-                or not path.is_file() or path.is_symlink():
+                or not path.is_file() or path.is_symlink() \
+                or path.stat().st_size > MAX_REPORT_BYTES:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
-    return data if isinstance(data, dict) else None
+    return validate_report(data)
 
 
 def outbox_message(*, sender: str, to: str, report: dict) -> EmailMessage:
@@ -388,5 +502,41 @@ def outbox_message(*, sender: str, to: str, report: dict) -> EmailMessage:
     msg["From"] = sender
     msg["To"] = to
     msg["Subject"] = f"GharBase — {cadence_hi} रिपोर्ट (सिर्फ़ गिनती)"
+    # Audit4 L5: marker so retention pruning can tell report copies
+    # from OTP mail in the shared local outbox.
+    msg[REPORT_OUTBOX_MARKER] = "1"
     msg.set_content(report["text_hi"])
     return msg
+
+
+def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
+    """Audit4 L5: keep only the newest ``retention`` report .eml
+    copies in the local outbox (OTP/other mail is never touched).
+    Report copies are identified by the marker header, or the
+    legacy report subject for copies written before the marker."""
+    if not outbox_dir.is_dir() or outbox_dir.is_symlink():
+        return []
+    copies = []
+    for path in outbox_dir.glob("*.eml"):
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with open(path, "rb") as fh:
+                head = fh.read(4096).decode("utf-8", "replace")
+        except OSError:
+            continue
+        headers = head.split("\r\n\r\n", 1)[0].split("\n\n", 1)[0]
+        if f"{REPORT_OUTBOX_MARKER}:" in headers or (
+                "Subject:" in headers and "रिपोर्ट" in headers
+                and "GharBase" in headers):
+            copies.append((path.stat().st_mtime, path.name, path))
+    copies.sort()
+    excess = copies[:-retention] if len(copies) > retention else []
+    pruned = []
+    for _mtime, _name, path in excess:
+        try:
+            path.unlink()
+            pruned.append(path.name)
+        except OSError:
+            pass
+    return pruned

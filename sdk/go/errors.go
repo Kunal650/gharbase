@@ -3,6 +3,7 @@ package gharbase
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 )
 
@@ -66,6 +67,48 @@ type MFARequiredError struct {
 	*Error
 	ChallengeToken string
 	ExpiresAt      float64
+}
+
+// Audit4 L3: the challenge token must never appear in formatted
+// or logged output. Error/String/Format all redact it; the field
+// itself stays readable for CompleteMFALogin.
+func (e *MFARequiredError) Error() string {
+	if e == nil || e.Error == nil {
+		return "MFA code required."
+	}
+	return e.Error.Error()
+}
+
+func (e *MFARequiredError) redacted() string {
+	code, status, messageEn := "", 0, ""
+	expiresAt := 0.0
+	if e != nil {
+		expiresAt = e.ExpiresAt
+		if e.Error != nil {
+			code, status, messageEn = e.Code, e.Status, e.MessageEn
+		}
+	}
+	return fmt.Sprintf(
+		"MFARequiredError{Code:%q Status:%d MessageEn:%q "+
+			"ChallengeToken:[redacted] ExpiresAt:%v}",
+		code, status, messageEn, expiresAt)
+}
+
+func (e *MFARequiredError) String() string { return e.redacted() }
+
+func (e *MFARequiredError) Format(f fmt.State, verb rune) {
+	switch verb {
+	case 'v':
+		if f.Flag('#') || f.Flag('+') {
+			_, _ = io.WriteString(f, e.redacted())
+			return
+		}
+		_, _ = io.WriteString(f, e.Error())
+	case 'q':
+		_, _ = fmt.Fprintf(f, "%q", e.Error())
+	default:
+		_, _ = io.WriteString(f, e.Error())
+	}
 }
 
 func validationErrorf(format string, args ...any) error {

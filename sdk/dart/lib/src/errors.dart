@@ -61,6 +61,12 @@ class MfaRequiredError extends AuthError {
 
   final String challengeToken;
   final num? expiresAt;
+
+  // Audit4 L3: challenge token kabhi toString/log mein na aaye.
+  @override
+  String toString() =>
+      'MfaRequiredError(status=$status, code=$code, '
+      'message=$message, challengeToken=[redacted])';
 }
 
 /// 403 — login hai par ijazat nahi (deny-by-default tables).

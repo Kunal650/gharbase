@@ -132,11 +132,23 @@ class GharFilter {
   final Object? value;
 
   String encode() {
+    // Audit4 L1: column seedha filter grammar mein jata hai, isliye
+    // identifier regex zaroori hai (colon/comma wala column dusra
+    // filter ghusa sakta tha). searchHi bhi yahin se guzarta hai.
+    if (!_tableRe.hasMatch(column)) {
+      throw ValidationError(
+          'Invalid filter column "$column": must match '
+          '^[a-z][a-z0-9_]{0,62}\$');
+    }
     if (!_filterOps.contains(op)) {
       throw ValidationError(
           'Unknown filter operator $op; allowed: $_filterOps');
     }
-    return '$column:$op:${jsonEncode(value)}';
+    try {
+      return '$column:$op:${jsonEncode(value)}';
+    } on JsonUnsupportedObjectError catch (e) {
+      throw ValidationError('Filter value JSON nahi ban paya: $e');
+    }
   }
 }
 
@@ -187,6 +199,20 @@ void _checkPagination(int? limit, int offset) {
 Map<String, Object?> _asMap(Object? data) =>
     data is Map ? data.cast<String, Object?>() : <String, Object?>{};
 
+/// Audit4 L8: server ke Content-Disposition filename ko surakshit
+/// basename banao — path separators aur control characters hatao,
+/// taaki app use directory se jode to traversal na ho.
+String _safeFilename(String? raw, String fallback) {
+  if (raw == null) return fallback;
+  final base = raw.replaceAll(r'\', '/').split('/').last;
+  final cleaned =
+      base.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return fallback;
+  }
+  return cleaned;
+}
+
 /// Ek GharBase server ka client (single origin).
 ///
 /// Auth cookie + CSRF hai: [setup]/[login] session cookie aur
@@ -199,6 +225,13 @@ Map<String, Object?> _asMap(Object? data) =>
 /// mutation se pehle `/auth/me` se aa jata hai).
 /// `apiKey:` sirf table routes par `Authorization: Bearer` jata hai
 /// (server contract; dusri jagah 403 milega isliye scope rakha hai).
+/// Audit4 L2 exact scope: key har table route par jati hai — tables
+/// list/create, table describe/permissions, rows CRUD, reference
+/// options, export.csv aur CSV import (preview samet). Server har
+/// route par key ke read/write/admin scope ki jaanch karta hai, is
+/// liye admin-scope key table bana/permissions badal sakti hai;
+/// sirf row kaam chahiye to key ko utna hi scope do. Auth, files,
+/// webhooks aur events par key kabhi nahi jati.
 class GharBaseClient {
   GharBaseClient(
     String baseUrl, {
@@ -641,6 +674,10 @@ class GharBaseClient {
   /// hota hai). Naya admin login ho jata hai; user return hota hai.
   Future<Map<String, Object?>> setup(
       String email, String password, String setupToken) async {
+    // Audit4 L5: login ki tarah setup bhi pehle stale auth saaf
+    // karta hai; fail setup purana session/user nahi chhodta aur
+    // setup request purani cookie/CSRF nahi le jati.
+    _clearAuthState();
     final data = await _requestJson('POST', '/api/v1/setup', body: {
       'email': email,
       'password': password,
@@ -656,9 +693,23 @@ class GharBaseClient {
   }
 
   String _checkMfaCode(Object code) {
-    final text = code is int
-        ? code.toString().padLeft(6, '0')
-        : code.toString().trim();
+    // Audit4 L12: sirf String ya 6-digit int chalega. bool/double/
+    // list/map ko stringify karke server tak nahi bhejte.
+    final String text;
+    if (code is int) {
+      if (code < 0 || code > 999999) {
+        throw ValidationError(
+            'MFA code 6-digit int ya string ho / MFA code must be '
+            'a 6-digit int or a string');
+      }
+      text = code.toString().padLeft(6, '0');
+    } else if (code is String) {
+      text = code.trim();
+    } else {
+      throw ValidationError(
+          'MFA code string ya int ho / MFA code must be a string '
+          'or an int, got ${code.runtimeType}');
+    }
     if (text.isEmpty) {
       throw ValidationError(
           'MFA code khali nahi ho sakta / MFA code is required');
@@ -850,6 +901,7 @@ class GharBaseClient {
   }) async* {
     var offset = 0;
     String? cursor;
+    final seenCursors = <String>{};
     while (true) {
       final page = await listRows(table,
           filters: filters,
@@ -865,6 +917,12 @@ class GharBaseClient {
       if (list.isEmpty) return;
       final next = page['next_cursor'];
       if (next is String && next.isNotEmpty) {
+        // Audit4 L7: dohraaya cursor matlab server aage nahi badh
+        // raha; hamesha ke loop ki jagah saaf error do.
+        if (!seenCursors.add(next)) {
+          throw ProtocolError(
+              'Server ne dohraaya next_cursor bheja; paging roki');
+        }
         cursor = next;
         offset = 0;
         continue;
@@ -1042,7 +1100,7 @@ class GharBaseClient {
     return {
       'body': bytes,
       'text': text,
-      'filename': match?.group(1) ?? '$table.csv',
+      'filename': _safeFilename(match?.group(1), '$table.csv'),
       'exported_rows': intHeader('x-gharbase-exported-rows'),
       'total_rows': intHeader('x-gharbase-total-rows'),
       'truncated':
@@ -1284,6 +1342,26 @@ class GharBaseClient {
           }
           throw _errorFromRaw(
               response!.statusCode, bytes, response!.headers);
+        }
+        // Audit4 L10: redirect follow nahi hota, isliye 3xx body ko
+        // SSE samajhkar parse mat karo. Sirf 200 +
+        // text/event-stream asal stream hai.
+        final contentType =
+            (response!.headers.contentType?.mimeType ?? '')
+                .toLowerCase();
+        if (response!.statusCode != 200 ||
+            contentType != 'text/event-stream') {
+          final status = response!.statusCode;
+          try {
+            final socket = await response!.detachSocket();
+            socket.destroy();
+          } on Object {
+            // Connection pehle hi band hai; kuch nahi karna.
+          }
+          throw ProtocolError(
+              'Events stream 200 text/event-stream nahi hai '
+              '(HTTP $status, $contentType)',
+              status: status);
         }
         if (cancelled) {
           await response!.detachSocket().then((s) => s.destroy());

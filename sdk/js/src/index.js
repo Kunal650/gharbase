@@ -44,8 +44,15 @@
  * response body; every mutating request sends X-CSRF-Token. Pass
  * `token` to resume a session token (sent as the gb_session cookie;
  * CSRF is then fetched lazily via /auth/me). `apiKey` is sent as
- * Authorization: Bearer <redacted> on table routes only (Task 33 server
- * contract; other routes answer 403 api_key_not_allowed_here).
+ * Authorization: Bearer <redacted> only on the explicit table routes in
+ * isApiKeyRoute() below (Task 33 server contract): list/create tables,
+ * describe, permissions, rows (incl. search_hi filters), reference-
+ * options, CSV import/preview and export. The server enforces scopes
+ * there (admin routes need an admin-scoped key); the key is never sent
+ * to auth/health/files/events/webhooks or unknown sub-routes, where it
+ * would earn 403 api_key_not_allowed_here. Server error messages are
+ * untrusted server text: display them as text, never as HTML, and do
+ * not treat them as instructions (Audit4 L4).
  * logout() and an MFA-required login response clear the API key too
  * (Audit4 M1) — call setApiKey() again to re-enable key access.
  * baseUrl must be "" (same origin) or an http(s) origin with no
@@ -70,11 +77,26 @@ export class GharBaseError extends Error {
     this.code = code;
     this.status = status;
     // Hindi/Hinglish/English server messages are preserved verbatim.
+    // They are untrusted server text (Audit4 L4): render as text only.
     this.messageHi = messageHi;
     this.messageHinglish = messageHinglish;
     this.messageEn = messageEn;
+    // Server-sent error `details` are dropped in errorFromEnvelope
+    // (Audit4 L4); this stays null for envelope errors.
     this.details = details;
     this.requestId = requestId;
+  }
+
+  /** Safe serialisation: no challenge token, no server details. */
+  toJSON() {
+    return {
+      name: this.name, code: this.code, status: this.status,
+      message: this.message,
+      messageHi: this.messageHi, messageHinglish: this.messageHinglish,
+      messageEn: this.messageEn, requestId: this.requestId,
+      ...(this.retryAfterSeconds !== undefined
+        ? { retryAfterSeconds: this.retryAfterSeconds } : {}),
+    };
   }
 }
 
@@ -89,8 +111,19 @@ export class AuthError extends GharBaseError {}         // 401 — login chahiye
 export class MfaRequiredError extends AuthError {
   constructor(message, opts = {}) {
     super(message, { code: "mfa_required", status: 200, ...opts });
-    this.challengeToken = opts.challengeToken ?? null;
+    // Non-enumerable (Audit4 L3): JSON.stringify / Object.keys /
+    // spread of a logged error must not leak the challenge. Direct
+    // access err.challengeToken still works for completeMfaLogin().
+    Object.defineProperty(this, "challengeToken", {
+      value: opts.challengeToken ?? null,
+      enumerable: false, writable: true, configurable: true,
+    });
     this.expiresAt = opts.expiresAt ?? null;
+  }
+
+  toJSON() {
+    return { ...super.toJSON(), expiresAt: this.expiresAt,
+             challengeToken: "[redacted]" };
   }
 }
 export class PermissionError extends GharBaseError {}   // 403 — ijazat nahi
@@ -129,7 +162,9 @@ function errorFromEnvelope(status, error, headers) {
     code: e.code || `http_${status}`,
     status,
     messageHi, messageHinglish, messageEn,
-    details: e.details ?? null,
+    // Audit4 L4: server `details` are dropped, never passed through
+    // (they may carry SQL/secrets from a buggy or hostile server).
+    details: null,
     requestId: headers?.get?.("x-request-id") ?? e.request_id ?? null,
   };
   if (Cls === RateLimitError) {
@@ -244,6 +279,11 @@ export function encodeFilters(filters) {
     }
     if (operator !== "is_null" && (value === null || value === undefined)) {
       throw new ValidationError("Filter value khali hai; khali check ke liye is_null use karo",
+        { code: "invalid_filter" });
+    }
+    if (operator !== "is_null" && !hasOnlyFiniteNumbers(value)) {
+      throw new ValidationError(
+        "Filter value NaN/Infinity nahi ho sakta / filter values must be finite",
         { code: "invalid_filter" });
     }
     const encoded = operator === "is_null"
@@ -385,6 +425,69 @@ function cookiePathMatches(cookiePath, requestPath) {
   if (requestPath === cookiePath) return true;
   return requestPath.startsWith(cookiePath)
     && (cookiePath.endsWith("/") || requestPath[cookiePath.length] === "/");
+}
+
+function hasOnlyFiniteNumbers(value) {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(hasOnlyFiniteNumbers);
+  if (value && typeof value === "object") {
+    return Object.values(value).every(hasOnlyFiniteNumbers);
+  }
+  return true;
+}
+
+// Audit4 L6: per-call opts may carry only these keys. Anything else
+// (body/query/rawBody/...) in a caller-spread object is ignored, and
+// each method applies its own body/query after the picked opts.
+const FORBIDDEN_HEADERS = new Set(["authorization", "cookie", "x-csrf-token"]);
+
+function checkExtraHeaders(headers, where) {
+  if (!headers) return {};
+  if (typeof headers !== "object" || Array.isArray(headers)) {
+    throw new ValidationError(`${where} headers object hona chahiye`,
+      { code: "invalid_headers" });
+  }
+  for (const name of Object.keys(headers)) {
+    if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+      throw new ValidationError(
+        `${where} me ${name} header nahi de sakte — auth headers SDK ` +
+        `khud sambhalta hai / ${name} must not be set via ${where}`,
+        { code: "forbidden_header" });
+    }
+  }
+  return headers;
+}
+
+function pickRequestOpts(opts = {}) {
+  if (!opts || typeof opts !== "object") return {};
+  const picked = {};
+  if (opts.signal !== undefined) picked.signal = opts.signal;
+  if (opts.timeoutMs !== undefined) picked.timeoutMs = opts.timeoutMs;
+  if (opts.maxResponseBytes !== undefined) {
+    picked.maxResponseBytes = opts.maxResponseBytes;
+  }
+  if (opts.headers !== undefined) {
+    picked.headers = checkExtraHeaders(opts.headers, "opts");
+  }
+  return picked;
+}
+
+// Audit4 L2: explicit API-key route allowlist (server contract,
+// Task 33) instead of a "/api/v1/tables" prefix. Admin routes stay
+// included because the server deliberately accepts admin-scoped
+// keys there; scopes are enforced server-side. Unknown/future
+// sub-routes under /tables do NOT receive the key.
+const API_KEY_ROUTE_RE = new RegExp(
+  "^/api/v1/tables(?:" +
+  "|/[a-z][a-z0-9_]{0,62}(?:/permissions" +
+  "|/rows(?:/[^/]+)?" +
+  "|/reference-options/[^/]+" +
+  "|/import(?:/preview)?" +
+  "|/export(?:\\.csv)?" +
+  ")?)?$");
+
+function isApiKeyRoute(path) {
+  return API_KEY_ROUTE_RE.test(String(path));
 }
 
 // -------------------------------------------------------------- SSE parse
@@ -579,6 +682,8 @@ export class GharBaseClient {
    * @param {number} [options.maxSseEventBytes=1048576] Cap for one
    *   buffered SSE line/event.
    * @param {object} [options.headers] Extra headers on every request.
+   *   Authorization/Cookie/X-CSRF-Token are refused (Audit4 L6):
+   *   auth headers are SDK-managed and route-scoped.
    */
   constructor(options = {}) {
     const {
@@ -602,7 +707,7 @@ export class GharBaseClient {
     this._timeoutMs = checkTimeoutMs(timeoutMs);
     this._maxResponseBytes = checkCap(maxResponseBytes, "maxResponseBytes");
     this._maxSseEventBytes = checkCap(maxSseEventBytes, "maxSseEventBytes");
-    this._extraHeaders = { ...headers };
+    this._extraHeaders = { ...checkExtraHeaders(headers, "constructor") };
     this._apiKey = apiKey === null || apiKey === undefined || apiKey === ""
       ? null : checkSecretValue(apiKey, "apiKey");
     // Node cookie jar (browser: HttpOnly). Only the session cookie
@@ -718,11 +823,11 @@ export class GharBaseClient {
   // ---------------------------------------------------------- auth
 
   async health(opts = {}) {
-    return this._request("GET", "/api/v1/health", { ...opts });
+    return this._request("GET", "/api/v1/health", { ...pickRequestOpts(opts) });
   }
 
   async setupStatus(opts = {}) {
-    return this._request("GET", "/api/v1/setup/status", { ...opts });
+    return this._request("GET", "/api/v1/setup/status", { ...pickRequestOpts(opts) });
   }
 
   /** Create the first admin with the one-time setup token the server
@@ -732,8 +837,12 @@ export class GharBaseClient {
       throw new ValidationError("Email, password aur setup token teeno chahiye / email, password and setup token are required",
         { code: "invalid_setup_shape" });
     }
+    // Audit4 L5: like login(), drop stale auth first so a failed
+    // setup cannot leave the old session/user in place, and the
+    // setup request itself carries no old cookie/CSRF.
+    this._clearAuthState();
     const data = await this._request("POST", "/api/v1/setup",
-      { body: { email, password, setup_token: setupToken }, ...opts });
+      { ...pickRequestOpts(opts), body: { email, password, setup_token: setupToken } });
     this._captureAuth(data);
     return this.user;
   }
@@ -800,7 +909,7 @@ export class GharBaseClient {
     }
     this._clearAuthState();
     const data = await this._request("POST", "/api/v1/auth/login",
-      { body: { email, password }, ...requestOpts });
+      { ...pickRequestOpts(requestOpts), body: { email, password } });
     if (data && typeof data === "object" && data.mfa_required) {
       const challengeToken = data.challenge_token;
       if (typeof challengeToken !== "string" || !challengeToken) {
@@ -856,8 +965,8 @@ export class GharBaseClient {
     const checked = GharBaseClient._checkMfaCode(code);
     this._clearAuthState();
     const data = await this._request("POST", "/api/v1/auth/login/mfa",
-      { body: { challenge_token: challengeToken.trim(), code: checked },
-        ...opts });
+      { ...pickRequestOpts(opts),
+        body: { challenge_token: challengeToken.trim(), code: checked } });
     this._captureAuth(data);
     return data;
   }
@@ -872,14 +981,14 @@ export class GharBaseClient {
    *  still propagates. setApiKey() re-enables key access. */
   async logout(opts = {}) {
     try {
-      return await this._request("POST", "/api/v1/auth/logout", { ...opts });
+      return await this._request("POST", "/api/v1/auth/logout", { ...pickRequestOpts(opts) });
     } finally {
       this._clearAuthState({ clearApiKey: true });
     }
   }
 
   async me(opts = {}) {
-    const data = await this._request("GET", "/api/v1/auth/me", { ...opts });
+    const data = await this._request("GET", "/api/v1/auth/me", { ...pickRequestOpts(opts) });
     this._captureAuth(data);
     return this.user;
   }
@@ -911,7 +1020,7 @@ export class GharBaseClient {
   // ---------------------------------------------------------- table admin
 
   async listTables(opts = {}) {
-    const data = await this._request("GET", "/api/v1/tables", { ...opts });
+    const data = await this._request("GET", "/api/v1/tables", { ...pickRequestOpts(opts) });
     return data?.tables ?? data;
   }
 
@@ -920,14 +1029,14 @@ export class GharBaseClient {
   async createTable(name, columns, opts = {}) {
     checkTableName(name);
     const data = await this._request("POST", "/api/v1/tables",
-      { body: { name, columns }, ...opts });
+      { ...pickRequestOpts(opts), body: { name, columns } });
     return data?.table ?? data;
   }
 
   async describeTable(name, opts = {}) {
     checkTableName(name);
     const data = await this._request("GET",
-      `/api/v1/tables/${name}`, { ...opts });
+      `/api/v1/tables/${name}`, { ...pickRequestOpts(opts) });
     return data?.table ?? data;
   }
 
@@ -939,7 +1048,7 @@ export class GharBaseClient {
     if (writeRule !== undefined) body.write_rule = writeRule;
     if (ownerOnly !== undefined) body.owner_only = ownerOnly;
     const data = await this._request("PATCH",
-      `/api/v1/tables/${name}/permissions`, { body, ...opts });
+      `/api/v1/tables/${name}/permissions`, { ...pickRequestOpts(opts), body });
     return data?.table ?? data;
   }
 
@@ -968,20 +1077,32 @@ export class GharBaseClient {
         if (cursor !== undefined) query.cursor = String(cursor);
         if (sort !== undefined) query.sort = String(sort);
         query.filter = encodeFilters(filters);
-        return client._request("GET", base, { query, ...opts });
+        return client._request("GET", base, { ...pickRequestOpts(opts), query });
       },
       async *listAll({ pageSize = 100, filters, sort, ...opts } = {}) {
         // Keyset cursor when the server provides one (deep pages stay
         // index seeks); offset fallback for old servers.
         let offset = 0;
         let cursor;
+        const seenCursors = new Set();
         for (;;) {
           const page = await this.list(
-            { filters, sort, limit: pageSize, offset, cursor, ...opts });
+            { filters, sort, limit: pageSize, offset, cursor,
+              ...pickRequestOpts(opts) });
           const rows = page?.rows ?? [];
           yield* rows;
           if (rows.length === 0) return;
-          if (page?.next_cursor) { cursor = page.next_cursor; offset = 0; continue; }
+          if (page?.next_cursor) {
+            // Audit4 L7: a repeating cursor would loop forever.
+            const key = String(page.next_cursor);
+            if (seenCursors.has(key)) {
+              throw new ProtocolError(
+                "Server ne wahi cursor dobara bheja / repeating pagination cursor",
+                { code: "repeating_cursor" });
+            }
+            seenCursors.add(key);
+            cursor = page.next_cursor; offset = 0; continue;
+          }
           if (page && "next_cursor" in page) return;
           offset += rows.length;
           if (offset >= (page?.total ?? offset)) return;
@@ -989,21 +1110,21 @@ export class GharBaseClient {
       },
       async get(id, opts = {}) {
         const data = await client._request("GET",
-          `${base}/${checkRowId(id)}`, { ...opts });
+          `${base}/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
         return data?.row ?? data;
       },
       async create(row, opts = {}) {
         const data = await client._request("POST", base,
-          { body: row, ...opts });
+          { ...pickRequestOpts(opts), body: row });
         return data?.row ?? data;
       },
       async update(id, patch, opts = {}) {
         const data = await client._request("PATCH",
-          `${base}/${checkRowId(id)}`, { body: patch, ...opts });
+          `${base}/${checkRowId(id)}`, { ...pickRequestOpts(opts), body: patch });
         return data?.row ?? data;
       },
       async delete(id, opts = {}) {
-        return client._request("DELETE", `${base}/${checkRowId(id)}`, { ...opts });
+        return client._request("DELETE", `${base}/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
       },
       /** Picker options for a reference column (Task 110/116). */
       referenceOptions(column, opts = {}) {
@@ -1055,7 +1176,7 @@ export class GharBaseClient {
     if (selected !== undefined) q.selected = selected;
     return this._request("GET",
       `/api/v1/tables/${table}/reference-options/${column}`,
-      { query: q, ...opts });
+      { ...pickRequestOpts(opts), query: q });
   }
 
   /**
@@ -1086,7 +1207,7 @@ export class GharBaseClient {
     const body = { file_id: fileId };
     if (mapping !== undefined) body.mapping = mapping;
     const data = await this._request("POST",
-      `/api/v1/tables/${table}/import/preview`, { body, ...opts });
+      `/api/v1/tables/${table}/import/preview`, { ...pickRequestOpts(opts), body });
     return data?.import ?? data;
   }
 
@@ -1102,7 +1223,7 @@ export class GharBaseClient {
     const body = { file_id: fileId, mode };
     if (mapping !== undefined) body.mapping = mapping;
     const data = await this._request("POST",
-      `/api/v1/tables/${table}/import`, { body, ...opts });
+      `/api/v1/tables/${table}/import`, { ...pickRequestOpts(opts), body });
     return data?.import ?? data;
   }
 
@@ -1110,9 +1231,10 @@ export class GharBaseClient {
    *  Uint8Array/ArrayBuffer (filename must end .csv).
    *  {previewOnly:true} uploads and dry-runs only. */
   async importCsvFile(table, source, { filename = "import.csv", mapping, mode, previewOnly = false, ...opts } = {}) {
-    const record = await this.files.upload(source, { filename, ...opts });
-    if (previewOnly) return this.previewCsvImport(table, record.id, { mapping, ...opts });
-    return this.importCsv(table, record.id, { mapping, mode, ...opts });
+    const picked = pickRequestOpts(opts);
+    const record = await this.files.upload(source, { filename, ...picked });
+    if (previewOnly) return this.previewCsvImport(table, record.id, { mapping, ...picked });
+    return this.importCsv(table, record.id, { mapping, mode, ...picked });
   }
 
   /**
@@ -1127,7 +1249,7 @@ export class GharBaseClient {
   async exportCsv(table, opts = {}) {
     checkTableName(table);
     const handle = await this._performFetch("GET",
-      `/api/v1/tables/${table}/export.csv`, opts);
+      `/api/v1/tables/${table}/export.csv`, pickRequestOpts(opts));
     const res = handle.res;
     if (!res.ok) throw await this._errorFromResponse(handle);
     const bytes = await handle.bytes();
@@ -1154,7 +1276,7 @@ export class GharBaseClient {
   /** {webhooks, counts}; secrets/payloads never listed.
    *  Admin session only — API keys cannot manage webhooks. */
   async listWebhooks(opts = {}) {
-    return this._request("GET", "/api/v1/webhooks", { ...opts });
+    return this._request("GET", "/api/v1/webhooks", { ...pickRequestOpts(opts) });
   }
 
   /**
@@ -1169,12 +1291,12 @@ export class GharBaseClient {
     if (events !== undefined) body.events = events;
     if (tables !== undefined) body.tables = tables;
     if (fields !== undefined) body.fields = fields;
-    return this._request("POST", "/api/v1/webhooks", { body, ...opts });
+    return this._request("POST", "/api/v1/webhooks", { ...pickRequestOpts(opts), body });
   }
 
   /** {webhook, deliveries} for one endpoint (admin). */
   async getWebhook(id, opts = {}) {
-    return this._request("GET", `/api/v1/webhooks/${checkRowId(id)}`, { ...opts });
+    return this._request("GET", `/api/v1/webhooks/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
   }
 
   /** Patch name/url/events/tables/fields/enabled (admin). */
@@ -1187,24 +1309,24 @@ export class GharBaseClient {
         { code: "invalid_webhook_change" });
     }
     const data = await this._request("PATCH",
-      `/api/v1/webhooks/${checkRowId(id)}`, { body: changes, ...opts });
+      `/api/v1/webhooks/${checkRowId(id)}`, { ...pickRequestOpts(opts), body: changes });
     return data?.webhook ?? data;
   }
 
   async deleteWebhook(id, opts = {}) {
-    return this._request("DELETE", `/api/v1/webhooks/${checkRowId(id)}`, { ...opts });
+    return this._request("DELETE", `/api/v1/webhooks/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
   }
 
   /** New signing secret, shown once; old stops immediately. */
   async rotateWebhookSecret(id, opts = {}) {
     return this._request("POST",
-      `/api/v1/webhooks/${checkRowId(id)}/rotate-secret`, { body: {}, ...opts });
+      `/api/v1/webhooks/${checkRowId(id)}/rotate-secret`, { ...pickRequestOpts(opts), body: {} });
   }
 
   /** Enqueue test delivery + one bounded attempt now. */
   async testWebhook(id, opts = {}) {
     return this._request("POST",
-      `/api/v1/webhooks/${checkRowId(id)}/test`, { body: {}, ...opts });
+      `/api/v1/webhooks/${checkRowId(id)}/test`, { ...pickRequestOpts(opts), body: {} });
   }
 
   // ---------------------------------------------------------- files
@@ -1238,9 +1360,12 @@ export class GharBaseClient {
         `${[...ALLOWED_FILE_EXTS].join(", ")} — filename: "note.txt" jaisa naam do`,
         { code: "invalid_file" });
     }
+    const picked = pickRequestOpts(opts);
     const data = await this._request("POST", "/api/v1/files", {
+      ...picked,
       rawBody: bytes, query: { filename: safeName },
-      headers: { "Content-Type": contentType }, ...opts,
+      headers: { ...(picked.headers ?? {}),
+                 "Content-Type": contentType },
     });
     return data?.file ?? data;
   }
@@ -1248,7 +1373,7 @@ export class GharBaseClient {
   async _listFiles({ limit, offset, ...opts } = {}) {
     const page = checkPagination({ limit, offset });
     const data = await this._request("GET", "/api/v1/files",
-      { query: page, ...opts });
+      { ...pickRequestOpts(opts), query: page });
     // Server gap (Task 35): only {files} comes back, no total.
     // Echo limit/offset; total stays null, never faked.
     if (data && typeof data === "object") {
@@ -1268,7 +1393,7 @@ export class GharBaseClient {
    */
   async _downloadFile(id, opts = {}) {
     const handle = await this._performFetch("GET",
-      `/api/v1/files/${checkRowId(id)}`, opts);
+      `/api/v1/files/${checkRowId(id)}`, pickRequestOpts(opts));
     const res = handle.res;
     if (!res.ok) throw await this._errorFromResponse(handle);
     const bytes = await handle.bytes();
@@ -1283,7 +1408,7 @@ export class GharBaseClient {
   }
 
   async _deleteFile(id, opts = {}) {
-    return this._request("DELETE", `/api/v1/files/${checkRowId(id)}`, { ...opts });
+    return this._request("DELETE", `/api/v1/files/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
   }
 
   // ---------------------------------------------------------- realtime
@@ -1599,6 +1724,7 @@ export class GharBaseClient {
   async _performFetch(method, path,
                       { body, rawBody, query, headers = {}, signal,
                         timeoutMs, maxResponseBytes } = {}) {
+    checkExtraHeaders(headers, "opts");
     const url = this.baseUrl + path + buildQuery(query);
     const finalHeaders = { Accept: "application/json", ...this._extraHeaders, ...headers };
     const cookie = this._cookieHeader(path);
@@ -1606,8 +1732,9 @@ export class GharBaseClient {
       finalHeaders.Cookie = cookie;
     }
     // Task 41 merge: server accepts keys ONLY as Authorization: Bearer
-    // and ONLY on table routes (else 403 api_key_not_allowed_here).
-    if (this._apiKey && String(path).startsWith("/api/v1/tables")
+    // and ONLY on the explicit table routes in isApiKeyRoute (Audit4
+    // L2; else 403 api_key_not_allowed_here).
+    if (this._apiKey && isApiKeyRoute(path)
         && !hasHeader(finalHeaders, "authorization")) {
       finalHeaders.Authorization = `Bearer ${this._apiKey}`;
     }
@@ -1827,10 +1954,24 @@ function filenameFromDisposition(value) {
   if (!value) return null;
   const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(value);
   if (star) {
-    try { return decodeURIComponent(star[1].trim()); } catch { return star[1].trim(); }
+    let decoded = star[1].trim();
+    try { decoded = decodeURIComponent(decoded); } catch { /* keep raw */ }
+    return sanitizeFilename(decoded);
   }
   const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(value);
-  return plain ? plain[1].trim() : null;
+  return plain ? sanitizeFilename(plain[1]) : null;
+}
+
+// Audit4 L8: server filenames are untrusted. Return a bare basename
+// (no directories/traversal, no control chars) so apps joining it
+// to a folder cannot be escaped. Null when nothing safe remains.
+function sanitizeFilename(name) {
+  const cleaned = String(name ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, "");
+  const parts = cleaned.split(/[\\/]+/).filter((part) => part.trim());
+  let base = (parts.at(-1) ?? "").trim().replace(/[. ]+$/, "");
+  if (!base || base === "." || base === "..") return null;
+  return base;
 }
 
 function sleep(ms, signal) {

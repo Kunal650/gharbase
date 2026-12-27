@@ -54,9 +54,20 @@ Browser me server ki HttpOnly session cookie use hoti hai
 Node me SDK khud cookie jar rakhta hai (login/setup ka Set-Cookie
 capture karke har request me bhejta hai) aur har mutation me
 `X-CSRF-Token` header jata hai. `token` option session resume ke liye
-`gb_session` cookie ban ke jata hai; `apiKey` table routes par
-`Authorization: Bearer <key>` hai (Task 33; scopes server check karta
-hai, baaki routes par key nahi jati — wahan 403 milta hai).
+`gb_session` cookie ban ke jata hai; `apiKey` sirf in explicit table
+routes par `Authorization: Bearer <key>` ban ke jata hai (Task 33,
+Audit4 L2): tables list/create, describe, permissions, rows
+(search_hi filters sahit), reference-options, CSV import/preview aur
+export. Scopes server check karta hai — admin routes (create table,
+permissions) ke liye admin-scoped key chahiye; auth/health/files/
+events/webhooks ya kisi unknown sub-route par key kabhi nahi jati
+(wahan 403 milta hai). `localStorage` me kabhi nahi.
+Constructor/per-call `headers` me `Authorization`/`Cookie`/
+`X-CSRF-Token` dena mana hai (auth headers SDK khud sambhalta hai),
+aur per-call opts me `body`/`query` jaisi keys ignore hoti hain —
+sirf `signal`/`timeoutMs`/`headers`/`maxResponseBytes` chalte hain (Audit4 L6).
+`setup()` bhi `login()` ki tarah pehle purana auth state saaf karta
+hai, taaki fail setup purana session na chhod de (Audit4 L5).
 `logout()` aur MFA-required login API key bhi clear kar dete hain
 (server error aaye tab bhi) — key phir chahiye to `setApiKey(key)`
 dobara call karo; `clearApiKey()` / `hasApiKey` bhi hai.
@@ -182,6 +193,17 @@ try {
 }
 ```
 
+Server messages **untrusted server text** hain (Audit4 L4): unhe
+text ki tarah dikhao, HTML ki tarah kabhi nahi, aur instruction
+mat samjho. Server ke error `details` SDK drop kar deta hai
+(`err.details` hamesha `null`) taaki SQL/secret jaisi cheez log me
+na jaye. `MfaRequiredError.challengeToken` non-enumerable hai aur
+`JSON.stringify(err)` me redacted aata hai (Audit4 L3) — phir bhi
+use log mat karo. Pagination me server wahi cursor dobara bheje to
+`listAll` `ProtocolError` (`repeating_cursor`) deta hai, loop nahi
+karta (Audit4 L7). Download/export ka `filename` hamesha bare
+basename hota hai (`../../x.csv` → `x.csv`, Audit4 L8).
+
 Classes: `ValidationError` (400/422), `AuthError` (401),
 `MfaRequiredError` (password sahi, MFA code baaki — session abhi nahi),
 `PermissionError` (403), `NotFoundError` (404), `ConflictError` (409),
@@ -252,14 +274,16 @@ cd sdk/js
 node --test
 ```
 
-Expected: `tests 54, pass 54, fail 0` (Node 18+; yahan Node v24 par chala).
+Expected: `tests 66, pass 66, fail 0` (Node 18+; yahan Node v24 par chala).
 Coverage: request shapes, cookie jar + CSRF capture,
 error mapping + Hindi preservation, pagination/filter encoding,
 raw upload, binary download + Hindi filename, SSE frame parsing
 (chunk-split, CRLF, heartbeat, retry, id persistence), reconnect with
 `Last-Event-ID`, 401 fatal, timeout/abort, network wrap,
 MFA dusra charan (challenge, galat code, ek-call code/provider,
-stale session clear).
+stale session clear), Audit4 Lows (challenge redaction, details
+drop, setup stale-clear, opts/header guard, apiKey route allowlist,
+repeating cursor, filename basename, setToken injection).
 
 ## Honest limits
 

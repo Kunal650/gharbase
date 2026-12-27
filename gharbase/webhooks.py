@@ -141,6 +141,21 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".lan", ".home", ".corp", ".invalid", ".test",
                      ".example", ".onion")
 _NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
+# Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
+# host like "foo.localhost\u3002" used to slip past the trailing-dot
+# and blocked-suffix checks. Reject them outright in a host.
+_UNICODE_DOTS = "\u3002\uff0e\uff61"
+# Audit4 L7: bidi controls / zero-width chars in a name (or URL path)
+# let one admin spoof another in the endpoint list. Never stored.
+_SPOOF_CHARS = frozenset(
+    chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A),
+                     0x200B, 0x200C, 0x200D, 0x200E, 0x200F,
+                     0x2060, 0xFEFF))
+# Documentation prefixes ipaddress may call global (Audit4 L1 note:
+# 3fff::1 RFC 9637). Unroutable; refuse as webhook targets anyway.
+_DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
+    "2001:db8::/32", "3fff::/20"))
 
 
 class WebhookError(Exception):
@@ -218,6 +233,9 @@ def is_public_ip(value: str) -> bool:
     embedded = _embedded_ipv4(ip)
     if embedded is not None:
         ip = embedded
+    if any(ip.version == net.version and ip in net
+           for net in _DOC_NETWORKS):
+        return False
     return bool(ip.is_global and not ip.is_multicast
                 and not ip.is_reserved and not ip.is_loopback
                 and not ip.is_private and not ip.is_link_local
@@ -233,7 +251,8 @@ def validate_webhook_url(url) -> ParsedUrl:
         raise WebhookError("Webhook URL sahi nahi hai.",
                            code="webhook_invalid_url")
     if url != url.strip() or any(ord(c) < 0x21 or ord(c) == 0x7F
-                                 for c in url) or "\\" in url:
+                                 or c in _SPOOF_CHARS for c in url) \
+            or "\\" in url:
         raise WebhookError("Webhook URL sahi nahi hai.",
                            code="webhook_invalid_url")
     try:
@@ -254,9 +273,17 @@ def validate_webhook_url(url) -> ParsedUrl:
         raise WebhookError(
             "Webhook sirf port 443 par jayega.",
             code="webhook_invalid_url")
+    # Audit4 L2: the masked display URL ("...?…") PATCHed back would
+    # silently destroy the stored query token. Refuse the sentinel.
+    if parts.query == "…":
+        raise WebhookError(
+            "Ye masked URL hai (query chhupa hai) — asli poora URL "
+            "likho, ya URL khaali chhodo taaki purana bana rahe.",
+            code="webhook_invalid_url")
     host_raw = parts.hostname or ""
     if not host_raw or host_raw.endswith(".") or "_" in host_raw \
-            or "%" in host_raw:
+            or "%" in host_raw \
+            or any(c in host_raw for c in _UNICODE_DOTS):
         raise WebhookError("Webhook host sahi nahi hai.",
                            code="webhook_invalid_url")
     # IP literal? urlsplit strips brackets for IPv6.
@@ -298,8 +325,11 @@ def validate_webhook_url(url) -> ParsedUrl:
                 raise WebhookError("Webhook host sahi nahi hai.",
                                    code="webhook_invalid_url") from None
         host = ".".join(ascii_labels)
-        if len(host) > 253 or host == "localhost" or \
-                host.endswith(_BLOCKED_SUFFIXES):
+        # Audit4 L1 defence in depth: re-check on the IDNA-encoded
+        # host, not only the raw spelling.
+        if len(host) > 253 or host == "localhost" \
+                or host.endswith(".") \
+                or host.endswith(_BLOCKED_SUFFIXES):
             raise WebhookError(
                 "Webhook kisi private/local naam par nahi jayega.",
                 code="webhook_blocked_address")
@@ -697,7 +727,8 @@ class WebhookService:
     def _validate_config(name, events, tables, fields):
         if not isinstance(name, str) or not name.strip() \
                 or len(name.strip()) > MAX_NAME_LENGTH \
-                or any(ord(c) < 0x20 for c in name):
+                or any(ord(c) < 0x20 or c in _SPOOF_CHARS
+                       for c in name):
             raise WebhookError("Webhook naam sahi nahi hai.")
         if events is None:
             events = list(EVENTS)
@@ -714,9 +745,16 @@ class WebhookService:
         return name.strip(), events, tables, fields
 
     def create_endpoint(self, name, url, *, events=None, tables=None,
-                        fields=None, actor: str = "") -> tuple[dict, str]:
-        """Create an endpoint; returns (endpoint, secret shown once)."""
+                        fields=None, enabled: bool = True,
+                        actor: str = "") -> tuple[dict, str]:
+        """Create an endpoint; returns (endpoint, secret shown once).
+
+        Audit4 L3: ``enabled`` is honoured at insert time, so a
+        create-disabled endpoint is never briefly live (the old UI
+        created enabled, then PATCHed off)."""
         self._require_enabled()
+        if not isinstance(enabled, bool):
+            raise WebhookError("enabled true ya false hona chahiye.")
         name, events, tables, fields = self._validate_config(
             name, events, tables, fields)
         parsed = validate_webhook_url(url)
@@ -738,7 +776,8 @@ class WebhookService:
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (endpoint_id, name, parsed.url, parsed.host,
                  json.dumps(events), json.dumps(tables),
-                 json.dumps(fields), 1, salt, str(actor)[:128],
+                 json.dumps(fields), int(enabled), salt,
+                 str(actor)[:128],
                  now, now))
             self._conn.commit()
             row = self._get_row(endpoint_id)

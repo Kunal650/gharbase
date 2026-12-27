@@ -1,0 +1,76 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real shop, supplier, or stock. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दुकान, supplier या स्टॉक नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "jew_categories": [
+      {
+        "category_code": "DEMO-C001",
+        "category_name": "Demo Anguthi (nakli)",
+        "is_active": true
+      },
+      {
+        "category_code": "DEMO-C002",
+        "category_name": "Demo Chain (nakli)",
+        "is_active": true
+      }
+    ],
+    "jew_counter_sales": [
+      {
+        "bill_count": 2,
+        "sale_date": "2026-12-29T20:00:00+05:30",
+        "total_paise": 2500000
+      }
+    ],
+    "jew_designs": [
+      {
+        "category_id": 1,
+        "design_code": "DEMO-D001",
+        "design_name": "Demo Design 1 (nakli)",
+        "is_active": true,
+        "making_charge_paise": 150000,
+        "metal": "Demo sona (nakli)",
+        "purity_label": "22K"
+      },
+      {
+        "category_id": 2,
+        "design_code": "DEMO-D002",
+        "design_name": "Demo Design 2 (nakli)",
+        "is_active": true,
+        "making_charge_paise": 50000,
+        "metal": "Demo chandi (nakli)",
+        "purity_label": "925"
+      }
+    ],
+    "jew_stock_items": [
+      {
+        "design_id": 1,
+        "item_code": "DEMO-J001",
+        "purchase_paise": 9000000,
+        "quantity": 3,
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "status": "in_stock",
+        "supplier_id": 1,
+        "weight_grams": 4.5
+      }
+    ],
+    "jew_stock_moves": [
+      {
+        "item_id": 1,
+        "move_code": "DEMO-M001",
+        "moved_on": "2026-12-29T10:00:00+05:30",
+        "quantity": 3,
+        "reason": "received"
+      }
+    ],
+    "jew_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-S001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "jewellery-safe"
+}

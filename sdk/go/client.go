@@ -195,6 +195,14 @@ type Filter struct {
 }
 
 func (f Filter) encode() (string, error) {
+	// Audit4 L1: the column goes raw into the filter grammar, so
+	// it must be a plain identifier (a colon/comma column could
+	// smuggle a second filter). SearchHi passes through here too.
+	if !tableNameRe.MatchString(f.Column) {
+		return "", validationErrorf(
+			"invalid filter column %q: must match ^[a-z][a-z0-9_]{0,62}$",
+			f.Column)
+	}
 	if !filterOps[f.Op] {
 		return "", validationErrorf("unknown filter operator %q", f.Op)
 	}
@@ -249,6 +257,13 @@ type Event struct {
 // /auth/me before the first mutation). WithAPIKey sends
 // Authorization: Bearer <key> on table routes only (Task 33
 // server contract; scopes enforced, other routes answer 403).
+// Audit4 L2 exact scope: the key goes on every table route —
+// list/create tables, describe/permissions, row CRUD, reference
+// options, export.csv and CSV import (preview included). The
+// server checks the key's read/write/admin scope per route, so
+// an admin-scoped key can create tables and change permissions;
+// give a key only the scope its job needs. The key never goes
+// to auth, files, webhooks or events routes.
 //
 // A Client is safe for concurrent use.
 type Client struct {
@@ -259,14 +274,17 @@ type Client struct {
 	language      string
 	apiKey        string
 	sessionCookie string
-	pendingToken  string
-	timeoutOpt    time.Duration
-	hasTimeout    bool
 
 	mu        sync.Mutex
 	cookies   map[string]storedCookie
 	csrfToken string
 	user      map[string]any
+
+	// Audit4 L9: options that must resolve after ALL options are
+	// applied, so their order relative to WithHTTPClient /
+	// WithSessionCookie does not matter.
+	pendingTimeout      *time.Duration
+	pendingSessionToken string
 }
 
 // Option configures a Client.
@@ -278,10 +296,11 @@ func WithAPIKey(key string) Option {
 }
 
 // WithSessionToken resumes an existing session. Treat the token
-// like a password. It is applied after all options, so option
-// order does not matter.
+// like a password. It may come before or after WithSessionCookie;
+// the token is stored under the final cookie name either way
+// (Audit4 L9).
 func WithSessionToken(token string) Option {
-	return func(c *Client) { c.pendingToken = token }
+	return func(c *Client) { c.pendingSessionToken = token }
 }
 
 // WithSessionCookie overrides the session cookie name (default
@@ -308,12 +327,18 @@ func WithLanguage(lang string) Option {
 // Redirects are never followed (Audit4 H1): NewClient clones the
 // client and forces CheckRedirect to ErrUseLastResponse.
 func WithHTTPClient(hc *http.Client) Option {
-	return func(c *Client) { c.httpClient = hc }
+	return func(c *Client) {
+		if hc != nil {
+			c.httpClient = hc
+		}
+	}
 }
 
 // WithTimeout sets the per-request timeout (headers + body).
+// after WithHTTPClient; a caller-supplied http.Client is cloned,
+// never mutated (Audit4 L9).
 func WithTimeout(d time.Duration) Option {
-	return func(c *Client) { c.timeoutOpt, c.hasTimeout = d, true }
+	return func(c *Client) { c.pendingTimeout = &d }
 }
 
 // NewClient creates a client for baseURL like
@@ -345,8 +370,8 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 		return nil, validationErrorf(
 			"api key mein whitespace/;/control nahi ho sakta")
 	}
-	if c.pendingToken != "" {
-		if isBadToken(c.pendingToken) {
+	if c.pendingSessionToken != "" {
+		if isBadToken(c.pendingSessionToken) {
 			return nil, validationErrorf(
 				"session token mein whitespace/;/control nahi ho sakta")
 		}
@@ -356,11 +381,11 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 				"__Host- cookie http par nahi chalegi")
 		}
 		c.cookies[c.sessionCookie] = storedCookie{
-			value:  c.pendingToken,
+			value:  c.pendingSessionToken,
 			path:   "/",
 			secure: strings.HasPrefix(c.sessionCookie, "__Host-"),
 		}
-		c.pendingToken = ""
+		c.pendingSessionToken = ""
 	}
 	if c.httpClient == nil {
 		c.httpClient = &http.Client{Timeout: 15 * time.Second}
@@ -375,8 +400,8 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	if c.hasTimeout {
-		clone.Timeout = c.timeoutOpt
+	if c.pendingTimeout != nil {
+		clone.Timeout = *c.pendingTimeout
 	}
 	c.httpClient = &clone
 	return c, nil
@@ -427,11 +452,39 @@ func (c *Client) liveCookieLocked(name string) (storedCookie, bool) {
 // BaseURL returns the server origin this client talks to.
 func (c *Client) BaseURL() string { return c.baseURL }
 
-// User returns the last known logged-in user, or nil.
+// User returns a copy of the last known logged-in user, or nil.
+// Mutating the returned map cannot corrupt client state or race
+// with concurrent use (Audit4 L9).
 func (c *Client) User() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.user
+	if c.user == nil {
+		return nil
+	}
+	return copyUserMap(c.user)
+}
+
+func copyUserMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for key, value := range in {
+		out[key] = copyUserValue(value)
+	}
+	return out
+}
+
+func copyUserValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return copyUserMap(typed)
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = copyUserValue(item)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 // SessionToken returns the current session token (for resume via
@@ -452,6 +505,25 @@ func (c *Client) SessionToken() string {
 	return ""
 }
 
+// safeFilename turns a server Content-Disposition filename into
+// a plain basename: path separators and control characters are
+// stripped, so joining it to a directory cannot traverse out of
+// it (Audit4 L8).
+func safeFilename(raw, fallback string) string {
+	base := path.Base(strings.ReplaceAll(raw, "\\", "/"))
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, base)
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" || cleaned == "." || cleaned == ".." {
+		return fallback
+	}
+	return cleaned
+}
+
 func checkTable(table string) error {
 	if !tableNameRe.MatchString(table) {
 		return validationErrorf(
@@ -461,7 +533,14 @@ func checkTable(table string) error {
 }
 
 func checkID(value any, what string) (string, error) {
+	// Audit4 L9: a nil id is a caller bug, not the id "<nil>".
+	if value == nil {
+		return "", validationErrorf("invalid %s: nil", what)
+	}
 	text := strings.TrimSpace(fmt.Sprint(value))
+	if text == "<nil>" {
+		return "", validationErrorf("invalid %s: nil", what)
+	}
 	if text == "" || strings.ContainsAny(text, `/\`) ||
 		text == "." || text == ".." {
 		return "", validationErrorf("invalid %s: %v", what, value)
@@ -836,6 +915,10 @@ func (c *Client) SetupStatus(ctx context.Context) (map[string]any, error) {
 // the server console at first start. It logs the new admin in and
 // returns the user.
 func (c *Client) Setup(ctx context.Context, email, password, setupToken string) (map[string]any, error) {
+	// Audit4 L5: like Login, setup first drops stale local auth,
+	// so a failed setup leaves no old session/user behind and the
+	// setup request carries no old cookie/CSRF.
+	c.clearAuthState()
 	var data struct {
 		User map[string]any `json:"user"`
 	}
@@ -1157,6 +1240,10 @@ func (c *Client) IterRows(ctx context.Context, table string,
 	if pageOpts.Limit == 0 {
 		pageOpts.Limit = maxLimit
 	}
+	seenCursors := map[string]bool{}
+	if pageOpts.Cursor != "" {
+		seenCursors[pageOpts.Cursor] = true
+	}
 	for {
 		page, err := c.ListRows(ctx, table, &pageOpts)
 		if err != nil {
@@ -1171,6 +1258,15 @@ func (c *Client) IterRows(ctx context.Context, table string,
 			return nil
 		}
 		if page.NextCursor != nil && *page.NextCursor != "" {
+			// Audit4 L7: a repeated cursor means the server is
+			// not advancing; fail instead of looping forever.
+			if seenCursors[*page.NextCursor] {
+				return &ProtocolError{&Error{
+					MessageEn: "Server ne dohraaya next_cursor " +
+						"bheja; paging roki",
+				}}
+			}
+			seenCursors[*page.NextCursor] = true
 			pageOpts.Cursor = *page.NextCursor
 			pageOpts.Offset = 0
 			continue
@@ -1444,7 +1540,7 @@ func (c *Client) ExportCSV(ctx context.Context, table string) (*CSVExport, error
 	filename := table + ".csv"
 	if match := regexp.MustCompile(`filename="([^"]+)"`).
 		FindStringSubmatch(header.Get("Content-Disposition")); match != nil {
-		filename = match[1]
+		filename = safeFilename(match[1], filename)
 	}
 	return &CSVExport{
 		Body:         raw,

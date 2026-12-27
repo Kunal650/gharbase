@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s tests -v
 """
 import io
 import json
+import math
 import os
 import sys
 import tempfile
@@ -23,7 +24,7 @@ from gharbase_sdk import (  # noqa: E402
     PermissionDeniedError, ProtocolError, RateLimitError, ServerError,
     ValidationError, clamp_sse_retry,
 )
-from gharbase_sdk.client import _parse_sse  # noqa: E402
+from gharbase_sdk.client import _parse_sse, _safe_filename  # noqa: E402
 
 ROWS = [{"id": i, "name": f"Grahak {i}", "balance": i * 100}
         for i in range(1, 8)]  # 7 rows
@@ -123,6 +124,15 @@ class MockHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/tables/big/export.csv":
             return self._send(200, b"a,b\r\n" + b"x" * 500, "text/csv")
 
+        if path == "/api/v1/setup" and self.command == "POST":
+            payload = json.loads(body)
+            if payload.get("setup_token") == "sahi-token":
+                return self._send(201, envelope_ok(
+                    {"user": {"id": "admin1", "email": payload["email"]},
+                     "csrf_token": "csrf-xyz"}),
+                    extra={"Set-Cookie":
+                           "gb_session=tok123; HttpOnly; Path=/"})
+            return self._send(400, envelope_err("validation"))
         if path == "/api/v1/auth/login" and self.command == "POST":
             creds = json.loads(body)
             if creds == {"email": "ram@example.com", "password": "sahi-password"}:
@@ -215,6 +225,16 @@ class MockHandler(BaseHTTPRequestHandler):
                 plan.update({"mode": payload.get("mode"),
                              "imported": 1, "imported_ids": [7]})
             return self._send(200, envelope_ok({"import": plan}))
+        if path == "/api/v1/tables/details/rows":
+            return self._send(500, json.dumps({"ok": False, "error": {
+                "code": "internal", "message_en": "boom",
+                "details": {"sql": "SELECT secret",
+                            "secret": "shh-value"}}}).encode())
+        if path == "/api/v1/tables/evil/export.csv":
+            return self._send(
+                200, b"id,name\r\n1,x\r\n", "text/csv",
+                extra={"Content-Disposition":
+                       'attachment; filename="../../x.csv"'})
         if path == "/api/v1/tables/grahak/export.csv":
             return self._send(
                 200, "\ufeffid,name\r\n1,राम\r\n".encode(),
@@ -998,6 +1018,125 @@ class RedirectRefusedTest(unittest.TestCase):
         finally:
             origin.shutdown()
             attacker.shutdown()
+
+
+class Audit4LowsTest(unittest.TestCase):
+    # -- Audit4 Lows L1-L12 (Task 188; merged Task 193) ---------------
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), MockHandler)
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever,
+                                      daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        MockHandler.requests = []
+        self.gb = GharBaseClient(f"http://127.0.0.1:{self.port}")
+
+    def last(self):
+        return MockHandler.requests[-1]
+
+    def test_l1_filter_column_validated(self):
+        for call in (
+                lambda: self.gb.list_rows(
+                    "grahak",
+                    filters=[('hidden_col:search_hi:"x",name', "eq", 1)]),
+                lambda: self.gb.list_rows(
+                    "grahak", filters=[("Bad Column", "eq", 1)]),
+                lambda: self.gb.search_hi("grahak", "a:b", "kitab"),
+        ):
+            with self.assertRaises(ValidationError):
+                call()
+        self.assertEqual(MockHandler.requests, [])
+
+    def test_l12_nan_infinity_rejected(self):
+        for value in (math.nan, math.inf, -math.inf, [1, math.nan],
+                      {"x": math.inf}):
+            with self.assertRaises(ValidationError):
+                self.gb.list_rows(
+                    "grahak", filters=[("balance", "gte", value)])
+        with self.assertRaises(ValidationError):
+            self.gb.insert_row("grahak", {"balance": math.nan})
+        self.assertEqual(MockHandler.requests, [])
+
+    def test_l5_failed_setup_clears_stale_auth(self):
+        self.gb.login("ram@example.com", "sahi-password")
+        self.assertEqual(self.gb.session_token, "tok123")
+        with self.assertRaises(ValidationError):
+            self.gb.setup("b@example.com", "password-5678", "galat-token")
+        self.assertIsNone(self.gb.session_token)
+        self.assertIsNone(self.gb.user)
+        _m, _p, headers, _b = self.last()
+        self.assertNotIn("Cookie", headers)
+        self.assertNotIn("X-Csrf-Token",
+                         {k.title(): v for k, v in headers.items()})
+        # Successful setup still logs the new admin in.
+        user = self.gb.setup("b@example.com", "password-5678",
+                             "sahi-token")
+        self.assertEqual(user["id"], "admin1")
+        self.assertEqual(self.gb.session_token, "tok123")
+
+    def test_l7_iter_rows_repeating_cursor_raises(self):
+        calls = []
+
+        def fake_list_rows(table, **kwargs):
+            calls.append(kwargs)
+            return {"rows": [{"id": 1}], "total": 999,
+                    "next_cursor": "SAME"}
+
+        self.gb.list_rows = fake_list_rows
+        with self.assertRaises(ProtocolError):
+            list(self.gb.iter_rows("grahak", page_size=1))
+        self.assertLessEqual(len(calls), 3)
+
+    def test_l8_export_filename_sanitised(self):
+        out = self.gb.export_csv("evil")
+        self.assertEqual(out["filename"], "x.csv")
+        self.assertEqual(_safe_filename("../../x.csv"), "x.csv")
+        self.assertEqual(_safe_filename("..\\..\\y.csv"), "y.csv")
+        self.assertEqual(_safe_filename("a/b\\c\x01d.csv"), "cd.csv")
+        self.assertEqual(_safe_filename("..", "fb.csv"), "fb.csv")
+        self.assertIsNone(_safe_filename("../.."))
+
+    def test_l4_server_details_dropped(self):
+        with self.assertRaises(ServerError) as ctx:
+            self.gb.list_rows("details")
+        err = ctx.exception
+        self.assertFalse(hasattr(err, "details"))
+        self.assertNotIn("shh-value", repr(err))
+        self.assertNotIn("shh-value", str(err))
+
+    def test_l2_api_key_explicit_routes_only(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}",
+                            api_key="key-1")
+        allowed = ["/api/v1/tables", "/api/v1/tables/grahak",
+                   "/api/v1/tables/grahak/permissions",
+                   "/api/v1/tables/grahak/rows",
+                   "/api/v1/tables/grahak/rows/5",
+                   "/api/v1/tables/grahak/reference-options/name",
+                   "/api/v1/tables/grahak/import",
+                   "/api/v1/tables/grahak/import/preview",
+                   "/api/v1/tables/grahak/export.csv"]
+        denied = ["/api/v1/tables/grahak/unknown", "/api/v1/tablesx",
+                  "/api/v1/webhooks", "/api/v1/files",
+                  "/api/v1/auth/me", "/api/v1/health"]
+        for path in allowed + denied:
+            try:
+                gb._request_json("GET", path)
+            except Exception:
+                pass  # mock 404s; the recorded header is the point
+            lowered = {k.lower(): v for k, v in self.last()[2].items()}
+            if path in allowed:
+                self.assertEqual(lowered.get("authorization"),
+                                 "Bearer key-1", path)
+            else:
+                self.assertNotIn("authorization", lowered, path)
 
 
 if __name__ == "__main__":

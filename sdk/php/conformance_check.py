@@ -149,6 +149,38 @@ check("static audit4 readme timeout-not-committed",
       "Timeout does not" in readme_src and "not-committed" in readme_src)
 check("static audit4 tests present", "Audit4 M1/M2" in test_src)
 
+# Audit4 L1/L2/L3/L5/L7/L8/L10/L11/L12 static regressions (Task 188).
+check("audit4 L1 filter column+op allowlist",
+      "preg_match(self::COLUMN_RE, $this->column)" in client_src
+      and "in_array($this->op, self::OPS, true)" in client_src)
+check("audit4 L1 unencodable never null",
+      "($json === false ? 'null'" not in client_src
+      and "json_last_error_msg()" in client_src)
+check("audit4 L2 api key exact scope documented",
+      "describe/" in client_src and "admin-scope key" in client_src)
+check("audit4 L3 mfa debugInfo redacted",
+      "function __debugInfo" in errors_src
+      and "'challengeToken' => '[redacted]'" in errors_src)
+_setup_at = client_src.index("public function setup(")
+check("audit4 L5 setup clears stale auth",
+      client_src.index("$this->clearAuthState();", _setup_at)
+      < client_src.index("'/api/v1/setup'", _setup_at))
+check("audit4 L7 repeating cursor guard",
+      "$seenCursors" in client_src
+      and "dohraaya next_cursor" in client_src)
+check("audit4 L8 filename sanitised",
+      "self::safeFilename($m[1], $filename)" in client_src)
+check("audit4 L10 sse requires 200 event-stream + long timeout",
+      "$status !== 200" in client_src
+      and "stripos($contentType, 'text/event-stream') !== 0" in client_src
+      and "86400.0" in client_src)
+check("audit4 L11 crlf rejected in config+headers",
+      "function assertNoCrlf" in client_src
+      and "self::assertNoCrlf($options[$key], $key)" in client_src
+      and 'self::assertNoCrlf((string) $v' in client_src)
+check("audit4 L12 checkId strict type",
+      "!is_int($value) && !is_string($value)" in client_src)
+
 # ------------------------------------------------------------------ live
 # PHP client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

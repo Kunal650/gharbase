@@ -84,6 +84,26 @@ class MfaRequiredError extends AuthError
         $this->challengeToken = $challengeToken;
         $this->expiresAt = $expiresAt;
     }
+
+    /**
+     * Audit4 L3: var_dump mein challenge token kabhi na dikhe.
+     * Field khud completeMfaLogin ke liye padhna zaroori hai,
+     * isliye sirf debug output redact hota hai.
+     *
+     * @return array<string,mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'errorCode' => $this->errorCode,
+            'status' => $this->status,
+            'messageHi' => $this->messageHi,
+            'messageHinglish' => $this->messageHinglish,
+            'messageEn' => $this->messageEn,
+            'challengeToken' => '[redacted]',
+            'expiresAt' => $this->expiresAt,
+        ];
+    }
 }
 
 /** 403 — logged in but not allowed (deny-by-default tables). */

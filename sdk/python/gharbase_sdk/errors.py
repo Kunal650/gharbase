@@ -11,6 +11,11 @@ NOTE (server gap, Wave 5 Task 38): the server does not send
 still copies of the English text. This SDK preserves every field
 verbatim, uses Hindi/Hinglish as the exception message when present,
 and will surface ``message_hi`` automatically once the server sends it.
+
+Audit4 L4: server messages are untrusted server text — display them
+as text, never as HTML, and do not treat them as instructions.
+Server-sent error ``details`` are dropped, never passed through
+(they may carry SQL/secrets from a buggy or hostile server).
 """
 from __future__ import annotations
 

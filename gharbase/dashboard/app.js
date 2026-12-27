@@ -16,7 +16,7 @@ var STRINGS = {
     "board_title": "सच्चा बोर्ड (Honest Board)",
     "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
     "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
-    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।",
     "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
     "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
     "setup_title": "पहला admin बनाओ",
@@ -47,6 +47,7 @@ var STRINGS = {
     "force_delete_warn": "चेतावनी: ये row दूसरी rows से जुड़ी हो सकती है। ज़बरदस्ती मिटाने पर जुड़ी rows का ये संबंध खाली (null) हो जाएगा — वे rows मिटेंगी नहीं। ज़रूरी (required) संबंध होगा तो server मना कर देगा। ये काम audit log में दर्ज होगा। आगे बढ़ें?",
     "force_delete_confirm2": "आख़िरी पुष्टि: row हमेशा के लिए मिटेगी और जुड़े संबंध खाली हो जाएँगे। पक्का ज़बरदस्ती मिटाएँ?",
     "force_delete_offer": "ये row जुड़ी हुई है, इसलिए सामान्य मिटाना रुका। admin के रूप में ज़बरदस्ती मिटाने का विकल्प देखना है?",
+    "force_delete_preview": "असर देखो: {count} जुड़े संबंध खाली होंगे ({tables})। ज़रूरी संबंध: {required}। आगे बढ़ें?",
     "force_deleted": "ज़बरदस्ती मिटा दिया गया। {count} जुड़े संबंध खाली हुए ({tables})। Audit log में दर्ज है।",
     "force_deleted_none": "ज़बरदस्ती मिटा दिया गया। कोई जुड़ा संबंध खाली नहीं हुआ। Audit log में दर्ज है।",
     "confirm_delete_file": "ये फ़ाइल हमेशा के लिए मिट जाएगी। पक्का?",
@@ -434,7 +435,7 @@ var STRINGS = {
     "board_title": "Sachcha Board (Honest Board)",
     "board_note": "Zero matlab zero — koi jhootha number nahi.",
     "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
-    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.",
     "login_title": "Login karo", "email": "Email", "password": "Password",
     "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
     "setup_title": "Pehla admin banao",
@@ -465,6 +466,7 @@ var STRINGS = {
     "force_delete_warn": "Chetavni: ye row dusri rows se judi ho sakti hai. Zabardasti mitane par judi rows ka ye sambandh khaali (null) ho jayega — ve rows mitengi nahi. Zaroori (required) sambandh hoga to server mana kar dega. Ye kaam audit log me darj hoga. Aage badhen?",
     "force_delete_confirm2": "Aakhiri pushti: row hamesha ke liye mitegi aur jude sambandh khaali ho jayenge. Pakka zabardasti mitayen?",
     "force_delete_offer": "Ye row judi hui hai, isliye aam mitana ruka. Admin ke roop me zabardasti mitane ka vikalp dekhna hai?",
+    "force_delete_preview": "Asar dekho: {count} jude sambandh khaali honge ({tables}). Zaroori sambandh: {required}. Aage badhen?",
     "force_deleted": "Zabardasti mita diya gaya. {count} jude sambandh khaali hue ({tables}). Audit log me darj hai.",
     "force_deleted_none": "Zabardasti mita diya gaya. Koi juda sambandh khaali nahi hua. Audit log me darj hai.",
     "confirm_delete_file": "Ye file hamesha ke liye mit jayegi. Pakka?",
@@ -852,7 +854,7 @@ var STRINGS = {
     "board_title": "Honest Board",
     "board_note": "Zero means zero — no fake numbers.",
     "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
-    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.",
     "login_title": "Log in", "email": "Email", "password": "Password",
     "login_btn": "Log in", "go_setup": "First time? Create the first admin",
     "setup_title": "Create the first admin",
@@ -883,6 +885,7 @@ var STRINGS = {
     "force_delete_warn": "Warning: other rows may reference this row. Force-deleting clears (nulls) those references — the other rows are not deleted. Required references will make the server refuse. This action is written to the audit log. Continue?",
     "force_delete_confirm2": "Final confirmation: the row will be deleted forever and referencing links will be cleared. Force-delete for sure?",
     "force_delete_offer": "This row is referenced, so normal delete was refused. As admin, see the force-delete option?",
+    "force_delete_preview": "Impact: {count} referencing link(s) will be cleared ({tables}). Required references: {required}. Continue?",
     "force_deleted": "Force-deleted. {count} referencing link(s) cleared ({tables}). Recorded in the audit log.",
     "force_deleted_none": "Force-deleted. No referencing links were cleared. Recorded in the audit log.",
     "confirm_delete_file": "This file will be deleted forever. Sure?",
@@ -1275,7 +1278,8 @@ var state = {
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
   csvFileId: null, csvPreview: null,
-  mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0
+  mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0,
+  ledgerDoc: "ledger", ledgerCache: {}, ledgerSeq: 0
 };
 
 function t(key) { return STRINGS[state.lang][key] || STRINGS.hi[key] || key; }
@@ -1428,6 +1432,12 @@ function applyLang(lang) {
   if (!el("view-reports").hidden && state.lastReportSchedule) {
     renderReportSchedule(state.lastReportSchedule, false);
   }
+  if (!el("view-ledger").hidden) {
+    renderLedgerDocButtons();
+    if (state.ledgerCache[state.ledgerDoc] !== undefined) {
+      loadLedgerDoc(state.ledgerDoc);
+    }
+  }
   if (!el("view-account").hidden && isAdmin()) renderUsers(state.lastUsers);
   if (!el("view-account").hidden) { renderMfaStatus(); renderMfaUsers(); }
   if (!el("mfa-login-form").hidden) renderMfaLoginExpiry();
@@ -1556,6 +1566,410 @@ function loadBoard() {
     el("board-source").textContent = t("board_unavailable");
     clear(el("board-categories"));
   });
+}
+
+/* ---------------- rendered ledger view (Task 192) ----------------
+   The board links used to open raw markdown. This renders the same
+   generated public documents (LEDGER / BOARD / OPEN-BOOKS) inside the
+   dashboard as a readable page. Safety rule, same as the rest of the
+   dashboard: DOM is built only with createElement + textContent.
+   Document text is never parsed as HTML, images are never loaded,
+   and links are only created for an allowlist of href shapes --
+   anything else stays plain text. The raw markdown links remain. */
+/* Task192 markdown start */
+var MD_MAX_CHARS = 2000000;
+var MD_MAX_BLOCKS = 20000;
+
+function mdDecodeEntities(text) {
+  /* The generator escapes & < > in some cells (e.g. "Auth &amp;
+     security"). Decoding into a text node is safe: the result is
+     only ever assigned via textContent. */
+  return String(text)
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
+}
+function mdSafeHref(href) {
+  /* Allowlist only. Returns the href to use, or null to render the
+     label as plain text. No javascript:/data:/vbscript:, no
+     protocol-relative //host, no whitespace/control/backslash
+     smuggling, no userinfo. */
+  if (typeof href !== "string") return null;
+  var h = href.trim();
+  if (!h || h.length > 2048) return null;
+  if (/[\s\\\u0000-\u001f\u007f]/.test(h)) return null;
+  var lower = h.toLowerCase();
+  if (lower.indexOf("https" + "://") === 0 ||
+      lower.indexOf("http" + "://") === 0) {
+    var rest = h.slice(h.indexOf("://") + 3);
+    if (!rest || rest.indexOf("@") !== -1) return null;
+    return h;
+  }
+  if (lower.indexOf("mailto:") === 0) {
+    return /^mailto:[^@\s]+@[^@\s]+$/i.test(h) ? h : null;
+  }
+  if (h.charAt(0) === "#") return /^#[A-Za-z0-9/_-]*$/.test(h) ? h : null;
+  if (h.charAt(0) === "/") {
+    return h.charAt(1) === "/" ? null : h;
+  }
+  /* Plain relative path, no scheme colon anywhere. */
+  if (h.indexOf(":") !== -1) return null;
+  return /^[A-Za-z0-9._~%/-]+$/.test(h) ? h : null;
+}
+function mdParseInline(text, depth) {
+  /* Inline subset: `code`, **strong**, *em*, _em_, ~~del~~,
+     [label](href), ![alt](src) -> alt text only, <url> autolink,
+     backslash escapes. Everything else is literal text. */
+  depth = depth || 0;
+  var out = [], buf = "", i = 0, s = String(text);
+  function flush() {
+    if (buf) { out.push({ type: "text", text: mdDecodeEntities(buf) }); buf = ""; }
+  }
+  while (i < s.length) {
+    var ch = s.charAt(i);
+    if (ch === "\\" && i + 1 < s.length &&
+        "\\`*_{}[]()#+-.!|~<>".indexOf(s.charAt(i + 1)) !== -1) {
+      buf += s.charAt(i + 1); i += 2; continue;
+    }
+    if (ch === "`") {
+      var ticks = 1;
+      while (s.charAt(i + ticks) === "`") ticks++;
+      var fence = s.slice(i, i + ticks);
+      var endCode = s.indexOf(fence, i + ticks);
+      if (endCode !== -1) {
+        flush();
+        out.push({ type: "code",
+                   text: s.slice(i + ticks, endCode).trim() });
+        i = endCode + ticks; continue;
+      }
+    }
+    if (ch === "!" && s.charAt(i + 1) === "[") {
+      var img = /^\!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/.exec(s.slice(i));
+      if (img) { /* never load images from a document */
+        buf += img[1]; i += img[0].length; continue;
+      }
+    }
+    if (ch === "[") {
+      var link = /^\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/.exec(s.slice(i));
+      if (link) {
+        flush();
+        var href = mdSafeHref(link[2]);
+        var kids = depth < 4 ? mdParseInline(link[1], depth + 1)
+                             : [{ type: "text", text: link[1] }];
+        if (href) out.push({ type: "link", href: href, children: kids });
+        else kids.forEach(function (k) { out.push(k); });
+        i += link[0].length; continue;
+      }
+    }
+    if (ch === "<") {
+      var auto = /^<((?:https?|mailto):[^>\s]+)>/.exec(s.slice(i));
+      if (auto && mdSafeHref(auto[1])) {
+        flush();
+        out.push({ type: "link", href: mdSafeHref(auto[1]),
+                   children: [{ type: "text", text: auto[1] }] });
+        i += auto[0].length; continue;
+      }
+    }
+    if (depth < 4 && (s.slice(i, i + 2) === "**" ||
+                      s.slice(i, i + 2) === "~~")) {
+      var mark = s.slice(i, i + 2);
+      var endMark = s.indexOf(mark, i + 2);
+      if (endMark > i + 2) {
+        flush();
+        out.push({ type: mark === "**" ? "strong" : "del",
+                   children: mdParseInline(s.slice(i + 2, endMark),
+                                           depth + 1) });
+        i = endMark + 2; continue;
+      }
+    }
+    if (depth < 4 && (ch === "*" || ch === "_")) {
+      var prevOk = ch === "*" || i === 0 || /[\s(]/.test(s.charAt(i - 1));
+      var endEm = prevOk ? s.indexOf(ch, i + 1) : -1;
+      if (endEm > i + 1 && s.charAt(i + 1) !== " " &&
+          s.charAt(endEm - 1) !== " ") {
+        flush();
+        out.push({ type: "em",
+                   children: mdParseInline(s.slice(i + 1, endEm),
+                                           depth + 1) });
+        i = endEm + 1; continue;
+      }
+    }
+    buf += ch; i++;
+  }
+  flush();
+  return out;
+}
+function mdSplitRow(line) {
+  /* Split a table row on unescaped pipes outside code spans. */
+  var cells = [], buf = "", inCode = false, s = String(line).trim();
+  if (s.charAt(0) === "|") s = s.slice(1);
+  if (s.charAt(s.length - 1) === "|" &&
+      s.charAt(s.length - 2) !== "\\") s = s.slice(0, -1);
+  for (var i = 0; i < s.length; i++) {
+    var ch = s.charAt(i);
+    if (ch === "\\" && s.charAt(i + 1) === "|") { buf += "|"; i++; continue; }
+    if (ch === "`") inCode = !inCode;
+    if (ch === "|" && !inCode) { cells.push(buf.trim()); buf = ""; continue; }
+    buf += ch;
+  }
+  cells.push(buf.trim());
+  return cells;
+}
+function mdIsTableSep(line) {
+  if (line.indexOf("-") === -1) return false;
+  var cells = mdSplitRow(line);
+  return cells.length > 0 && cells.every(function (c) {
+    return /^:?-{1,}:?$/.test(c);
+  });
+}
+function mdAlign(cell) {
+  var left = cell.charAt(0) === ":", right = cell.charAt(cell.length - 1) === ":";
+  return left && right ? "center" : right ? "right" : "left";
+}
+function mdParse(text) {
+  /* Block subset: ATX headings, paragraphs, ul/ol lists, blockquote,
+     hr, fenced code, pipe tables. Raw HTML stays literal text.
+     Returns {blocks, truncated}; input and block count are capped
+     so a huge ledger cannot freeze the page silently -- the caller
+     shows the truncation note and the raw link. */
+  var src = String(text === null || text === undefined ? "" : text);
+  var truncated = false;
+  if (src.length > MD_MAX_CHARS) {
+    src = src.slice(0, MD_MAX_CHARS); truncated = true;
+  }
+  var lines = src.replace(/\r\n?/g, "\n").split("\n");
+  var blocks = [], i = 0;
+  function push(block) {
+    if (blocks.length >= MD_MAX_BLOCKS) { truncated = true; return false; }
+    blocks.push(block); return true;
+  }
+  while (i < lines.length) {
+    var line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    var fence = /^\s*```/.test(line);
+    if (fence) {
+      var code = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+        code.push(lines[i]); i++;
+      }
+      i++; /* closing fence, if present */
+      if (!push({ type: "code", text: code.join("\n") })) break;
+      continue;
+    }
+    var head = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (head) {
+      if (!push({ type: "heading", level: head[1].length,
+                  inline: mdParseInline(head[2]) })) break;
+      i++; continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      if (!push({ type: "hr" })) break;
+      i++; continue;
+    }
+    if (line.indexOf("|") !== -1 && i + 1 < lines.length &&
+        mdIsTableSep(lines[i + 1])) {
+      var header = mdSplitRow(line);
+      var aligns = mdSplitRow(lines[i + 1]).map(mdAlign);
+      var rows = []; i += 2;
+      while (i < lines.length && lines[i].trim() &&
+             lines[i].indexOf("|") !== -1) {
+        var cells = mdSplitRow(lines[i]);
+        while (cells.length < header.length) cells.push("");
+        rows.push(cells.slice(0, header.length).map(function (c) {
+          return mdParseInline(c);
+        }));
+        i++;
+        if (rows.length >= MD_MAX_BLOCKS) { truncated = true; break; }
+      }
+      if (!push({ type: "table", aligns: aligns,
+                  header: header.map(function (c) {
+                    return mdParseInline(c);
+                  }),
+                  rows: rows })) break;
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      var quote = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        quote.push(lines[i].replace(/^\s*>\s?/, "")); i++;
+      }
+      if (!push({ type: "quote",
+                  inline: mdParseInline(quote.join(" ")) })) break;
+      continue;
+    }
+    var item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (item) {
+      var ordered = /\d/.test(item[2]);
+      var items = [];
+      while (i < lines.length) {
+        var m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        if (!m || /\d/.test(m[2]) !== ordered) break;
+        items.push({ level: Math.min(3, Math.floor(m[1].length / 2)),
+                     inline: mdParseInline(m[3]) });
+        i++;
+        if (items.length >= MD_MAX_BLOCKS) { truncated = true; break; }
+      }
+      if (!push({ type: "list", ordered: ordered, items: items })) break;
+      continue;
+    }
+    var para = [line.trim()]; i++;
+    while (i < lines.length && lines[i].trim() &&
+           !/^(#{1,6})\s+/.test(lines[i]) &&
+           !/^\s*(```|>|[-*+]\s|\d+[.)]\s)/.test(lines[i]) &&
+           !(lines[i].indexOf("|") !== -1 && i + 1 < lines.length &&
+             mdIsTableSep(lines[i + 1]))) {
+      para.push(lines[i].trim()); i++;
+    }
+    if (!push({ type: "paragraph",
+                inline: mdParseInline(para.join(" ")) })) break;
+  }
+  return { blocks: blocks, truncated: truncated };
+}
+function mdRenderInline(parent, tokens, doc) {
+  tokens.forEach(function (tok) {
+    if (tok.type === "text") {
+      parent.appendChild(doc.createTextNode(tok.text));
+    } else if (tok.type === "code") {
+      var code = doc.createElement("code");
+      code.textContent = tok.text;
+      parent.appendChild(code);
+    } else if (tok.type === "link") {
+      var a = doc.createElement("a");
+      a.setAttribute("href", tok.href);
+      a.setAttribute("rel", "noopener noreferrer");
+      mdRenderInline(a, tok.children, doc);
+      parent.appendChild(a);
+    } else {
+      var tag = tok.type === "strong" ? "strong"
+        : tok.type === "em" ? "em" : "del";
+      var node = doc.createElement(tag);
+      mdRenderInline(node, tok.children, doc);
+      parent.appendChild(node);
+    }
+  });
+}
+function mdRender(container, text, doc) {
+  /* Build the whole document with createElement/textContent only.
+     Heading levels shift down one (page h2 stays the top heading). */
+  doc = doc || document;
+  while (container.firstChild) container.removeChild(container.firstChild);
+  var parsed = mdParse(text);
+  parsed.blocks.forEach(function (block) {
+    var node;
+    if (block.type === "heading") {
+      node = doc.createElement("h" + Math.min(6, block.level + 2));
+      mdRenderInline(node, block.inline, doc);
+    } else if (block.type === "paragraph") {
+      node = doc.createElement("p");
+      mdRenderInline(node, block.inline, doc);
+    } else if (block.type === "quote") {
+      node = doc.createElement("blockquote");
+      var qp = doc.createElement("p");
+      mdRenderInline(qp, block.inline, doc);
+      node.appendChild(qp);
+    } else if (block.type === "hr") {
+      node = doc.createElement("hr");
+    } else if (block.type === "code") {
+      node = doc.createElement("pre");
+      var codeEl = doc.createElement("code");
+      codeEl.textContent = block.text;
+      node.appendChild(codeEl);
+    } else if (block.type === "list") {
+      node = doc.createElement(block.ordered ? "ol" : "ul");
+      block.items.forEach(function (item) {
+        var li = doc.createElement("li");
+        if (item.level) li.className = "md-nest-" + item.level;
+        mdRenderInline(li, item.inline, doc);
+        node.appendChild(li);
+      });
+    } else if (block.type === "table") {
+      node = doc.createElement("div");
+      node.className = "table-wrap md-table-wrap";
+      var table = doc.createElement("table");
+      var thead = doc.createElement("thead");
+      var hrow = doc.createElement("tr");
+      block.header.forEach(function (cell, idx) {
+        var th = doc.createElement("th");
+        th.setAttribute("scope", "col");
+        th.style.textAlign = block.aligns[idx] || "left";
+        mdRenderInline(th, cell, doc);
+        hrow.appendChild(th);
+      });
+      thead.appendChild(hrow);
+      table.appendChild(thead);
+      var tbody = doc.createElement("tbody");
+      block.rows.forEach(function (row) {
+        var tr = doc.createElement("tr");
+        row.forEach(function (cell, idx) {
+          var td = doc.createElement("td");
+          td.style.textAlign = block.aligns[idx] || "left";
+          mdRenderInline(td, cell, doc);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      node.appendChild(table);
+    }
+    if (node) container.appendChild(node);
+  });
+  return parsed;
+}
+/* Task192 markdown end */
+
+var LEDGER_DOCS = {
+  ledger: "/public/LEDGER.md",
+  board: "/public/BOARD.md",
+  books: "/public/OPEN-BOOKS.md"
+};
+function renderLedgerDocButtons() {
+  ["ledger", "board", "books"].forEach(function (name) {
+    var btn = el("ledger-doc-" + name);
+    if (!btn) return;
+    var active = state.ledgerDoc === name;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  var raw = el("ledger-raw-link");
+  if (raw) raw.setAttribute("href", LEDGER_DOCS[state.ledgerDoc]);
+}
+function loadLedgerDoc(name) {
+  /* Fixed allowlist of the three generated documents -- the route
+     segment never becomes a filename or URL by itself. */
+  if (!LEDGER_DOCS[name]) name = "ledger";
+  state.ledgerDoc = name;
+  renderLedgerDocButtons();
+  var box = el("ledger-doc"), status = el("ledger-status");
+  var seq = ++state.ledgerSeq;
+  function show(text) {
+    var parsed = mdRender(box, text, document);
+    status.textContent = parsed.truncated ? t("ledger_truncated") : "";
+    status.hidden = !parsed.truncated;
+  }
+  if (state.ledgerCache[name] !== undefined) {
+    show(state.ledgerCache[name]);
+    return;
+  }
+  clear(box);
+  status.hidden = false;
+  status.textContent = t("ledger_loading");
+  fetch(LEDGER_DOCS[name],
+        { method: "GET", credentials: "same-origin",
+          headers: { "Accept": "text/markdown" } })
+    .then(function (response) {
+      if (!response.ok) throw new Error("http " + response.status);
+      return response.text();
+    })
+    .then(function (text) {
+      if (seq !== state.ledgerSeq) return; /* a newer doc won */
+      state.ledgerCache[name] = text;
+      show(text);
+    })
+    .catch(function () {
+      if (seq !== state.ledgerSeq) return;
+      clear(box);
+      status.hidden = false;
+      status.textContent = t("ledger_failed");
+    });
 }
 
 /* ---------------- auth ---------------- */
@@ -1951,15 +2365,32 @@ function renderRows(rows) {
    tables. Server enforces admin-session-only; the button is
    simply not rendered for members. */
 function forceDeleteRow(table, row, button) {
-  if (!window.confirm(t("force_delete_warn"))) return;
-  if (!window.confirm(t("force_delete_confirm2"))) return;
-  busy(button, api("DELETE", "/api/v1/tables/" +
-      encodeURIComponent(table.name) + "/rows/" +
-      encodeURIComponent(row.id) + "?force=1")
+  /* Audit4 L8: impact preview first -- the first confirm names the
+     exact count/tables and any required references that will
+     refuse, instead of a blind warning. */
+  var base = "/api/v1/tables/" + encodeURIComponent(table.name) +
+    "/rows/" + encodeURIComponent(row.id);
+  busy(button, api("GET", base + "/force-preview")
     .then(function (data) {
-      var count = data && typeof data.references_nullified === "number"
+      var preview = (data && data.preview) || {};
+      var required = preview.required_counts
+        ? Object.keys(preview.required_counts).map(function (name) {
+            return name + ": " + preview.required_counts[name];
+          }).join(", ") : "";
+      if (!window.confirm(t("force_delete_preview")
+          .replace("{count}", preview.references_nullified || 0)
+          .replace("{tables}",
+            (preview.tables || []).join(", ") || "—")
+          .replace("{required}", required || "0"))) return null;
+      if (!window.confirm(t("force_delete_warn"))) return null;
+      if (!window.confirm(t("force_delete_confirm2"))) return null;
+      return api("DELETE", base + "?force=1");
+    })
+    .then(function (data) {
+      if (!data) return null;  /* a confirm was cancelled */
+      var count = typeof data.references_nullified === "number"
         ? data.references_nullified : 0;
-      var tables = data && Array.isArray(data.tables) && data.tables.length
+      var tables = Array.isArray(data.tables) && data.tables.length
         ? data.tables.join(", ") : "—";
       flashText(count > 0
         ? t("force_deleted").replace("{count}", count)
@@ -3847,16 +4278,9 @@ el("webhook-form").addEventListener("submit", function (event) {
     ? api("PATCH",
         "/api/v1/webhooks/" + encodeURIComponent(editing), payload)
     : api("POST", "/api/v1/webhooks", payload);
+  /* Audit4 L3: enabled rides in the create payload and is honoured
+     at insert -- no create-then-disable window. */
   busy(el("webhook-submit"), request).then(function (data) {
-    if (!editing && !payload.enabled && data && data.webhook) {
-      /* Create always starts enabled server-side; an unchecked box
-         must still mean off, so disable it before revealing. */
-      return api("PATCH", "/api/v1/webhooks/" +
-        encodeURIComponent(data.webhook.id), { enabled: false })
-        .then(function () { return data; });
-    }
-    return data;
-  }).then(function (data) {
     resetWebhookForm();
     if (editing) flash("webhook_saved");
     else { flash("webhook_created"); revealWebhookSecret(data); }
@@ -3865,8 +4289,9 @@ el("webhook-form").addEventListener("submit", function (event) {
 });
 
 /* ---------------- routing ---------------- */
-var VIEWS = ["board", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
-var VIEW_HEADINGS = { board: "board-title", login: "login-title",
+var VIEWS = ["board", "ledger", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
+var VIEW_HEADINGS = { board: "board-title", ledger: "ledger-title",
+  login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", keys: "keys-title",
   jobs: "jobs-title", reports: "reports-title",
@@ -3875,7 +4300,8 @@ var VIEW_HEADINGS = { board: "board-title", login: "login-title",
 var routedOnce = false;
 function showView(name) {
   VIEWS.forEach(function (view) { el("view-" + view).hidden = view !== name; });
-  var navName = name === "rows" ? "tables" : name === "setup" ? "login" : name;
+  var navName = name === "rows" ? "tables" : name === "setup" ? "login"
+    : name === "ledger" ? "board" : name;
   var links = document.querySelectorAll("[data-nav]");
   for (var i = 0; i < links.length; i++) {
     if (links[i].getAttribute("data-nav") === navName) links[i].setAttribute("aria-current", "page");
@@ -3926,6 +4352,7 @@ function route() {
   if (VIEWS.indexOf(page) === -1) page = "board";
   showView(page);
   if (page === "board") { loadHealth(); loadBoard(); }
+  if (page === "ledger") loadLedgerDoc(parts[1] || "ledger");
   if (page === "tables") loadTables();
   if (page === "files") loadFiles();
   if (page === "backup") loadBackups();
@@ -3936,6 +4363,11 @@ function route() {
   if (page === "account") loadAccount();
 }
 window.addEventListener("hashchange", route);
+["ledger", "board", "books"].forEach(function (name) {
+  el("ledger-doc-" + name).addEventListener("click", function () {
+    location.hash = name === "ledger" ? "#/ledger" : "#/ledger/" + name;
+  });
+});
 document.querySelectorAll(".lang button").forEach(function (btn) {
   btn.addEventListener("click", function () { applyLang(btn.getAttribute("data-lang")); });
 });

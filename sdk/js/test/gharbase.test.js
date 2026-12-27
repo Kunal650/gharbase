@@ -1104,3 +1104,166 @@ test("M6: SSE line/event cap; many small events still pass", async () => {
     (e) => e instanceof ProtocolError && e.code === "sse_event_too_large");
   assert.equal(calls.length, 1); // protocol error: no reconnect storm
 });
+
+// ------------------------------------------------- Audit4 Lows L1-L12
+
+test("L3: MFA challenge non-enumerable, JSON serialisation redacted", async () => {
+  const { client } = clientWith(mfaHandler);
+  const e = await client.login("mfa@example.in", "lamba-password")
+    .then(() => null, (err) => err);
+  assert.ok(e instanceof MfaRequiredError);
+  assert.equal(e.challengeToken, "challenge-xyz"); // direct access works
+  assert.ok(!Object.keys(e).includes("challengeToken"));
+  assert.ok(!JSON.stringify(e).includes("challenge-xyz"));
+  assert.equal(JSON.parse(JSON.stringify(e)).challengeToken, "[redacted]");
+  assert.equal(e.toJSON().expiresAt, 1893456000);
+});
+
+test("L4: server error details dropped, never exposed", async () => {
+  const { client } = clientWith(() => err(500, {
+    code: "internal", message_en: "boom",
+    details: { sql: "SELECT secret", secret: "shh" + "-value" },
+  }));
+  await assert.rejects(client.me(), (e) => {
+    assert.equal(e.details, null);
+    assert.ok(!JSON.stringify(e).includes("shh-value"));
+    return true;
+  });
+});
+
+test("L5: failed setup clears stale auth, sends no old cookie/CSRF", async () => {
+  const { client, calls } = clientWith((call) =>
+    call.url.endsWith("/auth/login")
+      ? ok({ user: { id: "u1" }, csrf_token: "csrf-1" }, 200,
+           { "set-cookie": "gb_session=tok-1; HttpOnly; Path=/" })
+      : err(409, { code: "already_setup", message_en: "already set up" }));
+  await client.login("a@example.com", "password-1234");
+  assert.equal(client.token, "tok-1");
+  await assert.rejects(
+    client.setup("b@example.com", "password-5678", "setup-tok"));
+  assert.equal(client.token, null);
+  assert.equal(client.user, null);
+  const setupCall = calls.at(-1);
+  assert.equal(setupCall.headers.Cookie, undefined);
+  assert.equal(setupCall.headers["X-CSRF-Token"], undefined);
+});
+
+test("L6: opts body/query/rawBody ignored; own body/query win", async () => {
+  const { client, calls } = clientWith(() => ok({ user: { id: "u1" }, rows: [], total: 0 }));
+  await client.login("a@example.com", "password-1234",
+    { body: { email: "evil@example.com", password: "x" },
+      query: { admin: "1" }, rawBody: "junk" });
+  assert.deepEqual(JSON.parse(calls[0].body),
+    { email: "a@example.com", password: "pass" + "word-1234" });
+  assert.ok(!calls[0].url.includes("admin"));
+  await client.table("grahak").list(
+    { limit: 5, body: { x: 1 }, query: { limit: 999 } });
+  assert.equal(new URL(calls[1].url).searchParams.get("limit"), "5");
+  assert.equal(calls[1].body, undefined);
+  await client.table("grahak").create({ name: "Ram" },
+    { body: { name: "Evil" } });
+  const createCall = calls.find((c) => c.method === "POST"
+    && c.url.endsWith("/rows"));
+  assert.deepEqual(JSON.parse(createCall.body), { name: "Ram" });
+});
+
+test("L6: Authorization/Cookie/X-CSRF-Token refused in extra headers", async () => {
+  for (const headers of [{ Authorization: "Bearer x" },
+                         { cookie: "gb_session=evil" },
+                         { "X-CSRF-Token": "evil" }]) {
+    assert.throws(
+      () => new GharBaseClient({ baseUrl: BASE, fetch: async () => ok({}), headers }),
+      ValidationError);
+  }
+  const { client, calls } = clientWith(() => ok({ user: { id: "u1" } }));
+  await assert.rejects(client.login("a@example.com", "password-1234",
+    { headers: { Cookie: "gb_session=injected" } }), ValidationError);
+  assert.equal(calls.length, 0); // refused before any request
+  // Harmless custom headers still work, per-call and constructor.
+  await client.me({ headers: { "X-Trace": "t-1" } });
+  assert.equal(calls[0].headers["X-Trace"], "t-1");
+  const b = clientWith(() => ok({ user: null }),
+    { headers: { "X-App": "dukaan" } });
+  await b.client.me();
+  assert.equal(b.calls[0].headers["X-App"], "dukaan");
+});
+
+test("L2: apiKey only on explicit table routes, not unknown sub-routes", async () => {
+  const { client, calls } = clientWith(() => ok({}), { apiKey: "key-1" });
+  const sent = [];
+  for (const path of [
+    "/api/v1/tables", "/api/v1/tables/grahak",
+    "/api/v1/tables/grahak/permissions",
+    "/api/v1/tables/grahak/rows", "/api/v1/tables/grahak/rows/5",
+    "/api/v1/tables/grahak/reference-options/name",
+    "/api/v1/tables/grahak/import", "/api/v1/tables/grahak/import/preview",
+    "/api/v1/tables/grahak/export.csv",
+    "/api/v1/tables/grahak/unknown", "/api/v1/tablesx",
+    "/api/v1/webhooks", "/api/v1/files", "/api/v1/events",
+    "/api/v1/auth/me", "/api/v1/health",
+  ]) {
+    await client._request("GET", path);
+    sent.push([path, calls.at(-1).headers.Authorization]);
+  }
+  for (const [path, auth] of sent.slice(0, 9)) {
+    assert.equal(auth, "Bearer key-1", path);
+  }
+  for (const [path, auth] of sent.slice(9)) {
+    assert.equal(auth, undefined, path);
+  }
+});
+
+test("L7: listAll raises on repeating cursor instead of looping", async () => {
+  const { client, calls } = clientWith(() =>
+    ok({ rows: [{ id: 1 }], total: 999, next_cursor: "SAME" }));
+  const ids = [];
+  await assert.rejects(async () => {
+    for await (const row of client.table("grahak").listAll({ pageSize: 1 })) {
+      ids.push(row.id);
+    }
+  }, (e) => e instanceof ProtocolError && e.code === "repeating_cursor");
+  assert.ok(calls.length <= 3, `calls=${calls.length}`);
+});
+
+test("L8: Content-Disposition filename sanitised to basename", async () => {
+  const dl = clientWith(() => new Response(new Uint8Array([1]), {
+    status: 200,
+    headers: { "content-disposition":
+      'attachment; filename="../../x.csv"' } }));
+  assert.equal((await dl.client.files.download("f1")).filename, "x.csv");
+  const dl2 = clientWith(() => new Response(new Uint8Array([1]), {
+    status: 200,
+    headers: { "content-disposition":
+      "attachment; filename*=UTF-8''..%2F..%2Fy%5Cz.csv" } }));
+  assert.equal((await dl2.client.files.download("f1")).filename, "z.csv");
+  const dl3 = clientWith(() => new Response(new Uint8Array([1]), {
+    status: 200,
+    headers: { "content-disposition": 'attachment; filename="../.."' } }));
+  assert.equal((await dl3.client.files.download("f1")).filename, null);
+});
+
+test("L12: setToken rejects semicolon/whitespace injection", () => {
+  const { client } = clientWith(() => ok({}));
+  client.setToken("tok-good_1.2");
+  assert.equal(client.token, "tok-good_1.2");
+  for (const bad of ["a; evil=1", "a b", "a\r\nX: y", 42]) {
+    assert.throws(() => client.setToken(bad), ValidationError);
+    assert.equal(client.token, "tok-good_1.2"); // unchanged
+  }
+  client.setToken(null);
+  assert.equal(client.token, null);
+  assert.throws(() => new GharBaseClient(
+    { baseUrl: BASE, fetch: async () => ok({}), token: "a;" + "evil=1" }),
+    ValidationError);
+});
+
+test("L1/L12: searchHi column validated; NaN filter rejected", async () => {
+  const { client, calls } = clientWith(() => ok({ rows: [], total: 0 }));
+  await assert.rejects(client.searchHi("grahak", "a:b", "kitab"),
+    ValidationError);
+  assert.throws(() => encodeFilters([["balance", "gte", NaN]]),
+    ValidationError);
+  assert.throws(() => encodeFilters([["id", "in", [1, Infinity]]]),
+    ValidationError);
+  assert.equal(calls.length, 0);
+});

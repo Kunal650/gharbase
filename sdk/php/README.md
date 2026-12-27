@@ -97,8 +97,12 @@ Composer se (path repository, jab tak publish na ho):
 ## Dhyaan do / Notes
 
 - **API key** constructor option `api_key` se do; woh sirf table
-  routes par `Authorization: Bearer` jata hai (server contract).
-  Webhook admin aur baaki routes ko session chahiye.
+  routes par `Authorization: Bearer` jata hai — tables list/create,
+  describe/permissions, rows CRUD, reference options, export.csv,
+  CSV import (preview samet); server har route par key ke
+  read/write/admin scope ki jaanch karta hai, isliye admin-scope
+  key table bana/permissions badal sakti hai. Auth/files/webhooks/
+  events ko session chahiye, key wahan kabhi nahi jati.
 - **Session resume:** `session_token` option se purana session
   chalao; CSRF token pehli mutation se pehle `/auth/me` se aa
   jayega. `$gb->sessionToken()` current token deta hai — password

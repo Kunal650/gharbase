@@ -111,6 +111,8 @@ PRESETS: dict[str, Rule] = {
     "csv_export": Rule(limit=30, window_seconds=60 * 60),  # CSV download, per user + IP (Task 103)
     "webhook_manage": Rule(limit=30, window_seconds=60),  # webhook create/update/test, per user + IP (Task 117)
     "search_hi": Rule(limit=30, window_seconds=60),  # Audit3 S-1 / Task 140, per user + IP
+    "report_manage": Rule(limit=30, window_seconds=60),  # Audit4 L5 report schedule/run-now, per user + IP
+    "reference_options": Rule(limit=120, window_seconds=60),  # Audit4 L6 picker, per user + IP
 }
 
 

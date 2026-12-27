@@ -164,6 +164,38 @@ def _cookie_path_matches(cookie_path, request_path) -> bool:
         or request_path[len(cookie_path)] == "/")
 
 
+# Audit4 L2: explicit API-key route allowlist (server contract,
+# Task 33) instead of a "/api/v1/tables" prefix. Admin routes stay
+# included because the server deliberately accepts admin-scoped
+# keys there; scopes are enforced server-side. Unknown/future
+# sub-routes under /tables do NOT receive the key, and neither do
+# auth/health/files/events/webhooks.
+_API_KEY_ROUTE_RE = re.compile(
+    r"^/api/v1/tables(?:"
+    r"|/[a-z][a-z0-9_]{0,62}(?:/permissions"
+    r"|/rows(?:/[^/]+)?"
+    r"|/reference-options/[^/]+"
+    r"|/import(?:/preview)?"
+    r"|/export(?:\.csv)?"
+    r")?)?$")
+
+
+def _is_api_key_route(path: str) -> bool:
+    return bool(_API_KEY_ROUTE_RE.match(path or ""))
+
+
+def _safe_filename(name, fallback=None):
+    """Audit4 L8: server filenames are untrusted. Return a bare
+    basename (no directories/traversal, no control chars) so apps
+    joining it to a folder cannot be escaped."""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", str(name or ""))
+    parts = [part for part in re.split(r"[\\/]+", cleaned)
+             if part.strip()]
+    base = parts[-1].strip().rstrip(". ") if parts else ""
+    if not base or base in (".", ".."):
+        return fallback
+    return base
+
 
 @dataclass
 class Event:
@@ -227,8 +259,14 @@ class GharBaseClient:
     ``session_token=`` to resume an
     existing session (the CSRF token is then fetched lazily via
     ``/auth/me`` before the first mutation). ``api_key=`` is sent as
-    ``Authorization: Bearer <key>`` on table routes only (Task 33
-    server contract; scopes enforced, other routes answer 403).
+    ``Authorization: Bearer <key>`` only on the explicit table
+    routes in ``_API_KEY_ROUTE_RE`` (Task 33 server contract):
+    list/create tables, describe, permissions, rows (incl.
+    search_hi filters), reference-options, CSV import/preview and
+    export. The server enforces scopes there (admin routes need an
+    admin-scoped key); the key is never sent to
+    auth/health/files/events/webhooks or unknown sub-routes, where
+    it would earn 403 ``api_key_not_allowed_here``.
     ``logout()`` and an MFA-required login clear the API key too
     (Audit4 M1) — call ``set_api_key()`` to re-enable it.
     ``base_url`` must be an http(s) origin (no userinfo/query/
@@ -363,9 +401,10 @@ class GharBaseClient:
         if cookie:
             headers["Cookie"] = cookie
         # Task 41 merge: the wired server (Task 33) accepts keys ONLY as
-        # Authorization: Bearer and ONLY on table routes -- sending
-        # it elsewhere earns 403 api_key_not_allowed_here, so scope it.
-        if self.api_key and path.startswith("/api/v1/tables"):
+        # Authorization: Bearer <redacted> and ONLY on the explicit table
+        # routes in _API_KEY_ROUTE_RE (Audit4 L2) -- sending it
+        # elsewhere earns 403 api_key_not_allowed_here, so scope it.
+        if self.api_key and _is_api_key_route(path):
             # Re-validate: api_key is a public attribute and may
             # have been assigned directly after construction.
             _check_secret_value(self.api_key, "api_key")
@@ -629,7 +668,14 @@ class GharBaseClient:
             url += "?" + urllib.parse.urlencode(params)
         data, headers = None, self._headers(path=path)
         if body is not None:
-            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            try:
+                # Audit4 L12: NaN/Infinity are not valid JSON.
+                data = json.dumps(body, ensure_ascii=False,
+                                  allow_nan=False).encode("utf-8")
+            except ValueError as exc:
+                raise ValidationError(
+                    "Body me NaN/Infinity nahi chalega / "
+                    "NaN/Infinity are not valid JSON") from exc
             headers["Content-Type"] = "application/json; charset=utf-8"
         request = urllib.request.Request(url, data=data, headers=headers,
                                          method=method)
@@ -677,7 +723,13 @@ class GharBaseClient:
 
     def setup(self, email: str, password: str, setup_token: str) -> dict:
         """Create the first admin (one-time token printed by the server
-        console at first start). Logs the new admin in; returns user."""
+        console at first start). Logs the new admin in; returns user.
+
+        Audit4 L5: like ``login()``, stale local auth is dropped
+        first, so a failed setup cannot leave the old session/user
+        in place and the setup request carries no old cookie/CSRF.
+        """
+        self._clear_auth_state()
         data = self._request_json(
             "POST", "/api/v1/setup",
             body={"email": email, "password": password,
@@ -884,12 +936,24 @@ class GharBaseClient:
             except (TypeError, ValueError) as exc:
                 raise ValidationError(
                     f"Filter (column, operator, value) hona chahiye: {item!r}") from exc
+            # Audit4 L1: column is interpolated into the filter
+            # grammar, so it must be a plain identifier (JS held).
+            if not isinstance(column, str) or not _TABLE_RE.match(column):
+                raise ValidationError(
+                    f"Invalid filter column {column!r}: must match "
+                    "^[a-z][a-z0-9_]{0,62}$")
             if op not in _FILTER_OPS:
                 raise ValidationError(
                     f"Unknown filter operator {op!r}; allowed: {sorted(_FILTER_OPS)}")
-            params.append(("filter", "{}:{}:{}".format(
-                column, op,
-                json.dumps(value, ensure_ascii=False))))
+            try:
+                # Audit4 L12: NaN/Infinity dump as invalid JSON.
+                encoded = json.dumps(value, ensure_ascii=False,
+                                     allow_nan=False)
+            except (ValueError, TypeError) as exc:
+                raise ValidationError(
+                    f"Filter value JSON me nahi badla / not JSON-safe: "
+                    f"{value!r}") from exc
+            params.append(("filter", f"{column}:{op}:{encoded}"))
         return self._request_json(
             "GET", f"/api/v1/tables/{table}/rows", params=params)
 
@@ -899,6 +963,7 @@ class GharBaseClient:
         when the server provides one, offset fallback for old servers)."""
         offset = kwargs.pop("offset", 0)
         cursor = kwargs.pop("cursor", None)
+        seen_cursors = set()
         while True:
             page = self.list_rows(table, limit=page_size, offset=offset,
                                   cursor=cursor, **kwargs)
@@ -908,6 +973,12 @@ class GharBaseClient:
                 return
             cursor = page.get("next_cursor") if isinstance(page, dict) else None
             if cursor:
+                # Audit4 L7: a repeating cursor would loop forever.
+                if str(cursor) in seen_cursors:
+                    raise ProtocolError(
+                        "Server ne wahi cursor dobara bheja / "
+                        "repeating pagination cursor")
+                seen_cursors.add(str(cursor))
                 offset = 0
                 continue
             if isinstance(page, dict) and "next_cursor" in page:
@@ -986,6 +1057,8 @@ class GharBaseClient:
         keep nukta distinctions. Extra kwargs go to ``list_rows``
         (sort/limit/offset/cursor); combine with more filters via
         ``filters=[(column, "search_hi", term), ...]`` directly."""
+        if not isinstance(column, str) or not _TABLE_RE.match(column):
+            raise ValidationError(f"Invalid column name {column!r}")
         if not isinstance(term, str) or not term.strip():
             raise ValidationError("search_hi ko asal shabd chahiye / term is required")
         filters = [(column, "search_hi", term)] + list(kwargs.pop("filters", []) or [])
@@ -1070,7 +1143,9 @@ class GharBaseClient:
         return {
             "body": raw,
             "text": raw.decode("utf-8-sig", errors="replace"),
-            "filename": match.group(1) if match else f"{table}.csv",
+            # Audit4 L8: basename only, never "../../x.csv".
+            "filename": _safe_filename(
+                match.group(1) if match else None, f"{table}.csv"),
             "exported_rows": _int_header("X-GharBase-Exported-Rows"),
             "total_rows": _int_header("X-GharBase-Total-Rows"),
             "truncated": (headers.get("X-GharBase-Truncated") or "")

@@ -3,8 +3,9 @@
 Task 22, upgraded in Task 133 (Wave 17); coaching + salon added in
 Task 152 (Wave 19), restaurant-dhaba + tailor in Task 158 (Wave 20),
 gym + repair-shop in Task 166 (Wave 21), library + tuition-home in
-Task 173 (Wave 22), pharmacy-safe + bakery in Task 184 (Wave 23).
-Sixteen ready-to-load templates with
+Task 173 (Wave 22), pharmacy-safe + bakery in Task 184 (Wave 23),
+jewellery-safe + hardware-store in Task 191 (Wave 24).
+Eighteen ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -26,6 +27,8 @@ published; these are local files for boss verification.
 | `tuition-home/` | tuition_subjects, tuition_students, tuition_enrolments→students/subjects, tuition_fees→enrolments, tuition_attendance→enrolments | subjects public-read/admin-write; students + enrolments + fees + attendance admin-only |
 | `pharmacy-safe/` | pharm_categories, pharm_products→categories, pharm_suppliers, pharm_batches→products/suppliers, pharm_stock_moves→batches, pharm_counter_sales | categories + products member-read/admin-write (**nothing public**); suppliers + batches + stock moves + counter totals admin-only; **no customer/prescription/medical data by design** |
 | `bakery/` | bakery_items, bakery_customers, bakery_orders→customers, bakery_order_items→orders/items, bakery_production→items, bakery_ingredients | items public-read/admin-write; production + ingredients member-read/admin-write; customers + orders + order items admin-only |
+| `jewellery-safe/` | jew_categories, jew_designs→categories, jew_suppliers, jew_stock_items→designs/suppliers, jew_stock_moves→stock_items, jew_counter_sales | categories + designs member-read/admin-write (**nothing public**); suppliers + own stock + moves + counter totals admin-only; **no customer table, no customer gold custody/repair/old-gold/pawn record by design** |
+| `hardware-store/` | hw_products, hw_suppliers, hw_stock→products/suppliers, hw_customers, hw_orders→customers, hw_order_items→orders/products | products public-read/admin-write; suppliers + stock + customers + orders + order items admin-only |
 
 Each template directory holds:
 
@@ -47,7 +50,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all sixteen:
+Design rules across all eighteen:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -56,7 +59,8 @@ Design rules across all sixteen:
   clinic service fee list, the coaching course list, the salon
   price list, the dhaba menu, the tailor price list, the gym plan
   list, the repair price list, the library book list and the
-  tuition subject/fee list and the bakery item list (all admin-write,
+  tuition subject/fee list, the bakery item list and the
+hardware product list (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

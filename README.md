@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 162 / 10,000 (1.62%)
+Tasks passed: 168 / 10,000 (1.68%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 184, Wave 23, including 5 padding-audit
+entries through Task 192, Wave 24, including 5 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -129,11 +129,11 @@ Also in this repo, each with its own tests:
   running those languages is still owed (no Dart/Go/PHP/Ruby
   toolchain on the build machine). Browser-mode JS is
   code-reviewed, not live-tested yet.
-- **Templates** (`templates/`) — sixteen schemas (kirana dukaan,
+- **Templates** (`templates/`) — eighteen schemas (kirana dukaan,
   school, school attendance, NGO, NGO donor register, clinic
   appointment, coaching, salon, restaurant-dhaba, tailor, gym,
   repair-shop, library, tuition-home, pharmacy-safe,
-  bakery) with clearly-labelled fake
+  bakery, jewellery-safe, hardware-store) with clearly-labelled fake
   seed data, validated against the real table API.
 - **Pilot pack** (`pilot/`, `docs/pilot/`) — doctor checks, fake-data
   demo loader, Hindi pilot checklist, demo script, consent/feedback
@@ -174,10 +174,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 185 canonical merge v20 (Wave 24, uncounted
-routine merge): Wave 23 branches (Audit4 High + Medium fixes,
-re-audit, pharmacy-safe/bakery templates) merged into the Task 177
-merge v19, which merged the Wave 22 branches into the Task 169
+This tree is the Task 193 canonical merge v21 (Wave 25, uncounted
+routine merge): Wave 24 branches (Audit4 Lows batches, final
+re-audit, Ruby Mediums parity, jewellery-safe/hardware templates,
+board rendered ledger view) merged into the Task 185 merge v20,
+which merged the Wave 23 branches into the Task 177 merge v19, which merged the Wave 22 branches into the Task 169
 merge v18, which merged the Wave 21
 branches into the Task 161 merge v17, which merged the Wave 20
 branches into the Task 153 merge v16, which merged the Wave 19 branches into the
@@ -197,15 +198,17 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(162/10,000 after the Task 120 padding-audit de-counts, with
+(168/10,000 after the Task 120 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v19 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v20 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
-fixed in this tree (Tasks 179–182); Lows remain Wave 24 work. The public
+fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
+(Tasks 187–188, Ruby parity Task 190) and the board/public-docs
+Lows from Audit4 remain open. The public
 repository is live at https://github.com/Kunal650/gharbase (pushed at
 the owner's instruction on 2026-12-27, with private vulnerability
 reporting enabled), but the full launch gate (`LAUNCH-GATE.md`) has
@@ -268,8 +271,8 @@ pushed repo).
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
   0 Critical / 1 High / 17 Medium / 29 Low — the High is an SDK
-  redirect credential leak, fixes are Wave 23 work, see
-  `docs/audits/AUDIT4.md`). None is an external audit. This is
+  redirect credential leak, fixed Tasks 179–182 with Lows
+  batches Tasks 187–188/190, see `docs/audits/AUDIT4.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository
