@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **217 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **218 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -275,5 +275,13 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 260 | Security engineer | Audit7 Lows batch2 | wave33/task260-lows2/ | PASS (Audit7 Lows batch2) | 2026-12-28 |
 | 261 | Auditor | Audit7 final re-audit | wave33/task261-reaudit/ | PASS (Audit7 final re-audit) | 2026-12-28 |
 | 262 | Template engineer | 4 templates batch3 | wave33/task262-templates/ | PASS (validator 38/38 templates) | 2026-12-28 |
-| 263 | QA engineer | Fuzzing round3 | wave33/task263-fuzz3/ | RUNNING (attempt 2) | 2026-12-28 |
+| 263 | QA engineer | Fuzzing round3 | wave33/task263-fuzz3/ | PASS (fuzz3 attempt2, 2 fixed) | 2026-12-28 |
 | 264 | Auditor | Gate re-check3 | wave33/task264-gate3/ | PASS (gate 17/24 best) | 2026-12-28 |
+| 265 | Merge engineer | Merge v30 (UNCOUNTED) | wave34/task265-merge-v30/ | RUNNING | 2026-12-28 |
+| 266 | QA engineer | Clean-clone v30 (UNCOUNTED) | wave34/task266-clean-clone/ | RUNNING | 2026-12-28 |
+| 267 | Auditor | Audit8 scope + run | wave34/task267-audit8/ | RUNNING | 2026-12-28 |
+| 268 | Template engineer | 4 templates batch4 | wave34/task268-templates/ | RUNNING | 2026-12-28 |
+| 269 | Docs writer | Hindi guide 37-40 | wave34/task269-docs/ | RUNNING | 2026-12-28 |
+| 270 | QA engineer | Load v7 | wave34/task270-load7/ | RUNNING | 2026-12-28 |
+| 271 | Dashboard engineer | Step-up masked dialog QA | wave34/task271-dialog/ | RUNNING | 2026-12-28 |
+| 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | RUNNING | 2026-12-28 |
