@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **199 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **200 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -247,9 +247,17 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | PASS (board search) | 2026-12-28 |
 | 233 | Merge engineer | Merge v26 (UNCOUNTED) | wave30/task233-merge-v26/ | DONE-UNCOUNTED (canonical v26 board 194) | 2026-12-28 |
 | 234 | QA engineer | Clean-clone v26 (UNCOUNTED) | wave30/task234-clean-clone/ | DONE-UNCOUNTED (v25 39/39) | 2026-12-28 |
-| 235 | Security engineer | Audit6 Lows batch1 | wave30/task235-lows1/ | RUNNING | 2026-12-28 |
+| 235 | Security engineer | Audit6 Lows batch1 | wave30/task235-lows1/ | PASS (Audit6 Lows batch1) | 2026-12-28 |
 | 236 | Security engineer | Audit6 Lows batch2 | wave30/task236-lows2/ | PASS (Audit6 Lows batch2) | 2026-12-28 |
 | 237 | Auditor | Audit6 final re-audit | wave30/task237-reaudit/ | PASS (Audit6 final re-audit) | 2026-12-28 |
 | 238 | Template engineer | 4 templates batch | wave30/task238-templates/ | PASS (validator 30/30 templates) | 2026-12-28 |
 | 239 | QA engineer | Browser QA4 | wave30/task239-browser4/ | PASS (browser QA4 23+36) | 2026-12-28 |
 | 240 | Auditor | Gate re-check 2 | wave30/task240-gate2/ | PASS (gate 15/24, CI fix pushed) | 2026-12-28 |
+| 241 | Merge engineer | Merge v27 (UNCOUNTED) | wave31/task241-merge-v27/ | RUNNING | 2026-12-28 |
+| 242 | QA engineer | Clean-clone v27 (UNCOUNTED) | wave31/task242-clean-clone/ | RUNNING | 2026-12-28 |
+| 243 | Auditor | Audit7 scope + run | wave31/task243-audit7/ | RUNNING | 2026-12-28 |
+| 244 | Template engineer | 4 templates batch2 | wave31/task244-templates/ | RUNNING | 2026-12-28 |
+| 245 | Docs writer | Hindi guide 33-36 | wave31/task245-docs/ | RUNNING | 2026-12-28 |
+| 246 | Platform engineer | History scan 15 commits | wave31/task246-history-scan/ | RUNNING | 2026-12-28 |
+| 247 | QA engineer | Load v6 | wave31/task247-load6/ | RUNNING | 2026-12-28 |
+| 248 | Dashboard engineer | Quota UI surfacing | wave31/task248-quota-ui/ | RUNNING | 2026-12-28 |
