@@ -263,7 +263,8 @@ class TestWebhookUiLive(unittest.TestCase):
         status, _, _ = c.request(
             "POST", "/api/v1/auth/users",
             {"email": "member@example.com",
-             "password": "Peela-" + "Suraj-42-Billi", "role": "user"})
+             "password": "Peela-" + "Suraj-42-Billi", "role": "user",
+             "admin_password": "Neela-" + "Baadal-77-Khargosh"})
         self.assertIn(status, (200, 201))
         member = Client(self.app)
         status, headers, parsed = member.request(

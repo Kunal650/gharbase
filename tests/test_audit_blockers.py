@@ -202,13 +202,15 @@ class AuditBlockerTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/auth/users",
             {"email": "member@example.com",
-             "password": "dusra-lamba-passphrase-43"})
+             "password": "dusra-lamba-passphrase-43",
+             "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         member = Client(self.app)
         status, headers, parsed, _ = member.request(
             "POST", "/api/v1/auth/login",
             {"email": "member@example.com",
-             "password": "dusra-lamba-passphrase-43"},
+             "password": "dusra-lamba-passphrase-43",
+             "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 200, parsed)
         member.adopt_session(headers, parsed)

@@ -487,12 +487,14 @@ def main():
         # member isolation: own keys only, no admin scope, no jobs page data
         s, _, p, _ = c.req("POST", "/api/v1/auth/users",
                            {"email": "member@example.com",
-                            "password": "dusri-" + "lambi-chabi-62x"})
+                            "password": "dusri-" + "lambi-chabi-62x",
+                            "admin_password": PASSWORD})
         check("create member user", s == 201, (s, p))
         m = Client(app)
         s, h, p, _ = m.req("POST", "/api/v1/auth/login",
                            {"email": "member@example.com",
-                            "password": "dusri-" + "lambi-chabi-62x"},
+                            "password": "dusri-" + "lambi-chabi-62x",
+                            "admin_password": PASSWORD},
                            cookie=False, csrf=False)
         check("member login", s == 200, (s, p)); m.adopt(h, p)
         s, _, p, _ = m.req("GET", "/api/v1/api-keys")
@@ -875,7 +877,8 @@ def main():
               and p["data"]["user"]["is_active"] is True, (s, p))
         s, h, p, _ = m.req("POST", "/api/v1/auth/login",
                            {"email": "member@example.com",
-                            "password": "dusri-" + "lambi-chabi-62x"},
+                            "password": "dusri-" + "lambi-chabi-62x",
+                            "admin_password": PASSWORD},
                            cookie=False)
         check("activated member fresh login", s == 200, (s, p)); m.adopt(h, p)
         s, _, p, _ = c.req("GET", "/api/v1/tables/grahak/rows?limit=1",

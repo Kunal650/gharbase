@@ -64,6 +64,20 @@ _ANUSVARA = "ं"       # U+0902
 _DEVANAGARI_DIGITS = {0x0966 + i: str(i) for i in range(10)}
 _ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
 
+# Task 255: the same per-character fold as a str.translate table.
+# The old Python loop folded ~2-3 MB/s, which made the search_hi
+# fallback scan pathological on big text (load v6: 32-51 s); the
+# C translate is far faster on Latin text and ~2x on Devanagari
+# (NFC normalisation dominates there). Semantics are identical --
+# pinned by the equivalence test in
+# tests/test_search_hi_budget_task255.py.
+_FOLD_TABLE = dict(_NUKTA_PRECOMPOSED)
+_FOLD_TABLE.update(_DEVANAGARI_DIGITS)
+_FOLD_TABLE[ord(_NUKTA)] = None
+_FOLD_TABLE[ord(_CHANDRABINDU)] = _ANUSVARA
+for _zw in _ZERO_WIDTH:
+    _FOLD_TABLE[ord(_zw)] = None
+
 
 def fold_text(value):
     """Fold text for forgiving comparison. None stays None (SQL NULL).
@@ -77,20 +91,7 @@ def fold_text(value):
     if value is None:
         return None
     text = unicodedata.normalize("NFC", str(value))
-    out = []
-    for ch in text:
-        code = ord(ch)
-        if code in _NUKTA_PRECOMPOSED:
-            out.append(_NUKTA_PRECOMPOSED[code])
-        elif ch == _NUKTA or ch in _ZERO_WIDTH:
-            continue
-        elif ch == _CHANDRABINDU:
-            out.append(_ANUSVARA)
-        elif code in _DEVANAGARI_DIGITS:
-            out.append(_DEVANAGARI_DIGITS[code])
-        else:
-            out.append(ch)
-    return "".join(out).lower()
+    return text.translate(_FOLD_TABLE).lower()
 
 
 # Hand-written common-word groups: Devanagari + Hinglish + the English

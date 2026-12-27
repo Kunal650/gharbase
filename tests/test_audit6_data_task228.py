@@ -90,10 +90,11 @@ class TableQuotaM2(unittest.TestCase):
             api.close()
 
     def test_owner_byte_quota_counts_searchable_amplification(self):
-        # name is searchable: 100 chars charged 4x + 128 overhead.
-        api = make_api(max_owner_bytes=600)
+        # Audit7 data-M2: name is searchable+indexed: 100 chars
+        # charged 16x + 128 overhead = 1728 accounted bytes.
+        api = make_api(max_owner_bytes=2000)
         try:
-            api.insert("samaan", {"name": "x" * 100}, RAM)  # 528
+            api.insert("samaan", {"name": "x" * 100}, RAM)  # 1728
             with self.assertRaises(QuotaExceededError):
                 api.insert("samaan", {"name": "y" * 100}, RAM)
         finally:
@@ -113,7 +114,7 @@ class TableQuotaM2(unittest.TestCase):
             api.close()
 
     def test_update_growth_refused_shrink_allowed(self):
-        api = make_api(max_owner_bytes=700)
+        api = make_api(max_owner_bytes=2000)
         try:
             row = api.insert("samaan", {"name": "x" * 100}, RAM)
             with self.assertRaises(QuotaExceededError):

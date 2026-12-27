@@ -330,7 +330,8 @@ class HttpHardeningTest(unittest.TestCase):
     def make_member(self, app, admin):
         status, _, parsed = admin.request(
             "POST", "/api/v1/auth/users",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD})
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         return parsed["data"]["user"]
 
@@ -402,7 +403,8 @@ class HttpHardeningTest(unittest.TestCase):
             app.api_keys.verify(raw_key)
         status, _, _ = Client(app).request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 401)
         self.login(app, MEMBER_EMAIL, NEW_PASSWORD)
@@ -467,7 +469,8 @@ class HttpHardeningTest(unittest.TestCase):
         self.assertEqual(status, 401)
         status, _, _ = Client(app).request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 401)
         with self.assertRaises(InvalidApiKey):

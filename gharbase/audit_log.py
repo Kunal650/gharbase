@@ -126,6 +126,14 @@ SECURITY_ACTIONS = frozenset({
 
 _ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}$")
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Audit7 M2: control chars in actor/target forged incident-card lines
+# (unauthenticated via the login-failure actor label). They are
+# flattened to spaces on write and again on card export (old rows).
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def _flatten_controls(value: str) -> str:
+    return _CONTROL_RE.sub(" ", value)
 
 MAX_ACTOR_LEN = 128
 MAX_TARGET_LEN = 256
@@ -380,8 +388,8 @@ class AuditLog:
         """
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required")
-        actor = actor.strip()[:MAX_ACTOR_LEN]
-        if not _ACTION_RE.match(action or ""):
+        actor = _flatten_controls(actor).strip()[:MAX_ACTOR_LEN]
+        if not isinstance(action, str) or not _ACTION_RE.fullmatch(action):
             raise ValueError(f"bad action: {action!r} "
                              "(expected dotted lowercase, e.g. 'admin.login')")
         if result not in RESULTS:
@@ -394,9 +402,11 @@ class AuditLog:
                 raise ValueError(f"bad ip: {ip!r}") from None
         if request_id is None:
             request_id = secrets.token_hex(8)
-        elif not _REQUEST_ID_RE.match(request_id):
+        elif not isinstance(request_id, str) \
+                or not _REQUEST_ID_RE.fullmatch(request_id):
             raise ValueError(f"bad request_id: {request_id!r}")
-        target = _redact_string(str(target or ""))[:MAX_TARGET_LEN]
+        target = _flatten_controls(
+            _redact_string(str(target or "")))[:MAX_TARGET_LEN]
         clean_details = redact(details or {})
         details_json = json.dumps(clean_details, sort_keys=True,
                                   ensure_ascii=False)
@@ -772,13 +782,17 @@ class AuditLog:
         if not security:
             lines.append("- कोई सुरक्षा घटना नहीं मिली। सब शांत है।")
         for e in security:
-            label = self._HINDI_ACTION.get(e["action"], e["action"])
+            # Audit7 M2: flatten again on export so rows written
+            # before the write-side fix cannot forge card lines.
+            label = _flatten_controls(
+                self._HINDI_ACTION.get(e["action"], e["action"]))
             result = self._HINDI_RESULT.get(e["result"], e["result"])
             ip_part = f", IP: {e['ip']}" if e["ip"] else ""
-            target_part = f" — {e['target']}" if e["target"] else ""
+            target = _flatten_controls(e["target"] or "")
+            target_part = f" — {target}" if target else ""
             lines.append(
                 f"- {e['ts']} · {label}{target_part} · नतीजा: {result} "
-                f"· किसने: {e['actor']}{ip_part}")
+                f"· किसने: {_flatten_controls(e['actor'])}{ip_part}")
         lines += [
             "",
             "## अगर लगे कि कोई घुस गया है — पहले ये करो",

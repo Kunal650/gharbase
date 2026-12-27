@@ -22,6 +22,89 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 32 — Audit7 auth Mediums (Task 251, 2026-12-28)
+
+### Security
+- Audit7 auth M1: password step-up is no longer route-local. User
+  creation of any role, cross-owner / admin-scoped / never-expiring
+  API-key mint and rotate, cross-owner key revoke, and admin
+  deactivate/activate all require the acting admin's own password
+  (`admin_password`), via one shared helper; failed attempts audit
+  as denied. Own finite read/write keys and member
+  deactivate/activate stay session-only. Dashboard prompts for
+  step-up on those acts.
+- Audit7 auth M2: denied-audit appends capped per IP + action
+  (5/10min, `denied_audit` preset) for login/MFA rate-denied and
+  reports/webhooks/other denied routes, so unauthenticated junk
+  cannot grow the hash-chained audit log one row per request.
+  First denials still record. Board unchanged in this branch.
+
+## Wave 32 — Audit7 data Mediums (Task 252, 2026-12-28)
+
+### Security
+- Audit7 data Mediums M1-M6 fixed: CSV `skip_errors` import stops
+  at the quota cap and returns an honest partial result
+  (`imported`/`imported_ids`/`quota_exceeded`/`not_attempted`,
+  landed rows published + audited) instead of HTTP 413 with rows
+  already landed; quota accounted bytes now charge
+  searchable+indexed text 16x, searchable-only 12x, indexed-only
+  4x (Audit7 measured physical growth 3.2-3.6x the old accounted
+  bytes); list/export paging is byte-budgeted (8 MiB page,
+  `byte_truncated` + cursor continues, dashboard offsets track
+  rows actually returned) and bulk import returns ids only;
+  shared-table growth by a member is charged to that member via a
+  per-row contributor ledger (`gb_charge`), never the row owner;
+  SSE oversize rows publish a `truncated` stub so subscribers
+  refetch instead of going silently stale; zip inner-CSV formula
+  validation is a single delimiter-agnostic pass with a total
+  scanned-bytes cap per archive (refused, never skipped).
+  Board unchanged in this branch.
+## Wave 32 — Audit7 platform Mediums (Task 253, 2026-12-28)
+
+### Security
+- Audit7 platform Mediums M1-M6 fixed: CLI restore revocation is
+  schema-variant safe (missing api_key_rate_events / revoked_at /
+  odd mfa_totp columns no longer crash after swap and resurrect
+  sessions/keys; per-table commits); audit-log actor/target control
+  chars flattened and action/request_id fullmatch (no forged or
+  hidden incident-card lines); webhook hidden_fields as a string
+  fails closed to id-only; scanner cross-line split-secret scan runs
+  in the default docs scan too (exemptions suppress only their own
+  match); board secret shapes mirror the scanner (Stripe/Slack/UPI/
+  connection-string/credential-assignment etc. refused in the public
+  ledger); backup create/verify/restore/schedule routes and jobs
+  enqueue are rate-limited (backup_manage 10/hr, job_manage 30/min,
+  per user + IP). Board unchanged in this branch.
+
+## Wave 32 — search_hi fallback byte budget (Task 255, 2026-12-28)
+
+### Security
+- Load v6 finding fixed: the `search_hi` fallback folded scan
+  (hidden / `searchable: false` columns) was bounded only by
+  visible rows (10,000), so 2,000 rows of ~8,100 chars took
+  32–51 s of Python folding per query. Visible UTF-8 bytes summed
+  over every fallback `search_hi` filter in the request are now
+  capped at 2 MiB (`MAX_SEARCH_HI_FALLBACK_BYTES`); over-budget is
+  an honest Hindi refusal, never a partial scan. Only rows the
+  owner clause allows are counted; indexed columns are not
+  charged. The fallback also folds once per row for the whole
+  filter instead of once per term, and `fold_text` uses a
+  translate table with identical semantics (equivalence-tested).
+  Board unchanged in this branch.
+
+## Wave 32 — Audit7 re-audit + Browser QA5 (Tasks 254, 256, 2026-12-28)
+
+### Security
+- Audit7 re-audit (Task 254, `docs/audits/AUDIT7-REAUDIT.md`):
+  snapshot on canonical v27 — 14 Medium / 28 Low open there, fix
+  branches not yet verified at that snapshot. Medium fixes from
+  Tasks 251-253 are merged in this tree (v29); the 28 Lows remain
+  open (Wave 33 work). Gate unchanged: Task 100 BLOCKED (15/24).
+- Browser QA5 (Task 256, `tools/browser-qa/qa_browser5.py` +
+  `REPORT-task256.md`): Phase A pristine v27 21/21, Phase B quota-UI
+  merge preview 35/35, no product bug; real phone/screen-reader
+  still owed.
+
 ## Wave 31 — Audit7 (Task 243, 2026-12-28)
 
 ### Security
@@ -30,8 +113,9 @@ Honesty notes that apply to every entry below:
   platform 6M/14L), report `docs/audits/AUDIT7.md` (probes stay in
   the task folder). Audit6 Mediums verified fixed in v26 and not
   re-reported; Audit6 Lows were branch fixes then, merged at v27.
-  Audit7 findings are **open** in this tree — fixes are Wave 32
-  work. Gate unchanged: Task 100 BLOCKED (15/24 at Task 240).
+  Audit7 findings were open in that tree; Medium fixes merged at
+  v29 (Wave 32 Tasks 251-253), Lows remain open. Gate unchanged:
+  Task 100 BLOCKED (15/24 at Task 240).
 
 ## Wave 31 — templates batch of four (Task 244, 2026-12-28)
 

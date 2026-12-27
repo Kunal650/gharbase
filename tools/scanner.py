@@ -304,18 +304,24 @@ def scan_text(text: str, source: str = "<text>", *,
     that one line. Ledger scanning passes allow_exemptions=False, so entry
     text can never exempt itself (audit H3)."""
     findings: list[Finding] = []
+    exempted_matches: set[tuple[str, str]] = set()
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = _normalize(raw_line)
         exemption = _exemption_for_line(line) if allow_exemptions else None
 
         exempted = {"used": False}
 
-        def exempt(pattern: str, end: int) -> bool:
+        def exempt(pattern: str, end: int, value: str = "") -> bool:
             # Audit2 Low 18: one marker exempts ONE match, not every
             # match of that pattern on the line.
             if exemption is not None and exemption[0] == pattern \
                     and end <= exemption[1] and not exempted["used"]:
                 exempted["used"] = True
+                # Audit7 M4: remember the exempted match so the
+                # cross-line re-scan below does not re-report this
+                # one documented example -- and only this one.
+                if value:
+                    exempted_matches.add((pattern, _redact(value)))
                 return True
             return False
 
@@ -331,7 +337,7 @@ def scan_text(text: str, source: str = "<text>", *,
                                 "india-aadhaar", "india-mobile", "upi-id"):
                     key_spans.append((m.start(), m.end()))
                 if (allow_fixtures and _is_allowlisted(name, m.group(0))) \
-                        or exempt(name, m.end()):
+                        or exempt(name, m.end(), m.group(0)):
                     continue
                 if name in _DIGIT_SHAPE_PATTERNS and \
                         _inside_hex_token(line, m.start(), m.end()):
@@ -357,15 +363,21 @@ def scan_text(text: str, source: str = "<text>", *,
     # A key split across lines (audit2 M13) evades every per-line
     # pattern. Re-scan the newline-joined normalized text for key
     # shapes only, and report shapes not already found on one line.
-    if "\n" in text and not allow_exemptions:
+    # Audit7 M4: this runs in the default (docs) scan too -- an
+    # exemption suppresses only its own single-line match (tracked
+    # above), it never disables the whole cross-line pass.
+    if "\n" in text:
         joined = _normalize(text).replace("\r", "").replace("\n", "")
-        seen = {(f.pattern, f.redacted) for f in findings}
+        seen = {(f.pattern, f.redacted) for f in findings} \
+            | exempted_matches
         for name, rx in _PATTERNS:
             if name in _DIGIT_SHAPE_PATTERNS or name in (
                     "india-pan", "upi-id", "credential-assignment",
                     "labelled-hex-secret", "connection-string-password"):
                 continue
             for m in rx.finditer(joined):
+                if allow_fixtures and _is_allowlisted(name, m.group(0)):
+                    continue
                 key = (name, _redact(m.group(0)))
                 if key not in seen:
                     seen.add(key)

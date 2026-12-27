@@ -70,7 +70,6 @@ and no quota is consumed.
 from __future__ import annotations
 
 import codecs
-import csv
 import io
 import hashlib
 import os
@@ -914,29 +913,49 @@ class UploadJail:
         return UploadJail._csv_stream_has_formula(
             lambda: io.StringIO(text))
 
+    # Audit7 data-M6: ONE delimiter-agnostic pass. The old check
+    # decompressed + csv-parsed every inner CSV four times (once
+    # per delimiter); ~90 MB of inner CSV at the archive caps was
+    # ~80 s of GIL-holding parse in the request thread. A formula
+    # cell starts at a line start or after any of , ; tab | (the
+    # union the four passes checked), optionally quoted, after
+    # the same lead junk cell_is_formula strips. +/- cells are
+    # captured to the next delimiter and judged by the shared
+    # predicate, so signed numbers stay allowed.
+    _CSV_FORMULA_RE = re.compile(
+        r"(?:^|[,;\t|])[\"']?"
+        r"[ \x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\u00ad"
+        r"\u00a0\u1680\u2000-\u200f\u2028\u2029\u202a-\u202f"
+        r"\u205f\u2060-\u2064\u2066-\u2069\u3000]*[\"']?"
+        r"([=@|]|[+-][^,;\t|\"\r\n]*)")
+    _CSV_HUGE_CELL_RE = re.compile(r"[^,;\t|\r\n]{131073,}")
+
     @staticmethod
     def _csv_stream_check(open_text) -> Optional[str]:
-        """Stream a CSV (one bounded pass per delimiter).
+        """Stream a CSV in ONE bounded pass (Audit7 data-M6).
 
         Returns "formula" for any cell the shared cell_is_formula
-        predicate flags (exactly the export rule, Audit5 M4),
-        "too_large" when one cell passes Python csv's field limit
-        (Audit6 L6b: that cell also passes the import cell cap, so
-        say so honestly instead of blaming a formula), else None.
-        Unparseable CSV: "formula" (refuse, do not guess)."""
-        for delimiter in (",", ";", "\t", "|"):
-            try:
-                with open_text() as handle:
-                    for row in csv.reader(handle, delimiter=delimiter):
-                        for cell in row:
-                            if cell_is_formula(cell):
-                                return "formula"
-            except csv.Error as exc:
-                if "field larger than field limit" in str(exc):
-                    return "too_large"
-                return "formula"
-            except UnicodeDecodeError:
-                return "formula"
+        predicate flags under any delimiter (exactly the export
+        rule, Audit5 M4), "too_large" when one cell passes Python
+        csv's field limit (Audit6 L6b: that cell also passes the
+        import cell cap, so say so honestly instead of blaming a
+        formula), else None. Unreadable/non-UTF-8/NUL content:
+        "formula" (refuse, do not guess). ``open_text`` is called
+        exactly once.
+        """
+        try:
+            with open_text() as handle:
+                for line in handle:
+                    if "\x00" in line:
+                        return "formula"
+                    for match in UploadJail._CSV_FORMULA_RE.finditer(line):
+                        cell = match.group(1)
+                        if cell[0] in "=@|" or cell_is_formula(cell):
+                            return "formula"
+                    if UploadJail._CSV_HUGE_CELL_RE.search(line):
+                        return "too_large"
+        except UnicodeDecodeError:
+            return "formula"
         return None
 
     @staticmethod
@@ -1096,6 +1115,12 @@ class UploadJail:
             _dir_paths: set[str] = set()
             total_uncompressed = 0
             total_compressed = 0
+            # Audit7 data-M6: bound total inner CSV/text bytes the
+            # formula scan must chew through per archive, however
+            # many entries carry them. Refuse (never skip the scan)
+            # past the cap; split the archive instead.
+            scanned_inner_bytes = 0
+            max_scanned_inner = 4 * self.max_file_bytes
             for entry in entries:
                 name = entry.filename
                 if (
@@ -1187,6 +1212,12 @@ class UploadJail:
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )
+                    if inner_ext in (".csv", ".txt"):
+                        scanned_inner_bytes += entry.file_size
+                        if scanned_inner_bytes > max_scanned_inner:
+                            raise UnsafeArchiveError(
+                                "too much CSV/text inside archive to "
+                                "validate safely; split the archive")
                     if inner_ext == ".csv":
                         # Audit L4 + Audit5 M3: same formula rule
                         # inside archives, streamed and byte-capped

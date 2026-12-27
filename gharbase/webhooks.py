@@ -190,6 +190,24 @@ _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
     "2001:db8::/32", "3fff::/20"))
 
 
+
+def _hidden_field_set(value) -> set:
+    """Audit7 M3: hidden_fields as a plain string satisfies
+    Sequence[str] but set("secret_col") is a set of characters, so
+    the named field was delivered. str/bytes (and non-str items)
+    fail closed to {"*"} -- id only, never the hidden value."""
+    if value is None:
+        return set()
+    if isinstance(value, (str, bytes)):
+        return {"*"}
+    try:
+        items = set(value)
+    except TypeError:
+        return {"*"}
+    if not all(isinstance(item, str) for item in items):
+        return {"*"}
+    return items
+
 class WebhookError(Exception):
     """Refused/invalid webhook operation. ``code`` maps to HTTP."""
 
@@ -1209,10 +1227,7 @@ class WebhookService:
         if not self.enabled or event not in EVENTS \
                 or not isinstance(row_data, dict):
             return {"enqueued": 0, "dropped": 0}
-        try:
-            hidden = set(hidden_fields or ())
-        except TypeError:
-            hidden = {"*"}  # fail closed: id only
+        hidden = _hidden_field_set(hidden_fields)
         now = self._clock()
         event_id = uuid.uuid4().hex
         enqueued = dropped = 0
@@ -1540,8 +1555,8 @@ class WebhookService:
         hidden: set = set()
         if self._hidden_fields_fn is not None:
             try:
-                hidden = set(self._hidden_fields_fn(
-                    row["table_name"]) or ())
+                hidden = _hidden_field_set(
+                    self._hidden_fields_fn(row["table_name"]))
             except Exception:
                 hidden = {"*"}  # fail closed: id only
         data = payload.get("data")

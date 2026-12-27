@@ -145,12 +145,14 @@ class HttpExportTest(unittest.TestCase):
     def make_member(self, admin):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/auth/users",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD})
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         client = Client(self.app)
         status, headers, parsed, _ = client.request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 200, parsed)
         client.adopt(headers, parsed)

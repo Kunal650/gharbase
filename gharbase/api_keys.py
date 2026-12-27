@@ -883,12 +883,25 @@ def revoke_all_api_keys_in_db(db_path, now: Optional[float] = None) -> int:
             " AND name = 'api_keys'").fetchone()
         if not has_keys:
             return 0
-        cursor = conn.execute(
-            "UPDATE api_keys SET revoked_at = ?"
-            " WHERE revoked_at IS NULL",
-            (time.time() if now is None else now,))
-        revoked = cursor.rowcount
-        conn.execute("DELETE FROM api_key_rate_events")
+        # Audit7 M1: a schema-variant (legacy/hand-made) DB may lack
+        # revoked_at and/or api_key_rate_events. Crashing here rolled
+        # back every revocation and resurrected live keys. Check
+        # columns/tables first; a key table with no revoked_at column
+        # cannot mark keys dead, so its rows are deleted instead.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(api_keys)")}
+        if "revoked_at" in cols:
+            cursor = conn.execute(
+                "UPDATE api_keys SET revoked_at = ?"
+                " WHERE revoked_at IS NULL",
+                (time.time() if now is None else now,))
+            revoked = cursor.rowcount
+        else:
+            revoked = conn.execute(
+                "DELETE FROM api_keys").rowcount
+        if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                " AND name = 'api_key_rate_events'").fetchone():
+            conn.execute("DELETE FROM api_key_rate_events")
         conn.commit()
         return revoked
     finally:

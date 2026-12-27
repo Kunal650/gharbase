@@ -121,12 +121,22 @@ PRESETS: dict[str, Rule] = {
     "webhook_manage": Rule(limit=30, window_seconds=60),  # webhook create/update/test, per user + IP (Task 117)
     "search_hi": Rule(limit=30, window_seconds=60),  # Audit3 S-1 / Task 140, per user + IP
     "report_manage": Rule(limit=30, window_seconds=60),  # Audit4 L5 report schedule/run-now, per user + IP
+    # Audit7 M6: backup create/verify/restore and job enqueue are
+    # heavy (full copy + self-verify, scrypt, decompress) -- a stolen
+    # admin session must not loop them at machine speed.
+    "backup_manage": Rule(limit=10, window_seconds=60 * 60),  # per user + IP
+    "job_manage": Rule(limit=30, window_seconds=60),  # job enqueue, per user + IP
     "reference_options": Rule(limit=120, window_seconds=60),  # Audit4 L6 picker, per user + IP
     # Audit6 L2: failed authentication attempts (invalid session
     # cookie / Bearer key / scope-denied key) are charged per IP.
     # Only failures consume it, so a valid caller behind the same
     # NAT is never locked out by a prober; 60/min matches api_anon.
     "auth_failure": Rule(limit=60, window_seconds=60),
+    # Audit7 M2: denied-audit appends are capped per IP + action
+    # (app.py charges "denied_audit:<action>" with this rule), so
+    # unauthenticated junk cannot grow the hash-chained audit log
+    # one row per request. First denials still record.
+    "denied_audit": Rule(limit=5, window_seconds=10 * 60),
 }
 
 

@@ -196,7 +196,7 @@
     <p class="note" data-i18n="tables_note">अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।</p>
     <div id="quota-card" class="card quota-card">
       <h3 data-i18n="quota_title">जगह की सीमा (Quota)</h3>
-      <p class="note" data-i18n="quota_note">तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text चार गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।</p>
+      <p class="note" data-i18n="quota_note">तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text ज़्यादा गिना जाता है — खोज+सूची (indexed) वाला 16 गुना, सिर्फ़ खोज वाला 12 गुना, सिर्फ़ सूची वाला 4 गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।</p>
       <div id="quota-body" aria-live="polite"><p class="note" data-i18n="quota_loading">गिनती लोड हो रही है…</p></div>
       <button type="button" id="quota-refresh" class="btn ghost" data-i18n="quota_refresh">फिर गिनो</button>
     </div>

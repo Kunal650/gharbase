@@ -192,7 +192,8 @@ class RevocationHttpTest(unittest.TestCase):
     def make_member(self, admin):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/auth/users",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD})
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         return self.login(MEMBER_EMAIL, MEMBER_PASSWORD)
 
@@ -232,8 +233,10 @@ class RevocationHttpTest(unittest.TestCase):
         key_id, raw_key = self.make_key(member)
         self.assertEqual(self.key_write_status(raw_key)[0], 201)
 
+        # Audit7 M1: cross-owner revoke needs admin step-up
         status, _, parsed, _ = admin.request(
-            "DELETE", f"/api/v1/api-keys/{key_id}", {})
+            "DELETE", f"/api/v1/api-keys/{key_id}",
+            {"admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         self.assertEqual(self.key_write_status(raw_key)[0], 401)
 
@@ -268,8 +271,10 @@ class RevocationHttpTest(unittest.TestCase):
         self.assertEqual(status, 200)
 
         # ...then the key leaks and is revoked...
+        # Audit7 M1: cross-owner revoke needs admin step-up
         status, _, parsed, _ = admin.request(
-            "DELETE", f"/api/v1/api-keys/{key_id}", {})
+            "DELETE", f"/api/v1/api-keys/{key_id}",
+            {"admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         self.assertEqual(self.key_write_status(raw_key)[0], 401)
 

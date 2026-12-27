@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 206 / 10,000 (2.06%)
+Tasks passed: 212 / 10,000 (2.12%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 248, Wave 31, including 9 padding-audit
+entries through Task 256, Wave 32, including 9 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -178,10 +178,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 249 canonical merge v28 (Wave 32, uncounted
-routine merge): Wave 31 branches (Audit7, 4-template batch to 34
-templates, Hindi guides 33-36, git history scan 18/18 clean,
-load v6, quota UI) merged into the Task 241 merge v27, which
+This tree is the Task 257 canonical merge v29 (Wave 33, uncounted
+routine merge): Wave 32 branches (Audit7 Medium fixes Tasks
+251-253, Audit7 re-audit, search_hi fallback byte budget,
+browser QA5) merged into the Task 249 merge v28, which merged
+the Wave 31 branches into the Task 241 merge v27, which
 merged the Wave 30 branches (Audit6 Lows batches 1-2, Audit6
 final re-audit, 4-template batch to 30 templates, browser QA4,
 gate re-check 2) into the Task 233 merge v26, which merged the
@@ -211,13 +212,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(206/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
+(212/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v27 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v28 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -233,8 +234,9 @@ Mediums are fixed in this tree (Tasks 227–229, re-audit
 this tree (Tasks 235–236, final re-audit
 `docs/audits/AUDIT6-FINAL-REAUDIT.md`). Audit7 (Wave 31 Task 243:
 0 Critical / 0 High / 14 Medium / 28 Low,
-`docs/audits/AUDIT7.md`) findings are open in this tree — fixes
-are Wave 32 work. Board ledger search (Task 232) and the quota
+`docs/audits/AUDIT7.md`) Mediums are fixed in this tree
+(Tasks 251–253, re-audit `docs/audits/AUDIT7-REAUDIT.md`);
+Audit7 Lows (28) remain open (Wave 33 work). Board ledger search (Task 232) and the quota
 dashboard card (Task 248) are in this tree. The gate
 re-check 2 (Task 240) records 15 PASS / 9 OPEN, launch still
 BLOCKED. The public
@@ -307,7 +309,7 @@ pushed repo).
   Wave 28 Task 219 Audit6: 0 Critical / 0 High / 9 Medium /
   37 Low, Mediums fixed Tasks 227–229, Lows fixed Tasks 235–236, see `docs/audits/AUDIT6.md`; and
   Wave 31 Task 243 Audit7: 0 Critical / 0 High / 14 Medium /
-  28 Low, findings open, see `docs/audits/AUDIT7.md`). None is an external audit. This is
+  28 Low, Mediums fixed Tasks 251–253, Lows open, see `docs/audits/AUDIT7.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

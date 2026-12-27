@@ -2037,14 +2037,31 @@ class GharBaseApp:
         delivery, so an admin-written row cannot leak hidden columns
         or a foreign owner_id to members (Task 74, audit H2)."""
         data = {"table": table, "row": row}
+        owner = row.get("owner_id")
         try:
             self.bus.publish(f"table.{table}", data, event_type)
-            owner = row.get("owner_id")
             if owner:
                 self.bus.publish(f"table.{table}.owner.{owner}", data,
                                  event_type)
         except RealtimeError:
-            log.warning("row event publish failed for table %s", table)
+            # Audit7 data-M5: a legal wide row (>64 KiB payload) was
+            # silently dropped, leaving SSE subscribers stale with
+            # no signal. Publish a redacted stub through the same
+            # per-subscriber filter instead: id (+owner for the
+            # filter) and truncated=True, so clients refetch the
+            # row. Hooks/webhooks below still get the full row.
+            stub_row = {"id": row.get("id"), "truncated": True}
+            if owner:
+                stub_row["owner_id"] = owner
+            stub = {"table": table, "row": stub_row}
+            try:
+                self.bus.publish(f"table.{table}", stub, event_type)
+                if owner:
+                    self.bus.publish(
+                        f"table.{table}.owner.{owner}", stub, event_type)
+            except RealtimeError:
+                log.warning("row event publish failed for table %s",
+                            table)
         # Task 109: after-commit hooks, failure-isolated; dispatch
         # never raises and a hook failure never undoes the write.
         self.hooks.dispatch(table, event_type, row, actor=actor)
@@ -2129,7 +2146,9 @@ class GharBaseApp:
             if desc["owner_only"] and not actor.is_admin:
                 if owner is None or str(owner) != actor.user_id:
                     return None
-            allowed = {"id", "created_at", "updated_at"}
+            # "truncated" is the Audit7 data-M5 oversize stub flag;
+            # it carries no row contents, only "refetch this id".
+            allowed = {"id", "created_at", "updated_at", "truncated"}
             allowed.update(col["name"] for col in desc["columns"])
             if actor.is_admin or (owner is not None
                                   and str(owner) == actor.user_id):
@@ -2623,6 +2642,14 @@ def _make_handler(app: GharBaseApp):
                 raise _err(400, "bad_json", "JSON body must be an object.")
             return payload
 
+        def _read_optional_json(self) -> dict:
+            """JSON body if one was sent, else {} (Audit7 M1: DELETE /
+            rotate gained an optional step-up password body; existing
+            no-body callers keep working)."""
+            if not self.headers.get("Content-Length"):
+                return {}
+            return self._read_json()
+
         # -- session / CSRF ---------------------------------------------------
         def _session_token(self) -> str | None:
             # Audit2 Low 1: in secure mode ONLY the __Host- cookie is
@@ -2666,11 +2693,63 @@ def _make_handler(app: GharBaseApp):
                            "Ye sirf admin kar sakta hai.")
             return user, token
 
+        def _denied_audit_allowed(self, action: str,
+                                  user_id=None) -> bool:
+            """Audit7 M2: denied-audit appends are capped per IP +
+            action (denied_audit preset, 5/10min). Unauthenticated
+            junk (login/MFA 429s, reports/webhooks 401s) previously
+            appended one hash-chained row per request, unrated --
+            disk-fill / dilution. First denials still record; past
+            the cap the append is skipped and the original refusal
+            surfaces unchanged. Limiter failure also skips the
+            append rather than masking the refusal."""
+            rule = app.rate_rules.get("denied_audit") or Rule(
+                limit=5, window_seconds=10 * 60)
+            try:
+                decision = app.limiter.check_request(
+                    f"denied_audit:{action}", ip=self._client_ip(),
+                    user_id=user_id, rule=rule)
+            except Exception:
+                return False
+            return decision.allowed
+
+        def _audit_denied_capped(self, actor: str, action: str,
+                                 result: str, target: str = "",
+                                 details: dict | None = None,
+                                 user_id=None) -> None:
+            if self._denied_audit_allowed(action, user_id=user_id):
+                app.audit_event(actor, action, result, target=target,
+                                details=details or {})
+
+        def _require_step_up(self, user: dict, body: dict, action: str,
+                             target: str = "",
+                             details: dict | None = None) -> None:
+            """Audit7 M1: one shared password step-up for every
+            credential act a stolen admin session could use to
+            persist or lock responders out (user creation any role,
+            cross-owner / admin-scoped / never-expiring key mint or
+            rotate, cross-owner key revoke, admin deactivate /
+            activate). Session + CSRF alone never suffices; the
+            acting admin's own current password is required and a
+            failed attempt is audited as denied."""
+            # Only admin_password: on user-create, "password" is the
+            # NEW user's password and must never double as step-up.
+            supplied = body.get("admin_password", "")
+            try:
+                app.auth.verify_user_password(user["id"], supplied)
+            except Exception:
+                app.audit_event(
+                    user["email"], action, "denied", target=target,
+                    details={**(details or {}),
+                             "reason": "step_up_failed"})
+                raise
+
         def _audit_denied(self, action: str, reason: str,
                           target: str = "") -> None:
             """Audit4 L4: one denied entry per refused admin-route /
             SSRF / force / picker-scope attempt. Actor + route class
-            + reason class only -- never URL, query or secret."""
+            + reason class only -- never URL, query or secret.
+            Audit7 M2: appends capped per IP + action."""
             actor = "anonymous"
             token = self._session_token()
             user = app.auth.validate_session(token) if token else None
@@ -2678,9 +2757,10 @@ def _make_handler(app: GharBaseApp):
                 actor = user["email"]
             elif self.headers.get("Authorization"):
                 actor = "api_key"
-            app.audit_event(actor, action, "denied", target=target,
-                            details={"reason": reason,
-                                     "method": self.command})
+            self._audit_denied_capped(
+                actor, action, "denied", target=target,
+                details={"reason": reason, "method": self.command},
+                user_id=user["id"] if user is not None else None)
 
         # -- trusted proxy (Task 34; proxy.py has the design) ----------
         def _peer_ip(self) -> str:
@@ -3084,8 +3164,11 @@ def _make_handler(app: GharBaseApp):
                     try:
                         app.rate_check("login", ip=self._client_ip())
                     except ApiError:
-                        app.audit_event(actor_label, "auth.login", "denied",
-                                        details={"reason": "rate_limited"})
+                        # Audit7 M2: capped -- junk past the login
+                        # bucket must not append one audit row each.
+                        self._audit_denied_capped(
+                            actor_label, "auth.login", "denied",
+                            details={"reason": "rate_limited"})
                         raise
                     try:
                         result = app.auth.authenticate(
@@ -3135,9 +3218,9 @@ def _make_handler(app: GharBaseApp):
                     try:
                         app.rate_check("mfa", ip=self._client_ip())
                     except ApiError:
-                        app.audit_event("anonymous", "auth.mfa", "denied",
-                                        details={"reason":
-                                                 "rate_limited"})
+                        self._audit_denied_capped(
+                            "anonymous", "auth.mfa", "denied",
+                            details={"reason": "rate_limited"})
                         raise
                     try:
                         result = app.auth.complete_mfa_login(
@@ -3400,7 +3483,7 @@ def _make_handler(app: GharBaseApp):
                         and method == "POST":
                     user, token = self._require_admin()
                     self._check_csrf(token)
-                    self._read_body(cfg.max_body_bytes)
+                    body = self._read_optional_json()
                     app.rate_check("credential_change",
                                    ip=self._client_ip(),
                                    user_id=user["id"])
@@ -3412,6 +3495,14 @@ def _make_handler(app: GharBaseApp):
                     target = app.auth.get_user(target_id)
                     if target is None:
                         raise _err(404, "not_found", "User not found.")
+                    if target["role"] == "admin" \
+                            and target_id != user["id"]:
+                        # Audit7 M1: locking out / reviving another
+                        # admin needs the acting admin's password,
+                        # not just a (possibly stolen) session.
+                        self._require_step_up(
+                            user, body, f"user.{rest[3]}",
+                            target=f"user:{target_id}")
                     if rest[3] == "deactivate":
                         if target_id == user["id"]:
                             raise _err(400, "validation",
@@ -3452,26 +3543,20 @@ def _make_handler(app: GharBaseApp):
                     self._check_csrf(token)
                     body = self._read_json()
                     role = body.get("role", "user")
-                    # Audit6 M1: user creation is a credential act --
-                    # rate it like deactivate/activate, and minting
-                    # another ADMIN additionally needs the acting
-                    # admin's own password (step-up), so a stolen
-                    # admin session cannot persist past password
-                    # change / logout-all by minting a fresh admin.
+                    # Audit6 M1 + Audit7 M1: user creation of ANY
+                    # role is a credential act -- rate it like
+                    # deactivate/activate, and minting any login
+                    # (admin or member) needs the acting admin's
+                    # own password (step-up), so a stolen admin
+                    # session cannot persist past password change /
+                    # logout-all by planting a fresh login.
                     app.rate_check("credential_change",
                                    ip=self._client_ip(),
                                    user_id=user["id"])
-                    if role == "admin":
-                        try:
-                            app.auth.verify_user_password(
-                                user["id"],
-                                body.get("admin_password", ""))
-                        except Exception:
-                            app.audit_event(
-                                user["email"], "user.create", "denied",
-                                details={"role": "admin",
-                                         "reason": "step_up_failed"})
-                            raise
+                    self._require_step_up(
+                        user, body, "user.create",
+                        details={"role": role if isinstance(role, str)
+                                 else "invalid"})
                     with app._write_lock:
                         created = app.auth.create_user(
                             body.get("email", ""), body.get("password", ""),
@@ -4022,7 +4107,26 @@ def _make_handler(app: GharBaseApp):
                                         started)
                     errors = list(plan["errors"])
                     error_count = plan["error_count"]
-                    imported: list[dict] = []
+                    # Audit7 data-M1/M3: track ids only, never the
+                    # full imported rows (wide defaults made the
+                    # retained list the memory peak). Landed rows
+                    # are fetched + published one at a time, so a
+                    # quota stop mid-import has already published +
+                    # can audit exactly what landed -- never a 413
+                    # that implies nothing landed while rows did.
+                    imported_ids: list[int] = []
+                    quota_exceeded = False
+                    not_attempted = 0
+                    webhook_enqueued = 0
+
+                    def _publish_imported(row: dict) -> None:
+                        nonlocal webhook_enqueued
+                        result = app.publish_row_event(
+                            name, "row.created", row,
+                            actor=str(user["id"]),
+                            defer_deliver_job=True)
+                        webhook_enqueued += result.get("enqueued", 0)
+
                     if mode == "all_or_nothing" and error_count:
                         app.audit_event(
                             user["email"], "data.import", "error",
@@ -4037,17 +4141,47 @@ def _make_handler(app: GharBaseApp):
                     try:
                         with app._write_lock:
                             if mode == "all_or_nothing":
-                                imported = app.tables.insert_many(
+                                receipts = app.tables.insert_many(
                                     name,
                                     [row for _ln, row
                                      in plan["valid_rows"]],
-                                    actor)
+                                    actor, return_ids_only=True)
+                                imported_ids = [r["id"]
+                                                for r in receipts]
                             else:
-                                for line, row in plan["valid_rows"]:
+                                valid = plan["valid_rows"]
+                                for index, (line, row) in enumerate(valid):
                                     try:
-                                        imported.append(
-                                            app.tables.insert(
-                                                name, row, actor))
+                                        landed = app.tables.insert(
+                                            name, row, actor)
+                                    except TableQuotaExceeded as exc:
+                                        # Stop at the cap: earlier rows
+                                        # landed and are published
+                                        # below; the rest were not
+                                        # attempted. Report partial
+                                        # honestly instead of 413.
+                                        quota_exceeded = True
+                                        not_attempted = \
+                                            len(valid) - index
+                                        error_count += 1
+                                        if len(errors) < 100:
+                                            errors.append({
+                                                "row": line,
+                                                "header": None,
+                                                "column": None,
+                                                "value": None,
+                                                "message_en": str(exc),
+                                                "message_hi":
+                                                    "जगह की सीमा (quota) "
+                                                    "पूरी हो गई; इससे "
+                                                    "पहले वाली rows "
+                                                    "import हो चुकी हैं, "
+                                                    "बाकी नहीं हुईं। "
+                                                    "पुराना data मिटाकर "
+                                                    "या admin से बोलकर "
+                                                    "बाकी rows फिर "
+                                                    "import करो।"})
+                                        break
                                     except (ConflictError,
                                             TableValidation) as exc:
                                         error_count += 1
@@ -4064,6 +4198,8 @@ def _make_handler(app: GharBaseApp):
                                                     "column की value "
                                                     "पहले से है या data "
                                                     "सही नहीं है।"})
+                                    else:
+                                        imported_ids.append(landed["id"])
                     except ConflictError:
                         # all_or_nothing: insert_many rolled back.
                         error_count += 1
@@ -4094,20 +4230,34 @@ def _make_handler(app: GharBaseApp):
                         app.audit_event(user["email"], "data.import",
                                         "denied", target=f"table:{name}")
                         raise
-                    app.publish_rows_bulk(
-                        name, "row.created", imported,
-                        actor=str(user["id"]))
+                    # Fetch + publish one row at a time (M3, both
+                    # modes), outside the write lock; a quota-stopped
+                    # import publishes exactly what landed (M1).
+                    for row_id in imported_ids:
+                        try:
+                            landed = app.tables.get(name, row_id, actor)
+                        except Exception:
+                            landed = {"id": row_id}
+                        _publish_imported(landed)
+                    if webhook_enqueued:
+                        app.enqueue_webhook_deliver_job()
                     app.audit_event(
-                        user["email"], "data.import", "success",
+                        user["email"], "data.import",
+                        "success" if imported_ids or not quota_exceeded
+                        else "error",
                         target=f"table:{name}",
                         details={"mode": mode,
-                                 "imported": len(imported),
+                                 "imported": len(imported_ids),
                                  "errors": error_count,
-                                 "total_rows": plan["total_rows"]})
+                                 "total_rows": plan["total_rows"],
+                                 "quota_exceeded": quota_exceeded,
+                                 "not_attempted": not_attempted})
                     public.update({
-                        "mode": mode, "imported": len(imported),
-                        "imported_ids": [r["id"] for r in imported],
-                        "errors": errors, "error_count": error_count})
+                        "mode": mode, "imported": len(imported_ids),
+                        "imported_ids": imported_ids,
+                        "errors": errors, "error_count": error_count,
+                        "quota_exceeded": quota_exceeded,
+                        "not_attempted": not_attempted})
                     return self._ok(200, {"import": public}, started)
                 if len(rest) == 3 and rest[2] == "rows" and method == "GET":
                     user, actor = self._actor(mutating=False,
@@ -4507,6 +4657,8 @@ def _make_handler(app: GharBaseApp):
         def _backup_route(self, rest, method, started):
             if len(rest) == 1 and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 self._read_body(cfg.max_body_bytes)
                 return self._ok(201, {"backup": app.create_backup_file(
                     actor=user["email"])}, started)
@@ -4515,6 +4667,8 @@ def _make_handler(app: GharBaseApp):
                 # body (never a query string, never logged); weak
                 # password / missing libsodium refuse before any write.
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 return self._ok(201, {"backup":
                     app.create_encrypted_backup_file(
@@ -4550,6 +4704,8 @@ def _make_handler(app: GharBaseApp):
                     started)
             if rest == ["backup", "schedule"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 return self._ok(200, {"schedule":
                     app.set_backup_schedule(body, actor=user["email"])},
@@ -4557,6 +4713,8 @@ def _make_handler(app: GharBaseApp):
             if rest == ["backup", "schedule", "run"] \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 self._read_body(cfg.max_body_bytes)
                 return self._ok(202, app.run_backup_schedule_now(
                     actor=user["email"]), started)
@@ -4564,6 +4722,8 @@ def _make_handler(app: GharBaseApp):
             # restore only with the explicit confirmation header.
             if rest == ["backup", "restore", "verify"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
@@ -4579,6 +4739,8 @@ def _make_handler(app: GharBaseApp):
                 return self._ok(200, {"backup": summary}, started)
             if rest == ["backup", "restore"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 if self.headers.get("X-Confirm-Restore") != \
                         RESTORE_CONFIRMATION:
                     # Refuse before reading the (possibly huge) body.
@@ -4599,16 +4761,22 @@ def _make_handler(app: GharBaseApp):
                                     secure=app.secure_cookies)})
             if len(rest) == 3 and rest[2] == "verify" and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 return self._ok(200, {"backup": app.verify_backup_file(
                     rest[1])}, started)
             if len(rest) == 3 and rest[2] == "verify" and method == "POST":
                 # Encrypted file verify: password in JSON body.
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 return self._ok(200, {"backup": app.verify_backup_file(
                     rest[1], password=body.get("password"))}, started)
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 return self._ok(201, {"restore": app.restore_backup_file(
                     rest[1], actor=user["email"],
@@ -4674,6 +4842,8 @@ def _make_handler(app: GharBaseApp):
                 }, started)
             if len(rest) == 2 and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("job_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 job_id = app.jobs.enqueue(rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
@@ -4714,6 +4884,31 @@ def _make_handler(app: GharBaseApp):
                         body["rate_limit_per_minute"]
                 if body.get("owner_id") is not None:
                     kwargs["owner_id"] = str(body["owner_id"])
+                # Audit7 M1: cross-owner, admin-scoped, or
+                # never-expiring keys are persistence credentials --
+                # minting one needs the acting user's own password,
+                # not just a (possibly stolen) session. Own finite
+                # read/write keys stay session-only.
+                _scopes = body.get("scopes") or []
+                _admin_scoped = isinstance(_scopes, (list, tuple)) \
+                    and any(isinstance(sc, str)
+                            and sc.startswith("admin:")
+                            for sc in _scopes)
+                _cross_owner = body.get("owner_id") is not None \
+                    and str(body["owner_id"]).lstrip("0") \
+                    != str(user["id"])
+                _never = "ttl_seconds" in body \
+                    and body["ttl_seconds"] is None
+                if user["role"] == "admin" and (
+                        _admin_scoped or _cross_owner or _never):
+                    # Members get the api_keys caps refusal (400)
+                    # instead: their password could never authorise
+                    # an admin-scoped / cross-owner / immortal key.
+                    self._require_step_up(
+                        user, body, "api_key.create",
+                        details={"cross_owner": bool(_cross_owner),
+                                 "admin_scoped": bool(_admin_scoped),
+                                 "never_expires": bool(_never)})
                 created = app.api_keys.create_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"),
@@ -4740,9 +4935,19 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 2 and method == "DELETE":
                 user, token = self._require_user()
                 self._check_csrf(token)
-                self._read_body(cfg.max_body_bytes)
+                body = self._read_optional_json()
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit7 M1: revoking ANOTHER owner's key (locking
+                # a responder admin out) needs step-up; own keys
+                # stay session-only (defensive revocation).
+                _existing = app.api_keys.get_key(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"), rest[1])
+                if str(_existing.owner_id) != str(user["id"]):
+                    self._require_step_up(
+                        user, body, "api_key.revoke",
+                        target=f"key:{rest[1]}")
                 info = app.api_keys.revoke_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"), rest[1])
@@ -4751,9 +4956,22 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 3 and rest[2] == "rotate" and method == "POST":
                 user, token = self._require_user()
                 self._check_csrf(token)
-                self._read_body(cfg.max_body_bytes)
+                body = self._read_optional_json()
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit7 M1: rotating a cross-owner, admin-scoped,
+                # or never-expiring key mints a fresh persistence
+                # credential -- step-up required.
+                _existing = app.api_keys.get_key(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"), rest[1])
+                if str(_existing.owner_id) != str(user["id"]) \
+                        or any(sc.startswith("admin:")
+                               for sc in _existing.scopes) \
+                        or _existing.expires_at is None:
+                    self._require_step_up(
+                        user, body, "api_key.rotate",
+                        target=f"key:{rest[1]}")
                 created = app.api_keys.rotate_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"), rest[1])

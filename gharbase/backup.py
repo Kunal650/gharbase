@@ -1158,6 +1158,62 @@ def restore_backup(
 # CLI
 # --------------------------------------------------------------------------
 
+def _revoke_restored_credentials(db_file) -> int:
+    """Kill restored sessions/keys/MFA state, schema-variant safe.
+
+    Audit7 M1: the old inline CLI code deleted from api_key_rate_events
+    unconditionally and assumed mfa_totp columns, so a legacy/hand-made
+    backup crashed AFTER the swap and the uncommitted revocations
+    rolled back -- restored sessions and API keys stayed live. Every
+    table/column is checked first and each table commits separately,
+    so one variant table can never resurrect the others. A mfa_totp
+    table without the expected columns is emptied (enrolment dies;
+    safer than a replayable counter). Returns keys revoked.
+    """
+    keys_revoked = 0
+    conn = sqlite3.connect(str(db_file))
+    try:
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for table in ("sessions", "setup_tokens", "mfa_challenges",
+                      # Audit3 M3: recovery codes never survive.
+                      "mfa_recovery_codes"):
+            if table in tables:
+                conn.execute(f'DELETE FROM "{table}"')
+                conn.commit()
+        if "api_keys" in tables:
+            cols = {r[1] for r in
+                    conn.execute("PRAGMA table_info(api_keys)")}
+            if "revoked_at" in cols:
+                keys_revoked = conn.execute(
+                    "UPDATE api_keys SET revoked_at = ?"
+                    " WHERE revoked_at IS NULL",
+                    (time.time(),)).rowcount
+            else:
+                keys_revoked = conn.execute(
+                    "DELETE FROM api_keys").rowcount
+            conn.commit()
+        if "api_key_rate_events" in tables:
+            conn.execute("DELETE FROM api_key_rate_events")
+            conn.commit()
+        if "mfa_totp" in tables:
+            cols = {r[1] for r in
+                    conn.execute("PRAGMA table_info(mfa_totp)")}
+            if {"status", "last_counter"} <= cols:
+                conn.execute(
+                    "DELETE FROM mfa_totp WHERE status != 'active'")
+                conn.execute(
+                    "UPDATE mfa_totp SET last_counter ="
+                    " MAX(last_counter, ?) WHERE status = 'active'",
+                    (int(time.time()) // 30,))
+            else:
+                conn.execute("DELETE FROM mfa_totp")
+            conn.commit()
+    finally:
+        conn.close()
+    return keys_revoked
+
+
 def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="backup",
@@ -1277,42 +1333,7 @@ def _main(argv: list[str] | None = None) -> int:
             db_file = Path(report["database_path"]) if report.get("database_path") else None
             keys_revoked = 0
             if db_file is not None and db_file.is_file():
-                conn = sqlite3.connect(str(db_file))
-                try:
-                    for table in ("sessions", "setup_tokens",
-                                          "mfa_challenges",
-                                          # Audit3 M3: recovery codes
-                                          # never survive a restore.
-                                          "mfa_recovery_codes"):
-                        if conn.execute(
-                                "SELECT 1 FROM sqlite_master"
-                                " WHERE type = 'table' AND name = ?",
-                                (table,)).fetchone():
-                            conn.execute(f"DELETE FROM {table}")
-                    if conn.execute(
-                            "SELECT 1 FROM sqlite_master"
-                            " WHERE type = 'table'"
-                            " AND name = 'api_keys'").fetchone():
-                        keys_revoked = conn.execute(
-                            "UPDATE api_keys SET revoked_at = ?"
-                            " WHERE revoked_at IS NULL",
-                            (time.time(),)).rowcount
-                        conn.execute("DELETE FROM api_key_rate_events")
-                    if conn.execute(
-                            "SELECT 1 FROM sqlite_master"
-                            " WHERE type = 'table'"
-                            " AND name = 'mfa_totp'").fetchone():
-                        conn.execute(
-                            "DELETE FROM mfa_totp"
-                            " WHERE status != 'active'")
-                        conn.execute(
-                            "UPDATE mfa_totp SET last_counter ="
-                            " MAX(last_counter, ?)"
-                            " WHERE status = 'active'",
-                            (int(time.time()) // 30,))
-                    conn.commit()
-                finally:
-                    conn.close()
+                keys_revoked = _revoke_restored_credentials(db_file)
             report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
             report["api_keys_revoked"] = keys_revoked
             print(json.dumps(report, indent=2, ensure_ascii=False))

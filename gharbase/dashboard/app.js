@@ -27,7 +27,7 @@ var STRINGS = {
     "tables_note": "अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।",
     "tables_empty": "अभी कोई तालिका नहीं है। नीचे पहली तालिका बनाओ।",
     "quota_title": "जगह की सीमा (Quota)",
-    "quota_note": "तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text चार गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।",
+    "quota_note": "तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text ज़्यादा गिना जाता है — खोज+सूची (indexed) वाला 16 गुना, सिर्फ़ खोज वाला 12 गुना, सिर्फ़ सूची वाला 4 गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।",
     "quota_loading": "गिनती लोड हो रही है…", "quota_refresh": "फिर गिनो",
     "quota_own_rows": "तुम्हारे rows", "quota_own_bytes": "तुम्हारी गिनती वाली जगह",
     "quota_of": "में से", "quota_no_cap": "कोई सीमा नहीं",
@@ -455,7 +455,7 @@ var STRINGS = {
     "tables_note": "Apna data rakho, REST API auto banegi. Nayi table shuru me sirf admin ke liye khuli rehti hai.",
     "tables_empty": "Abhi koi table nahi hai. Neeche pehli table banao.",
     "quota_title": "Jagah ki seema (Quota)",
-    "quota_note": "Tumhare rows kitni jagah le rahe hain. Ginti wali jagah asli file se thodi zyada gini jati hai — khoj wala text chaar guna (khoj ki copies) aur har row ke 128 bytes. Seema poori hone par naye rows rukenge, purane mitana hamesha chalega.",
+    "quota_note": "Tumhare rows kitni jagah le rahe hain. Ginti wali jagah asli file se thodi zyada gini jati hai — khoj wala text zyada gina jata hai — khoj+suchi (indexed) wala 16 guna, sirf khoj wala 12 guna, sirf suchi wala 4 guna (khoj ki copies) aur har row ke 128 bytes. Seema poori hone par naye rows rukenge, purane mitana hamesha chalega.",
     "quota_loading": "Ginti load ho rahi hai…", "quota_refresh": "Phir gino",
     "quota_own_rows": "Tumhare rows", "quota_own_bytes": "Tumhari ginti wali jagah",
     "quota_of": "mein se", "quota_no_cap": "koi seema nahi",
@@ -883,7 +883,7 @@ var STRINGS = {
     "tables_note": "Store your data; a REST API is generated for you. New tables start admin-only.",
     "tables_empty": "No tables yet. Create the first one below.",
     "quota_title": "Space limit (Quota)",
-    "quota_note": "How much space your rows take. Accounted space counts a bit more than the raw file — searchable text counts four times (search copies) plus 128 bytes per row. When the limit fills, new rows stop; deleting old rows always works.",
+    "quota_note": "How much space your rows take. Accounted space counts a bit more than the raw file — searchable text counts more — searchable+indexed 16 times, searchable-only 12 times, indexed-only 4 times (search copies) plus 128 bytes per row. When the limit fills, new rows stop; deleting old rows always works.",
     "quota_loading": "Loading counts…", "quota_refresh": "Count again",
     "quota_own_rows": "Your rows", "quota_own_bytes": "Your accounted space",
     "quota_of": "of", "quota_no_cap": "no limit",
@@ -1298,6 +1298,7 @@ var state = {
   lang: "hi", user: null, csrf: "", statusState: "checking",
   tables: [], currentTable: null, editingRowId: null,
   rowsPage: 1, rowsPageSize: 10, rowsTotal: 0,
+  rowsOffsets: [0], rowsOffsetUsed: 0,
   rowsSearchColumn: "", rowsSearchQuery: "", rowsSearchMode: "search",
   lastRows: [], lastFiles: [], lastBackups: [], backups: [],
   lastSchedule: null, lastReportSchedule: null,
@@ -2656,18 +2657,25 @@ function renderSearchColumns() {
   }
   el("rows-search-form").hidden = cols.length === 0;
 }
+function resetRowsPaging() {
+  /* Audit7 data-M3: a page can stop early at the server byte
+     budget, so offsets are tracked by rows actually returned,
+     never assumed to be page * pageSize (that would skip rows). */
+  state.rowsPage = 1; state.rowsOffsets = [0]; state.rowsOffsetUsed = 0;
+}
 function renderPagination() {
-  var pages = Math.max(1, Math.ceil(state.rowsTotal / state.rowsPageSize));
-  if (state.rowsPage > pages) state.rowsPage = pages;
-  var from = state.rowsTotal === 0 ? 0
-    : (state.rowsPage - 1) * state.rowsPageSize + 1;
-  var to = Math.min(state.rowsTotal, state.rowsPage * state.rowsPageSize);
+  var shown = state.lastRows ? state.lastRows.length : 0;
+  var hasMore = state.rowsOffsetUsed + shown < state.rowsTotal;
+  var pages = Math.max(1, Math.ceil(state.rowsTotal / state.rowsPageSize),
+    state.rowsPage + (hasMore ? 1 : 0));
+  var from = state.rowsTotal === 0 ? 0 : state.rowsOffsetUsed + 1;
+  var to = Math.min(state.rowsTotal, state.rowsOffsetUsed + shown);
   el("rows-page-info").textContent = t("page_info")
     .replace("{total}", state.rowsTotal).replace("{from}", from)
     .replace("{to}", to).replace("{page}", state.rowsPage)
     .replace("{pages}", pages);
   el("rows-prev").disabled = state.rowsPage <= 1;
-  el("rows-next").disabled = state.rowsPage >= pages;
+  el("rows-next").disabled = !hasMore;
   el("rows-search-clear").hidden = !state.rowsSearchQuery;
 }
 function renderRows(rows) {
@@ -2786,9 +2794,15 @@ function forceDeleteRow(table, row, button) {
 function loadRows() {
   var table = state.currentTable;
   if (!table) return Promise.resolve();
+  var offset = state.rowsOffsets[state.rowsPage - 1];
+  if (typeof offset !== "number") {
+    offset = (state.rowsPage - 1) * state.rowsPageSize;
+    state.rowsOffsets[state.rowsPage - 1] = offset;
+  }
+  state.rowsOffsetUsed = offset;
   var path = "/api/v1/tables/" + encodeURIComponent(table.name) +
     "/rows?limit=" + state.rowsPageSize +
-    "&offset=" + ((state.rowsPage - 1) * state.rowsPageSize);
+    "&offset=" + offset;
   if (state.rowsSearchQuery && state.rowsSearchColumn) {
     // Task 67: default "search" = every word must match, any order;
     // "contains" keeps the old exact-phrase behaviour.
@@ -2810,18 +2824,18 @@ el("rows-search-form").addEventListener("submit", function (event) {
     ? "contains" : el("rows-search-mode").value === "search_hi"
     ? "search_hi" : "search";
   state.rowsSearchQuery = el("rows-search").value.trim();
-  state.rowsPage = 1;
+  resetRowsPaging();
   loadRows().then(function () { el("rows-page-info").focus(); });
 });
 el("rows-search-mode").addEventListener("change", function () {
   state.rowsSearchMode = el("rows-search-mode").value === "contains"
     ? "contains" : el("rows-search-mode").value === "search_hi"
     ? "search_hi" : "search";
-  if (state.rowsSearchQuery) { state.rowsPage = 1; loadRows(); }
+  if (state.rowsSearchQuery) { resetRowsPaging(); loadRows(); }
 });
 el("rows-search-clear").addEventListener("click", function () {
   state.rowsSearchQuery = ""; el("rows-search").value = "";
-  state.rowsPage = 1; loadRows(); el("rows-search").focus();
+  resetRowsPaging(); loadRows(); el("rows-search").focus();
 });
 el("rows-prev").addEventListener("click", function () {
   if (state.rowsPage > 1) {
@@ -2830,15 +2844,16 @@ el("rows-prev").addEventListener("click", function () {
   }
 });
 el("rows-next").addEventListener("click", function () {
-  var pages = Math.max(1, Math.ceil(state.rowsTotal / state.rowsPageSize));
-  if (state.rowsPage < pages) {
+  var shown = state.lastRows ? state.lastRows.length : 0;
+  if (shown > 0 && state.rowsOffsetUsed + shown < state.rowsTotal) {
+    state.rowsOffsets[state.rowsPage] = state.rowsOffsetUsed + shown;
     state.rowsPage += 1;
     loadRows().then(function () { el("rows-page-info").focus(); });
   }
 });
 el("rows-page-size").addEventListener("change", function () {
   state.rowsPageSize = parseInt(el("rows-page-size").value, 10) || 10;
-  state.rowsPage = 1; loadRows();
+  resetRowsPaging(); loadRows();
 });
 /* ---------------- reference picker (Task 116) ----------------
    Search + label list for reference columns, backed by the
@@ -3086,6 +3101,7 @@ el("row-form").addEventListener("submit", function (event) {
       /* New rows sort last by id: jump to the page that will hold it. */
       state.rowsPage = Math.max(1,
         Math.ceil((state.rowsTotal + 1) / state.rowsPageSize));
+      state.rowsOffsets = [0];
     }
     return loadRows();
   }).catch(function (e) { handleErr(e, true); });
@@ -3200,7 +3216,7 @@ el("csv-import-btn").addEventListener("click", function () {
       el("csv-result").textContent = plan.imported > 0
         ? t("csv_done").replace("{n}", plan.imported)
         : t("csv_none_imported");
-      if (plan.imported > 0) { state.rowsPage = 1; return loadRows(); }
+      if (plan.imported > 0) { resetRowsPaging(); return loadRows(); }
     }).catch(function (e) { handleErr(e, true); });
 });
 
@@ -3909,8 +3925,20 @@ function renderKeys(keys) {
       rotateBtn.setAttribute("aria-label", t("key_rotate") + ": " + (key.name || ""));
       rotateBtn.addEventListener("click", function () {
         if (!window.confirm(t("confirm_rotate_key"))) return;
+        var payload = {};
+        var crossOwner = state.user &&
+          String(key.owner_id) !== String(state.user.id);
+        var adminScoped = (key.scopes || []).some(function (sc) {
+          return String(sc).indexOf("admin:") === 0; });
+        if (crossOwner || adminScoped || !key.expires_at) {
+          /* Audit7 M1 step-up. */
+          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          if (!pw) return;
+          payload.admin_password = pw;
+        }
         busy(rotateBtn, api("POST",
-            "/api/v1/api-keys/" + encodeURIComponent(key.id) + "/rotate", {}))
+            "/api/v1/api-keys/" + encodeURIComponent(key.id) + "/rotate",
+            payload))
           .then(function (data) { revealRawKey(data); return loadKeys(); })
           .catch(function (e) { handleErr(e, true); });
       });
@@ -3920,8 +3948,15 @@ function renderKeys(keys) {
       revokeBtn.setAttribute("aria-label", t("key_revoke") + ": " + (key.name || ""));
       revokeBtn.addEventListener("click", function () {
         if (!window.confirm(t("confirm_revoke_key"))) return;
+        var payload = null;
+        if (state.user &&
+            String(key.owner_id) !== String(state.user.id)) {
+          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          if (!pw) return;
+          payload = { admin_password: pw };
+        }
         busy(revokeBtn, api("DELETE",
-            "/api/v1/api-keys/" + encodeURIComponent(key.id)))
+            "/api/v1/api-keys/" + encodeURIComponent(key.id), payload))
           .then(function () { flash("key_revoked_done"); return loadKeys(); })
           .catch(function (e) { handleErr(e, true); });
       });
@@ -3966,6 +4001,14 @@ el("create-key-form").addEventListener("submit", function (event) {
     ttl_seconds: ttl === "never" ? null : parseInt(ttl, 10) * 86400,
     rate_limit_per_minute: rate
   };
+  var adminScoped = payload.scopes.some(function (sc) {
+    return String(sc).indexOf("admin:") === 0; });
+  if (adminScoped || ttl === "never") {
+    /* Audit7 M1 step-up for persistence credentials. */
+    var pw = window.prompt(t("mfa_admin_password_prompt"));
+    if (!pw) return;
+    payload.admin_password = pw;
+  }
   busy(el("create-key-submit"), api("POST", "/api/v1/api-keys", payload))
     .then(function (data) {
       el("key-name").value = "";
@@ -4152,8 +4195,15 @@ function renderUsers(users) {
       offBtn.addEventListener("click", function () {
         if (!window.confirm(t("confirm_deactivate_user").replace(
               "{email}", user.email || ""))) return;
+        var payload = {};
+        if (user.role === "admin") {
+          /* Audit7 M1 step-up for admin targets. */
+          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          if (!pw) return;
+          payload.admin_password = pw;
+        }
         busy(offBtn, api("POST", "/api/v1/auth/users/" +
-            encodeURIComponent(user.id) + "/deactivate", {}))
+            encodeURIComponent(user.id) + "/deactivate", payload))
           .then(function (data) {
             flashText(t("user_deactivated_done")
               .replace("{email}", user.email || "")
@@ -4172,8 +4222,14 @@ function renderUsers(users) {
       onBtn.addEventListener("click", function () {
         if (!window.confirm(t("confirm_activate_user").replace(
               "{email}", user.email || ""))) return;
+        var payload = {};
+        if (user.role === "admin") {
+          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          if (!pw) return;
+          payload.admin_password = pw;
+        }
         busy(onBtn, api("POST", "/api/v1/auth/users/" +
-            encodeURIComponent(user.id) + "/activate", {}))
+            encodeURIComponent(user.id) + "/activate", payload))
           .then(function () {
             flashText(t("user_activated_done").replace(
               "{email}", user.email || ""));
@@ -4716,7 +4772,7 @@ function route() {
         var cached = findTable(name);
         if (cached) state.tables[state.tables.indexOf(cached)] = state.currentTable;
         else state.tables.push(state.currentTable);
-        state.rowsPage = 1; state.rowsSearchQuery = "";
+        resetRowsPaging(); state.rowsSearchQuery = "";
         el("rows-search").value = "";
         el("rows-title").textContent = state.currentTable.name;
         showView("rows"); renderSearchColumns();

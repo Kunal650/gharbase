@@ -111,7 +111,8 @@ class ScheduledReportsTest(unittest.TestCase):
     def make_member(self, admin):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/auth/users",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD})
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
+             "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         return self.login(MEMBER_EMAIL, MEMBER_PASSWORD)
 

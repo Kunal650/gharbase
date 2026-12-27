@@ -234,12 +234,14 @@ class HttpPreviewTest(unittest.TestCase):
         status, _, parsed = self.req(
             "POST", "/api/v1/auth/users",
             {"email": "member@example.com",
-             "password": "Neem-Paani-88!Chai"}, cookie, csrf)
+             "password": "Neem-Paani-88!Chai",
+             "admin_password": "Kesar-Baadal-77!Mango"}, cookie, csrf)
         self.assertEqual(status, 201, parsed)
         status, hdrs, parsed = self.req(
             "POST", "/api/v1/auth/login",
             {"email": "member@example.com",
-             "password": "Neem-Paani-88!Chai"})
+             "password": "Neem-Paani-88!Chai",
+             "admin_password": "Kesar-Baadal-77!Mango"})
         self.assertEqual(status, 200, parsed)
         mcookie, _ = self.session(hdrs, parsed)
         status, _, _ = self.req(

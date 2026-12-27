@@ -60,16 +60,18 @@ class HttpTest(unittest.TestCase):
             {"email": "a2@example.com", "password": NEW_PW, "role": "admin",
              "admin_password": ADMIN_PW})
         self.assertEqual(s, 201, p)
-        # member creation still works without step-up
+        # Audit7 M1: member creation also needs step-up now
         s, _, p = admin.request("POST", "/api/v1/auth/users",
-            {"email": "m@example.com", "password": NEW_PW})
+            {"email": "m@example.com", "password": NEW_PW,
+             "admin_password": ADMIN_PW})
         self.assertEqual(s, 201, p)
 
     def test_m1_user_create_rate_limited(self):
         app = self.make_app(rate_rules={"credential_change": Rule(limit=2, window_seconds=600)})
         admin = self.setup_admin(app)
         codes = [admin.request("POST", "/api/v1/auth/users",
-                 {"email": f"m{i}@example.com", "password": NEW_PW})[0] for i in range(3)]
+                 {"email": f"m{i}@example.com", "password": NEW_PW,
+                  "admin_password": ADMIN_PW})[0] for i in range(3)]
         self.assertEqual(codes, [201, 201, 429])
 
     def test_m2_setup_junk_rated_and_not_audited_post_setup(self):

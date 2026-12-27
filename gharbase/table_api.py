@@ -115,6 +115,12 @@ MAX_JSON_LEN = 65_536
 MAX_IN_ITEMS = 100
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
+# Audit7 data-M3: a page is bounded by encoded bytes as well as row
+# count. One legal row can be ~4 MiB (64 json columns), so 100 rows
+# materialised ~770 MB extrapolated. list_rows streams rows from the
+# sqlite cursor and stops the page at this budget (always returning
+# at least one row); next_cursor continues where the page stopped.
+MAX_PAGE_BYTES = 8 * 1024 * 1024
 MAX_OFFSET = 1_000_000
 # Index strategy (Task 52): every table gets (owner_id, id) plus
 # (owner_id, created_at/updated_at, id). User columns are auto-indexed --
@@ -147,6 +153,23 @@ MAX_SEARCH_HI_NEEDLES = 32  # total expanded needles per filter
 # preset in app.py still applies to both paths.
 MAX_SEARCH_HI_ROWS = 10000  # fallback folded-scan cap
 MAX_SEARCH_HI_INDEXED_ROWS = 100000  # folded-index cap
+# Task 255 (load v6 finding): the row cap alone does not bound the
+# fallback folded scan -- 2,000 visible rows of ~8,100 chars on a
+# searchable=False column took 32-51 s of Python folding per query
+# (the 30/min rate preset does not stop one slow query holding a
+# pooled reader). Bound the visible UTF-8 bytes the fallback may
+# fold instead, summed over every fallback search_hi filter in the
+# request (each filter clause folds its column once; list_rows then
+# evaluates the clause for the total count and again for the page).
+# Fold is only part of the cost -- each needle then LIKE/GLOB
+# verifies against the folded text. Measured on the shared VM
+# (Task 255): ~3.4 MiB of Devanagari, 2 terms, took ~3.7 s for
+# count+page, so 2 MiB bounds the worst shape to roughly 2 s;
+# ASCII/Latin text is far faster. Over-budget is a refusal, never
+# a silent partial scan: a truncated search would lie about
+# total. Indexed (searchable) columns are not charged -- they
+# never fold per row at query time.
+MAX_SEARCH_HI_FALLBACK_BYTES = 2 * 1024 * 1024
 MAX_SEARCH_LEN = 1000
 # Candidate cap for the FTS path: when a term matches more rows than
 # this, materialising candidates costs more than the LIKE scan over
@@ -183,20 +206,30 @@ ANONYMOUS_OWNER = "__anonymous__"
 # opening another connection; 16 concurrent snapshots is already past
 # what one SQLite file on a small machine serves usefully.
 MAX_READER_CONNECTIONS = 16
-# Audit6 data-M2: table-data quota. File storage always had per-owner
-# quotas; table rows did not, so any member/write key could grow the
-# one SQLite file (plus FTS/shadow indexes) until disk-full took down
-# auth/jobs/backup too. Accounted bytes charge searchable text at
-# SEARCHABLE_BYTE_FACTOR (folded shadow + trigram FTS copies) and a
-# fixed per-row overhead, so the byte cap bounds index growth too,
-# not just the base row. Caps are generous for a dukaan/school and
-# apply to every actor incl. admin and the shared anonymous owner;
-# a library caller may pass None to opt out explicitly.
+# Audit6 data-M2 + Audit7 data-M2: table-data quota. File storage
+# always had per-owner quotas; table rows did not, so any
+# member/write key could grow the one SQLite file (plus FTS/shadow
+# indexes) until disk-full took down auth/jobs/backup too. The first
+# accounting charged searchable text 4x, but Audit7 measured the
+# physical file at 3.2-3.6x the ACCOUNTED bytes with random text
+# (base row + Hindi shadow + two trigram FTS posting sets + two
+# B-tree indexes per searchable+indexed column), so the 256 MiB cap
+# permitted ~0.9 GiB on disk. Factors below are set so accounted
+# bytes meet or exceed the measured physical growth: searchable+
+# indexed 16x, searchable-only 12x, indexed-only 4x (measured
+# 3.63x), plain/json text 1x (measured honest). Caps are generous
+# for a dukaan/school and apply to every actor incl. admin and the
+# shared anonymous owner; a library caller may pass None to opt out
+# explicitly. Accounted bytes are an upper-bound charge, not a
+# promise of exact file size (repeated text compresses in FTS
+# postings and is over-charged; that direction is safe).
 MAX_OWNER_ROWS = 200_000
 MAX_OWNER_BYTES = 256 * 1024 * 1024
 MAX_TABLE_ROWS = 500_000
 MAX_TABLE_BYTES = 1024 * 1024 * 1024
-SEARCHABLE_BYTE_FACTOR = 4
+SEARCHABLE_INDEXED_BYTE_FACTOR = 16
+SEARCHABLE_BYTE_FACTOR = 12
+INDEXED_BYTE_FACTOR = 4
 ROW_OVERHEAD_BYTES = 128
 
 
@@ -1232,12 +1265,39 @@ class TableAPI:
     def _value_bytes(col: Column, value: Any) -> int:
         if value is None:
             return 0
+        if col.type == "reference":
+            # Covered by ROW_OVERHEAD_BYTES. Charging a scalar here
+            # drifted on set_null/force-nullify (child rows shrink
+            # without an update call to credit anyone).
+            return 0
         if isinstance(value, str):
             size = len(value.encode("utf-8", "surrogatepass"))
-            if col.type == "text" and col.searchable:
+            if col.type == "text" and col.searchable and col.indexed:
+                size *= SEARCHABLE_INDEXED_BYTE_FACTOR
+            elif col.type == "text" and col.searchable:
                 size *= SEARCHABLE_BYTE_FACTOR
+            elif col.indexed:
+                size *= INDEXED_BYTE_FACTOR
             return size
-        return 16  # int / real / bool / reference scalar
+        return 16  # int / real / bool scalar
+
+    @staticmethod
+    def _raw_value_bytes(value: Any) -> int:
+        """Approximate encoded size of one value (Audit7 data-M3
+        page budget): no index amplification, just what a response
+        would carry."""
+        if value is None:
+            return 4
+        if isinstance(value, str):
+            return len(value.encode("utf-8", "surrogatepass")) + 2
+        if isinstance(value, (dict, list)):
+            try:
+                return len(json.dumps(
+                    value, ensure_ascii=False,
+                    separators=(",", ":")).encode("utf-8"))
+            except (TypeError, ValueError, RecursionError):
+                return 64
+        return 16
 
     def _row_bytes(self, meta: dict, values: dict) -> int:
         return ROW_OVERHEAD_BYTES + sum(
@@ -1245,33 +1305,109 @@ class TableAPI:
             for col in meta["columns"])
 
     def _init_usage(self) -> None:
+        """Rebuild gb_usage from physical rows on open.
+
+        Audit7 data-M4: gb_charge(table_name, row_id, contributor,
+        bytes) records WHO paid for each row's accounted bytes, so
+        a member who inflates another owner's shared-table row is
+        charged for the growth, not the victim. On open, a row's
+        charge split is kept only when it sums exactly to the
+        row's current accounted bytes (factor changes, hand edits
+        and restores that break the sum fall back to charging the
+        row owner, and orphan charges for deleted rows are
+        dropped). Row counts always belong to the row owner.
+        """
         with self._conn:
             self._conn.execute(
                 'CREATE TABLE IF NOT EXISTS "gb_usage" ('
                 '"owner_id" TEXT NOT NULL, "table_name" TEXT NOT NULL, '
                 '"rows" INTEGER NOT NULL, "bytes" INTEGER NOT NULL, '
                 'PRIMARY KEY ("owner_id", "table_name"))')
+            self._conn.execute(
+                'CREATE TABLE IF NOT EXISTS "gb_charge" ('
+                '"table_name" TEXT NOT NULL, "row_id" INTEGER NOT NULL, '
+                '"contributor" TEXT NOT NULL, "bytes" INTEGER NOT NULL, '
+                'PRIMARY KEY ("table_name", "row_id", "contributor"))')
+            existing: dict[tuple, dict[str, int]] = {}
+            try:
+                for tname, rid, who, size in self._conn.execute(
+                        'SELECT "table_name", "row_id", "contributor", '
+                        '"bytes" FROM "gb_charge"'):
+                    if isinstance(who, str) and who and len(who) <= 128 \
+                            and isinstance(size, int) and size > 0 \
+                            and isinstance(rid, int):
+                        existing.setdefault((tname, rid), {})[who] = size
+            except sqlite3.Error:
+                existing = {}
             self._conn.execute('DELETE FROM "gb_usage"')
+            self._conn.execute('DELETE FROM "gb_charge"')
             names = [r[0] for r in self._conn.execute(
                 'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
             for name in names:
                 try:
                     meta = self._load_table(name, self._conn)
                     totals: dict[str, list[int]] = {}
+                    charges: list[tuple] = []
                     for row in self._conn.execute(
                             f'SELECT * FROM {_quote(name)}'):
-                        entry = totals.setdefault(row["owner_id"], [0, 0])
-                        entry[0] += 1
-                        entry[1] += self._row_bytes(
+                        row_bytes = self._row_bytes(
                             meta, {c.name: row[c.name]
                                    for c in meta["columns"]})
+                        split = existing.get((name, row["id"]))
+                        if not split or sum(split.values()) != row_bytes:
+                            split = {row["owner_id"]: row_bytes}
+                        totals.setdefault(row["owner_id"], [0, 0])[0] += 1
+                        for who, size in split.items():
+                            totals.setdefault(who, [0, 0])[1] += size
+                            charges.append((name, row["id"], who, size))
                 except (sqlite3.Error, ValidationError, NotFound,
                         KeyError, IndexError):
                     continue  # corrupt registry handled elsewhere
                 for owner, (rows, size) in totals.items():
-                    self._conn.execute(
-                        'INSERT INTO "gb_usage" VALUES (?, ?, ?, ?)',
-                        (owner, name, rows, size))
+                    if rows or size:
+                        self._conn.execute(
+                            'INSERT INTO "gb_usage" VALUES (?, ?, ?, ?)',
+                            (owner, name, rows, size))
+                self._conn.executemany(
+                    'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?)', charges)
+
+    def _record_charge(self, table: str, row_id: int, contributor: str,
+                       delta: int) -> None:
+        """Adjust one contributor's charge for a row. Caller holds
+        lock + transaction. Zero/negative remainders are removed."""
+        if not delta:
+            return
+        self._conn.execute(
+            'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?) '
+            'ON CONFLICT ("table_name", "row_id", "contributor") '
+            'DO UPDATE SET "bytes" = "bytes" + excluded."bytes"',
+            (table, row_id, contributor, delta))
+        self._conn.execute(
+            'DELETE FROM "gb_charge" WHERE "table_name" = ? '
+            'AND "row_id" = ? AND "bytes" <= 0', (table, row_id))
+
+    def _credit_charge(self, table: str, row_id: int, amount: int,
+                       prefer: Sequence[str]) -> list[tuple[str, int]]:
+        """Credit ``amount`` bytes back to a row's contributors,
+        preferred contributors first (the actor who shrank the row,
+        then the row owner). Returns [(contributor, credited)]."""
+        rows = self._conn.execute(
+            'SELECT "contributor", "bytes" FROM "gb_charge" '
+            'WHERE "table_name" = ? AND "row_id" = ?',
+            (table, row_id)).fetchall()
+        order = {who: i for i, who in enumerate(prefer)}
+        rows.sort(key=lambda r: (order.get(r[0], len(order)), r[0]))
+        credited: list[tuple[str, int]] = []
+        left = amount
+        for who, size in rows:
+            if left <= 0:
+                break
+            take = min(size, left)
+            if take > 0:
+                self._record_charge(table, row_id, who, -take)
+                credited.append((who, take))
+                left -= take
+        return credited
 
     def _usage_totals(self, owner: str, table: str) -> tuple[int, int, int, int]:
         owner_rows, owner_bytes = self._conn.execute(
@@ -1357,10 +1493,12 @@ class TableAPI:
                 },
                 "own_tables": own_tables,
                 "accounted_note": (
-                    "bytes are accounted, not raw: searchable text "
-                    "counts x%d (shadow + FTS copies) plus %d bytes "
-                    "per row" % (SEARCHABLE_BYTE_FACTOR,
-                                 ROW_OVERHEAD_BYTES)),
+                    "bytes are accounted, not raw: searchable+indexed "
+                    "text counts x%d, searchable-only x%d, indexed-only "
+                    "x%d (shadow + FTS copies) plus %d bytes per row"
+                    % (SEARCHABLE_INDEXED_BYTE_FACTOR,
+                       SEARCHABLE_BYTE_FACTOR, INDEXED_BYTE_FACTOR,
+                       ROW_OVERHEAD_BYTES)),
             }
             if actor.is_admin:
                 summary["table_totals"] = [
@@ -1621,6 +1759,8 @@ class TableAPI:
                 with self._conn:
                     cur = self._conn.execute(sql, params)
                     self._apply_usage(owner, name, 1, row_bytes)
+                    self._record_charge(name, cur.lastrowid, owner,
+                                        row_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError("a unique column value already exists") from None
             # Read-your-write on the writer connection, still under the
@@ -1633,7 +1773,8 @@ class TableAPI:
                                  for_write=False, bypass_owner=True)
 
     def insert_many(self, name: str, rows: Sequence[dict],
-                    actor: Actor) -> list[dict]:
+                    actor: Actor, *,
+                    return_ids_only: bool = False) -> list[dict]:
         """Insert many rows atomically (Task 95 CSV import).
 
         Same permission check, owner assignment and payload validation
@@ -1641,6 +1782,10 @@ class TableAPI:
         none does. A unique conflict anywhere rolls the whole batch
         back and raises ConflictError. Returns rows as insert() would
         (minimal receipts for a write-only actor).
+        Audit7 data-M3: ``return_ids_only=True`` returns minimal
+        receipts without materialising every full row (a column
+        default can make 200 imported rows ~24 MB in RAM from a
+        1 KB CSV); callers fetch/publish one row at a time.
         """
         with self._lock:
             self._check_open()
@@ -1651,7 +1796,8 @@ class TableAPI:
             for values in prepared:
                 self._validate_references(meta, values, actor)
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
-            batch_bytes = sum(self._row_bytes(meta, v) for v in prepared)
+            per_row_bytes = [self._row_bytes(meta, v) for v in prepared]
+            batch_bytes = sum(per_row_bytes)
             # Audit6 M2: whole batch checked up front, still atomic.
             self._check_quota(owner, name, len(prepared), batch_bytes)
             ids: list[int] = []
@@ -1671,10 +1817,12 @@ class TableAPI:
                         ids.append(cur.lastrowid)
                     self._apply_usage(owner, name, len(prepared),
                                       batch_bytes)
+                    for row_id, size in zip(ids, per_row_bytes):
+                        self._record_charge(name, row_id, owner, size)
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "a unique column value already exists") from None
-            if not self._can_read(meta, actor):
+            if return_ids_only or not self._can_read(meta, actor):
                 return [{"id": row_id, "owner_id": owner}
                         for row_id in ids]
             return [self._get_row(self._conn, meta, row_id, actor,
@@ -1693,8 +1841,20 @@ class TableAPI:
                   sort: Optional[str] = None,
                   limit: int = DEFAULT_LIMIT,
                   offset: int = 0,
-                  cursor: Optional[str] = None) -> dict:
-        """List rows. Returns {rows, limit, offset, total, next_cursor}.
+                  cursor: Optional[str] = None,
+                  max_bytes: Optional[int] = MAX_PAGE_BYTES) -> dict:
+        """List rows. Returns {rows, limit, offset, total,
+        next_cursor, page_bytes, byte_truncated}.
+
+        Audit7 data-M3: the page also stops at ``max_bytes``
+        approximate encoded bytes (default MAX_PAGE_BYTES; None
+        opts out for library callers). Rows stream from the sqlite
+        cursor one at a time -- the whole page is never fetched
+        before the budget applies -- and at least one row is always
+        returned so paging makes progress. When the budget stops
+        the page early, ``byte_truncated`` is True and
+        ``next_cursor`` continues exactly where it stopped (offset
+        callers advance by len(rows), not by limit).
 
         Two paging modes, same ordering (sort column, then id ASC):
         - offset (original API, unchanged): deep offsets scan and discard
@@ -1708,6 +1868,10 @@ class TableAPI:
           rows (filters applied, cursor ignored) in both modes.
         """
         limit, offset = self._validate_pagination(limit, offset)
+        if max_bytes is not None and (
+                not isinstance(max_bytes, int)
+                or isinstance(max_bytes, bool) or max_bytes <= 0):
+            raise ValidationError("max_bytes must be a positive int or None")
         if cursor is not None and offset:
             raise ValidationError("pass either offset or cursor, not both")
         if filters is not None:
@@ -1742,6 +1906,28 @@ class TableAPI:
                         "search_hi: table bahut badi hai "
                         f"({visible} rows, max {cap}); "
                         "exact search use karo")
+                # Task 255: byte budget for the fallback folded scan
+                # (see MAX_SEARCH_HI_FALLBACK_BYTES). LENGTH(CAST AS
+                # BLOB) is the UTF-8 byte count and reads the stored
+                # length, so the probe itself stays cheap even on
+                # the pathological shape it refuses. Only rows the
+                # owner clause allows are counted -- another owner's
+                # big text neither slows nor blocks this actor.
+                fallback_bytes = 0
+                for c in hi_cols:
+                    if self._hindi_index_ready(conn, meta, c):
+                        continue
+                    fallback_bytes += conn.execute(
+                        f"SELECT COALESCE(SUM(LENGTH(CAST("
+                        f"{_quote(c)} AS BLOB))), 0) "
+                        f"FROM {_quote(name)} WHERE {owner_where}",
+                        owner_params).fetchone()[0]
+                if fallback_bytes > MAX_SEARCH_HI_FALLBACK_BYTES:
+                    raise ValidationError(
+                        "search_hi: is column ka text bahut bada hai "
+                        f"({fallback_bytes} bytes, max "
+                        f"{MAX_SEARCH_HI_FALLBACK_BYTES}); "
+                        "exact search use karo")
             # Audit6 L8: contains/search that cannot use the FTS
             # index (non-searchable or hidden column, or every term
             # shorter than a trigram) LIKE-scan the visible set.
@@ -1773,26 +1959,50 @@ class TableAPI:
                 f"SELECT COUNT(*) FROM {_quote(name)} WHERE {where}",
                 params).fetchone()[0]
             if cursor is None:
-                rows = conn.execute(
+                cur = conn.execute(
                     f"SELECT * FROM {_quote(name)} WHERE {where} "
                     f"ORDER BY {order} LIMIT ? OFFSET ?",
-                    params + [limit + 1, offset]).fetchall()
+                    params + [limit + 1, offset])
             else:
                 c_where, c_params = self._cursor_clause(
                     meta, actor, name, col_name, direction, cursor)
-                rows = conn.execute(
+                cur = conn.execute(
                     f"SELECT * FROM {_quote(name)} WHERE {where} AND {c_where} "
                     f"ORDER BY {order} LIMIT ?",
-                    params + c_params + [limit + 1]).fetchall()
-            page = rows[:limit]
+                    params + c_params + [limit + 1])
+            page: list[dict] = []
+            page_bytes = 0
+            byte_truncated = False
+            has_more = False
+            last_sort_value = None
+            last_id = None
+            for raw in cur:
+                if len(page) >= limit:
+                    has_more = True
+                    break
+                row = self._row_to_dict(meta, raw, actor)
+                size = ROW_OVERHEAD_BYTES + sum(
+                    self._raw_value_bytes(v) for v in row.values())
+                if page and max_bytes is not None \
+                        and page_bytes + size > max_bytes:
+                    # Stop BEFORE materialising more wide rows; this
+                    # row starts the next page via next_cursor.
+                    byte_truncated = True
+                    has_more = True
+                    break
+                page.append(row)
+                page_bytes += size
+                last_sort_value = raw[col_name]
+                last_id = raw["id"]
             next_cursor = None
-            if len(rows) > limit and page:
-                last = page[-1]
+            if has_more and page:
                 next_cursor = self._encode_cursor(
-                    name, col_name, direction, last[col_name], last["id"])
-            return {"rows": [self._row_to_dict(meta, r, actor) for r in page],
+                    name, col_name, direction, last_sort_value, last_id)
+            return {"rows": page,
                     "limit": limit, "offset": offset, "total": total,
-                    "next_cursor": next_cursor}
+                    "next_cursor": next_cursor,
+                    "page_bytes": page_bytes,
+                    "byte_truncated": byte_truncated}
 
     def update(self, name: str, row_id: Any, data: dict, actor: Actor) -> dict:
         with self._lock:
@@ -1811,11 +2021,21 @@ class TableAPI:
             if existing is None:
                 raise NotFound("row not found")
             # Audit6 M2: growth past a cap refused; shrinking allowed.
+            # Audit7 data-M4: growth caused by a MEMBER editing
+            # someone else's shared-table row is charged to that
+            # member, never the row owner (victim-quota exhaustion).
+            # Admin edits charge the row owner: the admin is the
+            # trusted operator acting for the owner. Shrinking
+            # credits contributors actor-first (see _credit_charge).
             delta_bytes = sum(
                 self._value_bytes(meta["by_name"][k], v)
                 - self._value_bytes(meta["by_name"][k], existing[k])
                 for k, v in values.items())
-            self._check_quota(existing["owner_id"], name, 0, delta_bytes)
+            if actor.is_admin or actor.is_anonymous:
+                charge_owner = existing["owner_id"]
+            else:
+                charge_owner = actor.user_id
+            self._check_quota(charge_owner, name, 0, delta_bytes)
             assignments = ", ".join(f"{_quote(n)} = ?" for n in values)
             sql = (f"UPDATE {_quote(name)} SET {assignments}, "
                    f"\"updated_at\" = ? WHERE \"id\" = ? AND {where}")
@@ -1823,9 +2043,25 @@ class TableAPI:
                 with self._conn:
                     cur = self._conn.execute(
                         sql, list(values.values()) + [_now_iso(), rid] + params)
-                    if cur.rowcount:
-                        self._apply_usage(existing["owner_id"], name, 0,
+                    if cur.rowcount and delta_bytes > 0:
+                        self._apply_usage(charge_owner, name, 0,
                                           delta_bytes)
+                        self._record_charge(name, rid, charge_owner,
+                                            delta_bytes)
+                    elif cur.rowcount and delta_bytes < 0:
+                        prefer = [actor.user_id, existing["owner_id"]]
+                        credited = self._credit_charge(
+                            name, rid, -delta_bytes,
+                            [w for w in prefer if w])
+                        total_credited = sum(n for _w, n in credited)
+                        for who, n in credited:
+                            self._apply_usage(who, name, 0, -n)
+                        if total_credited < -delta_bytes:
+                            # No charge rows (legacy/corrupt): credit
+                            # the remainder to the row owner.
+                            self._apply_usage(
+                                existing["owner_id"], name, 0,
+                                delta_bytes + total_credited)
             except sqlite3.IntegrityError:
                 raise ConflictError("a unique column value already exists") from None
             if cur.rowcount == 0:
@@ -2058,11 +2294,30 @@ class TableAPI:
                         # mutate children for a row not deleted.
                         raise NotFound("row not found")
                     if doomed is not None:  # Audit6 M2: free quota
-                        self._apply_usage(
-                            doomed["owner_id"], name, -1,
-                            -self._row_bytes(
-                                meta, {c.name: doomed[c.name]
-                                       for c in meta["columns"]}))
+                        # Audit7 data-M4: credit whoever paid for the
+                        # row (owner + any member who grew it), so
+                        # cross-owner charges never leak. A split
+                        # that does not sum to the row's bytes falls
+                        # back to crediting the owner in full.
+                        doomed_bytes = self._row_bytes(
+                            meta, {c.name: doomed[c.name]
+                                   for c in meta["columns"]})
+                        split = self._conn.execute(
+                            'SELECT "contributor", "bytes" FROM '
+                            '"gb_charge" WHERE "table_name" = ? '
+                            'AND "row_id" = ?', (name, rid)).fetchall()
+                        self._conn.execute(
+                            'DELETE FROM "gb_charge" WHERE '
+                            '"table_name" = ? AND "row_id" = ?',
+                            (name, rid))
+                        if split and sum(r[1] for r in split) == doomed_bytes:
+                            for who, size in split:
+                                self._apply_usage(who, name, 0, -size)
+                            self._apply_usage(doomed["owner_id"], name,
+                                              -1, 0)
+                        else:
+                            self._apply_usage(doomed["owner_id"], name,
+                                              -1, -doomed_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "row is still referenced by other rows; "
@@ -2817,21 +3072,30 @@ class TableAPI:
                     progressed = True
             if not progressed:
                 break
-        for term, expansion, take in zip(terms, expansions, alloc):
-            needles = expansion[:take]
-            if not indexed:
-                # Fold once per visible row: the owner clause is
-                # repeated inside the subquery so other owners' rows
-                # are never folded (or counted) for this actor.
-                owner_where, owner_params = self._owner_clause(meta, actor)
-                verify, verify_params = self._hi_verify("f", needles)
-                clauses.append(
-                    f'("id" IN (SELECT "id" FROM (SELECT "id", '
-                    f'gb_hi_fold({_quote(col_name)}) AS f '
-                    f'FROM {_quote(meta["name"])} WHERE {owner_where}) '
-                    f'WHERE {verify}))')
-                params.extend(owner_params + verify_params)
-                continue
+        term_needles = [expansion[:take] for expansion, take
+                        in zip(expansions, alloc)]
+        if not indexed:
+            # Task 255: fold once per visible row for the WHOLE
+            # filter, not once per term -- every term verifies
+            # against the same folded value in one subquery. The
+            # owner clause is repeated inside the subquery so other
+            # owners' rows are never folded (or counted) for this
+            # actor. Total folded bytes are bounded by the
+            # MAX_SEARCH_HI_FALLBACK_BYTES check in list_rows.
+            owner_where, owner_params = self._owner_clause(meta, actor)
+            verifies = []
+            verify_params: list[Any] = []
+            for needles in term_needles:
+                verify, v_params = self._hi_verify("f", needles)
+                verifies.append(verify)
+                verify_params.extend(v_params)
+            return (
+                f'("id" IN (SELECT "id" FROM (SELECT "id", '
+                f'gb_hi_fold({_quote(col_name)}) AS f '
+                f'FROM {_quote(meta["name"])} WHERE {owner_where}) '
+                f'WHERE {" AND ".join(verifies)}))',
+                owner_params + verify_params)
+        for needles in term_needles:
             # Audit5 M1: owner-scoped actors never touch the global
             # FTS postings (work + timing oracle over other owners'
             # rows). They scan only their own shadow partition via
