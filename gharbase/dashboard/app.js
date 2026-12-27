@@ -26,6 +26,15 @@ var STRINGS = {
     "tables_title": "तालिकाएँ (Tables)",
     "tables_note": "अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।",
     "tables_empty": "अभी कोई तालिका नहीं है। नीचे पहली तालिका बनाओ।",
+    "quota_title": "जगह की सीमा (Quota)",
+    "quota_note": "तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text चार गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।",
+    "quota_loading": "गिनती लोड हो रही है…", "quota_refresh": "फिर गिनो",
+    "quota_own_rows": "तुम्हारे rows", "quota_own_bytes": "तुम्हारी गिनती वाली जगह",
+    "quota_of": "में से", "quota_no_cap": "कोई सीमा नहीं",
+    "quota_per_table": "तालिका के हिसाब से (तुम्हारे rows)",
+    "quota_admin_totals": "सभी तालिकाएँ कुल (सिर्फ़ admin)",
+    "quota_all": "सब कुल", "quota_unavailable": "गिनती अभी नहीं मिली — फिर गिनो दबाओ।",
+    "quota_rows_word": "rows",
     "create_table_title": "नई तालिका बनाओ",
     "table_name": "तालिका का नाम (छोटे अक्षर, जैसे grahak)",
     "add_column": "+ एक और column", "create_table_btn": "तालिका बनाओ",
@@ -445,6 +454,15 @@ var STRINGS = {
     "tables_title": "Tables",
     "tables_note": "Apna data rakho, REST API auto banegi. Nayi table shuru me sirf admin ke liye khuli rehti hai.",
     "tables_empty": "Abhi koi table nahi hai. Neeche pehli table banao.",
+    "quota_title": "Jagah ki seema (Quota)",
+    "quota_note": "Tumhare rows kitni jagah le rahe hain. Ginti wali jagah asli file se thodi zyada gini jati hai — khoj wala text chaar guna (khoj ki copies) aur har row ke 128 bytes. Seema poori hone par naye rows rukenge, purane mitana hamesha chalega.",
+    "quota_loading": "Ginti load ho rahi hai…", "quota_refresh": "Phir gino",
+    "quota_own_rows": "Tumhare rows", "quota_own_bytes": "Tumhari ginti wali jagah",
+    "quota_of": "mein se", "quota_no_cap": "koi seema nahi",
+    "quota_per_table": "Table ke hisaab se (tumhare rows)",
+    "quota_admin_totals": "Saari tables kul (sirf admin)",
+    "quota_all": "Sab kul", "quota_unavailable": "Ginti abhi nahi mili — phir gino dabao.",
+    "quota_rows_word": "rows",
     "create_table_title": "Nayi table banao",
     "table_name": "Table ka naam (chhote akshar, jaise grahak)",
     "add_column": "+ Ek aur column", "create_table_btn": "Table banao",
@@ -864,6 +882,15 @@ var STRINGS = {
     "tables_title": "Tables",
     "tables_note": "Store your data; a REST API is generated for you. New tables start admin-only.",
     "tables_empty": "No tables yet. Create the first one below.",
+    "quota_title": "Space limit (Quota)",
+    "quota_note": "How much space your rows take. Accounted space counts a bit more than the raw file — searchable text counts four times (search copies) plus 128 bytes per row. When the limit fills, new rows stop; deleting old rows always works.",
+    "quota_loading": "Loading counts…", "quota_refresh": "Count again",
+    "quota_own_rows": "Your rows", "quota_own_bytes": "Your accounted space",
+    "quota_of": "of", "quota_no_cap": "no limit",
+    "quota_per_table": "By table (your rows)",
+    "quota_admin_totals": "All tables total (admin only)",
+    "quota_all": "Grand total", "quota_unavailable": "Counts unavailable right now — press Count again.",
+    "quota_rows_word": "rows",
     "create_table_title": "Create a new table",
     "table_name": "Table name (lowercase, e.g. grahak)",
     "add_column": "+ Another column", "create_table_btn": "Create table",
@@ -1421,7 +1448,7 @@ function applyLang(lang) {
   if (!el("view-board").hidden && state.boardLoaded) {
     renderBoard(state.lastBoard, state.boardFetchedAt);
   }
-  if (!el("view-tables").hidden) renderTables();
+  if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
     renderBackups(state.lastBackups);
@@ -2388,7 +2415,77 @@ function renderTables() {
     list.appendChild(card);
   });
 }
+/* Task 248: table-data quota card (Hindi-first). Numbers come from
+   GET /api/v1/quota only; on any failure the card says so -- it
+   never shows a remembered or invented number. */
+function quotaLine(label, used, cap, format) {
+  var wrap = make("div", "quota-line");
+  var text = label + ": " + format(used) + " " + t("quota_of") + " " +
+    (cap === null || cap === undefined ? t("quota_no_cap") : format(cap));
+  if (cap) {
+    var pct = Math.min(100, Math.round(1000 * used / cap) / 10);
+    text += " (" + pct + "%)";
+  }
+  wrap.appendChild(make("p", null, text));
+  if (cap) {
+    var bar = make("span", "progress");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", label);
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(cap));
+    bar.setAttribute("aria-valuenow", String(Math.min(used, cap)));
+    var fill = make("span");
+    fill.style.width = Math.min(100, 100 * used / cap) + "%";
+    bar.appendChild(fill);
+    wrap.appendChild(bar);
+  }
+  return wrap;
+}
+function quotaTableList(titleKey, rows) {
+  var wrap = make("div", "quota-tables");
+  wrap.appendChild(make("h4", null, t(titleKey)));
+  var list = make("ul", "quota-list");
+  rows.forEach(function (row) {
+    list.appendChild(make("li", null,
+      row.name + " — " + Number(row.rows).toLocaleString("en-IN") +
+      " " + t("quota_rows_word") + " · " + humanSize(row.bytes)));
+  });
+  wrap.appendChild(list);
+  return wrap;
+}
+function renderQuota(quota) {
+  var body = el("quota-body"); if (!body) return;
+  clear(body);
+  if (!quota || !quota.own || !quota.caps) {
+    body.appendChild(make("p", "note", t("quota_unavailable")));
+    return;
+  }
+  body.appendChild(quotaLine(t("quota_own_rows"), quota.own.rows,
+    quota.caps.max_owner_rows,
+    function (n) { return Number(n).toLocaleString("en-IN"); }));
+  body.appendChild(quotaLine(t("quota_own_bytes"), quota.own.bytes,
+    quota.caps.max_owner_bytes, humanSize));
+  if (Array.isArray(quota.own_tables) && quota.own_tables.length) {
+    body.appendChild(quotaTableList("quota_per_table", quota.own_tables));
+  }
+  if (Array.isArray(quota.table_totals)) {
+    body.appendChild(quotaTableList("quota_admin_totals",
+      quota.table_totals));
+    if (quota.all) {
+      body.appendChild(make("p", null, t("quota_all") + ": " +
+        Number(quota.all.rows).toLocaleString("en-IN") + " " +
+        t("quota_rows_word") + " · " + humanSize(quota.all.bytes)));
+    }
+  }
+}
+function loadQuota() {
+  if (!state.user) return Promise.resolve();
+  return api("GET", "/api/v1/quota").then(function (data) {
+    state.quota = data.quota; renderQuota(data.quota);
+  }).catch(function () { renderQuota(null); });
+}
 function loadTables() {
+  loadQuota();
   return api("GET", "/api/v1/tables").then(function (data) {
     var names = Array.isArray(data) ? data : (data.tables || []);
     return Promise.all(names.map(function (entry) {
@@ -2468,6 +2565,7 @@ function addColumnRow(focusNew) {
   if (focusNew) nameInput.focus();
 }
 el("add-column-btn").addEventListener("click", function () { addColumnRow(true); });
+el("quota-refresh").addEventListener("click", function () { loadQuota(); });
 function renderColumnRowLabels() {
   var rows = el("column-rows").children;
   for (var i = 0; i < rows.length; i++) {

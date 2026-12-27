@@ -3481,6 +3481,13 @@ def _make_handler(app: GharBaseApp):
                                     details={"role": created["role"]})
                     return self._ok(201, {"user": created}, started)
 
+                # ---- table-data quota (Task 248, session only) ----
+                if rest == ["quota"] and method == "GET":
+                    user, actor = self._actor(mutating=False)
+                    return self._ok(
+                        200, {"quota": app.tables.usage_summary(actor)},
+                        started)
+
                 # ---- tables ----
                 if rest and rest[0] == "tables":
                     return self._tables_route(rest, method, query, started)

@@ -22,6 +22,83 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 31 — Audit7 (Task 243, 2026-12-28)
+
+### Security
+- Seventh internal audit on canonical v26: **0 Critical / 0 High /
+  14 Medium / 28 Low = 42 new findings** (auth 2M/7L, data 6M/7L,
+  platform 6M/14L), report `docs/audits/AUDIT7.md` (probes stay in
+  the task folder). Audit6 Mediums verified fixed in v26 and not
+  re-reported; Audit6 Lows were branch fixes then, merged at v27.
+  Audit7 findings are **open** in this tree — fixes are Wave 32
+  work. Gate unchanged: Task 100 BLOCKED (15/24 at Task 240).
+
+## Wave 31 — templates batch of four (Task 244, 2026-12-28)
+
+### Added
+
+- Clothing-store, sports-shop, gift-shop and electronics-safe
+  templates (Task 244), 6 tables each with real `restrict`
+  relations, fake labelled seed data and Hindi guides — thirty-four
+  templates total. None has a customer table: orders are
+  identified by code only (no customer/child/recipient name, phone,
+  address, school, body-measurement, message-card or device
+  IMEI/serial record by design); supplier phone, stock and orders
+  stay admin-only, and none sends reminders.
+
+## Wave 31 — Hindi guides 33–36 (Task 245, 2026-12-28)
+
+### Added
+- Hindi guides 33–36: board/ledger search (AND terms, Devanagari
+  digits, honest limits), table-data quota (per-owner/per-table
+  caps, HTTP 413, delete always allowed), ever-rejected/
+  ever-blocked board counts, and Audit6 transparency (0C/0H/9M/37L,
+  Mediums fixed in canonical; Lows were still open when the
+  guide was written and merged at v27, Task 241).
+  Guide 29's stale "search not available" line corrected; index
+  rows added. Docs only, no code change.
+
+## Wave 31 — Git history scan (Task 246, 2026-12-28)
+
+### Security
+- Every published commit tree in the push repo scanned with the
+  current scanner `--no-exemptions`: **18/18 commits clean**,
+  commit messages clean, single author identity (Kunal Kumar
+  Roshan / Kunal650 noreply) on all 18. Report
+  `docs/audits/HISTORY-SCAN-task246.md`, harness in
+  `tools/history-scan/` (raw JSON results stay in the task folder:
+  the scanner flags the noreply identity inside them, and the
+  scanner is not weakened for it). Pattern scanning is one gate,
+  not proof;
+  `.git` internals were not scanned, and commits pushed after
+  `9fa6ba2` are not covered by this scan.
+
+## Wave 31 — Load v6 (Task 247, 2026-12-28)
+
+### Changed
+- Load v6 on canonical v26 (`tools/load-v6/`): quota race exact
+  (cap current+50, 250 concurrent inserts -> exactly 50x201 +
+  200x413, no overshoot), export row/byte caps exact, search
+  totals exact, zero 5xx across 1,528-1,529 requests. Honest
+  finding kept: `search_hi` fallback on large non-searchable text
+  is pathological (one query 32.5-50.9 s over 2,000 x 8,100-char
+  notes; byte-budget follow-up owed, Wave 32 Task 255). Shared-VM
+  absolutes are not quotable — shape only.
+
+## Wave 31 — Quota UI (Task 248, 2026-12-28)
+
+### Added
+- Table-data quota is now visible, Hindi-first: a "जगह की सीमा
+  (Quota)" card on the Tables view shows your rows/accounted space
+  against the caps with progress bars and a per-table breakdown,
+  fed by session-only `GET /api/v1/quota`
+  (`TableAPI.usage_summary`). Members see only their own counts and
+  only tables they may read; admins additionally see per-table
+  totals (counts only, no other owner ids). Accounted bytes are
+  labelled honestly (searchable text x4 + 128 bytes/row); a missing
+  count shows "unavailable", never a remembered number. Caps are
+  still not operator-configurable from the dashboard.
+
 ## Wave 30 — Audit6 Lows batch 1 (Task 235, 2026-12-28)
 
 ### Security

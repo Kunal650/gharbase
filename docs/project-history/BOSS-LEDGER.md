@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **206 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **211 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -261,11 +261,11 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 246 | Platform engineer | History scan 15 commits | wave31/task246-history-scan/ | PASS (history 18/18 clean) | 2026-12-28 |
 | 247 | QA engineer | Load v6 | wave31/task247-load6/ | PASS (load v6, quota exact) | 2026-12-28 |
 | 248 | Dashboard engineer | Quota UI surfacing | wave31/task248-quota-ui/ | PASS (quota UI) | 2026-12-28 |
-| 249 | Merge engineer | Merge v28 (UNCOUNTED) | wave32/task249-merge-v28/ | RUNNING | 2026-12-28 |
-| 250 | QA engineer | Clean-clone v28 (UNCOUNTED) | wave32/task250-clean-clone/ | RUNNING | 2026-12-28 |
+| 249 | Merge engineer | Merge v28 (UNCOUNTED) | wave32/task249-merge-v28/ | DONE-UNCOUNTED (canonical v28 board 206) | 2026-12-28 |
+| 250 | QA engineer | Clean-clone v28 (UNCOUNTED) | wave32/task250-clean-clone/ | DONE-UNCOUNTED (v27 39/39, verify 19/19) | 2026-12-28 |
 | 251 | Security engineer | Audit7 auth Mediums fix | wave32/task251-auth-fix/ | RUNNING | 2026-12-28 |
-| 252 | Security engineer | Audit7 data Mediums fix | wave32/task252-data-fix/ | RUNNING | 2026-12-28 |
-| 253 | Security engineer | Audit7 platform Mediums fix | wave32/task253-platform-fix/ | RUNNING | 2026-12-28 |
-| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | RUNNING | 2026-12-28 |
-| 255 | Platform engineer | search_hi fallback budget | wave32/task255-search-budget/ | RUNNING | 2026-12-28 |
-| 256 | QA engineer | Browser QA5 | wave32/task256-browser5/ | RUNNING | 2026-12-28 |
+| 252 | Security engineer | Audit7 data Mediums fix | wave32/task252-data-fix/ | PASS (Audit7 data Mediums) | 2026-12-28 |
+| 253 | Security engineer | Audit7 platform Mediums fix | wave32/task253-platform-fix/ | PASS (Audit7 platform Mediums) | 2026-12-28 |
+| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | PASS (Audit7 re-audit) | 2026-12-28 |
+| 255 | Platform engineer | search_hi fallback budget | wave32/task255-search-budget/ | PASS (search_hi budget) | 2026-12-28 |
+| 256 | QA engineer | Browser QA5 | wave32/task256-browser5/ | PASS (browser QA5 21+35) | 2026-12-28 |

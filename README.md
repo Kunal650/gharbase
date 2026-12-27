@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 200 / 10,000 (2%)
+Tasks passed: 206 / 10,000 (2.06%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 232, Wave 29, including 9 padding-audit
+entries through Task 248, Wave 31, including 9 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -178,11 +178,16 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 225 canonical merge v25 (Wave 29, uncounted
-routine merge): Wave 28 branches (Audit6, pet-shop-safe/florist
-templates, ever-counts dashboard, Hindi guides 29-32, fuzzing
-round 2, padding audit 2 with 4 boss-accepted de-counts) merged
-into the Task 217 merge v24, which merged the Wave 27 branches
+This tree is the Task 249 canonical merge v28 (Wave 32, uncounted
+routine merge): Wave 31 branches (Audit7, 4-template batch to 34
+templates, Hindi guides 33-36, git history scan 18/18 clean,
+load v6, quota UI) merged into the Task 241 merge v27, which
+merged the Wave 30 branches (Audit6 Lows batches 1-2, Audit6
+final re-audit, 4-template batch to 30 templates, browser QA4,
+gate re-check 2) into the Task 233 merge v26, which merged the
+Wave 29 branches into the Task 225 merge v25, which merged the
+Wave 28 branches into the Task 217 merge v24, which merged the
+Wave 27 branches
 into the Task 209 merge v23, which merged the Wave 26 branches
 into the Task 201 merge v22, which merged the Wave 25 branches into the Task 193 merge v21, which
 merged the Wave 24 branches into the Task 185 merge v20,
@@ -206,13 +211,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(200/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
+(206/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v25 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v27 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -224,9 +229,14 @@ tree (Tasks 211–212, final re-audit
 `docs/audits/AUDIT5-FINAL-REAUDIT.md`). Audit6 (Wave 28 Task 219:
 0 Critical / 0 High / 9 Medium / 37 Low, `docs/audits/AUDIT6.md`)
 Mediums are fixed in this tree (Tasks 227–229, re-audit
-`docs/audits/AUDIT6-REAUDIT.md`); Audit6 Lows (37) remain open,
-Wave 30 work. Board ledger search (Task 232) is in this tree. The gate
-re-check (Task 200) records 16 PASS / 8 OPEN, launch still
+`docs/audits/AUDIT6-REAUDIT.md`); Audit6 Lows (37) are fixed in
+this tree (Tasks 235–236, final re-audit
+`docs/audits/AUDIT6-FINAL-REAUDIT.md`). Audit7 (Wave 31 Task 243:
+0 Critical / 0 High / 14 Medium / 28 Low,
+`docs/audits/AUDIT7.md`) findings are open in this tree — fixes
+are Wave 32 work. Board ledger search (Task 232) and the quota
+dashboard card (Task 248) are in this tree. The gate
+re-check 2 (Task 240) records 15 PASS / 9 OPEN, launch still
 BLOCKED. The public
 repository is live at https://github.com/Kunal650/gharbase (pushed at
 the owner's instruction on 2026-12-27, with private vulnerability
@@ -285,7 +295,7 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Six internal security audits have happened (Wave 3 Task 24,
+- Seven internal security audits have happened (Wave 3 Task 24,
   Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
@@ -295,7 +305,9 @@ pushed repo).
   Wave 25 Task 195 Audit5: 0 Critical / 0 High / 16 Medium /
   22 Low, Mediums and Lows fixed Tasks 203–205/211–212, see `docs/audits/AUDIT5.md`; and
   Wave 28 Task 219 Audit6: 0 Critical / 0 High / 9 Medium /
-  37 Low, Mediums fixed Tasks 227–229, Lows fixed Tasks 235–236, see `docs/audits/AUDIT6.md`). None is an external audit. This is
+  37 Low, Mediums fixed Tasks 227–229, Lows fixed Tasks 235–236, see `docs/audits/AUDIT6.md`; and
+  Wave 31 Task 243 Audit7: 0 Critical / 0 High / 14 Medium /
+  28 Low, findings open, see `docs/audits/AUDIT7.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

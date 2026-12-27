@@ -63,17 +63,18 @@ class DemoLoadTest(unittest.TestCase):
         # 191 jewellery-safe+hardware-store,
         # 197 mobile-recharge-shop+courier-safe,
         # 207 optical-safe+printing-press, 214 laundry+car-wash,
-        # 220 pet-shop-safe+florist, 238 stationery+furniture+toy+shoe.
+        # 220 pet-shop-safe+florist, 238 stationery+furniture+toy+shoe,
+        # 244 clothing+sports+gift+electronics-safe.
         self.assertEqual(
             sorted(self.loaded),
-            ["bakery", "car-wash", "clinic-appointment", "coaching-institute",
-             "courier-safe", "florist", "furniture-shop", "gym",
+            ["bakery", "car-wash", "clinic-appointment", "clothing-store", "coaching-institute",
+             "courier-safe", "electronics-safe", "florist", "furniture-shop", "gift-shop", "gym",
              "hardware-store", "jewellery-safe",
              "kirana-dukaan", "laundry", "library", "mobile-recharge-shop", "ngo",
              "ngo-donor-register", "optical-safe",
              "pet-shop-safe", "pharmacy-safe", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "school",
-             "school-attendance", "shoe-store", "stationery-shop", "tailor", "toy-shop-safe", "tuition-home"])
+             "school-attendance", "shoe-store", "sports-shop", "stationery-shop", "tailor", "toy-shop-safe", "tuition-home"])
 
     def test_seed_counts_visible_to_admin(self):
         for name, (schema, seed) in self.loaded.items():
@@ -92,7 +93,8 @@ class DemoLoadTest(unittest.TestCase):
                   "opt_frames", "print_services",
                   "laundry_services", "carwash_services",
                   "pet_products", "flor_items",
-                  "stat_items", "furn_items", "toy_items", "shoe_items"}
+                  "stat_items", "furn_items", "toy_items", "shoe_items",
+                  "cloth_items", "sport_items", "gift_items", "elec_items"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

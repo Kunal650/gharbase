@@ -106,7 +106,13 @@ browser QA4, gate re-check 2 at 15 PASS / 9 OPEN) into this
 canonical v27 tree, appended Wave 30 PASS 235-240 (Tasks 233
 and 234 uncounted, no PASS entries), and synced ledger/board
 to 200/10,000 with Blocked: 1. Audit6 Mediums and Lows are
-fixed here.
+fixed here. Task 249 (Wave 32, uncounted routine merge) merged
+the Wave 31 branches (Audit7 0C/0H/14M/28L open, 4-template
+batch to 34 templates, Hindi guides 33-36, git history scan
+18/18 clean, load v6, quota UI) into this canonical v28 tree,
+appended Wave 31 PASS 243-248 (Tasks 241 and 242 uncounted, no
+PASS entries), and synced ledger/board to 206/10,000 with
+Blocked: 1. Audit7 findings remain open (Wave 32 fixes).
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -195,8 +201,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (200/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 241; Task 100
+- [x] Board block matches the ledger+books (206/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 249; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

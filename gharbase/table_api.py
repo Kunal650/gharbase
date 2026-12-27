@@ -1322,6 +1322,61 @@ class TableAPI:
             '"bytes" = MAX(0, "bytes" + excluded."bytes")',
             (owner, table, d_rows, d_bytes))
 
+    def usage_summary(self, actor: Actor) -> dict:
+        """Task 248: table-data quota usage for the dashboard.
+
+        Own totals count every own row (that is what the quota
+        charges); the per-table breakdown lists only tables the
+        actor may read, so a private table's name never leaks to a
+        member who lost read access. Admins additionally get
+        per-table totals across owners and the grand total -- counts
+        only, never another owner's id or row data. A cap of None
+        (library opt-out) is reported as null, never invented.
+        """
+        owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
+        visible = set(self.list_tables(actor))
+        with self._read_snapshot() as conn:
+            own_rows, own_bytes = conn.execute(
+                'SELECT COALESCE(SUM("rows"), 0), '
+                'COALESCE(SUM("bytes"), 0) FROM "gb_usage" '
+                'WHERE "owner_id" = ?', (owner,)).fetchone()
+            own_tables = [
+                {"name": name, "rows": rows, "bytes": size}
+                for name, rows, size in conn.execute(
+                    'SELECT "table_name", "rows", "bytes" '
+                    'FROM "gb_usage" WHERE "owner_id" = ? '
+                    'ORDER BY "table_name"', (owner,))
+                if name in visible]
+            summary = {
+                "own": {"rows": own_rows, "bytes": own_bytes},
+                "caps": {
+                    "max_owner_rows": self.max_owner_rows,
+                    "max_owner_bytes": self.max_owner_bytes,
+                    "max_table_rows": self.max_table_rows,
+                    "max_table_bytes": self.max_table_bytes,
+                },
+                "own_tables": own_tables,
+                "accounted_note": (
+                    "bytes are accounted, not raw: searchable text "
+                    "counts x%d (shadow + FTS copies) plus %d bytes "
+                    "per row" % (SEARCHABLE_BYTE_FACTOR,
+                                 ROW_OVERHEAD_BYTES)),
+            }
+            if actor.is_admin:
+                summary["table_totals"] = [
+                    {"name": name, "rows": rows, "bytes": size}
+                    for name, rows, size in conn.execute(
+                        'SELECT "table_name", SUM("rows"), SUM("bytes") '
+                        'FROM "gb_usage" GROUP BY "table_name" '
+                        'ORDER BY "table_name"')]
+                total_rows, total_bytes = conn.execute(
+                    'SELECT COALESCE(SUM("rows"), 0), '
+                    'COALESCE(SUM("bytes"), 0) FROM "gb_usage"'
+                ).fetchone()
+                summary["all"] = {"rows": total_rows,
+                                  "bytes": total_bytes}
+            return summary
+
     def create_table(self, name: str, columns: Sequence[Column | dict],
                      actor: Actor) -> dict:
         """Create a table. Starts PRIVATE: admin-only read/write, owner-only."""

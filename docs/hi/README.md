@@ -54,6 +54,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [30-weekly-report.md](30-weekly-report.md) | हफ़्ते की रिपोर्ट — generator से, backdate कभी नहीं |
 | [31-load-seema.md](31-load-seema.md) | कितना बोझ उठेगा — छोटी दुकान का आकार, असली सीमाएँ |
 | [32-pilot-taiyaari.md](32-pilot-taiyaari.md) | Pilot की तैयारी — सहमति, काग़ज़ register, संवेदनशील data नहीं |
+| [33-board-search.md](33-board-search.md) | Board काग़ज़ में खोज — शब्द से काम ढूँढो, देवनागरी अंक समेत |
+| [34-data-quota.md](34-data-quota.md) | जगह की सीमा (quota) — data कितना, सीमा पूरी हो तो क्या |
+| [35-ever-counts.md](35-ever-counts.md) | "कभी" वाली गिनती — पुरानी असफलता छिपती नहीं |
+| [36-audit6-pardarshita.md](36-audit6-pardarshita.md) | छठी सुरक्षा जाँच (Audit6) — क्या मिला, क्या ठीक हुआ |
 
 ## भाषा और ईमानदारी का नियम
 

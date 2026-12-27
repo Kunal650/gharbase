@@ -194,6 +194,12 @@
   <section id="view-tables" class="view" aria-labelledby="tables-title" hidden>
     <h2 id="tables-title" tabindex="-1" data-i18n="tables_title">तालिकाएँ (Tables)</h2>
     <p class="note" data-i18n="tables_note">अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।</p>
+    <div id="quota-card" class="card quota-card">
+      <h3 data-i18n="quota_title">जगह की सीमा (Quota)</h3>
+      <p class="note" data-i18n="quota_note">तुम्हारे rows कितनी जगह ले रहे हैं। गिनती वाली जगह असली file से थोड़ी ज़्यादा गिनी जाती है — खोज वाला text चार गुना (खोज की प्रतियाँ) और हर row के 128 bytes। सीमा पूरी होने पर नए rows रुकेंगे, पुराने मिटाना हमेशा चलेगा।</p>
+      <div id="quota-body" aria-live="polite"><p class="note" data-i18n="quota_loading">गिनती लोड हो रही है…</p></div>
+      <button type="button" id="quota-refresh" class="btn ghost" data-i18n="quota_refresh">फिर गिनो</button>
+    </div>
     <div id="tables-list" class="grid"></div>
     <p id="tables-empty" class="note" hidden data-i18n="tables_empty">अभी कोई तालिका नहीं है। नीचे पहली तालिका बनाओ।</p>
 

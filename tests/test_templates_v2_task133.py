@@ -177,6 +177,26 @@ EXPECTED_RELATIONS = {
         ("shoe_stock", "item_id", "shoe_items"),
         ("shoe_stock", "supplier_id", "shoe_suppliers"),
         ("shoe_jobs", "item_id", "shoe_items")},
+    "clothing-store": {
+        ("cloth_items", "category_id", "cloth_categories"),
+        ("cloth_stock", "item_id", "cloth_items"),
+        ("cloth_stock", "supplier_id", "cloth_suppliers"),
+        ("cloth_jobs", "item_id", "cloth_items")},
+    "sports-shop": {
+        ("sport_items", "category_id", "sport_categories"),
+        ("sport_stock", "item_id", "sport_items"),
+        ("sport_stock", "supplier_id", "sport_suppliers"),
+        ("sport_jobs", "item_id", "sport_items")},
+    "gift-shop": {
+        ("gift_items", "category_id", "gift_categories"),
+        ("gift_stock", "item_id", "gift_items"),
+        ("gift_stock", "supplier_id", "gift_suppliers"),
+        ("gift_jobs", "item_id", "gift_items")},
+    "electronics-safe": {
+        ("elec_items", "category_id", "elec_categories"),
+        ("elec_stock", "item_id", "elec_items"),
+        ("elec_stock", "supplier_id", "elec_suppliers"),
+        ("elec_jobs", "item_id", "elec_items")},
 }
 
 

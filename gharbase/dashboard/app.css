@@ -281,3 +281,10 @@ footer p { color: var(--muted); margin: 0; }
   .ledger-switch .btn.active { outline: 2px solid Highlight; }
   .md-doc blockquote { border-left-color: CanvasText; }
 }
+
+/* Task 248: table-data quota card. */
+.quota-card { display: grid; gap: .6rem; margin-bottom: .9rem; }
+.quota-card h3, .quota-tables h4 { margin: 0; }
+.quota-line { display: grid; gap: .3rem; }
+.quota-line p { margin: 0; }
+.quota-list { margin: 0; padding-left: 1.2rem; display: grid; gap: .2rem; }
