@@ -16,7 +16,7 @@ var STRINGS = {
     "board_title": "सच्चा बोर्ड (Honest Board)",
     "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
     "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
-    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)",
     "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
     "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
     "setup_title": "पहला admin बनाओ",
@@ -434,7 +434,7 @@ var STRINGS = {
     "board_title": "Sachcha Board (Honest Board)",
     "board_note": "Zero matlab zero — koi jhootha number nahi.",
     "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
-    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)",
     "login_title": "Login karo", "email": "Email", "password": "Password",
     "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
     "setup_title": "Pehla admin banao",
@@ -852,7 +852,7 @@ var STRINGS = {
     "board_title": "Honest Board",
     "board_note": "Zero means zero — no fake numbers.",
     "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
-    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books",
     "login_title": "Log in", "email": "Email", "password": "Password",
     "login_btn": "Log in", "go_setup": "First time? Create the first admin",
     "setup_title": "Create the first admin",
@@ -1476,6 +1476,15 @@ function fmtInr(paise) {
   if (rem) text += "." + (rem < 10 ? "0" : "") + rem;
   return text;
 }
+function dashBoard() {
+  /* Unavailable board: every figure dashes, progress empties --
+     remembered numbers are never shown as current truth. */
+  ["tasks-passed", "tasks-total", "users", "revenue", "cost", "net",
+   "tasks-running", "tasks-rework", "tasks-rejected", "tasks-blocked",
+   "board-percent"].forEach(function (id) { setText(id, "–"); });
+  el("board-progress-fill").style.width = "0%";
+  el("board-progressbar").setAttribute("aria-valuenow", "0");
+}
 function loadBoard() {
   api("GET", "/api/v1/board").then(function (data) {
     var src = el("board-source"), cats = el("board-categories");
@@ -1483,8 +1492,7 @@ function loadBoard() {
     if (!data || data.status !== "ok" || data.generated !== true) {
       /* Missing/corrupt source: dashes + the honest reason. The API
          sends null numbers; we never fill in remembered figures. */
-      ["tasks-passed", "tasks-total", "users", "revenue", "cost"]
-        .forEach(function (id) { setText(id, "–"); });
+      dashBoard();
       var detail = data && data.error
         ? " (" + String(data.error.file || "") + ": " +
           String(data.error.detail || data.error.code || "") + ")" : "";
@@ -1496,6 +1504,19 @@ function loadBoard() {
     setText("users", data.users);
     setText("revenue", fmtInr(data.revenue_paise));
     setText("cost", fmtInr(data.cost_paise));
+    setText("net", fmtInr(data.net_paise));
+    /* Failures beside PASS, zeros included (charter). */
+    setText("tasks-running", data.tasks_running);
+    setText("tasks-rework", data.tasks_rework);
+    setText("tasks-rejected", data.tasks_rejected);
+    setText("tasks-blocked", data.tasks_blocked);
+    var pct = data.tasks_total > 0
+      ? (100 * data.tasks_passed / data.tasks_total) : 0;
+    setText("board-percent", pct.toFixed(2) + "%");
+    el("board-progress-fill").style.width =
+      Math.min(100, Math.max(0, pct)) + "%";
+    el("board-progressbar").setAttribute(
+      "aria-valuenow", String(Math.round(pct * 100) / 100));
     src.textContent = t("board_generated") + " " + t("board_source") +
       ": ledger.jsonl (" + data.ledger_entries + ", head " +
       String(data.ledger_head || "none") + ") + open-books.jsonl (" +
@@ -1505,9 +1526,23 @@ function loadBoard() {
       cats.appendChild(make("h3", null, t("board_categories")));
       var list = make("ul", "board-categories");
       data.categories.forEach(function (row) {
-        list.appendChild(make("li", null,
+        var li = make("li", "board-category");
+        li.appendChild(make("span", "board-category-label",
           String(row.category) + ": " + row.passed + " / " +
           Number(row.budget).toLocaleString("en-IN")));
+        var bar = make("span", "progress progress-small");
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", String(row.category));
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        var cpct = row.budget > 0 ? 100 * row.passed / row.budget : 0;
+        bar.setAttribute("aria-valuenow",
+          String(Math.round(cpct * 100) / 100));
+        var fill = make("span");
+        fill.style.width = Math.min(100, Math.max(0, cpct)) + "%";
+        bar.appendChild(fill);
+        li.appendChild(bar);
+        list.appendChild(li);
       });
       if (data.uncategorised_passed) {
         list.appendChild(make("li", null,
@@ -1517,8 +1552,7 @@ function loadBoard() {
     }
   }).catch(function () {
     /* Network/API failure: dashes + unavailable note, never numbers. */
-    ["tasks-passed", "tasks-total", "users", "revenue", "cost"]
-      .forEach(function (id) { setText(id, "–"); });
+    dashBoard();
     el("board-source").textContent = t("board_unavailable");
     clear(el("board-categories"));
   });

@@ -1,0 +1,311 @@
+{
+  "description_en": "Membership plans, trainers, members, memberships, payments and visit log for a small gym. Member name/phone, memberships and payments are admin-only. No health record, weight, Aadhaar or card details by design.",
+  "description_hi": "छोटे जिम के लिए सदस्यता प्लान, ट्रेनर, सदस्य, सदस्यता, भुगतान और आने का रिकॉर्ड। सदस्य का नाम-फ़ोन, सदस्यता और भुगतान सिर्फ़ admin के लिए है। स्वास्थ्य रिकॉर्ड, वज़न, आधार या कार्ड विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "plan_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "plan_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "duration_days",
+          "type": "int"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Plans",
+      "label_hi": "प्लान",
+      "labels_hi": {
+        "duration_days": "समय (दिन)",
+        "is_active": "अभी उपलब्ध है?",
+        "plan_code": "प्लान कोड",
+        "plan_name": "प्लान का नाम",
+        "price_paise": "दाम (पैसे में)"
+      },
+      "name": "gym_plans",
+      "permission_reason_hi": "प्लान का नाम और दाम जिम की सार्वजनिक मूल्य सूची है (जैसे दीवार पर लगी सूची) — इसमें किसी सदस्य की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "trainer_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "trainer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "speciality",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Trainers",
+      "label_hi": "ट्रेनर",
+      "labels_hi": {
+        "is_active": "अभी काम कर रहा है?",
+        "speciality": "काम / विशेषज्ञता",
+        "trainer_code": "ट्रेनर कोड",
+        "trainer_name": "ट्रेनर का नाम"
+      },
+      "name": "gym_trainers",
+      "permission_reason_hi": "कौन ट्रेनर क्या सिखाता है — यह जिम के काम की जानकारी है, किसी सदस्य की निजी जानकारी नहीं। ट्रेनर का फ़ोन इसमें जानबूझकर नहीं है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "member_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Members (private)",
+      "label_hi": "सदस्य सूची (गुप्त)",
+      "labels_hi": {
+        "full_name": "सदस्य का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "member_code": "सदस्य कोड",
+        "phone": "सदस्य का फ़ोन"
+      },
+      "name": "gym_members",
+      "permission_reason_hi": "सदस्य का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/रिसेप्शन)। जन्मतिथि, वज़न, स्वास्थ्य जानकारी या आधार इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "active",
+          "expired",
+          "frozen",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "membership_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "member_id",
+          "on_delete": "restrict",
+          "references": "gym_members",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "plan_id",
+          "on_delete": "restrict",
+          "references": "gym_plans",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "starts_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "ends_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "active",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Memberships",
+      "label_hi": "सदस्यता",
+      "labels_hi": {
+        "ends_on": "ख़त्म तारीख़",
+        "member_id": "सदस्य (gym_members से चुनें)",
+        "membership_code": "सदस्यता कोड",
+        "note": "नोट (स्वास्थ्य बात मत लिखिए)",
+        "plan_id": "प्लान (gym_plans से चुनें)",
+        "starts_on": "शुरू तारीख़",
+        "status": "हालत"
+      },
+      "name": "gym_memberships",
+      "permission_reason_hi": "सदस्यता सदस्य और प्लान से जुड़ी है — ग़लत सदस्य/प्लान पर सदस्यता नहीं बनेगी और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। फिर भी यह निजी जानकारी है: सिर्फ़ admin। बीमारी या स्वास्थ्य बात नोट में मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "card",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "payment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "membership_id",
+          "on_delete": "restrict",
+          "references": "gym_memberships",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "paid_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Payments",
+      "label_hi": "भुगतान",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "membership_id": "सदस्यता (gym_memberships से चुनें)",
+        "method": "तरीका",
+        "note": "नोट",
+        "paid_on": "भुगतान तारीख़",
+        "payment_code": "भुगतान कोड"
+      },
+      "name": "gym_payments",
+      "permission_reason_hi": "भुगतान आर्थिक जानकारी है — सिर्फ़ admin। कार्ड/बैंक विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, तरीका और भुगतान कोड है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "visit_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "member_id",
+          "on_delete": "restrict",
+          "references": "gym_members",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "visit_at",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Visit log",
+      "label_hi": "आने का रिकॉर्ड",
+      "labels_hi": {
+        "member_id": "सदस्य (gym_members से चुनें)",
+        "note": "नोट",
+        "visit_at": "आने का समय",
+        "visit_code": "रिकॉर्ड कोड"
+      },
+      "name": "gym_visits",
+      "permission_reason_hi": "कौन सदस्य कब आया — यह निजी जानकारी है, इसलिए सिर्फ़ admin (रिसेप्शन) दर्ज करेगा। सदस्य सूची member को नहीं दिखती, इसलिए यह टेबल member के लिए खोलना सदस्य सूची खोलने जैसा होगा।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "gym",
+  "title_en": "Gym",
+  "title_hi": "जिम",
+  "version": 1
+}

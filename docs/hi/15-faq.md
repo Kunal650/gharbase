@@ -88,8 +88,9 @@ internet के बिना एक command से चला सके। वह
 
 आज की स्थिति: board पर 144/10,000 काम पास (5 padding-audit
 de-count समेत), 1 BLOCKED, users 0, कमाई ₹0, खर्च ₹0।
-Task 100 demo gate BLOCKED record है — public repo और मालिक
-की पहचान वाली बैठक बाकी है, इसलिए तैयार release अभी नहीं है।
+Task 100 demo gate BLOCKED record है और दोबारा जाँच बाकी है।
+Public repo live है (https://github.com/Kunal650/gharbase), पर
+तैयार release अभी नहीं है।
 
 ## क्या मैं इसे असली दुकान का असली data रखने के लिए इस्तेमाल करूँ?
 

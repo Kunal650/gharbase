@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Security problem? Report privately — do not open an issue"
+    url: "https://github.com/Kunal650/gharbase/security/advisories/new"
+    about: "Vulnerabilities go through GitHub private vulnerability reporting (enabled on this repository). Never post vulnerability details, passwords, OTPs, or real user data in a public issue."
+  - name: "Conduct concern? Read the reporting route first"
+    url: "https://github.com/Kunal650/gharbase/community"
+    about: "Do not post private details publicly. The Code of Conduct explains how to ask for a private route, in Hindi, Hinglish, or English."
+  - name: "How to report (Hindi + English guidance)"
+    url: "https://github.com/Kunal650/gharbase/tree/main/docs/contact-routes"
+    about: "Kya bhejein, kya kabhi na bhejein — what to send and what to never send (passwords, OTPs, real data) in any report."
+  - name: "Hindi docs"
+    url: "https://github.com/Kunal650/gharbase/tree/main/docs/hi"
+    about: "Devanagari guides: shuruaat, tables, auth, backup, khoj, MFA, and more."

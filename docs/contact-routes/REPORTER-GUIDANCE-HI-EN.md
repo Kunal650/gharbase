@@ -1,10 +1,10 @@
 # Reporter Guidance — Hindi + English (Task 45)
 
-Suggested repo placement at launch: `docs/reporter-guidance.md`,
-linked from `SECURITY.md` and `CODE_OF_CONDUCT.md`.
-Placeholders marked `OWNER-DECISION` must be replaced with the
-real, owner-designated values before publishing. No address or
-URL in this draft is real.
+Current routes (2026-12-27): security reports via GitHub private
+vulnerability reporting at
+https://github.com/Kunal650/gharbase/security/advisories/new
+(enabled). No dedicated email has been designated, and none is
+invented here.
 
 ---
 
@@ -28,12 +28,12 @@ URL in this draft is real.
 
 - **सुरक्षा समस्या, GitHub खाता है तो:** इस repository के
   **Security** tab → **Report a vulnerability**।
-- **सुरक्षा समस्या, GitHub खाता नहीं है तो:** ईमेल
-  `OWNER-DECISION: <dedicated project email address>`,
-  विषय (subject): `GharBase security`
-- **आचरण की शिकायत:** ईमेल
-  `OWNER-DECISION: <dedicated project email address>`,
-  विषय: `GharBase conduct`
+- **सुरक्षा समस्या, GitHub खाता नहीं है तो:** अभी कोई dedicated
+  ईमेल तय नहीं है — GitHub खाता बनाकर ऊपर वाले private form से
+  भेजें, या बिना विवरण के issue खोलकर निजी रास्ता माँगें।
+- **आचरण की शिकायत:** `CODE_OF_CONDUCT.md` का तरीका अपनाएँ —
+  बिना विवरण के issue खोलकर निजी रास्ता माँगें; निजी बातें
+  सार्वजनिक जगह न लिखें।
 
 ### क्या भेजें — सुरक्षा रिपोर्ट में
 
@@ -102,12 +102,12 @@ URL in this draft is real.
 
 - **Security, you have a GitHub account:** this repository's
   **Security** tab → **Report a vulnerability**.
-- **Security, no GitHub account:** email
-  `OWNER-DECISION: <dedicated project email address>`,
-  subject: `GharBase security`
-- **Conduct concern:** email
-  `OWNER-DECISION: <dedicated project email address>`,
-  subject: `GharBase conduct`
+- **Security, no GitHub account:** no dedicated email has been
+  designated yet — use the private form above with a GitHub
+  account, or open an issue asking for a private route with no
+  details in it.
+- **Conduct concern:** follow `CODE_OF_CONDUCT.md` — open an issue
+  asking for a private route, with no private details in public.
 
 ### What to send — security report
 

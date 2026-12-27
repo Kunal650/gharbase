@@ -1,4 +1,4 @@
-# Launch Gate — boss checklist before any public push
+# Launch Gate — boss checklist (repo live 2026-12-27; gate still not fully passed)
 
 **Status: NOT PASSED. Canonical repo assembled locally at Task 25
 (2026-12-27); Task 41 merged Wave 4/5 into canonical v2; Task 49
@@ -45,18 +45,28 @@ Task 161 (Wave 21, uncounted routine merge) merged the Wave 20
 branches (load v4, force-delete UI, Go SDK, restaurant/tailor
 templates, Hindi demo pack) into this canonical v17 tree, appended
 Wave 20 PASS 155-159 (Tasks 153, 154 and 160 uncounted, no PASS
-entries), and synced ledger/board to 144/10,000 with Blocked: 1.
+entries), and synced ledger/board to 144/10,000 with Blocked: 1; Task 169
+(Wave 22, uncounted routine merge) merged the Wave 21 branches
+(CI flaky hardening, repo-live docs, PHP SDK, gym/repair-shop
+templates, board UI, browser QA) into this canonical v18 tree,
+appended Wave 21 PASS 163-168 (Tasks 161 and 162 uncounted, no
+PASS entries), and synced ledger/board to 150/10,000 with
+Blocked: 1.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
-v13 (10 Medium fixed, 2 partial); launch still gates on the owner
-sitting and items below — decisions in `MERGE-NOTES.md`, suites
-re-run locally. **Repo is LIVE at
-https://github.com/Kunal650/gharbase** (owner instruction
-2026-12-27); no release published, ₹0 spent. IP India check,
-contact email, phone/screen-reader still owed. Ticks below are only what was verified
-in this tree, with the task that verified it.**
+v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
+Task 164): the owner instructed "everything push in github" and the
+public repository https://github.com/Kunal650/gharbase is live with
+private vulnerability reporting enabled, before every box below
+passed. That push does not tick the remaining boxes** — IP India
+check, dedicated contact email, phone/screen-reader tests, history
+scan, and the launch-decision entry are still owed, and no tagged
+release exists. ₹0 spent. Ticks below are only what was verified,
+with the task that verified it.**
 
-Repo pushed on owner instruction; remaining boxes gate release/pilot. No spend.
+Until every box below passes: no tagged release, no pilot, no spend,
+and no production/real-data claims — the public repo is an early
+build in the open, not a launch.
 Source design: Wave 1 Task 4 (transparency system, §9). Claims check
 source: Wave 1 Task 1 (12 never-make claims — check the pack against
 that list directly; the claims are deliberately not re-quoted here so
@@ -64,12 +74,13 @@ this pack never contains them).
 
 ## Identity
 
-- [ ] Repo created under GitHub **Kunal650**, verified in the live
-      session before push (namesake check — a past GitHub credit
-      incident makes this mandatory, not optional)
-- [ ] Repo name chosen and checked available under Kunal650; issue-template
-      contact links (`config.yml`) added only then, with the real URL —
-      no guessed URL ships in this draft pack
+- [x] Repo created under GitHub **Kunal650**:
+      https://github.com/Kunal650/gharbase (live 2026-12-27 at the
+      owner's instruction; author identity on commits still to
+      re-verify in the live session — namesake check)
+- [x] Repo name `gharbase` live under Kunal650; issue-template
+      contact links (`.github/ISSUE_TEMPLATE/config.yml`) added at
+      Task 164 with the real URLs
 - [ ] Commit author name/email = owner's approved public identity; no
       other person's identity on any commit
 - [ ] Copyright holder line in `LICENSE` confirmed by owner (draft says
@@ -87,16 +98,13 @@ this pack never contains them).
 
 ## Contact routes (pack prepared Task 45, activation still a blocker)
 
-- [ ] Private security reporting route live: GitHub private
-      vulnerability reporting enabled, or a designated security contact
-      written into `SECURITY.md`; remove its launch note. Preparation
-      done (Task 45 pack in `docs/contact-routes/`: PVR + dedicated
-      email recommendation, paste-ready sections with OWNER-DECISION
-      placeholders, Hindi/English reporter guidance); activation needs
-      the real repo + owner's email decision.
-- [ ] Code-of-conduct reporting route designated by owner and written
-      into `CODE_OF_CONDUCT.md`; remove its launch note (same Task 45
-      pack; CoC route = the dedicated email, never PVR)
+- [x] Private security reporting route live: GitHub private
+      vulnerability reporting enabled on Kunal650/gharbase and named
+      in `SECURITY.md` (Task 164 removed its launch note). A dedicated
+      security email is still not designated.
+- [ ] Code-of-conduct private reporting route designated by owner
+      (dedicated email, never PVR); `CODE_OF_CONDUCT.md` states the
+      interim route and this open item honestly (Task 164).
 - [x] No contact address invented anywhere (Task 55 grep: the only
       email-shaped strings in docs are `example.in`/`example.com`/
       `example.invalid` fixtures; SECURITY.md/CODE_OF_CONDUCT.md still
@@ -111,7 +119,7 @@ this pack never contains them).
       Task 89, incl. `--no-exemptions` — no allowlist widening).
       `python3 tools/scanner.py .` and `--no-exemptions` both exit 0.
       Re-scan at push time.
-- [ ] Git-history scan once a repo exists (no history exists yet)
+- [ ] Git-history secret scan on the live repo history
 - [x] No `.env`, keys, tokens, personal files, or other-project files in
       the tree (Task 55 find: no `.env*`/`.key`/`.pem`/`.db`/`.sqlite*`/
       image/zip files in the shipped tree; `.gitignore` covers secrets, runtime data,
@@ -132,8 +140,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (139/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 153; Task 100
+- [x] Board block matches the ledger+books (150/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 169; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and
@@ -194,15 +202,15 @@ this pack never contains them).
       `public/reports/README.md` — ISO week Mon–Sun IST, published the
       following Monday even if nothing ran; a missing week is generated
       late under its own label, never merged away or backdated).
-- [ ] First weekly report published (Weekly Report #1 generated in
-      tree at `public/reports/2026-W52.md`, regenerated through
-      Wave 11 at Task 89; publication happens with the repo push).
+- [x] First weekly report in the public repo (Weekly Report #1 at
+      `public/reports/2026-W52.md`, generated from the ledger).
 - [x] CI workflow in tree (`.github/workflows/ci.yml`, Task 36,
       extended Tasks 41+49+55 with pilot tests, SDK live conformance,
       dashboard live QA, generate verify/check, whole-tree claims,
       scanner `--no-exemptions`): every step command run locally, all
-      exit 0. First real GitHub Actions run still owed (no repo
-      exists yet) — re-verify green there before relying on it.
+      exit 0. The repo is live, so the workflow runs on GitHub
+      Actions — verify the current run is green there before relying
+      on it; this file does not claim a run result it has not seen.
 - [x] Waves merged into one canonical tree through v8 (Task 89:
       Wave 11 branches on v7, which carried the Wave 10 Audit2 fixes);
       no branch-only fix left behind without a stated reason, merge

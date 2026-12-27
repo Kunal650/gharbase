@@ -261,7 +261,7 @@ class SseLeakTest(unittest.TestCase):
         self.open_sse(self.admin)
         # Closing one frees a slot (poll: server notices on write/close).
         conns[0].close()
-        deadline = time.time() + 5
+        deadline = time.time() + 30  # Task 163: loaded-CI drain room
         while time.time() < deadline:
             if self.app.bus.subscriber_count(
                     owner_key=str(self._member_id())) < 3:

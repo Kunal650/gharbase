@@ -123,7 +123,7 @@ class NewTemplatesTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 10)  # + Task 158 dhaba/tailor
+        self.assertEqual(len(names), 12)  # +158 dhaba/tailor, +166 gym/repair
 
 
 if __name__ == "__main__":

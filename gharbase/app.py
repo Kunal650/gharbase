@@ -181,6 +181,17 @@ _STATIC = {
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
+# Task 167: public transparency docs the board links to. Fixed
+# allowlist only -- no user-supplied filename ever reaches the
+# filesystem, so traversal is impossible by construction. These are
+# the generated public files (ledger/board/open-books), already
+# secret-scanned by the transparency tooling; nothing else in
+# public/ (jsonl sources included) is served here.
+_PUBLIC_DOCS = {
+    "/public/LEDGER.md": "LEDGER.md",
+    "/public/BOARD.md": "BOARD.md",
+    "/public/OPEN-BOOKS.md": "OPEN-BOOKS.md",
+}
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -2632,15 +2643,27 @@ def _make_handler(app: GharBaseApp):
                 # api_anon preset (60/min/IP) so they cannot be used as
                 # an unrated CPU sink on a public bind.
                 if method in ("GET", "HEAD") and (
-                        path in _STATIC or path in ("/health",
-                                                    "/api/v1/health",
-                                                    "/api/v1/board")):
+                        path in _STATIC or path in _PUBLIC_DOCS
+                        or path in ("/health", "/api/v1/health",
+                                    "/api/v1/board")):
                     app.rate_check("api_anon", ip=self._client_ip())
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()
                     return self._send(200, data, ctype, started,
                                       head_only=head_only)
+                if method in ("GET", "HEAD") and path in _PUBLIC_DOCS:
+                    doc = app.public_dir / _PUBLIC_DOCS[path]
+                    try:
+                        data = doc.read_bytes()
+                    except OSError:
+                        raise _err(404, "not_found",
+                                   "Public document not found.",
+                                   "Ye public kagaz nahi mila.",
+                                   "ये public काग़ज़ नहीं मिला।")
+                    return self._send(
+                        200, data, "text/markdown; charset=utf-8",
+                        started, head_only=head_only)
                 if method in ("GET", "HEAD") and path in ("/health",
                                                           "/api/v1/health"):
                     # Audit2 Low 13: unauthenticated health is a bare

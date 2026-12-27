@@ -22,6 +22,40 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 21 — CI hardening, repo docs, PHP SDK, templates, board UI, browser QA (Tasks 161–168, 2026-12-27)
+
+Ledger after Wave 21: 150/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 161 (merge v17) and 162 (clean-clone) uncounted. Repo LIVE:
+https://github.com/Kunal650/gharbase — CI green. Branches merged
+into canonical v18 at Task 169 (Wave 22, uncounted).
+
+### Added
+
+- PHP SDK (Task 165): `sdk/php/` PHP 8.0+ stdlib only, zero
+  Composer deps, conformance 106/106; PHP compile/run owed (no
+  PHP on build machine).
+- Gym + repair-shop templates (Task 166): 12 templates total,
+  validator 12/12, no health/device-password/IMEI columns.
+- Board page polish (Task 167): running/rework/rejected/blocked
+  cards beside PASS, net card, progress bars, ledger/board/
+  open-books links via fixed allowlist route.
+- Browser click-through QA (Task 168): headless Chromium, real
+  clicks/typing, 35/35, no product bug (`tools/browser-qa/`);
+  phone/screen-reader test still owed.
+
+### Changed
+
+- Repo-live docs sync (Task 164): private vulnerability reporting
+  named as security route, issue-template config, launch-gate
+  boxes ticked only where verified; IP India check, dedicated
+  contact email, phone/screen-reader still owed.
+
+### Fixed
+
+- CI flaky hardening (Task 163): timing-sensitive tests made
+  deterministic (event proofs, state polling, longer drain
+  deadlines) without weakening any check; test-only.
+
 ## Wave 20 — load v4, force UI, Go SDK, templates, demo pack (Tasks 153–160, 2026-12-27)
 
 Ledger after Wave 20: 144/10,000 passed, 1 BLOCKED (Task 100).

@@ -11,7 +11,9 @@ canonical v7, 17 of 19 Lows fixed, 2 partial and documented — full
 report in `docs/audits/AUDIT2.md`), and Wave 15 Task 114 Audit3
 (40 findings: 0 Critical, 1 High, 12 Medium, 27 Low; the High — a
 live OTP inside the documented CLI backup, resurrectable on restore
-— is NOT yet fixed and gates launch/pilot). None is an external
+— was fixed in Wave 16, merged in canonical v13, and proved fixed
+in the canonical tree by the Task 138 closure re-audit; 10 Medium
+fixed, 2 partial). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is
 currently supported for real-world deployment. Do not run it with
@@ -26,17 +28,15 @@ Until then, only the latest commit on the default branch receives fixes.
 
 Please report security issues **privately**, not in a public issue:
 
-- Preferred: GitHub private vulnerability reporting on this repository
-  (Security tab → "Report a vulnerability"), if enabled.
-- If that is unavailable, contact the maintainer (GitHub: Kunal650)
-  through the contact route listed on the repository profile, with
-  "GharBase security" in the subject.
+- Use GitHub private vulnerability reporting on this repository —
+  it is enabled: https://github.com/Kunal650/gharbase/security/advisories/new
+  (or the repository Security tab → "Report a vulnerability").
+- Hindi + English guidance on what to send (and what never to send):
+  `docs/contact-routes/REPORTER-GUIDANCE-HI-EN.md`.
 
-> Repo is live at https://github.com/Kunal650/gharbase. The owner
-> still must enable private vulnerability reporting or designate a
-> security contact address, and that route must be written here.
-> No contact address is invented — see `LAUNCH-GATE.md` and
-> `docs/contact-routes/` (Task 45).
+No dedicated security email has been designated, and none is invented
+here; the private vulnerability reporting form above is the security
+contact route.
 
 Please include, as far as you can:
 
@@ -78,7 +78,7 @@ are still genuinely welcome.
   path traversal is treated as a security bug.
 - Rate limits and abuse controls are designed before any public demo.
 - No secrets in the repository; `.gitignore` covers env/key/data files,
-  and a secret/PII scan must pass before any public push.
+  and a secret/PII scan must pass before any push.
 - Every dependency is listed publicly with its licence. The core uses
   the Python standard library with zero required runtime dependencies.
   One declared, opt-in exception: encrypted backup uses the system

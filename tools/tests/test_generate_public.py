@@ -55,8 +55,8 @@ class TestShippedPublicSet(unittest.TestCase):
     def test_board_reads_derived_boss_count(self):
         board = (PUBLIC / "BOARD.md").read_text(encoding="utf-8")
         passed = shipped_passed()
-        self.assertIn(f"{passed} / 10,000 tasks passed "
-                      f"({passed / 100:.2f}%)", board)
+        pct = ("%.4f" % (passed / 100)).rstrip("0").rstrip(".") + "%"
+        self.assertIn(f"{passed} / 10,000 tasks passed ({pct})", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("0 users", board)
         self.assertIn("Revenue ₹0", board)

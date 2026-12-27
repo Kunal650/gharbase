@@ -54,7 +54,7 @@ class TestM4Jobs(unittest.TestCase):
 
         def slow(payload):
             calls.append(time.time())
-            release.wait(5)
+            release.wait(30)
             return "late"
 
         q.register("slow.job", slow, timeout_seconds=0.1, max_retries=3)
@@ -68,7 +68,7 @@ class TestM4Jobs(unittest.TestCase):
         self.assertEqual(q.process_due(), 0)
         self.assertEqual(len(calls), 1)
         release.set()
-        deadline = time.time() + 5
+        deadline = time.time() + 30  # Task 163: loaded-CI drain room
         while q.zombie_count() and time.time() < deadline:
             time.sleep(0.02)
         self.assertEqual(q.zombie_count(), 0)
@@ -80,7 +80,7 @@ class TestM4Jobs(unittest.TestCase):
     def test_zombie_cap_stops_new_work(self):
         q = JobQueue(self.db, backoff_base_seconds=0, max_zombie_threads=1)
         release = threading.Event()
-        q.register("slow.job", lambda p: release.wait(5),
+        q.register("slow.job", lambda p: release.wait(30),
                    timeout_seconds=0.1, max_retries=0)
         q.register("fast.job", lambda p: "ok", max_retries=0)
         q.enqueue("slow.job", {})
@@ -90,7 +90,7 @@ class TestM4Jobs(unittest.TestCase):
         self.assertEqual(q.process_due(), 0)  # cap: nothing new starts
         self.assertEqual(q.get(fast_id)["status"], "queued")
         release.set()
-        deadline = time.time() + 5
+        deadline = time.time() + 30  # Task 163: loaded-CI drain room
         while q.zombie_count() and time.time() < deadline:
             time.sleep(0.02)
         q.process_due()

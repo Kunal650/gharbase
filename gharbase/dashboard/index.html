@@ -66,7 +66,34 @@
         <p class="stat-value">₹<span id="revenue">–</span></p></article>
       <article class="card stat"><p class="stat-label" data-i18n="cost">खर्च</p>
         <p class="stat-value">₹<span id="cost">–</span></p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="board_net">बचत (कमाई − खर्च)</p>
+        <p class="stat-value">₹<span id="net">–</span></p></article>
     </div>
+    <div class="board-progress">
+      <p class="note"><span data-i18n="board_progress">कुल तरक्की</span>:
+        <strong id="board-percent">–</strong></p>
+      <div class="progress" role="progressbar" id="board-progressbar"
+           aria-label="कुल तरक्की" aria-valuemin="0" aria-valuemax="100"
+           aria-valuenow="0"><span id="board-progress-fill"></span></div>
+    </div>
+    <!-- Failures stay visible (charter): running/rework/rejected/
+         blocked are shown beside PASS, zeros included. -->
+    <div class="grid">
+      <article class="card stat"><p class="stat-label" data-i18n="board_running">चल रहे काम</p>
+        <p class="stat-value" id="tasks-running">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="board_rework">फिर से करना है (Rework)</p>
+        <p class="stat-value" id="tasks-rework">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="board_rejected">नामंज़ूर (Rejected)</p>
+        <p class="stat-value" id="tasks-rejected">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="board_blocked">रुके हुए (Blocked)</p>
+        <p class="stat-value" id="tasks-blocked">–</p></article>
+    </div>
+    <p class="note" data-i18n="board_failures_note">असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।</p>
+    <p class="board-links">
+      <a href="/public/LEDGER.md" data-i18n="board_ledger_link">पूरा ledger देखो (हर काम का सबूत)</a> ·
+      <a href="/public/BOARD.md" data-i18n="board_md_link">Board काग़ज़</a> ·
+      <a href="/public/OPEN-BOOKS.md" data-i18n="board_books_link">खुला हिसाब (open books)</a>
+    </p>
     <p class="note" id="board-source"></p>
     <div id="board-categories"></div>
   </section>

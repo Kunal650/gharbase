@@ -8,7 +8,9 @@
 > Aaj ki sachchai (2026-12-27): GharBase pilot-stage ka software hai.
 > Ledger ka number generated board (`../../public/BOARD.md`) se padho,
 > **users 0, revenue ₹0, cost ₹0**.
-> Public launch gate abhi pass nahi hai. Backup file **encrypted
+> Public repo live hai (https://github.com/Kunal650/gharbase), par
+> poora launch gate abhi pass nahi hai aur pilot shuru nahi hua.
+> Plain backup file **encrypted
 > nahi hai**. Koi asli dukaan/school/NGO abhi ise nahi chala raha.
 
 ## Is pack mein kya hai
@@ -45,8 +47,8 @@ unhe badalta nahi.
 ## Boss/Kunal ko baad mein kya tay karna hai
 
 - Pilot kise diya jaye (ek samay par 2–3 se zyada nahi) aur kab —
-  launch-gate ke bache kaam (identity, naam ki official jaanch,
-  contact route) aur v15 clean-clone ke baad hi. (Audit3 High
+  launch-gate ke bache kaam (naam ki official jaanch, dedicated
+  contact email, phone/screen-reader test) ke baad hi. (Audit3 High
   band hona Task 138 se parakha gaya; relations templates v2 is
   tree mein hain.)
 - Setup wale din kaun jayega / screen par kaun dikhayega, aur pilot

@@ -10,7 +10,7 @@ Licence: MIT for code, CC BY 4.0 for docs.
   step and no dependency file to fetch).
 - Node 18+ only if you want to run the JavaScript SDK tests. The
   server and dashboard do not need Node.
-- Git, once the public repo exists.
+- Git.
 
 Check your versions:
 
@@ -21,16 +21,12 @@ node --version   # optional, JS SDK tests only
 
 ## Get the code
 
-The public repo does not exist yet (launch gate pending), so there is
-no real clone URL to print. When it launches this line becomes real:
+The public repository is live:
 
 ```bash
-git clone <OWNER-DECISION: public repo URL, filled at launch>
-cd <repo-folder>
+git clone https://github.com/Kunal650/gharbase.git
+cd gharbase
 ```
-
-Until then, work from the canonical tree your maintainer hands you.
-Do not guess a URL — a wrong link helps nobody.
 
 ## Run it
 

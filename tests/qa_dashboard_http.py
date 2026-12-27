@@ -152,6 +152,26 @@ def main():
               and d["users"] == 0
               and d["revenue_inr"] == 0 and d["cost_inr"] == 0
               and d["tasks_total"] == 10000, d)
+        # Task 167: failures + net + zeros are in the payload the
+        # polished board renders, and the ledger link target serves.
+        check("board failures/net/zeros visible (Task 167)",
+              all(k in d for k in ("tasks_running", "tasks_rework",
+                                   "tasks_rejected", "tasks_blocked",
+                                   "net_paise"))
+              and d["net_paise"] == 0
+              and 'id="tasks-blocked"' in html
+              and 'href="/public/LEDGER.md"' in html, d)
+        s, h, _, body = c.req("GET", "/public/LEDGER.md", cookie=None)
+        check("GET /public/LEDGER.md serves generated ledger",
+              s == 200 and "text/markdown" in h["content-type"][0]
+              and b"10,000" in body, s)
+        s, _, _, body = c.req("HEAD", "/public/BOARD.md", cookie=None)
+        check("HEAD /public/BOARD.md empty body", s == 200 and body == b"")
+        for bad in ("/public/ledger.jsonl", "/public/../gharbase/app.py",
+                    "/public/%2e%2e%2fgharbase%2fapp.py",
+                    "/public/HEAD-ANCHORS.json"):
+            s, _, _, _ = c.req("GET", bad, cookie=None)
+            check(f"public allowlist refuses {bad}", s in (400, 404), s)
 
         # ---- unauthenticated guards + error envelope ----
         for path in ("/api/v1/auth/me", "/api/v1/tables", "/api/v1/files", "/api/v1/backup"):
@@ -543,12 +563,14 @@ def main():
         check("reports run-now queued 202", s == 202
               and p["data"]["job_id"], (s, p))
         latest = None
-        for _ in range(50):
+        import time as _time
+        _deadline = _time.time() + 30  # Task 163: loaded-CI room
+        while _time.time() < _deadline:
             s, _, p, _ = c.req("GET", "/api/v1/reports")
             latest = p["data"]["schedule"]["latest"]
             if latest:
                 break
-            import time as _time; _time.sleep(0.1)
+            _time.sleep(0.1)
         check("reports latest aggregates with Hindi text",
               bool(latest) and latest["aggregates_only"] is True
               and "रिपोर्ट" in latest["text_hi"]
@@ -754,7 +776,8 @@ def main():
         app.jobs.process_due()
         # The worker thread may have claimed it first; poll briefly.
         import time as _time
-        for _ in range(50):
+        _deadline = _time.time() + 30  # Task 163: loaded-CI room
+        while _time.time() < _deadline:
             s, _, p, _ = c.req("GET", "/api/v1/backup/schedule")
             if p["data"]["schedule"]["last_run"]["status"] == "done":
                 break

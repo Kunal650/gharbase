@@ -47,7 +47,7 @@ class JobsListTask62(unittest.TestCase):
         release = threading.Event()
 
         def slow(payload):
-            release.wait(timeout=5)
+            release.wait(timeout=30)
             return None
 
         self.q.register("slow", slow, timeout_seconds=0.2, max_retries=0)
@@ -56,7 +56,7 @@ class JobsListTask62(unittest.TestCase):
         self.q.process_due()  # attempt times out; thread keeps running
         self.assertEqual(self.q.zombie_count(), 1)
         release.set()
-        deadline = time.time() + 5
+        deadline = time.time() + 30  # Task 163: loaded-CI drain room
         while self.q.zombie_count() and time.time() < deadline:
             time.sleep(0.05)
         self.assertEqual(self.q.zombie_count(), 0)

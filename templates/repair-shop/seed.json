@@ -1,0 +1,113 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real customer, technician, or shop. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली ग्राहक, कारीगर या दुकान नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "repair_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Customer 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "customer_code": "DEMO-C002",
+        "full_name": "Demo Customer 2 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      },
+      {
+        "customer_code": "DEMO-C003",
+        "full_name": "Demo Customer 3 (nakli)",
+        "is_active": true,
+        "phone": "9000000011"
+      }
+    ],
+    "repair_jobs": [
+      {
+        "customer_id": 1,
+        "device_type": "Phone (Demo)",
+        "estimated_paise": 180000,
+        "job_code": "DEMO-J001",
+        "problem_note": "Screen tooti hai (Demo)",
+        "promised_on": "2026-12-30T18:00:00+05:30",
+        "received_on": "2026-12-28T11:00:00+05:30",
+        "service_id": 1,
+        "status": "in_progress",
+        "technician_id": 1
+      },
+      {
+        "customer_id": 2,
+        "device_type": "Phone (Demo)",
+        "estimated_paise": 90000,
+        "job_code": "DEMO-J002",
+        "problem_note": "Battery jaldi khatm (Demo)",
+        "promised_on": "2026-12-29T18:00:00+05:30",
+        "received_on": "2026-12-28T12:00:00+05:30",
+        "service_id": 2,
+        "status": "ready",
+        "technician_id": 1
+      },
+      {
+        "customer_id": 3,
+        "device_type": "Laptop (Demo)",
+        "estimated_paise": 30000,
+        "job_code": "DEMO-J003",
+        "problem_note": "Slow chal raha hai (Demo)",
+        "promised_on": "2026-12-29T18:00:00+05:30",
+        "received_on": "2026-12-28T16:00:00+05:30",
+        "service_id": 3,
+        "status": "received",
+        "technician_id": 2
+      }
+    ],
+    "repair_payments": [
+      {
+        "amount_paise": 90000,
+        "job_id": 2,
+        "method": "cash",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-28T17:00:00+05:30",
+        "payment_code": "DEMO-PAY001"
+      }
+    ],
+    "repair_services": [
+      {
+        "is_active": true,
+        "service_code": "DEMO-SCREEN",
+        "service_name": "Screen repair (Demo)",
+        "starting_price_paise": 150000,
+        "typical_days": 2
+      },
+      {
+        "is_active": true,
+        "service_code": "DEMO-BATTERY",
+        "service_name": "Battery change (Demo)",
+        "starting_price_paise": 80000,
+        "typical_days": 1
+      },
+      {
+        "is_active": true,
+        "service_code": "DEMO-SERVICE",
+        "service_name": "General service (Demo)",
+        "starting_price_paise": 30000,
+        "typical_days": 1
+      }
+    ],
+    "repair_technicians": [
+      {
+        "is_active": true,
+        "skill": "Mobile",
+        "technician_code": "DEMO-TC1",
+        "technician_name": "Demo Technician 1 (nakli)"
+      },
+      {
+        "is_active": true,
+        "skill": "Laptop",
+        "technician_code": "DEMO-TC2",
+        "technician_name": "Demo Technician 2 (nakli)"
+      }
+    ]
+  },
+  "template": "repair-shop"
+}

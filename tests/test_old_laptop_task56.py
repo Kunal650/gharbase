@@ -205,7 +205,7 @@ class BackgroundLoopSurvivalTest(unittest.TestCase):
         q.process_due = flaky
         q.start_worker(poll_seconds=0.01)
         try:
-            self.assertTrue(done.wait(5), "worker died on transient error")
+            self.assertTrue(done.wait(30), "worker died on transient error")
             self.assertTrue(q._worker.is_alive())
         finally:
             q.stop_worker()
@@ -227,7 +227,7 @@ class BackgroundLoopSurvivalTest(unittest.TestCase):
         sched.tick = flaky
         sched.start(tick_seconds=0.01)
         try:
-            self.assertTrue(done.wait(5), "scheduler died on error")
+            self.assertTrue(done.wait(30), "scheduler died on error")
             self.assertTrue(sched._thread.is_alive())
         finally:
             sched.stop()

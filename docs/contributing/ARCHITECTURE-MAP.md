@@ -73,7 +73,8 @@ names below stay the landmarks.
 - `docs/hi/` — Hindi docs plus `check_claims.py`, the
   forbidden-claims checker every doc change must pass.
 - `docs/contact-routes/`, `CHANGELOG.md`, `VERSIONING.md` — prepared,
-  claim-checked, not activated or published.
+  claim-checked; security reporting is live via GitHub private
+  vulnerability reporting (see `SECURITY.md`).
 
 ## Transparency tooling (`tools/`, `public/`)
 

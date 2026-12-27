@@ -107,13 +107,27 @@ class SlowTransport:
     def __init__(self, delay=1.2, fail=False):
         self.delay, self.fail = delay, fail
         self.sent = []
+        # Task 163: event proof instead of sleep-guessing that the
+        # send is in flight. When ``block`` is set by the test, send
+        # parks until ``release``; ``started``/``done`` bracket it.
+        self.started = threading.Event()
+        self.done = threading.Event()
+        self.release = threading.Event()
+        self.block = False
 
     def send(self, msg):
-        time.sleep(self.delay)
-        if self.fail:
-            raise EmailError("fake send failure")
-        self.sent.append(msg)
-        return "slow-id"
+        self.started.set()
+        try:
+            if self.block:
+                self.release.wait(timeout=30)
+            elif self.delay:
+                time.sleep(self.delay)
+            if self.fail:
+                raise EmailError("fake send failure")
+            self.sent.append(msg)
+            return "slow-id"
+        finally:
+            self.done.set()
 
 
 class FastTransport:
@@ -140,19 +154,25 @@ class TestOtpLockAcrossSend(unittest.TestCase):
                                   secret=SECRET)
             svc.issue_otp("login", USER)
             code = code_from(fast.bodies[-1])
-            svc.transport = SlowTransport(delay=1.2)
+            slow = SlowTransport(delay=0)
+            slow.block = True  # send parks until released below
+            svc.transport = slow
             errors = []
             t = threading.Thread(
                 target=lambda: _issue(svc, errors), daemon=True)
             t.start()
-            time.sleep(0.2)  # send now in flight
-            started = time.monotonic()
+            # Deterministic: send is provably in flight (parked),
+            # no sleep-guessing, no elapsed threshold. If issue
+            # held the lock across the send, verify would block
+            # until the 30s park expires instead of returning here.
+            self.assertTrue(slow.started.wait(timeout=30))
             ok = svc.verify_otp("login", USER, code)
-            waited = time.monotonic() - started
-            t.join(timeout=5)
-            svc.close()
             self.assertTrue(ok)          # previous code still live
-            self.assertLess(waited, 0.6)  # did not wait for the send
+            self.assertFalse(slow.done.is_set())  # send still parked
+            slow.release.set()
+            t.join(timeout=30)
+            self.assertFalse(t.is_alive())
+            svc.close()
             self.assertEqual(errors, [])
 
     def test_failed_send_preserves_code_and_budget(self):

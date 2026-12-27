@@ -1,3 +1,11 @@
+> **Historical pack — superseded 2026-12-27 (Task 164).** The public
+> repository https://github.com/Kunal650/gharbase is live and private
+> vulnerability reporting is enabled; `SECURITY.md`,
+> `CODE_OF_CONDUCT.md`, and `.github/ISSUE_TEMPLATE/config.yml` carry
+> the current routes. Lines below saying no repo exists / placeholders
+> are the dated preparation record, kept for transparency — do not
+> follow them as current instructions.
+
 # Task 45 — Contact Routes Pack (Wave 6)
 
 Date: 2026-12-27 · Project: GharBase ("10,000 Agents, Ek Cloud")

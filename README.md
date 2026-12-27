@@ -1,21 +1,22 @@
 # GharBase — Ek laptop, pura cloud
 
 > **Status: early build — it runs, but do not put real data on it yet.**
-> This repository is being built in public, task by task. Read the honest
-> board below before believing anything else on this page.
+> This repository is being built in public, task by task at
+> https://github.com/Kunal650/gharbase. Read the honest board below
+> before believing anything else on this page.
 
 ## Honest board
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 144 / 10,000 (1.44%)
+Tasks passed: 150 / 10,000 (1.5%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 159, Wave 20, including 5 padding-audit
+entries through Task 168, Wave 21, including 5 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -159,9 +160,10 @@ Also in this repo, each with its own tests:
   the same files live at `GET /api/v1/board`; a missing/corrupt source
   shows "unavailable", never invented numbers.
 - **Contact + release packs** (`docs/contact-routes/`, `CHANGELOG.md`,
-  `VERSIONING.md`, `docs/RELEASE-NOTES-v0.3.0-DRAFT.md`) — prepared and
-  claim-checked, **not activated/published**: no contact address is
-  invented and no release exists yet.
+  `VERSIONING.md`, `docs/RELEASE-NOTES-v0.3.0-DRAFT.md`) — security
+  reports go through GitHub private vulnerability reporting on this
+  repository (enabled; see `SECURITY.md`); no contact address is
+  invented and no tagged release exists yet.
 
 ## What is being built now (not yet passed)
 
@@ -185,20 +187,22 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(144/10,000 after the Task 120 padding-audit de-counts, with
+(150/10,000 after the Task 120 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
-`search_hi` perf, the latter fixed in Task 140), and launch stays
-gated until the owner sitting and remaining gate items pass. Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v16 notes kept alongside).
-**Repo is LIVE: https://github.com/Kunal650/gharbase** (owner
-instruction 2026-12-27, "everything push in github"). The launch
-gate (`LAUNCH-GATE.md`) has still **not** fully passed: IP India
-name check, contact email and phone/screen-reader tests are owed,
-and no release is published. Do not expose it to the internet and
-do not store real users' data yet.
+`search_hi` perf, the latter fixed in Task 140). Merge decisions are
+recorded in `MERGE-NOTES.md` (v2–v17 notes kept alongside). The public
+repository is live at https://github.com/Kunal650/gharbase (pushed at
+the owner's instruction on 2026-12-27, with private vulnerability
+reporting enabled), but the full launch gate (`LAUNCH-GATE.md`) has
+**not** passed: the official IP India name check, a dedicated contact
+email, phone/screen-reader tests, and other gate items are still owed.
+The repository being public is not a production release: do not expose
+an instance to the internet and do not store real users' data yet.
+Wave reports and the boss ledger are in `docs/project-history/` (in the
+pushed repo).
 
 ## What is not built yet
 
@@ -253,8 +257,9 @@ do not store real users' data yet.
   Wave 16 fixes merged in v13). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
-  cloud", never shorten to "GBase"), but the official IP India registry
-  search and domain/GitHub availability are still owed; nothing is
+  cloud", never shorten to "GBase"); the GitHub repository
+  `Kunal650/gharbase` is live, but the official IP India registry
+  search and domain checks are still owed; no trademark or domain is
   registered.
 
 ## How the 10,000 works (please read before quoting it)
@@ -273,9 +278,10 @@ promised. The software is meant to become useful long before 10,000 —
 the first public demo gate was Task 100: a stranger clones the repo,
 runs it offline with one command, and completes the MVP flow. Task 100
 was evaluated on 2026-12-27 and recorded **BLOCKED** (10 of 24 criteria
-passed; identity, name-registry, contact and public-repo steps are
-still owed) — not faked, and visible in the ledger. It re-runs only
-after those owner steps are done.
+passed at that evaluation) — not faked, and visible in the ledger.
+The public repo and private vulnerability reporting have since gone
+live; Task 100 itself stays BLOCKED until it is honestly re-run
+against all 24 criteria.
 
 ## Transparency
 
@@ -340,7 +346,7 @@ public — re-run them and disagree in the open.
 ```bash
 python3 -m unittest discover -s tests -v        # app + modules end-to-end
 python3 tests/test_dashboard_static.py          # dashboard static checks
-python3 tests/qa_dashboard_http.py              # dashboard live QA (224 checks)
+python3 tests/qa_dashboard_http.py              # dashboard live QA
 python3 -m unittest discover -s tools/tests -v  # ledger/generator/scanner/books
 python3 -m unittest discover -s pilot/tests -v  # pilot doctor/demo loader
 python3 tools/generate_public.py --verify       # both hash chains + scanners

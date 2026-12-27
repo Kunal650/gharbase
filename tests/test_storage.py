@@ -50,6 +50,21 @@ def make_zip(entries: dict[str, bytes], **kwargs) -> bytes:
     return buffer.getvalue()
 
 
+def _wait_reservation(jail, predicate, timeout=30):
+    """Task 163: poll reservation state until ``predicate`` holds.
+
+    Replaces fixed sleeps that guessed an upload had reserved /
+    queued; scheduling on loaded CI decides that, not the clock.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with jail._lock:
+            if predicate(list(jail._reservations.values())):
+                return True
+        time.sleep(0.01)
+    return False
+
+
 class JailTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -674,11 +689,19 @@ class TestConcurrentUploadsM2(unittest.TestCase):
 
             thread_a = threading.Thread(target=store_a)
             thread_a.start()
-            self.assertTrue(bad.started.wait(timeout=10))
-            time.sleep(0.1)  # let A grow its reservation to 60
+            self.assertTrue(bad.started.wait(timeout=30))
+            # Task 163: poll the reservation itself -- fixed sleeps
+            # guessed A had grown to 60 and B had queued behind it,
+            # both scheduling-dependent on loaded CI.
+            self.assertTrue(_wait_reservation(
+                jail, lambda rs: any(
+                    not r.waiting and r.reserved_bytes >= 60
+                    for r in rs)), "A never reserved 60 bytes")
             thread_b = threading.Thread(target=store_b)
             thread_b.start()
-            time.sleep(0.2)  # B is queued behind A's reservation
+            self.assertTrue(_wait_reservation(
+                jail, lambda rs: any(r.waiting for r in rs)),
+                "B never queued behind A's reservation")
             bad.release.set()
             thread_a.join(timeout=10)
             thread_b.join(timeout=10)
@@ -702,8 +725,11 @@ class TestConcurrentUploadsM2(unittest.TestCase):
 
             thread_a = threading.Thread(target=store_a)
             thread_a.start()
-            self.assertTrue(slow.started.wait(timeout=10))
-            time.sleep(0.1)
+            self.assertTrue(slow.started.wait(timeout=30))
+            self.assertTrue(_wait_reservation(
+                jail, lambda rs: any(
+                    not r.waiting and r.reserved_bytes >= 60
+                    for r in rs)), "A never reserved 60 bytes")
             with self.assertRaises(QuotaExceededError):
                 jail.store("owner-a", "b.txt", b"y" * 60)
             slow.release.set()

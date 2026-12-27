@@ -69,19 +69,19 @@ class TestHooksH2(unittest.TestCase):
 
         def slow(event):
             started.set()
-            release.wait(5)
+            release.wait(30)
 
         reg.register("slow", slow, timeout=10)
         t = threading.Thread(
             target=lambda: reg.dispatch("a", "row.created", {"id": 1}))
         t.start()
-        self.assertTrue(started.wait(5))
+        self.assertTrue(started.wait(30))
         # Merge v13 union: second dispatch queues on the bounded
         # async queue (H-1) instead of stalling or dropping; the
         # in-flight counter tracks queued+running (H-2 stats).
         inner = reg.dispatch("b", "row.created", {"id": 2})
         release.set()
-        t.join(5)
+        t.join(30)
         self.assertEqual(inner[0]["status"], "queued")
         self.assertTrue(reg.flush())
         stats = reg.stats()

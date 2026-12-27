@@ -60,7 +60,7 @@ def burst(auth: AuthService, email: str, count: int, ip: str) -> list[str]:
     barrier = threading.Barrier(count + 1)
 
     def attempt() -> None:
-        barrier.wait()
+        barrier.wait(timeout=60)
         try:
             auth.authenticate(email, WRONG, ip=ip)
             outcomes.append("ok?!")
@@ -72,7 +72,7 @@ def burst(auth: AuthService, email: str, count: int, ip: str) -> list[str]:
     threads = [threading.Thread(target=attempt) for _ in range(count)]
     for t in threads:
         t.start()
-    barrier.wait()
+    barrier.wait(timeout=60)
     for t in threads:
         t.join(timeout=60)
     return outcomes
@@ -89,15 +89,20 @@ class LoginStallTest(unittest.TestCase):
                                     ip="10.0.0.1")["session_token"]
 
         stored = hash_password(DEMO_PASSWORD, n=2 ** 14)
-        t0 = time.perf_counter()
-        self.assertFalse(verify_password(WRONG, stored))
-        single = time.perf_counter() - t0
+        # Task 163: median of 3 -- one unusually fast/slow verify
+        # must not move the ratio bound below.
+        singles = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            self.assertFalse(verify_password(WRONG, stored))
+            singles.append(time.perf_counter() - t0)
+        single = statistics.median(singles)
 
         outcomes: list[str] = []
         barrier = threading.Barrier(11)
 
         def attempt() -> None:
-            barrier.wait()
+            barrier.wait(timeout=60)
             try:
                 auth.authenticate(EMAIL, WRONG, ip="10.0.0.2")
                 outcomes.append("ok?!")
@@ -110,7 +115,7 @@ class LoginStallTest(unittest.TestCase):
         for t in threads:
             t.start()
         t0 = time.perf_counter()
-        barrier.wait()
+        barrier.wait(timeout=60)
         during = []
         while any(t.is_alive() for t in threads):
             s0 = time.perf_counter()
@@ -179,7 +184,7 @@ class LoginStallTest(unittest.TestCase):
         barrier = threading.Barrier(16)
 
         def attempt() -> None:
-            barrier.wait()
+            barrier.wait(timeout=60)
             try:
                 auth.authenticate(EMAIL, DEMO_PASSWORD, ip="10.0.4.1")
                 outcomes.append("ok")
@@ -189,7 +194,7 @@ class LoginStallTest(unittest.TestCase):
         threads = [threading.Thread(target=attempt) for _ in range(15)]
         for t in threads:
             t.start()
-        barrier.wait()
+        barrier.wait(timeout=60)
         for t in threads:
             t.join(timeout=60)
         self.assertEqual(outcomes.count("ok"), 10, outcomes)

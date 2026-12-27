@@ -16,14 +16,24 @@ BOB = Actor("3", "member")
 class TestHooksAsync(unittest.TestCase):
     def test_slow_hooks_do_not_stall_caller(self):
         release = threading.Event()
+        finished = threading.Event()
         reg = HookRegistry(max_concurrent=4)
+
+        def slow(event):
+            release.wait(30)
+            finished.set()
+
         for i in range(4):
-            reg.register(f"slow{i}", lambda e: release.wait(5),
-                         timeout=0.3)
+            reg.register(f"slow{i}", slow, timeout=0.3)
         started = time.monotonic()
         results = reg.dispatch("notes", "row.created", {"id": 1})
         elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 0.15)  # was 1.22s sequential join
+        # Task 163: sequential join was 4 x 0.3 = 1.2s; half of
+        # that still catches it, with 4x the old 0.15s headroom.
+        # Plus the deterministic proof dispatch returned while
+        # every hook is still blocked.
+        self.assertFalse(finished.is_set())
+        self.assertLess(elapsed, 0.6)
         self.assertEqual([r["status"] for r in results],
                          ["queued"] * 4)
         self.assertTrue(reg.flush())
@@ -35,11 +45,13 @@ class TestHooksAsync(unittest.TestCase):
     def test_many_dispatches_bounded_queue(self):
         release = threading.Event()
         reg = HookRegistry(max_concurrent=1)
-        reg.register("slow", lambda e: release.wait(5), timeout=0.2)
+        reg.register("slow", lambda e: release.wait(30), timeout=0.2)
         started = time.monotonic()
         for i in range(50):  # CSV-import shape
             reg.dispatch("notes", "row.created", {"id": i})
-        self.assertLess(time.monotonic() - started, 0.5)
+        # Task 163: joining each dispatch would cost 50 x 0.2s
+        # timeouts = 10s; 2.5s catches that with loaded-CI room.
+        self.assertLess(time.monotonic() - started, 2.5)
         release.set()
         self.assertTrue(reg.flush(timeout=15))
 

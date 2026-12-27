@@ -70,6 +70,17 @@ EXPECTED_RELATIONS = {
         ("tailor_orders", "customer_id", "tailor_customers"),
         ("tailor_orders", "service_id", "tailor_services"),
         ("tailor_measurements", "customer_id", "tailor_customers")},
+    # Task 166 additions (version 1 there; relations still restrict).
+    "gym": {
+        ("gym_memberships", "member_id", "gym_members"),
+        ("gym_memberships", "plan_id", "gym_plans"),
+        ("gym_payments", "membership_id", "gym_memberships"),
+        ("gym_visits", "member_id", "gym_members")},
+    "repair-shop": {
+        ("repair_jobs", "customer_id", "repair_customers"),
+        ("repair_jobs", "service_id", "repair_services"),
+        ("repair_jobs", "technician_id", "repair_technicians"),
+        ("repair_payments", "job_id", "repair_jobs")},
 }
 
 

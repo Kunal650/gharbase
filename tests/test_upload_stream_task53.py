@@ -64,13 +64,22 @@ class TestFastTextValidation(unittest.TestCase):
 
     def test_large_text_validation_is_fast(self):
         data = (b"dukaan hisaab line 12345\n" * 200_000)[:5 * 1024 * 1024]
-        started = time.monotonic()
-        record = self.jail.store("owner-a", "big.txt", io.BytesIO(data),
-                                 expected_size=len(data))
-        elapsed = time.monotonic() - started
-        self.assertEqual(record.size, len(data))
-        # Old per-char walk: ~1 MB/s in Task 47 smoke (5 MB ~ 5 s+).
-        self.assertLess(elapsed, 2.0, f"5MB text store took {elapsed:.2f}s")
+        # Task 163: min of 3 runs -- a single loaded-CI scheduling
+        # spike must not flake this, while a systematic regression
+        # to the old per-char walk (~1 MB/s, 5 MB ~ 5 s+) fails
+        # every run and still trips the same 2.0s bound.
+        elapsed_runs = []
+        for i in range(3):
+            started = time.monotonic()
+            record = self.jail.store(f"owner-{i}", "big.txt",
+                                     io.BytesIO(data),
+                                     expected_size=len(data))
+            elapsed_runs.append(time.monotonic() - started)
+            self.assertEqual(record.size, len(data))
+        elapsed = min(elapsed_runs)
+        self.assertLess(elapsed, 2.0,
+                        f"5MB text store best-of-3 {elapsed:.2f}s "
+                        f"(runs={elapsed_runs})")
 
     def test_expected_size_mismatch_rejected_and_quota_freed(self):
         with self.assertRaises(ValidationError):

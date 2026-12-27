@@ -7,13 +7,12 @@
 
 - GharBase **pilot-stage** ka software hai: users 0, revenue ₹0,
   cost ₹0. Koi asli dukaan/school/NGO abhi ise nahi chala raha.
-- Public launch gate **abhi pass nahi** hai (Wave 4 report): naam
-  (GharBase) ki availability pakki nahi, contact route tay nahi,
-  scanner/CI aur clean-clone check baki hai. Isiliye pilot band
-  ghare (local machine, `127.0.0.1`) me hoga, internet par nahi.
-- Wave 5 ki wiring (API keys, rate-limit, audit log, jobs
-  persistence ko asli app se jodna) chal rahi hai — pilot tabhi
-  shuru hoga jab boss inhe verify kar le.
+- Public repo live hai (https://github.com/Kunal650/gharbase) aur
+  security reporting private vulnerability reporting se chalu hai,
+  par poora launch gate **abhi pass nahi** hai: naam (GharBase) ki
+  official IP India jaanch aur dedicated contact email baki hai.
+  Isiliye pilot band ghare (local machine, `127.0.0.1`) me hoga,
+  internet par nahi, aur pilot abhi shuru nahi hua hai.
 - Backup file **encrypted nahi hai**: jiske paas backup, uske paas
   pura data. Ye baat pilot ko bolni hai, file me bhi likhi aati hai.
 - Ek hi insaan (Kunal) + Muse boss system hai. 24×7 support,

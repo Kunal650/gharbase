@@ -1,0 +1,1 @@
+{"autoload":{"classmap":["src/"],"files":["src/Errors.php"]},"description":"GharBase PHP SDK — Hindi-first self-hosted backend client, zero dependencies (ek laptop, pura cloud)","license":"MIT","name":"gharbase/gharbase-php","require":{"ext-json":"*","php":">=8.0"},"type":"library"}

@@ -1,16 +1,11 @@
 # GharBase Contributor Pack — Task 72 of 10,000
 
-Preparation pack only. Nothing here is published, and no public repo
-exists yet (launch gate has not passed — see the canonical tree's
-`LAUNCH-GATE.md`). When the repo goes public, these files move into it
-(merge step, boss decision) and the clone placeholder in the setup
-guides is replaced with the real URL. No URL is invented here.
-
-Honest status at writing (2026-12-27): ledger 72/10,000 tasks passed,
-0 users, revenue ₹0, cost ₹0. Canonical tree: merge v4 (board generated
-56/10,000 in that tree; Wave 8 tasks 57–64 passed after it). Early
-build: it runs and is tested, but do not put real data on it yet, and
-do not expose it to the internet.
+Contributor pack for the public repository
+https://github.com/Kunal650/gharbase (live since 2026-12-27; the full
+launch gate in `LAUNCH-GATE.md` has still not passed). Early build:
+it runs and is tested, but do not put real data on it yet, and do not
+expose an instance to the internet. For current numbers read the
+generated board in `public/BOARD.md`, not this file.
 
 ## Files
 

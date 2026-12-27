@@ -140,7 +140,7 @@ class TestM6ZombieReopen(unittest.TestCase):
                 self.assertEqual(state["peak"], 1)
                 # Once the zombie exits, the retry may run.
                 release.set()
-                deadline = time.time() + 5
+                deadline = time.time() + 30  # Task 163: loaded-CI drain room
                 while q2.zombie_count() and time.time() < deadline:
                     time.sleep(0.02)
                 self.assertEqual(q2.zombie_count(), 0)

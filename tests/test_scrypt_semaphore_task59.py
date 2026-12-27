@@ -179,11 +179,23 @@ class QueueTimeoutTest(unittest.TestCase):
     def test_validate_session_unaffected_while_slots_full(self):
         session = self.auth.create_session(1)
         thread, result = self._hold_slot()
-        started = time.monotonic()
-        user = self.auth.validate_session(session)
-        elapsed = time.monotonic() - started
-        self.assertIsNotNone(user)
-        self.assertLess(elapsed, 1.0)
+        # Task 163: deterministic proof instead of elapsed < 1.0s.
+        # Validate runs in its own thread and must finish while
+        # the scrypt slot is still provably held (release unset);
+        # if it queued behind the slot it could only finish after
+        # release, and the join below would time out first.
+        done = threading.Event()
+        outcome = {}
+
+        def validate():
+            outcome["user"] = self.auth.validate_session(session)
+            done.set()
+
+        validator = threading.Thread(target=validate, daemon=True)
+        validator.start()
+        self.assertTrue(done.wait(timeout=30),
+                        "validate_session blocked behind scrypt slot")
+        self.assertIsNotNone(outcome["user"])
         self.release.set()
         thread.join(timeout=30)
         self.assertIn("ok", result, result)
@@ -220,8 +232,18 @@ class HashPathBoundTest(unittest.TestCase):
                        for i in range(6)]
             for t in threads:
                 t.start()
-            self.assertTrue(entered.wait(timeout=10))
-            time.sleep(0.3)  # let any unbounded hashing show itself
+            self.assertTrue(entered.wait(timeout=30))
+            # Task 163: negative assertion -- give unbounded
+            # hashing a generous window to show itself (fail fast
+            # the moment a 3rd hash starts). The old fixed 0.3s
+            # sleep could pass vacuously on a loaded CI box where
+            # the other 4 threads had not even been scheduled.
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                with calls_lock:
+                    if len(calls) > 2:
+                        break
+                time.sleep(0.01)
             with calls_lock:
                 self.assertEqual(len(calls), 2)
             release.set()

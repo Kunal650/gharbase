@@ -10,7 +10,7 @@
   कोई dependency file download नहीं करनी)।
 - Node 18+ सिर्फ़ JavaScript SDK के tests के लिए। Server और dashboard
   को Node नहीं चाहिए।
-- Git, जब public repo बनेगा।
+- Git।
 
 अपने version जाँचिए:
 
@@ -21,16 +21,12 @@ node --version   # वैकल्पिक, सिर्फ़ JS SDK tests क
 
 ## Code कहाँ से मिलेगा
 
-Public repo अभी बना नहीं है (launch gate बाकी है), इसलिए यहाँ कोई
-असली clone URL नहीं छपा है। Launch पर यह line असली बनेगी:
+Public repository live है:
 
 ```bash
-git clone <OWNER-DECISION: public repo URL, launch पर भरा जाएगा>
-cd <repo-folder>
+git clone https://github.com/Kunal650/gharbase.git
+cd gharbase
 ```
-
-तब तक maintainer जो canonical tree दे, उसी पर काम कीजिए। URL का
-अंदाज़ा मत लगाइए — गलत link किसी के काम का नहीं।
 
 ## चलाइए
 

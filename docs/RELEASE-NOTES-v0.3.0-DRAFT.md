@@ -13,8 +13,10 @@
 > into canonical v15 by the Task 145 merge (Wave 19, uncounted),
 > and into canonical v16 by the Task 153 merge (Wave 20,
 > uncounted).
-> Applying the label is not a release: no tag exists, nothing has
-> been published or pushed, and there is no public repo yet.
+> Applying the label is not a release: no tag exists and no release
+> has been published. The public repository is live at
+> https://github.com/Kunal650/gharbase (pushed 2026-12-27 at the
+> owner's instruction); that push is not this release.
 >
 > **Do-not-publish checklist — every box must be honestly ticked
 > before this text is used, otherwise the ledger records BLOCKED:**
@@ -26,13 +28,14 @@
 >       This box alone does not make a release: every box below
 >       must also be honestly ticked.
 > - [ ] Boss clean-clone re-run on the release tree, recorded.
-> - [ ] Repo created under the verified Kunal650 identity;
->       commit author and LICENSE copyright holder confirmed.
+> - [x] Repo created under Kunal650
+>       (https://github.com/Kunal650/gharbase, live 2026-12-27);
+>       commit author and LICENSE copyright holder still to confirm.
 > - [ ] Official IP India trademark check for GharBase done
 >       (OTP-gated; still owed), repo name and handles verified.
-> - [ ] Security and code-of-conduct contact routes live
->       (dedicated email + private vulnerability reporting
->       enabled); `SECURITY.md` names a route that works.
+> - [ ] Security route live via private vulnerability reporting
+>       (enabled; `SECURITY.md` names it); dedicated email and a
+>       private code-of-conduct route still owed.
 > - [ ] Git-history secret scan clean; first GitHub Actions run
 >       green on the release tree.
 > - [ ] Decision entries recorded (assembly D-0010 recorded at

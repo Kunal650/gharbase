@@ -1,0 +1,289 @@
+{
+  "description_en": "Service price list, technicians, customers, repair jobs and payments for a small repair shop. Customer name/phone, jobs and payments are admin-only. No device password/PIN, IMEI, Aadhaar or card details by design.",
+  "description_hi": "छोटी मरम्मत दुकान के लिए सेवा मूल्य सूची, कारीगर, ग्राहक, मरम्मत काम और भुगतान। ग्राहक का नाम-फ़ोन, काम और भुगतान सिर्फ़ admin के लिए है। डिवाइस पासवर्ड/PIN, IMEI, आधार या कार्ड विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (starting_price_paise 30000 = Rs 300.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "starting_price_paise",
+          "type": "int"
+        },
+        {
+          "name": "typical_days",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवाएँ",
+      "labels_hi": {
+        "is_active": "अभी उपलब्ध है?",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम",
+        "starting_price_paise": "शुरुआती दाम (पैसे में)",
+        "typical_days": "आम समय (दिन)"
+      },
+      "name": "repair_services",
+      "permission_reason_hi": "सेवा का नाम और शुरुआती दाम दुकान की सार्वजनिक मूल्य सूची है — इसमें किसी ग्राहक की जानकारी नहीं है। असली दाम जाँच के बाद ही तय होगा, यह guide में साफ़ लिखा है। दाम सार्वजनिक न रखना हो तो admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "technician_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "technician_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "skill",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Technicians",
+      "label_hi": "कारीगर",
+      "labels_hi": {
+        "is_active": "अभी काम कर रहा है?",
+        "skill": "काम / हुनर",
+        "technician_code": "कारीगर कोड",
+        "technician_name": "कारीगर का नाम"
+      },
+      "name": "repair_technicians",
+      "permission_reason_hi": "कौन कारीगर कौन-सा काम करता है — यह दुकान के काम की जानकारी है, किसी ग्राहक की निजी जानकारी नहीं। कारीगर का फ़ोन इसमें जानबूझकर नहीं है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "repair_customers",
+      "permission_reason_hi": "ग्राहक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/काउंटर)। आधार, पता या डिवाइस पासवर्ड इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "received",
+          "in_progress",
+          "waiting_part",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "job_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "repair_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "repair_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "technician_id",
+          "on_delete": "restrict",
+          "references": "repair_technicians",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "device_type",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "problem_note",
+          "type": "text"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "promised_on",
+          "type": "datetime"
+        },
+        {
+          "name": "estimated_paise",
+          "type": "int"
+        },
+        {
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "label_en": "Repair jobs",
+      "label_hi": "मरम्मत काम",
+      "labels_hi": {
+        "customer_id": "ग्राहक (repair_customers से चुनें)",
+        "device_type": "डिवाइस (जैसे फ़ोन, लैपटॉप)",
+        "estimated_paise": "अनुमानित खर्च (पैसे में)",
+        "job_code": "काम कोड (रसीद पर यही लिखें)",
+        "problem_note": "ख़राबी का नोट (पासवर्ड/PIN कभी मत लिखिए)",
+        "promised_on": "वापसी का वादा कब",
+        "received_on": "मिला कब",
+        "service_id": "सेवा (repair_services से चुनें)",
+        "status": "हालत",
+        "technician_id": "कारीगर (repair_technicians से चुनें)"
+      },
+      "name": "repair_jobs",
+      "permission_reason_hi": "काम ग्राहक, सेवा और कारीगर से जुड़ा है — ग़लत ग्राहक पर काम नहीं बनेगा और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। फिर भी यह निजी जानकारी है: सिर्फ़ admin। डिवाइस का पासवर्ड, PIN या IMEI नोट में कभी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "card",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "payment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "job_id",
+          "on_delete": "restrict",
+          "references": "repair_jobs",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "paid_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Payments",
+      "label_hi": "भुगतान",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "job_id": "काम (repair_jobs से चुनें)",
+        "method": "तरीका",
+        "note": "नोट",
+        "paid_on": "भुगतान तारीख़",
+        "payment_code": "भुगतान कोड"
+      },
+      "name": "repair_payments",
+      "permission_reason_hi": "भुगतान आर्थिक जानकारी है — सिर्फ़ admin। कार्ड/बैंक विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, तरीका और भुगतान कोड है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "repair-shop",
+  "title_en": "Repair Shop",
+  "title_hi": "मरम्मत की दुकान",
+  "version": 1
+}

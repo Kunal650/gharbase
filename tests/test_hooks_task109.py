@@ -98,12 +98,25 @@ class TestDispatch(unittest.TestCase):
 
     def test_timeout_zombie_and_busy_skip(self):
         release = threading.Event()
+        finished = threading.Event()
         reg = HookRegistry(max_concurrent=1)
-        reg.register("slow", lambda e: release.wait(5), timeout=0.2)
+
+        def slow(event):
+            release.wait(30)
+            finished.set()
+
+        # Task 163: 1s hook timeout; a caller that joined the hook
+        # would block >=1s, so <0.5s still catches the regression
+        # with far more headroom on a loaded CI box than the old
+        # 0.2s timeout / 0.15s bound pair.
+        reg.register("slow", slow, timeout=1.0)
         started = time.monotonic()
         results = reg.dispatch("notes", "row.created", {"id": 1})
         # Audit3 H-1: caller never waits for the hook timeout.
-        self.assertLess(time.monotonic() - started, 0.15)
+        # Deterministic half of the proof: dispatch returned while
+        # the hook is still blocked and unfinished.
+        self.assertFalse(finished.is_set())
+        self.assertLess(time.monotonic() - started, 0.5)
         self.assertEqual(results[0]["status"], "queued")
         self.assertTrue(reg.flush())
         self.assertEqual(reg.recent_results()[-1]["status"], "timeout")

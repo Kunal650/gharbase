@@ -92,6 +92,9 @@ class ReaderPoolTests(unittest.TestCase):
                     if (self.api._reader_count == MAX_READER_CONNECTIONS
                             and len(self.api._readers) == MAX_READER_CONNECTIONS
                             and self.api._active_reads == total
+                            # Task 163: entered.append can lag the
+                            # pool counters; wait for it too instead
+                            # of asserting a racy length below.
                             and len(entered) == MAX_READER_CONNECTIONS):
                         break
                 time.sleep(0.01)
@@ -140,16 +143,32 @@ class ReaderPoolTests(unittest.TestCase):
                    for _ in range(MAX_READER_CONNECTIONS)]
         for t in holders:
             t.start()
+        # Task 163: poll with an asserted outcome -- the old loop
+        # silently fell through on deadline and the fixed 0.2s
+        # sleep guessed the waiters had queued. On loaded CI
+        # either guess flakes; _active_reads counts holders +
+        # queued waiters, so 20 proves all 4 are queued.
         deadline = time.time() + 30
+        holders_in = False
         while time.time() < deadline:
             with self.api._gate:
                 if self.api._reader_count == MAX_READER_CONNECTIONS:
+                    holders_in = True
                     break
             time.sleep(0.01)
+        self.assertTrue(holders_in, "holders never filled the pool")
         waiters = [threading.Thread(target=queued_read) for _ in range(4)]
         for t in waiters:
             t.start()
-        time.sleep(0.2)  # let the waiters queue on the full pool
+        deadline = time.time() + 30
+        queued = False
+        while time.time() < deadline:
+            with self.api._gate:
+                if self.api._active_reads == MAX_READER_CONNECTIONS + 4:
+                    queued = True
+                    break
+            time.sleep(0.01)
+        self.assertTrue(queued, "waiters never queued on the pool")
 
         closer = threading.Thread(target=self.api.close)
         closer.start()

@@ -95,7 +95,10 @@ app/module, dashboard (static + live QA), tools, pilot and SDK tests,
 SDK live conformance, the templates validator, the whole-tree claims
 check, generate/ledger/books verify + generated-files check, and this
 scanner (including `--no-exemptions`) on every push and pull request. No install step, no secrets needed (zero
-dependencies). First real GitHub run is still owed: no repo exists yet.
+dependencies). The repository is live at
+https://github.com/Kunal650/gharbase, so this workflow runs on
+GitHub Actions on push and pull request; check the Actions tab for
+the current run status rather than trusting this file.
 
 Regenerate after appending entries (append via `ledger.append_entry` only):
 

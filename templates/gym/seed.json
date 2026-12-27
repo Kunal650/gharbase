@@ -1,0 +1,109 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real member, trainer, or gym. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली सदस्य, ट्रेनर या जिम नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "gym_members": [
+      {
+        "full_name": "Demo Member 1 (nakli)",
+        "is_active": true,
+        "member_code": "DEMO-M001",
+        "phone": "9000000001"
+      },
+      {
+        "full_name": "Demo Member 2 (nakli)",
+        "is_active": true,
+        "member_code": "DEMO-M002",
+        "phone": "9000000002"
+      },
+      {
+        "full_name": "Demo Member 3 (nakli)",
+        "is_active": true,
+        "member_code": "DEMO-M003",
+        "phone": "9000000011"
+      }
+    ],
+    "gym_memberships": [
+      {
+        "ends_on": "2027-03-28T00:00:00+05:30",
+        "member_id": 1,
+        "membership_code": "DEMO-MS001",
+        "note": "Demo entry — nakli",
+        "plan_id": 2,
+        "starts_on": "2026-12-28T00:00:00+05:30",
+        "status": "active"
+      },
+      {
+        "ends_on": "2027-01-27T00:00:00+05:30",
+        "member_id": 2,
+        "membership_code": "DEMO-MS002",
+        "note": "Demo entry — nakli",
+        "plan_id": 1,
+        "starts_on": "2026-12-28T00:00:00+05:30",
+        "status": "active"
+      }
+    ],
+    "gym_payments": [
+      {
+        "amount_paise": 250000,
+        "membership_id": 1,
+        "method": "upi",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-28T10:00:00+05:30",
+        "payment_code": "DEMO-PAY001"
+      }
+    ],
+    "gym_plans": [
+      {
+        "duration_days": 30,
+        "is_active": true,
+        "plan_code": "DEMO-M1",
+        "plan_name": "Monthly (Demo)",
+        "price_paise": 100000
+      },
+      {
+        "duration_days": 90,
+        "is_active": true,
+        "plan_code": "DEMO-Q3",
+        "plan_name": "Quarterly (Demo)",
+        "price_paise": 250000
+      },
+      {
+        "duration_days": 365,
+        "is_active": true,
+        "plan_code": "DEMO-Y1",
+        "plan_name": "Yearly (Demo)",
+        "price_paise": 800000
+      }
+    ],
+    "gym_trainers": [
+      {
+        "is_active": true,
+        "speciality": "Strength",
+        "trainer_code": "DEMO-TR1",
+        "trainer_name": "Demo Trainer 1 (nakli)"
+      },
+      {
+        "is_active": true,
+        "speciality": "Yoga",
+        "trainer_code": "DEMO-TR2",
+        "trainer_name": "Demo Trainer 2 (nakli)"
+      }
+    ],
+    "gym_visits": [
+      {
+        "member_id": 1,
+        "note": "Demo entry — nakli",
+        "visit_at": "2026-12-28T07:00:00+05:30",
+        "visit_code": "DEMO-V001"
+      },
+      {
+        "member_id": 2,
+        "note": "Demo entry — nakli",
+        "visit_at": "2026-12-28T18:00:00+05:30",
+        "visit_code": "DEMO-V002"
+      }
+    ]
+  },
+  "template": "gym"
+}

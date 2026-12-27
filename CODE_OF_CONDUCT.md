@@ -46,17 +46,15 @@ violate them, with the reason recorded.
 
 ## Reporting
 
-Report conduct concerns privately to the maintainer through the contact
-route listed on the repository profile. Do not post private details of a
-report in a public issue. Reports are reviewed promptly and fairly, and
-the privacy of the reporter is respected. Retaliation against a reporter
-is itself a violation.
-
-> Launch note (remove before first push once resolved): the exact private
-> contact route must be designated by the owner and written here before
-> the repo goes public — see `LAUNCH-GATE.md` and the prepared pack in
-> `docs/contact-routes/` (Task 45). No contact address is
-> invented in this draft.
+Report conduct concerns to the maintainer (GitHub:
+https://github.com/Kunal650). Do not post private details of a report
+in a public issue: open an issue that only says you need a private
+conduct-reporting route (no details), and the maintainer will take it
+private. Honest limit: no dedicated private conduct email has been
+designated yet, and none is invented here — designating one remains an
+open item in `LAUNCH-GATE.md`. Reports are reviewed promptly and
+fairly, and the privacy of the reporter is respected. Retaliation
+against a reporter is itself a violation.
 
 ## Enforcement guidelines
 
