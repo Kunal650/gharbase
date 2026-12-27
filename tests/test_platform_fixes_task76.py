@@ -185,7 +185,9 @@ class TestBoardCacheAndRateLimit(HttpCase):
                                                      window_seconds=60)})
         conn = http.client.HTTPConnection(app.host, app.port, timeout=10)
         statuses = []
-        for path in ("/health", "/api/v1/board", "/", "/health"):
+        # Task 212 (Audit4 board L3): surfaces have separate buckets, so
+        # exhaust one bucket (health x4 at limit 3) to see the 429.
+        for path in ("/health", "/health", "/health", "/health"):
             conn.request("GET", path)
             resp = conn.getresponse()
             resp.read()

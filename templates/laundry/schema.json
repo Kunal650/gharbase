@@ -1,0 +1,298 @@
+{
+  "description_en": "Services, machines, suppliers, materials, wash jobs by code and daily totals for a small laundry. No customer name, phone, address or garment-owner record by design — jobs are identified by code only. Supplier phone, materials and jobs are admin-only.",
+  "description_hi": "छोटी laundry के लिए सेवा सूची, machine, supplier, सामग्री, कोड से धुलाई काम और रोज़ का कुल। ग्राहक का नाम, फ़ोन या पता इसमें जानबूझकर नहीं है — काम सिर्फ़ कोड से पहचाना जाता है।",
+  "money_note": "All money columns are integer paise (price_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवा सूची",
+      "labels_hi": {
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "laundry_services",
+      "permission_reason_hi": "सेवा का नाम और दाम दुकान की सार्वजनिक सूची है — इसमें ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो admin-only कर दें।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "machine_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "machine_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Machines",
+      "label_hi": "Machine सूची",
+      "labels_hi": {
+        "is_active": "अभी चल रही है?",
+        "machine_code": "Machine कोड",
+        "machine_name": "Machine का नाम"
+      },
+      "name": "laundry_machines",
+      "permission_reason_hi": "Machine का नाम काम की जानकारी है — member (कर्मचारी) देख सकता है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी चालू है?",
+        "phone": "फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "laundry_suppliers",
+      "permission_reason_hi": "Supplier का फ़ोन सिर्फ़ admin के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "material_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "material_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "laundry_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "updated_on",
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Materials (private)",
+      "label_hi": "सामग्री (गुप्त)",
+      "labels_hi": {
+        "material_code": "सामग्री कोड",
+        "material_name": "सामग्री का नाम",
+        "purchase_paise": "ख़रीद दाम (पैसे में)",
+        "quantity": "मात्रा",
+        "supplier_id": "Supplier (laundry_suppliers से चुनें)",
+        "updated_on": "बदलाव तारीख़"
+      },
+      "name": "laundry_materials",
+      "permission_reason_hi": "सामग्री और ख़रीद दाम सिर्फ़ admin के लिए हैं।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "received",
+          "washing",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "job_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "laundry_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "machine_id",
+          "on_delete": "restrict",
+          "references": "laundry_machines",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "piece_count",
+          "type": "int"
+        },
+        {
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "ready_on",
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Jobs by code (private)",
+      "label_hi": "धुलाई काम कोड से (गुप्त)",
+      "labels_hi": {
+        "charge_paise": "शुल्क (पैसे में)",
+        "job_code": "काम कोड",
+        "machine_id": "Machine (laundry_machines से चुनें)",
+        "note": "नोट (ग्राहक मत लिखिए)",
+        "piece_count": "कपड़ों की संख्या",
+        "ready_on": "तैयार तारीख़/समय",
+        "received_on": "मिला तारीख़/समय",
+        "service_id": "सेवा (laundry_services से चुनें)",
+        "status": "हालत"
+      },
+      "name": "laundry_jobs",
+      "permission_reason_hi": "धुलाई काम सिर्फ़ कोड से पहचाना जाता है और सिर्फ़ admin के लिए है। इसमें ग्राहक का नाम, फ़ोन या पता जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "job_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का कुल (गुप्त)",
+      "labels_hi": {
+        "job_count": "कामों की संख्या",
+        "sale_code": "कुल कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "laundry_counter_sales",
+      "permission_reason_hi": "रोज़ की कमाई सिर्फ़ admin के लिए है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "laundry",
+  "title_en": "Laundry / dry-clean shop",
+  "title_hi": "Laundry / dry-clean दुकान",
+  "version": 1
+}

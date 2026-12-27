@@ -321,13 +321,24 @@ def main():
             "!document.getElementById('view-board').hidden && "
             "document.getElementById('view-ledger').hidden"))
 
-        # 6. Raw markdown link (same-tab navigation, then back)
+        # 6. Raw markdown link: since Task 212 the doc route serves
+        # Content-Disposition attachment (download, never inline
+        # render), so verify headers + body by fetch, then click
+        # and confirm the rendered view survives the download.
         cdp.ev("location.hash = '#/ledger'")
         cdp.wait("!document.getElementById('view-ledger').hidden")
+        raw = cdp.ev(
+            "fetch('/public/LEDGER.md').then(async r => ({"
+            "status: r.status,"
+            "disp: r.headers.get('content-disposition') || '',"
+            "body: await r.text()}))")
+        check("raw LEDGER.md is attachment markdown text",
+              bool(raw) and raw.get("status") == 200
+              and raw.get("disp") == 'attachment; filename="LEDGER.md"'
+              and "|" in raw.get("body", "")
+              and len(raw.get("body", "")) > 1000,
+              str(raw)[:160] if raw else "no response")
         cdp.click("#ledger-raw-link")
-        check("raw LEDGER.md opens as markdown text", cdp.wait(
-            "document.body.textContent.includes('|') && "
-            "document.body.textContent.length > 1000", timeout=20))
         cdp.call("Page.navigate", url=BASE + "/#/ledger")
         check("return to rendered ledger after raw", cdp.wait(
             "!document.getElementById('view-ledger').hidden && "

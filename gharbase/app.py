@@ -194,6 +194,62 @@ _PUBLIC_DOCS = {
     "/public/BOARD.md": "BOARD.md",
     "/public/OPEN-BOOKS.md": "OPEN-BOOKS.md",
 }
+# Audit4 L3/L5 (Task 212): the unauthenticated surfaces no longer share
+# one api_anon bucket -- a NAT-mate (or a prober) hammering one surface
+# must not lock everyone else out of the others. Each surface keeps the
+# old 60/min/IP ceiling, now per bucket: dashboard shell/static, board
+# JSON + public docs together, health, setup-status isolated, and a
+# separate probing budget charged for unknown/non-allowlisted paths
+# and wrong methods on known public paths (so junk cannot burn a real
+# surface's budget either). These defaults live here because the
+# surfaces are app.py routes; rate_limit.PRESETS is untouched and the
+# api_anon preset remains for any other anonymous API use. Operators
+# may override per surface via rate_rules={surface: Rule(...)}; a lone
+# legacy rate_rules={"api_anon": ...} override still sets the per-
+# bucket limit for these surfaces (isolation is kept, the shared
+# ceiling is not).
+_PUBLIC_RATE_RULES = {
+    "public_shell": Rule(limit=60, window_seconds=60),
+    "public_board_docs": Rule(limit=60, window_seconds=60),
+    "public_health": Rule(limit=60, window_seconds=60),
+    "setup_status": Rule(limit=60, window_seconds=60),
+    "public_probe": Rule(limit=60, window_seconds=60),
+}
+# Audit4 L5: known public paths and the methods they actually serve,
+# for 405 + Allow instead of a misleading 404. Setup-status has only
+# ever served GET (HEAD included), so Allow says exactly that.
+_PUBLIC_KNOWN_METHODS = {
+    **{path: ("GET", "HEAD") for path in _STATIC},
+    **{path: ("GET", "HEAD") for path in _PUBLIC_DOCS},
+    "/health": ("GET", "HEAD"),
+    "/api/v1/health": ("GET", "HEAD"),
+    "/api/v1/board": ("GET", "HEAD"),
+    "/api/v1/setup/status": ("GET",),
+}
+
+
+def _public_doc_etag(data: bytes) -> str:
+    """Strong ETag for a public doc: quoted SHA-256 of the exact bytes
+    served (Audit4 L4). Content-derived, so any regeneration changes
+    it and identical bytes keep it across restarts."""
+    return '"' + hashlib.sha256(data).hexdigest() + '"'
+
+
+def _if_none_match_matches(header_values, etag: str) -> bool:
+    """RFC 9110 If-None-Match test for GET/HEAD: ``*`` matches any
+    current representation; otherwise weak comparison of each listed
+    entity-tag (a ``W/`` prefix is ignored). Malformed entries simply
+    do not match -- the full body is served, never a wrong 304."""
+    for value in header_values or []:
+        for candidate in str(value).split(","):
+            candidate = candidate.strip()
+            if candidate == "*":
+                return True
+            if candidate.startswith("W/"):
+                candidate = candidate[2:].strip()
+            if candidate == etag:
+                return True
+    return False
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -904,10 +960,16 @@ class GharBaseApp:
                    user_id=None) -> None:
         """Consume one rate-limit slot or raise 429. Fail CLOSED (503) if
         the limiter itself errors: never silently unlimited."""
+        # Audit4 L3: app-local public-surface rules (see
+        # _PUBLIC_RATE_RULES); an explicit per-surface override wins,
+        # then a legacy api_anon override as the per-bucket limit.
+        rule = self.rate_rules.get(surface)
+        if rule is None and surface in _PUBLIC_RATE_RULES:
+            rule = self.rate_rules.get(
+                "api_anon", _PUBLIC_RATE_RULES[surface])
         try:
             decision = self.limiter.check_request(
-                surface, ip=ip, user_id=user_id,
-                rule=self.rate_rules.get(surface))
+                surface, ip=ip, user_id=user_id, rule=rule)
         except Exception as exc:
             # Task 56: a full disk makes the limiter DB unwritable and
             # (fail-closed) blocks every request. Say DISK FULL in
@@ -933,8 +995,12 @@ class GharBaseApp:
     # -- jobs (admin-registered in code only; never user-named code) -------
     def _register_jobs(self) -> None:
         self.jobs.register("sessions.cleanup",
-                           lambda payload: {"removed":
-                                            self.auth.cleanup_expired_sessions()})
+                           lambda payload: {
+                               "removed":
+                                   self.auth.cleanup_expired_sessions(),
+                               # Audit5 L5: throttle rows prune hourly too.
+                               "throttle_pruned":
+                                   self.auth.prune_login_throttle()})
         self.jobs.register("backup.create",
                            lambda payload: self.create_backup_file(
                                actor="system:job"))
@@ -2639,7 +2705,11 @@ def _make_handler(app: GharBaseApp):
         def _check_csrf(self, session_token: str) -> None:
             self._check_origin()
             sent = self.headers.get("X-CSRF-Token") or ""
-            if not hmac.compare_digest(sent, app.csrf_token(session_token)):
+            # Audit5 L1: compare as bytes -- a non-ASCII header value
+            # must be a clean 403, not a compare_digest TypeError 500.
+            if not hmac.compare_digest(
+                    sent.encode("utf-8", "surrogatepass"),
+                    app.csrf_token(session_token).encode("ascii")):
                 raise _err(403, "csrf",
                            "Missing or wrong X-CSRF-Token header.")
 
@@ -2690,14 +2760,30 @@ def _make_handler(app: GharBaseApp):
                     raise _err(400, "bad_request", "Bad Content-Length.")
                 # Audit2 Low 16: absolute-form URLs, doubled slashes and
                 # encoded separators route differently here than at a
-                # proxy ACL -- refuse the shapes outright.
+                # proxy ACL -- refuse the shapes outright. Audit4 L6:
+                # read the target from the raw request line, because
+                # BaseHTTPRequestHandler silently collapses a leading
+                # "//" in self.path to "/" before we ever see it --
+                # exactly the canonicalisation the audit flagged.
                 raw_target = self.path or ""
+                try:
+                    _line_parts = self.raw_requestline.decode(
+                        "iso-8859-1").split()
+                except Exception:
+                    _line_parts = []
+                if len(_line_parts) >= 2:
+                    raw_target = _line_parts[1]
                 raw_path = raw_target.split("?", 1)[0]
                 lowered_path = raw_path.lower()
                 if "://" in raw_target or "//" in raw_path or \
                         "%2f" in lowered_path or "%5c" in lowered_path or \
                         "\\" in raw_path:
                     self.close_connection = True
+                    if "public" in lowered_path:
+                        # Audit4 L5/L6: shape-probing the public docs
+                        # spends the probing budget, not unrated.
+                        app.rate_check("public_probe",
+                                       ip=self._client_ip())
                     raise _err(400, "bad_request",
                                "Request path shape refused.")
                 # Host-header / DNS-rebinding check (audit blocker 2):
@@ -2710,10 +2796,6 @@ def _make_handler(app: GharBaseApp):
                         (_strict_content_length(
                             self.headers.get("Content-Length")) or 0) != 0:
                     self.close_connection = True
-                if self.command == "OPTIONS":
-                    # CORS deny-by-default: no Access-Control-* ever.
-                    raise _err(405, "method_not_allowed",
-                               "Cross-origin access is not enabled.")
                 split = urlsplit(self.path)
                 path = unquote(split.path)
                 query = parse_qs(split.query)
@@ -2721,15 +2803,64 @@ def _make_handler(app: GharBaseApp):
                 parts = [p for p in path.split("/") if p != ""]
                 mutating = method in ("POST", "PATCH", "PUT", "DELETE")
 
-                # Dashboard shell + health + board (public, no data).
-                # Audit2 M15: these unauthenticated surfaces consume the
-                # api_anon preset (60/min/IP) so they cannot be used as
-                # an unrated CPU sink on a public bind.
-                if method in ("GET", "HEAD") and (
-                        path in _STATIC or path in _PUBLIC_DOCS
-                        or path in ("/health", "/api/v1/health",
-                                    "/api/v1/board")):
-                    app.rate_check("api_anon", ip=self._client_ip())
+                # Audit4 L6: %-encoded spellings of a known public
+                # path (or anything under /public/) must not
+                # canonicalise into the allowlisted doc -- a proxy ACL
+                # and this app would disagree on what was requested.
+                # Refuse the shape outright (400), charged to the
+                # probing budget. Double-slash/backslash/%2f/%5c are
+                # already refused above for every path. %-encoding
+                # elsewhere (e.g. table names) is untouched.
+                if "%" in raw_path and (
+                        path in _PUBLIC_KNOWN_METHODS
+                        or raw_path.startswith("/public/")
+                        or path.startswith("/public/")):
+                    app.rate_check("public_probe", ip=self._client_ip())
+                    raise _err(400, "bad_request",
+                               "Encoded public path refused; use the "
+                               "literal path.")
+                if method == "OPTIONS":
+                    # CORS deny-by-default: no Access-Control-* ever.
+                    # Audit4 L5: known public paths still say what
+                    # they do allow; probing is charged either way.
+                    app.rate_check("public_probe", ip=self._client_ip())
+                    if path in _PUBLIC_KNOWN_METHODS:
+                        raise _err(
+                            405, "method_not_allowed",
+                            "Cross-origin access is not enabled.",
+                            headers={"Allow": ", ".join(
+                                _PUBLIC_KNOWN_METHODS[path])})
+                    raise _err(405, "method_not_allowed",
+                               "Cross-origin access is not enabled.")
+
+                # Dashboard shell + health + board + docs + setup
+                # status (public, no data). Audit2 M15: unauthenticated
+                # surfaces are rate-limited so they cannot be an
+                # unrated CPU sink on a public bind. Audit4 L3: each
+                # surface has its OWN 60/min/IP bucket (see
+                # _PUBLIC_RATE_RULES), so one surface's traffic -- or
+                # one NAT-mate -- cannot lock out the rest. Audit4 L5:
+                # a wrong method on a known path is 405 + Allow,
+                # charged to the probing bucket, not the surface's.
+                if path in _PUBLIC_KNOWN_METHODS:
+                    allowed = _PUBLIC_KNOWN_METHODS[path]
+                    if method not in allowed:
+                        app.rate_check("public_probe",
+                                       ip=self._client_ip())
+                        raise _err(
+                            405, "method_not_allowed",
+                            "Method not allowed on this path.",
+                            headers={"Allow": ", ".join(allowed)})
+                    if path in _STATIC:
+                        surface = "public_shell"
+                    elif path in _PUBLIC_DOCS or \
+                            path == "/api/v1/board":
+                        surface = "public_board_docs"
+                    elif path in ("/health", "/api/v1/health"):
+                        surface = "public_health"
+                    else:  # /api/v1/setup/status, isolated (L3)
+                        surface = "setup_status"
+                    app.rate_check(surface, ip=self._client_ip())
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()
@@ -2748,9 +2879,42 @@ def _make_handler(app: GharBaseApp):
                                    "ये public काग़ज़ पुराना या उपलब्ध "
                                    "नहीं है — ग़लत नंबर नहीं दिखाया "
                                    "जाएगा।")
+                    # Audit4 L4/L7: strong content-hash ETag +
+                    # If-None-Match 304, and the markdown is an
+                    # attachment under its fixed allowlisted filename
+                    # (never a user-supplied name), not inline content
+                    # a browser might sniff/render in this origin.
+                    # Cache-Control stays no-store deliberately (the
+                    # SECURITY_HEADERS default, restated here): these
+                    # docs are the live honesty proof, so no shared or
+                    # browser cache may keep serving a stale copy --
+                    # the ETag only saves re-sending bytes on an
+                    # explicit revalidation, it grants no storage.
+                    etag = _public_doc_etag(data)
+                    disposition = (
+                        'attachment; filename="'
+                        + _PUBLIC_DOCS[path] + '"')
+                    if _if_none_match_matches(
+                            self.headers.get_all("If-None-Match"),
+                            etag):
+                        # 304 carries no body; Content-Length, when
+                        # sent, must be the would-be 200 length
+                        # (RFC 9110), so state it explicitly.
+                        return self._send(
+                            304, b"", "text/markdown; charset=utf-8",
+                            started,
+                            {"ETag": etag,
+                             "Cache-Control": "no-store",
+                             "Content-Disposition": disposition,
+                             "Content-Length": str(len(data))},
+                            head_only=True)
                     return self._send(
                         200, data, "text/markdown; charset=utf-8",
-                        started, head_only=head_only)
+                        started,
+                        {"ETag": etag,
+                         "Cache-Control": "no-store",
+                         "Content-Disposition": disposition},
+                        head_only=head_only)
                 if method in ("GET", "HEAD") and path in ("/health",
                                                           "/api/v1/health"):
                     # Audit2 Low 13: unauthenticated health is a bare
@@ -2788,18 +2952,24 @@ def _make_handler(app: GharBaseApp):
                     # source change rebuilds + re-verifies. Unavailable
                     # (nulls + reason) if missing/corrupt — never invented.
                     return self._ok(200, app.board(), started)
+                if path == "/api/v1/setup/status":
+                    # GET only (405 + Allow above for anything else);
+                    # its own setup_status bucket (Audit4 L3), already
+                    # charged in the known-public gate.
+                    return self._ok(200, {
+                        "needs_setup": app.auth.needs_first_admin_setup()},
+                        started)
 
                 if parts[:2] != ["api", "v1"]:
+                    # Audit4 L5: non-allowlisted probing (including
+                    # /public/<anything-else>) spends the probing
+                    # budget instead of being an unrated 404 oracle.
+                    app.rate_check("public_probe", ip=self._client_ip())
                     raise _err(404, "not_found", "Route not found.",
                                "Ye rasta nahi mila.")
                 rest = parts[2:]
 
                 # ---- setup / auth (no session yet: Origin check only) ----
-                if rest == ["setup", "status"] and method == "GET":
-                    app.rate_check("api_anon", ip=self._client_ip())  # Audit3 V-1
-                    return self._ok(200, {
-                        "needs_setup": app.auth.needs_first_admin_setup()},
-                        started)
                 if rest == ["setup"] and method == "POST":
                     self._check_origin()
                     body = self._read_json()
@@ -3263,6 +3433,9 @@ def _make_handler(app: GharBaseApp):
 
                 if mutating:  # enforce size cap even on unknown routes
                     self._read_body(cfg.max_body_bytes)
+                # Audit4 L5: unknown /api/v1/* probing is charged to
+                # the probing budget too, not an unrated 404.
+                app.rate_check("public_probe", ip=self._client_ip())
                 raise _err(404, "not_found", "Route not found.",
                            "Ye rasta nahi mila.")
             except ApiError as exc:

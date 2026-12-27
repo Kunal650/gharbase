@@ -13,13 +13,16 @@ into canonical v17 by the Task 161 merge (Wave 21, uncounted),
 into canonical v18 by the Task 169 merge (Wave 22, uncounted) and
 into canonical v19 by the Task 177 merge (Wave 23, uncounted),
 into canonical v20 by the Task 185 merge (Wave 24, uncounted) and
-into canonical v21 by the Task 193 merge (Wave 25, uncounted);
+into canonical v21 by the Task 193 merge (Wave 25, uncounted),
+into canonical v22 by the Task 201 merge (Wave 26, uncounted),
+into canonical v23 by the Task 209 merge (Wave 27, uncounted) and
+into canonical v24 by the Task 217 merge (Wave 28, uncounted);
 release pack finalised Task 176 (Wave 22) with tag gate in
 `docs/TAG-CHECKLIST-v0.3.0.md`.
 Nothing in this file creates a release. The repo is live at
 https://github.com/Kunal650/gharbase, but no version below has
 been tagged, released, or given to any user yet. Users: 0. Revenue: ₹0.
-Cost: ₹0. Board in this tree: 180/10,000 (Task 100 BLOCKED; after
+Cost: ₹0. Board in this tree: 186/10,000 (Task 100 BLOCKED; after
 Task 120 padding-audit de-counts) (generated, `public/BOARD.md`).
 
 ## The honest starting point

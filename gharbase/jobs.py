@@ -60,7 +60,9 @@ Honest limits (documented, not hidden):
   again after recovery. Job functions must be idempotent.
 - Single owner: one live process may own a jobs database. Opening a
   second queue on the same file while the first is alive raises
-  JobError (advisory file lock), because crash recovery on open
+  JobError (advisory file lock on the resolved real path, so a
+  symlink alias of the database or its directory cannot bypass it
+  -- Audit5 L11), because crash recovery on open
   assumes any ``running`` row belongs to a dead process. GharBase is
   single-process by design (Wave 3); this makes the assumption loud
   instead of corrupting state silently.
@@ -98,10 +100,26 @@ _PROCESS_ZOMBIES: dict[str, dict[int, threading.Thread]] = {}
 _PROCESS_ZOMBIES_LOCK = threading.Lock()
 
 
+def _canonical_db_path(db_path: str) -> str:
+    """Audit5 L11: one canonical name per database file.
+
+    ``realpath`` resolves symlinked files AND symlinked parent
+    directories (and relative spellings), so the owner lock, the
+    zombie registry and the SQLite connection all key on the same
+    path however the caller spelled it. Before this, opening the
+    same jobs.db through a symlink alias took a DIFFERENT
+    ``<alias>.lock`` and bypassed the single-owner lock entirely.
+    (Hardlink aliases still spell two realpaths -- documented
+    residual; symlink aliases, the reported finding, are closed.)"""
+    if db_path == ":memory:":
+        return db_path
+    return os.path.realpath(os.path.abspath(db_path))
+
+
 def _zombie_registry_for(db_path: str) -> dict[int, threading.Thread]:
     if db_path == ":memory:":
         return {}  # each in-memory DB is its own world; never shared
-    key = os.path.abspath(db_path)
+    key = _canonical_db_path(db_path)
     with _PROCESS_ZOMBIES_LOCK:
         return _PROCESS_ZOMBIES.setdefault(key, {})
 
@@ -173,8 +191,20 @@ def _acquire_owner_lock(db_path: str):
     another live process already owns this database."""
     if db_path == ":memory:":
         return None
-    lock_path = db_path + ".lock"
-    fh = open(lock_path, "a+")
+    # Audit5 L11: lock beside the RESOLVED database, and never
+    # follow a symlinked lock file to somewhere else.
+    lock_path = _canonical_db_path(db_path) + ".lock"
+    try:
+        fd = os.open(lock_path,
+                     os.O_RDWR | os.O_CREAT
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as exc:
+        raise JobError(
+            f"jobs owner lock {lock_path!r} cannot be opened "
+            f"({exc.strerror or exc}); refusing to open the queue "
+            "without its single-owner lock"
+        ) from exc
+    fh = os.fdopen(fd, "a+")
     try:
         try:
             import fcntl
@@ -223,6 +253,10 @@ class PersistentJobQueue:
             raise JobError("max_zombie_threads/max_done_rows must be >= 1")
         self._max_zombie_threads = max_zombie_threads
         self._max_done_rows = max_done_rows
+        # Audit5 L11: resolve symlink aliases once, up front, so the
+        # lock / zombie registry / SQLite file (and its -wal/-shm
+        # sidecars) are the same objects for every spelling.
+        db_path = _canonical_db_path(db_path)
         # Audit M4 + Audit2 M6: shared per-path registry (see above).
         self._zombies = _zombie_registry_for(db_path)
         self._db_path = db_path

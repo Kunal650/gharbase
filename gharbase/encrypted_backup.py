@@ -68,6 +68,7 @@ __all__ = [
     "restore_encrypted_backup",
     "MAGIC",
     "MIN_PASSWORD_CHARS",
+    "MAX_DECRYPT_PLAIN_BYTES",
 ]
 
 MAGIC = b"GBENC1\n"
@@ -82,6 +83,21 @@ _MAX_HEADER_BYTES = 64 * 1024
 # Sanity caps so a hostile header cannot force huge allocations / KDF cost.
 _MAX_CHUNK_CIPHERTEXT = CHUNK_PLAINTEXT + 1024
 _MAX_SCRYPT_N = 2**20
+# Audit5 L8: per-parameter caps alone allowed n=2^20, r=32, p=16 --
+# combined scrypt work 512x the shipped parameters and ~4 GiB of
+# KDF memory, which hashlib.scrypt refused with a raw ValueError
+# (maxmem) escaping decrypt. Cap the COMBINED work and memory:
+# shipped params are n=32768, r=8, p=1 (work 262,144, memory
+# ~33.5 MiB); the caps below allow 4x work / ~4x memory for future
+# parameter bumps and refuse everything beyond BEFORE deriving.
+_MAX_SCRYPT_WORK = 2**20            # n * r * p
+_MAX_SCRYPT_MEMORY = 128 * 1024 * 1024  # ~128 * n * r bytes
+# Audit5 L8: total decrypted-plaintext cap. A plain backup's payload
+# is already capped at 10 GiB decompressed (backup.DEFAULT_MAX_
+# TOTAL_BYTES); the ZIP container adds manifest/headers, so 16 GiB
+# never refuses a backup verify_backup would accept, while a
+# hostile .gbenc stream aborts instead of filling the disk.
+MAX_DECRYPT_PLAIN_BYTES = 16 * 1024**3
 
 
 class EncryptedBackupError(BackupError):
@@ -330,29 +346,54 @@ def _read_header(fh) -> tuple[dict, bytes]:
         raise WrongPasswordError(_HI_WRONG)
     try:
         header = json.loads(header_json.decode("utf-8"))
+        if not isinstance(header, dict) \
+                or not isinstance(header.get("kdf"), dict):
+            raise ValueError("shape")
         kdf = header["kdf"]
         if (header["format"] != FORMAT_NAME
                 or header["version"] != FORMAT_VERSION
                 or header["cipher"] != "libsodium-secretstream-xchacha20poly1305"
                 or kdf["name"] != "scrypt"):
             raise ValueError("shape")
-        n, r, p = int(kdf["n"]), int(kdf["r"]), int(kdf["p"])
+        # Audit5 L8: strict int types -- int() coercion accepted
+        # "32768", 32768.9 and True from a hostile header.
+        n, r, p = kdf["n"], kdf["r"], kdf["p"]
+        chunk_size = header["chunk_plaintext_bytes"]
+        if any(isinstance(v, bool) or not isinstance(v, int)
+               for v in (n, r, p, chunk_size)):
+            raise ValueError("shape")
+        if not isinstance(kdf["salt_b64"], str) \
+                or not isinstance(header["stream_header_b64"], str):
+            raise ValueError("shape")
         salt = base64.b64decode(kdf["salt_b64"], validate=True)
         stream_header = base64.b64decode(header["stream_header_b64"],
                                          validate=True)
-        chunk_size = int(header["chunk_plaintext_bytes"])
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise WrongPasswordError(_HI_WRONG) from exc
     if (n < 2**14 or n > _MAX_SCRYPT_N or n & (n - 1) or r < 1 or r > 32
             or p < 1 or p > 16 or len(salt) < 16 or len(salt) > 64
-            or chunk_size < 1024 or chunk_size > 1024 * 1024):
+            or chunk_size < 1024 or chunk_size > 1024 * 1024
+            # Audit5 L8: combined work + memory, not just each knob.
+            or n * r * p > _MAX_SCRYPT_WORK
+            or 128 * n * r > _MAX_SCRYPT_MEMORY):
         raise WrongPasswordError(_HI_WRONG)
     header["_parsed"] = (n, r, p, salt, stream_header, chunk_size)
     return header, header_json
 
 
-def decrypt_backup_file(enc_path, out_zip, password: str) -> dict:
-    """Decrypt ``enc_path`` to ``out_zip``; refusal leaves no output."""
+def decrypt_backup_file(enc_path, out_zip, password: str, *,
+                        max_plain_bytes: int = MAX_DECRYPT_PLAIN_BYTES
+                        ) -> dict:
+    """Decrypt ``enc_path`` to ``out_zip``; refusal leaves no output.
+
+    Audit5 L8: decryption aborts (no output file) once the plaintext
+    would exceed ``max_plain_bytes`` -- a hostile stream cannot fill
+    the disk chunk by chunk."""
+    if isinstance(max_plain_bytes, bool) \
+            or not isinstance(max_plain_bytes, int) \
+            or max_plain_bytes < 0:
+        raise EncryptedBackupError(
+            "max_plain_bytes must be an int >= 0")
     if not isinstance(password, str) or not password:
         raise WrongPasswordError(_HI_WRONG)
     lib = _load_libsodium()
@@ -372,7 +413,13 @@ def decrypt_backup_file(enc_path, out_zip, password: str) -> dict:
         n, r, p, salt, stream_header, chunk_size = header.pop("_parsed")
         if len(stream_header) != lib.crypto_secretstream_xchacha20poly1305_headerbytes():
             raise WrongPasswordError(_HI_WRONG)
-        key = bytearray(_derive_key(password, salt, n, r, p))
+        try:
+            key = bytearray(_derive_key(password, salt, n, r, p))
+        except (ValueError, OverflowError, MemoryError) as exc:
+            # Audit5 L8: hostile KDF params that slip past the caps
+            # (or a platform scrypt limit) refuse exactly like a
+            # wrong password -- never a raw ValueError escape.
+            raise WrongPasswordError(_HI_WRONG) from exc
         key_buf = (ctypes.c_ubyte * _KEY_BYTES).from_buffer(key)
         state = _state_buffer(lib)
         sh_buf = (ctypes.c_ubyte * len(stream_header)).from_buffer_copy(stream_header)
@@ -411,6 +458,13 @@ def decrypt_backup_file(enc_path, out_zip, password: str) -> dict:
                         seen_final = True
                     elif tag.value != 0:
                         raise WrongPasswordError(_HI_WRONG)
+                    if total_plain + pt_len.value > max_plain_bytes:
+                        raise EncryptedBackupError(
+                            "Backup file bahut badi hai -- suraksha "
+                            f"seema ({max_plain_bytes} bytes) se zyada "
+                            "data hai, isliye decrypt rok diya gaya. "
+                            "Kuch bhi restore nahi hua. (Decrypted "
+                            "size cap exceeded; nothing was restored.)")
                     fh.write(pt.raw[:pt_len.value])
                     total_plain += pt_len.value
                 if not seen_final:  # truncated stream

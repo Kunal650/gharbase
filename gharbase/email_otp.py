@@ -476,8 +476,25 @@ class EmailOtpService:
                  outbox_retention_seconds: float = 7 * 86400,
                  audit_fn: Optional[Callable[[dict], None]] = None,
                  clock: Callable[[], float] = time.time):
-        if not secret:
-            raise EmailConfigError("Server secret ke bina OTP nahi chalega.")
+        # Audit5 L7: range-check every numeric tunable and the
+        # secret at construction -- fail closed, never fail open
+        # (negative TTL, 10**9 attempts/limits, 1-char secret).
+        if not isinstance(secret, str) or len(secret) < 32:
+            raise EmailConfigError(
+                "Server secret kam se kam 32 akshar ka hona chahiye.")
+        for _name, _value, _lo, _hi in (
+                ("otp_ttl_seconds", otp_ttl_seconds, 60, 3600),
+                ("otp_max_attempts", otp_max_attempts, 1, 10),
+                ("issue_limit", issue_limit, 1, 100),
+                ("issue_window_seconds", issue_window_seconds, 60, 7 * 86400),
+                ("outbox_retention_seconds", outbox_retention_seconds,
+                 0, 366 * 86400)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or _value != _value or _value in (float("inf"), float("-inf")) \
+                    or not (_lo <= _value <= _hi):
+                raise EmailConfigError(
+                    f"{_name} {_lo}..{_hi} ke beech hona chahiye.")
         self.transport = transport
         self.app_name = app_name
         # Audit3 L7: validate at construction for EVERY transport,

@@ -288,10 +288,26 @@ def render_report_hi(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _validate_retention(retention: int) -> int:
+    """Audit5 L6: retention must be a real int >= 1.
+
+    ``retention=0`` used to slice ``ordered[:-0]`` == ``ordered[:0]``
+    and prune nothing while looking like "keep none"; negative or
+    non-int values sliced just as silently. The app layer already
+    bounds retention to 1..100 -- the library now refuses anything
+    below 1 instead of guessing what 0 meant."""
+    if isinstance(retention, bool) or not isinstance(retention, int) \
+            or retention < 1:
+        raise ValueError(
+            f"retention must be an int >= 1, got {retention!r}")
+    return retention
+
+
 def write_report(reports_dir: Path, report: dict, *,
                  retention: int) -> dict:
     """Write .json + .txt (0600), prune oldest beyond retention.
     Only own-pattern regular files are ever pruned."""
+    _validate_retention(retention)
     reports_dir.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(reports_dir, 0o700)
@@ -316,6 +332,7 @@ def write_report(reports_dir: Path, report: dict, *,
 def prune_reports(reports_dir: Path, retention: int, *,
                   keep_base: str | None = None) -> list[str]:
     """Keep the newest ``retention`` reports (json+txt pairs)."""
+    _validate_retention(retention)
     if not reports_dir.is_dir():
         return []
     bases: dict[str, float] = {}
@@ -328,7 +345,7 @@ def prune_reports(reports_dir: Path, retention: int, *,
     ordered = sorted(bases, key=lambda b: (bases[b], b))
     if keep_base in ordered:  # clock skew never deletes the just-made
         ordered.sort(key=lambda b: b == keep_base)
-    excess = ordered[:-retention] if len(ordered) > retention else []
+    excess = ordered[:max(0, len(ordered) - retention)]
     pruned = []
     for base in excess:
         for suffix in (".json", ".txt"):
@@ -514,6 +531,7 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
     copies in the local outbox (OTP/other mail is never touched).
     Report copies are identified by the marker header, or the
     legacy report subject for copies written before the marker."""
+    _validate_retention(retention)
     if not outbox_dir.is_dir() or outbox_dir.is_symlink():
         return []
     copies = []
@@ -531,7 +549,7 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
                 and "GharBase" in headers):
             copies.append((path.stat().st_mtime, path.name, path))
     copies.sort()
-    excess = copies[:-retention] if len(copies) > retention else []
+    excess = copies[:max(0, len(copies) - retention)]
     pruned = []
     for _mtime, _name, path in excess:
         try:

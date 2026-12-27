@@ -1,0 +1,252 @@
+{
+  "task": 216,
+  "label": "canonical-v22-repeat",
+  "repo": "./repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8189768 kB",
+      "MemFree": "291012 kB",
+      "MemAvailable": "977072 kB"
+    },
+    "loadavg_at_start": [
+      6.91,
+      3.87,
+      4.72
+    ],
+    "scrypt_n32768_single_ms": 504.1,
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 5000,
+  "phases_requested": [
+    "board",
+    "interact",
+    "picker"
+  ],
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "api_rate": "raised; shipped caps 300/min/user+IP, search_hi 30/min/user+IP",
+    "seed": "TableAPI.insert_many direct",
+    "background_jobs": "not started",
+    "webhook": "fake transport/resolver, no external call"
+  },
+  "phases": {
+    "proc_after_setup": {
+      "rss_mb": 32.4,
+      "threads": 3,
+      "open_fds": 31
+    },
+    "seed_insert_many": {
+      "rows": 5000,
+      "wall_s": 4.11
+    },
+    "seed_total_check": 5000,
+    "db_size_mb": 3.2,
+    "proc_after_seed": {
+      "rss_mb": 36.5,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "interact_search_hi_32_pool_saturation": {
+      "requests": 128,
+      "ok": 128,
+      "statuses": {
+        "200": 128
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.802,
+      "rps": 71.1,
+      "p50_ms": 294.93,
+      "p95_ms": 681.21,
+      "max_ms": 983.0
+    },
+    "interact_pool_after_saturation": {
+      "proc_before": {
+        "rss_mb": 36.5,
+        "threads": 3,
+        "open_fds": 33
+      },
+      "proc_after": {
+        "rss_mb": 60.4,
+        "threads": 8,
+        "open_fds": 54
+      },
+      "fd_delta": 21,
+      "pooled_readers_retained": 10,
+      "pool_cap": 16
+    },
+    "interact_mixed_10search_10read_5write": {
+      "requests": 300,
+      "ok": 300,
+      "statuses": {
+        "201": 60,
+        "200": 240
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.382,
+      "rps": 88.7,
+      "p50_ms": 194.86,
+      "p95_ms": 523.64,
+      "max_ms": 903.02
+    },
+    "interact_fresh_churn_25x8_with_search_hi": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.227,
+      "rps": 89.8,
+      "p50_ms": 276.78,
+      "p95_ms": 410.48,
+      "max_ms": 580.55
+    },
+    "interact_fresh_churn_proc": {
+      "proc_before": {
+        "rss_mb": 84.0,
+        "threads": 4,
+        "open_fds": 60
+      },
+      "proc_after": {
+        "rss_mb": 84.7,
+        "threads": 3,
+        "open_fds": 59
+      },
+      "fd_delta": -1,
+      "pooled_readers_retained": 14
+    },
+    "interact_singles_after_load_health": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.166,
+      "rps": 180.4,
+      "p50_ms": 1.14,
+      "p95_ms": 4.49,
+      "max_ms": 63.46
+    },
+    "interact_singles_after_load_search_hi_kitab": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.212,
+      "rps": 47.1,
+      "p50_ms": 10.13,
+      "p95_ms": 67.28,
+      "max_ms": 67.28
+    },
+    "interact_singles_after_load_fts_kitab": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.103,
+      "rps": 97.3,
+      "p50_ms": 2.13,
+      "p95_ms": 66.58,
+      "max_ms": 66.58
+    },
+    "board_api_single": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.208,
+      "rps": 144.1,
+      "p50_ms": 1.07,
+      "p95_ms": 5.62,
+      "max_ms": 103.19
+    },
+    "public_ledger_single": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "200": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.103,
+      "rps": 194.0,
+      "p50_ms": 1.12,
+      "p95_ms": 4.67,
+      "max_ms": 67.81
+    },
+    "board_docs_25": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.076,
+      "rps": 185.9,
+      "p50_ms": 86.6,
+      "p95_ms": 308.18,
+      "max_ms": 515.35
+    },
+    "board_api_check": {
+      "status": 200,
+      "passed": null,
+      "board_status": "ok"
+    },
+    "picker_single": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "200": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.195,
+      "rps": 102.4,
+      "p50_ms": 4.46,
+      "p95_ms": 48.47,
+      "max_ms": 60.3
+    },
+    "picker_25": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.914,
+      "rps": 104.5,
+      "p50_ms": 191.1,
+      "p95_ms": 423.54,
+      "max_ms": 522.34
+    },
+    "proc_final": {
+      "rss_mb": 88.9,
+      "threads": 9,
+      "open_fds": 63
+    },
+    "loadavg_at_end": [
+      5.8,
+      3.78,
+      4.68
+    ]
+  }
+}

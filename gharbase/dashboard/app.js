@@ -16,7 +16,7 @@ var STRINGS = {
     "board_title": "सच्चा बोर्ड (Honest Board)",
     "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
     "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
-    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।", "ledger_page_first": "पहला पेज", "ledger_page_prev": "पिछला पेज", "ledger_page_next": "अगला पेज", "ledger_page_last": "आख़िरी पेज", "ledger_page_info": "पेज {page} / {pages}", "ledger_pager_label": "Ledger के पेज",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_fetched_at": "आंकड़े लाए गए", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।", "ledger_page_first": "पहला पेज", "ledger_page_prev": "पिछला पेज", "ledger_page_next": "अगला पेज", "ledger_page_last": "आख़िरी पेज", "ledger_page_info": "पेज {page} / {pages}", "ledger_pager_label": "Ledger के पेज",
     "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
     "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
     "setup_title": "पहला admin बनाओ",
@@ -435,7 +435,7 @@ var STRINGS = {
     "board_title": "Sachcha Board (Honest Board)",
     "board_note": "Zero matlab zero — koi jhootha number nahi.",
     "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
-    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.", "ledger_page_first": "Pehla page", "ledger_page_prev": "Pichhla page", "ledger_page_next": "Agla page", "ledger_page_last": "Aakhri page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger ke page",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_fetched_at": "Aankde laaye gaye", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.", "ledger_page_first": "Pehla page", "ledger_page_prev": "Pichhla page", "ledger_page_next": "Agla page", "ledger_page_last": "Aakhri page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger ke page",
     "login_title": "Login karo", "email": "Email", "password": "Password",
     "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
     "setup_title": "Pehla admin banao",
@@ -854,7 +854,7 @@ var STRINGS = {
     "board_title": "Honest Board",
     "board_note": "Zero means zero — no fake numbers.",
     "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
-    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.", "ledger_page_first": "First page", "ledger_page_prev": "Previous page", "ledger_page_next": "Next page", "ledger_page_last": "Last page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger pages",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_fetched_at": "Figures fetched at", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.", "ledger_page_first": "First page", "ledger_page_prev": "Previous page", "ledger_page_next": "Next page", "ledger_page_last": "Last page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger pages",
     "login_title": "Log in", "email": "Email", "password": "Password",
     "login_btn": "Log in", "go_setup": "First time? Create the first admin",
     "setup_title": "Create the first admin",
@@ -1279,6 +1279,7 @@ var state = {
   restoreVerifiedKey: null, keepFlash: false,
   csvFileId: null, csvPreview: null,
   mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0,
+  lastBoard: null, boardFetchedAt: null, boardLoaded: false,
   ledgerDoc: "ledger", ledgerCache: {}, ledgerSeq: 0,
   ledgerPages: { ledger: 1, board: 1, books: 1 }, ledgerPageInfo: null
 };
@@ -1413,6 +1414,12 @@ function applyLang(lang) {
     buttons[j].setAttribute("aria-pressed", active ? "true" : "false");
   }
   renderStatus(); renderUser(); renderColumnRowLabels();
+  /* Audit4 L8: re-render the last board payload in the new language
+     (source line, fetched-at, category heading) instead of leaving
+     the previous language's text until the next refresh. */
+  if (!el("view-board").hidden && state.boardLoaded) {
+    renderBoard(state.lastBoard, state.boardFetchedAt);
+  }
   if (!el("view-tables").hidden) renderTables();
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -1496,76 +1503,125 @@ function dashBoard() {
   el("board-progress-fill").style.width = "0%";
   el("board-progressbar").setAttribute("aria-valuenow", "0");
 }
-function loadBoard() {
-  api("GET", "/api/v1/board").then(function (data) {
-    var src = el("board-source"), cats = el("board-categories");
-    clear(cats);
-    if (!data || data.status !== "ok" || data.generated !== true) {
-      /* Missing/corrupt source: dashes + the honest reason. The API
-         sends null numbers; we never fill in remembered figures. */
-      dashBoard();
-      var detail = data && data.error
-        ? " (" + String(data.error.file || "") + ": " +
-          String(data.error.detail || data.error.code || "") + ")" : "";
-      src.textContent = t("board_unavailable") + detail;
-      return;
-    }
-    setText("tasks-passed", data.tasks_passed);
-    setText("tasks-total", Number(data.tasks_total).toLocaleString("en-IN"));
-    setText("users", data.users);
-    setText("revenue", fmtInr(data.revenue_paise));
-    setText("cost", fmtInr(data.cost_paise));
-    setText("net", fmtInr(data.net_paise));
-    /* Failures beside PASS, zeros included (charter). */
-    setText("tasks-running", data.tasks_running);
-    setText("tasks-rework", data.tasks_rework);
-    setText("tasks-rejected", data.tasks_rejected);
-    setText("tasks-blocked", data.tasks_blocked);
-    var pct = data.tasks_total > 0
-      ? (100 * data.tasks_passed / data.tasks_total) : 0;
-    setText("board-percent", pct.toFixed(2) + "%");
-    el("board-progress-fill").style.width =
-      Math.min(100, Math.max(0, pct)) + "%";
-    el("board-progressbar").setAttribute(
-      "aria-valuenow", String(Math.round(pct * 100) / 100));
-    src.textContent = t("board_generated") + " " + t("board_source") +
-      ": ledger.jsonl (" + data.ledger_entries + ", head " +
-      String(data.ledger_head || "none") + ") + open-books.jsonl (" +
-      data.books_entries + ", head " + String(data.books_head || "none") +
-      ") · " + t("board_updated") + ": " + String(data.updated || "–");
-    if (data.categories && data.categories.length) {
-      cats.appendChild(make("h3", null, t("board_categories")));
-      var list = make("ul", "board-categories");
-      data.categories.forEach(function (row) {
-        var li = make("li", "board-category");
-        li.appendChild(make("span", "board-category-label",
-          String(row.category) + ": " + row.passed + " / " +
-          Number(row.budget).toLocaleString("en-IN")));
-        var bar = make("span", "progress progress-small");
-        bar.setAttribute("role", "progressbar");
-        bar.setAttribute("aria-label", String(row.category));
-        bar.setAttribute("aria-valuemin", "0");
-        bar.setAttribute("aria-valuemax", "100");
-        var cpct = row.budget > 0 ? 100 * row.passed / row.budget : 0;
-        bar.setAttribute("aria-valuenow",
-          String(Math.round(cpct * 100) / 100));
-        var fill = make("span");
-        fill.style.width = Math.min(100, Math.max(0, cpct)) + "%";
-        bar.appendChild(fill);
-        li.appendChild(bar);
-        list.appendChild(li);
-      });
-      if (data.uncategorised_passed) {
-        list.appendChild(make("li", null,
-          t("board_uncategorised") + ": " + data.uncategorised_passed));
-      }
-      cats.appendChild(list);
-    }
-  }).catch(function () {
-    /* Network/API failure: dashes + unavailable note, never numbers. */
+/* Audit4 L8 (Task 212): the board tab used to fetch once and then
+   show stale figures forever, with no sign of their age. Now it
+   re-fetches every 60s while the board view is on screen AND the tab
+   is visible (1/min, well inside the board bucket), refreshes at once
+   when the tab becomes visible again, stamps when the figures were
+   fetched, and re-renders the last payload in the new language on a
+   language switch instead of leaving the old language's source line
+   and category heading behind. A failed refresh still dashes every
+   figure -- remembered numbers are never shown as current truth. */
+var BOARD_REFRESH_MS = 60000;
+var boardRefreshTimer = null;
+var boardLoadSeq = 0;
+function boardFetchedAtText(fetchedAt) {
+  if (!fetchedAt) return "";
+  var when = new Date(fetchedAt);
+  if (isNaN(when.getTime())) return "";
+  var locale = state.lang === "en" ? "en-IN" : "hi-IN";
+  return " · " + t("board_fetched_at") + ": " +
+    when.toLocaleTimeString(locale);
+}
+function renderBoard(data, fetchedAt) {
+  var src = el("board-source"), cats = el("board-categories");
+  clear(cats);
+  if (!data || data.status !== "ok" || data.generated !== true) {
+    /* Missing/corrupt source: dashes + the honest reason. The API
+       sends null numbers; we never fill in remembered figures. */
     dashBoard();
-    el("board-source").textContent = t("board_unavailable");
-    clear(el("board-categories"));
+    var detail = data && data.error
+      ? " (" + String(data.error.file || "") + ": " +
+        String(data.error.detail || data.error.code || "") + ")" : "";
+    src.textContent = t("board_unavailable") + detail +
+      boardFetchedAtText(fetchedAt);
+    return;
+  }
+  setText("tasks-passed", data.tasks_passed);
+  setText("tasks-total", Number(data.tasks_total).toLocaleString("en-IN"));
+  setText("users", data.users);
+  setText("revenue", fmtInr(data.revenue_paise));
+  setText("cost", fmtInr(data.cost_paise));
+  setText("net", fmtInr(data.net_paise));
+  /* Failures beside PASS, zeros included (charter). */
+  setText("tasks-running", data.tasks_running);
+  setText("tasks-rework", data.tasks_rework);
+  setText("tasks-rejected", data.tasks_rejected);
+  setText("tasks-blocked", data.tasks_blocked);
+  var pct = data.tasks_total > 0
+    ? (100 * data.tasks_passed / data.tasks_total) : 0;
+  setText("board-percent", pct.toFixed(2) + "%");
+  el("board-progress-fill").style.width =
+    Math.min(100, Math.max(0, pct)) + "%";
+  el("board-progressbar").setAttribute(
+    "aria-valuenow", String(Math.round(pct * 100) / 100));
+  src.textContent = t("board_generated") + " " + t("board_source") +
+    ": ledger.jsonl (" + data.ledger_entries + ", head " +
+    String(data.ledger_head || "none") + ") + open-books.jsonl (" +
+    data.books_entries + ", head " + String(data.books_head || "none") +
+    ") · " + t("board_updated") + ": " + String(data.updated || "–") +
+    boardFetchedAtText(fetchedAt);
+  if (data.categories && data.categories.length) {
+    cats.appendChild(make("h3", null, t("board_categories")));
+    var list = make("ul", "board-categories");
+    data.categories.forEach(function (row) {
+      var li = make("li", "board-category");
+      li.appendChild(make("span", "board-category-label",
+        String(row.category) + ": " + row.passed + " / " +
+        Number(row.budget).toLocaleString("en-IN")));
+      var bar = make("span", "progress progress-small");
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-label", String(row.category));
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      var cpct = row.budget > 0 ? 100 * row.passed / row.budget : 0;
+      bar.setAttribute("aria-valuenow",
+        String(Math.round(cpct * 100) / 100));
+      var fill = make("span");
+      fill.style.width = Math.min(100, Math.max(0, cpct)) + "%";
+      bar.appendChild(fill);
+      li.appendChild(bar);
+      list.appendChild(li);
+    });
+    if (data.uncategorised_passed) {
+      list.appendChild(make("li", null,
+        t("board_uncategorised") + ": " + data.uncategorised_passed));
+    }
+    cats.appendChild(list);
+  }
+}
+function ensureBoardRefresh() {
+  if (boardRefreshTimer !== null) return;
+  boardRefreshTimer = setInterval(function () {
+    if (document.visibilityState !== "visible") return;
+    if (el("view-board").hidden) return;
+    loadBoard();
+  }, BOARD_REFRESH_MS);
+  document.addEventListener("visibilitychange", function () {
+    /* Figures may have aged while the tab was hidden: refresh on
+       return instead of waiting out the interval. */
+    if (document.visibilityState === "visible" &&
+        !el("view-board").hidden) loadBoard();
+  });
+}
+function loadBoard() {
+  ensureBoardRefresh();
+  var seq = ++boardLoadSeq;
+  api("GET", "/api/v1/board").then(function (data) {
+    if (seq !== boardLoadSeq) return; /* a newer fetch already landed */
+    state.lastBoard = data;
+    state.boardFetchedAt = Date.now();
+    state.boardLoaded = true;
+    renderBoard(data, state.boardFetchedAt);
+  }).catch(function () {
+    if (seq !== boardLoadSeq) return;
+    /* Network/API failure: dashes + unavailable note, never numbers.
+       lastBoard is cleared so a language switch cannot resurrect
+       figures this failed fetch could not confirm. */
+    state.lastBoard = null;
+    state.boardFetchedAt = Date.now();
+    state.boardLoaded = true;
+    renderBoard(null, state.boardFetchedAt);
   });
 }
 

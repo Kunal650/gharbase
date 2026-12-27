@@ -42,6 +42,16 @@ Honest limit: only a same-machine (loopback) proxy is trusted. A
 proxy on another host/container network is NOT supported yet; its
 forwarded headers are ignored and per-IP login throttling then sees
 the proxy's address (per-account throttling still applies).
+
+Audit5 L3 -- SHARED-MACHINE EXCLUSION: loopback trust cannot tell
+the proxy process from any other local process/user. On a shared
+machine, another local account can connect to the loopback port
+directly, send its own X-Forwarded-For, and mint fresh per-IP
+login/MFA buckets (per-account throttling still applies). Do NOT
+enable trusted-proxy mode on a machine where untrusted local users
+or apps run; use a dedicated machine/VM/container for GharBase +
+proxy. There is no shared-secret header yet -- this exclusion is
+the documented boundary, not a silent gap.
 """
 
 from __future__ import annotations
@@ -107,10 +117,16 @@ def normalise_allowed_hosts(hosts) -> tuple[str, ...]:
         if port is not None and not (0 < port <= 65535):
             raise ProxyConfigError(
                 f"Allowed host ka port galat hai / invalid port: {raw!r}")
-        canonical = (f"[{normalised}]:{port}"
-                     if ":" in normalised and port is not None
-                     else f"{normalised}:{port}" if port is not None
-                     else normalised)
+        # Audit5 L4: IPv6 entries stay bracketed even without a port,
+        # else split_host_port refuses the stored entry as malformed
+        # and the exact host never matches (fail-closed config trap).
+        if ":" in normalised:
+            canonical = (f"[{normalised}]:{port}" if port is not None
+                         else f"[{normalised}]")
+        elif port is not None:
+            canonical = f"{normalised}:{port}"
+        else:
+            canonical = normalised
         if canonical not in result:
             result.append(canonical)
     return tuple(result)

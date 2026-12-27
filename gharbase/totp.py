@@ -112,6 +112,8 @@ def _normalize_code(code: object, digits: int) -> str | None:
     if not isinstance(code, str):
         return None
     cleaned = "".join(code.split()).replace("-", "")
+    # Audit5 L1: Unicode digits pass isdigit() but crash
+    # hmac.compare_digest on non-ASCII str (500, attempt uncounted).
     if len(cleaned) != digits or not cleaned.isascii() \
             or not cleaned.isdigit():
         return None

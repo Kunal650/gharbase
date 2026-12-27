@@ -52,6 +52,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -664,6 +665,17 @@ def create_backup(
 # Verify
 # --------------------------------------------------------------------------
 
+# Audit5 L9: zipfile raises these while STREAMING an entry out
+# (Bad CRC-32 surfaces as BadZipFile only at EOF, corrupt deflate as
+# zlib.error, encrypted/unknown-method as RuntimeError /
+# NotImplementedError) -- long after the constructor's BadZipFile
+# was wrapped. Every archive read in verify must translate them to
+# TamperedBackupError, or callers catching BackupError see a raw
+# zipfile/zlib exception escape.
+_ZIP_READ_ERRORS = (zipfile.BadZipFile, EOFError, RuntimeError,
+                    NotImplementedError, zlib.error, OSError)
+
+
 def _load_manifest(zf: zipfile.ZipFile) -> dict:
     names = zf.namelist()
     if MANIFEST_NAME not in names:
@@ -675,14 +687,21 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict:
             f"manifest.json is {info.file_size} bytes, over the "
             f"{MAX_MANIFEST_BYTES}-byte cap")
     raw = b""
-    with zf.open(MANIFEST_NAME, "r") as fh:
-        while True:
-            chunk = fh.read(_CHUNK)
-            if not chunk:
-                break
-            raw += chunk
-            if len(raw) > MAX_MANIFEST_BYTES:  # header lied; actual bytes
-                raise TamperedBackupError("manifest.json exceeds size cap")
+    try:
+        with zf.open(MANIFEST_NAME, "r") as fh:
+            while True:
+                chunk = fh.read(_CHUNK)
+                if not chunk:
+                    break
+                raw += chunk
+                if len(raw) > MAX_MANIFEST_BYTES:  # header lied
+                    raise TamperedBackupError(
+                        "manifest.json exceeds size cap")
+    except TamperedBackupError:
+        raise
+    except _ZIP_READ_ERRORS as exc:
+        raise TamperedBackupError(
+            f"manifest.json cannot be read from archive: {exc}") from exc
     try:
         manifest = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError,
@@ -729,7 +748,8 @@ def verify_backup(
         raise BackupError(f"backup file does not exist: {zip_path}")
     try:
         zf = zipfile.ZipFile(zip_path, "r")
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError,
+            OSError) as exc:
         raise TamperedBackupError(f"not a valid ZIP archive: {exc}") from exc
 
     with zf:
@@ -889,22 +909,32 @@ def verify_backup(
             # the manifest's claimed sizes are attacker-controlled.
             digest = hashlib.sha256()
             size = 0
-            with zf.open(arcname, "r") as fh:
-                while True:
-                    chunk = fh.read(_CHUNK)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                    actual_total += len(chunk)
-                    if size > entry["size"]:
-                        raise TamperedBackupError(
-                            f"{arcname!r} decompresses past its claimed "
-                            f"{entry['size']} bytes (zip bomb / tampered)")
-                    if actual_total > max_total_bytes:
-                        raise TamperedBackupError(
-                            f"actual decompressed bytes exceed the "
-                            f"{max_total_bytes}-byte cap (zip bomb)")
-                    digest.update(chunk)
+            try:
+                with zf.open(arcname, "r") as fh:
+                    while True:
+                        chunk = fh.read(_CHUNK)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        actual_total += len(chunk)
+                        if size > entry["size"]:
+                            raise TamperedBackupError(
+                                f"{arcname!r} decompresses past its "
+                                f"claimed {entry['size']} bytes "
+                                "(zip bomb / tampered)")
+                        if actual_total > max_total_bytes:
+                            raise TamperedBackupError(
+                                f"actual decompressed bytes exceed "
+                                f"the {max_total_bytes}-byte cap "
+                                "(zip bomb)")
+                        digest.update(chunk)
+            except TamperedBackupError:
+                raise
+            except _ZIP_READ_ERRORS as exc:
+                # Audit5 L9: Bad CRC-32 etc. land here, at EOF.
+                raise TamperedBackupError(
+                    f"{arcname!r} cannot be read from archive "
+                    f"(corrupt/tampered): {exc}") from exc
             sha256 = digest.hexdigest()
             if size != entry["size"] or sha256 != entry["sha256"]:
                 raise TamperedBackupError(

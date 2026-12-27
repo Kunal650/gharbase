@@ -42,6 +42,11 @@ python3 -m gharbase serve --data ./data --trusted-proxy \
   और नकली forwarded header (बाहर से भेजे गए) नहीं माने जाते — सिर्फ़
   उसी machine के proxy की बात मानी जाती है। Proxy दूसरी machine पर
   हो तो यह mode काम नहीं करेगा।
+- **साझा machine पर यह mode मत चलाइए:** उसी machine का कोई दूसरा
+  local user/app भी loopback port पर सीधे आकर नकली
+  `X-Forwarded-For` भेज सकता है और per-IP login/MFA सीमा से बच
+  सकता है (per-account सीमा फिर भी लगती है)। GharBase + proxy के
+  लिए अलग machine/VM रखिए जहाँ भरोसेमंद लोग ही login करते हों।
 - GharBase का port (8765) firewall से बाहर के लिए बंद रखिए, वरना
   कोई proxy को छोड़कर सीधे plain HTTP पर आ सकता है। इसीलिए
   trusted-proxy mode में `127.0.0.1` के अलावा कोई bind server

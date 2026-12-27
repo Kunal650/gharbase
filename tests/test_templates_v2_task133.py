@@ -136,6 +136,15 @@ EXPECTED_RELATIONS = {
         ("print_materials", "supplier_id", "print_suppliers"),
         ("print_jobs", "service_id", "print_services"),
         ("print_jobs", "machine_id", "print_machines")},
+    # Task 214 additions (version 1 there; relations still restrict).
+    "laundry": {
+        ("laundry_materials", "supplier_id", "laundry_suppliers"),
+        ("laundry_jobs", "service_id", "laundry_services"),
+        ("laundry_jobs", "machine_id", "laundry_machines")},
+    "car-wash": {
+        ("carwash_materials", "supplier_id", "carwash_suppliers"),
+        ("carwash_jobs", "service_id", "carwash_services"),
+        ("carwash_jobs", "bay_id", "carwash_bays")},
 }
 
 

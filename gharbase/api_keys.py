@@ -550,6 +550,24 @@ class ApiKeyService:
                     f"{MEMBER_MAX_TTL_SECONDS // 86400} days")
 
         with self._lock:
+            # Audit5 L6: when this DB also holds the auth users table
+            # (the real deployment: one gharbase.db), the owner must
+            # be an existing ACTIVE user -- an admin must not mint a
+            # live key for a future user id that silently activates
+            # when that account is created. Standalone module use
+            # (no users table) keeps caller-managed owner ids.
+            _has_users = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                " AND name = 'users'").fetchone()
+            if _has_users is not None:
+                _owner_row = None
+                if owner.isascii() and owner.isdigit():
+                    _owner_row = self._conn.execute(
+                        "SELECT is_active FROM users WHERE id = ?",
+                        (int(owner),)).fetchone()
+                if _owner_row is None or not _owner_row[0]:
+                    raise ValidationError(
+                        "owner_id must be an existing active user")
             # Per-owner active-key cap, counted under the lock so a
             # concurrent burst cannot race past it. Revoked/expired
             # keys do not count; the key being rotated away does not

@@ -312,7 +312,16 @@ class RateLimiter:
         """
         base = rule if rule is not None else PRESETS[surface]
         buckets: list[tuple[str, Rule]] = []
-        if ip is not None:
+        if ip is not None and user_id is not None:
+            # Audit5 L2: authenticated surfaces must not charge a
+            # shared aggregate IP bucket -- one NAT co-tenant could
+            # exhaust it and lock every other user behind that IP out
+            # of credential/key management. The IP dimension is keyed
+            # per user; the user bucket still caps across IPs. The
+            # aggregate IP bucket remains for anonymous surfaces
+            # (login/signup/api_anon), where there is no user yet.
+            buckets.append((f"{surface}:ipuser:{ip}:{user_id}", base))
+        elif ip is not None:
             buckets.append((ip_key(surface, ip), base))
         if user_id is not None:
             buckets.append((user_key(surface, user_id), base))

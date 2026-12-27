@@ -55,6 +55,19 @@ internet, so the rules are narrow and fail closed:
   event, table, attempt and status code only — never the URL query
   string, payload, row values, or secret.
 
+Audit5 L1-L3: resolver/transport attempt threads are bounded by a
+semaphore pool (``MAX_ATTEMPT_THREADS``) -- an abandoned (timed-out)
+thread keeps its slot until it actually exits, so hanging DNS /
+transports cannot accumulate threads without bound; later attempts
+wait only until their own deadline, then fail as ``timeout`` with no
+new thread. Pool active/abandoned/rejected counts are in ``counts()``.
+Poisoned stored rows (invalid ``events_json``/``tables_json``/
+``fields_json``, non-dict ``payload_json``/``data``) are isolated per
+endpoint/delivery: that endpoint is skipped/dropped, others proceed.
+URL paths/queries must be ASCII (percent-encode anything else);
+signing secrets must decode to >=16 bytes and signature headers are
+strictly validated (hex ``v1``, digit ``t``) with no TypeError path.
+
 Honest limits: delivery is at-least-once (receivers must dedupe on
 the delivery id); every attempt has a total wall-clock deadline
 (Audit4 M1: connect+TLS+trickling read+DNS together, and one
@@ -114,7 +127,8 @@ __all__ = [
     "WebhookRequest", "WebhookResponse", "WebhookService",
     "validate_webhook_url", "is_public_ip", "verify_signature",
     "sign_payload", "default_resolver", "default_transport",
-    "EVENTS", "MAX_ENDPOINTS",
+    "EVENTS", "MAX_ENDPOINTS", "MAX_ATTEMPT_THREADS",
+    "MIN_SECRET_BYTES",
 ]
 
 EVENTS = ("row.created", "row.updated", "row.deleted")
@@ -146,6 +160,11 @@ READ_TIMEOUT = 10.0
 ATTEMPT_DEADLINE_SECONDS = 15.0
 DELIVER_DUE_BUDGET_SECONDS = 25.0
 RESPONSE_READ_CAP = 4096
+# Audit5 L1: hard bound on resolver/transport attempt threads per
+# service, including abandoned ones still running past deadline.
+MAX_ATTEMPT_THREADS = 8
+# Audit5 L3: a whsec_ secret decoding to fewer bytes is not a secret.
+MIN_SECRET_BYTES = 16
 USER_AGENT = "GharBase-Webhooks/1"
 
 _TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -311,6 +330,15 @@ def validate_webhook_url(url) -> ParsedUrl:
             "Ye masked URL hai (query chhupa hai) — asli poora URL "
             "likho, ya URL khaali chhodo taaki purana bana rahe.",
             code="webhook_invalid_url")
+    # Audit5 L2: a non-ASCII path/query used to be accepted here
+    # then fail every delivery inside http.client (which encodes
+    # the request line as ASCII). Reject at validate time; the
+    # admin must percent-encode. Hostnames may still be IDNA.
+    if not parts.path.isascii() or not parts.query.isascii():
+        raise WebhookError(
+            "Webhook URL ke path/query me sirf ASCII chalega — "
+            "baaki hissa percent-encode karo (jaise %E0%A4%B9).",
+            code="webhook_invalid_url")
     host_raw = parts.hostname or ""
     if not host_raw or host_raw.endswith(".") or "_" in host_raw \
             or "%" in host_raw \
@@ -403,22 +431,37 @@ def _secret_display(raw: bytes) -> str:
         .rstrip("=")
 
 
+_SECRET_BODY_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+_SIGNATURE_V1_RE = re.compile(r"^[0-9a-f]{64}$")
+_SIGNATURE_T_RE = re.compile(r"^[0-9]{1,20}$")
+
+
 def _secret_bytes_from_display(display: str) -> Optional[bytes]:
+    """Decode a whsec_ secret, or None. Audit5 L3: ``whsec_`` alone
+    (empty) and any secret decoding to < MIN_SECRET_BYTES used to be
+    accepted, making signatures trivially forgeable; junk characters
+    base64 would silently ignore are refused too."""
     if not isinstance(display, str) or not display.startswith("whsec_"):
         return None
     body = display[len("whsec_"):]
+    if not _SECRET_BODY_RE.match(body):
+        return None
     try:
-        return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+        raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
     except (ValueError, TypeError):
         return None
+    if len(raw) < MIN_SECRET_BYTES:
+        return None
+    return raw
 
 
 def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
     """``t=<unix>,v1=<hex>`` header value for a raw JSON body."""
     raw = _secret_bytes_from_display(secret_display)
-    if raw is None:
+    if raw is None or not isinstance(body, (bytes, bytearray)):
         raise WebhookError("Signing secret sahi nahi hai.")
-    digest = hmac.new(raw, f"{int(timestamp)}.".encode("ascii") + body,
+    digest = hmac.new(raw, f"{int(timestamp)}.".encode("ascii")
+                      + bytes(body),
                       hashlib.sha256).hexdigest()
     return f"t={int(timestamp)},v1={digest}"
 
@@ -429,23 +472,28 @@ def verify_signature(secret_display: str, body: bytes, header: str,
     """Receiver-side check (also used by tests): constant-time compare
     plus a freshness window so a captured delivery cannot replay."""
     raw = _secret_bytes_from_display(secret_display)
-    if raw is None or not isinstance(header, str):
+    if raw is None or not isinstance(header, str) \
+            or not isinstance(body, (bytes, bytearray)):
         return False
     fields = {}
     for part in header.split(","):
         key, _, value = part.strip().partition("=")
         fields[key] = value
-    try:
-        timestamp = int(fields.get("t", ""))
-    except ValueError:
+    # Audit5 L3: validate shape before comparing. A non-ASCII v1
+    # used to raise TypeError inside compare_digest; unicode-digit
+    # or underscored t values int() would happily parse are not a
+    # signature this service ever issued.
+    if not _SIGNATURE_T_RE.match(fields.get("t", "")) \
+            or not _SIGNATURE_V1_RE.match(fields.get("v1", "")):
         return False
+    timestamp = int(fields["t"])
     if abs((time.time() if now is None else now) - timestamp) \
             > tolerance_seconds:
         return False
     expected = hmac.new(
-        raw, f"{timestamp}.".encode("ascii") + body,
+        raw, f"{timestamp}.".encode("ascii") + bytes(body),
         hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, fields.get("v1", ""))
+    return hmac.compare_digest(expected, fields["v1"])
 
 
 # -- transport -----------------------------------------------------------------
@@ -625,6 +673,43 @@ def _clean_str_list(value, *, what: str, pattern: re.Pattern,
     return out
 
 
+def _stored_str_list(raw, *, cap: int, pattern=None,
+                     allowed=None) -> Optional[list]:
+    """Parse a stored *_json column, or None if poisoned (Audit5 L2).
+
+    Stored rows are revalidated, never trusted: invalid JSON, a
+    non-list, non-string items, unknown events or bad table/field
+    names all mean the row was tampered with or corrupted, and the
+    caller must isolate that endpoint/delivery instead of crashing
+    (or, worse, substring-matching events against a stored string).
+    """
+    if isinstance(raw, (str, bytes)) and len(raw) > 64 * 1024:
+        return None
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(value, list) or len(value) > cap:
+        return None
+    for item in value:
+        if not isinstance(item, str):
+            return None
+        if allowed is not None and item not in allowed:
+            return None
+        if pattern is not None and not pattern.match(item):
+            return None
+    return value
+
+
+def _safe_attempts(row) -> int:
+    """Stored attempts as an int; poisoned values count as spent
+    (Audit5 L2) so the delivery dies instead of crashing _finish."""
+    try:
+        return max(0, int(row["attempts"]))
+    except (TypeError, ValueError, KeyError, IndexError):
+        return MAX_ATTEMPTS
+
+
 class WebhookService:
     """Endpoints + persistent delivery outbox (webhooks.db).
 
@@ -669,6 +754,12 @@ class WebhookService:
         # app always passes its fail-closed lookup.
         self._hidden_fields_fn = hidden_fields_fn
         self._lock = threading.RLock()
+        # Audit5 L1: bounded resolver/transport attempt threads.
+        self._attempt_slots = threading.BoundedSemaphore(
+            MAX_ATTEMPT_THREADS)
+        self._attempt_stats_lock = threading.Lock()
+        self._attempt_stats = {"active": 0, "abandoned_total": 0,
+                               "rejected_total": 0}
         prepare_private_sqlite(self.db_path)
         self._conn = sqlite3.connect(self.db_path,
                                      check_same_thread=False)
@@ -753,18 +844,37 @@ class WebhookService:
 
     @staticmethod
     def _endpoint_dict(row: sqlite3.Row) -> dict:
-        parsed = validate_webhook_url(row["url"])
+        # Audit5 L2: one poisoned row must not crash the whole list
+        # (the admin still needs to see/delete it). Invalid stored
+        # config shows as empty lists / a masked invalid URL; it is
+        # never delivered to (enqueue/deliver revalidate strictly).
+        try:
+            display_url = validate_webhook_url(row["url"]).display
+        except Exception:
+            display_url = "(invalid stored URL)"
+
+        def _ts(value):
+            try:
+                return _iso(value)
+            except Exception:
+                return str(value)
+
         return {
             "id": row["id"], "name": row["name"],
-            "url": parsed.display, "host": row["host"],
-            "events": json.loads(row["events_json"]),
-            "tables": json.loads(row["tables_json"]),
-            "fields": json.loads(row["fields_json"]),
+            "url": display_url, "host": row["host"],
+            "events": _stored_str_list(
+                row["events_json"], cap=16, allowed=EVENTS) or [],
+            "tables": _stored_str_list(
+                row["tables_json"], cap=MAX_TABLES,
+                pattern=_TABLE_RE) or [],
+            "fields": _stored_str_list(
+                row["fields_json"], cap=MAX_FIELDS,
+                pattern=_FIELD_RE) or [],
             "enabled": bool(row["enabled"]),
             "consecutive_dead": row["consecutive_dead"],
             "created_by": row["created_by"],
-            "created_at": _iso(row["created_at"]),
-            "updated_at": _iso(row["updated_at"]),
+            "created_at": _ts(row["created_at"]),
+            "updated_at": _ts(row["updated_at"]),
         }
 
     def _get_row(self, endpoint_id: str) -> sqlite3.Row:
@@ -861,12 +971,27 @@ class WebhookService:
         with self._lock:
             row = self._get_row(endpoint_id)
             new_name = row["name"] if name is None else name
-            new_events = (json.loads(row["events_json"])
-                          if events is None else events)
-            new_tables = (json.loads(row["tables_json"])
-                          if tables is None else tables)
-            new_fields = (json.loads(row["fields_json"])
-                          if fields is None else fields)
+            # Audit5 L2: stored config is revalidated. A poisoned
+            # column can be repaired by supplying a fresh value;
+            # leaving it unsupplied is a clean refusal, never a
+            # crash and never a silent reset to defaults.
+            stored_events = _stored_str_list(
+                row["events_json"], cap=16, allowed=EVENTS)
+            stored_tables = _stored_str_list(
+                row["tables_json"], cap=MAX_TABLES, pattern=_TABLE_RE)
+            stored_fields = _stored_str_list(
+                row["fields_json"], cap=MAX_FIELDS, pattern=_FIELD_RE)
+            for supplied, stored, what in (
+                    (events, stored_events, "events"),
+                    (tables, stored_tables, "tables"),
+                    (fields, stored_fields, "fields")):
+                if supplied is None and stored is None:
+                    raise WebhookError(
+                        f"Stored webhook {what} kharab hai; "
+                        f"{what} dobara bhejo taaki theek ho jaye.")
+            new_events = stored_events if events is None else events
+            new_tables = stored_tables if tables is None else tables
+            new_fields = stored_fields if fields is None else fields
             new_name, new_events, new_tables, new_fields = \
                 self._validate_config(new_name, new_events,
                                       new_tables, new_fields)
@@ -888,11 +1013,13 @@ class WebhookService:
             # it; an attempt genuinely on the wire right now cannot
             # be recalled, but its conditional _finish (status +
             # claimed_at) then matches nothing and writes nothing.
-            old_fields = set(json.loads(row["fields_json"]))
-            old_tables = set(json.loads(row["tables_json"]))
-            old_events = set(json.loads(row["events_json"]))
+            old_fields = set(stored_fields or [])
+            old_tables = set(stored_tables or [])
+            old_events = set(stored_events or [])
             narrowing = (
-                bool(old_fields - set(new_fields))
+                stored_events is None or stored_tables is None
+                or stored_fields is None
+                or bool(old_fields - set(new_fields))
                 or bool(old_events - set(new_events))
                 or (not old_tables and bool(new_tables))
                 or bool(old_tables - set(new_tables))
@@ -1057,35 +1184,75 @@ class WebhookService:
 
         Only ``id`` + configured, present, non-hidden fields are put
         in the payload. Returns counts; never raises into the write
-        path for a bad endpoint row (app also guards)."""
-        if not self.enabled or event not in EVENTS:
+        path for a bad endpoint row (app also guards). Audit5 L2:
+        each endpoint is isolated -- a poisoned stored row (invalid
+        events/tables/fields JSON) or a failed insert drops only
+        that endpoint, counted and audited, others still enqueue."""
+        if not self.enabled or event not in EVENTS \
+                or not isinstance(row_data, dict):
             return {"enqueued": 0, "dropped": 0}
-        hidden = set(hidden_fields or ())
+        try:
+            hidden = set(hidden_fields or ())
+        except TypeError:
+            hidden = {"*"}  # fail closed: id only
         now = self._clock()
         event_id = uuid.uuid4().hex
         enqueued = dropped = 0
         dropped_by_endpoint: dict = {}
         dropped_host: dict = {}
+        dropped_reason: dict = {}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM webhook_endpoints WHERE enabled=1"
             ).fetchall()
             for row in rows:
-                if event not in json.loads(row["events_json"]):
-                    continue
-                tables = json.loads(row["tables_json"])
-                if tables and table not in tables:
-                    continue
-                data = {"id": row_data.get("id")}
-                for field_name in json.loads(row["fields_json"]):
-                    if field_name == "id" or "*" in hidden \
-                            or field_name in hidden:
+                delivery_id = None
+                reason = "cap"
+                try:
+                    events = _stored_str_list(
+                        row["events_json"], cap=16, allowed=EVENTS)
+                    tables = _stored_str_list(
+                        row["tables_json"], cap=MAX_TABLES,
+                        pattern=_TABLE_RE)
+                    fields = _stored_str_list(
+                        row["fields_json"], cap=MAX_FIELDS,
+                        pattern=_FIELD_RE)
+                    if events is None or tables is None \
+                            or fields is None:
+                        reason = "poisoned_config"
+                        raise ValueError("poisoned stored config")
+                    if event not in events:
                         continue
-                    if field_name in row_data:
-                        data[field_name] = row_data[field_name]
-                delivery_id = self._enqueue(
-                    row, event_id=event_id, event=event, table=table,
-                    data=data, now=now, audit_drop=False)
+                    if tables and table not in tables:
+                        continue
+                    data = {"id": row_data.get("id")}
+                    for field_name in fields:
+                        if field_name == "id" or "*" in hidden \
+                                or field_name in hidden:
+                            continue
+                        if field_name in row_data:
+                            data[field_name] = row_data[field_name]
+                    # Savepoint: a failed insert/prune for this
+                    # endpoint rolls back only its own work.
+                    self._conn.execute(
+                        "SAVEPOINT webhook_enqueue_ep")
+                    try:
+                        delivery_id = self._enqueue(
+                            row, event_id=event_id, event=event,
+                            table=table, data=data, now=now,
+                            audit_drop=False)
+                    except Exception:
+                        self._conn.execute(
+                            "ROLLBACK TO webhook_enqueue_ep")
+                        self._conn.execute(
+                            "RELEASE webhook_enqueue_ep")
+                        reason = "enqueue_error"
+                        raise
+                    self._conn.execute("RELEASE webhook_enqueue_ep")
+                except Exception:
+                    delivery_id = None
+                    if reason == "cap":
+                        reason = "enqueue_error"
                 if delivery_id:
                     enqueued += 1
                 else:
@@ -1095,13 +1262,15 @@ class WebhookService:
                     dropped_by_endpoint[row["id"]] = (
                         dropped_by_endpoint.get(row["id"], 0) + 1)
                     dropped_host[row["id"]] = row["host"]
+                    dropped_reason.setdefault(row["id"], reason)
             self._conn.commit()
         for ep_id, count in dropped_by_endpoint.items():
             self._audit({"event": "webhook.enqueue_dropped",
                          "result": "denied", "outcome": "dropped",
                          "endpoint_id": ep_id,
                          "host": dropped_host[ep_id], "table": table,
-                         "reason": "cap", "dropped": count})
+                         "reason": dropped_reason[ep_id],
+                         "dropped": count})
         return {"enqueued": enqueued, "dropped": dropped,
                 "event_id": event_id}
 
@@ -1198,7 +1367,7 @@ class WebhookService:
                 "delivered_at=?,claimed_at=NULL,updated_at=? "
                 "WHERE id=? AND status='sending' AND claimed_at=?",
                 (status,
-                 row["attempts"] + (1 if count_attempt else 0),
+                 _safe_attempts(row) + (1 if count_attempt else 0),
                  next_attempt_at if next_attempt_at is not None
                  else row["next_attempt_at"],
                  status_code, error,
@@ -1235,14 +1404,37 @@ class WebhookService:
             self._conn.commit()
             return True
 
-    @staticmethod
-    def _call_with_deadline(fn, deadline: float):
+    def attempt_thread_stats(self) -> dict:
+        """Audit5 L1 pool visibility: active (incl. abandoned still
+        running), abandoned_total, rejected_total, limit."""
+        with self._attempt_stats_lock:
+            return {**self._attempt_stats,
+                    "limit": MAX_ATTEMPT_THREADS}
+
+    def _call_with_deadline(self, fn, deadline: float):
         """Run fn() in a daemon thread, waiting only until the
         monotonic deadline (Audit4 M1). A hanging resolver or a
         trickling transport cannot hold the caller past it; the
         abandoned thread only computes a value -- all DB writes
         happen in the caller, and the default transport's watchdog
-        closes its socket at the same deadline."""
+        closes its socket at the same deadline.
+
+        Audit5 L1: threads come from a bounded pool. The slot is
+        released by the worker thread itself when it actually
+        exits, so abandoned threads count against the bound and
+        cannot accumulate; when the pool is full the caller waits
+        only until its own deadline, then fails as ``timeout``
+        without spawning anything."""
+        wait = max(0.0, deadline - time.monotonic())
+        if not self._attempt_slots.acquire(timeout=wait):
+            with self._attempt_stats_lock:
+                self._attempt_stats["rejected_total"] += 1
+            raise WebhookTransportError("timeout")
+        if deadline - time.monotonic() <= 0:
+            self._attempt_slots.release()
+            with self._attempt_stats_lock:
+                self._attempt_stats["rejected_total"] += 1
+            raise WebhookTransportError("timeout")
         box: dict = {}
 
         def run() -> None:
@@ -1250,12 +1442,26 @@ class WebhookService:
                 box["value"] = fn()
             except BaseException as exc:  # re-raised in caller
                 box["error"] = exc
+            finally:
+                with self._attempt_stats_lock:
+                    self._attempt_stats["active"] -= 1
+                self._attempt_slots.release()
 
         worker = threading.Thread(target=run, daemon=True,
                                   name="webhook-attempt")
-        worker.start()
+        with self._attempt_stats_lock:
+            self._attempt_stats["active"] += 1
+        try:
+            worker.start()
+        except BaseException:
+            with self._attempt_stats_lock:
+                self._attempt_stats["active"] -= 1
+            self._attempt_slots.release()
+            raise
         worker.join(max(0.0, deadline - time.monotonic()))
         if worker.is_alive():
+            with self._attempt_stats_lock:
+                self._attempt_stats["abandoned_total"] += 1
             raise WebhookTransportError("timeout")
         if "error" in box:
             raise box["error"]
@@ -1265,16 +1471,33 @@ class WebhookService:
         """Audit4 M4: re-filter the frozen payload against the
         endpoint's CURRENT events/tables/fields and the table's
         current hidden columns. Returns None when the delivery no
-        longer matches the config at all (caller drops it)."""
+        longer matches the config at all (caller drops it).
+
+        Audit5 L2: poisoned stored rows return None (drop, send
+        nothing) instead of crashing -- invalid events/tables/
+        fields JSON, a non-dict payload, non-dict ``data``, or an
+        oversized stored payload."""
+        raw_payload = row["payload_json"]
+        if isinstance(raw_payload, (str, bytes)) \
+                and len(raw_payload) > MAX_PAYLOAD_BYTES:
+            return None
         try:
-            payload = json.loads(row["payload_json"])
+            payload = json.loads(raw_payload)
         except (ValueError, TypeError):
             return None
+        if not isinstance(payload, dict):
+            return None
         if row["event"] == TEST_EVENT:
-            return row["payload_json"].encode("utf-8")
-        events = json.loads(row["ep_events"])
-        tables = json.loads(row["ep_tables"])
-        fields = json.loads(row["ep_fields"])
+            return json.dumps(payload, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")
+        events = _stored_str_list(row["ep_events"], cap=16,
+                                  allowed=EVENTS)
+        tables = _stored_str_list(row["ep_tables"], cap=MAX_TABLES,
+                                  pattern=_TABLE_RE)
+        fields = _stored_str_list(row["ep_fields"], cap=MAX_FIELDS,
+                                  pattern=_FIELD_RE)
+        if events is None or tables is None or fields is None:
+            return None
         if row["event"] not in events:
             return None
         if tables and row["table_name"] not in tables:
@@ -1286,7 +1509,9 @@ class WebhookService:
                     row["table_name"]) or ())
             except Exception:
                 hidden = {"*"}  # fail closed: id only
-        data = payload.get("data") or {}
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            return None
         kept = {"id": data.get("id")}
         for field_name in fields:
             if field_name == "id" or "*" in hidden \
@@ -1306,7 +1531,7 @@ class WebhookService:
         URL shape, then DNS, then all-public-IPs, then pinned send.
         Audit4 M1: the whole attempt shares one total deadline."""
         now = self._clock()
-        attempt_no = row["attempts"] + 1
+        attempt_no = _safe_attempts(row) + 1
         budget = self._attempt_deadline
         if deadline_seconds is not None:
             budget = min(budget, max(0.05, float(deadline_seconds)))
@@ -1326,11 +1551,12 @@ class WebhookService:
                     "endpoint_id": row["endpoint_id"],
                     "host": row["ep_host"], "table": row["table_name"],
                     "delivery_event": row["event"],
-                    "attempt": row["attempts"],
+                    "attempt": _safe_attempts(row),
                     "reason": "revoked_by_config"})
             return {"delivery_id": row["id"],
                     "status": "dropped" if finished else "stale",
-                    "attempt": row["attempts"], "status_code": None,
+                    "attempt": _safe_attempts(row),
+                    "status_code": None,
                     "error": "revoked_by_config"}
         status_code: Optional[int] = None
         error = ""
@@ -1489,7 +1715,7 @@ class WebhookService:
             return {"attempted": 0, "delivered": 0, "retry": 0,
                     "dead": 0, "disabled": True}
         summary = {"attempted": 0, "delivered": 0, "retry": 0,
-                   "dead": 0, "dropped": 0, "stale": 0}
+                   "dead": 0, "dropped": 0, "stale": 0, "error": 0}
         run_deadline = time.monotonic() + self._deliver_budget
         for _ in range(max(1, min(int(limit), 100))):
             remaining = run_deadline - time.monotonic()
@@ -1498,7 +1724,18 @@ class WebhookService:
             row = self._claim(None, self._clock())
             if row is None:
                 break
-            result = self._attempt(row, deadline_seconds=remaining)
+            try:
+                result = self._attempt(row,
+                                       deadline_seconds=remaining)
+            except Exception:
+                # Audit5 L2: one poisoned delivery must not crash
+                # the whole run; it stays 'sending' until the stale
+                # claim reclaim, other deliveries still proceed.
+                log.exception("webhook delivery attempt crashed "
+                              "delivery=%s", row["id"])
+                summary["attempted"] += 1
+                summary["error"] += 1
+                continue
             summary["attempted"] += 1
             if result["status"] in ("delivered", "dead", "dropped",
                                     "stale"):
@@ -1543,7 +1780,8 @@ class WebhookService:
         return {"enabled": self.enabled, "endpoints": endpoints,
                 "deliveries": by_status,
                 "outbox_bytes": outbox_bytes,
-                "outbox_byte_budget": self._outbox_byte_budget}
+                "outbox_byte_budget": self._outbox_byte_budget,
+                "attempt_threads": self.attempt_thread_stats()}
 
     def prune(self, *, keep_delivered_days: int = 30) -> dict:
         """Drop old delivered/dead history; pending is never pruned.

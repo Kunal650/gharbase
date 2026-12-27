@@ -48,9 +48,14 @@ source with a CORRECTION entry, never by editing a report.
 
 ## Status
 
-Weekly Report #1 (2026-W52) was generated at Wave 6 Task 48 from the
-ledger through Task 40; it joins this folder when the Wave 6/7 merge
-(Task 49) syncs the ledger/board into the canonical tree, so the report
-in the tree always matches the ledger in the tree. Until the repo is
-public, "published" means committed to this folder in the canonical
-tree; after launch it means pushed. The schedule above binds either way.
+Weekly Report #1 (2026-W52, 2026-12-21 to 2026-12-27 IST) is in this
+folder, regenerated from the canonical v24 ledger at the Task 217
+merge (2026-12-28 IST, the Monday publication day): it now includes
+Wave 26 Tasks 203–208 with their real 2026-12-27 dates, which the
+Wave 27 Task 215 prep had correctly refused to hand-type into the
+v22 report. This week: +185 PASS, 1 BLOCKED (Task 100), 5 ledger
+corrections, revenue ₹0, cost ₹0, users 0 — zeros shown as zeros.
+The honest-board line in the generated report folds the whole
+ledger as it stands at generation time (186/10,000, including
+Wave 27 verdicts dated 2026-12-28, which belong to 2026-W53).
+2026-W53 (2026-12-28 to 2027-01-03 IST) is due Monday 2027-01-04.

@@ -16,7 +16,7 @@ from gharbase.email_otp import (
     OutboxTransport, SmtpConfig, SmtpTransport, render_template,
     transport_from_env)
 
-SECRET = "-".join(["test", "server", "value", "not", "real"])
+SECRET = "-".join(["test", "server", "value", "not", "real", "x" * 16])  # >=32 (Audit5 L7)
 USER = "user@example.com"
 
 

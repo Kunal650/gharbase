@@ -18,7 +18,7 @@ from gharbase.email_otp import (
     SmtpTransport, transport_from_env)
 
 USER = "user@example.com"
-SECRET = "-".join(["task124", "test", "value"])
+SECRET = "-".join(["task124", "test", "value", "x" * 16])  # >=32 (Audit5 L7)
 
 
 class RecordingSmtp:

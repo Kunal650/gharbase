@@ -10,6 +10,10 @@ Security notes (Wave 1 Task 5):
 - Subscriber and topic counts are capped (abuse / slow-loris guard).
 - A slow consumer whose bounded queue fills is dropped (disconnected),
   never allowed to block publishers or grow memory without bound.
+- Closing a subscription discards its queued events (Audit5 L5):
+  ``get()`` on a closed subscription raises immediately, so events
+  queued before a permission change / revocation / slow-consumer
+  drop are never drained afterwards.
 - This module does no auth: the HTTP layer must check table permissions
   before subscribing a client to a topic (deny-by-default). It does
   support the HTTP layer's per-subscriber duties (Task 74, audit H2/M16):
@@ -89,20 +93,30 @@ class Subscription:
         return self._closed.is_set()
 
     def get(self, timeout: Optional[float] = None) -> Event:
-        """Next event; raises queue.Empty on timeout, RealtimeError if closed
-        and drained."""
+        """Next event; raises queue.Empty on timeout, RealtimeError
+        if closed. Audit5 L5: queued events are NOT drainable after
+        close -- close discards them and get() raises at once, even
+        if a racing publish queued one after the discard."""
         while True:
-            if self._closed.is_set() and self._queue.empty():
+            if self._closed.is_set():
                 raise RealtimeError(
                     f"subscription closed ({self.dropped_reason or 'unsubscribed'})"
                 )
             try:
-                return self._queue.get(timeout=0.05 if timeout is None else min(timeout, 0.05))
+                event = self._queue.get(
+                    timeout=0.05 if timeout is None
+                    else min(timeout, 0.05))
             except queue.Empty:
                 if timeout is not None:
                     timeout -= 0.05
                     if timeout <= 0:
                         raise
+                continue
+            if self._closed.is_set():
+                raise RealtimeError(
+                    f"subscription closed ({self.dropped_reason or 'unsubscribed'})"
+                )
+            return event
 
     def stream(self, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
                reauthorize: Optional[Callable[[], bool]] = None,
@@ -148,6 +162,8 @@ class Subscription:
                     last_frame = time.monotonic()
                     yield format_heartbeat()
                 continue
+            if self.closed:  # Audit5 L5: closed while fetching
+                return
             last_frame = time.monotonic()
             yield format_sse(event)
 
@@ -155,6 +171,13 @@ class Subscription:
         if not self._closed.is_set():
             self.dropped_reason = reason
             self._closed.set()
+            # Audit5 L5: discard queued events so they can neither
+            # be drained nor hold memory after close.
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    break
             self._bus._remove(self)
 
     def __enter__(self) -> "Subscription":

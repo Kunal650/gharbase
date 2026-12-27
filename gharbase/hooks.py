@@ -65,6 +65,14 @@ Security rules (the whole point of this module):
   process re-registers them. After a restart or restore, check
   ``hooks_registered`` in the admin health answer; 0 means none are
   running, whatever ran before.
+- Unregister cancels queued work (Audit5 L4): the worker re-checks
+  that the exact registration is still live before running a queued
+  event; a hook unregistered (or replaced) after dispatch is recorded
+  ``skipped_unregistered`` and never runs. A hook already running
+  cannot be cancelled (threads cannot be killed). ``events``/``tables``
+  may be any iterable (generators are materialised once, bounded);
+  the row is deep-copied at dispatch, so later caller mutation cannot
+  change a queued event.
 - Audit: every dispatch result is handed to ``audit_fn`` as
   name/event/table/row_id/actor/depth/status/duration/error-type
   only. Row contents are never audited, logged or kept in recent
@@ -88,6 +96,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import itertools
 import json
 import logging
 import queue
@@ -112,6 +121,7 @@ DEFAULT_MAX_CONCURRENT = 4
 MAX_EVENT_BYTES = 64 * 1024
 RECENT_RESULTS_CAP = 100
 QUEUE_CAP = 256  # Audit3 H-1: bounded; full queue drops with audit
+MAX_TABLES_PER_HOOK = 4096  # Audit5 L4: bound generator materialisation
 
 HookFunc = Callable[[dict], Any]
 
@@ -152,7 +162,7 @@ class HookRegistry:
         self._recent: deque = deque(maxlen=RECENT_RESULTS_CAP)
         self._counts = {"ok": 0, "error": 0, "timeout": 0,
                         "skipped_busy": 0, "skipped_recursion": 0,
-                        "queued": 0}
+                        "skipped_unregistered": 0, "queued": 0}
         self._zombies: set[threading.Thread] = set()
         self._max_concurrent = max_concurrent
         # Merge v15: one FIFO queue + worker per hook, so a hook
@@ -165,6 +175,19 @@ class HookRegistry:
         self._flush_cond = threading.Condition()
 
     # -- registration (operator code only) ------------------------------
+    @staticmethod
+    def _materialise(value, cap: int, what: str) -> list:
+        if isinstance(value, (str, bytes)):
+            raise HookError(f"{what} must be a non-empty sequence")
+        try:
+            items = list(itertools.islice(iter(value), cap + 1))
+        except TypeError:
+            raise HookError(
+                f"{what} must be a non-empty sequence") from None
+        if len(items) > cap:
+            raise HookError(f"{what} has more than {cap} entries")
+        return items
+
     def register(self, name: str, fn: HookFunc, *,
                  events: Sequence[str] = EVENTS,
                  tables: Optional[Sequence[str]] = None,
@@ -175,19 +198,28 @@ class HookRegistry:
             raise HookError(
                 "hook must be a callable registered in code; "
                 "code strings/paths are never accepted")
-        if isinstance(events, str) or not events:
+        # Audit5 L4: materialise once, bounded. A generator used to
+        # be consumed by the validation loop, leaving tables empty
+        # (hook silently matched nothing); an infinite iterable
+        # must not hang registration either.
+        events_list = self._materialise(events, 64, "events")
+        if not events_list:
             raise HookError("events must be a non-empty sequence")
-        ev = frozenset(events)
-        if not ev <= set(EVENTS):
-            raise HookError(f"unknown events: {sorted(ev - set(EVENTS))}")
+        if any(not isinstance(e, str) or e not in EVENTS
+               for e in events_list):
+            raise HookError(
+                f"unknown events: {[e for e in events_list if e not in EVENTS]!r}")
+        ev = frozenset(events_list)
         tbl = None
         if tables is not None:
-            if isinstance(tables, str) or not tables:
+            tables_list = self._materialise(
+                tables, MAX_TABLES_PER_HOOK, "tables")
+            if not tables_list:
                 raise HookError("tables must be None or non-empty sequence")
-            for t in tables:
+            for t in tables_list:
                 if not isinstance(t, str) or not _TABLE_RE.match(t):
                     raise HookError(f"bad table name: {t!r}")
-            tbl = frozenset(tables)
+            tbl = frozenset(tables_list)
         if (isinstance(timeout, bool)
                 or not isinstance(timeout, (int, float))
                 or not MIN_TIMEOUT_SECONDS <= float(timeout)
@@ -203,6 +235,8 @@ class HookRegistry:
             self._hooks[name] = _Hook(name, fn, ev, tbl, float(timeout))
 
     def unregister(self, name: str) -> bool:
+        """Remove a hook; its queued (not yet running) events are
+        cancelled at the worker's runtime re-check (Audit5 L4)."""
         with self._lock:
             return self._hooks.pop(name, None) is not None
 
@@ -308,8 +342,18 @@ class HookRegistry:
             hook, base = hook_queue.get()
             with self._lock:
                 self._queued_total -= 1
+                # Audit5 L4: unregister (or replace) after dispatch
+                # cancels queued events -- only the exact live
+                # registration may run.
+                still_registered = self._hooks.get(hook.name) is hook
             try:
-                self._run_one(hook, base)
+                if still_registered:
+                    self._run_one(hook, base)
+                else:
+                    self._finish(
+                        self._result(hook, base,
+                                     "skipped_unregistered"),
+                        time.monotonic())
             finally:
                 with self._lock:
                     self._inflight_dispatches -= 1
@@ -342,6 +386,15 @@ class HookRegistry:
         if size > MAX_EVENT_BYTES:
             payload_row = {"id": row.get("id")}
             truncated = True
+        else:
+            # Audit5 L4: snapshot now. Queued events must not alias
+            # the caller's dict (later mutation would rewrite a
+            # queued event, and hooks share the queued base).
+            try:
+                payload_row = copy.deepcopy(row)
+            except Exception:
+                payload_row = {"id": row.get("id")}
+                truncated = True
         return {"event": event, "table": table, "row": payload_row,
                 "row_truncated": truncated,
                 "actor": str(actor or "")[:128],

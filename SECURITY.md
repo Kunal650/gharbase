@@ -16,10 +16,10 @@ in the canonical tree by the Task 138 closure re-audit; 10 Medium
 fixed, 2 partial), Wave 22 Task 171 Audit4 (47 findings:
 0 Critical, 1 High, 17 Medium, 29 Low; High + Mediums fixed in
 canonical v20, server/SDK Lows in v21, board/public-docs Lows
-open — `docs/audits/AUDIT4.md`), and Wave 25 Task 195 Audit5
+fixed in canonical v24, Task 212 — `docs/audits/AUDIT4.md`), and Wave 25 Task 195 Audit5
 (38 findings: 0 Critical, 0 High, 16 Medium, 22 Low; Mediums
-fixed in canonical v23, Tasks 203-205; Lows open —
-`docs/audits/AUDIT5.md`). None is an external
+fixed in canonical v23, Tasks 203-205; Lows fixed in canonical
+v24, Tasks 211-212 — `docs/audits/AUDIT5.md`). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is
 currently supported for real-world deployment. Do not run it with

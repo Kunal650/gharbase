@@ -77,7 +77,7 @@ class BoardUiTask167(unittest.TestCase):
                            "tasks-rejected", "tasks-blocked",
                            "board-percent"):
             self.assertIn(f'"{element_id}"', m.group(1))
-        self.assertEqual(JS.count("dashBoard();"), 2)
+        self.assertEqual(JS.count("dashBoard();"), 1)  # Task 212: renderBoard unified call sites
 
     def test_category_progress_bars_accessible(self):
         self.assertIn('"board-category"', JS)

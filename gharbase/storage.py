@@ -927,6 +927,8 @@ class UploadJail:
             if len(entries) > self.max_zip_entries:
                 raise UnsafeArchiveError("archive has too many entries")
             seen: set[str] = set()
+            _file_paths: set[str] = set()
+            _dir_paths: set[str] = set()
             total_uncompressed = 0
             total_compressed = 0
             for entry in entries:
@@ -968,6 +970,27 @@ class UploadJail:
                 if folded in seen:
                     raise UnsafeArchiveError(f"duplicate entry: {name!r}")
                 seen.add(folded)
+                # Audit5 data-L3: file/dir prefix collisions ("a" file
+                # plus "a/b") and overlong components must refuse HERE
+                # as UnsafeArchiveError, not as a raw OSError mid-
+                # extract. Component cap is the common 255-byte limit.
+                for part in parts:
+                    if part and len(part.encode("utf-8")) > 255:
+                        raise UnsafeArchiveError(
+                            f"entry name too long: {name!r}")
+                _trimmed = folded.rstrip("/")
+                _ancestors = ["/".join(_trimmed.split("/")[:i])
+                              for i in range(1, len(_trimmed.split("/")))]
+                if any(a in _file_paths for a in _ancestors) or \
+                        (not entry.is_dir() and _trimmed in _dir_paths):
+                    raise UnsafeArchiveError(
+                        f"entry collides with another entry: {name!r}")
+                if entry.is_dir():
+                    _dir_paths.add(_trimmed)
+                    _dir_paths.update(_ancestors)
+                else:
+                    _file_paths.add(_trimmed)
+                    _dir_paths.update(_ancestors)
                 mode = entry.external_attr >> 16
                 if mode:
                     file_type = stat.S_IFMT(mode)
@@ -1692,6 +1715,14 @@ class UploadJail:
                 except OSError:
                     pass
             self._release_reservation(reservation)
+            if isinstance(exc, OSError) and not isinstance(
+                    exc, StorageError):
+                # Audit5 data-L3: filesystem refusal during extract
+                # (collision, overlong name, vanished parent) is a
+                # typed storage error, never a raw OSError leak.
+                raise StorageError(
+                    "archive extract nahi ho paya / extract failed"
+                ) from None
             if isinstance(exc, zipfile.BadZipFile):
                 # e.g. headers lying about uncompressed size: zipfile
                 # CRC-checks actual bytes, so this fails closed with

@@ -62,13 +62,13 @@ class DemoLoadTest(unittest.TestCase):
         # 173 library+tuition-home, 184 pharmacy-safe+bakery,
         # 191 jewellery-safe+hardware-store,
         # 197 mobile-recharge-shop+courier-safe,
-        # 207 optical-safe+printing-press.
+        # 207 optical-safe+printing-press, 214 laundry+car-wash.
         self.assertEqual(
             sorted(self.loaded),
-            ["bakery", "clinic-appointment", "coaching-institute",
+            ["bakery", "car-wash", "clinic-appointment", "coaching-institute",
              "courier-safe", "gym",
              "hardware-store", "jewellery-safe",
-             "kirana-dukaan", "library", "mobile-recharge-shop", "ngo",
+             "kirana-dukaan", "laundry", "library", "mobile-recharge-shop", "ngo",
              "ngo-donor-register", "optical-safe",
              "pharmacy-safe", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "school",
@@ -88,7 +88,8 @@ class DemoLoadTest(unittest.TestCase):
                   "gym_plans", "repair_services", "lib_books",
                   "tuition_subjects", "bakery_items", "hw_products",
                   "rch_services", "cour_services",
-                  "opt_frames", "print_services"}
+                  "opt_frames", "print_services",
+                  "laundry_services", "carwash_services"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

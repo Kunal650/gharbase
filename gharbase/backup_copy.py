@@ -182,11 +182,17 @@ def _apply_retention(dest: Path, keep: int, protect: Path) -> list[str]:
         candidates.append(entry)
     candidates.sort(key=lambda p: (p.stat().st_mtime, p.name),
                     reverse=True)
+    # Audit5 L10: the protected (just-copied) file counts WITHIN
+    # ``keep``. The old loop kept the newest ``keep`` PLUS protect,
+    # so re-copying an old backup (protect = oldest) left keep+1
+    # files. Now, when protect is outside the newest ``keep``, it
+    # displaces the oldest of them: total kept is still ``keep``.
+    keep_set = set(candidates[:keep])
+    if protect in candidates and protect not in keep_set:
+        keep_set = set(candidates[:keep - 1]) | {protect}
     pruned: list[str] = []
-    kept = 0
     for entry in candidates:
-        if entry == protect or kept < keep:
-            kept += 1
+        if entry in keep_set:
             continue
         try:
             entry.unlink()

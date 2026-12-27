@@ -1267,6 +1267,8 @@ class TableAPI:
                 # the admin chooses knowingly; do not put phone/email
                 # in a unique column on an owner-only table.
                 for col in meta["columns"]:
+                    if col.hidden and not actor.is_admin:
+                        continue  # Audit5 data-L1: never name hidden
                     if col.unique:
                         warnings.append(
                             f"unique column {col.name!r} is unique across "
@@ -2235,6 +2237,11 @@ class TableAPI:
                     raise ValidationError(
                         f"{op} needs a text column and value")
                 if op == "contains":
+                    # Audit5 data-L2: needle bounded like search text;
+                    # a 500k-char LIKE pattern is pure scan cost.
+                    if len(value) > MAX_SEARCH_LEN:
+                        raise ValidationError(
+                            f"contains text too long (max {MAX_SEARCH_LEN})")
                     terms = [value]
                 else:
                     # search = every whitespace-separated term must appear

@@ -6,8 +6,9 @@ gym + repair-shop in Task 166 (Wave 21), library + tuition-home in
 Task 173 (Wave 22), pharmacy-safe + bakery in Task 184 (Wave 23),
 jewellery-safe + hardware-store in Task 191 (Wave 24),
 mobile-recharge-shop + courier-safe in Task 197 (Wave 25),
-optical-safe + printing-press in Task 207 (Wave 26).
-Twenty-two ready-to-load templates with
+optical-safe + printing-press in Task 207 (Wave 26),
+laundry + car-wash in Task 214 (Wave 27).
+Twenty-four ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -35,6 +36,8 @@ published; these are local files for boss verification.
 | `courier-safe/` | cour_services, cour_branches, cour_partners, cour_bookings→services/branches, cour_tracking_moves→bookings/branches, cour_counter_sales | services public-read/admin-write; branches member-read/admin-write; partners + bookings + tracking + counter totals admin-only; **no sender/receiver name, phone, address, parcel contents, declared value or COD record by design** |
 | `optical-safe/` | opt_categories, opt_frames→categories, opt_suppliers, opt_stock→frames/suppliers, opt_lab_jobs→frames, opt_counter_sales | frames public-read/admin-write; categories member-read/admin-write; suppliers + stock + lab jobs + counter totals admin-only; **no customer table, no eye prescription/medical record by design** |
 | `printing-press/` | print_services, print_machines, print_suppliers, print_materials→suppliers, print_jobs→services/machines, print_counter_sales | services public-read/admin-write; machines member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no print file/content record by design** |
+| `laundry/` | laundry_services, laundry_machines, laundry_suppliers, laundry_materials→suppliers, laundry_jobs→services/machines, laundry_counter_sales | services public-read/admin-write; machines member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no customer name/phone/address record by design** |
+| `car-wash/` | carwash_services, carwash_bays, carwash_suppliers, carwash_materials→suppliers, carwash_jobs→services/bays, carwash_counter_sales | services public-read/admin-write; bays member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no customer name/phone/vehicle-number record by design** |
 
 Each template directory holds:
 
@@ -56,7 +59,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all twenty-two:
+Design rules across all twenty-four:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -68,7 +71,8 @@ Design rules across all twenty-two:
   tuition subject/fee list, the bakery item list, the
 hardware product list, the recharge service list and the
 courier service list, the
-optical frame list and the printing service list (all admin-write,
+optical frame list, the printing service list, the
+laundry service list and the car-wash service list (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

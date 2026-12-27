@@ -63,6 +63,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import math
 import hmac
 import os
 import re
@@ -501,8 +502,47 @@ class AuthConfig:
     now_fn: Callable[[], float] = field(default=time.time)
 
     def validate(self) -> None:
-        if self.scrypt_n < 2 or (self.scrypt_n & (self.scrypt_n - 1)) != 0:
-            raise ValueError("scrypt_n must be a power of two")
+        # Audit5 L7: every numeric tunable is range-checked, finite
+        # and positive with a sane ceiling -- a negative lockout or
+        # scrypt_n=2**30 must refuse at construction, not fail open
+        # (or OOM) when a future caller/env wiring supplies it.
+        if isinstance(self.scrypt_n, bool) \
+                or not isinstance(self.scrypt_n, int) \
+                or not (2 <= self.scrypt_n <= 2 ** 20) \
+                or (self.scrypt_n & (self.scrypt_n - 1)) != 0:
+            raise ValueError(
+                "scrypt_n must be a power of two between 2 and 2**20")
+        _ranges = {
+            "session_ttl_seconds": (60, 366 * 86400),
+            "admin_session_ttl_seconds": (60, 366 * 86400),
+            "session_idle_seconds": (60, 366 * 86400),
+            "admin_session_idle_seconds": (60, 366 * 86400),
+            "session_touch_throttle_seconds": (0, 86400),
+            "setup_token_ttl_seconds": (60, 86400),
+            "failure_window_seconds": (1, 7 * 86400),
+            "base_lockout_seconds": (1, 86400),
+            "max_lockout_seconds": (1, 7 * 86400),
+        }
+        for _name, (_lo, _hi) in _ranges.items():
+            _value = getattr(self, _name)
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value) \
+                    or not (_lo <= _value <= _hi):
+                raise ValueError(
+                    f"{_name} must be finite and {_lo}..{_hi}")
+        if self.max_lockout_seconds < self.base_lockout_seconds:
+            raise ValueError(
+                "max_lockout_seconds must be >= base_lockout_seconds")
+        for _name in ("max_failed_attempts",
+                      "max_failed_attempts_account",
+                      "max_failed_attempts_per_ip",
+                      "max_sessions_per_user"):
+            _value = getattr(self, _name)
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, int) \
+                    or not (1 <= _value <= 10000):
+                raise ValueError(f"{_name} must be an int 1..10000")
         if self.scrypt_n < SCRYPT_MIN_PRODUCTION_N and not self.allow_test_scrypt_params:
             raise ValueError(
                 "scrypt_n below 2**14 is forbidden outside tests "
@@ -1310,6 +1350,30 @@ class AuthService:
                     " AND user_id IN (SELECT id FROM users WHERE role = ?)",
                     (idle, now, role))
                 removed += cursor.rowcount
+            self._conn.commit()
+            return removed
+
+    def prune_login_throttle(self) -> int:
+        """Audit5 L5: delete throttle rows whose window AND lock have
+        both passed (plus expired in-flight reservations), so fake
+        emails from rotating IPs cannot grow the DB forever. Active
+        locks and in-window failure counts are preserved exactly --
+        pruning must never shorten a lockout. Returns rows removed.
+        Wired into the hourly sessions.cleanup job in app.py."""
+        with self._lock:
+            now = self._now()
+            cursor = self._conn.execute(
+                "DELETE FROM login_throttle"
+                " WHERE locked_until <= ?"
+                " AND first_failure_at + ? <= ?"
+                " AND updated_at + ? <= ?",
+                (now, self.config.failure_window_seconds, now,
+                 self.config.failure_window_seconds, now))
+            removed = cursor.rowcount
+            cursor = self._conn.execute(
+                "DELETE FROM login_inflight WHERE expires_at <= ?",
+                (now,))
+            removed += cursor.rowcount
             self._conn.commit()
             return removed
 

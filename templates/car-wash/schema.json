@@ -1,0 +1,305 @@
+{
+  "description_en": "Services, bays, suppliers, materials, wash jobs by code and daily totals for a small car wash. No customer name, phone, vehicle number plate or address record by design — jobs are identified by code only. Supplier phone, materials and jobs are admin-only.",
+  "description_hi": "छोटे car wash के लिए सेवा सूची, bay, supplier, सामग्री, कोड से धुलाई काम और रोज़ का कुल। ग्राहक का नाम, फ़ोन या गाड़ी का नंबर इसमें जानबूझकर नहीं है — काम सिर्फ़ कोड से पहचाना जाता है।",
+  "money_note": "All money columns are integer paise (price_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवा सूची",
+      "labels_hi": {
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "carwash_services",
+      "permission_reason_hi": "सेवा का नाम और दाम दुकान की सार्वजनिक सूची है — इसमें ग्राहक या गाड़ी की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो admin-only कर दें।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "bay_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "bay_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Wash bays",
+      "label_hi": "Bay सूची",
+      "labels_hi": {
+        "bay_code": "Bay कोड",
+        "bay_name": "Bay का नाम",
+        "is_active": "अभी चालू है?"
+      },
+      "name": "carwash_bays",
+      "permission_reason_hi": "Bay का नाम काम की जानकारी है — member (कर्मचारी) देख सकता है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी चालू है?",
+        "phone": "फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "carwash_suppliers",
+      "permission_reason_hi": "Supplier का फ़ोन सिर्फ़ admin के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "material_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "material_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "carwash_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "updated_on",
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Materials (private)",
+      "label_hi": "सामग्री (गुप्त)",
+      "labels_hi": {
+        "material_code": "सामग्री कोड",
+        "material_name": "सामग्री का नाम",
+        "purchase_paise": "ख़रीद दाम (पैसे में)",
+        "quantity": "मात्रा",
+        "supplier_id": "Supplier (carwash_suppliers से चुनें)",
+        "updated_on": "बदलाव तारीख़"
+      },
+      "name": "carwash_materials",
+      "permission_reason_hi": "सामग्री और ख़रीद दाम सिर्फ़ admin के लिए हैं।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "received",
+          "washing",
+          "ready",
+          "delivered",
+          "cancelled"
+        ],
+        "vehicle_type": [
+          "hatchback",
+          "sedan",
+          "suv",
+          "bike",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "job_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "carwash_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "bay_id",
+          "on_delete": "restrict",
+          "references": "carwash_bays",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "vehicle_type",
+          "type": "text"
+        },
+        {
+          "default": "received",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "ready_on",
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Jobs by code (private)",
+      "label_hi": "धुलाई काम कोड से (गुप्त)",
+      "labels_hi": {
+        "bay_id": "Bay (carwash_bays से चुनें)",
+        "charge_paise": "शुल्क (पैसे में)",
+        "job_code": "काम कोड",
+        "note": "नोट (ग्राहक/नंबर मत लिखिए)",
+        "ready_on": "तैयार तारीख़/समय",
+        "received_on": "मिला तारीख़/समय",
+        "service_id": "सेवा (carwash_services से चुनें)",
+        "status": "हालत",
+        "vehicle_type": "गाड़ी का प्रकार (नंबर मत लिखिए)"
+      },
+      "name": "carwash_jobs",
+      "permission_reason_hi": "धुलाई काम सिर्फ़ कोड से पहचाना जाता है और सिर्फ़ admin के लिए है। इसमें ग्राहक का नाम, फ़ोन या गाड़ी का नंबर जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "job_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का कुल (गुप्त)",
+      "labels_hi": {
+        "job_count": "कामों की संख्या",
+        "sale_code": "कुल कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "carwash_counter_sales",
+      "permission_reason_hi": "रोज़ की कमाई सिर्फ़ admin के लिए है। इसमें ग्राहक की जानकारी नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "car-wash",
+  "title_en": "Car wash",
+  "title_hi": "Car wash",
+  "version": 1
+}

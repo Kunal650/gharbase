@@ -1,0 +1,67 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "laundry_counter_sales": [
+      {
+        "job_count": 20,
+        "sale_code": "DEMO-C001",
+        "sale_date": "2026-12-29T10:00:00+05:30",
+        "total_paise": 160000
+      }
+    ],
+    "laundry_jobs": [
+      {
+        "charge_paise": 80000,
+        "job_code": "DEMO-J001",
+        "machine_id": 1,
+        "note": "Demo entry — nakli",
+        "piece_count": 10,
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "service_id": 1,
+        "status": "received"
+      }
+    ],
+    "laundry_machines": [
+      {
+        "is_active": true,
+        "machine_code": "DEMO-M001",
+        "machine_name": "Demo Machine 1 (nakli)"
+      }
+    ],
+    "laundry_materials": [
+      {
+        "material_code": "DEMO-MAT001",
+        "material_name": "Demo Detergent (nakli)",
+        "purchase_paise": 15000,
+        "quantity": 50,
+        "supplier_id": 1,
+        "updated_on": "2026-12-29T10:00:00+05:30"
+      }
+    ],
+    "laundry_services": [
+      {
+        "is_active": true,
+        "price_paise": 8000,
+        "service_code": "DEMO-S001",
+        "service_name": "Demo Wash+Iron (nakli)"
+      },
+      {
+        "is_active": true,
+        "price_paise": 25000,
+        "service_code": "DEMO-S002",
+        "service_name": "Demo Dry Clean (nakli)"
+      }
+    ],
+    "laundry_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-SUP001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "laundry"
+}

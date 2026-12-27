@@ -7,7 +7,7 @@ Known issues). Versioning rules: see `VERSIONING.md`.
 
 Honesty notes that apply to every entry below:
 
-- Everything so far happened on 2026-12-27, in waves of
+- Everything so far happened on 2026-12-27/28, in waves of
   specialist agent-tasks under boss Muse, who re-ran test suites
   before recording each PASS. The public ledger
   (`public/LEDGER.md`) is the source of truth; this file summarises
@@ -21,6 +21,98 @@ Honesty notes that apply to every entry below:
   applied in Wave 11 Task 83 as the first public-release label;
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
+
+## Wave 27 — Audit5 Lows batch 1 (Task 211, 2026-12-28)
+
+### Security
+- Auth L1-L8 + data L1-L3 fixed on canonical v22 (board 174):
+  Unicode-digit TOTP / non-ASCII CSRF no longer 500 (attempt
+  counted); authenticated rate surfaces key the IP bucket per
+  user (NAT co-tenant cannot lock victims out; anonymous IP
+  bucket unchanged); trusted-proxy shared-machine exclusion
+  documented loudly (proxy docstring + Hindi guide 07); IPv6
+  allowed-host without port matches; login_throttle pruned
+  hourly (active locks preserved); admin cannot mint API keys
+  for nonexistent/inactive owners when the users table shares
+  the DB; AuthConfig/EmailOtp numeric config range-checked
+  (secret >= 32); admin self-reset MFA guesses go through the
+  attempt gate. Data: hidden unique column never named to
+  members; `contains` needle capped like search; zip file/dir
+  collisions and >255-byte components refused as typed
+  UnsafeArchiveError at upload validation, residual extract
+  OSError wrapped as StorageError.
+
+## Wave 27 — Audit5 Lows batch 2 + Audit4 board Lows (Task 212, 2026-12-28)
+
+### Security
+- Audit5 platform Lows L1-L11 fixed: bounded webhook attempt-thread
+  pool (abandoned threads keep their slot, counts exposed),
+  poisoned stored webhook rows isolated with stored-config
+  revalidation, strict signature secret/header validation (no
+  TypeError on non-ASCII), hook unregister cancels queued events,
+  generator events/tables materialised bounded, queued rows
+  deep-copied, closed realtime subscriptions discard queued events,
+  report retention validation, board unavailable (not crash) on
+  invalid UTF-8/huge amounts, encrypted-backup KDF caps + decrypt
+  size cap, verify_backup CRC wrapped as TamperedBackupError,
+  backup_copy keep exact, jobs symlink-alias lock refused.
+- Audit4 board/public-docs Lows L1-L8 fixed: attempt monotonicity
+  with verdicts only after ASSIGNED/DELIVERED, ever-rejected/
+  ever-blocked API counts, ledger field allowlist + key scanning +
+  date sanity, separate public rate buckets, docs ETag/304, probe
+  budget + 405 Allow, encoded/double-slash doc shapes refused,
+  Content-Disposition attachment, board 60s refresh + fetched-at +
+  dashed denominator until load. Ever-counts are API-only;
+  dashboard surfacing is a follow-up.
+
+## Wave 27 — Audit5 final re-audit (Task 213, 2026-12-28)
+
+### Security
+- Audit5 final re-audit (`docs/audits/AUDIT5-FINAL-REAUDIT.md`):
+  snapshot before the Low fixes landed; canonical v22 still carried
+  16 Medium / 22 Low open, Medium fix branches verified 16/16.
+  Mediums merged in canonical v23; Lows merged here in v24.
+
+## Wave 27 — load v5 (Task 216, 2026-12-28)
+
+### Tests
+- Load v5 on canonical v22 (`tools/load-v5/`): 4,078/4,078
+  requests ok, 0 errors, zero 5xx on an overloaded shared VM
+  (absolute numbers not quotable). New board/public-docs and
+  reference-picker phases measured; Audit5 fixes were branches at
+  measurement time, so merged-tree re-measurement is still owed
+  if they touch load paths.
+
+## Wave 27 — templates (Task 214, 2026-12-28)
+
+### Added
+
+- Laundry (6 tables) and car-wash (6 tables) templates
+  (Task 214) with real `restrict` relations, fake labelled seed
+  data and Hindi guides — twenty-four templates total.
+  Neither has a customer table: jobs are identified by code only,
+  no customer name, phone, address or vehicle number by design;
+  supplier phone, materials and jobs stay admin-only, and neither
+  template performs the wash or sends reminders.
+
+## Wave 27 — Weekly 2026-W52 final prep (Task 215, 2026-12-28)
+
+### Changed
+
+- Weekly report 2026-W52 (2026-12-21 to 2026-12-27 IST) final
+  prep: regenerated from the canonical v22 ledger/open-books and
+  verified byte-identical to the report already in the tree
+  (board 174/10,000, 0 users, revenue ₹0, cost ₹0 — zeros shown
+  as zeros, no income promised). This is prep, not the final
+  published report: Wave 26 Tasks 203–208 passed with boss-ledger
+  date 2026-12-27 and are not yet in the machine ledger, so the
+  final W52 report must be regenerated after merge v23 appends
+  them, with their real dates. Late generation is recorded as
+  late; nothing is hand-edited or backdated.
+  Final regeneration happened at the Task 217 merge into canonical
+  v24 (2026-12-28): `public/reports/2026-W52.md` now folds Wave 26
+  Tasks 203–208 with their real dates (+185 PASS this week, zeros
+  unchanged). Wave 27 verdicts dated 2026-12-28 belong to 2026-W53.
 
 ## Wave 26 — Audit5 auth Mediums (Task 203, 2026-12-27)
 

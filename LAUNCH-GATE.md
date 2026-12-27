@@ -79,7 +79,14 @@ optical-safe/printing-press templates, CI flaky reader-pool fix)
 into this canonical v23 tree, appended Wave 26 PASS 203-208
 (Tasks 201 and 202 uncounted, no PASS entries), and synced
 ledger/board to 180/10,000 with Blocked: 1. Audit5 Mediums are
-fixed here; Audit5 Lows remain open (Wave 27).
+fixed here; Audit5 Lows remain open (Wave 27). Task 217 (Wave 28,
+uncounted routine merge) merged the Wave 27 branches (Audit5 Lows
+batches 1-2 incl. Audit4 board/public-docs Lows, Audit5 final
+re-audit, laundry/car-wash templates, weekly W52 prep, load v5)
+into this canonical v24 tree, appended Wave 27 PASS 211-216
+(Tasks 209 and 210 uncounted, no PASS entries), and synced
+ledger/board to 186/10,000 with Blocked: 1. Audit5 Mediums and
+Lows are fixed here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -168,8 +175,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (180/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 201; Task 100
+- [x] Board block matches the ledger+books (186/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 217; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

@@ -55,7 +55,7 @@ import json
 import os
 import re
 import stat as _stat
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 TOTAL_TASKS = 10_000
@@ -102,9 +102,39 @@ _BOOK_CATEGORIES = {
     "user": {"users"},
 }
 _ANON_RE = re.compile(
-    r"^(Customer|Donor|User) #\d+( \([A-Za-z0-9 ,\-]{1,40}\))?$")
+    r"^(Customer|Donor|User) #[1-9]\d{0,8}( \([A-Za-z0-9 ,\-]{1,40}\))?$")
 _COMPANY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&\-]{1,59}$")
-_USER_RE = re.compile(r"^User #\d+$")
+_USER_RE = re.compile(r"^User #[1-9]\d{0,8}$")
+
+# Audit4 board L2: field allowlists mirroring tools/ledger.py +
+# tools/open_books.py. The runtime fold must refuse what the
+# append tooling refuses -- an unknown field is unreviewed surface
+# on a public board. ("date" stays as the legacy alias of
+# "date_ist" this module has always accepted; if both appear they
+# must agree.)
+_LEDGER_FIELDS = {
+    "task_id", "event", "date_ist", "date", "wave", "attempt",
+    "boss", "role", "brief", "category", "artifact",
+    "artifact_sha256", "source_check", "tests", "reason",
+    "corrects", "revised_verdict",
+    "seq", "entry_id", "prev_hash", "hash",
+}
+_BOOK_FIELDS = {
+    "date", "type", "amount_paise", "category", "counterparty",
+    "note", "corrects", "approved_by",
+    "seq", "entry_id", "prev_hash", "hash",
+}
+# Audit5 L7: money sanity cap. 10^14 paise = ₹10^12 (one lakh
+# crore) per entry and cumulatively -- far beyond any real figure
+# here, far below the 10^400 that overflowed float division in
+# build_board (OverflowError crash instead of unavailable).
+_MAX_AMOUNT_PAISE = 10 ** 14
+# Audit4 board L2: no far-future dates. 31 days of grace covers
+# IST/UTC skew and near-term fixtures; a ledger/books entry dated
+# beyond that is claiming work/money from the future.
+_MAX_FUTURE_DAYS = 31
+_MAX_WAVE = 10_000
+_MAX_ATTEMPT = 1_000
 
 
 class BoardSourceError(Exception):
@@ -193,9 +223,14 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
             for v in value:
                 yield from walk(v)
     for key, value in entry.items():
-        if key in ("hash", "prev_hash"):
-            continue
-        for text in walk(value):
+        # Audit4 board L2: scan KEYS too -- a secret-shaped key name
+        # is published surface exactly like a value. (The allowlist
+        # refuses unknown keys anyway; this keeps the scanner honest
+        # if the schema ever grows.) Keys are never echoed.
+        texts = [key] if isinstance(key, str) else []
+        if key not in ("hash", "prev_hash", "artifact_sha256"):
+            texts += list(walk(value))
+        for text in texts:
             # Audit4 M6: cap before scanning so a crafted entry cannot
             # make the secret shapes grind (ReDoS) under the board lock.
             if len(text) > 1024:
@@ -237,6 +272,12 @@ def _read_entries(path: Path, filename: str) -> list[dict]:
         raise _missing(filename) from None
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        # Audit5 L7: invalid UTF-8 crashed build_board with a raw
+        # UnicodeDecodeError instead of the unavailable shape.
+        raise _corrupt(filename,
+                       f"{filename} is not valid UTF-8 — board "
+                       "figures cannot be generated from it") from exc
     except OSError as exc:
         raise _corrupt(filename,
                        f"{filename} cannot be read ({exc.strerror or exc})"
@@ -278,7 +319,16 @@ def _verify_chain(entries: list[dict], prefix: str, filename: str) -> None:
                 filename,
                 f"{where}: prev_hash mismatch — an earlier entry was "
                 "edited or removed")
-        if entry.get("hash") != _entry_hash(entry):
+        try:
+            actual_hash = _entry_hash(entry)
+        except (ValueError, OverflowError):
+            # e.g. a 1e400 float parses to inf, which canonical
+            # JSON (allow_nan=False) refuses -- corrupt, not crash.
+            raise _corrupt(
+                filename,
+                f"{where}: entry cannot be canonicalised "
+                "(non-finite or oversized number)") from None
+        if entry.get("hash") != actual_hash:
             raise _corrupt(
                 filename,
                 f"{where}: hash mismatch — this entry was edited after "
@@ -291,10 +341,19 @@ def _check_date(value: object, filename: str, where: str) -> str:
     if not isinstance(value, str) or not _DATE_RE.match(value):
         raise _corrupt(filename, f"{where}: date must be YYYY-MM-DD")
     try:
-        date.fromisoformat(value)
+        parsed = date.fromisoformat(value)
     except ValueError:
         raise _corrupt(filename,
                        f"{where}: date is not a real date") from None
+    # Audit4 board L2: no far-future dates (see _MAX_FUTURE_DAYS).
+    horizon = datetime.now(timezone.utc).date() \
+        + timedelta(days=_MAX_FUTURE_DAYS)
+    if parsed > horizon:
+        raise _corrupt(
+            filename,
+            f"{where}: date is more than {_MAX_FUTURE_DAYS} days in "
+            "the future — future work/money cannot be recorded as "
+            "already done")
     return value
 
 
@@ -308,6 +367,12 @@ def _fold_ledger(entries: list[dict]) -> dict:
     by_id: dict[str, dict] = {}
     for entry in entries:
         where = f"{LEDGER_FILENAME} entry {entry.get('entry_id', '?')}"
+        # Audit4 board L2: field allowlist (unknown names never
+        # echoed) + key/value secret scanning, mirroring tooling.
+        if set(entry) - _LEDGER_FIELDS:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: unknown field(s) present")
+        _scan_entry_text(entry, LEDGER_FILENAME, where)
         task_id = entry.get("task_id")
         if (not isinstance(task_id, int) or isinstance(task_id, bool)
                 or not 1 <= task_id <= TOTAL_TASKS):
@@ -315,42 +380,73 @@ def _fold_ledger(entries: list[dict]) -> dict:
                            f"{where}: task_id must be int "
                            f"1..{TOTAL_TASKS}")
         event = entry.get("event")
-        if event not in _EVENTS:
+        if not isinstance(event, str) or event not in _EVENTS:
             raise _corrupt(LEDGER_FILENAME,
                            f"{where}: event must be one of "
                            f"{sorted(_EVENTS)}")
+        if entry.get("date_ist") is not None \
+                and entry.get("date") is not None \
+                and entry["date_ist"] != entry["date"]:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: date and date_ist disagree")
         _check_date(entry.get("date_ist") or entry.get("date"),
                     LEDGER_FILENAME, where)
         category = entry.get("category")
-        if category is not None and category not in CATEGORY_BUDGETS:
+        if category is not None and (
+                not isinstance(category, str)
+                or category not in CATEGORY_BUDGETS):
             raise _corrupt(LEDGER_FILENAME,
                            f"{where}: category is not in the locked decomposition")
-        # Low 17 alignment with tools/ledger.py _validate_fields.
-        _scan_entry_text(entry, LEDGER_FILENAME, where)
         if entry.get("boss") != "Muse":
             raise _corrupt(LEDGER_FILENAME,
                            f"{where}: boss must be Muse")
-        for field_name in ("wave", "attempt"):
+        # Audit4 board L2: type/range sanity, no str() coercion of
+        # non-text into published fields.
+        for field_name, cap in (("wave", _MAX_WAVE),
+                                ("attempt", _MAX_ATTEMPT)):
             v = entry.get(field_name)
-            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+            if not isinstance(v, int) or isinstance(v, bool) \
+                    or not 1 <= v <= cap:
                 raise _corrupt(LEDGER_FILENAME,
-                               f"{where}: {field_name} must be int >= 1")
+                               f"{where}: {field_name} must be int "
+                               f"1..{cap}")
+        for field_name, cap in (("role", 64), ("brief", 280),
+                                ("artifact", 512),
+                                ("source_check", 1024),
+                                ("tests", 512), ("reason", 1024)):
+            v = entry.get(field_name)
+            if v is not None and (not isinstance(v, str)
+                                  or len(v) > cap):
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: {field_name} must be text "
+                               f"<= {cap} chars or null")
+        sha = entry.get("artifact_sha256")
+        if sha is not None and not (
+                isinstance(sha, str)
+                and re.fullmatch(r"[0-9a-f]{64}", sha)):
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: artifact_sha256 must be 64 "
+                           "lowercase hex or null")
+        if event != "CORRECTION" and (
+                entry.get("corrects") is not None
+                or entry.get("revised_verdict") is not None):
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: corrects/revised_verdict are "
+                           "only for CORRECTION entries")
         if event in ("REWORK", "REJECT", "BLOCKED", "CORRECTION") and \
-                not str(entry.get("reason") or "").strip():
+                not (entry.get("reason") or "").strip():
             raise _corrupt(LEDGER_FILENAME,
                            f"{where}: {event} requires a reason")
         if event == "ASSIGNED":
             for req in ("role", "brief", "category"):
-                if not str(entry.get(req) or "").strip():
+                if not (entry.get(req) or "").strip():
                     raise _corrupt(LEDGER_FILENAME,
                                    f"{where}: ASSIGNED requires {req}")
-        if entry.get("brief") is not None and \
-                len(str(entry["brief"])) > 280:
-            raise _corrupt(LEDGER_FILENAME,
-                           f"{where}: brief must be <= 280 chars")
-        if event in ("DELIVERED", "PASS") and not entry.get("artifact"):
+        if event in ("DELIVERED", "PASS") and \
+                not (entry.get("artifact") or "").strip():
             raise _corrupt(LEDGER_FILENAME,
                            f"{where}: {event} requires artifact")
+        is_new_task = task_id not in tasks
         task = tasks.setdefault(task_id, {
             "state": "RUNNING", "category": None, "assigned": False,
             "first_verdict": None, "first_verdict_attempt": None,
@@ -358,7 +454,11 @@ def _fold_ledger(entries: list[dict]) -> dict:
             # needs, folded with tools/ledger.py semantics (role/brief
             # first non-empty wins, artifact last non-empty wins).
             "role": None, "brief": None, "artifact": None,
-            "last_date": None, "history": [], "corrected_by": []})
+            "last_date": None, "history": [], "corrected_by": [],
+            # Audit4 board L1: per-attempt history + ever counts.
+            "max_attempt": 0, "assigned_attempts": set(),
+            "delivered_attempts": set(),
+            "ever_rejected": False, "ever_blocked": False})
         task["history"].append(entry["entry_id"])
         task["last_date"] = entry.get("date_ist")
         for attr in ("role", "brief"):
@@ -376,7 +476,54 @@ def _fold_ledger(entries: list[dict]) -> dict:
             event == "PASS"
             and entry.get("seq", 10**9) <= _LEGACY_SEED_MAX_SEQ
             and task_id <= _LEGACY_SEED_MAX_SEQ
-            and _LEGACY_SEED_MARKER in str(entry.get("source_check") or ""))
+            and _LEGACY_SEED_MARKER in (entry.get("source_check") or ""))
+        attempt = entry["attempt"]
+        # Audit4 board L1: attempt numbers cannot lie. They start
+        # at 1, never go backwards for a task (monotonic), and a
+        # new attempt may only be opened by ASSIGNED/DELIVERED at
+        # most one past the highest attempt seen. A verdict (or
+        # BLOCKED) is only valid for an attempt that was actually
+        # ASSIGNED or DELIVERED -- so a REWORK at attempt 2 cannot
+        # be followed by a PASS claiming attempt 1 to inflate the
+        # first-attempt pass rate. The shipped ledger is
+        # ASSIGNED(1) -> PASS(1) throughout (plus the seq<=40
+        # legacy seed), so it folds unchanged.
+        if is_new_task and attempt != 1:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: task {task_id}: first entry "
+                           f"attempt must be 1, got {attempt}")
+        if attempt < task["max_attempt"]:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: task {task_id}: attempt "
+                           f"{attempt} goes backwards (already at "
+                           f"attempt {task['max_attempt']})")
+        if event in ("ASSIGNED", "DELIVERED"):
+            if attempt > task["max_attempt"] + 1:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: {event} "
+                               f"attempt {attempt} skips an attempt "
+                               f"(highest seen "
+                               f"{task['max_attempt']})")
+            if event == "DELIVERED" and attempt not in \
+                    task["assigned_attempts"]:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: DELIVERED "
+                               f"attempt {attempt} without an "
+                               "ASSIGNED entry for that attempt")
+        elif event in _VERDICTS or event == "BLOCKED":
+            if not legacy_seed and attempt not in (
+                    task["assigned_attempts"]
+                    | task["delivered_attempts"]):
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: {event} "
+                               f"attempt {attempt} without a prior "
+                               "ASSIGNED/DELIVERED entry for that "
+                               "attempt (audit4 L1)")
+        elif event == "CORRECTION" and attempt > task["max_attempt"]:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: task {task_id}: CORRECTION "
+                           f"attempt {attempt} was never assigned")
+        task["max_attempt"] = max(task["max_attempt"], attempt)
         if event in ("DELIVERED", "BLOCKED") or event in _VERDICTS:
             if not task["assigned"] and not legacy_seed:
                 raise _corrupt(LEDGER_FILENAME,
@@ -387,7 +534,6 @@ def _fold_ledger(entries: list[dict]) -> dict:
                 raise _corrupt(LEDGER_FILENAME,
                                f"{where}: task {task_id}: {event} after "
                                "PASS — only CORRECTION may revise it")
-        attempt = entry.get("attempt")
         if event in ("ASSIGNED", "DELIVERED"):
             if task["state"] == "PASS":
                 raise _corrupt(LEDGER_FILENAME,
@@ -395,6 +541,9 @@ def _fold_ledger(entries: list[dict]) -> dict:
                                "PASS — a passed task is closed")
             if event == "ASSIGNED":
                 task["assigned"] = True
+                task["assigned_attempts"].add(attempt)
+            else:
+                task["delivered_attempts"].add(attempt)
             task["state"] = "RUNNING"
         elif event in _VERDICTS or event == "BLOCKED":
             if event == "PASS" and task["state"] == "PASS":
@@ -405,9 +554,18 @@ def _fold_ledger(entries: list[dict]) -> dict:
             if event in _VERDICTS and task["first_verdict"] is None:
                 task["first_verdict"] = event
                 task["first_verdict_attempt"] = attempt
+            if event == "REJECT":
+                task["ever_rejected"] = True
+            if event == "BLOCKED":
+                task["ever_blocked"] = True
             task["state"] = event
         elif event == "CORRECTION":
-            target = by_id.get(str(entry.get("corrects")))
+            if not isinstance(entry.get("corrects"), str) or not \
+                    re.fullmatch(r"L-\d{6}", entry["corrects"]):
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: CORRECTION requires "
+                               "corrects = an entry_id")
+            target = by_id.get(entry["corrects"])
             if target is None:
                 raise _corrupt(LEDGER_FILENAME,
                                f"{where}: corrects an entry that does "
@@ -425,9 +583,14 @@ def _fold_ledger(entries: list[dict]) -> dict:
                     raise _corrupt(LEDGER_FILENAME,
                                    f"{where}: revised_verdict on a "
                                    "non-verdict entry")
-                if revised not in _VERDICTS | {"BLOCKED"}:
+                if not isinstance(revised, str) or \
+                        revised not in _VERDICTS | {"BLOCKED"}:
                     raise _corrupt(LEDGER_FILENAME,
                                    f"{where}: revised_verdict invalid")
+                if revised == "REJECT":
+                    task["ever_rejected"] = True
+                if revised == "BLOCKED":
+                    task["ever_blocked"] = True
                 task["state"] = revised  # count can move down. The point.
             task["corrected_by"].append(entry["entry_id"])
         by_id[entry["entry_id"]] = entry
@@ -462,6 +625,14 @@ def _fold_ledger(entries: list[dict]) -> dict:
         "rework": by_state["REWORK"],
         "rejected": by_state["REJECT"],
         "blocked": by_state["BLOCKED"],
+        # Audit4 board L1: standing counts hide history (a task
+        # rejected then passed shows only PASS). Ever counts keep
+        # that history visible: tasks that were EVER rejected /
+        # blocked, including via CORRECTION revised_verdict.
+        "ever_rejected": sum(1 for t in tasks.values()
+                              if t["ever_rejected"]),
+        "ever_blocked": sum(1 for t in tasks.values()
+                             if t["ever_blocked"]),
         "tasks_seen": len(tasks),
         "first_attempt_pass_rate": (
             first_attempt_passes / first_verdicts if first_verdicts else None),
@@ -490,21 +661,19 @@ def _fold_books(entries: list[dict]) -> dict:
     revenue = cost = 0
     for entry in entries:
         where = f"{BOOKS_FILENAME} entry {entry.get('entry_id', '?')}"
-        _check_date(entry.get("date"), BOOKS_FILENAME, where)
-        _scan_entry_text(entry, BOOKS_FILENAME, where)
-        allowed = {"date", "type", "amount_paise", "category",
-                   "counterparty", "note", "corrects", "approved_by",
-                   "seq", "entry_id", "prev_hash", "hash"}
-        if set(entry) - allowed:
+        # Audit4 board L2: allowlist + key/value scanning.
+        if set(entry) - _BOOK_FIELDS:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: unknown field(s) present")
+        _check_date(entry.get("date"), BOOKS_FILENAME, where)
+        _scan_entry_text(entry, BOOKS_FILENAME, where)
         note = entry.get("note")
         if not isinstance(note, str) or not note.strip() or \
                 "\n" in note or len(note) > 280:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: note required, one line, <=280")
         typ = entry.get("type")
-        if typ not in _BOOK_TYPES:
+        if not isinstance(typ, str) or typ not in _BOOK_TYPES:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: type must be one of "
                            f"{sorted(_BOOK_TYPES)}")
@@ -513,13 +682,28 @@ def _fold_books(entries: list[dict]) -> dict:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: amount_paise must be an integer "
                            f"number of paise")
-        if entry.get("category") not in _BOOK_CATEGORIES[typ]:
+        if abs(amount) > _MAX_AMOUNT_PAISE:
+            # Audit5 L7: 10^400 paise overflowed float division in
+            # build_board. Cap, don't crash; detail never echoes
+            # the (possibly enormous) value.
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: amount_paise exceeds the "
+                           f"{_MAX_AMOUNT_PAISE}-paise sanity cap")
+        if not isinstance(entry.get("category"), str) or \
+                entry.get("category") not in _BOOK_CATEGORIES[typ]:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: category is not allowed for this type")
         counterparty = entry.get("counterparty")
-        if not isinstance(counterparty, str) or not counterparty.strip():
+        if not isinstance(counterparty, str) \
+                or not counterparty.strip() \
+                or "\n" in counterparty or len(counterparty) > 60:
             raise _corrupt(BOOKS_FILENAME,
-                           f"{where}: counterparty is required (anonymised)")
+                           f"{where}: counterparty is required "
+                           "(anonymised, one line, <=60 chars)")
+        if entry.get("approved_by") is not None and \
+                not isinstance(entry.get("approved_by"), str):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: approved_by must be text or null")
         if typ == "opening" and counterparty != "none":
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: opening counterparty must be 'none'")
@@ -536,6 +720,13 @@ def _fold_books(entries: list[dict]) -> dict:
                            f"{where}: cost counterparty must be a "
                            "service/company name only")
         corrects = entry.get("corrects")
+        if typ in ("opening", "user") and corrects is not None:
+            # Audit4 board L2: opening/user entries are facts, not
+            # movements -- a "correction" of one could silently
+            # un-count a user or rewrite the opening. Refuse.
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: {typ} entries cannot carry "
+                           "corrects (only revenue/cost corrections)")
         if typ in ("opening", "user") and amount != 0:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: {typ} entries carry amount_paise 0, "
@@ -602,6 +793,11 @@ def _fold_books(entries: list[dict]) -> dict:
                            f"{where}: cumulative revenue/cost went "
                            "negative — a correction cannot exceed what "
                            "was recorded")
+        if revenue > _MAX_AMOUNT_PAISE or cost > _MAX_AMOUNT_PAISE:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: cumulative revenue/cost "
+                           f"exceeds the {_MAX_AMOUNT_PAISE}-paise "
+                           "sanity cap")
         by_id[entry["entry_id"]] = entry
     if entries[0].get("type") != "opening":
         raise _corrupt(BOOKS_FILENAME,
@@ -650,7 +846,8 @@ def _check_anchor(base: Path, ledger_entries: list[dict],
                        f"{ANCHOR_FILENAME} exceeds the size cap")
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, RecursionError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+            RecursionError):
         raise _corrupt(ANCHOR_FILENAME,
                        f"{ANCHOR_FILENAME} cannot be parsed") from None
     for name, entries in (("ledger", ledger_entries),
@@ -683,6 +880,8 @@ def _unavailable(exc: BoardSourceError) -> dict:
         "tasks_rework": None,
         "tasks_rejected": None,
         "tasks_blocked": None,
+        "tasks_ever_rejected": None,
+        "tasks_ever_blocked": None,
         "first_attempt_pass_rate": None,
         "categories": None,
         "uncategorised_passed": None,
@@ -742,6 +941,8 @@ def build_board(public_dir: str | Path | None = None) -> dict:
         "tasks_rework": counts["rework"],
         "tasks_rejected": counts["rejected"],
         "tasks_blocked": counts["blocked"],
+        "tasks_ever_rejected": counts["ever_rejected"],
+        "tasks_ever_blocked": counts["ever_blocked"],
         "first_attempt_pass_rate": counts["first_attempt_pass_rate"],
         "categories": [
             {"category": category,

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **186 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **188 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -229,11 +229,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 214 | Template engineer | Tailor-plus + laundry templates | wave27/task214-templates/ | PASS (validator 24/24 templates) | 2026-12-28 |
 | 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | PASS (weekly W52 prep) | 2026-12-28 |
 | 216 | Platform engineer | Load v5 merged | wave27/task216-load5/ | PASS (load v5 4078/4078) | 2026-12-28 |
-| 217 | Merge engineer | Merge v24 (UNCOUNTED) | wave28/task217-merge-v24/ | RUNNING | 2026-12-28 |
-| 218 | QA engineer | Clean-clone v24 (UNCOUNTED) | wave28/task218-clean-clone/ | RUNNING | 2026-12-28 |
-| 219 | Auditor | Audit6 scope + run | wave28/task219-audit6/ | RUNNING | 2026-12-28 |
-| 220 | Template engineer | Pet-shop + florist templates | wave28/task220-templates/ | RUNNING | 2026-12-28 |
-| 221 | Dashboard engineer | Ever-counts dashboard surfacing | wave28/task221-evercounts/ | RUNNING | 2026-12-28 |
-| 222 | Docs writer | Hindi guide 29-32 | wave28/task222-docs/ | RUNNING | 2026-12-28 |
-| 223 | QA engineer | Fuzzing round 2 | wave28/task223-fuzz2/ | RUNNING | 2026-12-28 |
-| 224 | Auditor | Padding audit 2 | wave28/task224-padding2/ | RUNNING | 2026-12-28 |
+| 217 | Merge engineer | Merge v24 (UNCOUNTED) | wave28/task217-merge-v24/ | DONE-UNCOUNTED (canonical v24 board 186) | 2026-12-28 |
+| 218 | QA engineer | Clean-clone v24 (UNCOUNTED) | wave28/task218-clean-clone/ | DONE-UNCOUNTED (v23 39/39) | 2026-12-28 |
+| 219 | Auditor | Audit6 scope + run | wave28/task219-audit6/ | PASS (Audit6 0C/0H/9M/37L) | 2026-12-28 |
+| 220 | Template engineer | Pet-shop + florist templates | wave28/task220-templates/ | PASS (validator 26/26 templates) | 2026-12-28 |
+| 221 | Dashboard engineer | Ever-counts dashboard surfacing | wave28/task221-evercounts/ | PASS (ever-counts dashboard) | 2026-12-28 |
+| 222 | Docs writer | Hindi guide 29-32 | wave28/task222-docs/ | PASS (Hindi guides 29-32) | 2026-12-28 |
+| 223 | QA engineer | Fuzzing round 2 | wave28/task223-fuzz2/ | PASS (fuzz2 27000 runs, 2 fixed) | 2026-12-28 |
+| 224 | Auditor | Padding audit 2 | wave28/task224-padding2/ | PASS (padding audit2, 4 de-counts accepted) | 2026-12-28 |
+| 225 | Merge engineer | Merge v25 (UNCOUNTED) | wave29/task225-merge-v25/ | RUNNING | 2026-12-28 |
+| 226 | QA engineer | Clean-clone v25 (UNCOUNTED) | wave29/task226-clean-clone/ | RUNNING | 2026-12-28 |
+| 227 | Security engineer | Audit6 auth Mediums fix | wave29/task227-auth-fix/ | RUNNING | 2026-12-28 |
+| 228 | Security engineer | Audit6 data Mediums fix | wave29/task228-data-fix/ | RUNNING | 2026-12-28 |
+| 229 | Security engineer | Audit6 platform Mediums fix | wave29/task229-platform-fix/ | RUNNING | 2026-12-28 |
+| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | RUNNING | 2026-12-28 |
+| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | RUNNING | 2026-12-28 |
+| 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | RUNNING | 2026-12-28 |
