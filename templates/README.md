@@ -1,6 +1,7 @@
-# GharBase example templates (v2, relations)
+# GharBase example templates (relations)
 
-Task 22, upgraded in Task 133 (Wave 17). Six ready-to-load templates with
+Task 22, upgraded in Task 133 (Wave 17); coaching + salon added in
+Task 152 (Wave 19). Eight ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -12,6 +13,8 @@ published; these are local files for boss verification.
 | `school-attendance/` | class_groups, students→class_groups, attendance_register→students, leave_requests→students | class/student directory member-read/admin-write; attendance member + owner-only; leave admin-only; **nothing public** |
 | `ngo-donor-register/` | donor_register, donation_receipts→donor_register, donor_followups→donor_register | all admin-only (followups reference the private register); **nothing public** |
 | `clinic-appointment/` | clinic_services, doctor_sessions, patients, appointments→patients/services/sessions, followup_reminders→appointments | services public-read/admin-write; sessions member-read/admin-write; patients + appointments + reminders admin-only |
+| `coaching-institute/` | coaching_courses, coaching_batches→courses, coaching_students, coaching_student_sampark→students, coaching_enrolments→students/batches, coaching_fee_payments→enrolments, coaching_attendance→students/batches | courses public-read/admin-write; batches + student directory member-read/admin-write; contact + enrolments + fees admin-only; attendance member + owner-only |
+| `salon/` | salon_services, salon_staff, salon_customers, salon_appointments→customers/services/staff, salon_bills→appointments | services public-read/admin-write; staff member-read/admin-write; customers + appointments + bills admin-only |
 
 Each template directory holds:
 
@@ -33,14 +36,15 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all six:
+Design rules across all eight:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
 - **No public-write anywhere.** No sensitive/internal table is public-read.
-  The only public tables are the kirana product catalogue and the
-  clinic service fee list (both admin-write, `owner_only: false`,
-  no cost price, no personal data).
+  The only public tables are the kirana product catalogue, the
+  clinic service fee list, the coaching course list and the salon
+  price list (all admin-write, `owner_only: false`, no cost price,
+  no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,
   volunteer self-profile. Where owner-only cannot express the need
   (customer viewing own udhaar, guardian viewing own fee receipt), the

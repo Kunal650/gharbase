@@ -1,0 +1,15 @@
+name: gharbase
+description: >-
+  GharBase Dart SDK — ek laptop, pura cloud. Auth/MFA, tables,
+  files, realtime (SSE) aur Hindi search (search_hi).
+version: 0.1.0
+homepage: null
+publish_to: none
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+# Zero dependencies: sirf dart:io / dart:convert / dart:async.
+# Flutter app mein bhi chalega (dart:io wale platform par);
+# web par dart:io nahi hota — wahan JS SDK use karo.
+dependencies: {}

@@ -1,0 +1,105 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real customer, staff, or salon. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली ग्राहक, कर्मचारी या सैलून नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "salon_appointments": [
+      {
+        "appointment_at": "2026-12-28T11:00:00+05:30",
+        "appointment_code": "DEMO-A001",
+        "customer_id": 1,
+        "note": "Demo entry — nakli",
+        "service_id": 1,
+        "staff_id": 1,
+        "status": "confirmed"
+      },
+      {
+        "appointment_at": "2026-12-28T12:00:00+05:30",
+        "appointment_code": "DEMO-A002",
+        "customer_id": 2,
+        "note": "Demo entry — nakli",
+        "service_id": 3,
+        "staff_id": 2,
+        "status": "booked"
+      },
+      {
+        "appointment_at": "2026-12-28T17:00:00+05:30",
+        "appointment_code": "DEMO-A003",
+        "customer_id": 3,
+        "note": "Demo entry — nakli",
+        "service_id": 2,
+        "staff_id": 1,
+        "status": "completed"
+      }
+    ],
+    "salon_bills": [
+      {
+        "amount_paise": 15000,
+        "appointment_id": 3,
+        "bill_code": "DEMO-BILL001",
+        "discount_paise": 0,
+        "method": "upi",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-28T17:25:00+05:30"
+      }
+    ],
+    "salon_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Customer 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "customer_code": "DEMO-C002",
+        "full_name": "Demo Customer 2 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      },
+      {
+        "customer_code": "DEMO-C003",
+        "full_name": "Demo Customer 3 (nakli)",
+        "is_active": true,
+        "phone": "9000000011"
+      }
+    ],
+    "salon_services": [
+      {
+        "duration_minutes": 30,
+        "is_active": true,
+        "price_paise": 25000,
+        "service_code": "DEMO-CUT",
+        "service_name": "Haircut (Demo)"
+      },
+      {
+        "duration_minutes": 20,
+        "is_active": true,
+        "price_paise": 15000,
+        "service_code": "DEMO-SHAVE",
+        "service_name": "Shave (Demo)"
+      },
+      {
+        "duration_minutes": 60,
+        "is_active": true,
+        "price_paise": 80000,
+        "service_code": "DEMO-FACIAL",
+        "service_name": "Facial (Demo)"
+      }
+    ],
+    "salon_staff": [
+      {
+        "is_active": true,
+        "skill": "Haircut",
+        "staff_code": "DEMO-ST1",
+        "staff_name": "Demo Staff 1 (nakli)"
+      },
+      {
+        "is_active": true,
+        "skill": "Facial",
+        "staff_code": "DEMO-ST2",
+        "staff_name": "Demo Staff 2 (nakli)"
+      }
+    ]
+  },
+  "template": "salon"
+}

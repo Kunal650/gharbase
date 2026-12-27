@@ -3701,6 +3701,14 @@ def _make_handler(app: GharBaseApp):
                                                   key_action="write",
                                                   key_table=name)
                         self._read_body(cfg.max_body_bytes)
+                        # Audit3 M10: admin force-delete (?force=1)
+                        # nullifies nullable restrict references.
+                        # API keys never force: session admin only.
+                        force = (query.get("force") or [""])[0] in (
+                            "1", "true")
+                        if force and getattr(self, "_key_scopes", None) is not None:
+                            raise PermissionDenied(
+                                "API keys cannot force-delete")
                         with app._write_lock:
                             try:
                                 existing = app.tables.get(
@@ -3714,7 +3722,7 @@ def _make_handler(app: GharBaseApp):
                             try:
                                 app.tables.delete(
                                     name, row_id, actor,
-                                    effects_out=effects)
+                                    effects_out=effects, force=force)
                             except ConflictError:
                                 # Audit3 R-2: refusal audited for
                                 # admin (generic error to deleter).
@@ -3722,8 +3730,23 @@ def _make_handler(app: GharBaseApp):
                                     user["email"], "row.delete_refused",
                                     "denied", target=f"table:{name}",
                                     details={"row_id": row_id,
-                                             "reason": "referenced"})
+                                             "reason": "referenced",
+                                             "force": force})
                                 raise
+                            if force:
+                                forced = [e for e in effects
+                                          if e.get("action") ==
+                                          "force_nullified"]
+                                app.audit_event(
+                                    user["email"], "row.force_delete",
+                                    "success", target=f"table:{name}",
+                                    details={
+                                        "row_id": row_id,
+                                        "references_nullified":
+                                            len(forced),
+                                        "tables": sorted(
+                                            {e["table"]
+                                             for e in forced})})
                         app.publish_row_event(name, "row.deleted", existing, actor=str(user["id"]))
                         # Audit3 R-3: set_null children are visible:
                         # SSE per affected table + audit count.
@@ -3733,15 +3756,18 @@ def _make_handler(app: GharBaseApp):
                                 {"id": eff["row_id"],
                                  "owner_id": eff["owner_id"],
                                  eff["column"]: None})
-                        if effects:
+                        nulled = [e for e in effects
+                                  if e.get("action", "set_null") ==
+                                  "set_null"]
+                        if nulled:
                             app.audit_event(
                                 user["email"], "row.set_null", "success",
                                 target=f"table:{name}",
                                 details={"row_id": row_id,
-                                         "children_nulled": len(effects),
+                                         "children_nulled": len(nulled),
                                          "tables": sorted(
                                              {e["table"]
-                                              for e in effects})})
+                                              for e in nulled})})
 
                         return self._ok(200, {"deleted": True,
                                               "id": row_id}, started)

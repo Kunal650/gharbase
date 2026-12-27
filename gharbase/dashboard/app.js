@@ -121,6 +121,87 @@ var STRINGS = {
     "report_history": "पुरानी रिपोर्ट",
     "report_pruned": "{n} पुरानी रिपोर्ट मिटाई गईं।",
     "report_invalid": "Report schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
+    "nav_webhooks": "Webhook",
+    "webhooks_title": "Webhook — data बदले तो बाहर सूचना (सिर्फ़ admin)",
+    "webhooks_note": "Table में row बने/बदले/मिटे तो GharBase तुम्हारे बताए पते पर छोटा संदेश भेजेगा। सिर्फ़ https वाला पूरा public पता चलेगा (port 443) — private/local पते (घर का network, localhost) server रोक देगा। सिर्फ़ चुने हुए fields और row की id बाहर जाएगी; hidden column कभी नहीं जाएगा।",
+    "webhook_secret_title": "Signing secret — सिर्फ़ एक बार दिखेगा",
+    "webhook_secret_warning": "अभी copy करके receiver के पास सुरक्षित रखो। ये secret दोबारा कभी नहीं दिखेगा — खो गया तो नया बनाना पड़ेगा (rotate), और पुराना तुरंत बंद हो जाएगा।",
+    "webhook_secret_label": "Secret (copy करो)",
+    "webhook_secret_copy": "Copy करो",
+    "webhook_secret_hide": "Copy कर लिया, छिपाओ",
+    "webhook_secret_copied": "Secret copy हो गया।",
+    "webhook_secret_copy_manual": "Copy नहीं हुआ — secret चुनकर खुद copy करो।",
+    "webhook_create_title": "नया webhook बनाओ",
+    "webhook_edit_title": "Webhook बदलो",
+    "webhook_name": "नाम (जैसे dukaan-suchna)",
+    "webhook_url": "पता (https वाला public पता)",
+    "webhook_url_placeholder": "hooks.example.com/gharbase",
+    "webhook_url_note": "पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।",
+    "webhook_url_keep_note": "पते का गुप्त हिस्सा (? के बाद वाला) छिपा है। पता खाली छोड़ोगे तो पुराना पता वैसा ही रहेगा; नया पता लिखोगे तो वही लगेगा।",
+    "webhook_events": "कब सूचना जाए",
+    "webhook_event_created": "नई row बने (row.created)",
+    "webhook_event_updated": "Row बदले (row.updated)",
+    "webhook_event_deleted": "Row मिटे (row.deleted)",
+    "webhook_tables": "किन tables पर (comma से अलग करो; खाली = सभी tables)",
+    "webhook_fields": "कौन-से fields बाहर जाएँ (comma से अलग करो; खाली = सिर्फ़ id)",
+    "webhook_fields_note": "जितने कम fields, उतना सुरक्षित। Hidden column चुन भी लो तो कभी बाहर नहीं जाएगा।",
+    "webhook_enabled": "चालू रखो",
+    "webhook_create_btn": "Webhook बनाओ",
+    "webhook_save_btn": "बदलाव सहेजो",
+    "webhook_cancel_edit": "बदलाव रद्द करो",
+    "webhooks_list_title": "तुम्हारे webhook",
+    "webhooks_empty": "अभी कोई webhook नहीं है। ऊपर पहला बनाओ — जब तक कोई webhook नहीं, बाहर कोई call नहीं जाती।",
+    "webhooks_counts": "कुल {n} webhook · लाइन में {pending} delivery · हार गई {dead}",
+    "webhook_on": "चालू है",
+    "webhook_off": "बंद है",
+    "webhook_all_tables": "सभी tables",
+    "webhook_only_id": "सिर्फ़ id",
+    "webhook_dead_streak": "लगातार {n} delivery हार गईं — पता जाँचो, वरना webhook अपने-आप बंद हो जाएगा।",
+    "webhook_edit": "बदलो",
+    "webhook_disable": "बंद करो",
+    "webhook_enable": "चालू करो",
+    "webhook_test": "Test भेजो",
+    "webhook_rotate": "नया secret (rotate)",
+    "webhook_delete": "मिटाओ",
+    "webhook_deliveries": "हाल की delivery",
+    "webhook_deliveries_none": "अभी कोई delivery नहीं हुई है।",
+    "webhook_confirm_rotate": "पुराना secret तुरंत बंद हो जाएगा और नया सिर्फ़ एक बार दिखेगा। Receiver को नया secret देना पड़ेगा। पक्का?",
+    "webhook_confirm_delete": "ये webhook हमेशा के लिए मिट जाएगा और लाइन में लगी delivery भी रुक जाएगी। पक्का?",
+    "webhook_confirm_disable": "ये webhook बंद हो जाएगा — सूचना जाना रुक जाएगी। फिर चालू कर सकते हो। पक्का?",
+    "webhook_created": "Webhook बन गया। Secret अभी copy कर लो — दोबारा नहीं दिखेगा।",
+    "webhook_saved": "Webhook सहेज लिया गया।",
+    "webhook_deleted": "Webhook मिटा दिया गया।",
+    "webhook_disabled_done": "Webhook बंद कर दिया गया।",
+    "webhook_enabled_done": "Webhook चालू कर दिया गया।",
+    "webhook_need_event": "कम से कम एक घटना चुनो — कब सूचना जाए।",
+    "webhook_test_delivered": "Test पहुँच गया (HTTP {code})।",
+    "webhook_test_retry": "Test अभी नहीं पहुँचा — server अपने-आप दोबारा कोशिश करेगा। हाल की delivery में देखो।",
+    "webhook_test_dead": "Test हार गया — पता या receiver जाँचो।",
+    "webhook_test_other": "Test की हालत: {status}",
+    "webhook_delivery_line": "{event} · {status} · कोशिश {attempts}",
+    "webhook_status_delivered": "पहुँच गई",
+    "webhook_status_pending": "लाइन में",
+    "webhook_status_sending": "जा रही है",
+    "webhook_status_dead": "हार गई",
+    "report_view": "देखो", "report_viewing": "ये रिपोर्ट दिख रही है",
+    "report_refresh": "ताज़ा हालत देखो",
+    "report_download": "रिपोर्ट .txt में download करो",
+    "report_ready": "नई रिपोर्ट बन गई है।",
+    "report_waiting": "रिपोर्ट बन रही है…",
+    "report_text_label": "पूरी रिपोर्ट (Hindi text)",
+    "report_privacy_view": "नीचे सिर्फ़ गिनती है — किसी row का data, email, फ़ाइल का नाम या छिपे column का नाम इसमें नहीं है।",
+    "report_period_daily": "पिछले 24 घंटे", "report_period_weekly": "पिछले 7 दिन",
+    "report_made_at": "बनी", "report_tables": "तालिकाएँ",
+    "report_rows_total": "कुल rows", "report_rows_new": "नए rows",
+    "report_rows_updated": "बदले rows", "report_users": "Users (चालू/कुल)",
+    "report_users_new": "नए users", "report_files": "फ़ाइलें",
+    "report_files_new": "नई फ़ाइलें", "report_jobs": "Jobs (लाइन/चल रहे/पूरे/हार गए)",
+    "report_backup_age": "आख़िरी scheduled backup (घंटे पहले)",
+    "report_backup_none": "अभी कोई scheduled backup नहीं बना",
+    "report_backup_failures": "हाल की backup गलतियाँ",
+    "report_table_line": "कुल {total} · नए {new} · बदले {updated}",
+    "report_skipped": "{n} तालिका रिपोर्ट में नहीं आई — नाम/ढांचा जाँच में नहीं उतरा।",
+    "report_no_tables": "अभी कोई तालिका नहीं है।",
     "logged_in": "लॉगिन हो गया।", "logged_out": "लॉगआउट हो गया।",
     "need_login": "पहले लॉगिन करो।", "generic_error": "कुछ गड़बड़ हुई। फिर कोशिश करो।",
     "network_error": "Server से संपर्क नहीं हुआ। Server चल रहा है?",
@@ -452,6 +533,87 @@ var STRINGS = {
     "report_history": "Purani report",
     "report_pruned": "{n} purani report mitayi gayin.",
     "report_invalid": "Report schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
+    "nav_webhooks": "Webhook",
+    "webhooks_title": "Webhook — data badle to bahar suchna (sirf admin)",
+    "webhooks_note": "Table me row bane/badle/mite to GharBase tumhare bataye pate par chhota sandesh bhejega. Sirf https wala poora public pata chalega (port 443) — private/local pate (ghar ka network, localhost) server rok dega. Sirf chune hue fields aur row ki id bahar jayegi; hidden column kabhi nahi jayega.",
+    "webhook_secret_title": "Signing secret — sirf ek baar dikhega",
+    "webhook_secret_warning": "Abhi copy karke receiver ke paas surakshit rakho. Ye secret dobara kabhi nahi dikhega — kho gaya to naya banana padega (rotate), aur purana turant band ho jayega.",
+    "webhook_secret_label": "Secret (copy karo)",
+    "webhook_secret_copy": "Copy karo",
+    "webhook_secret_hide": "Copy kar liya, chhipao",
+    "webhook_secret_copied": "Secret copy ho gaya.",
+    "webhook_secret_copy_manual": "Copy nahi hua — secret chuno aur khud copy karo.",
+    "webhook_create_title": "Naya webhook banao",
+    "webhook_edit_title": "Webhook badlo",
+    "webhook_name": "Naam (jaise dukaan-suchna)",
+    "webhook_url": "Pata (https wala public pata)",
+    "webhook_url_placeholder": "hooks.example.com/gharbase",
+    "webhook_url_note": "Poora pata https se shuru karke likho. Private/local pata (jaise 192.168 wala ya localhost) nahi chalega — delivery rok di jayegi.",
+    "webhook_url_keep_note": "Pate ka gupt hissa (? ke baad wala) chhipa hai. Pata khali chhodoge to purana pata vaisa hi rahega; naya pata likhoge to wahi lagega.",
+    "webhook_events": "Kab suchna jaye",
+    "webhook_event_created": "Nayi row bane (row.created)",
+    "webhook_event_updated": "Row badle (row.updated)",
+    "webhook_event_deleted": "Row mite (row.deleted)",
+    "webhook_tables": "Kin tables par (comma se alag karo; khali = sabhi tables)",
+    "webhook_fields": "Kaun-se fields bahar jayen (comma se alag karo; khali = sirf id)",
+    "webhook_fields_note": "Jitne kam fields, utna surakshit. Hidden column chun bhi lo to kabhi bahar nahi jayega.",
+    "webhook_enabled": "Chaalu rakho",
+    "webhook_create_btn": "Webhook banao",
+    "webhook_save_btn": "Badlav save karo",
+    "webhook_cancel_edit": "Badlav radd karo",
+    "webhooks_list_title": "Tumhare webhook",
+    "webhooks_empty": "Abhi koi webhook nahi hai. Upar pehla banao — jab tak koi webhook nahi, bahar koi call nahi jati.",
+    "webhooks_counts": "Kul {n} webhook · line me {pending} delivery · haar gayi {dead}",
+    "webhook_on": "Chaalu hai",
+    "webhook_off": "Band hai",
+    "webhook_all_tables": "Sabhi tables",
+    "webhook_only_id": "Sirf id",
+    "webhook_dead_streak": "Lagatar {n} delivery haar gayin — pata jaancho, varna webhook apne-aap band ho jayega.",
+    "webhook_edit": "Badlo",
+    "webhook_disable": "Band karo",
+    "webhook_enable": "Chaalu karo",
+    "webhook_test": "Test bhejo",
+    "webhook_rotate": "Naya secret (rotate)",
+    "webhook_delete": "Mitao",
+    "webhook_deliveries": "Haal ki delivery",
+    "webhook_deliveries_none": "Abhi koi delivery nahi hui hai.",
+    "webhook_confirm_rotate": "Purana secret turant band ho jayega aur naya sirf ek baar dikhega. Receiver ko naya secret dena padega. Pakka?",
+    "webhook_confirm_delete": "Ye webhook hamesha ke liye mit jayega aur line me lagi delivery bhi ruk jayegi. Pakka?",
+    "webhook_confirm_disable": "Ye webhook band ho jayega — suchna jana ruk jayegi. Phir chaalu kar sakte ho. Pakka?",
+    "webhook_created": "Webhook ban gaya. Secret abhi copy kar lo — dobara nahi dikhega.",
+    "webhook_saved": "Webhook save ho gaya.",
+    "webhook_deleted": "Webhook mita diya gaya.",
+    "webhook_disabled_done": "Webhook band kar diya gaya.",
+    "webhook_enabled_done": "Webhook chaalu kar diya gaya.",
+    "webhook_need_event": "Kam se kam ek ghatna chuno — kab suchna jaye.",
+    "webhook_test_delivered": "Test pahunch gaya (HTTP {code}).",
+    "webhook_test_retry": "Test abhi nahi pahuncha — server apne-aap dobara koshish karega. Haal ki delivery me dekho.",
+    "webhook_test_dead": "Test haar gaya — pata ya receiver jaancho.",
+    "webhook_test_other": "Test ki halat: {status}",
+    "webhook_delivery_line": "{event} · {status} · koshish {attempts}",
+    "webhook_status_delivered": "Pahunch gayi",
+    "webhook_status_pending": "Line me",
+    "webhook_status_sending": "Ja rahi hai",
+    "webhook_status_dead": "Haar gayi",
+    "report_view": "Dekho", "report_viewing": "Ye report dikh rahi hai",
+    "report_refresh": "Taaza halat dekho",
+    "report_download": "Report .txt me download karo",
+    "report_ready": "Nayi report ban gayi hai.",
+    "report_waiting": "Report ban rahi hai…",
+    "report_text_label": "Poori report (Hindi text)",
+    "report_privacy_view": "Neeche sirf ginti hai — kisi row ka data, email, file ka naam ya chhipe column ka naam isme nahi hai.",
+    "report_period_daily": "Pichhle 24 ghante", "report_period_weekly": "Pichhle 7 din",
+    "report_made_at": "Bani", "report_tables": "Tables",
+    "report_rows_total": "Kul rows", "report_rows_new": "Naye rows",
+    "report_rows_updated": "Badle rows", "report_users": "Users (chalu/kul)",
+    "report_users_new": "Naye users", "report_files": "Files",
+    "report_files_new": "Nayi files", "report_jobs": "Jobs (line/chal rahe/poore/haar gaye)",
+    "report_backup_age": "Aakhri scheduled backup (ghante pehle)",
+    "report_backup_none": "Abhi koi scheduled backup nahi bana",
+    "report_backup_failures": "Haal ki backup galtiyan",
+    "report_table_line": "Kul {total} · naye {new} · badle {updated}",
+    "report_skipped": "{n} table report me nahi aayi — naam/dhancha jaanch me nahi utra.",
+    "report_no_tables": "Abhi koi table nahi hai.",
     "logged_in": "Login ho gaya.", "logged_out": "Logout ho gaya.",
     "need_login": "Pehle login karo.", "generic_error": "Kuch gadbar hui. Phir koshish karo.",
     "network_error": "Server se sampark nahi hua. Server chal raha hai?",
@@ -783,6 +945,87 @@ var STRINGS = {
     "report_history": "Older reports",
     "report_pruned": "{n} old reports deleted.",
     "report_invalid": "Report schedule settings are not valid. Check the time and number.",
+    "nav_webhooks": "Webhooks",
+    "webhooks_title": "Webhooks — notify outside when data changes (admin only)",
+    "webhooks_note": "When a row is created, changed or deleted, GharBase sends a small message to your address. Only a full public https address works (port 443) — private/local addresses (home network, localhost) are refused by the server. Only the fields you choose plus the row id leave; a hidden column never leaves.",
+    "webhook_secret_title": "Signing secret — shown only once",
+    "webhook_secret_warning": "Copy it now and keep it safe at the receiver. This secret will never be shown again — if lost, rotate to a new one and the old one stops at once.",
+    "webhook_secret_label": "Secret (copy it)",
+    "webhook_secret_copy": "Copy",
+    "webhook_secret_hide": "Copied, hide it",
+    "webhook_secret_copied": "Secret copied.",
+    "webhook_secret_copy_manual": "Copy failed — select the secret and copy it yourself.",
+    "webhook_create_title": "Create a webhook",
+    "webhook_edit_title": "Edit webhook",
+    "webhook_name": "Name (e.g. dukaan-suchna)",
+    "webhook_url": "Address (public https address)",
+    "webhook_url_placeholder": "hooks.example.com/gharbase",
+    "webhook_url_note": "Write the full address starting with https. A private/local address (like a 192.168 one or localhost) will not work — delivery will be refused.",
+    "webhook_url_keep_note": "The secret part of the address (after ?) is hidden. Leave the address empty to keep the old one; type a new address to replace it.",
+    "webhook_events": "When to notify",
+    "webhook_event_created": "Row created (row.created)",
+    "webhook_event_updated": "Row updated (row.updated)",
+    "webhook_event_deleted": "Row deleted (row.deleted)",
+    "webhook_tables": "On which tables (comma separated; empty = all tables)",
+    "webhook_fields": "Which fields leave (comma separated; empty = id only)",
+    "webhook_fields_note": "Fewer fields is safer. A hidden column never leaves, even if chosen.",
+    "webhook_enabled": "Keep enabled",
+    "webhook_create_btn": "Create webhook",
+    "webhook_save_btn": "Save changes",
+    "webhook_cancel_edit": "Cancel editing",
+    "webhooks_list_title": "Your webhooks",
+    "webhooks_empty": "No webhooks yet. Create the first one above — until a webhook exists, no call goes out.",
+    "webhooks_counts": "{n} webhooks · {pending} deliveries waiting · {dead} dead",
+    "webhook_on": "On",
+    "webhook_off": "Off",
+    "webhook_all_tables": "All tables",
+    "webhook_only_id": "Id only",
+    "webhook_dead_streak": "{n} deliveries in a row have died — check the address, or the webhook will switch itself off.",
+    "webhook_edit": "Edit",
+    "webhook_disable": "Disable",
+    "webhook_enable": "Enable",
+    "webhook_test": "Send test",
+    "webhook_rotate": "New secret (rotate)",
+    "webhook_delete": "Delete",
+    "webhook_deliveries": "Recent deliveries",
+    "webhook_deliveries_none": "No deliveries yet.",
+    "webhook_confirm_rotate": "The old secret stops at once and the new one is shown only once. The receiver must be given the new secret. Sure?",
+    "webhook_confirm_delete": "This webhook will be deleted for good and waiting deliveries will stop. Sure?",
+    "webhook_confirm_disable": "This webhook will be disabled — notifications will stop. You can enable it again. Sure?",
+    "webhook_created": "Webhook created. Copy the secret now — it will not be shown again.",
+    "webhook_saved": "Webhook saved.",
+    "webhook_deleted": "Webhook deleted.",
+    "webhook_disabled_done": "Webhook disabled.",
+    "webhook_enabled_done": "Webhook enabled.",
+    "webhook_need_event": "Choose at least one event — when to notify.",
+    "webhook_test_delivered": "Test delivered (HTTP {code}).",
+    "webhook_test_retry": "Test not delivered yet — the server will retry by itself. See recent deliveries.",
+    "webhook_test_dead": "Test died — check the address or receiver.",
+    "webhook_test_other": "Test status: {status}",
+    "webhook_delivery_line": "{event} · {status} · attempts {attempts}",
+    "webhook_status_delivered": "Delivered",
+    "webhook_status_pending": "Waiting",
+    "webhook_status_sending": "Sending",
+    "webhook_status_dead": "Dead",
+    "report_view": "View", "report_viewing": "Showing this report",
+    "report_refresh": "Refresh status",
+    "report_download": "Download report as .txt",
+    "report_ready": "The new report is ready.",
+    "report_waiting": "Report is being made…",
+    "report_text_label": "Full report (Hindi text)",
+    "report_privacy_view": "Below is counts only — no row data, emails, file names or hidden-column names are in it.",
+    "report_period_daily": "Last 24 hours", "report_period_weekly": "Last 7 days",
+    "report_made_at": "Made", "report_tables": "Tables",
+    "report_rows_total": "Total rows", "report_rows_new": "New rows",
+    "report_rows_updated": "Changed rows", "report_users": "Users (active/total)",
+    "report_users_new": "New users", "report_files": "Files",
+    "report_files_new": "New files", "report_jobs": "Jobs (queued/running/done/dead)",
+    "report_backup_age": "Last scheduled backup (hours ago)",
+    "report_backup_none": "No scheduled backup has been made yet",
+    "report_backup_failures": "Recent backup failures",
+    "report_table_line": "Total {total} · new {new} · changed {updated}",
+    "report_skipped": "{n} table(s) not in the report — name/structure check failed.",
+    "report_no_tables": "There are no tables yet.",
     "logged_in": "Logged in.", "logged_out": "Logged out.",
     "need_login": "Please log in first.", "generic_error": "Something went wrong. Try again.",
     "network_error": "Could not reach the server. Is it running?",
@@ -1011,6 +1254,7 @@ var state = {
   lastRows: [], lastFiles: [], lastBackups: [], backups: [],
   lastSchedule: null, lastReportSchedule: null,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
+  lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
   csvFileId: null, csvPreview: null,
   mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0
@@ -1154,6 +1398,15 @@ function applyLang(lang) {
   }
   if (!el("view-keys").hidden) { renderChosenScopes(); renderKeys(state.lastKeys); }
   if (!el("view-jobs").hidden && state.lastJobs) renderJobs(state.lastJobs);
+  if (!el("view-webhooks").hidden) {
+    renderWebhooks({ webhooks: state.lastWebhooks,
+      counts: { endpoints: state.lastWebhooks.length,
+                deliveries: state.lastWebhookDeliveries || {} } });
+    el("webhook-form-title").textContent = t(state.editingWebhookId
+      ? "webhook_edit_title" : "webhook_create_title");
+    el("webhook-submit").textContent = t(state.editingWebhookId
+      ? "webhook_save_btn" : "webhook_create_btn");
+  }
   if (!el("view-reports").hidden && state.lastReportSchedule) {
     renderReportSchedule(state.lastReportSchedule, false);
   }
@@ -1268,6 +1521,8 @@ function renderUser() {
   if (jobsNav) jobsNav.hidden = !(state.user && state.user.role === "admin");
   var reportsNav = document.querySelector('[data-nav="reports"]');
   if (reportsNav) reportsNav.hidden = !(state.user && state.user.role === "admin");
+  var webhooksNav = document.querySelector('[data-nav="webhooks"]');
+  if (webhooksNav) webhooksNav.hidden = !(state.user && state.user.role === "admin");
   var accountNav = document.querySelector('[data-nav="account"]');
   if (accountNav) accountNav.hidden = !state.user;
 }
@@ -2306,9 +2561,86 @@ el("sched-run-btn").addEventListener("click", function () {
       setTimeout(function () { loadBackups(); }, 1500);
     }).catch(function (e) { handleErr(e, true); });
 });
-/* Task 118: scheduled Hindi summary reports (admin only, aggregates
-   only). Latest report text is rendered with textContent into a
-   <pre>; failures are listed, never hidden. */
+/* Task 118 + Task 150: scheduled Hindi summary reports (admin only,
+   aggregates only). Structured counts render via textContent; the
+   Hindi text stays available under <details>. History rows are
+   buttons that open that report (GET /api/v1/reports/<filename>,
+   admin-only, jailed server-side). Nothing here can show row data:
+   the report itself holds counts only. */
+function reportStat(labelKey, value) {
+  var box = make("div", "card");
+  box.appendChild(make("p", "stat-label", t(labelKey)));
+  box.appendChild(make("p", "stat-value", value));
+  return box;
+}
+function renderReportViewer(report, filename) {
+  state.reportViewing = report ? { report: report, filename: filename } : null;
+  el("report-download-btn").disabled = !(report && report.text_hi);
+  el("report-none").hidden = !!report;
+  el("report-text-details").hidden = !report;
+  var summary = el("report-summary"); clear(summary);
+  var tables = el("report-tables"); clear(tables);
+  el("report-skipped").hidden = true;
+  if (!report) {
+    el("report-meta").textContent = "";
+    el("report-latest").textContent = "";
+    el("report-viewing-title").textContent = t("report_latest");
+    return;
+  }
+  var totals = report.totals || {}, users = report.users || {};
+  var files = report.files || {}, jobs = report.jobs || {};
+  var backup = report.backup || {};
+  el("report-viewing-title").textContent =
+    (filename ? t("report_viewing") + " · " : t("report_latest") + " · ")
+    + (report.cadence === "weekly" ? t("sched_weekly") : t("sched_daily"));
+  el("report-meta").textContent =
+    (report.cadence === "weekly" ? t("report_period_weekly")
+                                 : t("report_period_daily"))
+    + " · " + t("report_made_at") + ": " + fmtIso(report.generated_at);
+  summary.appendChild(reportStat("report_tables", totals.tables || 0));
+  summary.appendChild(reportStat("report_rows_total", totals.rows || 0));
+  summary.appendChild(reportStat("report_rows_new", totals.new_rows || 0));
+  summary.appendChild(reportStat("report_rows_updated",
+                                 totals.updated_rows || 0));
+  summary.appendChild(reportStat("report_users",
+    (users.active || 0) + " / " + (users.total || 0)));
+  summary.appendChild(reportStat("report_users_new",
+                                 users.new_in_period || 0));
+  summary.appendChild(reportStat("report_files",
+    (files.total || 0) + " (" + humanSize(files.total_bytes || 0) + ")"));
+  summary.appendChild(reportStat("report_files_new",
+                                 files.new_in_period || 0));
+  summary.appendChild(reportStat("report_jobs",
+    [jobs.queued || 0, jobs.running || 0, jobs.done || 0,
+     jobs.dead || 0].join(" / ")));
+  summary.appendChild(reportStat("report_backup_age",
+    backup.last_backup_age_hours === null
+      || backup.last_backup_age_hours === undefined
+      ? t("report_backup_none") : backup.last_backup_age_hours));
+  summary.appendChild(reportStat("report_backup_failures",
+                                 backup.recent_failures || 0));
+  var rows = report.tables || [];
+  if (!rows.length) {
+    tables.appendChild(make("li", "note", t("report_no_tables")));
+  }
+  rows.forEach(function (row) {
+    tables.appendChild(make("li", "card",
+      row.name + " — " + t("report_table_line")
+        .replace("{total}", String(row.total_rows))
+        .replace("{new}", String(row.new_rows))
+        .replace("{updated}", String(row.updated_rows))));
+  });
+  if (report.tables_skipped) {
+    el("report-skipped").hidden = false;
+    el("report-skipped").textContent = t("report_skipped")
+      .replace("{n}", String(report.tables_skipped));
+  }
+  el("report-latest").textContent = report.text_hi || "";
+}
+function syncReportWeekday() {
+  el("report-weekday").disabled =
+    el("report-cadence").value !== "weekly";
+}
 function renderReportSchedule(sched, fillForm) {
   state.lastReportSchedule = sched;
   if (fillForm) {
@@ -2319,6 +2651,7 @@ function renderReportSchedule(sched, fillForm) {
     el("report-retention").value = String(sched.retention || 30);
     el("report-deliver").checked = !!sched.deliver_outbox;
   }
+  syncReportWeekday();
   el("report-status").textContent =
     (sched.enabled ? t("sched_status_on") : t("sched_status_off"))
     + " · " + t("report_next") + ": "
@@ -2335,21 +2668,69 @@ function renderReportSchedule(sched, fillForm) {
         + fmtEpoch(f.finished_at) + " · " + (f.last_error || "")));
     });
   }
-  var latest = sched.latest;
-  el("report-latest").textContent = latest ? (latest.text_hi || "") : "";
-  el("report-none").hidden = !!latest;
+  /* Keep an older report the admin opened; otherwise show latest. */
+  var viewing = state.reportViewing;
+  var historyNames = (sched.history || []).map(function (r) {
+    return r.filename; });
+  if (viewing && viewing.filename
+      && historyNames.indexOf(viewing.filename) !== -1
+      && sched.history.length
+      && sched.history[0].filename !== viewing.filename) {
+    renderReportViewer(viewing.report, viewing.filename);
+  } else {
+    renderReportViewer(sched.latest || null, null);
+  }
   var history = el("report-history"); clear(history);
   (sched.history || []).forEach(function (row) {
-    history.appendChild(make("li", "note",
-      row.filename + " · " + fmtIso(row.created_at)
-      + " · " + humanSize(row.size_bytes)));
+    var item = make("li", "card");
+    var label = (row.cadence === "weekly" ? t("sched_weekly")
+                                          : t("sched_daily"))
+      + " · " + fmtIso(row.created_at)
+      + " · " + humanSize(row.size_bytes);
+    item.appendChild(make("span", null, label));
+    var btn = make("button", "btn ghost", t("report_view"));
+    btn.type = "button";
+    if (state.reportViewing
+        && state.reportViewing.filename === row.filename) {
+      btn.setAttribute("aria-current", "true");
+    }
+    btn.addEventListener("click", function () {
+      busy(btn, api("GET", "/api/v1/reports/"
+                    + encodeURIComponent(row.filename)))
+        .then(function (data) {
+          if (data && data.report) {
+            renderReportViewer(data.report, row.filename);
+            renderReportSchedule(state.lastReportSchedule, false);
+          }
+        }).catch(function (e) { handleErr(e, true); });
+    });
+    item.appendChild(btn);
+    history.appendChild(item);
   });
 }
 function loadReports() {
   return api("GET", "/api/v1/reports").then(function (data) {
     if (data && data.schedule) renderReportSchedule(data.schedule, true);
+    return data;
   }).catch(function (e) { handleErr(e, true); });
 }
+el("report-cadence").addEventListener("change", syncReportWeekday);
+el("report-refresh-btn").addEventListener("click", function () {
+  busy(el("report-refresh-btn"), loadReports());
+});
+el("report-download-btn").addEventListener("click", function () {
+  var viewing = state.reportViewing;
+  if (!viewing || !viewing.report.text_hi) return;
+  var name = viewing.filename
+    ? viewing.filename.replace(/\.json$/, ".txt")
+    : "gharbase-report.txt";
+  var url = URL.createObjectURL(new Blob([viewing.report.text_hi],
+                                         { type: "text/plain" }));
+  var a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+});
 el("report-save-btn").addEventListener("click", function () {
   var retention = parseInt(el("report-retention").value, 10);
   var dailyAt = el("report-time").value;
@@ -2376,11 +2757,33 @@ el("report-save-btn").addEventListener("click", function () {
   }).catch(function (e) { handleErr(e, true); });
 });
 el("report-run-btn").addEventListener("click", function () {
+  var before = state.lastReportSchedule
+    && state.lastReportSchedule.history
+    && state.lastReportSchedule.history.length
+    ? state.lastReportSchedule.history[0].filename : null;
   busy(el("report-run-btn"),
        api("POST", "/api/v1/reports/schedule/run", {}))
     .then(function () {
-      flash("report_run_queued");
-      setTimeout(function () { loadReports(); }, 1500);
+      flash("report_waiting");
+      /* Poll (bounded) until the new report lands in history;
+         a slow job must not leave a stale "queued" forever. */
+      var tries = 0;
+      (function poll() {
+        tries += 1;
+        loadReports().then(function (data) {
+          var hist = data && data.schedule && data.schedule.history;
+          var newest = hist && hist.length ? hist[0].filename : null;
+          if (newest && newest !== before) {
+            state.reportViewing = null;
+            renderReportSchedule(data.schedule, false);
+            flash("report_ready");
+          } else if (tries < 10) {
+            setTimeout(poll, 1500);
+          } else {
+            flash("report_run_queued");
+          }
+        });
+      })();
     }).catch(function (e) { handleErr(e, true); });
 });
 /* Download via fetch (not a bare link) so a refused download shows the
@@ -3096,12 +3499,279 @@ el("mfa-disable-form").addEventListener("submit", function (event) {
     });
 });
 
+/* ---------------- webhooks (Task 149, admin) ----------------
+   Task 117 admin API in the dashboard. The signing secret exists only
+   in the create/rotate response and in the reveal input's value: it
+   is never kept in state, never rendered into the list, and cleared
+   when hidden (same rule as raw API keys). List/detail carry the
+   masked URL only; when the query part is masked, the edit form
+   leaves the address empty and omits it from the PATCH, so saving an
+   edit can never overwrite the stored address with the masked one. */
+function revealWebhookSecret(data) {
+  var raw = data && data.signing_secret ? String(data.signing_secret) : "";
+  el("webhook-secret-raw").value = raw;
+  el("webhook-secret-reveal").hidden = !raw;
+  if (raw) {
+    var warning = state.lang === "hi" ? data.warning_hi
+      : state.lang === "hinglish" ? data.warning_hinglish
+      : data.warning_en;
+    if (warning) el("webhook-secret-warning").textContent = String(warning);
+    el("webhook-secret-reveal").scrollIntoView(
+      { behavior: "smooth", block: "start" });
+    el("webhook-secret-raw").focus(); el("webhook-secret-raw").select();
+  }
+}
+el("webhook-secret-copy-btn").addEventListener("click", function () {
+  var input = el("webhook-secret-raw");
+  function manual() {
+    input.focus(); input.select();
+    showError(t("webhook_secret_copy_manual"));
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value)
+      .then(function () { flash("webhook_secret_copied"); }).catch(manual);
+  } else manual();
+});
+el("webhook-secret-hide-btn").addEventListener("click", function () {
+  el("webhook-secret-raw").value = "";
+  el("webhook-secret-reveal").hidden = true;
+});
+function splitWebhookList(value) {
+  return String(value || "").split(",").map(function (x) {
+    return x.trim();
+  }).filter(function (x) { return x; });
+}
+function webhookEventBoxes() {
+  return [el("webhook-event-created"), el("webhook-event-updated"),
+          el("webhook-event-deleted")];
+}
+function resetWebhookForm() {
+  state.editingWebhookId = null;
+  el("webhook-form").reset();
+  webhookEventBoxes().forEach(function (box) { box.checked = true; });
+  el("webhook-enabled").checked = true;
+  el("webhook-url").placeholder = t("webhook_url_placeholder");
+  el("webhook-url-note").textContent = t("webhook_url_note");
+  el("webhook-form-title").textContent = t("webhook_create_title");
+  el("webhook-submit").textContent = t("webhook_create_btn");
+  el("webhook-cancel-edit").hidden = true;
+}
+function startEditWebhook(hook) {
+  state.editingWebhookId = hook.id;
+  el("webhook-name").value = hook.name || "";
+  var masked = String(hook.url || "").indexOf("?…") !== -1;
+  el("webhook-url").value = masked ? "" : (hook.url || "");
+  el("webhook-url").placeholder = masked
+    ? String(hook.url || "") : t("webhook_url_placeholder");
+  el("webhook-url-note").textContent = masked
+    ? t("webhook_url_keep_note") : t("webhook_url_note");
+  webhookEventBoxes().forEach(function (box) {
+    box.checked = (hook.events || []).indexOf(box.value) !== -1;
+  });
+  el("webhook-tables").value = (hook.tables || []).join(", ");
+  el("webhook-fields").value = (hook.fields || []).join(", ");
+  el("webhook-enabled").checked = !!hook.enabled;
+  el("webhook-form-title").textContent = t("webhook_edit_title");
+  el("webhook-submit").textContent = t("webhook_save_btn");
+  el("webhook-cancel-edit").hidden = false;
+  el("webhook-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  el("webhook-name").focus();
+}
+el("webhook-cancel-edit").addEventListener("click", resetWebhookForm);
+function webhookDeliveryStatus(status) {
+  var key = "webhook_status_" + status;
+  return STRINGS[state.lang][key] ? t(key) : String(status || "");
+}
+function renderWebhookDeliveries(panel, deliveries) {
+  clear(panel);
+  if (!deliveries.length) {
+    panel.appendChild(make("p", "note", t("webhook_deliveries_none")));
+    return;
+  }
+  var list = make("ul", "file-list");
+  deliveries.forEach(function (d) {
+    var line = t("webhook_delivery_line")
+      .replace("{event}", String(d.event || ""))
+      .replace("{status}", webhookDeliveryStatus(d.status))
+      .replace("{attempts}", String(d.attempts));
+    if (d.table) line += " · " + String(d.table);
+    if (d.last_status_code) line += " · HTTP " + d.last_status_code;
+    if (d.last_error) line += " · " + String(d.last_error);
+    if (d.delivered_at) line += " · " + String(d.delivered_at);
+    else if (d.status === "pending" && d.next_attempt_at) {
+      line += " · " + String(d.next_attempt_at);
+    }
+    list.appendChild(make("li", "key-meta", line));
+  });
+  panel.appendChild(list);
+}
+function webhookButton(labelKey, className, hook, onClick) {
+  var btn = make("button", className, t(labelKey));
+  btn.type = "button";
+  btn.setAttribute("aria-label", t(labelKey) + ": " + (hook.name || ""));
+  btn.addEventListener("click", function () { onClick(btn); });
+  return btn;
+}
+function renderWebhooks(data) {
+  var hooks = (data && data.webhooks) || [];
+  var counts = (data && data.counts) || {};
+  var byStatus = counts.deliveries || {};
+  state.lastWebhooks = hooks;
+  state.lastWebhookDeliveries = byStatus;
+  el("webhooks-counts").textContent = t("webhooks_counts")
+    .replace("{n}", String(counts.endpoints !== undefined
+      ? counts.endpoints : hooks.length))
+    .replace("{pending}", String((byStatus.pending || 0) +
+      (byStatus.sending || 0)))
+    .replace("{dead}", String(byStatus.dead || 0));
+  var list = el("webhooks-list"); clear(list);
+  el("webhooks-empty").hidden = hooks.length > 0;
+  hooks.forEach(function (hook) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    var title = make("strong", null, (hook.name || "") + "  ");
+    title.appendChild(make("span",
+      "badge " + (hook.enabled ? "ok" : "bad"),
+      t(hook.enabled ? "webhook_on" : "webhook_off")));
+    info.appendChild(title);
+    info.appendChild(make("p", "key-meta", String(hook.url || "")));
+    info.appendChild(make("p", "key-meta",
+      (hook.events || []).join(", ") + " · " +
+      ((hook.tables || []).length
+        ? hook.tables.join(", ") : t("webhook_all_tables")) + " · " +
+      ((hook.fields || []).length
+        ? hook.fields.join(", ") : t("webhook_only_id"))));
+    if (Number(hook.consecutive_dead || 0) > 0) {
+      info.appendChild(make("p", "key-meta",
+        t("webhook_dead_streak")
+          .replace("{n}", String(hook.consecutive_dead))));
+    }
+    var panel = make("div");
+    panel.hidden = true;
+    panel.setAttribute("aria-live", "polite");
+    info.appendChild(panel);
+    item.appendChild(info);
+    var base = "/api/v1/webhooks/" + encodeURIComponent(hook.id);
+    item.appendChild(webhookButton("webhook_edit", "btn ghost", hook,
+      function () { startEditWebhook(hook); }));
+    item.appendChild(webhookButton(
+      hook.enabled ? "webhook_disable" : "webhook_enable",
+      "btn ghost", hook, function (btn) {
+        if (hook.enabled &&
+            !window.confirm(t("webhook_confirm_disable"))) return;
+        busy(btn, api("PATCH", base, { enabled: !hook.enabled }))
+          .then(function () {
+            flash(hook.enabled
+              ? "webhook_disabled_done" : "webhook_enabled_done");
+            return loadWebhooks();
+          }).catch(function (e) { handleErr(e, true); });
+      }));
+    item.appendChild(webhookButton("webhook_test", "btn ghost", hook,
+      function (btn) {
+        busy(btn, api("POST", base + "/test", {}))
+          .then(function (result) {
+            var d = (result && result.delivery) || {};
+            if (d.status === "delivered") {
+              flashText(t("webhook_test_delivered")
+                .replace("{code}", String(d.status_code || "")));
+            } else if (d.status === "pending") {
+              flash("webhook_test_retry");
+            } else if (d.status === "dead") {
+              showError(t("webhook_test_dead"));
+            } else {
+              flashText(t("webhook_test_other")
+                .replace("{status}", webhookDeliveryStatus(d.status)));
+            }
+            return loadWebhooks();
+          }).catch(function (e) { handleErr(e, true); });
+      }));
+    item.appendChild(webhookButton("webhook_deliveries", "btn ghost",
+      hook, function (btn) {
+        if (!panel.hidden) { panel.hidden = true; return; }
+        busy(btn, api("GET", base)).then(function (detail) {
+          renderWebhookDeliveries(panel,
+            (detail && detail.deliveries) || []);
+          panel.hidden = false;
+        }).catch(function (e) { handleErr(e, true); });
+      }));
+    item.appendChild(webhookButton("webhook_rotate", "btn ghost", hook,
+      function (btn) {
+        if (!window.confirm(t("webhook_confirm_rotate"))) return;
+        busy(btn, api("POST", base + "/rotate-secret", {}))
+          .then(function (result) {
+            revealWebhookSecret(result);
+            return loadWebhooks();
+          }).catch(function (e) { handleErr(e, true); });
+      }));
+    item.appendChild(webhookButton("webhook_delete", "btn danger", hook,
+      function (btn) {
+        if (!window.confirm(t("webhook_confirm_delete"))) return;
+        busy(btn, api("DELETE", base)).then(function () {
+          if (state.editingWebhookId === hook.id) resetWebhookForm();
+          flash("webhook_deleted");
+          return loadWebhooks();
+        }).catch(function (e) { handleErr(e, true); });
+      }));
+    list.appendChild(item);
+  });
+}
+function loadWebhooks() {
+  return api("GET", "/api/v1/webhooks").then(function (data) {
+    renderWebhooks(data || {});
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("webhook-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var name = el("webhook-name").value.trim();
+  var url = el("webhook-url").value.trim();
+  var editing = state.editingWebhookId;
+  if (!name || (!editing && !url)) {
+    showError(t("fill_required"));
+    markInvalid(firstEmpty(editing
+      ? ["webhook-name"] : ["webhook-name", "webhook-url"]));
+    return;
+  }
+  var events = webhookEventBoxes().filter(function (box) {
+    return box.checked;
+  }).map(function (box) { return box.value; });
+  if (!events.length) { showError(t("webhook_need_event")); return; }
+  var payload = {
+    name: name, events: events,
+    tables: splitWebhookList(el("webhook-tables").value),
+    fields: splitWebhookList(el("webhook-fields").value),
+    enabled: el("webhook-enabled").checked
+  };
+  /* Empty address while editing = keep the stored one (it may carry
+     a masked query token the list never shows). */
+  if (url) payload.url = url;
+  var request = editing
+    ? api("PATCH",
+        "/api/v1/webhooks/" + encodeURIComponent(editing), payload)
+    : api("POST", "/api/v1/webhooks", payload);
+  busy(el("webhook-submit"), request).then(function (data) {
+    if (!editing && !payload.enabled && data && data.webhook) {
+      /* Create always starts enabled server-side; an unchecked box
+         must still mean off, so disable it before revealing. */
+      return api("PATCH", "/api/v1/webhooks/" +
+        encodeURIComponent(data.webhook.id), { enabled: false })
+        .then(function () { return data; });
+    }
+    return data;
+  }).then(function (data) {
+    resetWebhookForm();
+    if (editing) flash("webhook_saved");
+    else { flash("webhook_created"); revealWebhookSecret(data); }
+    return loadWebhooks();
+  }).catch(function (e) { handleErr(e, true); });
+});
+
 /* ---------------- routing ---------------- */
-var VIEWS = ["board", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "account"];
+var VIEWS = ["board", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", keys: "keys-title",
   jobs: "jobs-title", reports: "reports-title",
+  webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
 function showView(name) {
@@ -3163,6 +3833,7 @@ function route() {
   if (page === "keys") loadKeys();
   if (page === "jobs") loadJobs();
   if (page === "reports") loadReports();
+  if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }
 window.addEventListener("hashchange", route);

@@ -1,0 +1,137 @@
+{
+  "task": 147,
+  "label": "canonical-v14-searchhi-raisedcap",
+  "repo": "/home/hatch/workspace/10000-agents-ek-cloud/wave18/task137-merge-v14/repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8189768 kB",
+      "MemFree": "163760 kB",
+      "MemAvailable": "194692 kB"
+    },
+    "loadavg_at_start": [
+      0.97,
+      6.26,
+      7.71
+    ],
+    "scrypt_n32768_single_ms": 1917.7,
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 5000,
+  "phases_requested": [
+    "search_hi"
+  ],
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "api_rate": "raised; shipped caps 300/min/user+IP, search_hi 30/min/user+IP",
+    "seed": "TableAPI.insert_many direct",
+    "background_jobs": "not started",
+    "webhook": "fake transport/resolver, no external call"
+  },
+  "phases": {
+    "proc_after_setup": {
+      "rss_mb": 32.1,
+      "threads": 3,
+      "open_fds": 31
+    },
+    "seed_insert_many": {
+      "rows": 5000,
+      "wall_s": 8.212
+    },
+    "seed_total_check": 5000,
+    "db_size_mb": 2.73,
+    "proc_after_seed": {
+      "rss_mb": 36.0,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "search_hi_kitab_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 16.304,
+      "rps": 0.6,
+      "p50_ms": 1436.38,
+      "p95_ms": 3377.45,
+      "max_ms": 3377.45
+    },
+    "search_hi_shop_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 20.405,
+      "rps": 0.5,
+      "p50_ms": 1615.31,
+      "p95_ms": 3895.49,
+      "max_ms": 3895.49
+    },
+    "search_totals": {
+      "search_hi_kitab": {
+        "status": 200,
+        "total": 1000
+      },
+      "search_hi_shop": {
+        "status": 200,
+        "total": 500
+      },
+      "search_kitab": {
+        "status": 200,
+        "total": 500
+      }
+    },
+    "search_hi_10": {
+      "requests": 40,
+      "ok": 40,
+      "statuses": {
+        "200": 40
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 52.516,
+      "rps": 0.8,
+      "p50_ms": 9875.14,
+      "p95_ms": 16425.8,
+      "max_ms": 20820.26
+    },
+    "search_hi_25": {
+      "requests": 100,
+      "ok": 27,
+      "statuses": {
+        "200": 27
+      },
+      "error_count": 73,
+      "errors": [
+        "TimeoutError: timed out",
+        "TimeoutError: timed out",
+        "TimeoutError: timed out",
+        "TimeoutError: timed out",
+        "TimeoutError: timed out"
+      ],
+      "wall_s": 133.3,
+      "rps": 0.2,
+      "p50_ms": 19108.62,
+      "p95_ms": 30382.78,
+      "max_ms": 35125.9
+    },
+    "proc_final": {
+      "rss_mb": 74.3,
+      "threads": 32,
+      "open_fds": 240
+    },
+    "loadavg_at_end": [
+      29.55,
+      16.4,
+      11.23
+    ]
+  }
+}

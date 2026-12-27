@@ -21,6 +21,61 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 19 — load v3, restrict M10, dashboard UIs, Dart SDK, templates (Tasks 145–152, 2026-12-27)
+
+Ledger after Wave 19: 139/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 145 (merge v15) and 146 (clean-clone v14) were uncounted
+routine-merge/verification work. Branches below merged into
+canonical v16 at Task 153 (Wave 20, uncounted). Nothing published.
+
+### Added
+
+- Webhook admin UI (Task 149): Hindi-first dashboard page (admin
+  only) over the Task 117 API — list with counts, create/edit,
+  disable/enable, test ping, rotate-secret, delete, recent
+  deliveries (metadata only). Signing secret shown exactly once;
+  SSRF/private-address refusals surface the server's Hindi message;
+  a masked query token is never shown or overwritten by an edit.
+  Live QA with fake transport only — no external call.
+- Reports viewer UI (Task 150): structured aggregate cards,
+  clickable history, .txt download, refresh, bounded run-now
+  polling, weekday only for weekly cadence. Aggregates-only
+  privacy wording next to the viewer; schedule form already
+  existed (Task 118) and was not rebuilt.
+- Dart SDK (Task 151): zero-dependency `sdk/dart/` (dart:io) —
+  auth/MFA second step, table CRUD + typed filters, Hindi
+  `search_hi`, reference options, raw-body files, SSE realtime,
+  CSV import/export, webhook admin, Hindi-first errors. Honest
+  limit: Dart was not on the build machine, so compilation is
+  NOT proven; conformance proves wire shapes live (102 checks).
+  Not published to pub.dev; `dart:io` does not run on web.
+- Coaching institute (7 tables) and salon (5 tables) templates
+  (Task 152) with real `restrict` relations, fake labelled seed
+  data and Hindi guides. Contact/fees/appointments/bills are
+  admin-only; only course and price lists are public. Validator
+  8/8; all eight templates coexist in one database.
+
+### Security
+
+- Audit3 M10 restrict oracle (Task 148): member refusal stays
+  generic (no table, row, owner or count); the residual existence
+  oracle is documented as accepted because integrity forbids
+  dangling references. Admin `DELETE .../rows/<id>?force=1`
+  nullifies nullable restrict references in one transaction,
+  audited as `row.force_delete`; required references refuse force
+  with admin-only per-table counts; nothing cascade-deletes
+  silently. Members and API keys cannot force.
+
+### Known issues
+
+- Load v3 (Task 147, script/report/results in `tools/load-v3/`):
+  Wave 18 fix shapes proven per branch (fd delta 0, indexed
+  `search_hi` zero timeouts at x25, Nagle floor gone, webhook
+  drain clean) on a loaded shared box — absolutes not quotable.
+  A merged-tree re-run is still owed (Wave 20 Task 155).
+- Clean-clone v14 (Task 146, uncounted): stranger flow 39/39,
+  verify block 19/19, Audit3 H1 probe PASS in canonical tree.
+
 ## Wave 18 — Audit3 closure, load-v2 fixes, pilot demo (Tasks 137–144, 2026-12-27)
 
 Ledger after Wave 18: 133/10,000 passed, 1 BLOCKED (Task 100).

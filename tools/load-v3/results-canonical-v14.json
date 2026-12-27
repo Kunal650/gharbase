@@ -1,0 +1,401 @@
+{
+  "task": 147,
+  "label": "canonical-v14",
+  "repo": "/home/hatch/workspace/10000-agents-ek-cloud/wave18/task137-merge-v14/repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8189768 kB",
+      "MemFree": "138632 kB",
+      "MemAvailable": "163720 kB"
+    },
+    "loadavg_at_start": [
+      19.27,
+      12.18,
+      9.51
+    ],
+    "scrypt_n32768_single_ms": 651.9,
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 5000,
+  "phases_requested": [
+    "core",
+    "fresh",
+    "hooks",
+    "search_hi",
+    "webhooks"
+  ],
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "api_rate": "raised; shipped cap 300/min/user+IP",
+    "seed": "TableAPI.insert_many direct",
+    "background_jobs": "not started",
+    "webhook": "fake transport/resolver, no external call"
+  },
+  "phases": {
+    "proc_after_setup": {
+      "rss_mb": 32.3,
+      "threads": 3,
+      "open_fds": 31
+    },
+    "seed_insert_many": {
+      "rows": 5000,
+      "wall_s": 7.376
+    },
+    "seed_total_check": 5000,
+    "db_size_mb": 2.73,
+    "proc_after_seed": {
+      "rss_mb": 36.2,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "health_keepalive_single": {
+      "requests": 50,
+      "ok": 50,
+      "statuses": {
+        "200": 50
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 4.508,
+      "rps": 11.1,
+      "p50_ms": 96.85,
+      "p95_ms": 157.42,
+      "max_ms": 170.25
+    },
+    "page_offset_mid": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.688,
+      "rps": 11.2,
+      "p50_ms": 96.53,
+      "p95_ms": 107.66,
+      "max_ms": 114.22
+    },
+    "search_fts_kitab": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.002,
+      "rps": 10.0,
+      "p50_ms": 99.75,
+      "p95_ms": 105.82,
+      "max_ms": 116.12
+    },
+    "readers_10": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.234,
+      "rps": 89.5,
+      "p50_ms": 98.44,
+      "p95_ms": 192.83,
+      "max_ms": 303.04
+    },
+    "readers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "200": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 4.704,
+      "rps": 106.3,
+      "p50_ms": 183.79,
+      "p95_ms": 501.55,
+      "max_ms": 781.94
+    },
+    "writers_10": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "201": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.388,
+      "rps": 83.8,
+      "p50_ms": 97.04,
+      "p95_ms": 210.21,
+      "max_ms": 423.91
+    },
+    "writers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "201": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.889,
+      "rps": 128.6,
+      "p50_ms": 124.6,
+      "p95_ms": 399.83,
+      "max_ms": 799.6
+    },
+    "mixed_13r_12w": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "200": 260,
+        "201": 240
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 5.007,
+      "rps": 99.9,
+      "p50_ms": 196.52,
+      "p95_ms": 480.12,
+      "max_ms": 815.13
+    },
+    "proc_after_core": {
+      "rss_mb": 83.3,
+      "threads": 4,
+      "open_fds": 129
+    },
+    "search_hi_kitab_single": {
+      "requests": 10,
+      "ok": 9,
+      "statuses": {
+        "200": 9
+      },
+      "error_count": 1,
+      "errors": [
+        "Remote end closed connection without response"
+      ],
+      "wall_s": 14.186,
+      "rps": 0.6,
+      "p50_ms": 1498.74,
+      "p95_ms": 2204.83,
+      "max_ms": 2204.83
+    },
+    "search_hi_shop_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 12.696,
+      "rps": 0.8,
+      "p50_ms": 1071.14,
+      "p95_ms": 2302.99,
+      "max_ms": 2302.99
+    },
+    "search_totals": {
+      "search_hi_kitab": {
+        "status": 200,
+        "total": 1000
+      },
+      "search_hi_shop": {
+        "status": 200,
+        "total": 500
+      },
+      "search_kitab": {
+        "status": 200,
+        "total": 500
+      }
+    },
+    "search_hi_10": {
+      "requests": 40,
+      "ok": 9,
+      "statuses": {
+        "429": 31,
+        "200": 9
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 12.389,
+      "rps": 3.2,
+      "p50_ms": 170.94,
+      "p95_ms": 10581.16,
+      "max_ms": 11990.17
+    },
+    "search_hi_25": {
+      "requests": 100,
+      "ok": 0,
+      "statuses": {
+        "429": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.282,
+      "rps": 78.0,
+      "p50_ms": 153.82,
+      "p95_ms": 477.4,
+      "max_ms": 664.63
+    },
+    "fresh_connection_probe_200": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 10.636,
+      "rps": 18.8,
+      "p50_ms": 29.85,
+      "p95_ms": 106.46,
+      "max_ms": 218.66,
+      "proc_before": {
+        "rss_mb": 82.1,
+        "threads": 5,
+        "open_fds": 151
+      },
+      "proc_after": {
+        "rss_mb": 124.0,
+        "threads": 2,
+        "open_fds": 548
+      },
+      "fd_delta": 397,
+      "table_reader_conns_retained": 259
+    },
+    "writers_25_fast_hook": {
+      "requests": 250,
+      "ok": 250,
+      "statuses": {
+        "201": 250
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 4.387,
+      "rps": 57.0,
+      "p50_ms": 376.43,
+      "p95_ms": 803.77,
+      "max_ms": 1006.08
+    },
+    "fast_hook_events": 250,
+    "fast_hook_stats": {
+      "registered": 1,
+      "counts": {
+        "ok": 250,
+        "error": 0,
+        "timeout": 0,
+        "skipped_busy": 0,
+        "skipped_recursion": 0,
+        "queued": 250
+      },
+      "zombie_threads": 0,
+      "queue_depth": 0,
+      "inflight_dispatches": 0,
+      "max_inflight_dispatches": 4
+    },
+    "writers_10_slow_hook_50ms": {
+      "requests": 50,
+      "ok": 50,
+      "statuses": {
+        "201": 50
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.885,
+      "rps": 56.5,
+      "p50_ms": 105.15,
+      "p95_ms": 310.36,
+      "max_ms": 390.93
+    },
+    "read_during_slow_hook": {
+      "requests": 10,
+      "ok": 9,
+      "statuses": {
+        "200": 9
+      },
+      "error_count": 1,
+      "errors": [
+        "Remote end closed connection without response"
+      ],
+      "wall_s": 0.503,
+      "rps": 17.9,
+      "p50_ms": 14.8,
+      "p95_ms": 99.9,
+      "max_ms": 99.9
+    },
+    "slow_hook_events": 50,
+    "slow_hook_stats": {
+      "registered": 1,
+      "counts": {
+        "ok": 300,
+        "error": 0,
+        "timeout": 0,
+        "skipped_busy": 0,
+        "skipped_recursion": 0,
+        "queued": 300
+      },
+      "zombie_threads": 0,
+      "queue_depth": 0,
+      "inflight_dispatches": 0,
+      "max_inflight_dispatches": 4
+    },
+    "webhook_counts_before": {
+      "enabled": true,
+      "endpoints": 1,
+      "deliveries": {}
+    },
+    "writers_25_webhook_enqueue": {
+      "requests": 250,
+      "ok": 250,
+      "statuses": {
+        "201": 250
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.798,
+      "rps": 65.8,
+      "p50_ms": 283.38,
+      "p95_ms": 699.62,
+      "max_ms": 1214.36
+    },
+    "webhook_counts_after_enqueue": {
+      "enabled": true,
+      "endpoints": 1,
+      "deliveries": {
+        "pending": 250
+      }
+    },
+    "webhook_drain": {
+      "summary": {
+        "attempted": 250,
+        "delivered": 250,
+        "retry": 0,
+        "dead": 0
+      },
+      "wall_s": 1.497,
+      "transport_requests": 250
+    },
+    "webhook_counts_after_drain": {
+      "enabled": true,
+      "endpoints": 1,
+      "deliveries": {
+        "delivered": 250
+      }
+    },
+    "proc_final": {
+      "rss_mb": 130.6,
+      "threads": 7,
+      "open_fds": 601
+    },
+    "loadavg_at_end": [
+      4.32,
+      9.1,
+      8.7
+    ]
+  }
+}

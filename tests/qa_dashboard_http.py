@@ -107,7 +107,7 @@ def main():
         check("GET / 200 html", s == 200 and "text/html" in h["content-type"][0])
         check("CSP header present", "content-security-policy" in h)
         for view in ("board", "login", "setup", "tables", "rows", "files", "backup",
-                     "keys", "jobs", "reports", "account"):
+                     "keys", "jobs", "reports", "webhooks", "account"):
             check(f"view in shell: {view}", f'id="view-{view}"' in html)
         check("rows search+pagination UI in shell",
               all(x in html for x in ('id="rows-search"', 'id="rows-search-column"',
@@ -549,6 +549,101 @@ def main():
               and "रिपोर्ट" in latest["text_hi"]
               and EMAIL not in json.dumps(latest, ensure_ascii=False),
               latest)
+        # ---- reports viewer (Task 150) ----
+        check("reports viewer UI in shell",
+              all(x in html for x in ('id="report-summary"',
+                                      'id="report-tables"',
+                                      'id="report-refresh-btn"',
+                                      'id="report-download-btn"',
+                                      'id="report-text-details"')))
+        check("app.js reports viewer wiring",
+              all(x in js for x in ("renderReportViewer",
+                                    "encodeURIComponent(row.filename)",
+                                    "syncReportWeekday",
+                                    "report_privacy_view")))
+        check("reports aggregates shape for cards",
+              bool(latest)
+              and all(k in latest for k in
+                      ("totals", "users", "files", "jobs", "backup",
+                       "tables", "cadence", "generated_at"))
+              and all(k in latest["totals"] for k in
+                      ("tables", "rows", "new_rows", "updated_rows")),
+              latest)
+        history = p["data"]["schedule"]["history"]
+        check("reports history listed", bool(history)
+              and history[0]["filename"].endswith(".json"), history)
+        s, _, p2, _ = c.req(
+            "GET", "/api/v1/reports/" + history[0]["filename"])
+        check("reports history opens by filename",
+              s == 200 and p2["data"]["report"]["aggregates_only"] is True
+              and EMAIL not in json.dumps(p2, ensure_ascii=False),
+              (s, p2))
+        s, _, p2, _ = c.req("GET", "/api/v1/reports/..%2F..%2Fconfig.json")
+        check("reports filename traversal refused",
+              s in (400, 404), (s, p2))
+
+        # ---- webhooks (Task 149 UI flows, admin; no external call:
+        # SSRF refusal is local validation, test runs only while
+        # disabled so nothing is ever sent from this harness) ----
+        check("webhooks UI in shell",
+              all(x in html for x in ('id="view-webhooks"',
+                                      'id="webhook-form"',
+                                      'id="webhook-secret-reveal"',
+                                      'id="webhooks-list"')))
+        check("app.js webhooks wiring",
+              all(x in js for x in ('"/api/v1/webhooks"',
+                                    '"/rotate-secret"', '"/test"',
+                                    "webhook_secret_warning")))
+        s, _, p, _ = c.req("POST", "/api/v1/webhooks",
+                           {"name": "bad",
+                            "url": "https://127.0.0.1/hook",
+                            "events": ["row.created"], "tables": [],
+                            "fields": [], "enabled": True})
+        check("webhook SSRF refused with Hindi",
+              s == 400 and p["error"]["code"] == "webhook_blocked_address"
+              and bool(p["error"]["message_hi"]), (s, p))
+        s, _, p, _ = c.req("POST", "/api/v1/webhooks",
+                           {"name": "qa-hook",
+                            "url": "https://hooks.example.com/gb?token=gupt",
+                            "events": ["row.created"],
+                            "tables": [], "fields": ["naam"],
+                            "enabled": True})
+        check("webhook create 201 + secret once + Hindi warning",
+              s == 201 and p["data"]["signing_secret"].startswith("whsec_")
+              and bool(p["data"]["warning_hi"]), (s, p))
+        wh_secret = p["data"]["signing_secret"]
+        wh_id = p["data"]["webhook"]["id"]
+        s, _, p, _ = c.req("GET", "/api/v1/webhooks")
+        check("webhook list masked, no secret/query token",
+              s == 200 and len(p["data"]["webhooks"]) == 1
+              and p["data"]["webhooks"][0]["url"].endswith("?…")
+              and wh_secret not in json.dumps(p)
+              and "gupt" not in json.dumps(p), p)
+        s, _, p, _ = c.req("PATCH", f"/api/v1/webhooks/{wh_id}",
+                           {"name": "qa-hook-2",
+                            "events": ["row.created", "row.deleted"],
+                            "tables": [], "fields": [],
+                            "enabled": False})
+        check("webhook edit+disable without address keeps stored URL",
+              s == 200 and p["data"]["webhook"]["enabled"] is False
+              and p["data"]["webhook"]["url"].endswith("?…"), (s, p))
+        s, _, p, _ = c.req("POST", f"/api/v1/webhooks/{wh_id}/test", {})
+        check("disabled webhook test refused Hindi, nothing sent",
+              s == 403 and p["error"]["code"] == "webhook_disabled"
+              and bool(p["error"]["message_hi"]), (s, p))
+        s, _, p, _ = c.req("POST",
+                           f"/api/v1/webhooks/{wh_id}/rotate-secret", {})
+        check("webhook rotate new secret once",
+              s == 200
+              and p["data"]["signing_secret"].startswith("whsec_")
+              and p["data"]["signing_secret"] != wh_secret, (s, p))
+        s, _, p, _ = m.req("GET", "/api/v1/webhooks")
+        check("member webhooks list -> 403", s == 403, (s, p))
+        s, _, p, _ = c.req("DELETE", f"/api/v1/webhooks/{wh_id}")
+        check("webhook delete", s == 200, (s, p))
+        s, _, p, _ = c.req("GET", "/api/v1/webhooks")
+        check("webhook list empty after delete",
+              s == 200 and p["data"]["webhooks"] == [], p)
 
         # ---- encrypted backup (Task 66) ----
         check("enc backup UI in shell",

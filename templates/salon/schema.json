@@ -1,0 +1,277 @@
+{
+  "description_en": "Service price list, staff, customers, appointments and bills for a small salon. Customer name/phone and bills are admin-only. No health/allergy record, Aadhaar or card details by design.",
+  "description_hi": "छोटे सैलून के लिए सेवा मूल्य सूची, कर्मचारी, ग्राहक, अपॉइंटमेंट और बिल। ग्राहक का नाम-फ़ोन और बिल सिर्फ़ admin के लिए है। स्वास्थ्य/एलर्जी रिकॉर्ड, आधार या कार्ड विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 25000 = Rs 250.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "duration_minutes",
+          "type": "int"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवाएँ",
+      "labels_hi": {
+        "duration_minutes": "समय (मिनट)",
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "salon_services",
+      "permission_reason_hi": "सेवा का नाम और दाम सैलून की सार्वजनिक मूल्य सूची है (जैसे दीवार पर लगी सूची) — इसमें किसी ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "staff_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "staff_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "skill",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Staff",
+      "label_hi": "कर्मचारी",
+      "labels_hi": {
+        "is_active": "अभी काम कर रहा है?",
+        "skill": "काम / हुनर",
+        "staff_code": "कर्मचारी कोड",
+        "staff_name": "कर्मचारी का नाम"
+      },
+      "name": "salon_staff",
+      "permission_reason_hi": "कौन कर्मचारी कौन-सी सेवा करता है — यह दुकान के काम की जानकारी है, किसी ग्राहक की निजी जानकारी नहीं। कर्मचारी का फ़ोन इसमें जानबूझकर नहीं है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "salon_customers",
+      "permission_reason_hi": "ग्राहक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/रिसेप्शन)। आधार, पता या स्वास्थ्य/एलर्जी जानकारी इसमें जानबूझकर नहीं है और जोड़नी भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "confirmed",
+          "completed",
+          "cancelled",
+          "no_show"
+        ]
+      },
+      "columns": [
+        {
+          "name": "appointment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "salon_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "salon_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "staff_id",
+          "on_delete": "restrict",
+          "references": "salon_staff",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "appointment_at",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Appointments",
+      "label_hi": "अपॉइंटमेंट",
+      "labels_hi": {
+        "appointment_at": "अपॉइंटमेंट का समय",
+        "appointment_code": "अपॉइंटमेंट कोड",
+        "customer_id": "ग्राहक (salon_customers से चुनें)",
+        "note": "नोट (स्वास्थ्य बात मत लिखिए)",
+        "service_id": "सेवा (salon_services से चुनें)",
+        "staff_id": "कर्मचारी (salon_staff से चुनें)",
+        "status": "हालत"
+      },
+      "name": "salon_appointments",
+      "permission_reason_hi": "अपॉइंटमेंट ग्राहक, सेवा और कर्मचारी से जुड़ा है — ग़लत ग्राहक/सेवा पर बुकिंग नहीं होगी और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। फिर भी यह निजी जानकारी है: सिर्फ़ admin। एलर्जी या स्वास्थ्य बात नोट में मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "card",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "bill_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "appointment_id",
+          "on_delete": "restrict",
+          "references": "salon_appointments",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "discount_paise",
+          "type": "int"
+        },
+        {
+          "name": "paid_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Bills",
+      "label_hi": "बिल",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "appointment_id": "अपॉइंटमेंट (salon_appointments से चुनें)",
+        "bill_code": "बिल कोड",
+        "discount_paise": "छूट (पैसे में)",
+        "method": "तरीका",
+        "note": "नोट",
+        "paid_on": "भुगतान तारीख़"
+      },
+      "name": "salon_bills",
+      "permission_reason_hi": "बिल आर्थिक जानकारी है — सिर्फ़ admin। कार्ड/बैंक विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, छूट, तरीका और बिल कोड है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "salon",
+  "title_en": "Salon",
+  "title_hi": "सैलून",
+  "version": 1
+}

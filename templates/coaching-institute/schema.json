@@ -1,0 +1,376 @@
+{
+  "description_en": "Courses, batches, students, enrolments, fee payments and attendance for a small coaching institute. Guardian contact and fees are admin-only. No Aadhaar, date-of-birth or home address by design.",
+  "description_hi": "छोटे कोचिंग संस्थान के लिए कोर्स, बैच, विद्यार्थी, दाख़िला, फ़ीस भुगतान और हाज़िरी। अभिभावक का संपर्क और फ़ीस सिर्फ़ admin के लिए है। आधार, जन्मतिथि या घर का पता इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (fee_paise 150000 = Rs 1500.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "course_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "course_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "subject",
+          "type": "text"
+        },
+        {
+          "name": "class_level",
+          "type": "text"
+        },
+        {
+          "name": "fee_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Courses",
+      "label_hi": "कोर्स",
+      "labels_hi": {
+        "class_level": "कक्षा / स्तर",
+        "course_code": "कोर्स कोड",
+        "course_name": "कोर्स का नाम",
+        "fee_paise": "फ़ीस (पैसे में)",
+        "is_active": "अभी चल रहा है?",
+        "subject": "विषय"
+      },
+      "name": "coaching_courses",
+      "permission_reason_hi": "कोर्स का नाम, विषय और फ़ीस संस्थान की सार्वजनिक सूची है (जैसे बाहर लगा बोर्ड) — इसमें किसी विद्यार्थी की जानकारी नहीं है। फ़ीस सार्वजनिक न रखनी हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "batch_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "batch_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "course_id",
+          "on_delete": "restrict",
+          "references": "coaching_courses",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "teacher_name",
+          "type": "text"
+        },
+        {
+          "name": "days",
+          "type": "text"
+        },
+        {
+          "name": "timing",
+          "type": "text"
+        },
+        {
+          "name": "max_students",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_open",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Batches",
+      "label_hi": "बैच",
+      "labels_hi": {
+        "batch_code": "बैच कोड",
+        "batch_name": "बैच का नाम",
+        "course_id": "कोर्स (coaching_courses से चुनें)",
+        "days": "किन दिनों",
+        "is_open": "दाख़िला खुला है?",
+        "max_students": "अधिकतम विद्यार्थी",
+        "teacher_name": "शिक्षक का नाम",
+        "timing": "समय"
+      },
+      "name": "coaching_batches",
+      "permission_reason_hi": "कौन-सा बैच कब, किस शिक्षक के साथ बैठेगा — यह कर्मचारियों (member) के काम की जानकारी है, किसी विद्यार्थी की निजी जानकारी नहीं। बैच बनाना-बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "student_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Students (directory)",
+      "label_hi": "विद्यार्थी सूची",
+      "labels_hi": {
+        "full_name": "विद्यार्थी का नाम",
+        "is_active": "अभी पढ़ रहा है?",
+        "student_code": "विद्यार्थी कोड"
+      },
+      "name": "coaching_students",
+      "permission_reason_hi": "सिर्फ़ नाम और कोड की सूची है ताकि शिक्षक हाज़िरी में सही विद्यार्थी चुन सकें — फ़ोन या अभिभावक की जानकारी इसमें नहीं है, वह अलग admin-only टेबल में है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "coaching_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "guardian_name",
+          "type": "text"
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        }
+      ],
+      "label_en": "Student Contact (private)",
+      "label_hi": "विद्यार्थी संपर्क (गुप्त)",
+      "labels_hi": {
+        "guardian_name": "अभिभावक का नाम",
+        "phone": "अभिभावक का फ़ोन",
+        "student_id": "विद्यार्थी (coaching_students से चुनें)"
+      },
+      "name": "coaching_student_sampark",
+      "permission_reason_hi": "अभिभावक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (संचालक)। आधार, जन्मतिथि या घर का पता इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "active",
+          "completed",
+          "left"
+        ]
+      },
+      "columns": [
+        {
+          "name": "enrolment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "coaching_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "batch_id",
+          "on_delete": "restrict",
+          "references": "coaching_batches",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "joined_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "agreed_fee_paise",
+          "type": "int"
+        },
+        {
+          "default": "active",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "label_en": "Enrolments",
+      "label_hi": "दाख़िला",
+      "labels_hi": {
+        "agreed_fee_paise": "तय फ़ीस (पैसे में)",
+        "batch_id": "बैच (coaching_batches से चुनें)",
+        "enrolment_code": "दाख़िला कोड",
+        "joined_on": "दाख़िला तारीख़",
+        "status": "हालत",
+        "student_id": "विद्यार्थी (coaching_students से चुनें)"
+      },
+      "name": "coaching_enrolments",
+      "permission_reason_hi": "कौन विद्यार्थी किस बैच में है और कितनी फ़ीस तय हुई — यह निजी और आर्थिक जानकारी है, सिर्फ़ admin। member/public को देने से सबकी फ़ीस खुल जाएगी।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "transfer",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "receipt_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "enrolment_id",
+          "on_delete": "restrict",
+          "references": "coaching_enrolments",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "paid_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Fee Payments",
+      "label_hi": "फ़ीस भुगतान",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "enrolment_id": "दाख़िला (coaching_enrolments से चुनें)",
+        "method": "तरीका",
+        "note": "नोट",
+        "paid_on": "भुगतान तारीख़",
+        "receipt_code": "रसीद कोड"
+      },
+      "name": "coaching_fee_payments",
+      "permission_reason_hi": "फ़ीस का भुगतान आर्थिक जानकारी है — सिर्फ़ admin। बैंक/कार्ड विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, तरीका और रसीद कोड है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "present",
+          "absent",
+          "leave"
+        ]
+      },
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "coaching_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "batch_id",
+          "on_delete": "restrict",
+          "references": "coaching_batches",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "attendance_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "present",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Attendance",
+      "label_hi": "हाज़िरी",
+      "labels_hi": {
+        "attendance_date": "हाज़िरी तारीख़",
+        "batch_id": "बैच (coaching_batches से चुनें)",
+        "note": "नोट",
+        "status": "हालत",
+        "student_id": "विद्यार्थी (coaching_students से चुनें)"
+      },
+      "name": "coaching_attendance",
+      "permission_reason_hi": "शिक्षक (member) सिर्फ़ अपनी लगाई हाज़िरी देखेगा (owner-only)। विद्यार्थी और बैच नाम खोजकर चुनिए — संपर्क या फ़ीस इसमें नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "internal"
+    }
+  ],
+  "template": "coaching-institute",
+  "title_en": "Coaching Institute",
+  "title_hi": "कोचिंग संस्थान",
+  "version": 1
+}

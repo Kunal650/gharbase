@@ -221,6 +221,39 @@ check("schedules rendered", "schedules" in JS and "schedule_every" in JS)
 check("key list shows prefix+scopes, not raw",
       "key.prefix" in JS and "key.scopes" in JS)
 
+# Task 149: webhook admin UI
+check("page/view present: webhooks", 'id="view-webhooks"' in HTML)
+check("nav link present: webhooks", 'data-nav="webhooks"' in HTML)
+for element_id in ("webhook-form", "webhook-name", "webhook-url",
+                   "webhook-event-created", "webhook-event-updated",
+                   "webhook-event-deleted", "webhook-tables",
+                   "webhook-fields", "webhook-enabled", "webhook-submit",
+                   "webhook-cancel-edit", "webhook-secret-reveal",
+                   "webhook-secret-raw", "webhook-secret-copy-btn",
+                   "webhook-secret-hide-btn", "webhooks-list",
+                   "webhooks-empty", "webhooks-counts"):
+    check(f"webhook element: {element_id}", f'id="{element_id}"' in HTML)
+for key in ("nav_webhooks", "webhooks_title", "webhooks_note",
+            "webhook_secret_warning", "webhook_create_btn",
+            "webhook_save_btn", "webhook_test", "webhook_rotate",
+            "webhook_delete", "webhooks_empty",
+            "webhook_url_keep_note", "webhook_confirm_delete"):
+    check(f"key string in all 3 languages: {key}",
+          all(key in key_sets[lang] for lang in key_sets))
+check("webhooks endpoint referenced", '"/api/v1/webhooks"' in JS)
+check("webhook test/rotate paths built with encoded id",
+      'base + "/test"' in JS and 'base + "/rotate-secret"' in JS
+      and "encodeURIComponent(hook.id)" in JS)
+check("secret reveal + clear on hide, never in state",
+      'el("webhook-secret-raw").value = raw' in JS
+      and 'el("webhook-secret-raw").value = "";' in JS
+      and "state.webhookSecret" not in JS)
+check("masked-query edit omits address",
+      "if (url) payload.url = url;" in JS
+      and "webhook_url_keep_note" in JS)
+check("webhooks nav admin-only", "webhooksNav.hidden" in JS)
+check("webhook Hindi SSRF note in shell", "private/local" in HTML)
+
 # Task 66: encrypted backup UI
 for element_id in ("enc-backup-password", "enc-backup-password2",
                    "enc-backup-create-btn", "enc-backup-unavailable",

@@ -8,14 +8,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 133 / 10,000 (1.33%)
+Tasks passed: 139 / 10,000 (1.39%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 144, Wave 18, including 5 padding-audit
+entries through Task 152, Wave 19, including 5 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -165,10 +165,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 145 canonical merge v15 (Wave 19, uncounted
-routine merge): Wave 18 branches (fd-leak reader pool, indexed
-`search_hi`, Nagle floor fix, webhook retry audit, pilot demo
-refresh) merged into the Task 137 merge v14, which merged the
+This tree is the Task 153 canonical merge v16 (Wave 20, uncounted
+routine merge): Wave 19 branches (load v3, restrict M10 fix,
+webhook/reports dashboard UIs, Dart SDK, coaching/salon templates)
+merged into the Task 145 merge v15, which merged the Wave 18
+branches into the Task 137 merge v14, which merged the
 Wave 17 branches into the Task 129 merge v13, which
 merged the Wave 16 Audit3 fix branches into the Task 121 merge v12, which merged the Wave 15 branches into
 the Task 113 merge v11, which merged the Wave 14 branches into the
@@ -183,22 +184,14 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(133/10,000 after the Task 120 padding-audit de-counts, with
+(139/10,000 after the Task 120 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140), and launch stays
 gated until the owner sitting and remaining gate items pass. Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v14 notes kept alongside). This
-repository was published on 2026-12-27 by the owner's decision
-("everything push in github"). The launch gate (`LAUNCH-GATE.md`)
-has still **not** fully passed: official IP India name check,
-dedicated contact routes, first CI run, and real phone/screen-reader
-tests are still owed, and Task 100 remains BLOCKED. Treat this as an
-early public experiment: do not expose it to the internet and do not
-store real users' data yet. Wave reports and the boss ledger are in
-`docs/project-history/`.
+recorded in `MERGE-NOTES.md` (v2–v15 notes kept alongside). This repository was published on 2026-12-27 by the owner's decision ("everything push in github"): https://github.com/Kunal650/gharbase . The launch gate (`LAUNCH-GATE.md`) has still **not** fully passed: official IP India name check, dedicated contact email, and real phone/screen-reader tests are still owed, and Task 100 remains BLOCKED. Treat this as an early public experiment: do not expose it to the internet and do not store real users' data yet. Wave reports and the boss ledger are in `docs/project-history/`.
 
 ## What is not built yet
 
@@ -340,7 +333,7 @@ public — re-run them and disagree in the open.
 ```bash
 python3 -m unittest discover -s tests -v        # app + modules end-to-end
 python3 tests/test_dashboard_static.py          # dashboard static checks
-python3 tests/qa_dashboard_http.py              # dashboard live QA (206 checks)
+python3 tests/qa_dashboard_http.py              # dashboard live QA (224 checks)
 python3 -m unittest discover -s tools/tests -v  # ledger/generator/scanner/books
 python3 -m unittest discover -s pilot/tests -v  # pilot doctor/demo loader
 python3 tools/generate_public.py --verify       # both hash chains + scanners

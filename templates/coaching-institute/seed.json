@@ -1,0 +1,146 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real student, teacher, or institute. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली विद्यार्थी, शिक्षक या संस्थान नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "coaching_attendance": [
+      {
+        "attendance_date": "2026-12-27T07:00:00+05:30",
+        "batch_id": 1,
+        "status": "present",
+        "student_id": 1
+      },
+      {
+        "attendance_date": "2026-12-27T07:00:00+05:30",
+        "batch_id": 1,
+        "status": "absent",
+        "student_id": 2
+      },
+      {
+        "attendance_date": "2026-12-27T17:00:00+05:30",
+        "batch_id": 2,
+        "status": "present",
+        "student_id": 3
+      }
+    ],
+    "coaching_batches": [
+      {
+        "batch_code": "DEMO-B1",
+        "batch_name": "Morning Batch (Demo)",
+        "course_id": 1,
+        "days": "Mon Wed Fri",
+        "is_open": true,
+        "max_students": 30,
+        "teacher_name": "Demo Teacher 1 (nakli)",
+        "timing": "7:00-8:30 AM"
+      },
+      {
+        "batch_code": "DEMO-B2",
+        "batch_name": "Evening Batch (Demo)",
+        "course_id": 2,
+        "days": "Tue Thu Sat",
+        "is_open": true,
+        "max_students": 25,
+        "teacher_name": "Demo Teacher 2 (nakli)",
+        "timing": "5:00-6:30 PM"
+      }
+    ],
+    "coaching_courses": [
+      {
+        "class_level": "Class 10",
+        "course_code": "DEMO-MATH10",
+        "course_name": "Class 10 Maths (Demo)",
+        "fee_paise": 150000,
+        "is_active": true,
+        "subject": "Maths"
+      },
+      {
+        "class_level": "Class 12",
+        "course_code": "DEMO-PHY12",
+        "course_name": "Class 12 Physics (Demo)",
+        "fee_paise": 200000,
+        "is_active": true,
+        "subject": "Physics"
+      }
+    ],
+    "coaching_enrolments": [
+      {
+        "agreed_fee_paise": 150000,
+        "batch_id": 1,
+        "enrolment_code": "DEMO-E001",
+        "joined_on": "2026-12-01T10:00:00+05:30",
+        "status": "active",
+        "student_id": 1
+      },
+      {
+        "agreed_fee_paise": 140000,
+        "batch_id": 1,
+        "enrolment_code": "DEMO-E002",
+        "joined_on": "2026-12-02T10:00:00+05:30",
+        "status": "active",
+        "student_id": 2
+      },
+      {
+        "agreed_fee_paise": 200000,
+        "batch_id": 2,
+        "enrolment_code": "DEMO-E003",
+        "joined_on": "2026-12-03T10:00:00+05:30",
+        "status": "active",
+        "student_id": 3
+      }
+    ],
+    "coaching_fee_payments": [
+      {
+        "amount_paise": 75000,
+        "enrolment_id": 1,
+        "method": "upi",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-01T10:05:00+05:30",
+        "receipt_code": "DEMO-R001"
+      },
+      {
+        "amount_paise": 100000,
+        "enrolment_id": 3,
+        "method": "cash",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-03T10:05:00+05:30",
+        "receipt_code": "DEMO-R002"
+      }
+    ],
+    "coaching_student_sampark": [
+      {
+        "guardian_name": "Demo Guardian 1 (nakli)",
+        "phone": "9000000001",
+        "student_id": 1
+      },
+      {
+        "guardian_name": "Demo Guardian 2 (nakli)",
+        "phone": "9000000002",
+        "student_id": 2
+      },
+      {
+        "guardian_name": "Demo Guardian 3 (nakli)",
+        "phone": "9000000011",
+        "student_id": 3
+      }
+    ],
+    "coaching_students": [
+      {
+        "full_name": "Demo Student 1 (nakli)",
+        "is_active": true,
+        "student_code": "DEMO-S001"
+      },
+      {
+        "full_name": "Demo Student 2 (nakli)",
+        "is_active": true,
+        "student_code": "DEMO-S002"
+      },
+      {
+        "full_name": "Demo Student 3 (nakli)",
+        "is_active": true,
+        "student_code": "DEMO-S003"
+      }
+    ]
+  },
+  "template": "coaching-institute"
+}

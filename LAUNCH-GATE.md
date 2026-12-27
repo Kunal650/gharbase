@@ -35,7 +35,13 @@ synced ledger/board to 127/10,000 with Blocked: 1; Task 145
 (fd-leak pool, indexed `search_hi`, Nagle fix, webhook retry
 audit, pilot demo) into this canonical v15 tree, appended Wave 18
 PASS 138-142, 144 (Tasks 137 and 143 uncounted, no PASS entries),
-and synced ledger/board to 133/10,000 with Blocked: 1. Audit3
+and synced ledger/board to 133/10,000 with Blocked: 1; Task 153
+(Wave 20, uncounted routine merge) merged the Wave 19 branches
+(load v3, restrict M10, webhook/reports UIs, Dart SDK,
+coaching/salon templates) into this canonical v16 tree, appended
+Wave 19 PASS 147-152 (Tasks 145 and 146 uncounted, no PASS
+entries), and synced ledger/board to 139/10,000 with Blocked: 1.
+Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial); launch still gates on the owner
 sitting and items below — decisions in `MERGE-NOTES.md`, suites
@@ -119,8 +125,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (133/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 145; Task 100
+- [x] Board block matches the ledger+books (139/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 153; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

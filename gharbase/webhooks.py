@@ -54,7 +54,8 @@ the delivery id); a receiver that accepts the connection and then
 hangs costs one bounded timeout; DNS answers are validated at
 delivery time, so a hostname that later turns private simply stops
 receiving (failures recorded, endpoint auto-disabled after repeated
-dead deliveries); there is no dashboard UI yet — admin API only.
+dead deliveries); the dashboard Webhooks page (admin only, Task 149)
+drives this same admin API.
 """
 
 from __future__ import annotations

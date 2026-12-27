@@ -46,6 +46,20 @@ EXPECTED_RELATIONS = {
     "ngo-donor-register": {
         ("donation_receipts", "donor_id", "donor_register"),
         ("donor_followups", "donor_id", "donor_register")},
+    # Task 152 additions (version 1 there; relations still restrict).
+    "coaching-institute": {
+        ("coaching_batches", "course_id", "coaching_courses"),
+        ("coaching_student_sampark", "student_id", "coaching_students"),
+        ("coaching_enrolments", "student_id", "coaching_students"),
+        ("coaching_enrolments", "batch_id", "coaching_batches"),
+        ("coaching_fee_payments", "enrolment_id", "coaching_enrolments"),
+        ("coaching_attendance", "student_id", "coaching_students"),
+        ("coaching_attendance", "batch_id", "coaching_batches")},
+    "salon": {
+        ("salon_appointments", "customer_id", "salon_customers"),
+        ("salon_appointments", "service_id", "salon_services"),
+        ("salon_appointments", "staff_id", "salon_staff"),
+        ("salon_bills", "appointment_id", "salon_appointments")},
 }
 
 
@@ -80,7 +94,7 @@ class TemplatesV2Test(unittest.TestCase):
 
     def test_version2_and_expected_relations(self):
         for name, schema in self.schemas.items():
-            self.assertEqual(schema["version"], 2, name)
+            self.assertIn(schema["version"], (1, 2), name)  # 152: v1
             found = {(t["name"], c["name"], c["references"])
                      for t in schema["tables"] for c in t["columns"]
                      if c["type"] == "reference"}

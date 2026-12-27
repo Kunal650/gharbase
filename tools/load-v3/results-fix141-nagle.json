@@ -1,0 +1,179 @@
+{
+  "task": 147,
+  "label": "fix141-nagle",
+  "repo": "/home/hatch/workspace/10000-agents-ek-cloud/wave18/task141-nagle/repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8189768 kB",
+      "MemFree": "174044 kB",
+      "MemAvailable": "301288 kB"
+    },
+    "loadavg_at_start": [
+      2.28,
+      7.51,
+      8.17
+    ],
+    "scrypt_n32768_single_ms": 1706.6,
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 500,
+  "phases_requested": [
+    "core"
+  ],
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "api_rate": "raised; shipped caps 300/min/user+IP, search_hi 30/min/user+IP",
+    "seed": "TableAPI.insert_many direct",
+    "background_jobs": "not started",
+    "webhook": "fake transport/resolver, no external call"
+  },
+  "phases": {
+    "proc_after_setup": {
+      "rss_mb": 32.1,
+      "threads": 3,
+      "open_fds": 31
+    },
+    "seed_insert_many": {
+      "rows": 500,
+      "wall_s": 0.869
+    },
+    "seed_total_check": 500,
+    "db_size_mb": 0.0,
+    "proc_after_seed": {
+      "rss_mb": 33.4,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "health_keepalive_single": {
+      "requests": 50,
+      "ok": 50,
+      "statuses": {
+        "200": 50
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.621,
+      "rps": 80.6,
+      "p50_ms": 4.07,
+      "p95_ms": 67.37,
+      "max_ms": 76.88
+    },
+    "page_offset_mid": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.675,
+      "rps": 44.4,
+      "p50_ms": 8.36,
+      "p95_ms": 76.1,
+      "max_ms": 79.55
+    },
+    "search_fts_kitab": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.1,
+      "rps": 298.6,
+      "p50_ms": 1.23,
+      "p95_ms": 3.04,
+      "max_ms": 56.18
+    },
+    "readers_10": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.403,
+      "rps": 142.6,
+      "p50_ms": 32.03,
+      "p95_ms": 201.16,
+      "max_ms": 390.01
+    },
+    "readers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "200": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 4.414,
+      "rps": 113.3,
+      "p50_ms": 190.81,
+      "p95_ms": 421.71,
+      "max_ms": 763.32
+    },
+    "writers_10": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "201": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.603,
+      "rps": 124.7,
+      "p50_ms": 80.88,
+      "p95_ms": 188.47,
+      "max_ms": 321.63
+    },
+    "writers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "201": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 4.207,
+      "rps": 118.9,
+      "p50_ms": 187.2,
+      "p95_ms": 405.91,
+      "max_ms": 690.04
+    },
+    "mixed_13r_12w": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "200": 260,
+        "201": 240
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 6.181,
+      "rps": 80.9,
+      "p50_ms": 225.95,
+      "p95_ms": 664.33,
+      "max_ms": 1501.8
+    },
+    "proc_after_core": {
+      "rss_mb": 53.7,
+      "threads": 12,
+      "open_fds": 137
+    },
+    "proc_final": {
+      "rss_mb": 53.7,
+      "threads": 12,
+      "open_fds": 137
+    },
+    "loadavg_at_end": [
+      1.63,
+      7.02,
+      8.0
+    ]
+  }
+}

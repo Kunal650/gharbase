@@ -10,7 +10,9 @@
 > (Wave 16, uncounted), and into canonical v13 by the Task 129
 > merge (Wave 17, uncounted routine merge), into canonical v14
 > by the Task 137 merge (Wave 18, uncounted routine merge), and
-> into canonical v15 by the Task 145 merge (Wave 19, uncounted).
+> into canonical v15 by the Task 145 merge (Wave 19, uncounted),
+> and into canonical v16 by the Task 153 merge (Wave 20,
+> uncounted).
 > Applying the label is not a release: no tag exists, nothing has
 > been published or pushed, and there is no public repo yet.
 >
@@ -19,8 +21,8 @@
 >
 > - [x] Wave 10 Audit2 fixes merged into the canonical tree
 >       (Task 81, merge v7; H1/H2 regression re-run by the boss in
->       that tree) and carried into v15 (Task 145), with the full
->       suites re-run green on the v15 tree (see `MERGE-NOTES.md`).
+>       that tree) and carried into v16 (Task 153), with the full
+>       suites re-run green on the v16 tree (see `MERGE-NOTES.md`).
 >       This box alone does not make a release: every box below
 >       must also be honestly ticked.
 > - [ ] Boss clean-clone re-run on the release tree, recorded.
@@ -45,7 +47,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v15, generated board): 133 / 10,000 tasks passed
+This tree (canonical v16, generated board): 139 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 10/24 gate criteria; Audit3 High proved
 fixed in canonical v13 at Task 138, 2 Medium partial)
 (refresh from the generated board at release)

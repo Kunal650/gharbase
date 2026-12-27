@@ -82,7 +82,7 @@ jobs:
         run: python3 tools/open_books.py verify --books public/open-books.jsonl
 
       - name: Secret/PII scanner over the whole tree
-        run: python3 tools/scanner.py .
+        run: git ls-files -z | xargs -0 python3 tools/scanner.py
 
       - name: Secret/PII scanner, launch-gate mode (no exemptions)
-        run: python3 tools/scanner.py --no-exemptions .
+        run: git ls-files -z | xargs -0 python3 tools/scanner.py --no-exemptions

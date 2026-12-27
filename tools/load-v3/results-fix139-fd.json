@@ -1,0 +1,87 @@
+{
+  "task": 147,
+  "label": "fix139-fd",
+  "repo": "/home/hatch/workspace/10000-agents-ek-cloud/wave18/task139-fd-leak/repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8189768 kB",
+      "MemFree": "145348 kB",
+      "MemAvailable": "185052 kB"
+    },
+    "loadavg_at_start": [
+      2.84,
+      7.88,
+      8.3
+    ],
+    "scrypt_n32768_single_ms": 1494.7,
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 1000,
+  "phases_requested": [
+    "fresh"
+  ],
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "api_rate": "raised; shipped caps 300/min/user+IP, search_hi 30/min/user+IP",
+    "seed": "TableAPI.insert_many direct",
+    "background_jobs": "not started",
+    "webhook": "fake transport/resolver, no external call"
+  },
+  "phases": {
+    "proc_after_setup": {
+      "rss_mb": 32.3,
+      "threads": 3,
+      "open_fds": 31
+    },
+    "seed_insert_many": {
+      "rows": 1000,
+      "wall_s": 0.807
+    },
+    "seed_total_check": 1000,
+    "db_size_mb": 0.0,
+    "proc_after_seed": {
+      "rss_mb": 34.5,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "fresh_connection_probe_200": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "200": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 5.715,
+      "rps": 35.0,
+      "p50_ms": 7.72,
+      "p95_ms": 81.97,
+      "max_ms": 164.07,
+      "proc_before": {
+        "rss_mb": 34.5,
+        "threads": 3,
+        "open_fds": 33
+      },
+      "proc_after": {
+        "rss_mb": 34.7,
+        "threads": 3,
+        "open_fds": 33
+      },
+      "fd_delta": 0,
+      "table_reader_conns_retained": 1
+    },
+    "proc_final": {
+      "rss_mb": 34.7,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "loadavg_at_end": [
+      2.48,
+      7.64,
+      8.22
+    ]
+  }
+}

@@ -37,6 +37,7 @@
   <a href="#/keys" data-nav="keys" data-i18n="nav_keys" hidden>API Keys</a>
   <a href="#/jobs" data-nav="jobs" data-i18n="nav_jobs" hidden>काम (Jobs)</a>
   <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
+  <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
 </nav>
@@ -457,12 +458,85 @@
       <ul id="report-failures" class="file-list"></ul>
     </div>
     <div class="card">
-      <h3 data-i18n="report_latest">आख़िरी रिपोर्ट</h3>
-      <pre id="report-latest" aria-live="polite"></pre>
+      <h3 id="report-viewing-title" data-i18n="report_latest">आख़िरी रिपोर्ट</h3>
+      <p class="note" data-i18n="report_privacy_view">नीचे सिर्फ़ गिनती है — किसी row का data, email, फ़ाइल का नाम या छिपे column का नाम इसमें नहीं है।</p>
+      <p class="note" id="report-meta" aria-live="polite"></p>
+      <div class="grid" id="report-summary"></div>
+      <ul id="report-tables" class="file-list"></ul>
+      <p class="note" id="report-skipped" hidden></p>
+      <details id="report-text-details">
+        <summary data-i18n="report_text_label">पूरी रिपोर्ट (Hindi text)</summary>
+        <pre id="report-latest" aria-live="polite"></pre>
+      </details>
       <p class="note" id="report-none" hidden data-i18n="report_none">अभी कोई रिपोर्ट नहीं बनी है।</p>
+      <div class="row-actions">
+        <button type="button" id="report-refresh-btn" class="btn ghost" data-i18n="report_refresh">ताज़ा हालत देखो</button>
+        <button type="button" id="report-download-btn" class="btn ghost" data-i18n="report_download" disabled>रिपोर्ट .txt में download करो</button>
+      </div>
       <h3 data-i18n="report_history">पुरानी रिपोर्ट</h3>
       <ul id="report-history" class="file-list"></ul>
     </div>
+  </section>
+
+  <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
+       The signing secret exists only in the create/rotate response and
+       in the reveal input below; it is never kept in state or list. -->
+  <section id="view-webhooks" class="view" aria-labelledby="webhooks-title" hidden>
+    <h2 id="webhooks-title" tabindex="-1" data-i18n="webhooks_title">Webhook — data बदले तो बाहर सूचना (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="webhooks_note">Table में row बने/बदले/मिटे तो GharBase तुम्हारे बताए पते पर छोटा संदेश भेजेगा। सिर्फ़ https वाला पूरा public पता चलेगा (port 443) — private/local पते (घर का network, localhost) server रोक देगा। सिर्फ़ चुने हुए fields और row की id बाहर जाएगी; hidden column कभी नहीं जाएगा।</p>
+
+    <div id="webhook-secret-reveal" class="card form" hidden>
+      <h3 data-i18n="webhook_secret_title">Signing secret — सिर्फ़ एक बार दिखेगा</h3>
+      <p class="note" id="webhook-secret-warning" data-i18n="webhook_secret_warning">अभी copy करके receiver के पास सुरक्षित रखो। ये secret दोबारा कभी नहीं दिखेगा — खो गया तो नया बनाना पड़ेगा (rotate), और पुराना तुरंत बंद हो जाएगा।</p>
+      <label for="webhook-secret-raw" data-i18n="webhook_secret_label">Secret (copy करो)</label>
+      <input id="webhook-secret-raw" name="webhook_secret_raw" type="text" readonly autocomplete="off">
+      <div class="row-actions">
+        <button type="button" id="webhook-secret-copy-btn" class="btn primary" data-i18n="webhook_secret_copy">Copy करो</button>
+        <button type="button" id="webhook-secret-hide-btn" class="btn ghost" data-i18n="webhook_secret_hide">Copy कर लिया, छिपाओ</button>
+      </div>
+    </div>
+
+    <form id="webhook-form" class="card form" novalidate>
+      <h3 id="webhook-form-title" data-i18n="webhook_create_title">नया webhook बनाओ</h3>
+      <label for="webhook-name" data-i18n="webhook_name">नाम (जैसे dukaan-suchna)</label>
+      <input id="webhook-name" name="webhook_name" type="text" autocomplete="off" maxlength="80" required>
+      <label for="webhook-url" data-i18n="webhook_url">पता (https वाला public पता)</label>
+      <input id="webhook-url" name="webhook_url" type="url" autocomplete="off" spellcheck="false" placeholder="hooks.example.com/gharbase" data-i18n-placeholder="webhook_url_placeholder" aria-describedby="webhook-url-note">
+      <p class="note" id="webhook-url-note" data-i18n="webhook_url_note">पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।</p>
+      <fieldset class="column-row">
+        <legend data-i18n="webhook_events">कब सूचना जाए</legend>
+        <label class="check" for="webhook-event-created">
+          <input id="webhook-event-created" type="checkbox" value="row.created" checked>
+          <span data-i18n="webhook_event_created">नई row बने (row.created)</span>
+        </label>
+        <label class="check" for="webhook-event-updated">
+          <input id="webhook-event-updated" type="checkbox" value="row.updated" checked>
+          <span data-i18n="webhook_event_updated">Row बदले (row.updated)</span>
+        </label>
+        <label class="check" for="webhook-event-deleted">
+          <input id="webhook-event-deleted" type="checkbox" value="row.deleted" checked>
+          <span data-i18n="webhook_event_deleted">Row मिटे (row.deleted)</span>
+        </label>
+      </fieldset>
+      <label for="webhook-tables" data-i18n="webhook_tables">किन tables पर (comma से अलग करो; खाली = सभी tables)</label>
+      <input id="webhook-tables" name="webhook_tables" type="text" autocomplete="off" spellcheck="false" placeholder="grahak, orders">
+      <label for="webhook-fields" data-i18n="webhook_fields">कौन-से fields बाहर जाएँ (comma से अलग करो; खाली = सिर्फ़ id)</label>
+      <input id="webhook-fields" name="webhook_fields" type="text" autocomplete="off" spellcheck="false" placeholder="naam, kul" aria-describedby="webhook-fields-note">
+      <p class="note" id="webhook-fields-note" data-i18n="webhook_fields_note">जितने कम fields, उतना सुरक्षित। Hidden column चुन भी लो तो कभी बाहर नहीं जाएगा।</p>
+      <label class="check" for="webhook-enabled">
+        <input id="webhook-enabled" name="webhook_enabled" type="checkbox" checked>
+        <span data-i18n="webhook_enabled">चालू रखो</span>
+      </label>
+      <div class="row-actions">
+        <button type="submit" class="btn primary" id="webhook-submit" data-i18n="webhook_create_btn">Webhook बनाओ</button>
+        <button type="button" class="btn ghost" id="webhook-cancel-edit" data-i18n="webhook_cancel_edit" hidden>बदलाव रद्द करो</button>
+      </div>
+    </form>
+
+    <h3 data-i18n="webhooks_list_title">तुम्हारे webhook</h3>
+    <p class="note" id="webhooks-counts" aria-live="polite"></p>
+    <ul id="webhooks-list" class="file-list" aria-live="polite"></ul>
+    <p id="webhooks-empty" class="note" hidden data-i18n="webhooks_empty">अभी कोई webhook नहीं है। ऊपर पहला बनाओ — जब तक कोई webhook नहीं, बाहर कोई call नहीं जाती।</p>
   </section>
 
   <!-- Account security (Task 91): Task 75 routes in the dashboard -->

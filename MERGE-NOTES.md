@@ -1,79 +1,67 @@
-# Merge v15 notes — Task 145 (Wave 19, 2026-12-27, UNCOUNTED)
+# Merge v16 notes — Task 153 (Wave 20, 2026-12-27, UNCOUNTED)
 
-Canonical v15 built from canonical v14
-(`wave18/task137-merge-v14/repo`, board 127/10,000, Blocked: 1),
-merging Wave 18 branches 139 fd-leak pool, 140 indexed
-`search_hi`, 141 Nagle fix, 142 webhook retry audit, 144 pilot
-demo refresh (all based on v13; 3-way merge vs that base).
-Routine merge, **uncounted** under the Task 120 padding-audit
-rule. Nothing published, pushed, or spent; no GitHub repo
-exists. Users 0, revenue ₹0, cost ₹0. v2–v14 notes kept
-alongside.
+Canonical v16 built from canonical v15
+(`wave19/task145-merge-v15/repo`, board 133/10,000, Blocked: 1),
+merging Wave 19 branches 147 load v3 (script/report/results into
+`tools/load-v3/`), 148 restrict M10, 149 webhook UI, 150 reports
+UI, 151 Dart SDK, 152 coaching/salon templates (148–152 based on
+v14; 3-way merge vs that base). 273 files. Routine merge,
+**uncounted** under the Task 120 padding-audit rule. Nothing
+published, pushed, or spent by this task. Users 0, revenue ₹0,
+cost ₹0. v2–v15 notes kept alongside.
 
 ## Board (generated, not typed)
 
-**133 / 10,000 tasks passed (1.33%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1** — ledger 243 entries, head
-`6d9a878a054f`. Wave 18 Tasks 138–142, 144 appended as
-ASSIGNED+PASS via `ledger.append_entry` from the boss verdicts
-in `WAVE18-REPORT.md`. Tasks 137 (merge v14) and 143
-(clean-clone v13) are uncounted and have no PASS entries; this
-merge (Task 145) likewise. Board counts PASS only; Task 100
-stays BLOCKED. BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly #1/
+**139 / 10,000 tasks passed (1.39%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1** — ledger 255 entries, head
+`93479cc120d8`. Wave 19 Tasks 147–152 appended as ASSIGNED+PASS
+via `ledger.append_entry` from the boss verdicts in
+`WAVE19-REPORT.md`. Tasks 145 (merge v15) and 146 (clean-clone
+v14) are uncounted and have no PASS entries; this merge
+(Task 153) likewise. Board counts PASS only; Task 100 stays
+BLOCKED. BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly #1/
 HEAD-ANCHORS regenerated.
 
 ## Merge decisions
 
-- fd leak (139) + `search_hi` index (140): both touched
-  `gharbase/table_api.py`; 3-way merge clean (reader pool +
-  folded shadow/FTS union). Hindi guide 08 and README search
-  limits taken from 140.
-- Nagle (141) + webhook audit (142): both touched
-  `gharbase/app.py`; 3-way clean. CHANGELOG conflict (both
-  branches added a Wave 18 section against v13, v14 already had
-  Wave 17 on top) resolved as one unified Wave 18 section above
-  Wave 17, keeping both branch entries verbatim in substance.
-- Pilot demo (144): taken, then synced to v15 truth — its
-  "templates v2 not merged / Audit3 re-audit owed" lines were
-  true on its v13 base and false here (templates v2 merged in
-  v14, re-audit Task 138 done); demo script, checklists and
-  pilot READMEs now say so, and that the v15 clean-clone is
-  still owed. Guide 06 recovery-code correction kept.
+- Restrict M10 (148): `gharbase/app.py` + `table_api.py` 3-way
+  clean against v15's fd-pool/indexed-search changes.
+- Webhook UI (149) + reports UI (150): both touched dashboard
+  `app.js`/`index.html` and `tests/qa_dashboard_http.py`.
+  index.html and QA merged clean; app.js had 3 conflicts, all
+  additive i18n string blocks inserted at the same point —
+  resolved as union (webhook strings + report strings, all
+  three languages; static key-set check green). No check
+  weakened.
+- Dart SDK (151) and templates (152): new files taken as-is;
+  template test enumerations updated by the branch kept.
+- Load v3 (147): script, report and result JSONs kept under
+  `tools/load-v3/`; its "merged-tree re-run owed" line stays
+  true until Wave 20 Task 155.
+- CHANGELOG: five branch Wave 19 sections unified into one,
+  with load v3 and clean-clone entries added.
 - README/LAUNCH-GATE/VERSIONING/release draft/FAQ synced to
-  v15/133; Audit3 closure (Task 138) recorded, launch still
-  gated on the owner sitting and remaining gate items.
+  v16/139; README QA count corrected 206 → 224.
 
-## Merge-found fixes
+## Suites (all run locally on the final tree, no red suite)
 
-Full app suite first run: 700 tests, 3 failures, all fixed
-without weakening a check:
-
-1. Hooks event order: with the Task 126 worker pool, one hook
-   could see `row.updated` before `row.created` under load
-   (reproduced in the suite). Hooks now run one FIFO worker per
-   hook — per-hook dispatch order, different hooks in parallel
-   up to `max_concurrent`, registry-wide queue cap unchanged;
-   a timed-out zombie remains the documented exception.
-   Regression test added (50-event burst order).
-2. Guide 06 doc test still asserted the pre-Task-123 claim
-   that a used recovery code works again after restore; Task
-   144 had corrected the guide. Test now asserts the true
-   semantics (enrolment rolls back, all recovery codes revoked)
-   and that the old claim is absent.
-3. README Hindi-docs list edit broke an exact-phrase doc test;
-   wording restored to keep the phrase, guides 22–24 added.
-
-## Suites
-
-Full README verify block re-run on this tree plus pilot demo
-and rehearsal; exact counts in the Task 145 handoff to the
-boss. No check weakened.
+- App tests **724/724 OK** · dashboard static **415 PASS** ·
+  live QA **224/224**
+- Tools **134/134** · pilot **11/11** + `pilot/demo.py` PASS
+  (demo-data removed) + `pilot/rehearse_demo.py` all PASS
+- Python SDK **32/32** · JS SDK **42/42** · conformance
+  **Python 83/83, JS 82/82**, keep-alive FIXED, `message_hi`
+  present · Dart conformance **102/102** (compile NOT proven —
+  no Dart on this machine)
+- Templates **ALL VALID (8)** · claims **0 forbidden in 98 docs**
+- `generate_public --verify/--check` OK · `build_public
+  --verify/--check` OK · decisions 10 OK · open-books ₹0/₹0/0
+- Scanner clean incl. `--no-exemptions`
 
 ## Remaining blockers
 
-Launch gate NOT PASSED: Kunal650 identity, repo/author/
-copyright, IP India check, contact activation, boss
-clean-clone of v15 (Task 146), first Actions run, git-history
-scan, launch decision. Task 100 BLOCKED 10/24; phone/
-screen-reader owed. Audit3 partials: restrict cross-owner
-oracle (Task 148); `search_hi` perf fixed in this tree.
+Launch gate NOT PASSED: IP India trademark check, dedicated
+contact email, boss clean-clone of v16 (Task 154), merged-tree
+load re-run (Task 155), first Actions run on this tree,
+phone/screen-reader tests, launch decision. Task 100 BLOCKED
+10/24. Dart compile owed on a Dart machine.

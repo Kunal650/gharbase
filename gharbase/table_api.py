@@ -1449,17 +1449,77 @@ class TableAPI:
                                  bypass_owner=actor.is_admin)
 
     def delete(self, name: str, row_id: Any, actor: Actor,
-               effects_out: list | None = None) -> bool:
+               effects_out: list | None = None,
+               force: bool = False) -> bool:
+        """Delete a row, honouring reference on_delete rules.
+
+        Audit3 M10 (restrict oracle/DoS): a member deleting their own
+        row is refused generically while ANY restrict reference points
+        at it -- including another owner's child, which both oracles
+        that a reference exists and can block the delete forever.
+        Integrity forbids removing that refusal (the alternative is a
+        dangling reference or silently mutating another owner's row),
+        so the oracle is minimised instead: the error names no table,
+        row, owner or count, and the refusal is audit-logged by the
+        caller. The DoS half is closed by ``force``: an ADMIN may
+        force-delete, which nullifies nullable restrict references
+        (reported via effects_out, action="force_nullified") in the
+        same transaction. Required restrict references are never
+        nullified or cascade-deleted silently -- force refuses with
+        per-table counts (admin-only detail) so the admin can
+        reassign or delete those child rows explicitly first.
+        """
         with self._lock:
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write", existing_row=True)
+            if force and not actor.is_admin:
+                # Checked before any row/reference probe so a member
+                # learns nothing about existence from the refusal.
+                raise PermissionDenied(
+                    "only an admin can force-delete a referenced row")
             rid = self._validate_row_id(row_id)
             where, params = self._write_owner_clause(meta, actor)
+            force_children = []
+            if force:
+                own = self._conn.execute(
+                    f"SELECT 1 FROM {_quote(name)} "
+                    f"WHERE \"id\" = ? AND {where}",
+                    [rid] + params).fetchone()
+                if not own:
+                    raise NotFound("row not found")
+                required_counts: dict[str, int] = {}
+                for ref_table, ref_col in self._referencing_columns(name):
+                    if ref_col.on_delete != "restrict":
+                        continue
+                    try:
+                        kids = self._conn.execute(
+                            f"SELECT \"id\", \"owner_id\" FROM "
+                            f"{_quote(ref_table)} "
+                            f"WHERE {_quote(ref_col.name)} = ?",
+                            (rid,)).fetchall()
+                    except sqlite3.Error:
+                        raise ValidationError(
+                            "corrupt table registry") from None
+                    if kids and ref_col.required:
+                        required_counts[ref_table] = \
+                            required_counts.get(ref_table, 0) + len(kids)
+                    force_children.extend(
+                        (ref_table, ref_col.name, k["id"], k["owner_id"])
+                        for k in kids)
+                if required_counts:
+                    detail = ", ".join(
+                        f"{t}: {n}" for t, n in
+                        sorted(required_counts.items()))
+                    raise ConflictError(
+                        "force delete refused: required references "
+                        f"still point here ({detail}); reassign or "
+                        "delete those rows first")
             # Task 110 restrict: refuse while any restrict reference
             # points here. Generic message: no referencing table, row
             # or owner is revealed to the deleter.
-            for ref_table, ref_col in self._referencing_columns(name):
+            for ref_table, ref_col in ([] if force else
+                                       self._referencing_columns(name)):
                 if ref_col.on_delete != "restrict":
                     continue
                 try:
@@ -1504,9 +1564,19 @@ class TableAPI:
                     for k in kids)
             try:
                 with self._conn:
+                    for ref_table, col_name, kid, _o in force_children:
+                        self._conn.execute(
+                            f"UPDATE {_quote(ref_table)} SET "
+                            f"{_quote(col_name)} = NULL, "
+                            f"\"updated_at\" = ? WHERE \"id\" = ?",
+                            (_now_iso(), kid))
                     cur = self._conn.execute(
                         f"DELETE FROM {_quote(name)} WHERE \"id\" = ? AND {where}",
                         [rid] + params)
+                    if not cur.rowcount:
+                        # Roll back any force-nullify above: never
+                        # mutate children for a row not deleted.
+                        raise NotFound("row not found")
                     if cur.rowcount:
                         for ref_table, _c, kid, _o in set_null_children:
                             self._conn.execute(
@@ -1525,8 +1595,12 @@ class TableAPI:
             if effects_out is not None:
                 effects_out.extend(
                     {"table": t, "column": c, "row_id": kid,
-                     "owner_id": owner}
+                     "owner_id": owner, "action": "set_null"}
                     for t, c, kid, owner in set_null_children)
+                effects_out.extend(
+                    {"table": t, "column": c, "row_id": kid,
+                     "owner_id": owner, "action": "force_nullified"}
+                    for t, c, kid, owner in force_children)
             return True
 
     # -- internals ----------------------------------------------------------
@@ -1711,7 +1785,8 @@ class TableAPI:
         """(table, Column) pairs whose reference points at target."""
         out = []
         rows = self._conn.execute(
-            'SELECT "table_name", "name", "on_delete" FROM "gb_columns" '
+            'SELECT "table_name", "name", "on_delete", "required" '
+            'FROM "gb_columns" '
             'WHERE "type" = ? AND "references_table" = ?',
             ("reference", target)).fetchall()
         for r in rows:
@@ -1730,6 +1805,7 @@ class TableAPI:
                 raise ValidationError("corrupt table registry")
             out.append((r["table_name"], Column(
                 name=r["name"], type="reference", references=target,
+                required=bool(r["required"]),
                 on_delete=r["on_delete"])))
         return out
 

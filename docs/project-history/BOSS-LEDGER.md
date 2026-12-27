@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **139 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **144 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -165,11 +165,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 150 | Dashboard engineer | Scheduled reports UI | wave19/task150-reports-ui/ | PASS (boss re-ran 7/7 tests) | 2026-12-27 |
 | 151 | SDK engineer | Dart SDK | wave19/task151-dart-sdk/ | PASS (boss re-ran conformance 102/102; Dart compile owed) | 2026-12-27 |
 | 152 | Template engineer | Coaching + salon templates | wave19/task152-templates-new/ | PASS (boss re-ran validator 8/8) | 2026-12-27 |
-| 153 | Merge engineer | Merge v16 (UNCOUNTED) | wave20/task153-merge-v16/ | RUNNING | 2026-12-27 |
-| 154 | QA engineer | Clean-clone v16 (UNCOUNTED) | wave20/task154-clean-clone/ | RUNNING | 2026-12-27 |
-| 155 | QA engineer | Load v4 merged tree | wave20/task155-load-v4/ | RUNNING | 2026-12-27 |
-| 156 | Dashboard engineer | Force-delete UI | wave20/task156-force-ui/ | RUNNING | 2026-12-27 |
-| 157 | SDK engineer | Go SDK | wave20/task157-go-sdk/ | RUNNING | 2026-12-27 |
-| 158 | Template engineer | Restaurant + tailor templates | wave20/task158-templates/ | RUNNING | 2026-12-27 |
-| 159 | Docs writer | Hindi demo video script pack | wave20/task159-demo-video/ | RUNNING | 2026-12-27 |
+| 153 | Merge engineer | Merge v16 (UNCOUNTED) | wave20/task153-merge-v16/ | DONE-UNCOUNTED (canonical v16 board 139) | 2026-12-27 |
+| 154 | QA engineer | Clean-clone v16 (UNCOUNTED) | wave20/task154-clean-clone/ | DONE-UNCOUNTED (v15 rehearsal 39/39 green) | 2026-12-27 |
+| 155 | QA engineer | Load v4 merged tree | wave20/task155-load-v4/ | PASS (merged load shapes proven) | 2026-12-27 |
+| 156 | Dashboard engineer | Force-delete UI | wave20/task156-force-ui/ | PASS (force-delete UI 6/6) | 2026-12-27 |
+| 157 | SDK engineer | Go SDK | wave20/task157-go-sdk/ | PASS (Go SDK conformance 104/104; compile owed) | 2026-12-27 |
+| 158 | Template engineer | Restaurant + tailor templates | wave20/task158-templates/ | PASS (validator 10/10 templates) | 2026-12-27 |
+| 159 | Docs writer | Hindi demo video script pack | wave20/task159-demo-video/ | PASS (Hindi demo video pack, claims 0) | 2026-12-27 |
 | 160 | Transparency engineer | Weekly W53 final pack | wave20/task160-weekly/ | DONE-UNCOUNTED (W53 draft, final 2027-01-04) | 2026-12-27 |
+| 161 | Merge engineer | Merge v17 (UNCOUNTED) | wave21/task161-merge-v17/ | RUNNING | 2026-12-27 |
+| 162 | QA engineer | Clean-clone v17 (UNCOUNTED) | wave21/task162-clean-clone/ | RUNNING | 2026-12-27 |
+| 163 | Platform engineer | CI flaky-test hardening | wave21/task163-ci-flaky/ | RUNNING | 2026-12-27 |
+| 164 | Docs writer | Repo-live docs sync | wave21/task164-repo-docs/ | RUNNING | 2026-12-27 |
+| 165 | SDK engineer | PHP SDK | wave21/task165-php-sdk/ | RUNNING | 2026-12-27 |
+| 166 | Template engineer | Pharmacy-safe + gym templates | wave21/task166-templates/ | RUNNING | 2026-12-27 |
+| 167 | Dashboard engineer | Board page polish | wave21/task167-board-ui/ | RUNNING | 2026-12-27 |
+| 168 | QA engineer | Browser click-through v16 | wave21/task168-browser-qa/ | RUNNING | 2026-12-27 |
