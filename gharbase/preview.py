@@ -1,0 +1,358 @@
+"""Safe file-preview metadata (Wave 12, Task 94 of 10,000).
+
+Header-only parsing with the standard library. Nothing here decodes
+an image, renders a PDF, or executes anything: dimensions and format
+come from fixed header fields, text is returned capped (plain text for
+``textContent`` rendering plus an HTML-escaped twin), and PDF facts
+come from bounded pattern scans. When a fact cannot be read safely it
+is reported as ``None`` with an honest note instead of guessed.
+
+Deliberate non-features: no thumbnails (that needs an image decoder),
+no EXIF beyond orientation (GPS/camera data is never surfaced), no PDF
+text extraction (compressed streams are not inflated here).
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import re
+import struct
+import zipfile
+from typing import BinaryIO, Optional
+
+__all__ = ["preview_metadata", "TEXT_PREVIEW_CHARS", "HEAD_BYTES"]
+
+HEAD_BYTES = 256 * 1024          # image headers live far inside this
+TEXT_PREVIEW_CHARS = 4000
+TEXT_READ_BYTES = 64 * 1024
+CSV_PREVIEW_ROWS = 20
+CSV_PREVIEW_COLS = 12
+CSV_CELL_CHARS = 120
+PDF_SCAN_CAP = 16 * 1024 * 1024  # uploads are capped at 10 MiB anyway
+MAX_DIMENSION = 100_000
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+_TEXT_EXTS = {".txt", ".md"}
+_ARCHIVE_EXTS = {".zip", ".docx", ".xlsx"}
+
+
+def _dims(width, height):
+    if not (1 <= width <= MAX_DIMENSION
+            and 1 <= height <= MAX_DIMENSION):
+        return None
+    return {"width": width, "height": height,
+            "megapixels": round(width * height / 1_000_000, 2)}
+
+
+def _png(head: bytes) -> Optional[dict]:
+    if len(head) < 33 or not head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    if head[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", head[16:24])
+    dims = _dims(width, height)
+    if dims is None:
+        return None
+    color_types = {0: "grayscale", 2: "rgb", 3: "palette",
+                   4: "grayscale+alpha", 6: "rgba"}
+    return {"format": "png", **dims, "bit_depth": head[24],
+            "color": color_types.get(head[25], "unknown"),
+            "interlaced": head[28] == 1}
+
+
+def _jpeg_orientation(head: bytes) -> Optional[int]:
+    """EXIF orientation only (1-8); nothing else is read from EXIF."""
+    idx = head.find(b"Exif\x00\x00")
+    if idx < 0:
+        return None
+    tiff = head[idx + 6: idx + 6 + 512]
+    if len(tiff) < 8:
+        return None
+    if tiff[:2] == b"II":
+        endian = "<"
+    elif tiff[:2] == b"MM":
+        endian = ">"
+    else:
+        return None
+    try:
+        ifd_off = struct.unpack(endian + "I", tiff[4:8])[0]
+        if ifd_off + 2 > len(tiff):
+            return None
+        count = struct.unpack(
+            endian + "H", tiff[ifd_off:ifd_off + 2])[0]
+        for i in range(min(count, 64)):
+            entry = tiff[ifd_off + 2 + i * 12: ifd_off + 14 + i * 12]
+            if len(entry) < 12:
+                break
+            tag, _typ = struct.unpack(endian + "HH", entry[:4])
+            if tag == 0x0112:  # Orientation
+                value = struct.unpack(endian + "H", entry[8:10])[0]
+                return value if 1 <= value <= 8 else None
+    except struct.error:
+        return None
+    return None
+
+
+def _jpeg(head: bytes) -> Optional[dict]:
+    if len(head) < 4 or not head.startswith(b"\xff\xd8"):
+        return None
+    pos = 2
+    progressive = False
+    while pos + 4 <= len(head):
+        if head[pos] != 0xFF:
+            return None
+        marker = head[pos + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        if marker == 0xDA:  # start of scan: header facts are over
+            break
+        length = struct.unpack(">H", head[pos + 2:pos + 4])[0]
+        if length < 2 or pos + 2 + length > len(head) + 2:
+            # Segment runs past our head window; dimensions unknown.
+            if marker in (0xC0, 0xC1, 0xC2):
+                break
+            return None
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                      0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if length < 8:
+                return None
+            seg = head[pos + 4: pos + 2 + length]
+            height, width = struct.unpack(">HH", seg[1:5])
+            dims = _dims(width, height)
+            if dims is None:
+                return None
+            progressive = marker == 0xC2
+            result = {"format": "jpeg", **dims,
+                      "bit_depth": seg[0],
+                      "components": seg[5] if len(seg) > 5 else None,
+                      "progressive": progressive}
+            orientation = _jpeg_orientation(head)
+            if orientation is not None:
+                result["exif_orientation"] = orientation
+            return result
+        pos += 2 + length
+    return None
+
+
+def _gif(head: bytes) -> Optional[dict]:
+    if len(head) < 13 or head[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    width, height = struct.unpack("<HH", head[6:10])
+    dims = _dims(width, height)
+    if dims is None:
+        return None
+    return {"format": "gif", **dims,
+            "version": head[3:6].decode("ascii")}
+
+
+def _webp(head: bytes) -> Optional[dict]:
+    if len(head) < 21 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+        return None
+    chunk = head[12:16]
+    if chunk == b"VP8X" and len(head) >= 30:
+        flags = head[20]
+        width = int.from_bytes(head[24:27], "little") + 1
+        height = int.from_bytes(head[27:30], "little") + 1
+        dims = _dims(width, height)
+        if dims is None:
+            return None
+        return {"format": "webp", **dims, "kind": "extended",
+                "animated": bool(flags & 0x02),
+                "has_alpha": bool(flags & 0x10)}
+    if chunk == b"VP8L" and len(head) >= 25 and head[20] == 0x2F:
+        bits = int.from_bytes(head[21:25], "little")
+        dims = _dims((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+        if dims is None:
+            return None
+        return {"format": "webp", **dims, "kind": "lossless"}
+    if chunk == b"VP8 " and len(head) >= 30 \
+            and head[23:26] == b"\x9d\x01\x2a":
+        width = struct.unpack("<H", head[26:28])[0] & 0x3FFF
+        height = struct.unpack("<H", head[28:30])[0] & 0x3FFF
+        dims = _dims(width, height)
+        if dims is None:
+            return None
+        return {"format": "webp", **dims, "kind": "lossy"}
+    return None
+
+
+_IMAGE_PARSERS = {".png": _png, ".jpg": _jpeg, ".jpeg": _jpeg,
+                  ".gif": _gif, ".webp": _webp}
+
+
+def _text_preview(handle: BinaryIO, size: int) -> dict:
+    handle.seek(0)
+    raw = handle.read(TEXT_READ_BYTES)
+    text = raw.decode("utf-8-sig", errors="replace")
+    # Control characters (other than tab/newline) never reach the UI.
+    text = "".join(ch for ch in text
+                   if ch in "\t\n\r" or ord(ch) >= 0x20)
+    truncated = len(text) > TEXT_PREVIEW_CHARS or size > len(raw)
+    shown = text[:TEXT_PREVIEW_CHARS]
+    return {
+        "format": "text",
+        "text": shown,
+        "text_html_escaped": html.escape(shown),
+        "truncated": truncated,
+        "preview_chars": len(shown),
+    }
+
+
+def _csv_preview(handle: BinaryIO, size: int) -> dict:
+    base = _text_preview(handle, size)
+    rows = []
+    try:
+        reader = csv.reader(io.StringIO(base["text"]))
+        for row in reader:
+            rows.append([cell[:CSV_CELL_CHARS]
+                         for cell in row[:CSV_PREVIEW_COLS]])
+            if len(rows) >= CSV_PREVIEW_ROWS:
+                break
+    except csv.Error:
+        rows = []
+    base.update({"format": "csv", "rows": rows,
+                 "rows_shown": len(rows)})
+    return base
+
+
+_PDF_PAGE_RE = re.compile(rb"/Type\s*/Page(?![a-zA-Z])")
+_PDF_COUNT_RE = re.compile(rb"/Type\s*/Pages\b[^>]{0,200}?/Count\s+(\d+)")
+_PDF_MEDIABOX_RE = re.compile(
+    rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]")
+
+
+def _pdf_literal(raw: bytes) -> Optional[str]:
+    """Decode a PDF literal string body; capped, control-free."""
+    out = bytearray()
+    i = 0
+    while i < len(raw) and len(out) < 200:
+        byte = raw[i]
+        if byte == 0x5C and i + 1 < len(raw):  # backslash escape
+            nxt = raw[i + 1]
+            mapping = {ord("n"): 10, ord("r"): 13, ord("t"): 9,
+                       ord("("): 40, ord(")"): 41, ord("\\"): 92}
+            if nxt in mapping:
+                out.append(mapping[nxt])
+                i += 2
+                continue
+            i += 1
+            continue
+        out.append(byte)
+        i += 1
+    if out.startswith(b"\xfe\xff"):
+        text = bytes(out[2:]).decode("utf-16-be", errors="replace")
+    else:
+        text = bytes(out).decode("latin-1", errors="replace")
+    text = "".join(ch for ch in text if ord(ch) >= 0x20).strip()
+    return text or None
+
+
+def _pdf_preview(handle: BinaryIO, size: int) -> dict:
+    handle.seek(0)
+    head = handle.read(1024)
+    version = None
+    match = re.match(rb"%PDF-(\d+\.\d+)", head)
+    if match:
+        version = match.group(1).decode("ascii")
+    # Bounded whole-file scan (uploads cap at 10 MiB). Compressed
+    # object streams hide page objects: then counts stay None.
+    handle.seek(0)
+    data = handle.read(min(size, PDF_SCAN_CAP))
+    page_objects = len(_PDF_PAGE_RE.findall(data))
+    declared = None
+    count_match = _PDF_COUNT_RE.search(data)
+    if count_match:
+        value = int(count_match.group(1))
+        if 0 < value <= 100_000:
+            declared = value
+    page_count = declared or (page_objects or None)
+    first_page = None
+    box = _PDF_MEDIABOX_RE.search(data)
+    if box:
+        try:
+            x0, y0, x1, y1 = (float(v) for v in box.groups())
+            width_pt, height_pt = abs(x1 - x0), abs(y1 - y0)
+            if 0 < width_pt <= 100_000 and 0 < height_pt <= 100_000:
+                first_page = {
+                    "width_pt": round(width_pt, 1),
+                    "height_pt": round(height_pt, 1),
+                    "width_mm": round(width_pt * 25.4 / 72, 1),
+                    "height_mm": round(height_pt * 25.4 / 72, 1),
+                }
+        except ValueError:
+            first_page = None
+    info = {}
+    for key in (b"Title", b"Author"):
+        found = re.search(rb"/" + key + rb"\s*\(([^)]{0,400})\)", data)
+        if found:
+            value = _pdf_literal(found.group(1))
+            if value:
+                info[key.decode("ascii").lower()] = value
+    return {
+        "format": "pdf",
+        "pdf_version": version,
+        "page_count": page_count,
+        "page_count_note": None if page_count else
+            "page objects are compressed or unreadable; "
+            "count not guessed",
+        "first_page": first_page,
+        "encrypted": b"/Encrypt" in data,
+        **info,
+    }
+
+
+def _archive_preview(handle: BinaryIO, extension: str) -> dict:
+    try:
+        with zipfile.ZipFile(handle) as archive:
+            entries = archive.infolist()
+            return {
+                "format": extension.lstrip("."),
+                "entry_count": len(entries),
+                "uncompressed_bytes": sum(e.file_size for e in entries),
+            }
+    except (zipfile.BadZipFile, OSError, RuntimeError):
+        return {"format": extension.lstrip("."),
+                "entry_count": None,
+                "note": "archive listing could not be read"}
+
+
+def preview_metadata(record, handle: BinaryIO) -> dict:
+    """Preview facts for one jailed file. ``record`` is a FileRecord;
+    ``handle`` an open binary stream positioned anywhere."""
+    base = {
+        "id": record.id,
+        "original_name": record.original_name,
+        "extension": record.extension,
+        "content_type": record.content_type,
+        "size": record.size,
+        "created_at": record.created_at,
+    }
+    ext = record.extension
+    if ext in _IMAGE_EXTS:
+        handle.seek(0)
+        head = handle.read(HEAD_BYTES)
+        parsed = _IMAGE_PARSERS[ext](head)
+        if parsed is None:
+            return {**base, "preview_available": False,
+                    "kind": "image",
+                    "note": "image header could not be read; "
+                            "dimensions not guessed"}
+        return {**base, "preview_available": True, "kind": "image",
+                **parsed}
+    if ext in _TEXT_EXTS:
+        return {**base, "preview_available": True, "kind": "text",
+                **_text_preview(handle, record.size)}
+    if ext == ".csv":
+        return {**base, "preview_available": True, "kind": "csv",
+                **_csv_preview(handle, record.size)}
+    if ext == ".pdf":
+        return {**base, "preview_available": True, "kind": "pdf",
+                **_pdf_preview(handle, record.size)}
+    if ext in _ARCHIVE_EXTS:
+        return {**base, "preview_available": True, "kind": "archive",
+                **_archive_preview(handle, ext)}
+    return {**base, "preview_available": False, "kind": "other",
+            "note": "no preview for this file type; download it instead"}

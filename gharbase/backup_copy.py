@@ -1,0 +1,201 @@
+"""Task 119: backup ki dusri copy — USB / dusri disk / dusre folder me.
+
+Operator khud destination folder chunta hai (CLI --to). Tool:
+- source backup ko KABHI delete/move nahi karta, sirf padhta hai;
+- copy ke baad SHA-256 hash mila kar verify karta hai — hash na mile to
+  aadhi copy hata kar Hindi me saaf failure deta hai;
+- destination me retention: sirf gharbase-backup-*.zip/.gbenc naam wali
+  purani copies me se naye N rakhta hai, baaki files ko haath nahi lagata;
+- symlink care: source symlink, destination folder symlink, ya destination
+  file symlink ho to mana — copy chupke se kahin aur nahi jayegi;
+- maujooda alag file overwrite nahi hoti.
+
+Plain backup encrypted nahi hota: dusri copy bhi private jagah rakho.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+_COPY_NAME_RE = re.compile(
+    r"^gharbase-backup-(scheduled-)?[0-9TZ.\-]+\.(zip|gbenc)$")
+_ALLOWED_SUFFIXES = (".zip", ".gbenc")
+
+
+class BackupCopyError(Exception):
+    """Hindi-first failure; message_hi dashboard/CLI dono ke liye."""
+
+    def __init__(self, message_hi: str, message_en: str = ""):
+        super().__init__(message_hi)
+        self.message_hi = message_hi
+        self.message_en = message_en or message_hi
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def copy_backup(source: str | Path, dest_dir: str | Path,
+                keep: int = 7) -> dict:
+    """Copy one backup file to dest_dir, verify hash, apply retention.
+
+    Returns {source, destination, bytes, sha256, already_present,
+    pruned: [names]}. Raises BackupCopyError (Hindi) on any refusal;
+    the source file is never modified or deleted.
+    """
+    if not isinstance(keep, int) or isinstance(keep, bool) \
+            or not 1 <= keep <= 100:
+        raise BackupCopyError(
+            "कितनी copies रखनी हैं, वह 1 से 100 के बीच होना चाहिए।",
+            "keep must be between 1 and 100.")
+    src = Path(source)
+    if src.is_symlink():
+        raise BackupCopyError(
+            "Backup file एक link (symlink) है, असली file नहीं — "
+            "सुरक्षा के लिए copy नहीं की गई। असली backup file का "
+            "रास्ता दीजिए।",
+            "Source is a symlink; refusing to copy.")
+    if not src.is_file():
+        raise BackupCopyError(
+            f"Backup file नहीं मिली: {src} — पहले backup बनाइए, "
+            "फिर copy कीजिए। कुछ copy नहीं हुआ।",
+            f"Backup file not found: {src}")
+    if src.suffix.lower() not in _ALLOWED_SUFFIXES:
+        raise BackupCopyError(
+            "यह backup file नहीं लगती (.zip या .gbenc होना चाहिए)। "
+            "कुछ copy नहीं हुआ।",
+            "Source must be a .zip or .gbenc backup.")
+
+    dest = Path(dest_dir)
+    # Symlink care: destination folder khud link ho to mana — operator
+    # ko asli jagah dikhni chahiye, copy chupke se kahin aur na jaye.
+    if dest.is_symlink():
+        raise BackupCopyError(
+            "दूसरा folder एक link (symlink) है — असली folder का "
+            "रास्ता दीजिए ताकि copy वहीं जाए जहाँ आप समझते हैं।",
+            "Destination folder is a symlink; refusing.")
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise BackupCopyError(
+            f"दूसरा folder नहीं बन पाया ({dest}): {exc} — USB लगी "
+            "है? जगह खाली है? कुछ copy नहीं हुआ, असली backup "
+            "सुरक्षित है।",
+            f"Cannot create destination folder: {exc}") from exc
+    if not dest.is_dir():
+        raise BackupCopyError(
+            f"दूसरी जगह folder नहीं है: {dest} — कुछ copy नहीं हुआ।",
+            "Destination is not a folder.")
+
+    src_resolved = src.resolve()
+    dest_resolved = dest.resolve()
+    final = dest_resolved / src.name
+    if final == src_resolved:
+        raise BackupCopyError(
+            "दूसरा folder वही है जहाँ backup पहले से है — copy का "
+            "कोई मतलब नहीं। USB या दूसरी disk का folder चुनिए।",
+            "Destination is the source folder itself.")
+    if final.is_symlink():
+        raise BackupCopyError(
+            "दूसरे folder में उसी नाम की एक link file है — सुरक्षा "
+            "के लिए copy नहीं की गई। वह link हटाकर फिर कोशिश "
+            "कीजिए। असली backup सुरक्षित है।",
+            "Destination file is a symlink; refusing.")
+
+    src_hash = _sha256(src_resolved)
+    size = src_resolved.stat().st_size
+    already = False
+    if final.is_file():
+        if _sha256(final) == src_hash:
+            already = True
+        else:
+            raise BackupCopyError(
+                f"दूसरे folder में '{src.name}' नाम की अलग file "
+                "पहले से है — उसे मिटाकर ऊपर नहीं लिखा जाएगा। "
+                "नाम बदलिए या वह file हटाकर फिर कोशिश कीजिए। "
+                "असली backup सुरक्षित है।",
+                "A different file with the same name exists at "
+                "destination; refusing to overwrite.")
+
+    if not already:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".gharbase-copy-", dir=dest_resolved)
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as out, \
+                    open(src_resolved, "rb") as inp:
+                shutil.copyfileobj(inp, out, 1024 * 1024)
+                out.flush()
+                os.fsync(out.fileno())
+            if _sha256(tmp) != src_hash:
+                raise BackupCopyError(
+                    "Copy के बाद hash नहीं मिला — copy बिगड़ी हुई "
+                    "है, इसलिए हटा दी गई। असली backup सुरक्षित "
+                    "है। USB/disk जाँचकर फिर कोशिश कीजिए।",
+                    "Hash mismatch after copy; copy removed.")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, final)
+        except BackupCopyError:
+            tmp.unlink(missing_ok=True)
+            raise
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            raise BackupCopyError(
+                f"Copy नहीं हो पाई: {exc} — USB लगी है? जगह "
+                "खाली है? असली backup सुरक्षित है, कुछ नहीं "
+                "मिटा।",
+                f"Copy failed: {exc}") from exc
+
+    pruned = _apply_retention(dest_resolved, keep, protect=final)
+    return {
+        "source": str(src_resolved),
+        "destination": str(final),
+        "bytes": size,
+        "sha256": src_hash,
+        "already_present": already,
+        "pruned": pruned,
+    }
+
+
+def _apply_retention(dest: Path, keep: int, protect: Path) -> list[str]:
+    """Keep newest `keep` gharbase-backup-* copies; delete older ones.
+
+    Only regular files matching the backup naming pattern are ever
+    deleted — never symlinks, never other files, never the copy just
+    made. Deletion failures are reported, not hidden.
+    """
+    candidates = []
+    for entry in dest.iterdir():
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        if not _COPY_NAME_RE.match(entry.name):
+            continue
+        candidates.append(entry)
+    candidates.sort(key=lambda p: (p.stat().st_mtime, p.name),
+                    reverse=True)
+    pruned: list[str] = []
+    kept = 0
+    for entry in candidates:
+        if entry == protect or kept < keep:
+            kept += 1
+            continue
+        try:
+            entry.unlink()
+            pruned.append(entry.name)
+        except OSError as exc:
+            raise BackupCopyError(
+                f"पुरानी copy '{entry.name}' नहीं मिट पाई: {exc} — "
+                "नई copy बन गई है और hash से जाँची हुई है, पर "
+                "पुरानी copies खुद हटानी पड़ेंगी।",
+                f"Could not prune old copy {entry.name}: {exc}"
+            ) from exc
+    return pruned

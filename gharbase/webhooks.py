@@ -1,0 +1,1114 @@
+"""SSRF-safe webhook outbox for GharBase (Wave 15 Task 117).
+
+Honest scope
+------------
+Webhooks are the one place GharBase deliberately talks to the
+internet, so the rules are narrow and fail closed:
+
+- **Admin-configured HTTPS URLs only.** No HTTP, no userinfo, no
+  fragment, port 443 only, no localhost / ``.local`` / ``.internal``
+  style names, no single-label intranet names, no numeric-IP tricks
+  (decimal/octal/hex forms are refused, not reinterpreted).
+- **Every resolved address must be a public unicast IP.** At create
+  time an IP-literal URL is checked directly; at delivery time the
+  hostname is resolved and *all* answers must be public — one
+  private/loopback/link-local/metadata answer refuses the whole
+  delivery. IPv4-mapped, 6to4, Teredo and NAT64 embeddings are
+  unwrapped and the embedded IPv4 is checked too, so
+  ``64:ff9b::a9fe:a9fe`` (NAT64 for 169.254.169.254) is refused.
+- **DNS rebinding cannot swap the target.** The default transport
+  connects to a validated IP directly and wraps TLS with SNI +
+  certificate hostname verification for the original hostname. The
+  hostname is never re-resolved by the HTTP layer.
+- **Redirects are never followed.** A 3xx is just a failed delivery
+  (recorded, retried like other failures); the ``Location`` header
+  is never requested, so a public receiver cannot bounce GharBase
+  into the LAN.
+- **Signed payloads.** Each endpoint gets a signing secret shown
+  exactly once at create/rotate. The secret itself is never stored:
+  it is derived with HMAC-SHA256 from the server secret + a stored
+  random salt, so a stolen ``webhooks.db`` alone does not reveal it
+  (the server secret lives in ``config.json``, which is never
+  backed up). Deliveries carry
+  ``X-GharBase-Signature: t=<unix>,v1=<hex>`` where the hex is
+  HMAC-SHA256 over ``"<t>.<raw body>"`` — verify with
+  :func:`verify_signature` and reject old timestamps.
+- **Only configured fields leave.** A delivery's ``data`` contains
+  the row ``id`` plus the endpoint's configured ``fields`` that are
+  present in the row — nothing else. Hidden columns are stripped
+  even if configured (the app passes the hidden set at enqueue).
+  ``owner_id`` is sent only if explicitly configured.
+- **Outbox, not fire-and-forget.** Deliveries persist in
+  ``webhooks.db`` with bounded retries and exponential backoff;
+  a crashed claim is reclaimable. ``webhooks.db`` is excluded from
+  backups (like ``email.db``): after a restore, endpoints must be
+  re-created and receivers given fresh secrets — a restored backup
+  must never resurrect outbound calls to yesterday's URLs.
+- **Audit without secrets.** Create/update/delete/rotate/test and
+  every delivery outcome are audit-logged with endpoint id, host,
+  event, table, attempt and status code only — never the URL query
+  string, payload, row values, or secret.
+
+Honest limits: delivery is at-least-once (receivers must dedupe on
+the delivery id); a receiver that accepts the connection and then
+hangs costs one bounded timeout; DNS answers are validated at
+delivery time, so a hostname that later turns private simply stops
+receiving (failures recorded, endpoint auto-disabled after repeated
+dead deliveries); there is no dashboard UI yet — admin API only.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import http.client
+import ipaddress
+import json
+import logging
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import ssl
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+log = logging.getLogger("gharbase.webhooks")
+from urllib.parse import urlsplit
+
+try:
+    from .identity import chmod_sqlite_files, prepare_private_sqlite
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import chmod_sqlite_files, prepare_private_sqlite
+
+__all__ = [
+    "WebhookError", "WebhookNotFound", "WebhookTransportError",
+    "WebhookRequest", "WebhookResponse", "WebhookService",
+    "validate_webhook_url", "is_public_ip", "verify_signature",
+    "sign_payload", "default_resolver", "default_transport",
+    "EVENTS", "MAX_ENDPOINTS",
+]
+
+EVENTS = ("row.created", "row.updated", "row.deleted")
+TEST_EVENT = "webhook.test"
+MAX_ENDPOINTS = 20
+MAX_URL_LENGTH = 2048
+MAX_NAME_LENGTH = 80
+MAX_TABLES = 50
+MAX_FIELDS = 50
+MAX_PAYLOAD_BYTES = 64 * 1024
+MAX_PENDING_PER_ENDPOINT = 1000
+MAX_ATTEMPTS = 8
+# Delay before attempt 2..8 (seconds); attempt 1 is immediate.
+BACKOFF_SECONDS = (30, 120, 600, 1800, 7200, 21600, 43200)
+AUTO_DISABLE_DEAD = 20
+CLAIM_STALE_SECONDS = 300
+CONNECT_TIMEOUT = 5.0
+READ_TIMEOUT = 10.0
+RESPONSE_READ_CAP = 4096
+USER_AGENT = "GharBase-Webhooks/1"
+
+_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
+                     ".lan", ".home", ".corp", ".invalid", ".test",
+                     ".example", ".onion")
+_NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
+
+
+class WebhookError(Exception):
+    """Refused/invalid webhook operation. ``code`` maps to HTTP."""
+
+    def __init__(self, message: str, code: str = "webhook_validation"):
+        super().__init__(message)
+        self.code = code
+
+
+class WebhookNotFound(WebhookError):
+    def __init__(self, message: str = "Webhook nahi mila."):
+        super().__init__(message, code="webhook_not_found")
+
+
+class WebhookTransportError(Exception):
+    """One delivery attempt failed at the network layer.
+
+    ``kind`` is a coarse class only (dns/connect/tls/timeout/network)
+    — raw exception text can embed URLs, so it is never stored."""
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
+# -- URL + address validation ----------------------------------------------
+
+@dataclass(frozen=True)
+class ParsedUrl:
+    url: str            # as configured (stored; may carry a query token)
+    host: str           # ASCII/punycode hostname or IP literal
+    port: int           # always 443
+    path_query: str
+    is_ip_literal: bool
+
+    @property
+    def host_header(self) -> str:
+        return f"[{self.host}]" if ":" in self.host else self.host
+
+    @property
+    def display(self) -> str:
+        """URL with any query string masked (lists/audit/logs)."""
+        base = f"https://{self.host_header}"
+        path = self.path_query.split("?", 1)[0]
+        masked = "?…" if "?" in self.path_query else ""
+        return base + path + masked
+
+
+def _embedded_ipv4(ip) -> Optional[ipaddress.IPv4Address]:
+    """IPv4 embedded in a transition IPv6 address, if any."""
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return None
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    if ip.teredo is not None:
+        return ip.teredo[1]
+    packed = ip.packed
+    # NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48.
+    nat64_well_known = bytes([0x00, 0x64, 0xFF, 0x9B]) + bytes(8)
+    nat64_local = bytes([0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01])
+    if packed[:12] == nat64_well_known or packed[:6] == nat64_local:
+        return ipaddress.IPv4Address(packed[12:])
+    return None
+
+
+def is_public_ip(value: str) -> bool:
+    """True only for a public unicast address (fail closed)."""
+    try:
+        ip = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return False
+    embedded = _embedded_ipv4(ip)
+    if embedded is not None:
+        ip = embedded
+    return bool(ip.is_global and not ip.is_multicast
+                and not ip.is_reserved and not ip.is_loopback
+                and not ip.is_private and not ip.is_link_local
+                and not ip.is_unspecified)
+
+
+def validate_webhook_url(url) -> ParsedUrl:
+    """Validate an admin-supplied webhook URL or raise WebhookError.
+
+    This checks shape only; hostname resolution is checked again at
+    every delivery (DNS can change after configuration)."""
+    if not isinstance(url, str) or not url or len(url) > MAX_URL_LENGTH:
+        raise WebhookError("Webhook URL sahi nahi hai.",
+                           code="webhook_invalid_url")
+    if url != url.strip() or any(ord(c) < 0x21 or ord(c) == 0x7F
+                                 for c in url) or "\\" in url:
+        raise WebhookError("Webhook URL sahi nahi hai.",
+                           code="webhook_invalid_url")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise WebhookError("Webhook URL sahi nahi hai.",
+                           code="webhook_invalid_url") from None
+    if parts.scheme != "https" or not parts.netloc or parts.fragment:
+        raise WebhookError(
+            "Webhook URL https:// se shuru hona chahiye.",
+            code="webhook_invalid_url")
+    if parts.username or parts.password:
+        raise WebhookError(
+            "Webhook URL me username/password nahi chalega.",
+            code="webhook_invalid_url")
+    if port is not None and port != 443:
+        raise WebhookError(
+            "Webhook sirf port 443 par jayega.",
+            code="webhook_invalid_url")
+    host_raw = parts.hostname or ""
+    if not host_raw or host_raw.endswith(".") or "_" in host_raw \
+            or "%" in host_raw:
+        raise WebhookError("Webhook host sahi nahi hai.",
+                           code="webhook_invalid_url")
+    # IP literal? urlsplit strips brackets for IPv6.
+    try:
+        ip = ipaddress.ip_address(host_raw)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if not is_public_ip(host_raw):
+            raise WebhookError(
+                "Webhook kisi private/local address par nahi jayega.",
+                code="webhook_blocked_address")
+        host = ip.compressed
+        is_ip = True
+    else:
+        labels = host_raw.lower().split(".")
+        # Decimal/octal/hex IP spellings (2130706433, 0177.0.0.1,
+        # 0x7f.0.0.1) must be refused, never reinterpreted by a
+        # resolver into 127.0.0.1.
+        if all(_NUMERIC_LABEL_RE.match(label) for label in labels):
+            raise WebhookError(
+                "Webhook host sahi nahi hai.",
+                code="webhook_invalid_url")
+        if len(labels) < 2:
+            raise WebhookError(
+                "Webhook host poora public naam hona chahiye "
+                "(jaise hooks.example.com).",
+                code="webhook_invalid_url")
+        ascii_labels = []
+        for label in labels:
+            if not label or len(label) > 63 or label.startswith("-") \
+                    or label.endswith("-"):
+                raise WebhookError("Webhook host sahi nahi hai.",
+                                   code="webhook_invalid_url")
+            try:
+                ascii_labels.append(
+                    label.encode("idna").decode("ascii"))
+            except (UnicodeError, ValueError):
+                raise WebhookError("Webhook host sahi nahi hai.",
+                                   code="webhook_invalid_url") from None
+        host = ".".join(ascii_labels)
+        if len(host) > 253 or host == "localhost" or \
+                host.endswith(_BLOCKED_SUFFIXES):
+            raise WebhookError(
+                "Webhook kisi private/local naam par nahi jayega.",
+                code="webhook_blocked_address")
+        is_ip = False
+    path = parts.path or "/"
+    if not path.startswith("/"):
+        raise WebhookError("Webhook URL sahi nahi hai.",
+                           code="webhook_invalid_url")
+    path_query = path + (("?" + parts.query) if parts.query else "")
+    return ParsedUrl(url=url, host=host, port=443,
+                     path_query=path_query, is_ip_literal=is_ip)
+
+
+def default_resolver(host: str) -> list[str]:
+    """Resolve a hostname to IP strings (delivery-time check)."""
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError, OSError):
+        raise WebhookTransportError("dns") from None
+    ips: list[str] = []
+    for info in infos:
+        ip = str(info[4][0])
+        if ip not in ips:
+            ips.append(ip)
+    return ips[:16]
+
+
+# -- signing -----------------------------------------------------------------
+
+def _derive_secret_bytes(server_secret: str, endpoint_id: str,
+                         salt: str) -> bytes:
+    return hmac.new(
+        str(server_secret).encode("utf-8"),
+        f"webhook-signing:v1:{endpoint_id}:{salt}".encode("utf-8"),
+        hashlib.sha256).digest()
+
+
+def _secret_display(raw: bytes) -> str:
+    return "whsec_" + base64.urlsafe_b64encode(raw).decode("ascii") \
+        .rstrip("=")
+
+
+def _secret_bytes_from_display(display: str) -> Optional[bytes]:
+    if not isinstance(display, str) or not display.startswith("whsec_"):
+        return None
+    body = display[len("whsec_"):]
+    try:
+        return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    except (ValueError, TypeError):
+        return None
+
+
+def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
+    """``t=<unix>,v1=<hex>`` header value for a raw JSON body."""
+    raw = _secret_bytes_from_display(secret_display)
+    if raw is None:
+        raise WebhookError("Signing secret sahi nahi hai.")
+    digest = hmac.new(raw, f"{int(timestamp)}.".encode("ascii") + body,
+                      hashlib.sha256).hexdigest()
+    return f"t={int(timestamp)},v1={digest}"
+
+
+def verify_signature(secret_display: str, body: bytes, header: str,
+                     *, now: Optional[float] = None,
+                     tolerance_seconds: int = 300) -> bool:
+    """Receiver-side check (also used by tests): constant-time compare
+    plus a freshness window so a captured delivery cannot replay."""
+    raw = _secret_bytes_from_display(secret_display)
+    if raw is None or not isinstance(header, str):
+        return False
+    fields = {}
+    for part in header.split(","):
+        key, _, value = part.strip().partition("=")
+        fields[key] = value
+    try:
+        timestamp = int(fields.get("t", ""))
+    except ValueError:
+        return False
+    if abs((time.time() if now is None else now) - timestamp) \
+            > tolerance_seconds:
+        return False
+    expected = hmac.new(
+        raw, f"{timestamp}.".encode("ascii") + body,
+        hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, fields.get("v1", ""))
+
+
+# -- transport -----------------------------------------------------------------
+
+@dataclass(frozen=True)
+class WebhookRequest:
+    url: str
+    host: str
+    port: int
+    path_query: str
+    ips: tuple          # validated public IPs; connect to these only
+    headers: dict
+    body: bytes
+    timeout: float = READ_TIMEOUT
+
+
+@dataclass(frozen=True)
+class WebhookResponse:
+    status: int
+    headers: dict       # lower-cased names; body is never kept
+
+
+def default_transport(request: WebhookRequest) -> WebhookResponse:
+    """Pinned-IP HTTPS POST. Redirects are returned, never followed;
+    the response body is read capped and discarded."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    last_kind = "connect"
+    for ip in request.ips[:4]:
+        raw_sock = None
+        try:
+            raw_sock = socket.create_connection(
+                (ip, request.port), timeout=CONNECT_TIMEOUT)
+            raw_sock.settimeout(request.timeout)
+            # SNI + certificate verification use the original hostname,
+            # while the socket goes to the validated IP (anti-rebinding).
+            tls_sock = context.wrap_socket(
+                raw_sock, server_hostname=request.host)
+            raw_sock = None
+            conn = http.client.HTTPSConnection(
+                request.host, request.port, timeout=request.timeout,
+                context=context)
+            conn.sock = tls_sock
+            try:
+                conn.request("POST", request.path_query,
+                             body=request.body, headers=request.headers)
+                resp = conn.getresponse()
+                resp.read(RESPONSE_READ_CAP + 1)
+                headers = {k.lower(): v for k, v in resp.getheaders()}
+                return WebhookResponse(status=int(resp.status),
+                                       headers=headers)
+            finally:
+                conn.close()
+        except ssl.SSLError:
+            # Certificate/TLS failure is a security signal: stop here,
+            # do not shop around other IPs for a laxer answer.
+            raise WebhookTransportError("tls") from None
+        except (socket.timeout, TimeoutError):
+            last_kind = "timeout"
+        except OSError:
+            last_kind = "connect"
+        finally:
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except OSError:
+                    pass
+    raise WebhookTransportError(last_kind)
+
+
+# -- service -------------------------------------------------------------------
+
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat() \
+        .replace("+00:00", "Z")
+
+
+def _clean_str_list(value, *, what: str, pattern: re.Pattern,
+                    cap: int) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) > cap:
+        raise WebhookError(f"{what} sahi nahi hai.")
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not pattern.match(item):
+            raise WebhookError(f"{what} sahi nahi hai: {item!r}")
+        if item not in out:
+            out.append(item)
+    return out
+
+
+class WebhookService:
+    """Endpoints + persistent delivery outbox (webhooks.db).
+
+    ``transport``/``resolver``/``clock``/``jitter`` are injectable so
+    tests run fully offline with a fake transport — no test ever
+    makes a real external call."""
+
+    def __init__(self, db_path, *, server_secret: str,
+                 audit_fn: Optional[Callable[[dict], None]] = None,
+                 transport: Optional[Callable] = None,
+                 resolver: Optional[Callable[[str], Sequence[str]]] = None,
+                 clock: Optional[Callable[[], float]] = None,
+                 jitter: Optional[Callable[[float], float]] = None,
+                 enabled: bool = True):
+        if not server_secret:
+            raise WebhookError("Server secret ke bina webhook nahi chalega.")
+        self.db_path = str(db_path)
+        self._server_secret = str(server_secret)
+        self._audit_fn = audit_fn
+        self._transport = transport or default_transport
+        self._resolver = resolver or default_resolver
+        self._clock = clock or time.time
+        # Jitter spreads retries after an outage; tests pin it to 0.
+        self._jitter = jitter if jitter is not None else (
+            lambda delay: delay * (0.8 + 0.4 * secrets.randbelow(1000)
+                                   / 1000.0))
+        self.enabled = bool(enabled)
+        self._lock = threading.RLock()
+        prepare_private_sqlite(self.db_path)
+        self._conn = sqlite3.connect(self.db_path,
+                                     check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS webhook_endpoints (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    host TEXT NOT NULL,
+                    events_json TEXT NOT NULL,
+                    tables_json TEXT NOT NULL,
+                    fields_json TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    secret_salt TEXT NOT NULL,
+                    consecutive_dead INTEGER NOT NULL DEFAULT 0,
+                    created_by TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS webhook_deliveries (
+                    id TEXT PRIMARY KEY,
+                    event_id TEXT NOT NULL,
+                    endpoint_id TEXT NOT NULL
+                        REFERENCES webhook_endpoints(id)
+                        ON DELETE CASCADE,
+                    event TEXT NOT NULL,
+                    table_name TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    next_attempt_at REAL NOT NULL,
+                    last_status_code INTEGER,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    delivered_at REAL,
+                    claimed_at REAL
+                );
+                CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_due
+                    ON webhook_deliveries(status, next_attempt_at);
+                CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_ep
+                    ON webhook_deliveries(endpoint_id, status);
+                """)
+            self._conn.commit()
+        chmod_sqlite_files(self.db_path)
+
+    # -- plumbing ---------------------------------------------------------
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+
+    def _audit(self, event: dict) -> None:
+        if self._audit_fn is None:
+            return
+        try:
+            self._audit_fn(event)
+        except Exception:
+            # Audit must never break delivery, but a lost entry is
+            # never silent either (Task 142: retry entries were
+            # rejected by the audit log and vanished unnoticed).
+            log.exception("webhook audit failed event=%s result=%s",
+                          event.get("event"), event.get("result"))
+
+    def _require_enabled(self) -> None:
+        if not self.enabled:
+            raise WebhookError(
+                "Webhook is machine par band hai "
+                "(GHARBASE_WEBHOOKS_DISABLED).",
+                code="webhook_disabled")
+
+    @staticmethod
+    def _endpoint_dict(row: sqlite3.Row) -> dict:
+        parsed = validate_webhook_url(row["url"])
+        return {
+            "id": row["id"], "name": row["name"],
+            "url": parsed.display, "host": row["host"],
+            "events": json.loads(row["events_json"]),
+            "tables": json.loads(row["tables_json"]),
+            "fields": json.loads(row["fields_json"]),
+            "enabled": bool(row["enabled"]),
+            "consecutive_dead": row["consecutive_dead"],
+            "created_by": row["created_by"],
+            "created_at": _iso(row["created_at"]),
+            "updated_at": _iso(row["updated_at"]),
+        }
+
+    def _get_row(self, endpoint_id: str) -> sqlite3.Row:
+        row = self._conn.execute(
+            "SELECT * FROM webhook_endpoints WHERE id=?",
+            (str(endpoint_id),)).fetchone()
+        if row is None:
+            raise WebhookNotFound()
+        return row
+
+    def _secret_for(self, row: sqlite3.Row) -> str:
+        return _secret_display(_derive_secret_bytes(
+            self._server_secret, row["id"], row["secret_salt"]))
+
+    # -- endpoint CRUD ------------------------------------------------------
+    @staticmethod
+    def _validate_config(name, events, tables, fields):
+        if not isinstance(name, str) or not name.strip() \
+                or len(name.strip()) > MAX_NAME_LENGTH \
+                or any(ord(c) < 0x20 for c in name):
+            raise WebhookError("Webhook naam sahi nahi hai.")
+        if events is None:
+            events = list(EVENTS)
+        if not isinstance(events, (list, tuple)) or not events \
+                or any(e not in EVENTS for e in events):
+            raise WebhookError(
+                "Events sirf row.created / row.updated / "
+                "row.deleted ho sakte hain.")
+        events = list(dict.fromkeys(events))
+        tables = _clean_str_list(tables, what="Tables",
+                                 pattern=_TABLE_RE, cap=MAX_TABLES)
+        fields = _clean_str_list(fields, what="Fields",
+                                 pattern=_FIELD_RE, cap=MAX_FIELDS)
+        return name.strip(), events, tables, fields
+
+    def create_endpoint(self, name, url, *, events=None, tables=None,
+                        fields=None, actor: str = "") -> tuple[dict, str]:
+        """Create an endpoint; returns (endpoint, secret shown once)."""
+        self._require_enabled()
+        name, events, tables, fields = self._validate_config(
+            name, events, tables, fields)
+        parsed = validate_webhook_url(url)
+        now = self._clock()
+        endpoint_id = uuid.uuid4().hex
+        salt = secrets.token_hex(16)
+        with self._lock:
+            count = self._conn.execute(
+                "SELECT COUNT(*) FROM webhook_endpoints").fetchone()[0]
+            if count >= MAX_ENDPOINTS:
+                raise WebhookError(
+                    f"Zyada se zyada {MAX_ENDPOINTS} webhook ban sakte "
+                    "hain. Pehle koi purana hatao.",
+                    code="webhook_quota")
+            self._conn.execute(
+                "INSERT INTO webhook_endpoints (id,name,url,host,"
+                "events_json,tables_json,fields_json,enabled,"
+                "secret_salt,created_by,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (endpoint_id, name, parsed.url, parsed.host,
+                 json.dumps(events), json.dumps(tables),
+                 json.dumps(fields), 1, salt, str(actor)[:128],
+                 now, now))
+            self._conn.commit()
+            row = self._get_row(endpoint_id)
+        self._audit({"event": "webhook.create", "result": "success",
+                     "endpoint_id": endpoint_id, "host": parsed.host,
+                     "actor": str(actor)})
+        return self._endpoint_dict(row), self._secret_for(row)
+
+    def list_endpoints(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM webhook_endpoints ORDER BY created_at"
+            ).fetchall()
+        return [self._endpoint_dict(r) for r in rows]
+
+    def get_endpoint(self, endpoint_id: str) -> dict:
+        with self._lock:
+            return self._endpoint_dict(self._get_row(endpoint_id))
+
+    def update_endpoint(self, endpoint_id: str, *, name=None, url=None,
+                        events=None, tables=None, fields=None,
+                        enabled=None, actor: str = "") -> dict:
+        self._require_enabled()
+        with self._lock:
+            row = self._get_row(endpoint_id)
+            new_name = row["name"] if name is None else name
+            new_events = (json.loads(row["events_json"])
+                          if events is None else events)
+            new_tables = (json.loads(row["tables_json"])
+                          if tables is None else tables)
+            new_fields = (json.loads(row["fields_json"])
+                          if fields is None else fields)
+            new_name, new_events, new_tables, new_fields = \
+                self._validate_config(new_name, new_events,
+                                      new_tables, new_fields)
+            parsed = validate_webhook_url(
+                row["url"] if url is None else url)
+            new_enabled = bool(row["enabled"]) if enabled is None \
+                else bool(enabled)
+            self._conn.execute(
+                "UPDATE webhook_endpoints SET name=?,url=?,host=?,"
+                "events_json=?,tables_json=?,fields_json=?,enabled=?,"
+                "consecutive_dead=CASE WHEN ? THEN 0 "
+                "ELSE consecutive_dead END,updated_at=? WHERE id=?",
+                (new_name, parsed.url, parsed.host,
+                 json.dumps(new_events), json.dumps(new_tables),
+                 json.dumps(new_fields), int(new_enabled),
+                 int(new_enabled and not row["enabled"]),
+                 self._clock(), endpoint_id))
+            self._conn.commit()
+            updated = self._get_row(endpoint_id)
+        self._audit({"event": "webhook.update", "result": "success",
+                     "endpoint_id": endpoint_id, "host": parsed.host,
+                     "actor": str(actor)})
+        return self._endpoint_dict(updated)
+
+    def delete_endpoint(self, endpoint_id: str,
+                        actor: str = "") -> dict:
+        with self._lock:
+            row = self._get_row(endpoint_id)
+            pending = self._conn.execute(
+                "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+                "endpoint_id=? AND status IN ('pending','sending')",
+                (endpoint_id,)).fetchone()[0]
+            self._conn.execute(
+                "DELETE FROM webhook_endpoints WHERE id=?",
+                (endpoint_id,))
+            self._conn.commit()
+        self._audit({"event": "webhook.delete", "result": "success",
+                     "endpoint_id": endpoint_id, "host": row["host"],
+                     "actor": str(actor),
+                     "pending_dropped": pending})
+        return {"deleted": True, "id": endpoint_id,
+                "pending_dropped": pending}
+
+    def rotate_secret(self, endpoint_id: str,
+                      actor: str = "") -> tuple[dict, str]:
+        """New salt -> new secret shown once; old secret dies at once.
+        Pending deliveries will be signed with the new secret."""
+        self._require_enabled()
+        with self._lock:
+            row = self._get_row(endpoint_id)
+            self._conn.execute(
+                "UPDATE webhook_endpoints SET secret_salt=?,"
+                "updated_at=? WHERE id=?",
+                (secrets.token_hex(16), self._clock(), endpoint_id))
+            self._conn.commit()
+            row = self._get_row(endpoint_id)
+        self._audit({"event": "webhook.rotate", "result": "success",
+                     "endpoint_id": endpoint_id, "host": row["host"],
+                     "actor": str(actor)})
+        return self._endpoint_dict(row), self._secret_for(row)
+
+    # -- enqueue --------------------------------------------------------------
+    def _enqueue(self, row: sqlite3.Row, *, event_id: str, event: str,
+                 table: str, data: dict, now: float) -> Optional[str]:
+        pending = self._conn.execute(
+            "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+            "endpoint_id=? AND status IN ('pending','sending')",
+            (row["id"],)).fetchone()[0]
+        if pending >= MAX_PENDING_PER_ENDPOINT:
+            self._audit({"event": "webhook.enqueue_dropped",
+                         "result": "denied", "outcome": "dropped",
+                         "endpoint_id": row["id"],
+                         "host": row["host"], "table": table,
+                         "reason": "pending_cap"})
+            return None
+        delivery_id = uuid.uuid4().hex
+        payload = {"id": delivery_id, "event_id": event_id,
+                   "event": event, "table": table,
+                   "created_at": _iso(now), "data": data}
+        blob = json.dumps(payload, ensure_ascii=False,
+                          separators=(",", ":")).encode("utf-8")
+        if len(blob) > MAX_PAYLOAD_BYTES:
+            # Never send a silently cut row: id + honest truncated flag.
+            payload["data"] = {"id": data.get("id")}
+            payload["truncated"] = True
+            blob = json.dumps(payload, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")
+        self._conn.execute(
+            "INSERT INTO webhook_deliveries (id,event_id,endpoint_id,"
+            "event,table_name,payload_json,status,attempts,"
+            "next_attempt_at,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,'pending',0,?,?,?)",
+            (delivery_id, event_id, row["id"], event, table,
+             blob.decode("utf-8"), now, now, now))
+        return delivery_id
+
+    def enqueue_event(self, table: str, event: str, row_data: dict,
+                      *, hidden_fields: Sequence[str] = ()) -> dict:
+        """Queue one row event for every matching enabled endpoint.
+
+        Only ``id`` + configured, present, non-hidden fields are put
+        in the payload. Returns counts; never raises into the write
+        path for a bad endpoint row (app also guards)."""
+        if not self.enabled or event not in EVENTS:
+            return {"enqueued": 0, "dropped": 0}
+        hidden = set(hidden_fields or ())
+        now = self._clock()
+        event_id = uuid.uuid4().hex
+        enqueued = dropped = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM webhook_endpoints WHERE enabled=1"
+            ).fetchall()
+            for row in rows:
+                if event not in json.loads(row["events_json"]):
+                    continue
+                tables = json.loads(row["tables_json"])
+                if tables and table not in tables:
+                    continue
+                data = {"id": row_data.get("id")}
+                for field_name in json.loads(row["fields_json"]):
+                    if field_name == "id" or "*" in hidden \
+                            or field_name in hidden:
+                        continue
+                    if field_name in row_data:
+                        data[field_name] = row_data[field_name]
+                delivery_id = self._enqueue(
+                    row, event_id=event_id, event=event, table=table,
+                    data=data, now=now)
+                if delivery_id:
+                    enqueued += 1
+                else:
+                    dropped += 1
+            self._conn.commit()
+        return {"enqueued": enqueued, "dropped": dropped,
+                "event_id": event_id}
+
+    def enqueue_test(self, endpoint_id: str, actor: str = "") -> str:
+        """Queue a webhook.test ping (no row data at all)."""
+        self._require_enabled()
+        now = self._clock()
+        with self._lock:
+            row = self._get_row(endpoint_id)
+            delivery_id = self._enqueue(
+                row, event_id=uuid.uuid4().hex, event=TEST_EVENT,
+                table="", now=now,
+                data={"message": "GharBase webhook test — "
+                                 "sab theek hai."})
+            self._conn.commit()
+        if delivery_id is None:
+            raise WebhookError(
+                "Is webhook ke bahut saare delivery pending hain.",
+                code="webhook_quota")
+        self._audit({"event": "webhook.test", "result": "success",
+                     "endpoint_id": endpoint_id, "host": row["host"],
+                     "actor": str(actor)})
+        return delivery_id
+
+    # -- delivery ---------------------------------------------------------------
+    def _claim(self, delivery_id: Optional[str],
+               now: float) -> Optional[sqlite3.Row]:
+        """Atomically claim one due delivery (or a specific one)."""
+        stale_before = now - CLAIM_STALE_SECONDS
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if delivery_id is not None:
+                    row = self._conn.execute(
+                        "SELECT d.*, e.url AS ep_url, e.host AS ep_host,"
+                        " e.enabled AS ep_enabled,"
+                        " e.secret_salt AS ep_salt"
+                        " FROM webhook_deliveries d"
+                        " JOIN webhook_endpoints e"
+                        "   ON e.id=d.endpoint_id"
+                        " WHERE d.id=? AND (d.status='pending'"
+                        "   OR (d.status='sending'"
+                        "       AND d.claimed_at<?))",
+                        (delivery_id, stale_before)).fetchone()
+                else:
+                    row = self._conn.execute(
+                        "SELECT d.*, e.url AS ep_url, e.host AS ep_host,"
+                        " e.enabled AS ep_enabled,"
+                        " e.secret_salt AS ep_salt"
+                        " FROM webhook_deliveries d"
+                        " JOIN webhook_endpoints e"
+                        "   ON e.id=d.endpoint_id"
+                        " WHERE e.enabled=1 AND d.next_attempt_at<=?"
+                        "   AND (d.status='pending'"
+                        "     OR (d.status='sending'"
+                        "         AND d.claimed_at<?))"
+                        " ORDER BY d.next_attempt_at LIMIT 1",
+                        (now, stale_before)).fetchone()
+                if row is None:
+                    self._conn.execute("ROLLBACK")
+                    return None
+                self._conn.execute(
+                    "UPDATE webhook_deliveries SET status='sending',"
+                    "claimed_at=?,updated_at=? WHERE id=?",
+                    (now, now, row["id"]))
+                self._conn.execute("COMMIT")
+                return row
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _finish(self, row: sqlite3.Row, *, status: str,
+                status_code: Optional[int], error: str,
+                next_attempt_at: Optional[float], now: float) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE webhook_deliveries SET status=?,attempts=?,"
+                "next_attempt_at=?,last_status_code=?,last_error=?,"
+                "delivered_at=?,claimed_at=NULL,updated_at=? "
+                "WHERE id=?",
+                (status, row["attempts"] + 1,
+                 next_attempt_at if next_attempt_at is not None
+                 else row["next_attempt_at"],
+                 status_code, error,
+                 now if status == "delivered" else None,
+                 now, row["id"]))
+            if status == "delivered":
+                self._conn.execute(
+                    "UPDATE webhook_endpoints SET consecutive_dead=0 "
+                    "WHERE id=?", (row["endpoint_id"],))
+            elif status == "dead":
+                self._conn.execute(
+                    "UPDATE webhook_endpoints SET "
+                    "consecutive_dead=consecutive_dead+1 WHERE id=?",
+                    (row["endpoint_id"],))
+                ep = self._conn.execute(
+                    "SELECT consecutive_dead,host,enabled FROM "
+                    "webhook_endpoints WHERE id=?",
+                    (row["endpoint_id"],)).fetchone()
+                if ep and ep["enabled"] and \
+                        ep["consecutive_dead"] >= AUTO_DISABLE_DEAD:
+                    self._conn.execute(
+                        "UPDATE webhook_endpoints SET enabled=0,"
+                        "updated_at=? WHERE id=?",
+                        (now, row["endpoint_id"]))
+                    self._audit({
+                        "event": "webhook.auto_disabled",
+                        "result": "denied", "outcome": "auto_disabled",
+                        "endpoint_id": row["endpoint_id"],
+                        "host": ep["host"],
+                        "reason": "consecutive_dead"})
+            self._conn.commit()
+
+    def _attempt(self, row: sqlite3.Row) -> dict:
+        """One delivery attempt. SSRF checks run here, every time:
+        URL shape, then DNS, then all-public-IPs, then pinned send."""
+        now = self._clock()
+        attempt_no = row["attempts"] + 1
+        body = row["payload_json"].encode("utf-8")
+        status_code: Optional[int] = None
+        error = ""
+        retry_after: Optional[float] = None
+        try:
+            parsed = validate_webhook_url(row["ep_url"])
+            if parsed.is_ip_literal:
+                ips = [parsed.host]
+            else:
+                ips = [str(ip) for ip in
+                       self._resolver(parsed.host)][:16]
+            if not ips:
+                raise WebhookTransportError("dns")
+            if not all(is_public_ip(ip) for ip in ips):
+                # Mixed/private DNS answer: refuse the whole delivery.
+                # Recorded as blocked_address, retried with backoff in
+                # case DNS is fixed; never connected to.
+                raise WebhookError(
+                    "Webhook host private address par ja raha hai; "
+                    "delivery roki gayi.",
+                    code="webhook_blocked_address")
+            secret = _secret_display(_derive_secret_bytes(
+                self._server_secret, row["endpoint_id"],
+                row["ep_salt"]))
+            timestamp = int(now)
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": USER_AGENT,
+                "Host": parsed.host_header,
+                "X-GharBase-Event": row["event"],
+                "X-GharBase-Delivery": row["id"],
+                "X-GharBase-Attempt": str(attempt_no),
+                "X-GharBase-Signature": sign_payload(
+                    secret, body, timestamp),
+            }
+            response = self._transport(WebhookRequest(
+                url=parsed.url, host=parsed.host, port=parsed.port,
+                path_query=parsed.path_query, ips=tuple(ips),
+                headers=headers, body=body))
+            status_code = int(response.status)
+            if 200 <= status_code < 300:
+                self._finish(row, status="delivered",
+                             status_code=status_code, error="",
+                             next_attempt_at=None, now=now)
+                self._audit({
+                    "event": "webhook.delivery", "result": "success",
+                    "outcome": "delivered",
+                    "endpoint_id": row["endpoint_id"],
+                    "host": row["ep_host"], "table": row["table_name"],
+                    "delivery_event": row["event"],
+                    "attempt": attempt_no, "status_code": status_code})
+                return {"delivery_id": row["id"], "status": "delivered",
+                        "attempt": attempt_no,
+                        "status_code": status_code}
+            error = f"http_{status_code}"
+            raw_retry = (response.headers or {}).get("retry-after")
+            if status_code in (429, 503) and raw_retry:
+                try:
+                    retry_after = min(3600.0, max(0.0,
+                                                  float(raw_retry)))
+                except (TypeError, ValueError):
+                    retry_after = None
+        except WebhookError as exc:
+            error = exc.code
+        except WebhookTransportError as exc:
+            error = exc.kind
+        except Exception:
+            error = "network"
+        if attempt_no >= MAX_ATTEMPTS:
+            self._finish(row, status="dead", status_code=status_code,
+                         error=error, next_attempt_at=None, now=now)
+            result_status = "dead"
+            next_at = None
+        else:
+            delay = BACKOFF_SECONDS[min(attempt_no - 1,
+                                        len(BACKOFF_SECONDS) - 1)]
+            delay = float(self._jitter(delay))
+            if retry_after is not None:
+                delay = max(delay, retry_after)
+            next_at = now + delay
+            self._finish(row, status="pending",
+                         status_code=status_code, error=error,
+                         next_attempt_at=next_at, now=now)
+            result_status = "pending"
+        self._audit({
+            "event": "webhook.delivery",
+            "result": "failure" if result_status == "dead" else "retry",
+            "outcome": result_status if result_status == "dead"
+            else "retry",
+            "next_attempt_at": _iso(next_at) if next_at else None,
+            "endpoint_id": row["endpoint_id"], "host": row["ep_host"],
+            "table": row["table_name"],
+            "delivery_event": row["event"], "attempt": attempt_no,
+            "status_code": status_code, "error": error})
+        return {"delivery_id": row["id"], "status": result_status,
+                "attempt": attempt_no, "status_code": status_code,
+                "error": error,
+                "next_attempt_at": _iso(next_at) if next_at else None}
+
+    def deliver_one(self, delivery_id: str) -> dict:
+        """Attempt one specific delivery now (admin test ping path).
+        A disabled endpoint's delivery is refused, not sent."""
+        self._require_enabled()
+        row = self._claim(str(delivery_id), self._clock())
+        if row is None:
+            raise WebhookNotFound("Delivery nahi mili ya chal rahi hai.")
+        if not row["ep_enabled"]:
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE webhook_deliveries SET status='pending',"
+                    "claimed_at=NULL WHERE id=?", (row["id"],))
+                self._conn.commit()
+            self._audit({
+                "event": "webhook.delivery", "result": "denied",
+                "outcome": "disabled",
+                "endpoint_id": row["endpoint_id"],
+                "host": row["ep_host"], "table": row["table_name"],
+                "delivery_event": row["event"],
+                "reason": "endpoint_disabled"})
+            raise WebhookError(
+                "Ye webhook band hai; pehle chalu karo.",
+                code="webhook_disabled")
+        return self._attempt(row)
+
+    def deliver_due(self, limit: int = 20) -> dict:
+        """Attempt due deliveries (jobs worker / scheduler entry)."""
+        if not self.enabled:
+            return {"attempted": 0, "delivered": 0, "retry": 0,
+                    "dead": 0, "disabled": True}
+        summary = {"attempted": 0, "delivered": 0, "retry": 0,
+                   "dead": 0}
+        for _ in range(max(1, min(int(limit), 100))):
+            row = self._claim(None, self._clock())
+            if row is None:
+                break
+            result = self._attempt(row)
+            summary["attempted"] += 1
+            if result["status"] == "delivered":
+                summary["delivered"] += 1
+            elif result["status"] == "dead":
+                summary["dead"] += 1
+            else:
+                summary["retry"] += 1
+        return summary
+
+    # -- status -----------------------------------------------------------------
+    def list_deliveries(self, endpoint_id: str,
+                        limit: int = 20) -> list[dict]:
+        """Recent delivery metadata only — payload bodies (row data)
+        are never returned by the API."""
+        with self._lock:
+            self._get_row(endpoint_id)
+            rows = self._conn.execute(
+                "SELECT id,event_id,event,table_name,status,attempts,"
+                "next_attempt_at,last_status_code,last_error,"
+                "created_at,delivered_at FROM webhook_deliveries "
+                "WHERE endpoint_id=? ORDER BY created_at DESC LIMIT ?",
+                (endpoint_id, max(1, min(int(limit), 100)))).fetchall()
+        return [{
+            "id": r["id"], "event_id": r["event_id"],
+            "event": r["event"], "table": r["table_name"],
+            "status": r["status"], "attempts": r["attempts"],
+            "next_attempt_at": _iso(r["next_attempt_at"]),
+            "last_status_code": r["last_status_code"],
+            "last_error": r["last_error"],
+            "created_at": _iso(r["created_at"]),
+            "delivered_at": (_iso(r["delivered_at"])
+                             if r["delivered_at"] else None),
+        } for r in rows]
+
+    def counts(self) -> dict:
+        with self._lock:
+            endpoints = self._conn.execute(
+                "SELECT COUNT(*) FROM webhook_endpoints").fetchone()[0]
+            by_status = dict(self._conn.execute(
+                "SELECT status,COUNT(*) FROM webhook_deliveries "
+                "GROUP BY status").fetchall())
+        return {"enabled": self.enabled, "endpoints": endpoints,
+                "deliveries": by_status}
+
+    def prune(self, *, keep_delivered_days: int = 30) -> dict:
+        """Drop old delivered/dead history; pending is never pruned."""
+        cutoff = self._clock() - keep_delivered_days * 86400
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM webhook_deliveries WHERE "
+                "status IN ('delivered','dead') AND updated_at<?",
+                (cutoff,))
+            self._conn.commit()
+            return {"pruned": cur.rowcount}

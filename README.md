@@ -1,0 +1,381 @@
+# GharBase — Ek laptop, pura cloud
+
+> **Status: early build — it runs, but do not put real data on it yet.**
+> This repository is being built in public, task by task. Read the honest
+> board below before believing anything else on this page.
+
+## Honest board
+
+```
+10,000 Agents, Ek Cloud — Honest Board
+Tasks passed: 133 / 10,000 (1.33%)
+Users: 0 · Revenue: ₹0 · Cost: ₹0
+Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
+```
+
+That number is generated, not typed: `public/BOARD.md` and the in-app
+board both fold the hash-chained `public/ledger.jsonl` (boss PASS
+entries through Task 144, Wave 18, including 5 padding-audit
+CORRECTION de-counts that moved the count down; Task 100 is recorded
+BLOCKED, not passed) and `public/open-books.jsonl`. One
+caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
+only, so the first-attempt pass rate in the generated files is a seeding
+artefact — do not quote it. From Wave 6 onward verdicts are recorded
+live, including any REWORK/REJECT/BLOCKED.
+
+Zeros are shown as zeros. If a number is not traceable to the public
+ledger or a boss wave report, do not trust it — including numbers in old
+posts about this project.
+
+## What GharBase aims to be
+
+An open-source, Hindi-first, self-hosted backend platform for a small
+developer, dukaan, school, or NGO in India: one command on an old laptop or
+a cheap VPS, giving — as these pieces are built and verified —
+
+- Auth (email/password, sessions; email OTP service with a local outbox
+  by default — real sending only through the owner's own SMTP, Task 93)
+- A database with a simple REST API generated from tables
+- File storage with safe, jailed uploads
+- Realtime updates, background jobs, and cron
+- A Hindi/Hinglish/English dashboard a non-expert can understand
+- Backup/export in plain formats that the owner controls
+
+Licence: MIT for code, CC BY 4.0 for docs. The software carries a ₹0
+licence; you still pay for your own machine, electricity, and any VPS,
+domain, SMS, or email service you choose to use.
+
+## Honest positioning
+
+Auth, table APIs, file storage, realtime, jobs, dashboards, SDKs, and
+self-hosting already exist in mature platforms (for example Supabase,
+Appwrite, PocketBase, Nhost, and Parse Server), generally with years more
+hardening than this new codebase. GharBase does not claim any single
+feature is new, and it starts far behind those platforms on features such
+as SSO, passkeys, and mature SDKs.
+
+The bet here is a combination aimed at a specific user, and it only counts
+once shipped and tested:
+
+- Hindi/Hinglish-first dashboard, docs, and error messages, written for a
+  non-expert from the start
+- Designed to run offline on one old machine, without Docker expertise
+  (single-machine offline use is the MVP target; multi-device sync and
+  conflict resolution are hard problems that are **not** solved here)
+- India-shaped templates (dukaan / school / NGO) as they are built
+- Plain-format backup/export with a Hindi restore guide
+- The public build process itself: ledger, verdicts, failures, open books
+
+## What works today
+
+One command from the repo root (Python 3.11+, standard library only, no
+install step, works offline, binds `127.0.0.1` by default):
+
+```bash
+python3 -m gharbase serve --data ./data   # then open http://127.0.0.1:8765/
+```
+
+First run prints a one-time setup token on the local console (it
+expires after one hour); use it in the dashboard setup page to create
+the first admin (strong password required; there is no default
+password). Stop the server with `Ctrl+C`. `python3 -m gharbase doctor`
+checks Python/SQLite before you start. Proven end to end by the test
+suite in `tests/`: setup → login → create table → insert row → upload
+file → live realtime (SSE) event → backup → restore into a fresh folder →
+login again with rows and file present. Denials are tested too:
+unauthenticated access, CSRF/Origin mismatch, cross-owner rows/files/SSE,
+actor spoofing, and script uploads are refused.
+
+Also in this repo, each with its own tests:
+
+- **Dashboard** (`gharbase/dashboard/`) — Hindi-first (Hinglish/English
+  switcher), login/setup, tables + rows CRUD with exact search, opt-in Hindi-aware
+  search (`search_hi`: synonyms/Hinglish/nukta fold, see
+  `docs/hi/08-khoj-page.md`) and pagination, files, backup list/create/download and
+  restore-from-upload (verify → typed RESTORE confirmation → safety
+  backup → swap; plain backups are **not encrypted** and the UI says
+  so, and an opt-in password-encrypted backup (`.gbenc`, libsodium
+  AEAD where available, lost password = lost backup) sits beside it,
+  plus a backup schedule (Task 87: daily/weekly automatic plain
+  backups with retention of the newest N scheduled files only and
+  last/next/failure status; scheduled backups are deliberately not
+  password-encrypted, because a stored password would defeat it),
+  and scheduled Hindi summary reports (Task 118, admin only:
+  daily/weekly aggregates only — row counts, new/changed rows, user/
+  file counts, backup status; no row data, emails or file names;
+  kept on this machine in the dashboard and optionally the local
+  outbox, never emailed out by itself).
+  No external assets; user data is rendered as text only. Server errors
+  are trilingual (`message_hi` Devanagari + Hinglish + English).
+- **API keys, rate limiting, audit log, persistent jobs** — wired into
+  the app (Wave 5 Task 33): keys act on table routes only via
+  `Authorization: Bearer <key>` with scopes enforced; login is
+  rate-limited before the password check; security actions (auth,
+  permission changes, table creation, file deletion, import/export,
+  API keys, backup, jobs, hook dispatch) go to a hash-chained audit
+  log -- ordinary row create/update/delete is not audited;
+  jobs/cron persist in SQLite across restarts.
+- **Trusted-proxy mode** (Task 34) — `--trusted-proxy --allowed-host
+  <domain>` lets a same-machine TLS proxy (Caddy/nginx) serve a domain
+  on a loopback bind; forwarded headers count only from a loopback peer,
+  Secure cookies are forced. Off by default. See
+  `docs/hi/07-https-suraksha.md`.
+- **SDKs** (`sdk/js/`, `sdk/python/`) — zero-dependency clients, unit
+  tested and live-conformance tested against this server
+  (`sdk/conformance/`, including API-key auth). Browser-mode JS is
+  code-reviewed, not live-tested yet.
+- **Templates** (`templates/`) — six schemas (kirana dukaan, school,
+  school attendance, NGO, NGO donor register, clinic appointment) with
+  clearly-labelled fake seed data, validated against the real table API.
+- **Pilot pack** (`pilot/`, `docs/pilot/`) — doctor checks, fake-data
+  demo loader, Hindi pilot checklist, demo script, consent/feedback
+  forms and success criteria, all with strict no-sensitive-data rules.
+  Preparation only: no outreach, no pilot has started; users are 0.
+- **Hindi docs** (`docs/hi/`) — Devanagari set 01–24: shuruaat,
+  pehli table (incl. reference/relations), auth/users, files,
+  realtime, backup/restore, HTTPS suraksha, khoj/page (FTS search,
+  Hindi-aware `search_hi` + cursor), API keys, jobs, purana-laptop
+  ops, samasya-samadhan, encrypted backup, upgrade, FAQ, suraksha
+  page, LAN/phone access, MFA, email OTP, CSV import, and hooks,
+  webhooks, scheduled reports, and backup copy.
+- **Dashboard API-keys + Jobs UI** (Task 62) — Hindi-first screens:
+  create keys with a scope picker (raw key shown once), rotate/revoke,
+  member isolation; jobs view shows queued/running/done/dead/zombie
+  honestly. Read-only jobs view. A real-browser click-through ran on
+  the v6 tree (Task 85, 13/13 checks; the one bug it found — logout
+  button visible before login — is fixed in this tree); a real phone
+  and screen-reader test are still owed.
+- **Encrypted backup, opt-in module** (Task 61) — libsodium AEAD via
+  the system library where present, scrypt-derived key, fail-closed:
+  no library means a plain refusal, never silent plaintext. Wired
+  into the dashboard and CLI (Task 66) with the lost-password warning
+  shown before the password fields; plain backup stays labelled
+  NOT encrypted. Lost password = lost backup.
+- **Transparency tooling** (`tools/`) — hash-chained ledger, canonical
+  generator (`tools/generate_public.py` renders BOARD/LEDGER/OPEN-BOOKS/
+  weekly report from the two JSONL sources), secret/PII scanner (this
+  tree scans clean, including `--no-exemptions`), open-books ledger
+  (numbers derived from data, never typed). The dashboard board folds
+  the same files live at `GET /api/v1/board`; a missing/corrupt source
+  shows "unavailable", never invented numbers.
+- **Contact + release packs** (`docs/contact-routes/`, `CHANGELOG.md`,
+  `VERSIONING.md`, `docs/RELEASE-NOTES-v0.3.0-DRAFT.md`) — prepared and
+  claim-checked, **not activated/published**: no contact address is
+  invented and no release exists yet.
+
+## What is being built now (not yet passed)
+
+This tree is the Task 145 canonical merge v15 (Wave 19, uncounted
+routine merge): Wave 18 branches (fd-leak reader pool, indexed
+`search_hi`, Nagle floor fix, webhook retry audit, pilot demo
+refresh) merged into the Task 137 merge v14, which merged the
+Wave 17 branches into the Task 129 merge v13, which
+merged the Wave 16 Audit3 fix branches into the Task 121 merge v12, which merged the Wave 15 branches into
+the Task 113 merge v11, which merged the Wave 14 branches into the
+Task 105 merge v10, which merged
+the Wave 13 branches into the Task 97 merge v9, which
+merged the Wave 12 branches into the Task 89 merge v8,
+which carried the Wave 11 branches into the Task 81 merge v7,
+which carried the Wave 10 Audit2 fixes: revocation means
+revocation (H1+M17), SSE hidden-column leak closed (H2+M16), auth
+hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
+(M5–M7), transparency hardening (M8–M13), and 17 of 19 Low findings
+fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
+report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
+17 Medium / 19 Low), with the ledger/board synced to the boss count
+(133/10,000 after the Task 120 padding-audit de-counts, with
+Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
+1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
+tree; the closure re-audit (Task 138) proved the High fixed in
+canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
+`search_hi` perf, the latter fixed in Task 140), and launch stays
+gated until the owner sitting and remaining gate items pass. Merge decisions are
+recorded in `MERGE-NOTES.md` (v2–v14 notes kept alongside). This
+repository was published on 2026-12-27 by the owner's decision
+("everything push in github"). The launch gate (`LAUNCH-GATE.md`)
+has still **not** fully passed: official IP India name check,
+dedicated contact routes, first CI run, and real phone/screen-reader
+tests are still owed, and Task 100 remains BLOCKED. Treat this as an
+early public experiment: do not expose it to the internet and do not
+store real users' data yet. Wave reports and the boss ledger are in
+`docs/project-history/`.
+
+## What is not built yet
+
+- No installable release, no hosted service, nothing published to npm/PyPI
+- API keys work on table routes only; files/SSE/backup/jobs/audit still
+  require cookie login.
+- Plain backups are **not encrypted** — whoever has the backup file
+  has the data. An opt-in password-encrypted backup (`.gbenc`) exists
+  where the machine has libsodium (Task 61/66); where it does not, the
+  feature refuses honestly instead of writing plaintext. A lost
+  backup password means a lost backup — there is no recovery.
+- `GET /files` returns no `total`; SDKs report `total=None/null`,
+  never a faked number.
+- No SDK methods yet for user admin, backup, jobs, or board routes.
+- Load behaviour is measured only on an overloaded shared VM (Task 47):
+  throughput plateaus at small-team scale. Wave 7 fixes for the login
+  stall, table lock, indexes and upload streaming are merged in this
+  tree (Tasks 50–53), but no performance number here is quotable until
+  re-measured on a quiet old laptop.
+- No SMS sending and no social login/passkeys. TOTP MFA exists
+  (Task 92 API + Task 101 dashboard UI + Task 102 SDK second step;
+  no QR code, and the stored-secret limit in `docs/hi/18-mfa.md`
+  applies); email OTP
+  is a local-outbox service by default (Task 93), not a sending
+  service.
+- No multi-server scaling story; SQLite has a single-writer ceiling and
+  that limit applies here too.
+- Search/sort/pagination (Tasks 52+60): tables get owner + per-column
+  indexes automatically (first 8 eligible columns; `indexed: true/false`
+  per column overrides), and list endpoints return a `next_cursor` for
+  keyset paging -- pass it back as `?cursor=` instead of a deep `offset`.
+  Text columns also get an FTS5 trigram search index automatically
+  (first 8 text, non-hidden columns; `searchable: true/false` overrides):
+  `contains` with a 3+ character needle and the multi-term `search`
+  operator use it to narrow candidates, with the exact substring check
+  still verifying every candidate, so results are unchanged. Honest
+  limits: needles under 3 characters (e.g. घर, कि), non-searchable
+  columns, and SQLite builds without FTS5 still scan the rows your
+  permissions leave visible; exact search (`contains`/`search`) is
+  exact-substring per term -- no stemming, no ranking, nukta/matra
+  distinctions are kept exactly as typed, and case folding is
+  ASCII-only. The separate opt-in `search_hi` operator is the
+  forgiving mode (synonyms, Hinglish, nukta fold, stemming-lite;
+  short Latin forms match whole words only). On searchable columns
+  it runs on a folded shadow + FTS5 trigram index (Task 140) with
+  exact verification on the stored folded text; hidden /
+  `searchable: false` columns keep a folded scan over visible rows
+  and are slower on large tables. See `docs/hi/08-khoj-page.md`.
+- Three internal security audits have happened (Wave 3 Task 24,
+  Wave 9 Task 69 Audit2 with fixes merged in v7, and Wave 15
+  Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low, with
+  Wave 16 fixes merged in v13). None is an external audit. This is
+  a new codebase; treat it accordingly.
+- Name availability: deep check done (keep "GharBase — Ek laptop, pura
+  cloud", never shorten to "GBase"), but the official IP India registry
+  search and domain/GitHub availability are still owed; nothing is
+  registered.
+
+## How the 10,000 works (please read before quoting it)
+
+10,000 specialist agent-tasks are run **in waves** (typically about 8 at a
+time) under a boss (Muse), who assigns each task, independently verifies
+the result, and records PASS, REWORK, or REJECT in the public ledger.
+They do not run all at once. A task counts toward 10,000 only after boss
+verification; failures stay visible and are never deleted. Corrections are
+new entries, never silent edits, and the count can move down if a PASS was
+granted in error. Splitting one real job into fake micro-tasks to inflate
+the count is forbidden.
+
+At the current pace this is a multi-year ledger. No finish date is
+promised. The software is meant to become useful long before 10,000 —
+the first public demo gate was Task 100: a stranger clones the repo,
+runs it offline with one command, and completes the MVP flow. Task 100
+was evaluated on 2026-12-27 and recorded **BLOCKED** (10 of 24 criteria
+passed; identity, name-registry, contact and public-repo steps are
+still owed) — not faked, and visible in the ledger. It re-runs only
+after those owner steps are done.
+
+## Transparency
+
+- **Public ledger** — every task: ID, role, brief, artifact, test result,
+  boss verdict, date. `public/LEDGER.md` and `public/BOARD.md` are
+  generated from the hash-chained `public/ledger.jsonl` by
+  `tools/generate_public.py`; hand-edited numbers fail the `--check`
+  gate. Tasks 1–40 are seeded as PASS events only (they predate routine
+  JSONL recording; no ASSIGNED/DELIVERED history was invented), which is
+  why the generated first-attempt pass rate reads 100% — read it with
+  that caveat, not as a quality claim. Wave 6 (Tasks 41–48) is recorded
+  as ASSIGNED + PASS from the boss verdicts.
+- **Decision log** — `public/DECISIONS.md`, including the rename from the
+  rejected working name "NeenvCloud" to GharBase, with reasons. It is
+  generated from `public/decisions.jsonl` by `tools/decisions.py`
+  (`--check` in CI); the JSONL is the source of truth, never hand-edit
+  the generated file.
+- **Open books** — `public/open-books.jsonl` (hash-chained, PII
+  scanner-blocked) generates `public/OPEN-BOOKS.md`: every rupee in and
+  out, users counted only from evidenced entries. Currently ₹0 in,
+  ₹0 out, 0 users.
+- **Weekly report** — `public/reports/2026-W52.md` (Weekly Report #1),
+  generated by `tools/generate_public.py` (passed / rework / reject /
+  blocked, failures with reasons, money, next wave; zero hand-typed
+  numbers). Schedule and missing-week rule: `public/reports/README.md`
+  (every ISO week gets a report, published the following Monday IST,
+  even if nothing ran; a missing week is generated late under its own
+  label, never merged away or backdated).
+- **Privacy line** — transparency covers this project's work, never
+  personal data, credentials, or user data. Demo data is fake and
+  labelled fake. Full policy, data map and correction rules:
+  `PRIVACY.md` (English + Hindi). No telemetry: the server makes no
+  outbound calls (verified in code at Task 55).
+
+Honest limit: the hash chains prove internal consistency — editing,
+deleting or reordering an entry breaks verification — but a chain alone
+cannot detect tail truncation or a whole-chain rewrite, because both
+verify internally. `public/HEAD-ANCHORS.json` records each chain's head
+and entry count at generation time; comparing it with a previously
+committed copy (git history) is what catches truncation/rewrite. It is
+not a signature. Nor does any of this prove the boss's judgement was
+correct. That is why verdict reasons, test commands, and artifacts are
+public — re-run them and disagree in the open.
+
+## Security rules we build by
+
+- Cryptography is never hand-rolled; standard-library and battle-tested
+  primitives only (for example `hashlib.scrypt`, `secrets` tokens,
+  hashed sessions). Every dependency will be listed with its licence;
+  the current design uses the Python standard library with zero runtime
+  dependencies.
+- No default credentials; binds to `127.0.0.1` by default.
+- Deny-by-default tables, jailed uploads with content checks, rate
+  limits, and no public signup route at all (first admin via a
+  one-time setup token, further users created by an admin — there is
+  no signup toggle to turn on).
+- Found a security issue? See `SECURITY.md`. Please do not open a public
+  issue with exploit details before a fix exists.
+
+## How to verify us
+
+```bash
+python3 -m unittest discover -s tests -v        # app + modules end-to-end
+python3 tests/test_dashboard_static.py          # dashboard static checks
+python3 tests/qa_dashboard_http.py              # dashboard live QA (206 checks)
+python3 -m unittest discover -s tools/tests -v  # ledger/generator/scanner/books
+python3 -m unittest discover -s pilot/tests -v  # pilot doctor/demo loader
+python3 tools/generate_public.py --verify       # both hash chains + scanners
+python3 tools/generate_public.py --check        # BOARD/LEDGER/OPEN-BOOKS/report match JSONL
+python3 tools/build_public.py --ledger public/ledger.jsonl --verify
+python3 tools/build_public.py --ledger public/ledger.jsonl --out-dir public --check
+python3 tools/open_books.py verify --books public/open-books.jsonl
+python3 tools/decisions.py --decisions public/decisions.jsonl --verify
+python3 tools/decisions.py --decisions public/decisions.jsonl --out public/DECISIONS.md --check
+python3 tools/scanner.py .                      # secret/PII scan of this tree
+python3 tools/scanner.py --no-exemptions .      # launch-gate mode
+python3 templates/validate_templates.py         # templates vs real table API
+python3 docs/hi/check_claims.py .               # forbidden-claims check (all docs)
+python3 sdk/conformance/run_conformance.py      # both SDKs vs live server
+(cd sdk/js && node --test)                      # JS SDK (Node 18+)
+(cd sdk/python && python3 -m unittest discover -s tests -v)
+```
+
+## Money, honestly
+
+The software is MIT-licensed. Any future income would come from work
+around it (setup, hosting help, support for small Indian businesses),
+only after a working MVP and real pilot users. No income is promised,
+to anyone, ever. Revenue and cost stay on the honest board, including
+when they are ₹0.
+
+## Contributing
+
+See `CONTRIBUTING.md`. Short version: small, checkable changes with
+tests; honest claims only; failures and corrections stay visible.
+Please also read `CODE_OF_CONDUCT.md`.
+
+## Licence
+
+- Code: MIT — see `LICENSE`.
+- Docs: CC BY 4.0 — see `LICENSE-DOCS`.
+
+Owner: Kunal650 (GitHub). Boss of the agent waves: Muse.

@@ -1,0 +1,3179 @@
+"use strict";
+/* GharBase dashboard (Task 18) — vanilla JS, no external framework/build step.
+   API envelope: {ok:true,data:...} / {ok:false,error:{code,message_hi,
+   message_hinglish,message_en}}. Mutations send X-CSRF-Token.
+   SECURITY RULE: user/server data is rendered with textContent and
+   createElement only. There is deliberately no HTML-string rendering
+   anywhere in this file, so stored data can never become markup. */
+
+var STRINGS = {
+  "hi": {
+    "skip": "मुख्य भाग पर जाएँ", "tagline": "एक लैपटॉप, पूरा क्लाउड",
+    "logout": "लॉगआउट", "nav_board": "सच्चा बोर्ड", "nav_tables": "तालिकाएँ",
+    "nav_files": "फ़ाइलें", "nav_backup": "Backup", "nav_login": "लॉगिन",
+    "status_title": "Server की हालत", "status_checking": "जाँच हो रही है…",
+    "status_ok": "Server चल रहा है। सब ठीक है।", "status_bad": "Server से जवाब नहीं मिला।",
+    "board_title": "सच्चा बोर्ड (Honest Board)",
+    "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
+    "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry",
+    "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
+    "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
+    "setup_title": "पहला admin बनाओ",
+    "setup_note": "Setup token server के console पर एक बार दिखता है। वही यहाँ डालो। Admin बनते ही setup हमेशा के लिए बंद हो जाएगा।",
+    "setup_token": "Setup token", "setup_btn": "Admin बनाओ",
+    "go_login": "पहले से admin है? लॉगिन करो",
+    "tables_title": "तालिकाएँ (Tables)",
+    "tables_note": "अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।",
+    "tables_empty": "अभी कोई तालिका नहीं है। नीचे पहली तालिका बनाओ।",
+    "create_table_title": "नई तालिका बनाओ",
+    "table_name": "तालिका का नाम (छोटे अक्षर, जैसे grahak)",
+    "add_column": "+ एक और column", "create_table_btn": "तालिका बनाओ",
+    "column_name": "Column का नाम", "column_type": "प्रकार", "column_required": "ज़रूरी है",
+    "reference_table": "किस तालिका से जुड़ेगा (reference)", "on_delete": "जुड़ी row मिटे तो", "on_delete_restrict": "मिटाना रोको (restrict)", "on_delete_set_null": "ख़ाना ख़ाली करो (set null)", "reference_hint": "नाम खोजकर जुड़ी row चुनो — सिर्फ़ वही rows दिखेंगी जो तुम्हें दिख सकती हैं",
+    "reference_pick": "— चुनो —", "reference_search": "नाम या id खोजो",
+    "reference_clear": "चुनाव हटाओ", "reference_loading": "सूची लोड हो रही है…",
+    "reference_none": "कोई row नहीं मिली। पहले जुड़ी तालिका में row जोड़ो, या खोज बदलो।",
+    "reference_no_match": "इस खोज से कोई row नहीं मिली।",
+    "reference_truncated": "सूची लंबी है — खोजकर नाम छोटा करो, फिर चुनो।",
+    "reference_selected": "चुना गया:", "reference_load_failed": "सूची लोड नहीं हुई। जुड़ी तालिका देखने की अनुमति जाँचो।",
+    "remove_column": "हटाओ", "open_table": "खोलो", "columns_count": "columns",
+    "back_tables": "← सभी तालिकाएँ", "rows_empty": "इस तालिका में अभी कोई row नहीं है।",
+    "add_row_title": "नई row जोड़ो", "edit_row_title": "Row बदलो",
+    "save_row": "Row सहेजो", "cancel_edit": "बदलाव रद्द करो",
+    "edit": "बदलो", "delete": "मिटाओ", "actions": "काम",
+    "confirm_delete_row": "ये row हमेशा के लिए मिट जाएगी। पक्का?",
+    "confirm_delete_file": "ये फ़ाइल हमेशा के लिए मिट जाएगी। पक्का?",
+    "files_title": "फ़ाइलें (Files)",
+    "files_note": "फ़ोटो और दस्तावेज़ सुरक्षित जगह पर। खतरनाक फ़ाइलें server रोक देता है।",
+    "choose_file": "फ़ाइल चुनो", "upload_btn": "Upload करो",
+    "files_empty": "अभी कोई फ़ाइल नहीं है।",
+    "preview_btn": "झलक देखो", "preview_title": "फ़ाइल की झलक",
+    "preview_close": "झलक बंद करो", "preview_loading": "झलक लोड हो रही है…",
+    "preview_unavailable": "इस फ़ाइल की झलक नहीं बन सकती। Download करके देखो।",
+    "preview_truncated": "सिर्फ़ शुरुआत दिखाई जा रही है — पूरी फ़ाइल download करो।",
+    "preview_dimensions": "आकार (pixels)", "preview_pages": "पेज",
+    "preview_format": "प्रकार", "preview_entries": "अंदर की फ़ाइलें",
+    "backup_title": "Backup — तुम्हारा डेटा, तुम्हारे पास",
+    "backup_note": "पूरा डेटा एक फ़ाइल में। साधारण backup encrypted नहीं है — उसे pen-drive की तरह निजी जगह रखो। नीचे password वाला encrypted backup भी बना सकते हो।",
+    "backup_create": "अभी backup बनाओ", "backup_empty": "अभी कोई backup नहीं बना है।",
+    "backup_download_confirm": "ये backup encrypted नहीं है। जिसे ये फ़ाइल मिलेगी, उसे पूरा data मिलेगा। फिर भी download करो?",
+    "restore_title": "Backup से restore करो",
+    "restore_note": "पहले फ़ाइल की जाँच होगी। Restore करने पर अभी का data backup वाले data से बदल जाएगा — उससे पहले server अभी के data का safety backup खुद बनाएगा। Restore के बाद फिर से लॉगिन करना होगा।",
+    "restore_file": "Backup फ़ाइल (.zip या .gbenc) चुनो", "restore_verify": "पहले जाँच करो",
+    "restore_verifying": "जाँच हो रही है…", "restore_verified": "जाँच ठीक है। ये backup सही है।",
+    "restore_created": "बना था", "restore_files_count": "फ़ाइलें", "restore_size": "आकार",
+    "restore_confirm_label": "पक्का करने के लिए RESTORE लिखो",
+    "restore_btn": "Restore करो — अभी का data बदल जाएगा",
+    "restore_done": "Restore हो गया। फिर से लॉगिन करो।",
+    "restore_need_verify": "पहले backup फ़ाइल की जाँच करो।",
+    "restore_need_confirm": "पक्का करने के लिए RESTORE लिखो।",
+    "backup_making": "Backup बन रहा है…", "download": "Download",
+    "loading": "लोड हो रहा है…", "saved": "सहेज लिया गया।", "deleted": "मिटा दिया गया।",
+    "uploaded": "फ़ाइल upload हो गई।", "backup_done": "Backup बन गया।",
+    "enc_backup_title": "Password वाला encrypted backup",
+    "enc_backup_note": "ये backup password से बंद होगा। Password खो गया तो backup हमेशा के लिए गया — कोई recovery नहीं है। Password कहीं सुरक्षित लिखकर रखो।",
+    "enc_backup_password": "Backup password (कम से कम 12 अक्षर)",
+    "enc_backup_password2": "Password फिर से लिखो",
+    "enc_backup_create": "Encrypted backup बनाओ",
+    "enc_backup_done": "Encrypted backup बन गया। Password सुरक्षित रखो — खो गया तो backup गया।",
+    "enc_backup_unavailable": "इस machine पर encrypted backup नहीं बन सकता (libsodium नहीं मिला)। साधारण backup encrypted नहीं होता — उसे निजी जगह रखो।",
+    "enc_backup_confirm": "पक्का? Password खो गया तो ये backup हमेशा के लिए गया — कोई recovery नहीं है। Password सुरक्षित लिख लिया है?",
+    "enc_password_weak": "Password कम से कम 12 अक्षर का रखो।",
+    "enc_password_mismatch": "दोनों password अलग हैं। फिर से लिखो।",
+    "enc_download_confirm": "ये encrypted backup है। Password के बिना ये नहीं खुलेगा — password खो गया तो backup गया। Download करो?",
+    "restore_password": "Encrypted backup का password (.gbenc हो तो)",
+    "backup_encrypted_badge": "encrypted — password चाहिए",
+    "sched_title": "अपने-आप backup (Schedule)",
+    "sched_note": "समय तय कर दो, server खुद backup बनाएगा। ये backup password से encrypted नहीं होगा — password machine पर रखना पड़ेगा और रखा हुआ password encryption को बेकार कर देता है। Encrypted backup नीचे से खुद बनाओ।",
+    "sched_enabled": "अपने-आप backup चालू करो",
+    "sched_cadence": "कितनी बार", "sched_daily": "रोज़", "sched_weekly": "हर हफ़्ते",
+    "sched_weekday": "हफ़्ते का दिन (सिर्फ़ हर-हफ़्ते के लिए)",
+    "weekday_mon": "सोमवार", "weekday_tue": "मंगलवार", "weekday_wed": "बुधवार",
+    "weekday_thu": "गुरुवार", "weekday_fri": "शुक्रवार", "weekday_sat": "शनिवार",
+    "weekday_sun": "रविवार",
+    "sched_time": "समय (रात का समय अच्छा है, जैसे 02:30)",
+    "sched_retention": "कितने scheduled backup रखो (1–100)",
+    "sched_retention_note": "इससे ज़्यादा पुराने scheduled backup अपने-आप मिट जाएँगे। Schedule सिर्फ़ scheduled backup मिटाता है; खुद बनाए backup के सबसे नए 20 रखे जाते हैं, encrypted और safety backup नहीं मिटते।",
+    "sched_save": "Schedule सहेजो", "sched_saved": "Schedule सहेज लिया गया।",
+    "sched_run_now": "अभी एक scheduled backup चलाओ",
+    "sched_run_queued": "Backup का काम लाइन में लग गया। थोड़ी देर बाद सूची फिर देखो।",
+    "sched_status_on": "चालू है", "sched_status_off": "बंद है",
+    "sched_last": "आख़िरी scheduled backup", "sched_next": "अगला backup",
+    "sched_none": "अभी कोई नहीं", "sched_count": "रखे हुए scheduled backup",
+    "sched_last_run": "आख़िरी कोशिश", "sched_failures": "हाल की नाकामियाँ",
+    "sched_no_failures": "कोई नाकामी नहीं है।",
+    "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
+    "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
+    "nav_reports": "रिपोर्ट (Reports)",
+    "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
+    "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
+    "report_enabled": "अपने-आप रिपोर्ट चालू करो",
+    "report_time": "समय (जैसे सुबह 08:00)",
+    "report_retention": "कितनी रिपोर्ट रखो (1–100)",
+    "report_retention_note": "इससे ज़्यादा पुरानी रिपोर्ट अपने-आप मिट जाएँगी।",
+    "report_deliver": "Local outbox में भी copy रखो (.eml, machine से बाहर नहीं जाएगी)",
+    "report_save": "Report schedule सहेजो", "report_saved": "Report schedule सहेज लिया गया।",
+    "report_run_now": "अभी एक रिपोर्ट बनाओ",
+    "report_run_queued": "रिपोर्ट का काम लाइन में लग गया। थोड़ी देर बाद फिर देखो।",
+    "report_next": "अगली रिपोर्ट", "report_latest": "आख़िरी रिपोर्ट",
+    "report_none": "अभी कोई रिपोर्ट नहीं बनी है।",
+    "report_history": "पुरानी रिपोर्ट",
+    "report_pruned": "{n} पुरानी रिपोर्ट मिटाई गईं।",
+    "report_invalid": "Report schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
+    "logged_in": "लॉगिन हो गया।", "logged_out": "लॉगआउट हो गया।",
+    "need_login": "पहले लॉगिन करो।", "generic_error": "कुछ गड़बड़ हुई। फिर कोशिश करो।",
+    "network_error": "Server से संपर्क नहीं हुआ। Server चल रहा है?",
+    "fill_required": "ज़रूरी ख़ाने भरो।", "pick_file": "पहले फ़ाइल चुनो।",
+    "search_column": "किस column में खोजें", "search_rows": "Rows खोजो",
+    "search_btn": "खोजो", "search_clear": "खोज हटाओ",
+    "search_mode": "खोज का तरीका", "search_mode_all": "सभी शब्द मिलें",
+    "search_mode_phrase": "पूरा वाक्यांश मिले",
+    "search_mode_hi": "हिंदी समझकर खोजें (पर्याय/Hinglish)",
+    "search_placeholder": "जैसे: किताब मोहल्ला",
+    "search_hint": "सभी शब्द: हर शब्द मिलना चाहिए, क्रम कोई भी हो। पूरा वाक्यांश: शब्द उसी क्रम में साथ मिलें। छोटे शब्द (3 अक्षर से कम, जैसे घर) भी चलते हैं; बड़ी तालिका पर थोड़ा धीमा हो सकता है। हिंदी समझकर: किताब=पुस्तक, kitab भी चलेगा, नुक्ता का फ़र्क़ माफ़।",
+    "rows_no_results": "इस खोज से कोई row नहीं मिली। खोज हटाकर फिर देखो।",
+    "unique_warning": "चेतावनी: unique column सभी owners में unique है — conflict से पता चल सकता है कि वह value किसी और की row में है। Owner-only table में phone/email unique न रखो।",
+    "prev_page": "← पिछला पेज", "next_page": "अगला पेज →",
+    "page_size": "एक पेज पर rows",
+    "page_info": "कुल {total} rows में से {from}–{to} दिख रही हैं (पेज {page}/{pages})",
+    "invalid_name": "नाम छोटे अक्षरों से शुरू हो और उसमें सिर्फ़ छोटे अक्षर, अंक या _ हों (जैसे grahak)।",
+    "duplicate_column": "एक ही column का नाम दो बार नहीं हो सकता।",
+    "err_unauthenticated": "पहले लॉगिन करो।",
+    "err_invalid_credentials": "ईमेल या पासवर्ड ग़लत है।",
+    "err_forbidden": "इस काम की इजाज़त नहीं है।",
+    "err_rate_limited": "बहुत ज़्यादा कोशिशें हो गईं। थोड़ी देर बाद फिर कोशिश करो।",
+    "err_internal": "Server में गड़बड़ हुई। फिर कोशिश करो।",
+    "nav_keys": "API Keys",
+    "nav_jobs": "काम (Jobs)",
+    "keys_title": "API Keys — app के लिए चाबियाँ",
+    "keys_note": "Key password जैसी है: जिसे मिली, वह तुम्हारी tables तक पहुँच सकता है। Key सिर्फ़ एक बार दिखती है — बनते ही copy करके सुरक्षित जगह रखो।",
+    "key_reveal_title": "तुम्हारी नई key — सिर्फ़ एक बार दिखेगी",
+    "key_reveal_warning": "अभी copy कर लो। ये key दोबारा कभी नहीं दिखाई जाएगी — खो गई तो नई बनानी पड़ेगी। किसी के साथ साझा मत करो।",
+    "key_raw_label": "Key (copy करो)",
+    "key_copy": "Copy करो",
+    "key_hide": "Copy कर लिया, छिपाओ",
+    "key_copied": "Key copy हो गई।",
+    "key_copy_manual": "Copy नहीं हुआ — key चुनकर खुद copy करो।",
+    "key_create_title": "नई key बनाओ",
+    "key_name": "Key का नाम (जैसे dukaan-app)",
+    "key_scopes": "इजाज़त (scopes) चुनो",
+    "key_scope_action": "क्या कर सकती है",
+    "scope_read": "सिर्फ़ पढ़ना (read)",
+    "scope_write": "पढ़ना + लिखना (write)",
+    "scope_admin": "पूरा control (admin)",
+    "key_scope_table": "किस table पर",
+    "scope_all_tables": "सभी tables",
+    "key_scope_add": "+ ये इजाज़त जोड़ो",
+    "key_scopes_empty": "अभी कोई इजाज़त नहीं चुनी। कम से कम एक चुनो — जितनी कम, उतना सुरक्षित।",
+    "key_admin_scope_note": "Admin इजाज़त वाली key सिर्फ़ admin बना सकता है।",
+    "key_ttl": "Key कब तक चलेगी",
+    "key_ttl_30": "30 दिन",
+    "key_ttl_90": "90 दिन",
+    "key_ttl_365": "365 दिन",
+    "key_ttl_never": "कभी खत्म नहीं (खतरनाक)",
+    "key_ttl_never_warning": "चेतावनी: कभी खत्म न होने वाली key चोरी हो जाए तो हमेशा काम करेगी। समय वाली key सुरक्षित है।",
+    "key_rate": "एक minute में ज़्यादा से ज़्यादा requests",
+    "key_create_btn": "Key बनाओ",
+    "keys_list_title": "तुम्हारी keys",
+    "keys_empty": "अभी कोई key नहीं है। ऊपर पहली key बनाओ।",
+    "key_created": "बनी",
+    "key_expires": "खत्म होगी",
+    "key_never_expires": "कभी खत्म नहीं होगी",
+    "key_expired": "खत्म हो चुकी है",
+    "key_revoked": "बंद कर दी गई",
+    "key_active": "चालू है",
+    "key_last_used": "आख़िरी इस्तेमाल",
+    "key_never_used": "कभी इस्तेमाल नहीं हुई",
+    "key_owner": "मालिक",
+    "key_rotate": "नई key बनाओ (rotate)",
+    "key_revoke": "बंद करो (revoke)",
+    "confirm_rotate_key": "पुरानी key तुरंत बंद हो जाएगी और नई key सिर्फ़ एक बार दिखेगी। पक्का?",
+    "confirm_revoke_key": "ये key तुरंत बंद हो जाएगी। जो app इसे इस्तेमाल कर रहा है, वह रुक जाएगा। पक्का?",
+    "key_revoked_done": "Key बंद कर दी गई।",
+    "key_need_scope": "कम से कम एक इजाज़त चुनो।",
+    "jobs_title": "काम (Jobs) — पीछे चलने वाले काम",
+    "jobs_note": "ये server के अपने काम हैं (पुराने session साफ़ करना, backup, rate-limit सफ़ाई)। ये पेज सिर्फ़ admin के लिए है।",
+    "job_queued": "लाइन में",
+    "job_running": "चल रहे",
+    "job_done": "पूरे हुए",
+    "job_dead": "हार गए (dead)",
+    "job_zombie": "अटके हुए (zombie)",
+    "jobs_zombie_warning": "चेतावनी: {n} काम समय से ज़्यादा अटके हुए हैं। उनका thread अभी भी चल रहा है और रोका नहीं जा सकता — server restart करने से ही साफ़ होगा।",
+    "jobs_registered": "Server में दर्ज काम",
+    "jobs_refresh": "फिर से देखो",
+    "jobs_list_title": "हाल के काम",
+    "job_name": "काम",
+    "job_status": "हालत",
+    "job_attempts": "कोशिशें",
+    "job_created": "बना",
+    "job_finished": "खत्म",
+    "job_error": "आख़िरी गलती",
+    "jobs_empty": "अभी कोई काम नहीं चला है।",
+    "schedules_title": "समय पर चलने वाले काम (Schedules)",
+    "schedules_empty": "कोई schedule नहीं है।",
+    "schedule_every": "हर {n} second",
+    "schedule_daily": "रोज़ {time} बजे",
+    "schedule_next": "अगला",
+    "schedule_last": "आख़िरी बार चला",
+    "schedule_on": "चालू",
+    "schedule_off": "बंद",
+    "status_queued": "लाइन में",
+    "status_running": "चल रहा है",
+    "status_done": "पूरा हुआ",
+    "status_dead": "हार गया",
+    "pagination_label": "पेज बदलो", "yes": "हाँ", "no": "नहीं",
+    "empty_option": "खाली छोड़ो", "required_word": "ज़रूरी",
+    "nav_account": "सुरक्षा (Account)",
+    "account_title": "सुरक्षा — password, session और MFA",
+    "account_note": "Password बदलना या सब जगह से logout करना चोरी हुए session को तुरंत बेकार कर देता है।",
+    "change_password_title": "Password बदलो",
+    "change_password_warning": "चेतावनी: password बदलते ही सब पुराने session और तुम्हारी सारी API keys बंद हो जाएँगी। यहाँ का session नई cookie के साथ चलता रहेगा। जो app तुम्हारी API key इस्तेमाल कर रहे हैं, वे रुक जाएँगे — ज़रूरी keys दोबारा बनानी होंगी।",
+    "current_password": "अभी का password",
+    "new_password": "नया password",
+    "new_password_again": "नया password फिर से लिखो",
+    "change_password_btn": "Password बदलो — पुराने session और keys बंद होंगे",
+    "confirm_change_password": "पक्का? सब पुराने session और सारी API keys बंद हो जाएँगी। ज़रूरी keys दोबारा बनानी होंगी।",
+    "password_mismatch": "नया password दोनों बार अलग लिखा है। फिर से लिखो।",
+    "password_same": "नया password पुराने से अलग रखो।",
+    "password_changed_done": "Password बदल गया। सब पुराने session बंद हो गए और {n} API keys बंद हुईं। ज़रूरी keys दोबारा बनाओ।",
+    "password_changed_login": "Password बदल गया। फिर से लॉगिन करो।",
+    "logout_all_title": "सब जगह से logout करो",
+    "logout_all_note": "हर device का session तुरंत खत्म हो जाएगा — इस device का भी। फिर से लॉगिन करना होगा। API keys इससे बंद नहीं होतीं।",
+    "logout_all_btn": "सब जगह से logout करो",
+    "confirm_logout_all": "पक्का? हर device से logout हो जाएगा, इस device से भी। फिर से लॉगिन करना होगा।",
+    "logged_out_all": "सब जगह से logout हो गया ({n} session बंद हुए)। फिर से लॉगिन करो।",
+    "users_title": "Users (सिर्फ़ admin)",
+    "users_note": "User बंद करते ही उसके session और API keys तुरंत बंद हो जाते हैं और login भी बंद हो जाता है। दोबारा चालू करने पर पुराने session/keys वापस नहीं आते — user नया login करेगा।",
+    "users_empty": "कोई user नहीं मिला।",
+    "user_role_admin": "admin (मालिक)",
+    "user_role_member": "member",
+    "user_active": "चालू है",
+    "user_inactive": "बंद है",
+    "user_you": "ये तुम हो",
+    "user_created": "बना",
+    "user_deactivate": "बंद करो",
+    "user_activate": "चालू करो",
+    "confirm_deactivate_user": "पक्का? {email} के session और API keys तुरंत बंद हो जाएँगे और login भी बंद हो जाएगा।",
+    "confirm_activate_user": "पक्का? {email} फिर login कर सकेगा, पर पुराने session और API keys वापस नहीं आएँगे।",
+    "user_deactivated_done": "{email} बंद हो गया। {n} API keys भी बंद हुईं।",
+    "user_activated_done": "{email} चालू हो गया। पुराने session/keys वापस नहीं आए — नया login करना होगा।",
+    "csv_import_title": "CSV से import करो",
+    "csv_import_note": "Excel/Sheets से CSV UTF-8 save करके चुनो। पहले जाँच (dry-run) होगी — कुछ लिखा नहीं जाएगा। Header को column से जोड़ो, गलत rows की सूची देखो, फिर import करो। सीमा: 5 MiB, 10,000 rows। Formula वाला ख़ाना (= से शुरू) सुरक्षा के लिए upload पर ही रुक जाएगा।",
+    "csv_file": "CSV फ़ाइल चुनो (.csv)",
+    "csv_preview_btn": "पहले जाँच करो (dry-run)",
+    "csv_mapping_title": "Header किस column में जाए?",
+    "csv_ignore": "Ignore करो",
+    "csv_repreview_btn": "Mapping बदलकर फिर जाँचो",
+    "csv_warnings_title": "ध्यान दो",
+    "csv_errors_title": "गलत rows — ये import नहीं होंगी",
+    "csv_sample_title": "झलक — पहली सही rows",
+    "csv_mode": "गलती हो तो क्या हो?",
+    "csv_mode_all": "सब या कुछ नहीं — एक भी गलती हो तो कुछ import न हो",
+    "csv_mode_skip": "गलत rows छोड़कर बाकी import करो",
+    "csv_import_btn": "Import करो",
+    "csv_summary": "कुल {total} rows: {valid} सही, {errors} गलतियाँ। ये सिर्फ़ जाँच है — अभी कुछ लिखा नहीं गया।",
+    "csv_done": "{n} rows import हो गईं।",
+    "csv_none_imported": "कुछ भी import नहीं हुआ। ऊपर गलतियाँ ठीक करके फिर कोशिश करो।",
+    "csv_row_word": "Row",
+    "csv_need_preview": "पहले CSV फ़ाइल चुनकर जाँच करो।",
+    "csv_confirm": "पक्का? सही rows इस table में तुम्हारे नाम से जुड़ जाएँगी।",
+    "mfa_status_on": "MFA चालू है।",
+    "mfa_status_off": "MFA अभी बंद है।",
+    "mfa_status_pending": "MFA शुरू हुआ है, पर confirm नहीं हुआ। नीचे authenticator का code डालकर पूरा करो, या password से नया secret बनाओ।",
+    "mfa_recovery_left": "बचे हुए recovery codes: {n}",
+    "mfa_enrol_title": "MFA चालू करो",
+    "mfa_enrol_note": "पहले अपना password दो। फिर एक secret सिर्फ़ एक बार दिखेगा — उसे authenticator app में हाथ से डालना होगा, QR code नहीं बनता। Secret किसी को मत भेजो।",
+    "mfa_password": "तुम्हारा password",
+    "mfa_enrol_btn": "Secret बनाओ",
+    "mfa_secret_title": "तुम्हारा secret — सिर्फ़ एक बार दिखेगा",
+    "mfa_secret_warning": "अभी authenticator app में डाल लो। ये secret दोबारा नहीं दिखेगा। खो गया तो नया secret बनाना पड़ेगा।",
+    "mfa_secret_label": "Secret (copy करो)",
+    "mfa_uri_label": "otpauth link (app माँगे तो)",
+    "mfa_copy": "Copy करो",
+    "mfa_copied": "Copy हो गया।",
+    "mfa_copy_manual": "Copy नहीं हुआ — खुद चुनकर copy करो।",
+    "mfa_hide_secret": "डाल लिया, secret छिपाओ",
+    "mfa_confirm_title": "Code डालकर confirm करो",
+    "mfa_confirm_note": "Authenticator app में दिख रहा 6-अंक वाला code डालो। Confirm होते ही बाकी सभी session बंद हो जाएँगे।",
+    "mfa_code": "Authenticator का code",
+    "mfa_confirm_btn": "Confirm करो — MFA चालू करो",
+    "mfa_enabled_done": "MFA चालू हो गया। Recovery codes नीचे हैं — अभी लिख लो।",
+    "mfa_recovery_title": "Recovery codes — सिर्फ़ एक बार दिखेंगे",
+    "mfa_recovery_warning": "इन्हें कागज़ पर लिखकर सुरक्षित जगह रखो। Phone खो जाए तो यही login का रास्ता है। हर code सिर्फ़ एक बार चलता है, और ये दोबारा नहीं दिखेंगे।",
+    "mfa_recovery_label": "Recovery codes (copy करो)",
+    "mfa_hide_recovery": "लिख लिया, codes छिपाओ",
+    "mfa_disable_title": "MFA बंद करो",
+    "mfa_disable_note": "बंद करने के लिए password और सही code दोनों चाहिए। बंद होते ही login सिर्फ़ password से होगा और बाकी session बंद हो जाएँगे।",
+    "mfa_disable_btn": "MFA बंद करो",
+    "mfa_disable_confirm": "MFA बंद हो जाएगा और login सिर्फ़ password से होगा। पक्का?",
+    "mfa_disabled_done": "MFA बंद हो गया।",
+    "mfa_regen_title": "नए recovery codes बनाओ",
+    "mfa_regen_note": "Password और सही code चाहिए। नए codes बनते ही पुराने सारे recovery codes बंद हो जाएँगे।",
+    "mfa_regen_btn": "नए recovery codes बनाओ",
+    "mfa_regen_confirm": "पुराने सारे recovery codes बंद हो जाएँगे। पक्का?",
+    "mfa_regen_done": "नए recovery codes बन गए — नीचे हैं, अभी लिख लो।",
+    "mfa_login_title": "दूसरी जाँच — code डालो",
+    "mfa_login_note": "Password सही है। अब authenticator app का 6-अंक वाला code डालो, या एक recovery code इस्तेमाल करो।",
+    "mfa_login_expires": "ये मौका करीब {n} minute में खत्म होगा।",
+    "mfa_login_code": "Code (authenticator या recovery)",
+    "mfa_login_btn": "Code से login करो",
+    "mfa_login_cancel": "रद्द करो, फिर से login करो",
+    "mfa_admin_title": "Admin: किसी का MFA reset करो",
+    "mfa_admin_note": "सिर्फ़ तब, जब किसी का phone और recovery codes दोनों खो गए हों। Reset से उसका MFA और सारे session बंद होंगे; password नहीं बदलेगा, इसलिए reset अकेला किसी को login नहीं देता।",
+    "mfa_admin_reset": "MFA reset करो",
+    "mfa_admin_confirm": "{email} का MFA reset होगा और उसके सारे session बंद होंगे। Password नहीं बदलेगा। पक्का?",
+    "mfa_admin_done": "MFA reset हो गया। वह password से login करके नया MFA लगा सकता है।",
+    "mfa_admin_self_done": "तुम्हारा MFA reset हो गया और session बंद हो गया। फिर से login करो।",
+    "mfa_admin_password_prompt": "पुष्टि के लिए अपना admin password लिखो:",
+    "mfa_admin_code_prompt": "अपना MFA reset करने के लिए authenticator या recovery code भी लिखो:",
+    "mfa_user_you": "ये तुम हो",
+    "mfa_users_empty": "कोई user नहीं मिला।",
+    "mfa_role_admin": "admin",
+    "mfa_role_member": "member",
+    "csv_export_title": "CSV download करो",
+    "csv_export_note": "इस table की वे rows जो तुम देख सकते हो, Excel/Sheets के लिए CSV फ़ाइल में मिलेंगी। Formula वाला ख़ाना (= से शुरू) text बनकर जाएगा — spreadsheet उसे चलाएगा नहीं। सीमा: 10,000 rows; ज़्यादा हों तो फ़ाइल अधूरी होगी और नीचे साफ़ लिखा आएगा।",
+    "csv_export_btn": "CSV download करो",
+    "csv_export_done": "{n} rows download हुईं (कुल {total})।",
+    "csv_export_truncated": "ध्यान दो: फ़ाइल अधूरी है — {n} rows आईं, कुल {total} हैं। सीमा 10,000 rows की है।",
+    "footer": "GharBase open source है (MIT). तुम्हारा डेटा तुम्हारे laptop पर रहता है — कोई lock-in नहीं, कोई telemetry नहीं।"
+  },
+  "hinglish": {
+    "skip": "Main hisse par jao", "tagline": "Ek laptop, pura cloud",
+    "logout": "Logout", "nav_board": "Sachcha Board", "nav_tables": "Tables",
+    "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Login",
+    "status_title": "Server ki halat", "status_checking": "Jaanch ho rahi hai…",
+    "status_ok": "Server chal raha hai. Sab theek hai.", "status_bad": "Server se jawab nahi mila.",
+    "board_title": "Sachcha Board (Honest Board)",
+    "board_note": "Zero matlab zero — koi jhootha number nahi.",
+    "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry",
+    "login_title": "Login karo", "email": "Email", "password": "Password",
+    "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
+    "setup_title": "Pehla admin banao",
+    "setup_note": "Setup token server ke console par ek baar dikhta hai. Wahi yahan dalo. Admin bante hi setup hamesha ke liye band ho jayega.",
+    "setup_token": "Setup token", "setup_btn": "Admin banao",
+    "go_login": "Pehle se admin hai? Login karo",
+    "tables_title": "Tables",
+    "tables_note": "Apna data rakho, REST API auto banegi. Nayi table shuru me sirf admin ke liye khuli rehti hai.",
+    "tables_empty": "Abhi koi table nahi hai. Neeche pehli table banao.",
+    "create_table_title": "Nayi table banao",
+    "table_name": "Table ka naam (chhote akshar, jaise grahak)",
+    "add_column": "+ Ek aur column", "create_table_btn": "Table banao",
+    "column_name": "Column ka naam", "column_type": "Type", "column_required": "Zaroori hai",
+    "reference_table": "Kis table se judega (reference)", "on_delete": "Judi row mite to", "on_delete_restrict": "Mitana roko (restrict)", "on_delete_set_null": "Khaana khaali karo (set null)", "reference_hint": "Naam khojkar judi row chuno — sirf wahi rows dikhengi jo tumhe dikh sakti hain",
+    "reference_pick": "— Chuno —", "reference_search": "Naam ya id khojo",
+    "reference_clear": "Chunav hatao", "reference_loading": "List load ho rahi hai…",
+    "reference_none": "Koi row nahi mili. Pehle judi table mein row jodo, ya khoj badlo.",
+    "reference_no_match": "Is khoj se koi row nahi mili.",
+    "reference_truncated": "List lambi hai — khojkar naam chhota karo, phir chuno.",
+    "reference_selected": "Chuna gaya:", "reference_load_failed": "List load nahi hui. Judi table dekhne ki permission jaancho.",
+    "remove_column": "Hatao", "open_table": "Kholo", "columns_count": "columns",
+    "back_tables": "← Saari tables", "rows_empty": "Is table me abhi koi row nahi hai.",
+    "add_row_title": "Nayi row jodo", "edit_row_title": "Row badlo",
+    "save_row": "Row save karo", "cancel_edit": "Badlav radd karo",
+    "edit": "Badlo", "delete": "Mitao", "actions": "Kaam",
+    "confirm_delete_row": "Ye row hamesha ke liye mit jayegi. Pakka?",
+    "confirm_delete_file": "Ye file hamesha ke liye mit jayegi. Pakka?",
+    "files_title": "Files",
+    "files_note": "Photo aur documents surakshit jagah par. Khatarnak files server rok deta hai.",
+    "choose_file": "File chuno", "upload_btn": "Upload karo",
+    "files_empty": "Abhi koi file nahi hai.",
+    "preview_btn": "Jhalak dekho", "preview_title": "File ki jhalak",
+    "preview_close": "Jhalak band karo", "preview_loading": "Jhalak load ho rahi hai…",
+    "preview_unavailable": "Is file ki jhalak nahi ban sakti. Download karke dekho.",
+    "preview_truncated": "Sirf shuruaat dikhai ja rahi hai — poori file download karo.",
+    "preview_dimensions": "Size (pixels)", "preview_pages": "Pages",
+    "preview_format": "Type", "preview_entries": "Andar ki files",
+    "backup_title": "Backup — tumhara data, tumhare paas",
+    "backup_note": "Pura data ek file me. Saadhaaran backup encrypted nahi hai — use pen-drive ki tarah private jagah rakho. Neeche password wala encrypted backup bhi bana sakte ho.",
+    "backup_create": "Abhi backup banao", "backup_empty": "Abhi koi backup nahi bana hai.",
+    "backup_download_confirm": "Ye backup encrypted nahi hai. Jise ye file milegi, use pura data milega. Phir bhi download karo?",
+    "restore_title": "Backup se restore karo",
+    "restore_note": "Pehle file ki jaanch hogi. Restore karne par abhi ka data backup wale data se badal jayega — usse pehle server abhi ke data ka safety backup khud banayega. Restore ke baad phir se login karna hoga.",
+    "restore_file": "Backup file (.zip ya .gbenc) chuno", "restore_verify": "Pehle jaanch karo",
+    "restore_verifying": "Jaanch ho rahi hai…", "restore_verified": "Jaanch theek hai. Ye backup sahi hai.",
+    "restore_created": "Bana tha", "restore_files_count": "Files", "restore_size": "Size",
+    "restore_confirm_label": "Pakka karne ke liye RESTORE likho",
+    "restore_btn": "Restore karo — abhi ka data badal jayega",
+    "restore_done": "Restore ho gaya. Phir se login karo.",
+    "restore_need_verify": "Pehle backup file ki jaanch karo.",
+    "restore_need_confirm": "Pakka karne ke liye RESTORE likho.",
+    "backup_making": "Backup ban raha hai…", "download": "Download",
+    "loading": "Load ho raha hai…", "saved": "Save ho gaya.", "deleted": "Mita diya gaya.",
+    "uploaded": "File upload ho gayi.", "backup_done": "Backup ban gaya.",
+    "enc_backup_title": "Password wala encrypted backup",
+    "enc_backup_note": "Ye backup password se band hoga. Password kho gaya to backup hamesha ke liye gaya — koi recovery nahi hai. Password kahin surakshit likhkar rakho.",
+    "enc_backup_password": "Backup password (kam se kam 12 akshar)",
+    "enc_backup_password2": "Password phir se likho",
+    "enc_backup_create": "Encrypted backup banao",
+    "enc_backup_done": "Encrypted backup ban gaya. Password surakshit rakho — kho gaya to backup gaya.",
+    "enc_backup_unavailable": "Is machine par encrypted backup nahi ban sakta (libsodium nahi mila). Saadhaaran backup encrypted nahi hota — use private jagah rakho.",
+    "enc_backup_confirm": "Pakka? Password kho gaya to ye backup hamesha ke liye gaya — koi recovery nahi hai. Password surakshit likh liya hai?",
+    "enc_password_weak": "Password kam se kam 12 akshar ka rakho.",
+    "enc_password_mismatch": "Dono password alag hain. Phir se likho.",
+    "enc_download_confirm": "Ye encrypted backup hai. Password ke bina ye nahi khulega — password kho gaya to backup gaya. Download karo?",
+    "restore_password": "Encrypted backup ka password (.gbenc ho to)",
+    "backup_encrypted_badge": "encrypted — password chahiye",
+    "sched_title": "Apne-aap backup (Schedule)",
+    "sched_note": "Samay tay kar do, server khud backup banayega. Ye backup password se encrypted nahi hoga — password machine par rakhna padega aur rakha hua password encryption ko bekaar kar deta hai. Encrypted backup neeche se khud banao.",
+    "sched_enabled": "Apne-aap backup chaalu karo",
+    "sched_cadence": "Kitni baar", "sched_daily": "Roz", "sched_weekly": "Har hafte",
+    "sched_weekday": "Hafte ka din (sirf har-hafte ke liye)",
+    "weekday_mon": "Somvaar", "weekday_tue": "Mangalvaar", "weekday_wed": "Budhvaar",
+    "weekday_thu": "Guruvaar", "weekday_fri": "Shukrvaar", "weekday_sat": "Shanivaar",
+    "weekday_sun": "Ravivaar",
+    "sched_time": "Samay (raat ka samay achha hai, jaise 02:30)",
+    "sched_retention": "Kitne scheduled backup rakho (1-100)",
+    "sched_retention_note": "Isse zyada purane scheduled backup apne-aap mit jayenge. Schedule sirf scheduled backup mitata hai; khud banaye backup ke sabse naye 20 rakhe jate hain, encrypted aur safety backup nahi mitte.",
+    "sched_save": "Schedule sahejo", "sched_saved": "Schedule sahej liya gaya.",
+    "sched_run_now": "Abhi ek scheduled backup chalao",
+    "sched_run_queued": "Backup ka kaam line me lag gaya. Thodi der baad soochi phir dekho.",
+    "sched_status_on": "Chaalu hai", "sched_status_off": "Band hai",
+    "sched_last": "Aakhiri scheduled backup", "sched_next": "Agla backup",
+    "sched_none": "Abhi koi nahi", "sched_count": "Rakhe hue scheduled backup",
+    "sched_last_run": "Aakhiri koshish", "sched_failures": "Haal ki naakaamiyan",
+    "sched_no_failures": "Koi naakaami nahi hai.",
+    "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
+    "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
+    "nav_reports": "Report (Reports)",
+    "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
+    "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
+    "report_enabled": "Apne-aap report chalu karo",
+    "report_time": "Samay (jaise subah 08:00)",
+    "report_retention": "Kitni report rakho (1-100)",
+    "report_retention_note": "Isse zyada purani report apne-aap mit jayengi.",
+    "report_deliver": "Local outbox me bhi copy rakho (.eml, machine se bahar nahi jayegi)",
+    "report_save": "Report schedule save karo", "report_saved": "Report schedule save ho gaya.",
+    "report_run_now": "Abhi ek report banao",
+    "report_run_queued": "Report ka kaam line me lag gaya. Thodi der baad phir dekho.",
+    "report_next": "Agli report", "report_latest": "Aakhri report",
+    "report_none": "Abhi koi report nahi bani hai.",
+    "report_history": "Purani report",
+    "report_pruned": "{n} purani report mitayi gayin.",
+    "report_invalid": "Report schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
+    "logged_in": "Login ho gaya.", "logged_out": "Logout ho gaya.",
+    "need_login": "Pehle login karo.", "generic_error": "Kuch gadbar hui. Phir koshish karo.",
+    "network_error": "Server se sampark nahi hua. Server chal raha hai?",
+    "fill_required": "Zaroori khane bharo.", "pick_file": "Pehle file chuno.",
+    "search_column": "Kis column me khojen", "search_rows": "Rows khojo",
+    "search_btn": "Khojo", "search_clear": "Khoj hatao",
+    "search_mode": "Khoj ka tareeka", "search_mode_all": "Sabhi shabd milen",
+    "search_mode_phrase": "Poora vaakyaansh mile",
+    "search_mode_hi": "Hindi samajhkar khojen (paryay/Hinglish)",
+    "search_placeholder": "Jaise: kitab mohalla",
+    "search_hint": "Sabhi shabd: har shabd milna chahiye, kram koi bhi ho. Poora vaakyaansh: shabd usi kram me saath milen. Chhote shabd (3 akshar se kam, jaise ghar) bhi chalte hain; badi table par thoda dheema ho sakta hai. Hindi samajhkar: kitab=pustak, nukta ka farq maaf.",
+    "rows_no_results": "Is khoj se koi row nahi mili. Khoj hata kar phir dekho.",
+    "unique_warning": "Chetavni: unique column sab owners me unique hai — conflict se pata chal sakta hai ki woh value kisi aur ki row me hai. Owner-only table me phone/email unique mat rakho.",
+    "prev_page": "← Pichhla page", "next_page": "Agla page →",
+    "page_size": "Ek page par rows",
+    "page_info": "Kul {total} rows me se {from}–{to} dikh rahi hain (page {page}/{pages})",
+    "invalid_name": "Naam chhote aksharon se shuru ho aur usme sirf chhote akshar, ank ya _ hon (jaise grahak).",
+    "duplicate_column": "Ek hi column ka naam do baar nahi ho sakta.",
+    "err_unauthenticated": "Pehle login karo.",
+    "err_invalid_credentials": "Email ya password galat hai.",
+    "err_forbidden": "Is kaam ki ijazat nahi hai.",
+    "err_rate_limited": "Bahut zyada koshishen ho gayin. Thodi der baad phir koshish karo.",
+    "err_internal": "Server me gadbar hui. Phir koshish karo.",
+    "nav_keys": "API Keys",
+    "nav_jobs": "Kaam (Jobs)",
+    "keys_title": "API Keys — app ke liye chabiyan",
+    "keys_note": "Key password jaisi hai: jise mili, woh tumhari tables tak pahunch sakta hai. Key sirf ek baar dikhti hai — bante hi copy karke surakshit jagah rakho.",
+    "key_reveal_title": "Tumhari nayi key — sirf ek baar dikhegi",
+    "key_reveal_warning": "Abhi copy kar lo. Ye key dobara kabhi nahi dikhayi jayegi — kho gayi to nayi banani padegi. Kisi ke saath share mat karo.",
+    "key_raw_label": "Key (copy karo)",
+    "key_copy": "Copy karo",
+    "key_hide": "Copy kar liya, chhipao",
+    "key_copied": "Key copy ho gayi.",
+    "key_copy_manual": "Copy nahi hua — key chun kar khud copy karo.",
+    "key_create_title": "Nayi key banao",
+    "key_name": "Key ka naam (jaise dukaan-app)",
+    "key_scopes": "Ijazat (scopes) chuno",
+    "key_scope_action": "Kya kar sakti hai",
+    "scope_read": "Sirf padhna (read)",
+    "scope_write": "Padhna + likhna (write)",
+    "scope_admin": "Pura control (admin)",
+    "key_scope_table": "Kis table par",
+    "scope_all_tables": "Saari tables",
+    "key_scope_add": "+ Ye ijazat jodo",
+    "key_scopes_empty": "Abhi koi ijazat nahi chuni. Kam se kam ek chuno — jitni kam, utna surakshit.",
+    "key_admin_scope_note": "Admin ijazat wali key sirf admin bana sakta hai.",
+    "key_ttl": "Key kab tak chalegi",
+    "key_ttl_30": "30 din",
+    "key_ttl_90": "90 din",
+    "key_ttl_365": "365 din",
+    "key_ttl_never": "Kabhi khatm nahi (khatarnak)",
+    "key_ttl_never_warning": "Chetavni: kabhi khatm na hone wali key chori ho jaye to hamesha kaam karegi. Samay wali key surakshit hai.",
+    "key_rate": "Ek minute me zyada se zyada requests",
+    "key_create_btn": "Key banao",
+    "keys_list_title": "Tumhari keys",
+    "keys_empty": "Abhi koi key nahi hai. Upar pehli key banao.",
+    "key_created": "Bani",
+    "key_expires": "Khatm hogi",
+    "key_never_expires": "Kabhi khatm nahi hogi",
+    "key_expired": "Khatm ho chuki hai",
+    "key_revoked": "Band kar di gayi",
+    "key_active": "Chalu hai",
+    "key_last_used": "Aakhri istemal",
+    "key_never_used": "Kabhi istemal nahi hui",
+    "key_owner": "Malik",
+    "key_rotate": "Nayi key banao (rotate)",
+    "key_revoke": "Band karo (revoke)",
+    "confirm_rotate_key": "Purani key turant band ho jayegi aur nayi key sirf ek baar dikhegi. Pakka?",
+    "confirm_revoke_key": "Ye key turant band ho jayegi. Jo app ise istemal kar raha hai, woh ruk jayega. Pakka?",
+    "key_revoked_done": "Key band kar di gayi.",
+    "key_need_scope": "Kam se kam ek ijazat chuno.",
+    "jobs_title": "Kaam (Jobs) — peeche chalne wale kaam",
+    "jobs_note": "Ye server ke apne kaam hain (purane session saaf karna, backup, rate-limit safai). Ye page sirf admin ke liye hai.",
+    "job_queued": "Line me",
+    "job_running": "Chal rahe",
+    "job_done": "Poore hue",
+    "job_dead": "Haar gaye (dead)",
+    "job_zombie": "Atke hue (zombie)",
+    "jobs_zombie_warning": "Chetavni: {n} kaam samay se zyada atke hue hain. Unka thread abhi bhi chal raha hai aur roka nahi ja sakta — server restart karne se hi saaf hoga.",
+    "jobs_registered": "Server me darj kaam",
+    "jobs_refresh": "Phir se dekho",
+    "jobs_list_title": "Haal ke kaam",
+    "job_name": "Kaam",
+    "job_status": "Halat",
+    "job_attempts": "Koshishen",
+    "job_created": "Bana",
+    "job_finished": "Khatm",
+    "job_error": "Aakhri galti",
+    "jobs_empty": "Abhi koi kaam nahi chala hai.",
+    "schedules_title": "Samay par chalne wale kaam (Schedules)",
+    "schedules_empty": "Koi schedule nahi hai.",
+    "schedule_every": "Har {n} second",
+    "schedule_daily": "Roz {time} baje",
+    "schedule_next": "Agla",
+    "schedule_last": "Aakhri baar chala",
+    "schedule_on": "Chalu",
+    "schedule_off": "Band",
+    "status_queued": "Line me",
+    "status_running": "Chal raha hai",
+    "status_done": "Pura hua",
+    "status_dead": "Haar gaya",
+    "pagination_label": "Page badlo", "yes": "Haan", "no": "Nahi",
+    "empty_option": "Khali chhodo", "required_word": "Zaroori",
+    "nav_account": "Suraksha (Account)",
+    "account_title": "Suraksha — password, session aur MFA",
+    "account_note": "Password badalna ya sab jagah se logout karna chori hue session ko turant bekaar kar deta hai.",
+    "change_password_title": "Password badlo",
+    "change_password_warning": "Chetavni: password badalte hi sab purane session aur tumhari saari API keys band ho jayengi. Yahan ka session nayi cookie ke saath chalta rahega. Jo app tumhari API key istemal kar rahe hain, woh ruk jayenge — zaroori keys dobara banani hongi.",
+    "current_password": "Abhi ka password",
+    "new_password": "Naya password",
+    "new_password_again": "Naya password phir se likho",
+    "change_password_btn": "Password badlo — purane session aur keys band honge",
+    "confirm_change_password": "Pakka? Sab purane session aur saari API keys band ho jayengi. Zaroori keys dobara banani hongi.",
+    "password_mismatch": "Naya password dono baar alag likha hai. Phir se likho.",
+    "password_same": "Naya password purane se alag rakho.",
+    "password_changed_done": "Password badal gaya. Sab purane session band ho gaye aur {n} API keys band huin. Zaroori keys dobara banao.",
+    "password_changed_login": "Password badal gaya. Phir se login karo.",
+    "logout_all_title": "Sab jagah se logout karo",
+    "logout_all_note": "Har device ka session turant khatm ho jayega — is device ka bhi. Phir se login karna hoga. API keys isse band nahi hotin.",
+    "logout_all_btn": "Sab jagah se logout karo",
+    "confirm_logout_all": "Pakka? Har device se logout ho jayega, is device se bhi. Phir se login karna hoga.",
+    "logged_out_all": "Sab jagah se logout ho gaya ({n} session band hue). Phir se login karo.",
+    "users_title": "Users (sirf admin)",
+    "users_note": "User band karte hi uske session aur API keys turant band ho jate hain aur login bhi band ho jata hai. Dobara chalu karne par purane session/keys wapas nahi aate — user naya login karega.",
+    "users_empty": "Koi user nahi mila.",
+    "user_role_admin": "admin (malik)",
+    "user_role_member": "member",
+    "user_active": "Chalu hai",
+    "user_inactive": "Band hai",
+    "user_you": "Ye tum ho",
+    "user_created": "Bana",
+    "user_deactivate": "Band karo",
+    "user_activate": "Chalu karo",
+    "confirm_deactivate_user": "Pakka? {email} ke session aur API keys turant band ho jayenge aur login bhi band ho jayega.",
+    "confirm_activate_user": "Pakka? {email} phir login kar sakega, par purane session aur API keys wapas nahi aayenge.",
+    "user_deactivated_done": "{email} band ho gaya. {n} API keys bhi band huin.",
+    "user_activated_done": "{email} chalu ho gaya. Purane session/keys wapas nahi aaye — naya login karna hoga.",
+    "csv_import_title": "CSV se import karo",
+    "csv_import_note": "Excel/Sheets se CSV UTF-8 save karke chuno. Pehle jaanch (dry-run) hogi — kuch likha nahi jayega. Header ko column se jodo, galat rows ki list dekho, phir import karo. Seema: 5 MiB, 10,000 rows. Formula wala khana (= se shuru) suraksha ke liye upload par hi ruk jayega.",
+    "csv_file": "CSV file chuno (.csv)",
+    "csv_preview_btn": "Pehle jaanch karo (dry-run)",
+    "csv_mapping_title": "Header kis column me jaye?",
+    "csv_ignore": "Ignore karo",
+    "csv_repreview_btn": "Mapping badalkar phir jaancho",
+    "csv_warnings_title": "Dhyaan do",
+    "csv_errors_title": "Galat rows — ye import nahi hongi",
+    "csv_sample_title": "Jhalak — pehli sahi rows",
+    "csv_mode": "Galti ho to kya ho?",
+    "csv_mode_all": "Sab ya kuch nahi — ek bhi galti ho to kuch import na ho",
+    "csv_mode_skip": "Galat rows chhodkar baaki import karo",
+    "csv_import_btn": "Import karo",
+    "csv_summary": "Kul {total} rows: {valid} sahi, {errors} galtiyaan. Ye sirf jaanch hai — abhi kuch likha nahi gaya.",
+    "csv_done": "{n} rows import ho gayin.",
+    "csv_none_imported": "Kuch bhi import nahi hua. Upar galtiyaan theek karke phir koshish karo.",
+    "csv_row_word": "Row",
+    "csv_need_preview": "Pehle CSV file chunkar jaanch karo.",
+    "csv_confirm": "Pakka? Sahi rows is table me tumhare naam se jud jayengi.",
+    "mfa_status_on": "MFA chalu hai.",
+    "mfa_status_off": "MFA abhi band hai.",
+    "mfa_status_pending": "MFA shuru hua hai, par confirm nahi hua. Neeche authenticator ka code dalkar pura karo, ya password se naya secret banao.",
+    "mfa_recovery_left": "Bache hue recovery codes: {n}",
+    "mfa_enrol_title": "MFA chalu karo",
+    "mfa_enrol_note": "Pehle apna password do. Phir ek secret sirf ek baar dikhega — use authenticator app me haath se dalna hoga, QR code nahi banta. Secret kisi ko mat bhejo.",
+    "mfa_password": "Tumhara password",
+    "mfa_enrol_btn": "Secret banao",
+    "mfa_secret_title": "Tumhara secret — sirf ek baar dikhega",
+    "mfa_secret_warning": "Abhi authenticator app me dal lo. Ye secret dobara nahi dikhega. Kho gaya to naya secret banana padega.",
+    "mfa_secret_label": "Secret (copy karo)",
+    "mfa_uri_label": "otpauth link (app mange to)",
+    "mfa_copy": "Copy karo",
+    "mfa_copied": "Copy ho gaya.",
+    "mfa_copy_manual": "Copy nahi hua — khud chankar copy karo.",
+    "mfa_hide_secret": "Dal liya, secret chhipao",
+    "mfa_confirm_title": "Code dalkar confirm karo",
+    "mfa_confirm_note": "Authenticator app me dikh raha 6-ank wala code dalo. Confirm hote hi baaki sabhi session band ho jayenge.",
+    "mfa_code": "Authenticator ka code",
+    "mfa_confirm_btn": "Confirm karo — MFA chalu karo",
+    "mfa_enabled_done": "MFA chalu ho gaya. Recovery codes neeche hain — abhi likh lo.",
+    "mfa_recovery_title": "Recovery codes — sirf ek baar dikhenge",
+    "mfa_recovery_warning": "Inhe kagaz par likhkar surakshit jagah rakho. Phone kho jaye to yahi login ka raasta hai. Har code sirf ek baar chalta hai, aur ye dobara nahi dikhenge.",
+    "mfa_recovery_label": "Recovery codes (copy karo)",
+    "mfa_hide_recovery": "Likh liya, codes chhipao",
+    "mfa_disable_title": "MFA band karo",
+    "mfa_disable_note": "Band karne ke liye password aur sahi code dono chahiye. Band hote hi login sirf password se hoga aur baaki session band ho jayenge.",
+    "mfa_disable_btn": "MFA band karo",
+    "mfa_disable_confirm": "MFA band ho jayega aur login sirf password se hoga. Pakka?",
+    "mfa_disabled_done": "MFA band ho gaya.",
+    "mfa_regen_title": "Naye recovery codes banao",
+    "mfa_regen_note": "Password aur sahi code chahiye. Naye codes bante hi purane saare recovery codes band ho jayenge.",
+    "mfa_regen_btn": "Naye recovery codes banao",
+    "mfa_regen_confirm": "Purane saare recovery codes band ho jayenge. Pakka?",
+    "mfa_regen_done": "Naye recovery codes ban gaye — neeche hain, abhi likh lo.",
+    "mfa_login_title": "Dusri jaanch — code dalo",
+    "mfa_login_note": "Password sahi hai. Ab authenticator app ka 6-ank wala code dalo, ya ek recovery code istemal karo.",
+    "mfa_login_expires": "Ye mauka kareeb {n} minute me khatm hoga.",
+    "mfa_login_code": "Code (authenticator ya recovery)",
+    "mfa_login_btn": "Code se login karo",
+    "mfa_login_cancel": "Radd karo, phir se login karo",
+    "mfa_admin_title": "Admin: kisi ka MFA reset karo",
+    "mfa_admin_note": "Sirf tab, jab kisi ka phone aur recovery codes dono kho gaye hon. Reset se uska MFA aur saare session band honge; password nahi badlega, isliye reset akela kisi ko login nahi deta.",
+    "mfa_admin_reset": "MFA reset karo",
+    "mfa_admin_confirm": "{email} ka MFA reset hoga aur uske saare session band honge. Password nahi badlega. Pakka?",
+    "mfa_admin_done": "MFA reset ho gaya. Woh password se login karke naya MFA laga sakta hai.",
+    "mfa_admin_self_done": "Tumhara MFA reset ho gaya aur session band ho gaya. Phir se login karo.",
+    "mfa_admin_password_prompt": "Pushti ke liye apna admin password likho:",
+    "mfa_admin_code_prompt": "Apna MFA reset karne ke liye authenticator ya recovery code bhi likho:",
+    "mfa_user_you": "Ye tum ho",
+    "mfa_users_empty": "Koi user nahi mila.",
+    "mfa_role_admin": "admin",
+    "mfa_role_member": "member",
+    "csv_export_title": "CSV download karo",
+    "csv_export_note": "Is table ki ve rows jo tum dekh sakte ho, Excel/Sheets ke liye CSV file me milengi. Formula wala khana (= se shuru) text bankar jayega — spreadsheet use chalayega nahi. Seema: 10,000 rows; zyada hon to file adhoori hogi aur neeche saaf likha aayega.",
+    "csv_export_btn": "CSV download karo",
+    "csv_export_done": "{n} rows download huin (kul {total}).",
+    "csv_export_truncated": "Dhyaan do: file adhoori hai — {n} rows aayin, kul {total} hain. Seema 10,000 rows ki hai.",
+    "footer": "GharBase open source hai (MIT). Tumhara data tumhare laptop par rehta hai — koi lock-in nahi, koi telemetry nahi."
+  },
+  "en": {
+    "skip": "Skip to main content", "tagline": "One laptop, a whole cloud",
+    "logout": "Log out", "nav_board": "Honest Board", "nav_tables": "Tables",
+    "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Log in",
+    "status_title": "Server status", "status_checking": "Checking…",
+    "status_ok": "Server is running. All good.", "status_bad": "No response from the server.",
+    "board_title": "Honest Board",
+    "board_note": "Zero means zero — no fake numbers.",
+    "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry",
+    "login_title": "Log in", "email": "Email", "password": "Password",
+    "login_btn": "Log in", "go_setup": "First time? Create the first admin",
+    "setup_title": "Create the first admin",
+    "setup_note": "The setup token is shown once in the server console. Paste it here. Once an admin exists, setup closes forever.",
+    "setup_token": "Setup token", "setup_btn": "Create admin",
+    "go_login": "Already have an admin? Log in",
+    "tables_title": "Tables",
+    "tables_note": "Store your data; a REST API is generated for you. New tables start admin-only.",
+    "tables_empty": "No tables yet. Create the first one below.",
+    "create_table_title": "Create a new table",
+    "table_name": "Table name (lowercase, e.g. grahak)",
+    "add_column": "+ Another column", "create_table_btn": "Create table",
+    "column_name": "Column name", "column_type": "Type", "column_required": "Required",
+    "reference_table": "Linked table (reference)", "on_delete": "When the linked row is deleted", "on_delete_restrict": "Block deletion (restrict)", "on_delete_set_null": "Clear this field (set null)", "reference_hint": "Search by name and pick a linked row — only rows you may see are listed",
+    "reference_pick": "— Pick one —", "reference_search": "Search name or id",
+    "reference_clear": "Clear choice", "reference_loading": "Loading list…",
+    "reference_none": "No rows found. Add a row to the linked table first, or change the search.",
+    "reference_no_match": "No row matches this search.",
+    "reference_truncated": "The list is long — search to narrow it, then pick.",
+    "reference_selected": "Selected:", "reference_load_failed": "The list did not load. Check permission to view the linked table.",
+    "remove_column": "Remove", "open_table": "Open", "columns_count": "columns",
+    "back_tables": "← All tables", "rows_empty": "This table has no rows yet.",
+    "add_row_title": "Add a new row", "edit_row_title": "Edit row",
+    "save_row": "Save row", "cancel_edit": "Cancel edit",
+    "edit": "Edit", "delete": "Delete", "actions": "Actions",
+    "confirm_delete_row": "This row will be deleted forever. Sure?",
+    "confirm_delete_file": "This file will be deleted forever. Sure?",
+    "files_title": "Files",
+    "files_note": "Photos and documents in a safe place. The server blocks dangerous files.",
+    "choose_file": "Choose a file", "upload_btn": "Upload",
+    "files_empty": "No files yet.",
+    "preview_btn": "Preview", "preview_title": "File preview",
+    "preview_close": "Close preview", "preview_loading": "Loading preview…",
+    "preview_unavailable": "No preview for this file. Download it instead.",
+    "preview_truncated": "Showing only the beginning — download for the full file.",
+    "preview_dimensions": "Dimensions (pixels)", "preview_pages": "Pages",
+    "preview_format": "Format", "preview_entries": "Entries inside",
+    "backup_title": "Backup — your data, owned by you",
+    "backup_note": "All your data in one file. Plain backups are not encrypted — keep the file somewhere private, like a pen drive. You can also make a password-encrypted backup below.",
+    "backup_create": "Create a backup now", "backup_empty": "No backups yet.",
+    "backup_download_confirm": "This backup is NOT encrypted. Whoever gets this file gets the whole data. Download anyway?",
+    "restore_title": "Restore from a backup",
+    "restore_note": "The file is verified first. Restoring replaces the current data with the backup data — before that, the server makes a safety backup of the current data itself. You will have to log in again after restore.",
+    "restore_file": "Choose a backup file (.zip or .gbenc)", "restore_verify": "Verify first",
+    "restore_verifying": "Verifying…", "restore_verified": "Verification passed. This backup is valid.",
+    "restore_created": "Created", "restore_files_count": "Files", "restore_size": "Size",
+    "restore_confirm_label": "Type RESTORE to confirm",
+    "restore_btn": "Restore — current data will be replaced",
+    "restore_done": "Restore done. Please log in again.",
+    "restore_need_verify": "Verify the backup file first.",
+    "restore_need_confirm": "Type RESTORE to confirm.",
+    "backup_making": "Creating backup…", "download": "Download",
+    "loading": "Loading…", "saved": "Saved.", "deleted": "Deleted.",
+    "uploaded": "File uploaded.", "backup_done": "Backup created.",
+    "enc_backup_title": "Password-encrypted backup",
+    "enc_backup_note": "This backup will be locked with a password. A lost password means a lost backup — there is no recovery. Write the password down somewhere safe.",
+    "enc_backup_password": "Backup password (at least 12 characters)",
+    "enc_backup_password2": "Type the password again",
+    "enc_backup_create": "Create encrypted backup",
+    "enc_backup_done": "Encrypted backup created. Keep the password safe — lose it and the backup is gone.",
+    "enc_backup_unavailable": "Encrypted backup cannot be made on this machine (libsodium not found). Plain backups are not encrypted — keep them somewhere private.",
+    "enc_backup_confirm": "Sure? A lost password means this backup is gone forever — there is no recovery. Have you written the password down safely?",
+    "enc_password_weak": "Use a password of at least 12 characters.",
+    "enc_password_mismatch": "The two passwords differ. Type them again.",
+    "enc_download_confirm": "This is an encrypted backup. Without the password it will not open — lose the password, lose the backup. Download?",
+    "restore_password": "Encrypted backup password (for .gbenc)",
+    "backup_encrypted_badge": "encrypted — password needed",
+    "sched_title": "Automatic backup (Schedule)",
+    "sched_note": "Pick a time and the server backs up by itself. This backup will NOT be password-encrypted — the password would have to be stored on this machine, which defeats the encryption. Make encrypted backups manually below.",
+    "sched_enabled": "Turn on automatic backup",
+    "sched_cadence": "How often", "sched_daily": "Daily", "sched_weekly": "Weekly",
+    "sched_weekday": "Day of week (weekly only)",
+    "weekday_mon": "Monday", "weekday_tue": "Tuesday", "weekday_wed": "Wednesday",
+    "weekday_thu": "Thursday", "weekday_fri": "Friday", "weekday_sat": "Saturday",
+    "weekday_sun": "Sunday",
+    "sched_time": "Time (night is good, e.g. 02:30)",
+    "sched_retention": "Scheduled backups to keep (1-100)",
+    "sched_retention_note": "Older scheduled backups beyond this are deleted automatically. The schedule only deletes scheduled backups; manual backups keep the newest 20, encrypted and safety backups are not deleted.",
+    "sched_save": "Save schedule", "sched_saved": "Schedule saved.",
+    "sched_run_now": "Run one scheduled backup now",
+    "sched_run_queued": "Backup job queued. Check the list again shortly.",
+    "sched_status_on": "On", "sched_status_off": "Off",
+    "sched_last": "Last scheduled backup", "sched_next": "Next backup",
+    "sched_none": "None yet", "sched_count": "Scheduled backups kept",
+    "sched_last_run": "Last attempt", "sched_failures": "Recent failures",
+    "sched_no_failures": "No failures.",
+    "sched_pruned": "{n} old scheduled backups deleted.",
+    "sched_invalid": "Schedule settings are not valid. Check the time and count.",
+    "nav_reports": "Reports",
+    "reports_title": "Reports — daily/weekly counts (admin only)",
+    "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
+    "report_enabled": "Turn on automatic reports",
+    "report_time": "Time (e.g. 08:00 in the morning)",
+    "report_retention": "Reports to keep (1-100)",
+    "report_retention_note": "Older reports beyond this are deleted automatically.",
+    "report_deliver": "Also copy to the local outbox (.eml, never leaves this machine)",
+    "report_save": "Save report schedule", "report_saved": "Report schedule saved.",
+    "report_run_now": "Make a report now",
+    "report_run_queued": "Report job queued. Check again shortly.",
+    "report_next": "Next report", "report_latest": "Latest report",
+    "report_none": "No report has been made yet.",
+    "report_history": "Older reports",
+    "report_pruned": "{n} old reports deleted.",
+    "report_invalid": "Report schedule settings are not valid. Check the time and number.",
+    "logged_in": "Logged in.", "logged_out": "Logged out.",
+    "need_login": "Please log in first.", "generic_error": "Something went wrong. Try again.",
+    "network_error": "Could not reach the server. Is it running?",
+    "fill_required": "Fill in the required fields.", "pick_file": "Choose a file first.",
+    "search_column": "Search in column", "search_rows": "Search rows",
+    "search_btn": "Search", "search_clear": "Clear search",
+    "search_mode": "Search mode", "search_mode_all": "All words must match",
+    "search_mode_phrase": "Exact phrase",
+    "search_mode_hi": "Hindi-aware (synonyms/Hinglish)",
+    "search_placeholder": "e.g. kitab mohalla",
+    "search_hint": "All words: every word must match, in any order. Exact phrase: words must appear together in that order. Short words (under 3 letters, like घर) still work; they can be slower on a big table. Hindi-aware: kitab finds पुस्तक, nukta differences forgiven.",
+    "rows_no_results": "No rows match this search. Clear it and try again.",
+    "unique_warning": "Warning: a unique column is unique across ALL owners — a conflict can reveal the value exists in another owner's row. Do not make phone/email unique on an owner-only table.",
+    "prev_page": "← Previous page", "next_page": "Next page →",
+    "page_size": "Rows per page",
+    "page_info": "Showing {from}–{to} of {total} rows (page {page}/{pages})",
+    "invalid_name": "Names must start with a lowercase letter and use only lowercase letters, digits or _ (e.g. grahak).",
+    "duplicate_column": "The same column name cannot be used twice.",
+    "err_unauthenticated": "Please log in first.",
+    "err_invalid_credentials": "Email or password is wrong.",
+    "err_forbidden": "You do not have permission for this.",
+    "err_rate_limited": "Too many attempts. Wait a bit and try again.",
+    "err_internal": "Something went wrong on the server. Try again.",
+    "nav_keys": "API Keys",
+    "nav_jobs": "Jobs",
+    "keys_title": "API Keys — keys for your app",
+    "keys_note": "A key is like a password: whoever has it can reach your tables. It is shown only once — copy it somewhere safe as soon as it is created.",
+    "key_reveal_title": "Your new key — shown only once",
+    "key_reveal_warning": "Copy it now. This key will never be shown again — if you lose it, you must create a new one. Do not share it with anyone.",
+    "key_raw_label": "Key (copy it)",
+    "key_copy": "Copy",
+    "key_hide": "Copied, hide it",
+    "key_copied": "Key copied.",
+    "key_copy_manual": "Copy failed — select the key and copy it yourself.",
+    "key_create_title": "Create a new key",
+    "key_name": "Key name (e.g. dukaan-app)",
+    "key_scopes": "Choose permissions (scopes)",
+    "key_scope_action": "What it may do",
+    "scope_read": "Read only (read)",
+    "scope_write": "Read + write (write)",
+    "scope_admin": "Full control (admin)",
+    "key_scope_table": "On which table",
+    "scope_all_tables": "All tables",
+    "key_scope_add": "+ Add this permission",
+    "key_scopes_empty": "No permission chosen yet. Choose at least one — fewer is safer.",
+    "key_admin_scope_note": "Only an admin can create a key with admin permission.",
+    "key_ttl": "How long the key lasts",
+    "key_ttl_30": "30 days",
+    "key_ttl_90": "90 days",
+    "key_ttl_365": "365 days",
+    "key_ttl_never": "Never expires (dangerous)",
+    "key_ttl_never_warning": "Warning: a key that never expires will work forever if stolen. A time-limited key is safer.",
+    "key_rate": "Maximum requests per minute",
+    "key_create_btn": "Create key",
+    "keys_list_title": "Your keys",
+    "keys_empty": "No keys yet. Create the first one above.",
+    "key_created": "Created",
+    "key_expires": "Expires",
+    "key_never_expires": "Never expires",
+    "key_expired": "Expired",
+    "key_revoked": "Revoked",
+    "key_active": "Active",
+    "key_last_used": "Last used",
+    "key_never_used": "Never used",
+    "key_owner": "Owner",
+    "key_rotate": "Rotate (new key)",
+    "key_revoke": "Revoke",
+    "confirm_rotate_key": "The old key stops working immediately and the new key is shown only once. Sure?",
+    "confirm_revoke_key": "This key stops working immediately. Any app using it will break. Sure?",
+    "key_revoked_done": "Key revoked.",
+    "key_need_scope": "Choose at least one permission.",
+    "jobs_title": "Jobs — background work",
+    "jobs_note": "These are the server's own jobs (session cleanup, backup, rate-limit pruning). This page is admin-only.",
+    "job_queued": "Queued",
+    "job_running": "Running",
+    "job_done": "Done",
+    "job_dead": "Dead",
+    "job_zombie": "Stuck (zombie)",
+    "jobs_zombie_warning": "Warning: {n} job(s) are stuck past their time limit. Their thread is still running and cannot be stopped — only a server restart clears it.",
+    "jobs_registered": "Jobs registered in the server",
+    "jobs_refresh": "Refresh",
+    "jobs_list_title": "Recent jobs",
+    "job_name": "Job",
+    "job_status": "Status",
+    "job_attempts": "Attempts",
+    "job_created": "Created",
+    "job_finished": "Finished",
+    "job_error": "Last error",
+    "jobs_empty": "No jobs have run yet.",
+    "schedules_title": "Scheduled jobs",
+    "schedules_empty": "No schedules.",
+    "schedule_every": "Every {n} seconds",
+    "schedule_daily": "Daily at {time}",
+    "schedule_next": "Next",
+    "schedule_last": "Last fired",
+    "schedule_on": "On",
+    "schedule_off": "Off",
+    "status_queued": "Queued",
+    "status_running": "Running",
+    "status_done": "Done",
+    "status_dead": "Dead",
+    "pagination_label": "Change page", "yes": "Yes", "no": "No",
+    "empty_option": "Leave empty", "required_word": "required",
+    "nav_account": "Security (Account)",
+    "account_title": "Security — password, sessions and MFA",
+    "account_note": "Changing your password or logging out everywhere makes a stolen session useless immediately.",
+    "change_password_title": "Change password",
+    "change_password_warning": "Warning: changing your password immediately ends all old sessions and revokes all your API keys. This session continues with a fresh cookie. Apps using your API keys will stop working — you will need to create new keys.",
+    "current_password": "Current password",
+    "new_password": "New password",
+    "new_password_again": "Type the new password again",
+    "change_password_btn": "Change password — old sessions and keys will be revoked",
+    "confirm_change_password": "Sure? All old sessions and all API keys will be revoked. You will need to create new keys.",
+    "password_mismatch": "The new password differs between the two fields. Type it again.",
+    "password_same": "Choose a new password different from the current one.",
+    "password_changed_done": "Password changed. All old sessions ended and {n} API key(s) were revoked. Create new keys where needed.",
+    "password_changed_login": "Password changed. Please log in again.",
+    "logout_all_title": "Log out everywhere",
+    "logout_all_note": "Every device session ends immediately — including this device. You will have to log in again. API keys are not revoked by this.",
+    "logout_all_btn": "Log out everywhere",
+    "confirm_logout_all": "Sure? You will be logged out on every device, including this one. You will have to log in again.",
+    "logged_out_all": "Logged out everywhere ({n} session(s) ended). Please log in again.",
+    "users_title": "Users (admin only)",
+    "users_note": "Deactivating a user immediately ends their sessions, revokes their API keys, and blocks login. Reactivating does not bring old sessions/keys back — the user logs in fresh.",
+    "users_empty": "No users found.",
+    "user_role_admin": "admin (owner)",
+    "user_role_member": "member",
+    "user_active": "Active",
+    "user_inactive": "Deactivated",
+    "user_you": "This is you",
+    "user_created": "Created",
+    "user_deactivate": "Deactivate",
+    "user_activate": "Activate",
+    "confirm_deactivate_user": "Sure? {email}'s sessions and API keys will be revoked immediately and login will be blocked.",
+    "confirm_activate_user": "Sure? {email} will be able to log in again, but old sessions and API keys will not come back.",
+    "user_deactivated_done": "{email} deactivated. {n} API key(s) were also revoked.",
+    "user_activated_done": "{email} activated. Old sessions/keys did not come back — a fresh login is needed.",
+    "csv_import_title": "Import from CSV",
+    "csv_import_note": "Save as CSV UTF-8 from Excel/Sheets and choose the file. A dry-run check runs first — nothing is written. Map each header to a column, review the bad rows, then import. Limits: 5 MiB, 10,000 rows. A formula cell (starting with =) is refused at upload for safety.",
+    "csv_file": "Choose a CSV file (.csv)",
+    "csv_preview_btn": "Check first (dry-run)",
+    "csv_mapping_title": "Which column does each header go to?",
+    "csv_ignore": "Ignore",
+    "csv_repreview_btn": "Re-check with this mapping",
+    "csv_warnings_title": "Please note",
+    "csv_errors_title": "Bad rows — these will not import",
+    "csv_sample_title": "Preview — first valid rows",
+    "csv_mode": "If there are errors?",
+    "csv_mode_all": "All or nothing — import nothing if any row is bad",
+    "csv_mode_skip": "Skip bad rows and import the rest",
+    "csv_import_btn": "Import",
+    "csv_summary": "{total} rows in all: {valid} valid, {errors} errors. This is only a check — nothing has been written yet.",
+    "csv_done": "{n} rows imported.",
+    "csv_none_imported": "Nothing was imported. Fix the errors above and try again.",
+    "csv_row_word": "Row",
+    "csv_need_preview": "Choose a CSV file and run the check first.",
+    "csv_confirm": "Sure? Valid rows will be added to this table as yours.",
+    "mfa_status_on": "MFA is on.",
+    "mfa_status_off": "MFA is off.",
+    "mfa_status_pending": "MFA enrolment started but is not confirmed. Enter the authenticator code below to finish, or use your password to make a new secret.",
+    "mfa_recovery_left": "Recovery codes left: {n}",
+    "mfa_enrol_title": "Turn on MFA",
+    "mfa_enrol_note": "First give your password. Then a secret is shown only once — type it into your authenticator app by hand; no QR code is made. Never send the secret to anyone.",
+    "mfa_password": "Your password",
+    "mfa_enrol_btn": "Create secret",
+    "mfa_secret_title": "Your secret — shown only once",
+    "mfa_secret_warning": "Put it in your authenticator app now. This secret will not be shown again. If you lose it, you must make a new secret.",
+    "mfa_secret_label": "Secret (copy it)",
+    "mfa_uri_label": "otpauth link (if your app asks)",
+    "mfa_copy": "Copy",
+    "mfa_copied": "Copied.",
+    "mfa_copy_manual": "Copy failed — select it and copy by hand.",
+    "mfa_hide_secret": "Done, hide the secret",
+    "mfa_confirm_title": "Confirm with a code",
+    "mfa_confirm_note": "Enter the 6-digit code from your authenticator app. Confirming closes all your other sessions.",
+    "mfa_code": "Authenticator code",
+    "mfa_confirm_btn": "Confirm — turn on MFA",
+    "mfa_enabled_done": "MFA is on. Your recovery codes are below — write them down now.",
+    "mfa_recovery_title": "Recovery codes — shown only once",
+    "mfa_recovery_warning": "Write these on paper and keep them somewhere safe. If you lose your phone, these are your way back in. Each code works once, and they will not be shown again.",
+    "mfa_recovery_label": "Recovery codes (copy them)",
+    "mfa_hide_recovery": "Written down, hide the codes",
+    "mfa_disable_title": "Turn off MFA",
+    "mfa_disable_note": "Turning it off needs your password and a valid code. After that, login needs only the password and your other sessions close.",
+    "mfa_disable_btn": "Turn off MFA",
+    "mfa_disable_confirm": "MFA will turn off and login will need only the password. Are you sure?",
+    "mfa_disabled_done": "MFA is off.",
+    "mfa_regen_title": "Make new recovery codes",
+    "mfa_regen_note": "Needs your password and a valid code. Making new codes immediately cancels all old recovery codes.",
+    "mfa_regen_btn": "Make new recovery codes",
+    "mfa_regen_confirm": "All old recovery codes will stop working. Are you sure?",
+    "mfa_regen_done": "New recovery codes made — they are below, write them down now.",
+    "mfa_login_title": "Second check — enter a code",
+    "mfa_login_note": "Your password is correct. Now enter the 6-digit authenticator code, or use one recovery code.",
+    "mfa_login_expires": "This chance expires in about {n} minutes.",
+    "mfa_login_code": "Code (authenticator or recovery)",
+    "mfa_login_btn": "Log in with code",
+    "mfa_login_cancel": "Cancel, log in again",
+    "mfa_admin_title": "Admin: reset someone's MFA",
+    "mfa_admin_note": "Only when someone has lost both their phone and recovery codes. Reset removes their MFA and closes all their sessions; the password does not change, so reset alone logs nobody in.",
+    "mfa_admin_reset": "Reset MFA",
+    "mfa_admin_confirm": "Reset MFA for {email} and close all their sessions? The password will not change. Are you sure?",
+    "mfa_admin_done": "MFA reset done. They can log in with their password and set up MFA again.",
+    "mfa_admin_self_done": "Your MFA was reset and your session closed. Please log in again.",
+    "mfa_admin_password_prompt": "Enter your admin password to confirm:",
+    "mfa_admin_code_prompt": "Enter your authenticator or recovery code to reset your own MFA:",
+    "mfa_user_you": "This is you",
+    "mfa_users_empty": "No users found.",
+    "mfa_role_admin": "admin",
+    "mfa_role_member": "member",
+    "csv_export_title": "Download as CSV",
+    "csv_export_note": "The rows of this table that you may see, as a CSV file for Excel/Sheets. Formula-like cells (starting with =) are sent as text — the spreadsheet will not run them. Limit: 10,000 rows; beyond that the file is partial and says so below.",
+    "csv_export_btn": "Download CSV",
+    "csv_export_done": "Downloaded {n} rows (of {total}).",
+    "csv_export_truncated": "Note: the file is partial — {n} rows included, {total} in total. The limit is 10,000 rows.",
+    "footer": "GharBase is open source (MIT). Your data stays on your laptop — no lock-in, no telemetry."
+  }
+};
+
+var COLUMN_TYPES = ["text", "int", "real", "bool", "datetime", "json", "reference"];
+var state = {
+  lang: "hi", user: null, csrf: "", statusState: "checking",
+  tables: [], currentTable: null, editingRowId: null,
+  rowsPage: 1, rowsPageSize: 10, rowsTotal: 0,
+  rowsSearchColumn: "", rowsSearchQuery: "", rowsSearchMode: "search",
+  lastRows: [], lastFiles: [], lastBackups: [], backups: [],
+  lastSchedule: null, lastReportSchedule: null,
+  lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
+  restoreVerifiedKey: null, keepFlash: false,
+  csvFileId: null, csvPreview: null,
+  mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0
+};
+
+function t(key) { return STRINGS[state.lang][key] || STRINGS.hi[key] || key; }
+function el(id) { return document.getElementById(id); }
+function make(tag, className, text) {
+  var node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+function flash(key) { flashText(t(key)); }
+function flashText(text) {
+  var box = el("flash"); box.hidden = false; box.textContent = text;
+  el("error-box").hidden = true; state.keepFlash = true;
+}
+function showError(message) {
+  var box = el("error-box"); box.hidden = false; box.textContent = message;
+  el("flash").hidden = true; state.keepFlash = true;
+}
+/* Task 70: mark the offending field and move focus to it, so a
+   validation error is not only a banner far from the field. */
+function markInvalid(input) {
+  if (!input) return;
+  input.setAttribute("aria-invalid", "true");
+  input.addEventListener("input", function clearInvalid() {
+    input.removeAttribute("aria-invalid");
+    input.removeEventListener("input", clearInvalid);
+  });
+  input.focus();
+}
+function firstEmpty(ids) {
+  for (var i = 0; i < ids.length; i++) {
+    if (!el(ids[i]).value.trim()) return el(ids[i]);
+  }
+  return null;
+}
+/* Disable a button while its request is in flight (double-submit guard).
+   Disabling the focused button drops focus to <body>; restore it on
+   settle if nothing else took focus meanwhile (Task 70). */
+function busy(button, promise) {
+  var wasFocused = button && document.activeElement === button;
+  if (button) button.disabled = true;
+  function settle() {
+    if (!button) return;
+    button.disabled = false;
+    if (wasFocused && document.activeElement === document.body &&
+        !button.hidden && button.offsetParent !== null) button.focus();
+  }
+  return promise.then(function (v) { settle(); return v; },
+                      function (e) { settle(); throw e; });
+}
+function errorMessage(body) {
+  if (body && body.error) {
+    var field = state.lang === "hi" ? "message_hi"
+      : state.lang === "hinglish" ? "message_hinglish" : "message_en";
+    if (body.error[field]) return body.error[field];
+    if (body.error.code && STRINGS[state.lang]["err_" + body.error.code]) {
+      return STRINGS[state.lang]["err_" + body.error.code];
+    }
+    if (body.error.message_hinglish) return body.error.message_hinglish;
+    if (body.error.message_en) return body.error.message_en;
+    if (body.error.message) return body.error.message;
+  }
+  return t("generic_error");
+}
+
+/* One fetch helper for the envelope. Same-origin only; credentials included
+   so the HttpOnly session cookie travels. Mutations carry the CSRF header
+   (token from auth responses only; Audit2 Low 11 removed the dead
+   gb_csrf cookie fallback the server never set). */
+function api(method, path, payload, isFormData) {
+  var headers = { "Accept": "application/json" };
+  var options = { method: method, headers: headers, credentials: "same-origin" };
+  if (method !== "GET" && method !== "HEAD") {
+    var token = state.csrf;
+    if (token) headers["X-CSRF-Token"] = token;
+  }
+  if (payload !== undefined && payload !== null) {
+    if (isFormData) { options.body = payload; }
+    else { headers["Content-Type"] = "application/json"; options.body = JSON.stringify(payload); }
+  }
+  return fetch(path, options).then(function (response) {
+    return response.json().catch(function () { return null; }).then(function (body) {
+      if (!body || body.ok !== true) {
+        var err = new Error(errorMessage(body));
+        err.status = response.status; err.body = body;
+        throw err;
+      }
+      if (body.data && body.data.csrf_token) state.csrf = body.data.csrf_token;
+      return body.data;
+    });
+  }, function () { throw new Error(t("network_error")); });
+}
+function handleErr(err, redirectLogin) {
+  if (err && err.status === 401 && redirectLogin) {
+    showError(t("need_login")); location.hash = "#/login"; return;
+  }
+  showError(err && err.message ? err.message : t("generic_error"));
+}
+
+/* ---------------- language ---------------- */
+function applyLang(lang) {
+  state.lang = STRINGS[lang] ? lang : "hi";
+  document.documentElement.lang =
+    state.lang === "hi" ? "hi" : state.lang === "hinglish" ? "hi-Latn" : "en";
+  el("rows-pagination").setAttribute("aria-label", t("pagination_label"));
+  try { localStorage.setItem("gb_lang", state.lang); } catch (e) { /* private mode */ }
+  var nodes = document.querySelectorAll("[data-i18n]");
+  for (var i = 0; i < nodes.length; i++) {
+    var key = nodes[i].getAttribute("data-i18n");
+    if (STRINGS[state.lang][key]) nodes[i].textContent = STRINGS[state.lang][key];
+  }
+  var phNodes = document.querySelectorAll("[data-i18n-placeholder]");
+  for (var p = 0; p < phNodes.length; p++) {
+    var phKey = phNodes[p].getAttribute("data-i18n-placeholder");
+    if (STRINGS[state.lang][phKey]) phNodes[p].placeholder = STRINGS[state.lang][phKey];
+  }
+  /* Task 85 F2: set the tab title after the i18n nodes above have
+     been rewritten, or it keeps the previous language's heading. */
+  var visibleHeading = document.querySelector(".view:not([hidden]) h2[id]");
+  document.title = visibleHeading && visibleHeading.textContent
+    ? visibleHeading.textContent + " — GharBase"
+    : "GharBase — " + t("tagline");
+  var buttons = document.querySelectorAll(".lang button");
+  for (var j = 0; j < buttons.length; j++) {
+    var active = buttons[j].getAttribute("data-lang") === state.lang;
+    buttons[j].classList.toggle("active", active);
+    buttons[j].setAttribute("aria-pressed", active ? "true" : "false");
+  }
+  renderStatus(); renderUser(); renderColumnRowLabels();
+  if (!el("view-tables").hidden) renderTables();
+  if (!el("view-files").hidden) renderFiles(state.lastFiles);
+  if (!el("view-backup").hidden) {
+    renderBackups(state.lastBackups);
+    if (state.lastSchedule) renderSchedule(state.lastSchedule, false);
+  }
+  if (!el("view-keys").hidden) { renderChosenScopes(); renderKeys(state.lastKeys); }
+  if (!el("view-jobs").hidden && state.lastJobs) renderJobs(state.lastJobs);
+  if (!el("view-reports").hidden && state.lastReportSchedule) {
+    renderReportSchedule(state.lastReportSchedule, false);
+  }
+  if (!el("view-account").hidden && isAdmin()) renderUsers(state.lastUsers);
+  if (!el("view-account").hidden) { renderMfaStatus(); renderMfaUsers(); }
+  if (!el("mfa-login-form").hidden) renderMfaLoginExpiry();
+  if (!el("view-rows").hidden && state.currentTable) {
+    var saved = {};
+    var inputs = el("row-fields").querySelectorAll("[data-column]");
+    for (var k = 0; k < inputs.length; k++) saved[inputs[k].dataset.column] = inputs[k].value;
+    renderRows(state.lastRows);
+    renderRowForm();
+    var fresh = el("row-fields").querySelectorAll("[data-column]");
+    for (var m = 0; m < fresh.length; m++) {
+      if (saved[fresh[m].dataset.column] !== undefined) {
+        if (fresh[m].dataset.type === "reference") {
+          ensureReferenceOption(fresh[m],
+            saved[fresh[m].dataset.column]);
+        }
+        fresh[m].value = saved[fresh[m].dataset.column];
+      }
+    }
+    if (state.editingRowId !== null) {
+      el("row-form-title").textContent =
+        t("edit_row_title") + " #" + cellText(state.editingRowId);
+    }
+  }
+}
+
+/* ---------------- board + status ---------------- */
+function renderStatus() {
+  el("status-dot").className = "dot " +
+    (state.statusState === "ok" ? "ok" : state.statusState === "bad" ? "bad" : "unknown");
+  el("status-text").textContent = t("status_" + state.statusState);
+}
+function loadHealth() {
+  api("GET", "/health").then(function (data) {
+    state.statusState = data && data.status === "ok" ? "ok" : "bad"; renderStatus();
+  }).catch(function () { state.statusState = "bad"; renderStatus(); });
+}
+function setText(id, value) { el(id).textContent = String(value); }
+function fmtInr(paise) {
+  /* Exact paise from the API -> rupees text; never rounded silently. */
+  var n = Number(paise);
+  if (!isFinite(n)) return "–";
+  var sign = n < 0 ? "-" : "";
+  var abs = Math.abs(n), rupees = Math.floor(abs / 100), rem = abs % 100;
+  var text = sign + rupees.toLocaleString("en-IN");
+  if (rem) text += "." + (rem < 10 ? "0" : "") + rem;
+  return text;
+}
+function loadBoard() {
+  api("GET", "/api/v1/board").then(function (data) {
+    var src = el("board-source"), cats = el("board-categories");
+    clear(cats);
+    if (!data || data.status !== "ok" || data.generated !== true) {
+      /* Missing/corrupt source: dashes + the honest reason. The API
+         sends null numbers; we never fill in remembered figures. */
+      ["tasks-passed", "tasks-total", "users", "revenue", "cost"]
+        .forEach(function (id) { setText(id, "–"); });
+      var detail = data && data.error
+        ? " (" + String(data.error.file || "") + ": " +
+          String(data.error.detail || data.error.code || "") + ")" : "";
+      src.textContent = t("board_unavailable") + detail;
+      return;
+    }
+    setText("tasks-passed", data.tasks_passed);
+    setText("tasks-total", Number(data.tasks_total).toLocaleString("en-IN"));
+    setText("users", data.users);
+    setText("revenue", fmtInr(data.revenue_paise));
+    setText("cost", fmtInr(data.cost_paise));
+    src.textContent = t("board_generated") + " " + t("board_source") +
+      ": ledger.jsonl (" + data.ledger_entries + ", head " +
+      String(data.ledger_head || "none") + ") + open-books.jsonl (" +
+      data.books_entries + ", head " + String(data.books_head || "none") +
+      ") · " + t("board_updated") + ": " + String(data.updated || "–");
+    if (data.categories && data.categories.length) {
+      cats.appendChild(make("h3", null, t("board_categories")));
+      var list = make("ul", "board-categories");
+      data.categories.forEach(function (row) {
+        list.appendChild(make("li", null,
+          String(row.category) + ": " + row.passed + " / " +
+          Number(row.budget).toLocaleString("en-IN")));
+      });
+      if (data.uncategorised_passed) {
+        list.appendChild(make("li", null,
+          t("board_uncategorised") + ": " + data.uncategorised_passed));
+      }
+      cats.appendChild(list);
+    }
+  }).catch(function () {
+    /* Network/API failure: dashes + unavailable note, never numbers. */
+    ["tasks-passed", "tasks-total", "users", "revenue", "cost"]
+      .forEach(function (id) { setText(id, "–"); });
+    el("board-source").textContent = t("board_unavailable");
+    clear(el("board-categories"));
+  });
+}
+
+/* ---------------- auth ---------------- */
+function renderUser() {
+  var label = el("user-label");
+  label.textContent = state.user && state.user.email ? String(state.user.email) : "";
+  el("logout-btn").hidden = !state.user;
+  var loginNav = document.querySelector('[data-nav="login"]');
+  if (loginNav) loginNav.hidden = !!state.user;
+  /* Keys: any logged-in user (server enforces owner isolation).
+     Jobs: admin only, so members never see the link. */
+  var keysNav = document.querySelector('[data-nav="keys"]');
+  if (keysNav) keysNav.hidden = !state.user;
+  var jobsNav = document.querySelector('[data-nav="jobs"]');
+  if (jobsNav) jobsNav.hidden = !(state.user && state.user.role === "admin");
+  var reportsNav = document.querySelector('[data-nav="reports"]');
+  if (reportsNav) reportsNav.hidden = !(state.user && state.user.role === "admin");
+  var accountNav = document.querySelector('[data-nav="account"]');
+  if (accountNav) accountNav.hidden = !state.user;
+}
+function loadMe() {
+  return api("GET", "/api/v1/auth/me").then(function (data) {
+    state.user = data.user || data; renderUser();
+  }).catch(function () { state.user = null; renderUser(); });
+}
+function afterAuth(data) {
+  state.user = (data && data.user) || state.user; renderUser();
+  flash("logged_in"); location.hash = "#/tables";
+}
+el("login-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var email = el("login-email").value.trim(), password = el("login-password").value;
+  if (!email || !password) { showError(t("fill_required"));
+    markInvalid(firstEmpty(["login-email", "login-password"])); return; }
+  busy(el("login-submit"),
+    api("POST", "/api/v1/auth/login", { email: email, password: password }))
+    .then(function (data) {
+      el("login-password").value = "";
+      if (data && data.mfa_required && data.challenge_token) {
+        /* Task 101: password correct, NO session yet. The challenge
+           token lives only in memory (never localStorage) and grants
+           nothing except the attempt-capped second step. */
+        state.mfaChallenge = String(data.challenge_token);
+        state.mfaChallengeExpires = Number(data.expires_at) || 0;
+        el("login-form").hidden = true;
+        el("mfa-login-form").hidden = false;
+        renderMfaLoginExpiry();
+        el("mfa-login-title").focus();
+        el("mfa-login-code").focus();
+        return;
+      }
+      afterAuth(data);
+    }).catch(function (e) { handleErr(e, false); });
+});
+function renderMfaLoginExpiry() {
+  var mins = Math.max(1, Math.ceil(
+    (state.mfaChallengeExpires * 1000 - Date.now()) / 60000));
+  el("mfa-login-expires").textContent =
+    state.mfaChallengeExpires ? t("mfa_login_expires").replace("{n}", mins) : "";
+}
+function cancelMfaLogin() {
+  state.mfaChallenge = ""; state.mfaChallengeExpires = 0;
+  el("mfa-login-code").value = "";
+  el("mfa-login-form").hidden = true;
+  el("login-form").hidden = false;
+  el("login-password").focus();
+}
+el("mfa-login-cancel").addEventListener("click", cancelMfaLogin);
+el("mfa-login-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var code = el("mfa-login-code").value.trim();
+  if (!code) { showError(t("fill_required"));
+    markInvalid(el("mfa-login-code")); return; }
+  if (!state.mfaChallenge) { cancelMfaLogin(); return; }
+  busy(el("mfa-login-submit"),
+    api("POST", "/api/v1/auth/login/mfa",
+        { challenge_token: state.mfaChallenge, code: code }))
+    .then(function (data) {
+      state.mfaChallenge = ""; state.mfaChallengeExpires = 0;
+      el("mfa-login-code").value = "";
+      el("mfa-login-form").hidden = true;
+      el("login-form").hidden = false;
+      afterAuth(data);
+    }).catch(function (e) {
+      el("mfa-login-code").value = "";
+      handleErr(e, false);
+      el("mfa-login-code").focus();
+    });
+});
+el("setup-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var email = el("setup-email").value.trim();
+  var password = el("setup-password").value;
+  var token = el("setup-token").value.trim();
+  if (!email || !password || !token) { showError(t("fill_required"));
+    markInvalid(firstEmpty(["setup-email", "setup-password", "setup-token"])); return; }
+  busy(el("setup-submit"), api("POST", "/api/v1/setup",
+      { email: email, password: password, setup_token: token }))
+    .then(afterAuth).catch(function (e) { handleErr(e, false); });
+});
+el("logout-btn").addEventListener("click", function () {
+  api("POST", "/api/v1/auth/logout", {}).then(function () {
+    state.user = null; state.csrf = ""; clearMfaSecrets(); renderUser();
+    flash("logged_out"); location.hash = "#/board";
+  }).catch(function (e) {
+    if (e && e.status === 401) { /* session already gone: log out locally */
+      state.user = null; state.csrf = ""; clearMfaSecrets(); renderUser();
+      flash("logged_out"); location.hash = "#/board"; return;
+    }
+    handleErr(e, false);
+  });
+});
+
+/* ---------------- tables ---------------- */
+function tableColumns(table) {
+  return (table && table.columns) || [];
+}
+function renderTables() {
+  var list = el("tables-list"); clear(list);
+  el("tables-empty").hidden = state.tables.length > 0;
+  state.tables.forEach(function (table) {
+    var card = make("article", "card");
+    card.appendChild(make("h3", null, table.name));
+    card.appendChild(make("p", "note",
+      tableColumns(table).length + " " + t("columns_count") +
+      (tableColumns(table).length
+        ? ": " + tableColumns(table).map(function (c) { return c.name; }).join(", ") : "")));
+    var link = make("a", "btn primary", t("open_table"));
+    link.href = "#/table/" + encodeURIComponent(table.name);
+    link.setAttribute("aria-label", t("open_table") + ": " + table.name);
+    card.appendChild(link);
+    list.appendChild(card);
+  });
+}
+function loadTables() {
+  return api("GET", "/api/v1/tables").then(function (data) {
+    var names = Array.isArray(data) ? data : (data.tables || []);
+    return Promise.all(names.map(function (entry) {
+      if (entry && typeof entry === "object" && entry.columns) return entry;
+      var name = typeof entry === "string" ? entry : entry.name;
+      return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
+        .then(function (d) { return d.table || d; });
+    }));
+  }).then(function (tables) {
+    state.tables = tables; renderTables();
+  }).catch(function (e) { handleErr(e, true); });
+}
+
+var columnCounter = 0;
+function addColumnRow(focusNew) {
+  columnCounter += 1;
+  var n = columnCounter;
+  var wrap = make("fieldset", "column-row");
+  var legend = make("legend", "col-legend", t("column_name") + " " + n);
+  legend.dataset.n = n;
+  wrap.appendChild(legend);
+
+  var nameLabel = make("label", "col-name-label", t("column_name") + " " + n);
+  nameLabel.htmlFor = "col-name-" + n;
+  var nameInput = make("input"); nameInput.id = "col-name-" + n;
+  nameInput.className = "col-name"; nameInput.type = "text";
+  nameInput.pattern = "[a-z][a-z0-9_]*"; nameInput.autocomplete = "off";
+  wrap.appendChild(nameLabel); wrap.appendChild(nameInput);
+
+  var typeLabel = make("label", "col-type-label", t("column_type") + " " + n);
+  typeLabel.htmlFor = "col-type-" + n;
+  var typeSelect = make("select"); typeSelect.id = "col-type-" + n;
+  typeSelect.className = "col-type";
+  COLUMN_TYPES.forEach(function (type) {
+    var opt = make("option", null, type); opt.value = type; typeSelect.appendChild(opt);
+  });
+  wrap.appendChild(typeLabel); wrap.appendChild(typeSelect);
+
+  var refWrap = make("div", "col-reference-wrap"); refWrap.hidden = true;
+  var refLabel = make("label", "col-reference-label", t("reference_table"));
+  refLabel.htmlFor = "col-reference-" + n;
+  var refInput = make("input"); refInput.id = "col-reference-" + n;
+  refInput.className = "col-reference"; refInput.type = "text";
+  refInput.pattern = "[a-z][a-z0-9_]*"; refInput.autocomplete = "off";
+  refWrap.appendChild(refLabel); refWrap.appendChild(refInput);
+  var delLabel = make("label", "col-on-delete-label", t("on_delete"));
+  delLabel.htmlFor = "col-on-delete-" + n;
+  var delSelect = make("select"); delSelect.id = "col-on-delete-" + n;
+  delSelect.className = "col-on-delete";
+  [["restrict", "on_delete_restrict"], ["set_null", "on_delete_set_null"]]
+    .forEach(function (pair) {
+      var opt = make("option", null, t(pair[1])); opt.value = pair[0];
+      delSelect.appendChild(opt);
+    });
+  refWrap.appendChild(delLabel); refWrap.appendChild(delSelect);
+  wrap.appendChild(refWrap);
+  typeSelect.addEventListener("change", function () {
+    refWrap.hidden = typeSelect.value !== "reference";
+  });
+
+  var reqLabel = make("label", "check col-required-label");
+  var reqInput = make("input"); reqInput.type = "checkbox"; reqInput.className = "col-required";
+  reqLabel.appendChild(reqInput);
+  reqLabel.appendChild(make("span", "col-required-text", " " + t("column_required")));
+  wrap.appendChild(reqLabel);
+
+  var removeBtn = make("button", "btn ghost col-remove", t("remove_column"));
+  removeBtn.type = "button";
+  removeBtn.setAttribute("aria-label", t("remove_column") + " " + n);
+  removeBtn.addEventListener("click", function () {
+    if (el("column-rows").children.length > 1) {
+      wrap.remove(); el("add-column-btn").focus();
+    }
+  });
+  wrap.appendChild(removeBtn);
+  el("column-rows").appendChild(wrap);
+  if (focusNew) nameInput.focus();
+}
+el("add-column-btn").addEventListener("click", function () { addColumnRow(true); });
+function renderColumnRowLabels() {
+  var rows = el("column-rows").children;
+  for (var i = 0; i < rows.length; i++) {
+    var legend = rows[i].querySelector(".col-legend");
+    if (legend) legend.textContent = t("column_name") + " " + legend.dataset.n;
+    var nl = rows[i].querySelector(".col-name-label");
+    if (nl) nl.textContent = t("column_name") + " " + (legend ? legend.dataset.n : "");
+    var tl = rows[i].querySelector(".col-type-label");
+    if (tl) tl.textContent = t("column_type") + " " + (legend ? legend.dataset.n : "");
+    var rt = rows[i].querySelector(".col-required-text");
+    if (rt) rt.textContent = " " + t("column_required");
+    var rb = rows[i].querySelector(".col-remove");
+    if (rb) {
+      rb.textContent = t("remove_column");
+      rb.setAttribute("aria-label",
+        t("remove_column") + " " + (legend ? legend.dataset.n : ""));
+    }
+  }
+}
+el("create-table-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var name = el("table-name").value.trim();
+  var columns = [];
+  var rows = el("column-rows").children;
+  for (var i = 0; i < rows.length; i++) {
+    var colName = rows[i].querySelector(".col-name").value.trim();
+    if (!colName) continue;
+    var colDef = {
+      name: colName,
+      type: rows[i].querySelector(".col-type").value,
+      required: rows[i].querySelector(".col-required").checked
+    };
+    if (colDef.type === "reference") {
+      colDef.references = rows[i].querySelector(".col-reference").value.trim();
+      colDef.on_delete = rows[i].querySelector(".col-on-delete").value;
+    }
+    columns.push(colDef);
+  }
+  if (!name || !columns.length) { showError(t("fill_required"));
+    markInvalid(!name ? el("table-name")
+      : el("column-rows").querySelector(".col-name")); return; }
+  var nameRe = /^[a-z][a-z0-9_]*$/;
+  if (!nameRe.test(name) || columns.some(function (c) { return !nameRe.test(c.name); })) {
+    showError(t("invalid_name")); markInvalid(el("table-name")); return;
+  }
+  var seen = {};
+  for (var j = 0; j < columns.length; j++) {
+    if (seen[columns[j].name]) { showError(t("duplicate_column")); return; }
+    seen[columns[j].name] = true;
+  }
+  busy(el("create-table-submit"),
+    api("POST", "/api/v1/tables", { name: name, columns: columns })).then(function () {
+    flash("saved"); el("table-name").value = "";
+    clear(el("column-rows")); addColumnRow();
+    return loadTables();
+  }).catch(function (e) { handleErr(e, true); });
+});
+
+/* ---------------- rows ---------------- */
+function findTable(name) {
+  for (var i = 0; i < state.tables.length; i++) {
+    if (state.tables[i].name === name) return state.tables[i];
+  }
+  return null;
+}
+function cellText(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+function textColumns(table) {
+  return tableColumns(table).filter(function (c) {
+    return !c.hidden && c.type === "text";
+  });
+}
+function renderSearchColumns() {
+  var select = el("rows-search-column"); clear(select);
+  var cols = textColumns(state.currentTable);
+  cols.forEach(function (col) {
+    var opt = make("option", null, col.name); opt.value = col.name;
+    select.appendChild(opt);
+  });
+  if (cols.some(function (c) { return c.name === state.rowsSearchColumn; })) {
+    select.value = state.rowsSearchColumn;
+  } else {
+    state.rowsSearchColumn = cols.length ? cols[0].name : "";
+    select.value = state.rowsSearchColumn;
+  }
+  el("rows-search-form").hidden = cols.length === 0;
+}
+function renderPagination() {
+  var pages = Math.max(1, Math.ceil(state.rowsTotal / state.rowsPageSize));
+  if (state.rowsPage > pages) state.rowsPage = pages;
+  var from = state.rowsTotal === 0 ? 0
+    : (state.rowsPage - 1) * state.rowsPageSize + 1;
+  var to = Math.min(state.rowsTotal, state.rowsPage * state.rowsPageSize);
+  el("rows-page-info").textContent = t("page_info")
+    .replace("{total}", state.rowsTotal).replace("{from}", from)
+    .replace("{to}", to).replace("{page}", state.rowsPage)
+    .replace("{pages}", pages);
+  el("rows-prev").disabled = state.rowsPage <= 1;
+  el("rows-next").disabled = state.rowsPage >= pages;
+  el("rows-search-clear").hidden = !state.rowsSearchQuery;
+}
+function renderRows(rows) {
+  var table = state.currentTable;
+  var columns = tableColumns(table).filter(function (c) { return !c.hidden; });
+  el("rows-title").textContent = table.name;
+  el("rows-caption").textContent = table.name;
+  var head = el("rows-head"); clear(head);
+  var headRow = make("tr");
+  var idTh = make("th", null, "id"); idTh.scope = "col"; headRow.appendChild(idTh);
+  columns.forEach(function (col) {
+    var th = make("th", null, col.name); th.scope = "col"; headRow.appendChild(th);
+  });
+  var actTh = make("th", null, t("actions")); actTh.scope = "col";
+  headRow.appendChild(actTh);
+  head.appendChild(headRow);
+
+  var body = el("rows-body"); clear(body);
+  var empty = el("rows-empty");
+  empty.hidden = rows.length > 0;
+  empty.textContent = state.rowsSearchQuery ? t("rows_no_results") : t("rows_empty");
+  renderPagination();
+  rows.forEach(function (row) {
+    var tr = make("tr");
+    var idCell = make("th", null, cellText(row.id)); idCell.scope = "row";
+    tr.appendChild(idCell);
+    columns.forEach(function (col) {
+      tr.appendChild(make("td", null, cellText(row[col.name])));
+    });
+    var actions = make("td", "row-actions");
+    var editBtn = make("button", "btn ghost", t("edit")); editBtn.type = "button";
+    editBtn.setAttribute("aria-label", t("edit") + " row " + cellText(row.id));
+    editBtn.addEventListener("click", function () { startEditRow(row); });
+    var delBtn = make("button", "btn danger", t("delete")); delBtn.type = "button";
+    delBtn.setAttribute("aria-label", t("delete") + " row " + cellText(row.id));
+    delBtn.addEventListener("click", function () {
+      if (!window.confirm(t("confirm_delete_row"))) return;
+      api("DELETE", "/api/v1/tables/" + encodeURIComponent(table.name) +
+          "/rows/" + encodeURIComponent(row.id))
+        .then(function () {
+          flash("deleted");
+          if (state.lastRows.length === 1 && state.rowsPage > 1) state.rowsPage -= 1;
+          return loadRows().then(function () { el("rows-title").focus(); });
+        })
+        .catch(function (e) { handleErr(e, true); });
+    });
+    actions.appendChild(editBtn); actions.appendChild(delBtn);
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  });
+}
+function loadRows() {
+  var table = state.currentTable;
+  if (!table) return Promise.resolve();
+  var path = "/api/v1/tables/" + encodeURIComponent(table.name) +
+    "/rows?limit=" + state.rowsPageSize +
+    "&offset=" + ((state.rowsPage - 1) * state.rowsPageSize);
+  if (state.rowsSearchQuery && state.rowsSearchColumn) {
+    // Task 67: default "search" = every word must match, any order;
+    // "contains" keeps the old exact-phrase behaviour.
+    var op = state.rowsSearchMode === "contains" ? "contains"
+      : state.rowsSearchMode === "search_hi" ? "search_hi" : "search";
+    path += "&filter=" + encodeURIComponent(state.rowsSearchColumn +
+      ":" + op + ":" + JSON.stringify(state.rowsSearchQuery));
+  }
+  return api("GET", path).then(function (data) {
+    state.lastRows = Array.isArray(data) ? data : (data.rows || []);
+    state.rowsTotal = typeof data.total === "number" ? data.total : state.lastRows.length;
+    renderRows(state.lastRows);
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("rows-search-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  state.rowsSearchColumn = el("rows-search-column").value;
+  state.rowsSearchMode = el("rows-search-mode").value === "contains"
+    ? "contains" : el("rows-search-mode").value === "search_hi"
+    ? "search_hi" : "search";
+  state.rowsSearchQuery = el("rows-search").value.trim();
+  state.rowsPage = 1;
+  loadRows().then(function () { el("rows-page-info").focus(); });
+});
+el("rows-search-mode").addEventListener("change", function () {
+  state.rowsSearchMode = el("rows-search-mode").value === "contains"
+    ? "contains" : el("rows-search-mode").value === "search_hi"
+    ? "search_hi" : "search";
+  if (state.rowsSearchQuery) { state.rowsPage = 1; loadRows(); }
+});
+el("rows-search-clear").addEventListener("click", function () {
+  state.rowsSearchQuery = ""; el("rows-search").value = "";
+  state.rowsPage = 1; loadRows(); el("rows-search").focus();
+});
+el("rows-prev").addEventListener("click", function () {
+  if (state.rowsPage > 1) {
+    state.rowsPage -= 1;
+    loadRows().then(function () { el("rows-page-info").focus(); });
+  }
+});
+el("rows-next").addEventListener("click", function () {
+  var pages = Math.max(1, Math.ceil(state.rowsTotal / state.rowsPageSize));
+  if (state.rowsPage < pages) {
+    state.rowsPage += 1;
+    loadRows().then(function () { el("rows-page-info").focus(); });
+  }
+});
+el("rows-page-size").addEventListener("change", function () {
+  state.rowsPageSize = parseInt(el("rows-page-size").value, 10) || 10;
+  state.rowsPage = 1; loadRows();
+});
+/* ---------------- reference picker (Task 116) ----------------
+   Search + label list for reference columns, backed by the
+   permission-filtered reference-options API: the server only ever
+   returns rows this user may see, labels come from the first
+   non-hidden text column, and all label text renders via
+   textContent. The select keeps data-column/data-type, so submit
+   and edit flows read the chosen id exactly as before. */
+function referenceOptionText(option) {
+  return option.label + " (#" + option.id + ")";
+}
+function ensureReferenceOption(select, value) {
+  if (!value) return;
+  for (var i = 0; i < select.options.length; i++) {
+    if (select.options[i].value === String(value)) return;
+  }
+  var opt = make("option", null, "#" + value);
+  opt.value = String(value);
+  select.appendChild(opt);
+}
+function referenceStatus(select, status) {
+  var chosen = select.options[select.selectedIndex];
+  if (select.value && chosen) {
+    status.textContent = t("reference_selected") + " " + chosen.textContent;
+  }
+}
+function loadReferenceOptions(table, col, select, search, status) {
+  var seq = (parseInt(select.dataset.requestSeq || "0", 10) || 0) + 1;
+  select.dataset.requestSeq = String(seq);
+  var keep = select.value;
+  status.textContent = t("reference_loading");
+  var path = "/api/v1/tables/" + encodeURIComponent(table.name) +
+    "/reference-options/" + encodeURIComponent(col.name) + "?limit=100";
+  var q = search.value.trim();
+  if (q) path += "&q=" + encodeURIComponent(q);
+  if (keep) path += "&selected=" + encodeURIComponent(keep);
+  return api("GET", path).then(function (data) {
+    if (select.dataset.requestSeq !== String(seq)) return; /* stale */
+    clear(select);
+    var empty = make("option", null,
+      col.required ? t("reference_pick") : t("empty_option"));
+    empty.value = "";
+    select.appendChild(empty);
+    var options = data.options || [];
+    options.forEach(function (option) {
+      var opt = make("option", null, referenceOptionText(option));
+      opt.value = String(option.id);
+      select.appendChild(opt);
+    });
+    /* Editing value the search does not show stays chosen (the
+       server pins it with its label when visible; this is the
+       fallback so a search can never silently drop the value). */
+    ensureReferenceOption(select, keep);
+    select.value = keep;
+    if (!options.length) {
+      status.textContent = q ? t("reference_no_match")
+        : t("reference_none");
+    } else if (data.truncated) {
+      status.textContent = t("reference_truncated");
+    } else {
+      status.textContent = t("reference_hint");
+    }
+    referenceStatus(select, status);
+  }).catch(function () {
+    if (select.dataset.requestSeq !== String(seq)) return;
+    clear(select);
+    var empty = make("option", null,
+      col.required ? t("reference_pick") : t("empty_option"));
+    empty.value = "";
+    select.appendChild(empty);
+    ensureReferenceOption(select, keep);
+    select.value = keep;
+    status.textContent = t("reference_load_failed");
+  });
+}
+function buildReferencePicker(table, col) {
+  var wrap = make("div", "reference-picker");
+  var search = make("input", "reference-search");
+  search.type = "search";
+  search.id = "row-field-" + col.name + "-search";
+  search.placeholder = t("reference_search");
+  search.setAttribute("aria-label",
+    t("reference_search") + " — " + col.name);
+  search.autocomplete = "off";
+  var select = make("select", "reference-select");
+  select.id = "row-field-" + col.name;
+  select.dataset.column = col.name;
+  select.dataset.type = col.type;
+  if (col.required) select.required = true;
+  var empty = make("option", null,
+    col.required ? t("reference_pick") : t("empty_option"));
+  empty.value = "";
+  select.appendChild(empty);
+  var clearBtn = make("button", "btn ghost reference-clear",
+    t("reference_clear"));
+  clearBtn.type = "button";
+  var status = make("p", "reference-status", t("reference_hint"));
+  status.setAttribute("aria-live", "polite");
+  var timer = null;
+  search.addEventListener("input", function () {
+    if (timer) window.clearTimeout(timer);
+    timer = window.setTimeout(function () {
+      loadReferenceOptions(table, col, select, search, status);
+    }, 250);
+  });
+  select.addEventListener("change", function () {
+    status.textContent = t("reference_hint");
+    referenceStatus(select, status);
+  });
+  clearBtn.addEventListener("click", function () {
+    select.value = "";
+    search.value = "";
+    loadReferenceOptions(table, col, select, search, status)
+      .then(function () { search.focus(); });
+  });
+  wrap.appendChild(search);
+  wrap.appendChild(select);
+  wrap.appendChild(clearBtn);
+  wrap.appendChild(status);
+  loadReferenceOptions(table, col, select, search, status);
+  return wrap;
+}
+function renderRowForm() {
+  var table = state.currentTable;
+  var wrap = el("row-fields"); clear(wrap);
+  if (!table) return;
+  tableColumns(table).filter(function (c) { return !c.hidden && c.writable !== false; })
+    .forEach(function (col) {
+      var label = make("label", null,
+        col.name + (col.required ? " * (" + t("required_word") + ")" : ""));
+      label.htmlFor = "row-field-" + col.name;
+      wrap.appendChild(label);
+      if (col.type === "reference") {
+        wrap.appendChild(buildReferencePicker(table, col));
+        return;
+      }
+      var input;
+      if (col.type === "bool") {
+        input = make("select");
+        [["", t("empty_option")], ["true", t("yes")], ["false", t("no")]]
+          .forEach(function (pair) {
+          var opt = make("option", null, pair[1]); opt.value = pair[0];
+          input.appendChild(opt);
+        });
+      } else if (col.type === "json") {
+        input = make("textarea"); input.rows = 3;
+      } else {
+        input = make("input");
+        input.type = col.type === "int" || col.type === "real"
+          ? "number"
+          : col.type === "datetime" ? "datetime-local" : "text";
+        if (col.type === "real") input.step = "any";
+      }
+      input.id = "row-field-" + col.name;
+      input.dataset.column = col.name;
+      input.dataset.type = col.type;
+      if (col.required) input.required = true;
+      wrap.appendChild(input);
+    });
+}
+function startEditRow(row) {
+  state.editingRowId = row.id;
+  el("row-form-title").textContent = t("edit_row_title") + " #" + cellText(row.id);
+  el("row-cancel-btn").hidden = false;
+  var inputs = el("row-fields").querySelectorAll("[data-column]");
+  for (var i = 0; i < inputs.length; i++) {
+    var value = row[inputs[i].dataset.column];
+    var text = value === null || value === undefined ? ""
+      : typeof value === "object" ? JSON.stringify(value) : String(value);
+    if (inputs[i].dataset.type === "datetime" && text.length > 16) {
+      text = text.slice(0, 16); /* datetime-local cannot hold a timezone */
+    }
+    if (inputs[i].dataset.type === "reference") {
+      ensureReferenceOption(inputs[i], text);
+    }
+    inputs[i].value = text;
+    if (inputs[i].dataset.type === "reference" && text &&
+        state.currentTable) {
+      /* Fetch the label for the current value (server pins it only
+         if this user may see that row). */
+      var picker = inputs[i].closest(".reference-picker");
+      var colDef = null;
+      tableColumns(state.currentTable).forEach(function (c) {
+        if (c.name === inputs[i].dataset.column) colDef = c;
+      });
+      if (picker && colDef) {
+        loadReferenceOptions(state.currentTable, colDef, inputs[i],
+          picker.querySelector(".reference-search"),
+          picker.querySelector(".reference-status"));
+      }
+    }
+  }
+  var reduceMotion = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el("row-form").scrollIntoView(
+    { behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  var firstField = el("row-fields").querySelector("[data-column]");
+  if (firstField) firstField.focus();
+}
+function resetRowForm() {
+  state.editingRowId = null;
+  el("row-form-title").textContent = t("add_row_title");
+  el("row-cancel-btn").hidden = true;
+  el("row-form").reset();
+}
+el("row-cancel-btn").addEventListener("click", function () {
+  resetRowForm(); el("rows-title").focus();
+});
+el("row-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var table = state.currentTable;
+  if (!table) return;
+  var values = {};
+  var inputs = el("row-fields").querySelectorAll("[data-column]");
+  for (var i = 0; i < inputs.length; i++) {
+    var raw = inputs[i].value.trim();
+    if (raw === "") {
+      if (inputs[i].required) { showError(t("fill_required"));
+        markInvalid(inputs[i]); return; }
+      /* Editing: an emptied optional field means "clear it" (null). */
+      if (state.editingRowId !== null) values[inputs[i].dataset.column] = null;
+      continue;
+    }
+    var type = inputs[i].dataset.type;
+    if (type === "int" || type === "reference") values[inputs[i].dataset.column] = parseInt(raw, 10);
+    else if (type === "real") values[inputs[i].dataset.column] = parseFloat(raw);
+    else if (type === "bool") values[inputs[i].dataset.column] = raw === "true";
+    else if (type === "json") {
+      try { values[inputs[i].dataset.column] = JSON.parse(raw); }
+      catch (e) { showError(t("generic_error") + " (JSON: " + inputs[i].dataset.column + ")"); return; }
+    } else values[inputs[i].dataset.column] = raw;
+    var num = values[inputs[i].dataset.column];
+    if (typeof num === "number" && !isFinite(num)) {
+      showError(t("generic_error") + " (" + inputs[i].dataset.column + ")"); return;
+    }
+  }
+  var path = "/api/v1/tables/" + encodeURIComponent(table.name) + "/rows";
+  var creating = state.editingRowId === null;
+  var request = creating
+    ? api("POST", path, values)
+    : api("PATCH", path + "/" + encodeURIComponent(state.editingRowId), values);
+  busy(el("row-submit-btn"), request).then(function () {
+    flash("saved"); resetRowForm();
+    if (creating && !state.rowsSearchQuery) {
+      /* New rows sort last by id: jump to the page that will hold it. */
+      state.rowsPage = Math.max(1,
+        Math.ceil((state.rowsTotal + 1) / state.rowsPageSize));
+    }
+    return loadRows();
+  }).catch(function (e) { handleErr(e, true); });
+});
+
+
+/* ---------------- CSV import (Task 95) ----------------
+   Upload through the jail first (formula/UTF-8 refusal there), then
+   a server dry-run shows mapping + every bad row before any write.
+   All server/user text renders via textContent only. */
+function csvMappingFromUi() {
+  var mapping = {};
+  var selects = el("csv-mapping-rows").querySelectorAll("[data-header]");
+  for (var i = 0; i < selects.length; i++) {
+    mapping[selects[i].dataset.header] =
+      selects[i].value === "" ? null : selects[i].value;
+  }
+  return mapping;
+}
+function renderCsvPreview(plan) {
+  state.csvPreview = plan;
+  el("csv-summary").textContent = t("csv_summary")
+    .replace("{total}", plan.total_rows)
+    .replace("{valid}", plan.valid_count)
+    .replace("{errors}", plan.error_count);
+  var wrap = el("csv-mapping-rows"); clear(wrap);
+  (plan.headers || []).forEach(function (header, idx) {
+    var label = make("label", null, header);
+    label.htmlFor = "csv-map-" + idx;
+    wrap.appendChild(label);
+    var select = make("select");
+    select.id = "csv-map-" + idx;
+    select.dataset.header = header;
+    var ignore = make("option", null, t("csv_ignore")); ignore.value = "";
+    select.appendChild(ignore);
+    (plan.columns || []).forEach(function (col) {
+      var opt = make("option", null,
+        col.name + " (" + col.type + ")" +
+        (col.required ? " * (" + t("required_word") + ")" : ""));
+      opt.value = col.name;
+      select.appendChild(opt);
+    });
+    select.value = (plan.mapping && plan.mapping[header]) || "";
+    wrap.appendChild(select);
+  });
+  el("csv-mapping-wrap").hidden = !(plan.headers || []).length;
+  function fillList(wrapId, listId, items, textOf) {
+    var list = el(listId); clear(list);
+    (items || []).forEach(function (item) {
+      list.appendChild(make("li", "card file-item", textOf(item)));
+    });
+    el(wrapId).hidden = !(items || []).length;
+  }
+  var msgField = state.lang === "hi" ? "message_hi" : "message_en";
+  fillList("csv-warnings-wrap", "csv-warnings", plan.warnings,
+    function (w) { return w[msgField] || w.message_en || ""; });
+  fillList("csv-errors-wrap", "csv-errors", plan.errors, function (e) {
+    return t("csv_row_word") + " " + (e.row === null ? "—" : e.row) +
+      ": " + (e[msgField] || e.message_en || "");
+  });
+  fillList("csv-sample-wrap", "csv-sample", plan.sample, function (row) {
+    return Object.keys(row).map(function (k) {
+      var v = row[k];
+      return k + ": " + (v === null ? "" :
+        typeof v === "object" ? JSON.stringify(v) : String(v));
+    }).join(" · ");
+  });
+}
+function csvPreview(mapping) {
+  var table = state.currentTable;
+  if (!table || !state.csvFileId) {
+    showError(t("csv_need_preview")); return Promise.resolve();
+  }
+  var payload = { file_id: state.csvFileId };
+  if (mapping) payload.mapping = mapping;
+  return api("POST", "/api/v1/tables/" + encodeURIComponent(table.name) +
+    "/import/preview", payload).then(function (data) {
+    renderCsvPreview(data.import || data);
+  });
+}
+el("csv-preview-btn").addEventListener("click", function () {
+  var input = el("csv-file");
+  if (!input.files || !input.files.length) {
+    showError(t("pick_file")); markInvalid(input); return;
+  }
+  var picked = input.files[0];
+  busy(el("csv-preview-btn"),
+    api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
+      picked, true).then(function (data) {
+      state.csvFileId = (data.file || data).id;
+      return csvPreview(null);
+    })).catch(function (e) { handleErr(e, true); });
+});
+el("csv-repreview-btn").addEventListener("click", function () {
+  busy(el("csv-repreview-btn"), csvPreview(csvMappingFromUi()))
+    .catch(function (e) { handleErr(e, true); });
+});
+el("csv-import-btn").addEventListener("click", function () {
+  var table = state.currentTable;
+  if (!table || !state.csvFileId || !state.csvPreview) {
+    showError(t("csv_need_preview")); return;
+  }
+  if (!window.confirm(t("csv_confirm"))) return;
+  busy(el("csv-import-btn"),
+    api("POST", "/api/v1/tables/" + encodeURIComponent(table.name) +
+      "/import", { file_id: state.csvFileId,
+                   mapping: csvMappingFromUi(),
+                   mode: el("csv-mode").value }))
+    .then(function (data) {
+      var plan = data.import || data;
+      renderCsvPreview(plan);
+      el("csv-result").textContent = plan.imported > 0
+        ? t("csv_done").replace("{n}", plan.imported)
+        : t("csv_none_imported");
+      if (plan.imported > 0) { state.rowsPage = 1; return loadRows(); }
+    }).catch(function (e) { handleErr(e, true); });
+});
+
+/* CSV export (Task 103): fetch (not a bare link) so a refused export
+   shows the trilingual error and the exported/total/truncated headers
+   can be reported honestly under the button. */
+el("csv-export-btn").addEventListener("click", function () {
+  var table = state.currentTable;
+  if (!table) return;
+  var request = fetch("/api/v1/tables/" + encodeURIComponent(table.name) +
+        "/export.csv", { method: "GET", credentials: "same-origin" })
+    .then(function (response) {
+      if (!response.ok) {
+        return response.json().catch(function () { return null; })
+          .then(function (body) { throw new Error(errorMessage(body)); });
+      }
+      var exported = response.headers.get("X-GharBase-Exported-Rows") || "?";
+      var total = response.headers.get("X-GharBase-Total-Rows") || "?";
+      var truncated =
+        response.headers.get("X-GharBase-Truncated") === "true";
+      return response.blob().then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var link = make("a"); link.href = url;
+        link.download = table.name + ".csv";
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        el("csv-export-result").textContent =
+          t(truncated ? "csv_export_truncated" : "csv_export_done")
+            .replace("{n}", exported).replace("{total}", total);
+      });
+    });
+  busy(el("csv-export-btn"), request)
+    .catch(function (e) { handleErr(e, true); });
+});
+
+/* ---------------- files ---------------- */
+function humanSize(bytes) {
+  var n = Number(bytes);
+  if (!isFinite(n)) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+function renderFiles(files) {
+  state.lastFiles = files;
+  var list = el("files-list"); clear(list);
+  el("files-empty").hidden = files.length > 0;
+  files.forEach(function (file) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    info.appendChild(make("strong", null, file.original_name || file.name || file.id || ""));
+    info.appendChild(make("p", "note",
+      [humanSize(file.size !== undefined ? file.size : file.size_bytes), file.content_type || "", file.created_at || ""]
+        .filter(Boolean).join(" · ")));
+    item.appendChild(info);
+    var pvBtn = make("button", "btn ghost", t("preview_btn"));
+    pvBtn.type = "button";
+    pvBtn.setAttribute("aria-label", t("preview_btn") + ": " +
+      (file.original_name || file.name || file.id || ""));
+    pvBtn.addEventListener("click", function () { showPreview(file); });
+    item.appendChild(pvBtn);
+    var dl = make("a", "btn ghost", t("download"));
+    dl.href = "/api/v1/files/" + encodeURIComponent(file.id);
+    dl.setAttribute("download", "");
+    dl.setAttribute("aria-label", t("download") + ": " +
+      (file.original_name || file.name || file.id || ""));
+    item.appendChild(dl);
+    var delBtn = make("button", "btn danger", t("delete")); delBtn.type = "button";
+    delBtn.setAttribute("aria-label", t("delete") + ": " + (file.original_name || file.name || file.id || ""));
+    delBtn.addEventListener("click", function () {
+      if (!window.confirm(t("confirm_delete_file"))) return;
+      api("DELETE", "/api/v1/files/" + encodeURIComponent(file.id))
+        .then(function () { flash("deleted"); return loadFiles()
+          .then(function () { el("files-title").focus(); }); })
+        .catch(function (e) { handleErr(e, true); });
+    });
+    item.appendChild(delBtn);
+    list.appendChild(item);
+  });
+}
+/* Task 94: header-only preview. Every server value lands via
+   textContent; the image itself loads from the jailed inline route. */
+function showPreview(file) {
+  var panel = el("file-preview"), body = el("file-preview-body");
+  panel.hidden = false; clear(body);
+  body.appendChild(make("p", "note", t("preview_loading")));
+  api("GET", "/api/v1/files/" + encodeURIComponent(file.id) + "/preview")
+    .then(function (data) {
+      var p = (data && data.preview) || {};
+      clear(body);
+      body.appendChild(make("strong", null, p.original_name || ""));
+      if (!p.preview_available) {
+        body.appendChild(make("p", "note", t("preview_unavailable")));
+        return;
+      }
+      var facts = [];
+      if (p.format) facts.push(t("preview_format") + ": " + p.format);
+      if (p.width && p.height) {
+        facts.push(t("preview_dimensions") + ": " + p.width + " × " + p.height);
+      }
+      if (p.page_count) facts.push(t("preview_pages") + ": " + p.page_count);
+      if (p.title) facts.push(p.title);
+      if (p.entry_count !== undefined && p.entry_count !== null) {
+        facts.push(t("preview_entries") + ": " + p.entry_count);
+      }
+      facts.push(humanSize(p.size));
+      body.appendChild(make("p", "note", facts.filter(Boolean).join(" · ")));
+      if (p.kind === "image") {
+        var img = make("img");
+        img.src = "/api/v1/files/" + encodeURIComponent(file.id);
+        img.alt = p.original_name || "";
+        img.loading = "lazy";
+        body.appendChild(img);
+      }
+      if (p.kind === "csv" && Array.isArray(p.rows)) {
+        body.appendChild(make("pre", null,
+          p.rows.map(function (r) { return r.join(" | "); }).join("\n")));
+      } else if (typeof p.text === "string" && p.text) {
+        body.appendChild(make("pre", null, p.text));
+      }
+      if (p.truncated) {
+        body.appendChild(make("p", "note", t("preview_truncated")));
+      }
+      el("file-preview-title").focus && panel.scrollIntoView();
+    }).catch(function (e) { panel.hidden = true; handleErr(e, true); });
+}
+el("file-preview-close").addEventListener("click", function () {
+  el("file-preview").hidden = true;
+});
+function loadFiles() {
+  return api("GET", "/api/v1/files").then(function (data) {
+    renderFiles(Array.isArray(data) ? data : (data.files || []));
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("upload-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var input = el("upload-file");
+  if (!input.files || !input.files.length) { showError(t("pick_file"));
+    markInvalid(input); return; }
+  var picked = input.files[0];
+  busy(el("upload-submit"),
+    api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
+      picked, true)).then(function () {
+    flash("uploaded"); input.value = ""; return loadFiles();
+  }).catch(function (e) { handleErr(e, true); });
+});
+
+/* ---------------- backup ---------------- */
+function renderBackups(backups) {
+  state.lastBackups = backups; state.backups = backups;
+  var list = el("backup-list"); clear(list);
+  el("backup-empty").hidden = backups.length > 0;
+  backups.forEach(function (backup) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    var backupName = typeof backup === "string" ? backup
+      : (backup.filename || backup.name || backup.id || "");
+    info.appendChild(make("strong", null, backupName));
+    if (backupName.slice(-6) === ".gbenc") {
+      info.appendChild(make("p", "note", t("backup_encrypted_badge")));
+    }
+    if (typeof backup === "object") {
+      info.appendChild(make("p", "note",
+        [humanSize(backup.total_bytes !== undefined ? backup.total_bytes : backup.size_bytes),
+         backup.created_at || ""].filter(Boolean).join(" · ")));
+    }
+    item.appendChild(info);
+    var dlBtn = make("button", "btn primary", t("download"));
+    dlBtn.type = "button";
+    dlBtn.setAttribute("aria-label", t("download") + ": " + backupName);
+    dlBtn.addEventListener("click", function () { downloadBackup(backupName); });
+    item.appendChild(dlBtn);
+    list.appendChild(item);
+  });
+}
+function loadBackups() {
+  return api("GET", "/api/v1/backup").then(function (data) {
+    var plain = Array.isArray(data) ? data : (data.backups || []);
+    var enc = (data && data.encrypted_backups) || [];
+    state.backups = plain.concat(enc);
+    /* Honest availability: if this machine cannot encrypt, say so
+       instead of offering a button that will only refuse. */
+    var unavailable = data && data.encryption_available === false;
+    el("enc-backup-unavailable").hidden = !unavailable;
+    el("enc-backup-create-btn").disabled = !!unavailable;
+    if (data && data.schedule) renderSchedule(data.schedule, true);
+    renderBackups(state.backups);
+  }).catch(function (e) { handleErr(e, true); });
+}
+/* Task 87: backup schedule. Status (last/next/failures) is rendered
+   from the server's generated truth; failures are listed, never
+   hidden. Scheduled backups are plain by design (see sched_note). */
+function fmtIso(iso) {
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString(state.lang === "hi" ? "hi-IN" : "en-IN");
+}
+function renderSchedule(sched, fillForm) {
+  state.lastSchedule = sched;
+  if (fillForm) {
+    el("sched-enabled").checked = !!sched.enabled;
+    el("sched-cadence").value = sched.cadence === "weekly" ? "weekly" : "daily";
+    el("sched-weekday").value = String(sched.weekday || 0);
+    el("sched-time").value = sched.daily_at || "02:30";
+    el("sched-retention").value = String(sched.retention || 7);
+  }
+  var last = sched.last_backup
+    ? sched.last_backup.filename + " · " + fmtIso(sched.last_backup.created_at)
+      + " · " + humanSize(sched.last_backup.size_bytes)
+    : t("sched_none");
+  var lastRun = sched.last_run
+    ? t("status_" + sched.last_run.status) + " · "
+      + fmtEpoch(sched.last_run.finished_at || sched.last_run.created_at)
+      + (sched.last_run.last_error ? " · " + sched.last_run.last_error : "")
+    : t("sched_none");
+  el("sched-status").textContent =
+    (sched.enabled ? t("sched_status_on") : t("sched_status_off"))
+    + " · " + t("sched_last") + ": " + last
+    + " · " + t("sched_next") + ": "
+    + (sched.next_run ? fmtIso(sched.next_run) : t("sched_none"))
+    + " · " + t("sched_count") + ": " + (sched.scheduled_count || 0)
+    + " (" + humanSize(sched.scheduled_total_bytes || 0) + ")"
+    + " · " + t("sched_last_run") + ": " + lastRun;
+  var list = el("sched-failures"); clear(list);
+  var failures = sched.recent_failures || [];
+  if (!failures.length) {
+    list.appendChild(make("li", "note", t("sched_no_failures")));
+  } else {
+    list.appendChild(make("li", "note", t("sched_failures") + ":"));
+    failures.forEach(function (f) {
+      list.appendChild(make("li", "card",
+        "#" + f.id + " · " + t("status_" + f.status) + " · "
+        + fmtEpoch(f.finished_at) + " · " + (f.last_error || "")));
+    });
+  }
+}
+el("sched-save-btn").addEventListener("click", function () {
+  var retention = parseInt(el("sched-retention").value, 10);
+  var dailyAt = el("sched-time").value;
+  if (!dailyAt || !(retention >= 1 && retention <= 100)) {
+    showError(t("sched_invalid"));
+    markInvalid(!dailyAt ? el("sched-time") : el("sched-retention"));
+    return;
+  }
+  busy(el("sched-save-btn"), api("POST", "/api/v1/backup/schedule", {
+    enabled: el("sched-enabled").checked,
+    cadence: el("sched-cadence").value,
+    daily_at: dailyAt,
+    weekday: parseInt(el("sched-weekday").value, 10),
+    retention: retention
+  })).then(function (data) {
+    if (data && data.schedule) renderSchedule(data.schedule, true);
+    flash("sched_saved");
+    if (data && data.schedule && data.schedule.pruned
+        && data.schedule.pruned.length) {
+      showError(t("sched_pruned").replace(
+        "{n}", String(data.schedule.pruned.length)));
+    }
+    return loadBackups();
+  }).catch(function (e) { handleErr(e, true); });
+});
+el("sched-run-btn").addEventListener("click", function () {
+  busy(el("sched-run-btn"),
+       api("POST", "/api/v1/backup/schedule/run", {}))
+    .then(function () {
+      flash("sched_run_queued");
+      setTimeout(function () { loadBackups(); }, 1500);
+    }).catch(function (e) { handleErr(e, true); });
+});
+/* Task 118: scheduled Hindi summary reports (admin only, aggregates
+   only). Latest report text is rendered with textContent into a
+   <pre>; failures are listed, never hidden. */
+function renderReportSchedule(sched, fillForm) {
+  state.lastReportSchedule = sched;
+  if (fillForm) {
+    el("report-enabled").checked = !!sched.enabled;
+    el("report-cadence").value = sched.cadence === "weekly" ? "weekly" : "daily";
+    el("report-weekday").value = String(sched.weekday || 0);
+    el("report-time").value = sched.daily_at || "08:00";
+    el("report-retention").value = String(sched.retention || 30);
+    el("report-deliver").checked = !!sched.deliver_outbox;
+  }
+  el("report-status").textContent =
+    (sched.enabled ? t("sched_status_on") : t("sched_status_off"))
+    + " · " + t("report_next") + ": "
+    + (sched.next_run ? fmtIso(sched.next_run) : t("sched_none"));
+  var list = el("report-failures"); clear(list);
+  var failures = sched.recent_failures || [];
+  if (!failures.length) {
+    list.appendChild(make("li", "note", t("sched_no_failures")));
+  } else {
+    list.appendChild(make("li", "note", t("sched_failures") + ":"));
+    failures.forEach(function (f) {
+      list.appendChild(make("li", "card",
+        "#" + f.id + " · " + t("status_" + f.status) + " · "
+        + fmtEpoch(f.finished_at) + " · " + (f.last_error || "")));
+    });
+  }
+  var latest = sched.latest;
+  el("report-latest").textContent = latest ? (latest.text_hi || "") : "";
+  el("report-none").hidden = !!latest;
+  var history = el("report-history"); clear(history);
+  (sched.history || []).forEach(function (row) {
+    history.appendChild(make("li", "note",
+      row.filename + " · " + fmtIso(row.created_at)
+      + " · " + humanSize(row.size_bytes)));
+  });
+}
+function loadReports() {
+  return api("GET", "/api/v1/reports").then(function (data) {
+    if (data && data.schedule) renderReportSchedule(data.schedule, true);
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("report-save-btn").addEventListener("click", function () {
+  var retention = parseInt(el("report-retention").value, 10);
+  var dailyAt = el("report-time").value;
+  if (!dailyAt || !(retention >= 1 && retention <= 100)) {
+    showError(t("report_invalid"));
+    markInvalid(!dailyAt ? el("report-time") : el("report-retention"));
+    return;
+  }
+  busy(el("report-save-btn"), api("POST", "/api/v1/reports/schedule", {
+    enabled: el("report-enabled").checked,
+    cadence: el("report-cadence").value,
+    daily_at: dailyAt,
+    weekday: parseInt(el("report-weekday").value, 10),
+    retention: retention,
+    deliver_outbox: el("report-deliver").checked
+  })).then(function (data) {
+    if (data && data.schedule) renderReportSchedule(data.schedule, true);
+    flash("report_saved");
+    if (data && data.schedule && data.schedule.pruned
+        && data.schedule.pruned.length) {
+      showError(t("report_pruned").replace(
+        "{n}", String(data.schedule.pruned.length)));
+    }
+  }).catch(function (e) { handleErr(e, true); });
+});
+el("report-run-btn").addEventListener("click", function () {
+  busy(el("report-run-btn"),
+       api("POST", "/api/v1/reports/schedule/run", {}))
+    .then(function () {
+      flash("report_run_queued");
+      setTimeout(function () { loadReports(); }, 1500);
+    }).catch(function (e) { handleErr(e, true); });
+});
+/* Download via fetch (not a bare link) so a refused download shows the
+   trilingual error envelope instead of a raw JSON page. The confirm
+   repeats the honest warning: backups are NOT encrypted. */
+function downloadBackup(name) {
+  var confirmKey = name.slice(-6) === ".gbenc"
+    ? "enc_download_confirm" : "backup_download_confirm";
+  if (!window.confirm(t(confirmKey))) return;
+  fetch("/api/v1/backup/" + encodeURIComponent(name) + "/download",
+        { method: "GET", credentials: "same-origin" })
+    .then(function (response) {
+      if (!response.ok) {
+        return response.json().catch(function () { return null; })
+          .then(function (body) { throw new Error(errorMessage(body)); });
+      }
+      return response.blob();
+    })
+    .then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var link = make("a"); link.href = url; link.download = name;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    })
+    .catch(function (e) { handleErr(e, true); });
+}
+/* Restore-from-upload: verify first (server checks hashes, nothing
+   changes), then a typed RESTORE confirmation, then the same file is
+   sent again and the server re-verifies before swapping anything. */
+function restoreFileKey(file) {
+  return file ? file.name + ":" + file.size + ":" + file.lastModified : null;
+}
+function restoreApi(path, file, confirmRestore) {
+  var headers = { "Accept": "application/json",
+                  "Content-Type": "application/octet-stream" };
+  var token = state.csrf;
+  if (token) headers["X-CSRF-Token"] = token;
+  if (confirmRestore) headers["X-Confirm-Restore"] = "RESTORE";
+  /* Encrypted (.gbenc) restore: password in a header, never in the
+     URL, never stored. Plain .zip ignores it server-side. */
+  var restorePassword = el("restore-password").value;
+  if (restorePassword) headers["X-Backup-Password"] = restorePassword;
+  return fetch(path, { method: "POST", headers: headers,
+                       credentials: "same-origin", body: file })
+    .then(function (response) {
+      return response.json().catch(function () { return null; })
+        .then(function (body) {
+          if (!body || body.ok !== true) {
+            var err = new Error(errorMessage(body));
+            err.status = response.status; throw err;
+          }
+          return body.data;
+        });
+    }, function () { throw new Error(t("network_error")); });
+}
+el("restore-file").addEventListener("change", function () {
+  state.restoreVerifiedKey = null;
+  el("restore-summary").textContent = "";
+  el("restore-confirm").value = "";
+  el("restore-password").value = "";
+});
+el("restore-verify-btn").addEventListener("click", function () {
+  var input = el("restore-file");
+  if (!input.files || !input.files.length) { showError(t("pick_file"));
+    markInvalid(input); return; }
+  var picked = input.files[0];
+  el("restore-summary").textContent = t("restore_verifying");
+  restoreApi("/api/v1/backup/restore/verify", picked, false)
+    .then(function (data) {
+      var b = (data && data.backup) || {};
+      state.restoreVerifiedKey = restoreFileKey(picked);
+      el("restore-summary").textContent =
+        t("restore_verified") + " " + t("restore_created") + ": " +
+        (b.created_at || "") + " · " + t("restore_files_count") + ": " +
+        (b.file_count !== undefined ? b.file_count : "") + " · " +
+        t("restore_size") + ": " + humanSize(b.total_bytes);
+    })
+    .catch(function (e) {
+      state.restoreVerifiedKey = null;
+      el("restore-summary").textContent = "";
+      handleErr(e, true);
+    });
+});
+el("restore-btn").addEventListener("click", function () {
+  var input = el("restore-file");
+  if (!input.files || !input.files.length) { showError(t("pick_file"));
+    markInvalid(input); return; }
+  var picked = input.files[0];
+  if (state.restoreVerifiedKey !== restoreFileKey(picked)) {
+    showError(t("restore_need_verify")); return;
+  }
+  if (el("restore-confirm").value.trim() !== "RESTORE") {
+    showError(t("restore_need_confirm")); markInvalid(el("restore-confirm")); return;
+  }
+  restoreApi("/api/v1/backup/restore", picked, true)
+    .then(function () {
+      state.restoreVerifiedKey = null; state.user = null; state.csrf = "";
+      input.value = ""; el("restore-confirm").value = "";
+      el("restore-password").value = "";
+      el("restore-summary").textContent = "";
+      renderUser(); flash("restore_done"); location.hash = "#/login";
+    })
+    .catch(function (e) { handleErr(e, true); });
+});
+el("backup-create-btn").addEventListener("click", function () {
+  el("backup-status").textContent = t("backup_making");
+  busy(el("backup-create-btn"), api("POST", "/api/v1/backup", {})).then(function () {
+    el("backup-status").textContent = "";
+    flash("backup_done"); return loadBackups();
+  }).catch(function (e) {
+    el("backup-status").textContent = ""; handleErr(e, true);
+  });
+});
+
+
+/* ---------------- API keys (Task 62) ----------------
+   The raw key exists only in the create/rotate response and in the
+   reveal input's value. It is never kept in state, never rendered into
+   the list (metadata + prefix only), and cleared when hidden. */
+function fmtEpoch(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  var n = Number(seconds);
+  if (!isFinite(n)) return "";
+  return new Date(n * 1000).toLocaleString(
+    state.lang === "hi" ? "hi-IN" : "en-IN");
+}
+function isAdmin() { return !!(state.user && state.user.role === "admin"); }
+function renderChosenScopes() {
+  var list = el("key-scopes-chosen"); clear(list);
+  el("key-scopes-empty").hidden = state.chosenScopes.length > 0;
+  state.chosenScopes.forEach(function (scope) {
+    var item = make("li", "card");
+    item.appendChild(make("strong", null, scope));
+    var removeBtn = make("button", "btn ghost", t("remove_column"));
+    removeBtn.type = "button";
+    removeBtn.setAttribute("aria-label", t("remove_column") + ": " + scope);
+    removeBtn.addEventListener("click", function () {
+      state.chosenScopes = state.chosenScopes.filter(function (x) {
+        return x !== scope;
+      });
+      renderChosenScopes();
+    });
+    item.appendChild(removeBtn);
+    list.appendChild(item);
+  });
+}
+el("key-scope-add").addEventListener("click", function () {
+  var action = el("key-scope-action").value;
+  var table = el("key-scope-table").value;
+  var scope = table ? action + ":" + table : action;
+  if (state.chosenScopes.indexOf(scope) === -1) state.chosenScopes.push(scope);
+  renderChosenScopes();
+});
+el("key-ttl").addEventListener("change", function () {
+  el("key-ttl-never-warning").hidden = el("key-ttl").value !== "never";
+});
+function revealRawKey(data) {
+  var raw = data && data.raw_key ? String(data.raw_key) : "";
+  el("key-raw").value = raw;
+  el("key-reveal").hidden = !raw;
+  if (raw) {
+    el("key-reveal").scrollIntoView({ behavior: "smooth", block: "start" });
+    el("key-raw").focus(); el("key-raw").select();
+  }
+}
+el("key-copy-btn").addEventListener("click", function () {
+  var input = el("key-raw");
+  function manual() { input.focus(); input.select(); showError(t("key_copy_manual")); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value)
+      .then(function () { flash("key_copied"); }).catch(manual);
+  } else manual();
+});
+el("key-hide-btn").addEventListener("click", function () {
+  el("key-raw").value = "";
+  el("key-reveal").hidden = true;
+});
+function keyStatus(key) {
+  if (key.revoked_at) return ["key_revoked", "bad"];
+  if (key.expires_at && Number(key.expires_at) * 1000 <= Date.now()) {
+    return ["key_expired", "bad"];
+  }
+  return ["key_active", "ok"];
+}
+function renderKeys(keys) {
+  state.lastKeys = keys;
+  var list = el("keys-list"); clear(list);
+  el("keys-empty").hidden = keys.length > 0;
+  keys.forEach(function (key) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    var status = keyStatus(key);
+    var title = make("strong", null, (key.name || "") + "  ");
+    title.appendChild(make("span", "badge " + status[1], t(status[0])));
+    info.appendChild(title);
+    var expiry = key.expires_at
+      ? t("key_expires") + ": " + fmtEpoch(key.expires_at)
+      : t("key_never_expires");
+    var used = key.last_used_at
+      ? t("key_last_used") + ": " + fmtEpoch(key.last_used_at)
+      : t("key_never_used");
+    info.appendChild(make("p", "key-meta",
+      (key.prefix || "") + "… · " + (key.scopes || []).join(", ")));
+    info.appendChild(make("p", "key-meta",
+      t("key_created") + ": " + fmtEpoch(key.created_at) + " · " + expiry +
+      " · " + used + " · " + key.rate_limit_per_minute + "/min" +
+      (isAdmin() && key.owner_id !== undefined
+        ? " · " + t("key_owner") + ": " + key.owner_id : "")));
+    item.appendChild(info);
+    if (!key.revoked_at) {
+      var rotateBtn = make("button", "btn ghost", t("key_rotate"));
+      rotateBtn.type = "button";
+      rotateBtn.setAttribute("aria-label", t("key_rotate") + ": " + (key.name || ""));
+      rotateBtn.addEventListener("click", function () {
+        if (!window.confirm(t("confirm_rotate_key"))) return;
+        busy(rotateBtn, api("POST",
+            "/api/v1/api-keys/" + encodeURIComponent(key.id) + "/rotate", {}))
+          .then(function (data) { revealRawKey(data); return loadKeys(); })
+          .catch(function (e) { handleErr(e, true); });
+      });
+      item.appendChild(rotateBtn);
+      var revokeBtn = make("button", "btn danger", t("key_revoke"));
+      revokeBtn.type = "button";
+      revokeBtn.setAttribute("aria-label", t("key_revoke") + ": " + (key.name || ""));
+      revokeBtn.addEventListener("click", function () {
+        if (!window.confirm(t("confirm_revoke_key"))) return;
+        busy(revokeBtn, api("DELETE",
+            "/api/v1/api-keys/" + encodeURIComponent(key.id)))
+          .then(function () { flash("key_revoked_done"); return loadKeys(); })
+          .catch(function (e) { handleErr(e, true); });
+      });
+      item.appendChild(revokeBtn);
+    }
+    list.appendChild(item);
+  });
+}
+function loadKeyTables() {
+  return api("GET", "/api/v1/tables").then(function (data) {
+    var names = Array.isArray(data) ? data : (data.tables || []);
+    var select = el("key-scope-table");
+    var current = select.value;
+    while (select.children.length > 1) select.removeChild(select.lastChild);
+    names.forEach(function (entry) {
+      var name = typeof entry === "string" ? entry : entry.name;
+      var opt = make("option", null, name); opt.value = name;
+      select.appendChild(opt);
+    });
+    select.value = current;
+  }).catch(function () { /* scope picker still offers all-tables */ });
+}
+function loadKeys() {
+  /* Admin scope option only for admins; the server refuses regardless. */
+  el("key-scope-admin-option").disabled = !isAdmin();
+  el("key-admin-scope-note").hidden = isAdmin();
+  loadKeyTables();
+  return api("GET", "/api/v1/api-keys").then(function (data) {
+    renderKeys(Array.isArray(data) ? data : (data.api_keys || []));
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("create-key-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var name = el("key-name").value.trim();
+  if (!name) { showError(t("fill_required")); return; }
+  if (!state.chosenScopes.length) { showError(t("key_need_scope")); return; }
+  var rate = parseInt(el("key-rate").value, 10);
+  if (!isFinite(rate) || rate < 1) { showError(t("fill_required")); return; }
+  var ttl = el("key-ttl").value;
+  var payload = {
+    name: name, scopes: state.chosenScopes.slice(),
+    ttl_seconds: ttl === "never" ? null : parseInt(ttl, 10) * 86400,
+    rate_limit_per_minute: rate
+  };
+  busy(el("create-key-submit"), api("POST", "/api/v1/api-keys", payload))
+    .then(function (data) {
+      el("key-name").value = "";
+      state.chosenScopes = []; renderChosenScopes();
+      revealRawKey(data);
+      return loadKeys();
+    }).catch(function (e) { handleErr(e, true); });
+});
+
+/* ---------------- jobs (Task 62, admin) ---------------- */
+function jobStatusText(status) {
+  var key = "status_" + status;
+  return STRINGS[state.lang][key] ? t(key) : String(status || "");
+}
+function renderJobs(data) {
+  state.lastJobs = data;
+  var counts = data.counts || {};
+  setText("jobs-queued", counts.queued || 0);
+  setText("jobs-running", counts.running || 0);
+  setText("jobs-done", counts.done || 0);
+  setText("jobs-dead", counts.dead || 0);
+  var zombies = Number(data.zombie_count || 0);
+  setText("jobs-zombie", zombies);
+  var warning = el("jobs-zombie-warning");
+  warning.hidden = zombies <= 0;
+  if (zombies > 0) {
+    warning.textContent = t("jobs_zombie_warning").replace("{n}", zombies);
+  }
+  el("jobs-registered").textContent = t("jobs_registered") + ": " +
+    (data.registered || []).join(", ");
+  el("jobs-caption").textContent = t("jobs_list_title");
+  var body = el("jobs-body"); clear(body);
+  var jobs = data.jobs || [];
+  el("jobs-empty").hidden = jobs.length > 0;
+  jobs.forEach(function (job) {
+    var tr = make("tr");
+    tr.appendChild(make("td", null, cellText(job.id)));
+    tr.appendChild(make("td", null, job.name || ""));
+    tr.appendChild(make("td", null, jobStatusText(job.status)));
+    tr.appendChild(make("td", null,
+      cellText(job.attempts) + "/" + cellText(job.max_retries)));
+    tr.appendChild(make("td", null, fmtEpoch(job.created_at)));
+    tr.appendChild(make("td", null, fmtEpoch(job.finished_at)));
+    tr.appendChild(make("td", null, job.last_error || ""));
+    body.appendChild(tr);
+  });
+  var list = el("schedules-list"); clear(list);
+  var schedules = data.schedules || [];
+  el("schedules-empty").hidden = schedules.length > 0;
+  schedules.forEach(function (sched) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    info.appendChild(make("strong", null,
+      (sched.name || "") + " → " + (sched.job_name || "")));
+    var when = sched.interval_seconds
+      ? t("schedule_every").replace("{n}", sched.interval_seconds)
+      : t("schedule_daily").replace("{time}", sched.daily_at || "");
+    info.appendChild(make("p", "key-meta",
+      when + " · " + (sched.enabled ? t("schedule_on") : t("schedule_off")) +
+      " · " + t("schedule_next") + ": " + fmtEpoch(sched.next_run) +
+      (sched.last_fired
+        ? " · " + t("schedule_last") + ": " + fmtEpoch(sched.last_fired) : "")));
+    item.appendChild(info);
+    list.appendChild(item);
+  });
+}
+function loadJobs() {
+  return api("GET", "/api/v1/jobs").then(function (data) {
+    renderJobs(data);
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("jobs-refresh-btn").addEventListener("click", loadJobs);
+
+/* Encrypted backup create: lost-password warning is shown in the card
+   AND confirmed before the request; password fields are cleared after
+   every attempt and never kept in state. */
+el("enc-backup-create-btn").addEventListener("click", function () {
+  var password = el("enc-backup-password").value;
+  var again = el("enc-backup-password2").value;
+  if (password.length < 12) { showError(t("enc_password_weak")); return; }
+  if (password !== again) { showError(t("enc_password_mismatch")); return; }
+  if (!window.confirm(t("enc_backup_confirm"))) return;
+  el("enc-backup-status").textContent = t("backup_making");
+  busy(el("enc-backup-create-btn"),
+       api("POST", "/api/v1/backup/encrypted", { password: password }))
+    .then(function () {
+      el("enc-backup-password").value = "";
+      el("enc-backup-password2").value = "";
+      el("enc-backup-status").textContent = "";
+      flash("enc_backup_done"); return loadBackups();
+    }).catch(function (e) {
+      el("enc-backup-password").value = "";
+      el("enc-backup-password2").value = "";
+      el("enc-backup-status").textContent = ""; handleErr(e, true);
+    });
+});
+
+
+/* ---------------- account security (Task 91, Task 75 routes) ----------------
+   Passwords live only in the form fields, are cleared after every
+   attempt, and are never kept in state. The server rotates this
+   session and returns a fresh CSRF token, which api() adopts. */
+function clearPasswordFields() {
+  el("current-password").value = "";
+  el("new-password").value = "";
+  el("new-password-again").value = "";
+}
+el("change-password-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var current = el("current-password").value;
+  var fresh = el("new-password").value;
+  var again = el("new-password-again").value;
+  if (!current || !fresh || !again) {
+    showError(t("fill_required"));
+    markInvalid(firstEmpty(["current-password", "new-password",
+                            "new-password-again"]));
+    return;
+  }
+  if (fresh !== again) {
+    showError(t("password_mismatch")); markInvalid(el("new-password-again"));
+    return;
+  }
+  if (fresh === current) {
+    showError(t("password_same")); markInvalid(el("new-password")); return;
+  }
+  if (!window.confirm(t("confirm_change_password"))) return;
+  busy(el("change-password-submit"),
+       api("POST", "/api/v1/auth/change-password",
+           { current_password: current, new_password: fresh }))
+    .then(function (data) {
+      clearPasswordFields();
+      if (data && data.login_required) {
+        state.user = null; state.csrf = ""; renderUser();
+        flash("password_changed_login"); location.hash = "#/login"; return;
+      }
+      flashText(t("password_changed_done").replace(
+        "{n}", data && data.api_keys_revoked !== undefined
+          ? data.api_keys_revoked : 0));
+    }).catch(function (e) { clearPasswordFields(); handleErr(e, true); });
+});
+el("logout-all-btn").addEventListener("click", function () {
+  if (!window.confirm(t("confirm_logout_all"))) return;
+  busy(el("logout-all-btn"), api("POST", "/api/v1/auth/logout-all", {}))
+    .then(function (data) {
+      state.user = null; state.csrf = ""; renderUser();
+      flashText(t("logged_out_all").replace(
+        "{n}", data && data.sessions_revoked !== undefined
+          ? data.sessions_revoked : 0));
+      location.hash = "#/login";
+    }).catch(function (e) {
+      if (e && e.status === 401) { /* session already gone */
+        state.user = null; state.csrf = ""; renderUser();
+        flash("logged_out"); location.hash = "#/login"; return;
+      }
+      handleErr(e, false);
+    });
+});
+function renderUsers(users) {
+  state.lastUsers = users || [];
+  var list = el("users-list"); clear(list);
+  el("users-empty").hidden = state.lastUsers.length > 0;
+  state.lastUsers.forEach(function (user) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    var title = make("strong", null, (user.email || "") + "  ");
+    title.appendChild(make("span",
+      "badge " + (user.is_active ? "ok" : "bad"),
+      t(user.is_active ? "user_active" : "user_inactive")));
+    info.appendChild(title);
+    var meta = t(user.role === "admin" ? "user_role_admin"
+                                       : "user_role_member") +
+      " · " + t("user_created") + ": " + fmtEpoch(user.created_at);
+    if (state.user && user.id === state.user.id) {
+      meta += " · " + t("user_you");
+    }
+    info.appendChild(make("p", "key-meta", meta));
+    item.appendChild(info);
+    var isSelf = !!(state.user && user.id === state.user.id);
+    if (user.is_active && !isSelf) {
+      var offBtn = make("button", "btn danger", t("user_deactivate"));
+      offBtn.type = "button";
+      offBtn.setAttribute("aria-label",
+        t("user_deactivate") + ": " + (user.email || ""));
+      offBtn.addEventListener("click", function () {
+        if (!window.confirm(t("confirm_deactivate_user").replace(
+              "{email}", user.email || ""))) return;
+        busy(offBtn, api("POST", "/api/v1/auth/users/" +
+            encodeURIComponent(user.id) + "/deactivate", {}))
+          .then(function (data) {
+            flashText(t("user_deactivated_done")
+              .replace("{email}", user.email || "")
+              .replace("{n}", data && data.api_keys_revoked !== undefined
+                ? data.api_keys_revoked : 0));
+            return loadUsers();
+          }).catch(function (e) { handleErr(e, true); });
+      });
+      item.appendChild(offBtn);
+    }
+    if (!user.is_active) {
+      var onBtn = make("button", "btn ghost", t("user_activate"));
+      onBtn.type = "button";
+      onBtn.setAttribute("aria-label",
+        t("user_activate") + ": " + (user.email || ""));
+      onBtn.addEventListener("click", function () {
+        if (!window.confirm(t("confirm_activate_user").replace(
+              "{email}", user.email || ""))) return;
+        busy(onBtn, api("POST", "/api/v1/auth/users/" +
+            encodeURIComponent(user.id) + "/activate", {}))
+          .then(function () {
+            flashText(t("user_activated_done").replace(
+              "{email}", user.email || ""));
+            return loadUsers();
+          }).catch(function (e) { handleErr(e, true); });
+      });
+      item.appendChild(onBtn);
+    }
+    list.appendChild(item);
+  });
+}
+function loadUsers() {
+  el("admin-users-card").hidden = !isAdmin();
+  if (!isAdmin()) return Promise.resolve();
+  return api("GET", "/api/v1/auth/users").then(function (data) {
+    renderUsers(Array.isArray(data) ? data : (data.users || []));
+  }).catch(function (e) { handleErr(e, true); });
+}
+/* ---------------- MFA account page (Task 101) ----------------
+   Secret and recovery codes exist only in the enrol/confirm/regen
+   responses and in the reveal inputs' values. They are never kept in
+   state, never rendered into lists, and cleared when hidden, on
+   logout, and after confirm. Password/code fields are cleared after
+   every attempt. */
+function clearMfaSecrets() {
+  state.mfaChallenge = ""; state.mfaChallengeExpires = 0;
+  state.mfaStatus = null; state.mfaUsers = [];
+  ["mfa-secret", "mfa-otpauth-uri", "mfa-recovery-codes",
+   "mfa-enrol-password", "mfa-confirm-password", "mfa-confirm-code", "mfa-regen-password",
+   "mfa-regen-code", "mfa-disable-password", "mfa-disable-code",
+   "mfa-login-code"].forEach(function (id) { el(id).value = ""; });
+  el("mfa-secret-reveal").hidden = true;
+  el("mfa-recovery-reveal").hidden = true;
+  el("mfa-login-form").hidden = true;
+  el("login-form").hidden = false;
+}
+function copyFromInput(id) {
+  var input = el(id);
+  function manual() { input.focus(); input.select(); showError(t("mfa_copy_manual")); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value)
+      .then(function () { flash("mfa_copied"); }).catch(manual);
+  } else manual();
+}
+function renderMfaStatus() {
+  var st = state.mfaStatus;
+  var status = el("mfa-status"), detail = el("mfa-status-detail");
+  if (!st) { status.textContent = ""; detail.textContent = ""; return; }
+  status.textContent = st.enabled ? t("mfa_status_on")
+    : st.pending ? t("mfa_status_pending") : t("mfa_status_off");
+  status.className = "badge " + (st.enabled ? "ok" : "bad");
+  detail.textContent = st.enabled
+    ? t("mfa_recovery_left").replace("{n}",
+        String(st.recovery_codes_remaining || 0)) : "";
+  el("mfa-enrol-form").hidden = !!st.enabled;
+  el("mfa-confirm-form").hidden = !st.pending;
+  el("mfa-regen-form").hidden = !st.enabled;
+  el("mfa-disable-form").hidden = !st.enabled;
+  el("mfa-admin-card").hidden = !isAdmin();
+}
+function renderMfaUsers() {
+  var list = el("mfa-users-list"); clear(list);
+  el("mfa-users-empty").hidden = state.mfaUsers.length > 0;
+  state.mfaUsers.forEach(function (user) {
+    var item = make("li", "card file-item");
+    var info = make("div");
+    var label = String(user.email || "") + " (" +
+      t(user.role === "admin" ? "mfa_role_admin" : "mfa_role_member") + ")";
+    if (state.user && user.id === state.user.id) {
+      label += " — " + t("mfa_user_you");
+    }
+    info.appendChild(make("strong", null, label));
+    item.appendChild(info);
+    var resetBtn = make("button", "btn danger", t("mfa_admin_reset"));
+    resetBtn.type = "button";
+    resetBtn.setAttribute("aria-label",
+      t("mfa_admin_reset") + ": " + String(user.email || ""));
+    resetBtn.addEventListener("click", function () {
+      if (!window.confirm(t("mfa_admin_confirm")
+          .replace("{email}", String(user.email || "")))) return;
+      var isSelf = !!(state.user && user.id === state.user.id);
+      /* Audit3 M2 step-up: admin password always, own code for self. */
+      var adminPassword = window.prompt(t("mfa_admin_password_prompt"));
+      if (!adminPassword) return;
+      var payload = { password: adminPassword };
+      if (isSelf) {
+        var ownCode = window.prompt(t("mfa_admin_code_prompt"));
+        if (!ownCode) return;
+        payload.code = ownCode;
+      }
+      busy(resetBtn, api("POST",
+        "/api/v1/auth/users/" + encodeURIComponent(user.id) + "/reset-mfa",
+        payload))
+        .then(function () {
+          if (isSelf) {
+            /* Reset revokes every session, including this one. */
+            state.user = null; state.csrf = ""; clearMfaSecrets();
+            renderUser(); flash("mfa_admin_self_done");
+            location.hash = "#/login"; return;
+          }
+          flash("mfa_admin_done"); return loadAccount();
+        }).catch(function (e) { handleErr(e, true); });
+    });
+    item.appendChild(resetBtn);
+    list.appendChild(item);
+  });
+}
+function loadAccount() {
+  if (!state.user) {
+    showError(t("need_login")); location.hash = "#/login"; return;
+  }
+  loadUsers();
+  return api("GET", "/api/v1/auth/mfa/status").then(function (data) {
+    state.mfaStatus = data; renderMfaStatus();
+    if (isAdmin()) {
+      return api("GET", "/api/v1/auth/users").then(function (u) {
+        state.mfaUsers = u.users || []; renderMfaUsers();
+      });
+    }
+    state.mfaUsers = []; renderMfaUsers();
+  }).catch(function (e) { handleErr(e, true); });
+}
+function revealRecoveryCodes(data) {
+  var codes = (data && data.recovery_codes) || [];
+  el("mfa-recovery-codes").value = codes.join("\n");
+  el("mfa-recovery-reveal").hidden = codes.length === 0;
+  if (codes.length) {
+    el("mfa-recovery-reveal").scrollIntoView(
+      { behavior: "smooth", block: "start" });
+    el("mfa-recovery-codes").focus(); el("mfa-recovery-codes").select();
+  }
+}
+el("mfa-enrol-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var password = el("mfa-enrol-password").value;
+  if (!password) { showError(t("fill_required"));
+    markInvalid(el("mfa-enrol-password")); return; }
+  busy(el("mfa-enrol-submit"),
+    api("POST", "/api/v1/auth/mfa/enrol", { password: password }))
+    .then(function (data) {
+      el("mfa-enrol-password").value = "";
+      el("mfa-secret").value = data.secret ? String(data.secret) : "";
+      el("mfa-otpauth-uri").value =
+        data.otpauth_uri ? String(data.otpauth_uri) : "";
+      el("mfa-secret-reveal").hidden = false;
+      el("mfa-confirm-form").hidden = false;
+      el("mfa-secret-reveal").scrollIntoView(
+        { behavior: "smooth", block: "start" });
+      el("mfa-secret").focus(); el("mfa-secret").select();
+      return loadAccount().then(function () {
+        /* loadAccount re-renders from status; keep the reveal open. */
+        el("mfa-secret-reveal").hidden = false;
+        el("mfa-confirm-form").hidden = false;
+      });
+    }).catch(function (e) {
+      el("mfa-enrol-password").value = ""; handleErr(e, true);
+    });
+});
+el("mfa-secret-copy-btn").addEventListener("click", function () {
+  copyFromInput("mfa-secret");
+});
+el("mfa-secret-hide-btn").addEventListener("click", function () {
+  el("mfa-secret").value = ""; el("mfa-otpauth-uri").value = "";
+  el("mfa-secret-reveal").hidden = true;
+  el("mfa-confirm-code").focus();
+});
+el("mfa-confirm-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var code = el("mfa-confirm-code").value.trim();
+  var password = el("mfa-confirm-password").value;
+  if (!code) { showError(t("fill_required"));
+    markInvalid(el("mfa-confirm-code")); return; }
+  if (!password) { showError(t("fill_required"));
+    markInvalid(el("mfa-confirm-password")); return; }
+  busy(el("mfa-confirm-submit"),
+    api("POST", "/api/v1/auth/mfa/confirm", { code: code, password: password }))
+    .then(function (data) {
+      el("mfa-confirm-code").value = ""; el("mfa-confirm-password").value = "";
+      el("mfa-secret").value = ""; el("mfa-otpauth-uri").value = "";
+      el("mfa-secret-reveal").hidden = true;
+      flash("mfa_enabled_done");
+      return loadAccount().then(function () { revealRecoveryCodes(data); });
+    }).catch(function (e) {
+      el("mfa-confirm-code").value = ""; el("mfa-confirm-password").value = ""; handleErr(e, true);
+      el("mfa-confirm-code").focus();
+    });
+});
+el("mfa-recovery-copy-btn").addEventListener("click", function () {
+  copyFromInput("mfa-recovery-codes");
+});
+el("mfa-recovery-hide-btn").addEventListener("click", function () {
+  el("mfa-recovery-codes").value = "";
+  el("mfa-recovery-reveal").hidden = true;
+});
+el("mfa-regen-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var password = el("mfa-regen-password").value;
+  var code = el("mfa-regen-code").value.trim();
+  if (!password || !code) { showError(t("fill_required"));
+    markInvalid(firstEmpty(["mfa-regen-password", "mfa-regen-code"])); return; }
+  if (!window.confirm(t("mfa_regen_confirm"))) return;
+  busy(el("mfa-regen-submit"),
+    api("POST", "/api/v1/auth/mfa/recovery-codes",
+        { password: password, code: code }))
+    .then(function (data) {
+      el("mfa-regen-password").value = ""; el("mfa-regen-code").value = "";
+      flash("mfa_regen_done");
+      return loadAccount().then(function () { revealRecoveryCodes(data); });
+    }).catch(function (e) {
+      el("mfa-regen-password").value = ""; el("mfa-regen-code").value = "";
+      handleErr(e, true);
+    });
+});
+el("mfa-disable-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var password = el("mfa-disable-password").value;
+  var code = el("mfa-disable-code").value.trim();
+  if (!password || !code) { showError(t("fill_required"));
+    markInvalid(firstEmpty(["mfa-disable-password", "mfa-disable-code"]));
+    return; }
+  if (!window.confirm(t("mfa_disable_confirm"))) return;
+  busy(el("mfa-disable-submit"),
+    api("POST", "/api/v1/auth/mfa/disable",
+        { password: password, code: code }))
+    .then(function () {
+      el("mfa-disable-password").value = ""; el("mfa-disable-code").value = "";
+      el("mfa-recovery-codes").value = "";
+      el("mfa-recovery-reveal").hidden = true;
+      flash("mfa_disabled_done"); return loadAccount();
+    }).catch(function (e) {
+      el("mfa-disable-password").value = ""; el("mfa-disable-code").value = "";
+      handleErr(e, true);
+    });
+});
+
+/* ---------------- routing ---------------- */
+var VIEWS = ["board", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "account"];
+var VIEW_HEADINGS = { board: "board-title", login: "login-title",
+  setup: "setup-title", tables: "tables-title", rows: "rows-title",
+  files: "files-title", backup: "backup-title", keys: "keys-title",
+  jobs: "jobs-title", reports: "reports-title",
+  account: "account-title" };
+var routedOnce = false;
+function showView(name) {
+  VIEWS.forEach(function (view) { el("view-" + view).hidden = view !== name; });
+  var navName = name === "rows" ? "tables" : name === "setup" ? "login" : name;
+  var links = document.querySelectorAll("[data-nav]");
+  for (var i = 0; i < links.length; i++) {
+    if (links[i].getAttribute("data-nav") === navName) links[i].setAttribute("aria-current", "page");
+    else links[i].removeAttribute("aria-current");
+  }
+  /* Task 70: SPA route change moves focus to the view heading (not on
+     first load) and names the page in the tab title. Without this a
+     keyboard/screen-reader user is left on a now-hidden control. */
+  var heading = el(VIEW_HEADINGS[name]);
+  if (heading && heading.textContent) {
+    document.title = heading.textContent + " — GharBase";
+  }
+  if (routedOnce && heading) heading.focus();
+  routedOnce = true;
+}
+function route() {
+  var hash = location.hash || "#/board";
+  if (hash === "#main") { el("main").focus(); return; } /* skip link */
+  var parts = hash.replace(/^#\//, "").split("/");
+  var page = parts[0] || "board";
+  if (state.keepFlash) { state.keepFlash = false; }
+  else { el("flash").hidden = true; el("error-box").hidden = true; }
+  if (page === "table" && parts[1]) {
+    var name;
+    try { name = decodeURIComponent(parts.slice(1).join("/")); }
+    catch (e) { page = "board"; showView("board"); loadHealth(); loadBoard(); return; }
+    /* Always fetch fresh describe: a cached list can be stale, and a
+       failed list load must not mask the real (e.g. 401) error. */
+    api("GET", "/api/v1/tables/" + encodeURIComponent(name))
+      .then(function (data) {
+        state.currentTable = data.table || data;
+        var cached = findTable(name);
+        if (cached) state.tables[state.tables.indexOf(cached)] = state.currentTable;
+        else state.tables.push(state.currentTable);
+        state.rowsPage = 1; state.rowsSearchQuery = "";
+        el("rows-search").value = "";
+        el("rows-title").textContent = state.currentTable.name;
+        showView("rows"); renderSearchColumns();
+        if (state.currentTable.warnings &&
+            state.currentTable.warnings.length) flash("unique_warning");
+        resetRowForm(); renderRowForm(); loadRows();
+      }).catch(function (e) {
+        if (e && e.status === 401) { handleErr(e, true); return; }
+        handleErr(e, false); showView("tables"); loadTables();
+      });
+    return;
+  }
+  if (VIEWS.indexOf(page) === -1) page = "board";
+  showView(page);
+  if (page === "board") { loadHealth(); loadBoard(); }
+  if (page === "tables") loadTables();
+  if (page === "files") loadFiles();
+  if (page === "backup") loadBackups();
+  if (page === "keys") loadKeys();
+  if (page === "jobs") loadJobs();
+  if (page === "reports") loadReports();
+  if (page === "account") loadAccount();
+}
+window.addEventListener("hashchange", route);
+document.querySelectorAll(".lang button").forEach(function (btn) {
+  btn.addEventListener("click", function () { applyLang(btn.getAttribute("data-lang")); });
+});
+
+/* ---------------- init ---------------- */
+var savedLang = "hi";
+try { savedLang = localStorage.getItem("gb_lang") || "hi"; } catch (e) { savedLang = "hi"; }
+addColumnRow();
+applyLang(savedLang);
+loadMe().then(route);
+loadHealth();

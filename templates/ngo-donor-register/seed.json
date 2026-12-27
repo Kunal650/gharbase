@@ -1,0 +1,88 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real donor or organisation. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दानदाता या संस्था नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "donation_receipts": [
+      {
+        "amount_paise": 100000,
+        "donor_id": 1,
+        "method": "upi",
+        "note": "Demo entry — nakli",
+        "purpose_category": "education",
+        "receipt_issued": true,
+        "receipt_no": "DEMO-R001",
+        "received_on": "2026-12-10T11:00:00+05:30"
+      },
+      {
+        "amount_paise": 500000,
+        "donor_id": 2,
+        "method": "bank",
+        "note": "Demo entry — nakli",
+        "purpose_category": "food",
+        "receipt_issued": true,
+        "receipt_no": "DEMO-R002",
+        "received_on": "2026-12-12T11:00:00+05:30"
+      },
+      {
+        "amount_paise": 21000,
+        "donor_id": 3,
+        "method": "cash",
+        "note": "Demo entry — nakli",
+        "purpose_category": "general",
+        "receipt_issued": false,
+        "receipt_no": "DEMO-R003",
+        "received_on": "2026-12-15T11:00:00+05:30"
+      }
+    ],
+    "donor_followups": [
+      {
+        "channel": "whatsapp",
+        "donor_id": 1,
+        "followup_date": "2026-12-11T10:00:00+05:30",
+        "handled_by": "Demo Volunteer (nakli)",
+        "next_followup_on": "2027-01-10T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "outcome": "thanked"
+      },
+      {
+        "channel": "call",
+        "donor_id": 2,
+        "followup_date": "2026-12-13T10:00:00+05:30",
+        "handled_by": "Demo Volunteer (nakli)",
+        "note": "Demo entry — nakli",
+        "outcome": "pledged"
+      }
+    ],
+    "donor_register": [
+      {
+        "city": "Demo Nagar (nakli)",
+        "consent_to_contact": true,
+        "donor_code": "DEMO-D001",
+        "donor_name": "Demo Donor 1 (nakli)",
+        "donor_type": "individual",
+        "email": "donor1@example.com",
+        "is_active": true,
+        "phone": "9000000031"
+      },
+      {
+        "city": "Demo Nagar (nakli)",
+        "consent_to_contact": true,
+        "donor_code": "DEMO-D002",
+        "donor_name": "Demo Company (nakli)",
+        "donor_type": "company",
+        "email": "donor2@example.com",
+        "is_active": true,
+        "phone": "9000000032"
+      },
+      {
+        "consent_to_contact": false,
+        "donor_code": "DEMO-D003",
+        "donor_name": "Gupt Daan (Demo)",
+        "donor_type": "anonymous",
+        "is_active": true
+      }
+    ]
+  },
+  "template": "ngo-donor-register"
+}

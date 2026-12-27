@@ -1,0 +1,1686 @@
+"""GharBase file-storage upload jail (Wave 4, Task 30 of 10,000).
+
+Copy of the Wave 2 Task 13 module with the Wave 3 Task 24 security-audit
+findings M2 (storage half) and M3 fixed; Wave 2 itself is untouched:
+
+* M2 -- the global lock is no longer held across upload streaming or
+  content validation. It is held only briefly for quota/metadata
+  accounting. In-flight uploads/extracts hold *reservations* (bytes +
+  count slots) taken under the lock, so concurrent uploads proceed in
+  parallel while the per-owner quota stays exact under races: committed
+  bytes + reserved bytes never exceed the quota. An operation blocked
+  only by other in-flight reservations waits up to
+  ``quota_wait_seconds`` (it holds no bytes while waiting); a streaming
+  upload that needs to grow its reservation yields (quota error) to an
+  older in-flight operation rather than deadlocking against it, so in a
+  quota race at least the oldest operation can always finish.
+* M3 -- zip extraction is quota'd and cleaned up. Extracted bytes are
+  charged to the owner's byte quota, extracted file count to the
+  owner's file-count quota, and live extracts are capped per owner
+  (``max_owner_extracts``). Every extract is registered in the metadata
+  DB with an expiry (``extract_ttl_seconds``, default 24 h); expired
+  extracts are swept opportunistically on store/extract, at startup,
+  and via ``cleanup_expired_extracts()``. ``delete_extract()`` frees an
+  extract early, and deleting a source .zip cascades to its extracts.
+  Repeat extraction therefore cannot fill the disk: each repeat is
+  charged again until earlier extracts expire or are deleted.
+
+Python standard library only. Implements the upload-jail rules from
+Wave 1 Task 5 (security design) section 3.6:
+
+* Uploads live in a jail directory that must not overlap any served /
+  static path (checked at construction, both directions).
+* Stored filenames are server-generated (``secrets.token_hex(16)`` plus a
+  validated extension). The user's original filename is metadata only and
+  is never used as a filesystem path, which neutralises traversal names,
+  double extensions, null bytes and Windows reserved names.
+* Extension allowlist + magic-byte verification. The client-supplied
+  Content-Type is never consulted. Script / HTML / SVG content is
+  rejected even when renamed to an allowed extension.
+* Size quotas per file and per owner (plus a per-owner file-count cap),
+  enforced while streaming to disk -- uploads are never loaded whole
+  into RAM by this module.
+* Path-traversal and zip-slip defences: every resolved path is verified
+  to stay inside the jail; symlinks escaping the jail are refused;
+  archives are validated (entry names, symlink entries, entry count,
+  uncompressed size, compression ratio, dangerous inner extensions)
+  before anything is extracted, and extraction only ever happens into a
+  fresh server-chosen directory inside the jail.
+* Safe serving metadata: validated Content-Type, ``nosniff``,
+  ``Content-Security-Policy: sandbox`` and a sanitised
+  Content-Disposition (inline for images, attachment for everything
+  else). The HTTP layer must serve through these headers and must never
+  static-serve the jail directory.
+* Owner checks on get / read / list / delete / extract. "Not yours" and
+  "does not exist" raise the same error, so file IDs cannot be probed
+  across owners (IDOR defence).
+
+Honest limits (also in README.md): no antivirus/malware scanning, no
+EXIF stripping yet, a polyglot file that is a valid image *and* carries
+appended markup is contained by nosniff + CSP sandbox + image
+Content-Type rather than detected, and quota accounting (including
+in-flight reservations) is exact within one process (the GharBase MVP
+is a single process by design). Extracted bytes double-count against
+quota while both the .zip and its extract exist, because both occupy
+disk. An upload that loses a quota race may already have streamed some
+bytes to a temp file before being rejected; the temp file is removed
+and no quota is consumed.
+"""
+
+from __future__ import annotations
+
+import codecs
+import csv
+import io
+import hashlib
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import stat
+import threading
+import time
+import unicodedata
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import BinaryIO, Iterable, Optional, Union
+from urllib.parse import quote
+
+try:
+    from .identity import (canonical_owner_id, chmod_sqlite_files,
+                           prepare_private_sqlite)
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import (canonical_owner_id, chmod_sqlite_files,
+                          prepare_private_sqlite)
+
+__all__ = [
+    "StorageError",
+    "ValidationError",
+    "QuotaExceededError",
+    "NotFoundError",
+    "UnsafeArchiveError",
+    "FileRecord",
+    "ExtractRecord",
+    "ServingInfo",
+    "UploadJail",
+    "ALLOWED_EXTENSIONS",
+]
+
+_CHUNK = 256 * 1024
+_OWNER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
+_FILE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_EXTRACT_ID_RE = re.compile(r"^[0-9a-f]{32}-[0-9a-f]{8}$")
+_WINDOWS_RESERVED = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
+
+# extension -> (content_type, serve_inline)
+ALLOWED_EXTENSIONS: dict[str, tuple[str, bool]] = {
+    ".png": ("image/png", True),
+    ".jpg": ("image/jpeg", True),
+    ".jpeg": ("image/jpeg", True),
+    ".gif": ("image/gif", True),
+    ".webp": ("image/webp", True),
+    ".pdf": ("application/pdf", False),
+    ".txt": ("text/plain; charset=utf-8", False),
+    ".csv": ("text/csv; charset=utf-8", False),
+    ".md": ("text/markdown; charset=utf-8", False),
+    ".zip": ("application/zip", False),
+    ".docx": (
+        "application/vnd.openxmlformats-officedocument"
+        ".wordprocessingml.document",
+        False,
+    ),
+    ".xlsx": (
+        "application/vnd.openxmlformats-officedocument"
+        ".spreadsheetml.sheet",
+        False,
+    ),
+}
+
+_TEXT_EXTENSIONS = {".txt", ".csv", ".md"}
+_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+# Inner entries with these extensions make a plain .zip upload unsafe to
+# hand to any downstream extractor/server, so the archive is rejected.
+_DANGEROUS_INNER_EXTENSIONS = {
+    ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".php",
+    ".phtml", ".py", ".pyc", ".sh", ".bash", ".zsh", ".exe", ".dll",
+    ".com", ".bat", ".cmd", ".ps1", ".vbs", ".jar", ".war", ".jsp",
+    ".asp", ".aspx", ".rb", ".pl", ".cgi", ".zip", ".tar", ".gz",
+    ".7z", ".rar",
+}
+
+# Active-content signatures that must never pass as a text file, however
+# the file was renamed. Checked case-insensitively over the whole text.
+_ACTIVE_TEXT_MARKERS = (
+    "<!doctype html",
+    "<html",
+    "<script",
+    "<svg",
+    "<?php",
+    "<%",
+)
+
+# Unicode category Cc is exactly U+0000-U+001F and U+007F-U+009F.
+# Tab/CR/LF/FF are the only Cc characters allowed in a text upload, so
+# the forbidden set is a fixed range: one C-speed regex scan replaces
+# the old per-character unicodedata.category() walk (Task 53; that walk
+# made text uploads run at ~1 MB/s in the Task 47 load smoke).
+_FORBIDDEN_CONTROL_RE = re.compile(
+    "[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
+_ACTIVE_TEXT_RE = re.compile(
+    "|".join(re.escape(m) for m in _ACTIVE_TEXT_MARKERS))
+
+
+class StorageError(Exception):
+    """Base class for upload-jail errors."""
+
+
+class ValidationError(StorageError):
+    """The upload (or a parameter) failed validation."""
+
+
+class QuotaExceededError(StorageError):
+    """A per-file, per-owner size, or per-owner count quota was hit."""
+
+
+class NotFoundError(StorageError):
+    """File does not exist *for this owner* (same error either way)."""
+
+
+class UnsafeArchiveError(ValidationError):
+    """A zip-based upload failed archive-safety validation."""
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    id: str
+    owner_id: str
+    original_name: str  # sanitised display name, metadata only
+    extension: str
+    content_type: str
+    size: int
+    sha256: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class ServingInfo:
+    record: FileRecord
+    path: Path  # internal: hand to the HTTP layer, never to clients
+    headers: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ExtractRecord:
+    """One live (quota-charged) zip extraction inside the jail."""
+
+    id: str  # directory name under extracts/, server-generated
+    owner_id: str
+    file_id: str  # source .zip file id
+    path: Path  # internal: never hand the raw path to clients
+    file_count: int  # extracted files, charged to the count quota
+    total_bytes: int  # extracted bytes, charged to the byte quota
+    created_at: str  # ISO-8601 UTC
+    expires_at: float  # epoch seconds; swept after this (TTL policy)
+
+
+@dataclass
+class _Reservation:
+    """In-flight quota reservation (M2/M3), guarded by UploadJail._lock.
+
+    ``waiting`` reservations hold no bytes/slots yet: the operation is
+    queued behind older in-flight work for the same owner and holds
+    nothing that could deadlock the operations ahead of it. Once active,
+    ``reserved_bytes``/slots are charged against the owner's quota until
+    the operation commits (converted to a DB row) or aborts (released).
+    """
+
+    ticket: int
+    owner_id: str
+    kind: str  # "upload" | "extract"
+    waiting: bool = True
+    reserved_bytes: int = 0
+    file_slots: int = 0  # upload: 1; extract: extracted file count
+    extract_slots: int = 0  # extract: 1; upload: 0
+    needed_bytes: int = field(default=0, repr=False)
+    needed_file_slots: int = field(default=0, repr=False)
+    needed_extract_slots: int = field(default=0, repr=False)
+
+
+def _sanitise_display_name(original_name: str) -> tuple[str, str]:
+    """Return (display_name, extension) from an untrusted filename.
+
+    Traversal is neutralised, not merely rejected: ``../../etc/x.png``
+    and ``..\\..\\x.png`` both become the display name ``x.png``. The
+    result is only ever metadata / a download filename, never a path.
+    """
+    if not isinstance(original_name, str) or not original_name.strip():
+        raise ValidationError("filename is required")
+    if "\x00" in original_name:
+        raise ValidationError("filename contains a null byte")
+    name = unicodedata.normalize("NFC", original_name)
+    # Strip any directory part, POSIX or Windows style.
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    # Remove control characters (incl. CR/LF: header-injection defence)
+    # and characters that are illegal in Windows filenames / awkward in
+    # a Content-Disposition header.
+    name = "".join(
+        "_" if ch in '<>:"|?*' else ch
+        for ch in name
+        if unicodedata.category(ch) != "Cc"
+    )
+    # Windows silently strips trailing dots/spaces; do it first so
+    # "evil.html " and "evil.html." cannot sneak past the allowlist.
+    name = name.strip().rstrip(". ")
+    if not name or name in {".", ".."}:
+        raise ValidationError("filename is empty after sanitising")
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem.strip(". "):
+        raise ValidationError("filename must have a name and an extension")
+    extension = "." + ext.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise ValidationError(f"file type {extension!r} is not allowed")
+    if stem.lower() in _WINDOWS_RESERVED:
+        name = "_" + name
+    if len(name) > 200:
+        name = stem[: 200 - len(extension)] + extension
+    return name, extension
+
+
+def _validate_owner(owner_id) -> str:
+    # Audit L5: canonical form shared with auth/tables/api-keys, so
+    # int 1, "1" and "01" are one owner, never three.
+    try:
+        return canonical_owner_id(owner_id)
+    except ValueError:
+        raise ValidationError("invalid owner id") from None
+
+
+def _validate_file_id(file_id: str) -> str:
+    # Anything that is not exactly a server-generated id (including
+    # traversal attempts like "../metadata") is simply "not found".
+    if not isinstance(file_id, str) or not _FILE_ID_RE.match(file_id):
+        raise NotFoundError("file not found")
+    return file_id
+
+
+class UploadJail:
+    """Jailed file storage rooted at ``jail_dir``.
+
+    ``served_dirs`` lists every directory the HTTP layer serves
+    statically; the jail must not overlap any of them (in either
+    direction) or construction fails.
+    """
+
+    def __init__(
+        self,
+        jail_dir: Union[str, Path],
+        served_dirs: Iterable[Union[str, Path]] = (),
+        *,
+        max_file_bytes: int = 10 * 1024 * 1024,
+        max_owner_bytes: int = 100 * 1024 * 1024,
+        max_owner_files: int = 1000,
+        max_zip_entries: int = 1000,
+        max_zip_uncompressed_bytes: Optional[int] = None,
+        max_zip_ratio: float = 100.0,
+        max_owner_extracts: int = 20,
+        extract_ttl_seconds: float = 24 * 60 * 60,
+        quota_wait_seconds: float = 30.0,
+    ) -> None:
+        for label, value in (
+            ("max_file_bytes", max_file_bytes),
+            ("max_owner_bytes", max_owner_bytes),
+            ("max_owner_files", max_owner_files),
+            ("max_zip_entries", max_zip_entries),
+            ("max_owner_extracts", max_owner_extracts),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or value <= 0:
+                raise ValueError(f"{label} must be a positive integer")
+        if max_zip_ratio <= 1:
+            raise ValueError("max_zip_ratio must be > 1")
+        if not isinstance(extract_ttl_seconds, (int, float)) \
+                or isinstance(extract_ttl_seconds, bool) \
+                or extract_ttl_seconds < 0:
+            raise ValueError("extract_ttl_seconds must be >= 0")
+        if not isinstance(quota_wait_seconds, (int, float)) \
+                or isinstance(quota_wait_seconds, bool) \
+                or quota_wait_seconds < 0:
+            raise ValueError("quota_wait_seconds must be >= 0")
+
+        self.jail_dir = Path(jail_dir).resolve()
+        for served in served_dirs:
+            served_path = Path(served).resolve()
+            if (
+                self.jail_dir == served_path
+                or self.jail_dir.is_relative_to(served_path)
+                or served_path.is_relative_to(self.jail_dir)
+            ):
+                raise ValueError(
+                    "upload jail must not overlap a served directory: "
+                    f"{self.jail_dir} vs {served_path}"
+                )
+
+        self.max_file_bytes = max_file_bytes
+        self.max_owner_bytes = max_owner_bytes
+        self.max_owner_files = max_owner_files
+        self.max_zip_entries = max_zip_entries
+        self.max_zip_uncompressed_bytes = (
+            max_zip_uncompressed_bytes
+            if max_zip_uncompressed_bytes is not None
+            else max_owner_bytes
+        )
+        if self.max_zip_uncompressed_bytes <= 0:
+            raise ValueError("max_zip_uncompressed_bytes must be positive")
+        self.max_zip_ratio = max_zip_ratio
+        self.max_owner_extracts = max_owner_extracts
+        self.extract_ttl_seconds = float(extract_ttl_seconds)
+        self.quota_wait_seconds = float(quota_wait_seconds)
+
+        self._files_dir = self.jail_dir / "files"
+        self._tmp_dir = self.jail_dir / "tmp"
+        self._extracts_dir = self.jail_dir / "extracts"
+        for directory in (
+            self.jail_dir, self._files_dir, self._tmp_dir,
+            self._extracts_dir,
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(directory, 0o700)
+            except OSError:
+                pass  # best effort (e.g. non-POSIX filesystems)
+
+        # One lock guards the DB connection and all quota accounting
+        # (committed rows + in-flight reservations). It is only ever
+        # held briefly -- never across streaming, content validation,
+        # extraction, or tree deletion (M2). _cond (on the same lock)
+        # wakes operations queued behind in-flight reservations.
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._closed = False
+        self._reservations: dict[int, _Reservation] = {}
+        self._next_ticket = 0
+        prepare_private_sqlite(self.jail_dir / "metadata.sqlite3")  # M9
+        self._db = sqlite3.connect(
+            self.jail_dir / "metadata.sqlite3", check_same_thread=False
+        )
+        self._db.row_factory = sqlite3.Row
+        with self._lock:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS files (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    original_name TEXT NOT NULL,
+                    extension TEXT NOT NULL,
+                    content_type TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_files_owner "
+                "ON files(owner_id)"
+            )
+            # M3: live extracts are first-class quota-charged rows.
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS extracts (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    file_id TEXT NOT NULL,
+                    file_count INTEGER NOT NULL,
+                    total_bytes INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at REAL NOT NULL
+                )
+                """
+            )
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_extracts_owner "
+                "ON extracts(owner_id)"
+            )
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_extracts_expiry "
+                "ON extracts(expires_at)"
+            )
+            self._db.commit()
+        chmod_sqlite_files(self.jail_dir / "metadata.sqlite3")  # M9
+        # Startup cleanup (M3): sweep TTL-expired extracts and stale
+        # unregistered extract dirs left by a crashed process. Best
+        # effort -- a cleanup failure must not prevent opening the jail.
+        try:
+            self.cleanup_expired_extracts()
+            self._reconcile_orphan_extracts()
+        except (StorageError, OSError, sqlite3.Error):
+            pass
+
+    # -- lifecycle ---------------------------------------------------
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            # Wake queued operations so they fail instead of hanging.
+            self._cond.notify_all()
+            self._db.close()
+
+    def __enter__(self) -> "UploadJail":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    # -- internal helpers ---------------------------------------------
+
+    def _stored_path(self, file_id: str, extension: str) -> Path:
+        # Shard by the first two hex chars so one directory never holds
+        # a huge number of entries.
+        return self._files_dir / file_id[:2] / (file_id + extension)
+
+    def _checked_path(self, file_id: str, extension: str) -> Path:
+        """Resolve a stored file's path, refusing jail escapes/symlinks."""
+        path = self._stored_path(file_id, extension)
+        if path.is_symlink():
+            raise StorageError("stored file is a symlink; refusing")
+        resolved = path.resolve()
+        if not resolved.is_relative_to(self._files_dir.resolve()):
+            raise StorageError("stored file escapes the jail; refusing")
+        return resolved
+
+    # -- quota accounting: committed rows + in-flight reservations ----
+    #
+    # Invariant (held under _lock at all times, M2/M3): for each owner,
+    #   committed file bytes + committed extract bytes
+    #     + active reserved bytes            <= max_owner_bytes
+    #   committed files + extracted files
+    #     + active reserved file slots       <= max_owner_files
+    #   committed extracts + reserved extract slots
+    #                                          <= max_owner_extracts
+    # Streaming/extraction happen outside the lock against a
+    # reservation, so the invariant -- and therefore exact quota --
+    # survives concurrency without serialising the I/O.
+
+    def _committed_usage_locked(
+        self, owner_id: str
+    ) -> tuple[int, int, int, int, int]:
+        """(files, file_bytes, extracts, extract_bytes, extracted_files)."""
+        row = self._db.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS total "
+            "FROM files WHERE owner_id = ?",
+            (owner_id,),
+        ).fetchone()
+        erow = self._db.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(total_bytes), 0) AS total, "
+            "COALESCE(SUM(file_count), 0) AS files "
+            "FROM extracts WHERE owner_id = ?",
+            (owner_id,),
+        ).fetchone()
+        return (
+            int(row["n"]), int(row["total"]),
+            int(erow["n"]), int(erow["total"]), int(erow["files"]),
+        )
+
+    def _owner_usage_locked(self, owner_id: str) -> tuple[int, int]:
+        files, file_bytes, _extracts, extract_bytes, _efiles = \
+            self._committed_usage_locked(owner_id)
+        # Extract bytes are charged to the owner (M3), so usage()
+        # reports files + extracts; file count stays files only.
+        return files, file_bytes + extract_bytes
+
+    def _reserved_totals_locked(
+        self, owner_id: str, exclude_ticket: Optional[int] = None
+    ) -> tuple[int, int, int]:
+        """(bytes, file_slots, extract_slots) held by active reservations."""
+        total_bytes = file_slots = extract_slots = 0
+        for res in self._reservations.values():
+            if res.owner_id != owner_id or res.waiting:
+                continue
+            if exclude_ticket is not None and res.ticket == exclude_ticket:
+                continue
+            total_bytes += res.reserved_bytes
+            file_slots += res.file_slots
+            extract_slots += res.extract_slots
+        return total_bytes, file_slots, extract_slots
+
+    def _quota_violation_locked(
+        self,
+        owner_id: str,
+        kind: str,
+        needed_bytes: int,
+        needed_file_slots: int,
+        needed_extract_slots: int,
+        *,
+        include_reservations: bool,
+        exclude_ticket: Optional[int] = None,
+    ) -> Optional[str]:
+        """Quota error message if the need does not fit, else None."""
+        files, file_bytes, extracts, extract_bytes, extracted_files = \
+            self._committed_usage_locked(owner_id)
+        reserved_bytes = reserved_files = reserved_extracts = 0
+        if include_reservations:
+            reserved_bytes, reserved_files, reserved_extracts = \
+                self._reserved_totals_locked(owner_id, exclude_ticket)
+        if files + extracted_files + reserved_files \
+                + needed_file_slots > self.max_owner_files:
+            return "per-owner file-count quota reached"
+        if extracts + reserved_extracts + needed_extract_slots \
+                > self.max_owner_extracts:
+            return "per-owner live-extract quota reached"
+        if file_bytes + extract_bytes + reserved_bytes + needed_bytes \
+                > self.max_owner_bytes:
+            noun = "extract" if kind == "extract" else "file"
+            return f"{noun} exceeds remaining per-owner quota"
+        return None
+
+    def _acquire_reservation(
+        self,
+        owner_id: str,
+        kind: str,
+        needed_bytes: int,
+        needed_file_slots: int,
+        needed_extract_slots: int,
+        deadline: float,
+    ) -> _Reservation:
+        """Reserve quota for an in-flight upload/extract (brief lock).
+
+        Fails fast if the need cannot fit against committed usage
+        alone. If it is blocked only by other in-flight reservations
+        (or an older queued operation for the same owner), waits --
+        holding no bytes/slots -- until they finish or ``deadline``
+        passes, then re-checks exactly. This is what lets concurrent
+        uploads proceed while quota stays exact under races (M2).
+        """
+        with self._cond:
+            ticket = self._next_ticket
+            self._next_ticket += 1
+            res = _Reservation(
+                ticket=ticket, owner_id=owner_id, kind=kind,
+                needed_bytes=needed_bytes,
+                needed_file_slots=needed_file_slots,
+                needed_extract_slots=needed_extract_slots,
+            )
+            self._reservations[ticket] = res
+            try:
+                while True:
+                    if self._closed:
+                        raise StorageError("storage is closed")
+                    committed_violation = self._quota_violation_locked(
+                        owner_id, kind, needed_bytes, needed_file_slots,
+                        needed_extract_slots,
+                        include_reservations=False,
+                        exclude_ticket=ticket,
+                    )
+                    if committed_violation is not None:
+                        raise QuotaExceededError(committed_violation)
+                    older_waiting = any(
+                        other.owner_id == owner_id and other.waiting
+                        and other.ticket < ticket
+                        for other in self._reservations.values()
+                    )
+                    violation = self._quota_violation_locked(
+                        owner_id, kind, needed_bytes, needed_file_slots,
+                        needed_extract_slots,
+                        include_reservations=True,
+                        exclude_ticket=ticket,
+                    )
+                    if violation is None and not older_waiting:
+                        res.waiting = False
+                        res.reserved_bytes = needed_bytes
+                        res.file_slots = needed_file_slots
+                        res.extract_slots = needed_extract_slots
+                        # Younger queued ops may fit what remains.
+                        self._cond.notify_all()
+                        return res
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise QuotaExceededError(
+                            violation
+                            or "per-owner quota reached "
+                               "(in-flight operations hold the remainder)"
+                        )
+                    self._cond.wait(remaining)
+            except BaseException:
+                self._reservations.pop(ticket, None)
+                self._cond.notify_all()
+                raise
+
+    def _grow_reservation(
+        self, res: _Reservation, delta_bytes: int, deadline: float
+    ) -> None:
+        """Grow an active reservation by ``delta_bytes`` (brief lock).
+
+        Used while streaming an upload of unknown size and if an
+        extract writes more than its declared size. If growth is
+        blocked by an *older* in-flight operation for the same owner,
+        this operation yields with a quota error (freeing its partial
+        reservation) instead of deadlocking; the oldest operation
+        waits for younger ones, which either finish or yield to it.
+        """
+        if delta_bytes <= 0:
+            return
+        with self._cond:
+            while True:
+                if self._closed:
+                    raise StorageError("storage is closed")
+                _f, file_bytes, _e, extract_bytes, _ef = \
+                    self._committed_usage_locked(res.owner_id)
+                committed_bytes = file_bytes + extract_bytes
+                reserved_bytes, _rf, _re = self._reserved_totals_locked(
+                    res.owner_id
+                )
+                if committed_bytes + reserved_bytes + delta_bytes \
+                        <= self.max_owner_bytes:
+                    res.reserved_bytes += delta_bytes
+                    return
+                if committed_bytes + res.reserved_bytes + delta_bytes \
+                        > self.max_owner_bytes:
+                    # Cannot fit even if every other in-flight
+                    # operation vanished: fail fast.
+                    noun = "extract" if res.kind == "extract" else "file"
+                    raise QuotaExceededError(
+                        f"{noun} exceeds remaining per-owner quota"
+                    )
+                older_active = any(
+                    other.owner_id == res.owner_id and not other.waiting
+                    and other.ticket < res.ticket
+                    for other in self._reservations.values()
+                )
+                if older_active:
+                    noun = "extract" if res.kind == "extract" else "file"
+                    raise QuotaExceededError(
+                        f"{noun} exceeds remaining per-owner quota"
+                    )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    noun = "extract" if res.kind == "extract" else "file"
+                    raise QuotaExceededError(
+                        f"{noun} exceeds remaining per-owner quota"
+                    )
+                self._cond.wait(remaining)
+
+    def _release_reservation_locked(self, res: _Reservation) -> None:
+        if self._reservations.pop(res.ticket, None) is not None:
+            self._cond.notify_all()
+
+    def _release_reservation(self, res: _Reservation) -> None:
+        with self._lock:
+            self._release_reservation_locked(res)
+
+    def _extract_path(self, extract_id: str) -> Path:
+        return self._extracts_dir / extract_id
+
+    def _checked_extract_path(self, extract_id: str) -> Path:
+        """Resolve an extract dir, refusing symlinks/jail escapes."""
+        path = self._extract_path(extract_id)
+        if path.is_symlink():
+            raise StorageError("extract directory is a symlink; refusing")
+        resolved = path.resolve()
+        if resolved.parent != self._extracts_dir.resolve():
+            raise StorageError("extract directory escapes the jail; refusing")
+        return resolved
+
+    def _extract_removal_path(self, extract_id: str) -> Path:
+        """Path safe to hand to _remove_tree for a registered extract.
+
+        A symlink planted at the extract location is unlinked itself
+        (never followed); anything resolving outside extracts/ is
+        refused, so a tampered DB row cannot aim deletion elsewhere.
+        """
+        path = self._extract_path(extract_id)
+        if path.is_symlink():
+            return path
+        return self._checked_extract_path(extract_id)
+
+    @staticmethod
+    def _remove_tree(path: Path) -> None:
+        """Remove an extract tree without following symlinks."""
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+        elif path.is_dir():
+            # rmtree unlinks symlinks inside the tree; it does not
+            # follow them into their targets.
+            shutil.rmtree(path)
+
+    def _extract_record(self, row: sqlite3.Row) -> ExtractRecord:
+        return ExtractRecord(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            file_id=row["file_id"],
+            path=self._extract_path(row["id"]),
+            file_count=int(row["file_count"]),
+            total_bytes=int(row["total_bytes"]),
+            created_at=row["created_at"],
+            expires_at=float(row["expires_at"]),
+        )
+
+    def _fetch_locked(self, owner_id: str, file_id: str) -> FileRecord:
+        row = self._db.execute(
+            "SELECT * FROM files WHERE id = ? AND owner_id = ?",
+            (file_id, owner_id),
+        ).fetchone()
+        if row is None:
+            # Same error for "not yours" and "does not exist".
+            raise NotFoundError("file not found")
+        return FileRecord(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            original_name=row["original_name"],
+            extension=row["extension"],
+            content_type=row["content_type"],
+            size=int(row["size"]),
+            sha256=row["sha256"],
+            created_at=row["created_at"],
+        )
+
+    # -- content validation -------------------------------------------
+
+    def _validate_content(self, path: Path, extension: str) -> None:
+        with open(path, "rb") as handle:
+            head = handle.read(512)
+        if not head:
+            raise ValidationError("empty files are not allowed")
+
+        def mismatch() -> ValidationError:
+            return ValidationError(
+                f"file content does not match its {extension} extension"
+            )
+
+        if extension == ".png":
+            if not head.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise mismatch()
+        elif extension in (".jpg", ".jpeg"):
+            if not head.startswith(b"\xff\xd8\xff"):
+                raise mismatch()
+        elif extension == ".gif":
+            if not head.startswith((b"GIF87a", b"GIF89a")):
+                raise mismatch()
+        elif extension == ".webp":
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+                raise mismatch()
+        elif extension == ".pdf":
+            if not head.startswith(b"%PDF-"):
+                raise mismatch()
+            with open(path, "rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                handle.seek(max(0, size - 2048))
+                if b"%%EOF" not in handle.read():
+                    raise ValidationError("truncated PDF (no %%EOF)")
+        elif extension in _TEXT_EXTENSIONS:
+            self._validate_text(path)
+            if extension == ".csv":
+                self._validate_csv(path)  # audit L4 formula injection
+        elif extension in (".zip", ".docx", ".xlsx"):
+            if not head.startswith(b"PK\x03\x04"):
+                raise mismatch()
+            self._validate_archive(path, extension)
+        else:  # pragma: no cover - allowlist guards this
+            raise ValidationError(f"file type {extension!r} is not allowed")
+
+    def _validate_text(self, path: Path) -> None:
+        decoder = codecs.getincrementaldecoder("utf-8-sig")()
+        tail = ""
+        first = True
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(_CHUNK)
+                if not chunk:
+                    break
+                if b"\x00" in chunk:
+                    raise ValidationError("text file contains binary data")
+                try:
+                    text = decoder.decode(chunk)
+                except UnicodeDecodeError:
+                    raise ValidationError(
+                        "text file is not valid UTF-8"
+                    ) from None
+                if first and text.lstrip().startswith("#!"):
+                    raise ValidationError("scripts are not allowed")
+                first = False
+                if _FORBIDDEN_CONTROL_RE.search(text):
+                    raise ValidationError(
+                        "text file contains control characters"
+                    )
+                # Scan with an overlap tail so a marker split across
+                # chunk boundaries is still caught.
+                window = (tail + text).lower()
+                if _ACTIVE_TEXT_RE.search(window):
+                    raise ValidationError(
+                        "active HTML/SVG/script content is not allowed"
+                    )
+                tail = window[-32:]
+        try:
+            decoder.decode(b"", final=True)
+        except UnicodeDecodeError:
+            raise ValidationError("text file is not valid UTF-8") from None
+
+    @staticmethod
+    def _csv_has_formula(text: str) -> bool:
+        """Audit L4: a cell a spreadsheet would execute as a formula.
+
+        Leading whitespace/tab is stripped by spreadsheet importers, so
+        it is stripped here too. Plain signed numbers ("-5", "+3.14")
+        are data, not formulas, and stay allowed; "-2+3+cmd|..." is not
+        a plain number and is refused. Comma, semicolon, tab and pipe delimiters
+        are all checked (Audit3: import accepts all four, so the jail
+        must too; Indian Excel locales often use semicolons).
+        """
+        plain_number = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+        for delimiter in (",", ";", "\t", "|"):
+            try:
+                rows = csv.reader(io.StringIO(text), delimiter=delimiter)
+                for row in rows:
+                    for cell in row:
+                        stripped = cell.strip(" \t\r\n")
+                        if not stripped:
+                            continue
+                        if stripped[0] in ("=", "@"):
+                            return True
+                        if stripped[0] in ("+", "-") and \
+                                not plain_number.match(stripped):
+                            return True
+            except csv.Error:
+                return True  # unparseable CSV: refuse, do not guess
+        return False
+
+    def _validate_csv(self, path: Path) -> None:
+        text = path.read_bytes().decode("utf-8-sig")
+        if self._csv_has_formula(text):
+            raise ValidationError(
+                "CSV contains a spreadsheet formula cell (=, +, -, @); "
+                "formula injection is not allowed")
+
+    def _validate_archive(self, path: Path, extension: str) -> list[zipfile.ZipInfo]:
+        """Validate a zip-based upload; return its entries.
+
+        Zip-slip, absolute/backslash paths, symlink and special-file
+        entries, duplicate names, entry-count / uncompressed-size /
+        compression-ratio caps (zip bombs), and -- for plain .zip --
+        dangerous inner extensions are all rejected here, before any
+        extraction is possible.
+        """
+        try:
+            archive = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise UnsafeArchiveError("not a valid zip archive") from None
+        with archive:
+            entries = archive.infolist()
+            if not entries:
+                raise UnsafeArchiveError("empty archive")
+            if len(entries) > self.max_zip_entries:
+                raise UnsafeArchiveError("archive has too many entries")
+            seen: set[str] = set()
+            total_uncompressed = 0
+            total_compressed = 0
+            for entry in entries:
+                name = entry.filename
+                if (
+                    not name
+                    or "\x00" in name
+                    or "\\" in name
+                    or name.startswith("/")
+                    or re.match(r"^[A-Za-z]:", name)
+                ):
+                    raise UnsafeArchiveError(f"unsafe entry name: {name!r}")
+                parts = name.split("/")
+                if any(part in ("..", ".") for part in parts if part):
+                    raise UnsafeArchiveError(
+                        f"path traversal in entry name: {name!r}"
+                    )
+                # Audit L4: Windows/macOS-hostile entry names. A name
+                # that is safe on Linux can still bite when the admin
+                # extracts on Windows: reserved device names (CON.txt),
+                # trailing dots/spaces (silently stripped -> collision
+                # or extension change), ':' alternate-data-stream
+                # syntax, and other illegal characters.
+                for part in parts:
+                    if not part:
+                        continue  # trailing slash of a directory entry
+                    if (part != part.strip(" .")
+                            or any(ch in '<>:"|?*' for ch in part)
+                            or any(unicodedata.category(ch) == "Cc"
+                                   for ch in part)
+                            or part.split(".")[0].lower()
+                            in _WINDOWS_RESERVED):
+                        raise UnsafeArchiveError(
+                            f"unsafe entry name: {name!r}")
+                # Duplicates under Unicode normalisation or case folding
+                # collide on macOS/Windows filesystems even though the
+                # raw names differ.
+                folded = unicodedata.normalize("NFC", name).casefold()
+                if folded in seen:
+                    raise UnsafeArchiveError(f"duplicate entry: {name!r}")
+                seen.add(folded)
+                mode = entry.external_attr >> 16
+                if mode:
+                    file_type = stat.S_IFMT(mode)
+                    if file_type and not (
+                        stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+                    ):
+                        raise UnsafeArchiveError(
+                            f"non-regular entry (symlink/device): {name!r}"
+                        )
+                if entry.flag_bits & 0x1:
+                    raise UnsafeArchiveError("encrypted entries not allowed")
+                total_uncompressed += entry.file_size
+                total_compressed += entry.compress_size
+                if entry.file_size > self.max_zip_uncompressed_bytes:
+                    raise UnsafeArchiveError("entry exceeds size cap")
+                if (
+                    entry.file_size > 1024 * 1024
+                    and entry.compress_size > 0
+                    and entry.file_size / entry.compress_size
+                    > self.max_zip_ratio
+                ):
+                    raise UnsafeArchiveError(
+                        "suspicious compression ratio (zip bomb?)"
+                    )
+                if extension == ".zip" and not entry.is_dir():
+                    inner_ext = "." + name.rpartition(".")[2].lower() \
+                        if "." in name.rsplit("/", 1)[-1] else ""
+                    if inner_ext in _DANGEROUS_INNER_EXTENSIONS:
+                        raise UnsafeArchiveError(
+                            f"dangerous file inside archive: {name!r}"
+                        )
+                    if inner_ext == ".csv":
+                        # Audit L4: same formula rule inside archives.
+                        try:
+                            inner_text = archive.read(entry).decode(
+                                "utf-8-sig")
+                        except (UnicodeDecodeError, RuntimeError,
+                                zipfile.BadZipFile):
+                            raise UnsafeArchiveError(
+                                f"unreadable CSV inside archive: "
+                                f"{name!r}") from None
+                        if self._csv_has_formula(inner_text):
+                            raise UnsafeArchiveError(
+                                f"spreadsheet formula in CSV inside "
+                                f"archive: {name!r}")
+            if total_uncompressed > self.max_zip_uncompressed_bytes:
+                raise UnsafeArchiveError(
+                    "archive uncompressed size exceeds cap"
+                )
+            if (
+                total_uncompressed > 1024 * 1024
+                and total_compressed > 0
+                and total_uncompressed / total_compressed
+                > self.max_zip_ratio
+            ):
+                raise UnsafeArchiveError(
+                    "suspicious compression ratio (zip bomb?)"
+                )
+            if extension in (".docx", ".xlsx"):
+                required = (
+                    {"[Content_Types].xml", "word/document.xml"}
+                    if extension == ".docx"
+                    else {"[Content_Types].xml", "xl/workbook.xml"}
+                )
+                if not {n.casefold() for n in required}.issubset(seen):
+                    raise UnsafeArchiveError(
+                        f"content is not a real {extension} document"
+                    )
+                if any("vbaproject" in n.lower() for n in seen):
+                    raise UnsafeArchiveError(
+                        "macro-bearing documents are not allowed"
+                    )
+            return entries
+
+    # -- public API -----------------------------------------------------
+
+    def store(
+        self,
+        owner_id: str,
+        original_name: str,
+        data: Union[bytes, bytearray, BinaryIO],
+        *,
+        expected_size: Optional[int] = None,
+    ) -> FileRecord:
+        """Validate and store one upload; return its record.
+
+        ``data`` may be bytes or a binary stream. Streams are copied to
+        disk in chunks under a hard cap, never buffered whole in RAM.
+
+        M2: the global lock is held only briefly for quota reservation
+        and final metadata commit. Streaming, hashing and content
+        validation run outside the lock, so a slow upload blocks
+        neither other uploads nor get/list/delete. Quota stays exact
+        under races because the in-flight upload holds a reservation
+        (known size up front for bytes; grown chunk by chunk for
+        streams) charged against the owner's quota from the start.
+        """
+        owner_id = _validate_owner(owner_id)
+        display_name, extension = _sanitise_display_name(original_name)
+        content_type = ALLOWED_EXTENSIONS[extension][0]
+        deadline = time.monotonic() + self.quota_wait_seconds
+
+        known_size: Optional[int] = None
+        if expected_size is not None:
+            # Caller knows the size up front (HTTP Content-Length):
+            # reserve it all at once so quota refusal happens BEFORE
+            # the body is streamed, and verify the stream delivers
+            # exactly that many bytes.
+            if not isinstance(expected_size, int) \
+                    or isinstance(expected_size, bool) \
+                    or expected_size < 0:
+                raise ValidationError("expected_size must be >= 0")
+            known_size = expected_size
+        if isinstance(data, (bytes, bytearray)):
+            if known_size is not None and known_size != len(data):
+                raise ValidationError("upload size changed while storing")
+            known_size = len(data)
+        if known_size is not None:
+            if known_size == 0:
+                raise ValidationError("empty files are not allowed")
+            if known_size > self.max_file_bytes:
+                raise QuotaExceededError("file exceeds per-file quota")
+
+        # Opportunistic TTL sweep (M3): expired extracts free quota
+        # before this upload is judged. Best effort; never blocks the
+        # upload on a cleanup failure.
+        self._sweep_expired_extracts(best_effort=True)
+
+        reservation = self._acquire_reservation(
+            owner_id, "upload",
+            needed_bytes=known_size or 0,
+            needed_file_slots=1,
+            needed_extract_slots=0,
+            deadline=deadline,
+        )
+        tmp_path: Optional[Path] = None
+        try:
+            # --- streaming + validation: NO lock held (M2) ---
+            while True:
+                file_id = secrets.token_hex(16)
+                tmp_path = self._tmp_dir / (file_id + ".tmp")
+                try:
+                    fd = os.open(
+                        tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                        0o600,
+                    )
+                    break
+                except FileExistsError:
+                    continue
+            digest = hashlib.sha256()
+            size = 0
+            with os.fdopen(fd, "wb") as out:
+                chunks: Iterable[bytes]
+                if isinstance(data, (bytes, bytearray)):
+                    view = memoryview(data)
+                    chunks = (
+                        view[i:i + _CHUNK]
+                        for i in range(0, len(view), _CHUNK)
+                    )
+                else:
+                    def _stream() -> Iterable[bytes]:
+                        while True:
+                            chunk = data.read(_CHUNK)
+                            if not chunk:
+                                return
+                            yield chunk
+                    chunks = _stream()
+                for chunk in chunks:
+                    if not isinstance(chunk, (bytes, bytearray,
+                                              memoryview)):
+                        raise ValidationError(
+                            "upload stream must yield bytes"
+                        )
+                    size += len(chunk)
+                    if known_size is not None and size > known_size:
+                        # Audit2 Low 19: under-declared expected_size
+                        # must not write past the reservation.
+                        raise ValidationError(
+                            "upload size changed while storing")
+                    if size > self.max_file_bytes:
+                        raise QuotaExceededError(
+                            "file exceeds per-file quota"
+                        )
+                    if known_size is None:
+                        # Charge this chunk to the reservation before
+                        # writing it (brief lock; see _grow_reservation
+                        # for the race/yield rules). Temp-disk use is
+                        # therefore bounded by the owner's quota.
+                        self._grow_reservation(
+                            reservation, len(chunk), deadline
+                        )
+                    digest.update(chunk)
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            if size == 0:
+                raise ValidationError("empty files are not allowed")
+            if known_size is not None and size != known_size:
+                raise ValidationError("upload size changed while storing")
+
+            self._validate_content(tmp_path, extension)
+
+            record = FileRecord(
+                id=file_id,
+                owner_id=owner_id,
+                original_name=display_name,
+                extension=extension,
+                content_type=content_type,
+                size=size,
+                sha256=digest.hexdigest(),
+                created_at=datetime.now(timezone.utc).isoformat(),
+            )
+
+            # --- commit: brief lock for metadata/quota only (M2) ---
+            # The reservation already charges exactly `size` bytes and
+            # one file slot, so converting it to a DB row cannot
+            # over-admit; re-check anyway as defence in depth.
+            with self._lock:
+                if self._closed:
+                    raise StorageError("storage is closed")
+                violation = self._quota_violation_locked(
+                    owner_id, "upload", 0, 0, 0,
+                    include_reservations=True,
+                )
+                if violation is not None:  # pragma: no cover - invariant
+                    raise QuotaExceededError(violation)
+                final_path = self._stored_path(file_id, extension)
+                final_path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chmod(final_path.parent, 0o700)
+                except OSError:
+                    pass
+                os.replace(tmp_path, final_path)
+                tmp_path = None  # moved; nothing left to clean up
+                try:
+                    os.chmod(final_path, 0o600)
+                except OSError:
+                    pass
+                try:
+                    self._db.execute(
+                        "INSERT INTO files (id, owner_id, original_name, "
+                        "extension, content_type, size, sha256, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            record.id, record.owner_id,
+                            record.original_name, record.extension,
+                            record.content_type, record.size,
+                            record.sha256, record.created_at,
+                        ),
+                    )
+                    self._db.commit()
+                except BaseException:
+                    self._db.rollback()
+                    final_path.unlink(missing_ok=True)
+                    raise
+                # Reservation becomes the committed row: release it in
+                # the same critical section so quota is never double-
+                # counted or momentarily uncharged.
+                self._release_reservation_locked(reservation)
+            return record
+        except BaseException:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            self._release_reservation(reservation)
+            raise
+
+    def get(self, owner_id: str, file_id: str) -> FileRecord:
+        owner_id = _validate_owner(owner_id)
+        file_id = _validate_file_id(file_id)
+        with self._lock:
+            return self._fetch_locked(owner_id, file_id)
+
+    def list_files(
+        self, owner_id: str, *, limit: int = 100, offset: int = 0
+    ) -> list[FileRecord]:
+        owner_id = _validate_owner(owner_id)
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM files WHERE owner_id = ? "
+                "ORDER BY created_at, id LIMIT ? OFFSET ?",
+                (owner_id, limit, offset),
+            ).fetchall()
+        return [
+            FileRecord(
+                id=row["id"], owner_id=row["owner_id"],
+                original_name=row["original_name"],
+                extension=row["extension"],
+                content_type=row["content_type"], size=int(row["size"]),
+                sha256=row["sha256"], created_at=row["created_at"],
+            )
+            for row in rows
+        ]
+
+    def usage(self, owner_id: str) -> tuple[int, int]:
+        """Return (file_count, total_bytes) for an owner.
+
+        ``total_bytes`` charges live extracts as well as files (M3):
+        it is the byte total counted against ``max_owner_bytes``.
+        In-flight reservations are not included; see
+        ``extract_usage()`` for the extract breakdown.
+        """
+        owner_id = _validate_owner(owner_id)
+        with self._lock:
+            return self._owner_usage_locked(owner_id)
+
+    def extract_usage(self, owner_id: str) -> tuple[int, int, int]:
+        """Return (live_extracts, extract_bytes, extracted_files)."""
+        owner_id = _validate_owner(owner_id)
+        with self._lock:
+            _f, _fb, extracts, extract_bytes, extracted_files = \
+                self._committed_usage_locked(owner_id)
+            return extracts, extract_bytes, extracted_files
+
+    def read_bytes(self, owner_id: str, file_id: str) -> bytes:
+        """Whole file in RAM; small-file convenience for tests/tools.
+
+        The HTTP layer must use open_stream() instead (Task 53).
+        """
+        record, handle = self.open_stream(owner_id, file_id)
+        with handle:
+            return handle.read()
+
+    def open_stream(self, owner_id: str, file_id: str):
+        """Return (record, binary file object) for a jailed file.
+
+        Caller owns and must close the handle. Ownership and jail
+        checks are identical to read_bytes/serving_info; the file is
+        never buffered whole in memory.
+        """
+        record = self.get(owner_id, file_id)
+        path = self._checked_path(record.id, record.extension)
+        if not path.is_file():
+            raise NotFoundError("file not found")
+        return record, open(path, "rb")
+
+    def serving_info(self, owner_id: str, file_id: str) -> ServingInfo:
+        """Path + safe headers for the HTTP layer to serve one file."""
+        record = self.get(owner_id, file_id)
+        path = self._checked_path(record.id, record.extension)
+        if not path.is_file():
+            raise NotFoundError("file not found")
+        inline = ALLOWED_EXTENSIONS[record.extension][1]
+        disposition = "inline" if inline else "attachment"
+        ascii_name = (
+            record.original_name.encode("ascii", "ignore")
+            .decode("ascii")
+            .replace('"', "_")
+            .replace("\\", "_")
+            .replace(";", "_")
+            .strip()
+        ) or ("file" + record.extension)
+        headers = {
+            "Content-Type": record.content_type,
+            "Content-Length": str(record.size),
+            "Content-Disposition": (
+                f'{disposition}; filename="{ascii_name}"; '
+                f"filename*=UTF-8''{quote(record.original_name)}"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-store",
+        }
+        return ServingInfo(record=record, path=path, headers=headers)
+
+    def delete(self, owner_id: str, file_id: str) -> None:
+        """Delete an owner's file and any extracts made from it (M3).
+
+        Cascading to extracts means deleting a .zip does not leave an
+        uncharged (or charged-but-forgotten) extracted copy behind.
+        Freed quota wakes operations queued behind reservations.
+        """
+        owner_id = _validate_owner(owner_id)
+        file_id = _validate_file_id(file_id)
+        with self._lock:
+            record = self._fetch_locked(owner_id, file_id)
+            path = self._stored_path(record.id, record.extension)
+            if path.is_symlink():
+                # Remove the link itself, never follow it.
+                unlink_path: Optional[Path] = path
+            else:
+                unlink_path = self._checked_path(
+                    record.id, record.extension
+                )
+            extract_rows = self._db.execute(
+                "SELECT * FROM extracts WHERE owner_id = ? AND file_id = ?",
+                (owner_id, file_id),
+            ).fetchall()
+            extract_paths = [
+                self._extract_removal_path(row["id"])
+                for row in extract_rows
+            ]
+            self._db.execute(
+                "DELETE FROM extracts WHERE owner_id = ? AND file_id = ?",
+                (owner_id, file_id),
+            )
+            self._db.execute(
+                "DELETE FROM files WHERE id = ? AND owner_id = ?",
+                (file_id, owner_id),
+            )
+            self._db.commit()
+            self._cond.notify_all()
+        # Tree/file removal outside the lock (M2); rows are already
+        # gone, so quota is freed and the file is NotFound meanwhile.
+        if unlink_path is not None:
+            unlink_path.unlink(missing_ok=True)
+        for extract_path in extract_paths:
+            self._remove_tree(extract_path)
+
+    # -- extracts: quota-charged, TTL-cleaned (M3) ---------------------
+
+    def list_extracts(self, owner_id: str) -> list[ExtractRecord]:
+        """Live extracts for an owner, oldest first."""
+        owner_id = _validate_owner(owner_id)
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM extracts WHERE owner_id = ? "
+                "ORDER BY created_at, id",
+                (owner_id,),
+            ).fetchall()
+        return [self._extract_record(row) for row in rows]
+
+    def delete_extract(
+        self, owner_id: str, extract_id: Union[str, Path]
+    ) -> None:
+        """Delete one live extract early, freeing its quota (M3).
+
+        ``extract_id`` is the id from ``list_extracts()`` or the
+        destination path returned by ``extract_zip()``. "Not yours"
+        and "does not exist" raise the same ``NotFoundError``.
+        """
+        owner_id = _validate_owner(owner_id)
+        if isinstance(extract_id, Path):
+            extract_id = extract_id.name
+        if not isinstance(extract_id, str) \
+                or not _EXTRACT_ID_RE.match(extract_id):
+            raise NotFoundError("extract not found")
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM extracts WHERE id = ? AND owner_id = ?",
+                (extract_id, owner_id),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError("extract not found")
+            path = self._extract_removal_path(extract_id)
+            self._db.execute(
+                "DELETE FROM extracts WHERE id = ? AND owner_id = ?",
+                (extract_id, owner_id),
+            )
+            self._db.commit()
+            self._cond.notify_all()
+        self._remove_tree(path)
+
+    def cleanup_expired_extracts(
+        self, *, now: Optional[float] = None
+    ) -> int:
+        """Remove TTL-expired extracts; return how many were removed.
+
+        Cleanup policy (M3): an extract lives at most
+        ``extract_ttl_seconds`` from creation. Expired extracts are
+        swept at startup, opportunistically at the start of
+        ``store()``/``extract_zip()``, and whenever this is called
+        (e.g. from a periodic job). Rows whose directory has already
+        vanished are also dropped so their quota is freed. Removing a
+        row frees quota immediately and wakes queued operations; the
+        tree itself is deleted outside the lock.
+        """
+        return self._sweep_expired_extracts(now=now, best_effort=False)
+
+    def _sweep_expired_extracts(
+        self, *, now: Optional[float] = None, best_effort: bool
+    ) -> int:
+        moment = time.time() if now is None else now
+        try:
+            with self._lock:
+                if self._closed:
+                    return 0
+                rows = self._db.execute(
+                    "SELECT * FROM extracts WHERE expires_at <= ?",
+                    (moment,),
+                ).fetchall()
+                rows = list(rows)
+                if not best_effort:
+                    # Explicit/startup cleanup also drops rows whose
+                    # tree is already gone (crash or manual removal)
+                    # so quota is not charged for nothing. The
+                    # opportunistic sweep skips this scan so store()
+                    # stays O(expired), not O(all extracts).
+                    live_rows = self._db.execute(
+                        "SELECT * FROM extracts WHERE expires_at > ?",
+                        (moment,),
+                    ).fetchall()
+                    rows += [
+                        row for row in live_rows
+                        if not self._extract_path(row["id"]).exists()
+                        and not self._extract_path(row["id"]).is_symlink()
+                    ]
+                paths: list[Path] = []
+                for row in rows:
+                    try:
+                        paths.append(self._extract_removal_path(row["id"]))
+                    except StorageError:
+                        if not best_effort:
+                            raise
+                        # Tampered row id: drop the row (freeing
+                        # quota) but never aim deletion at a path
+                        # outside extracts/.
+                        continue
+                for row in rows:
+                    self._db.execute(
+                        "DELETE FROM extracts WHERE id = ?", (row["id"],)
+                    )
+                if rows:
+                    self._db.commit()
+                    self._cond.notify_all()
+        except (StorageError, OSError, sqlite3.Error):
+            if best_effort:
+                return 0
+            raise
+        removed = 0
+        for path in paths:
+            try:
+                self._remove_tree(path)
+                removed += 1
+            except OSError:
+                if not best_effort:
+                    raise
+                # Row already gone; the orphan tree is reconciled at
+                # next startup once it is older than the TTL.
+        return removed
+
+    def _reconcile_orphan_extracts(self) -> int:
+        """Startup only: remove stale unregistered extract dirs (M3).
+
+        A crash mid-extraction can leave a directory with no DB row
+        (hence no quota charge). At startup there is no in-flight
+        extraction in this process, so unregistered dirs older than
+        the TTL are removed; younger ones are kept in case another
+        process is mid-extraction (single-process MVP assumption).
+        """
+        with self._lock:
+            registered = {
+                row["id"]
+                for row in self._db.execute("SELECT id FROM extracts")
+            }
+        cutoff = time.time() - self.extract_ttl_seconds
+        removed = 0
+        for entry in list(self._extracts_dir.iterdir()):
+            if entry.name in registered:
+                continue
+            try:
+                if entry.lstat().st_mtime > cutoff:
+                    continue
+                self._remove_tree(entry)
+                removed += 1
+            except OSError:
+                continue
+        return removed
+
+    def extract_zip(
+        self, owner_id: str, file_id: str
+    ) -> tuple[Path, list[str]]:
+        """Safely extract an owner's .zip into a fresh jail directory.
+
+        The destination is always server-chosen
+        (``jail/extracts/<file_id>-<random>/``); callers cannot supply a
+        path. Every entry is re-validated, actual bytes written are
+        capped (headers can lie), files are created with O_EXCL and
+        0600, and no permissions/executable bits are preserved.
+        Returns (destination_dir, sorted relative file paths).
+
+        M3: the extract is charged to the owner before anything is
+        written -- declared uncompressed bytes against
+        ``max_owner_bytes``, extracted file count against
+        ``max_owner_files``, and one live-extract slot against
+        ``max_owner_extracts`` -- via the same reservation mechanism
+        as uploads, so concurrent/repeat extractions cannot over-admit
+        or fill the disk. If actual bytes exceed the declared size,
+        the reservation is grown (or the extract is rejected on
+        quota). The extract expires after ``extract_ttl_seconds``
+        (see ``cleanup_expired_extracts``) and can be freed early with
+        ``delete_extract()``. Extraction itself runs outside the
+        global lock (M2).
+        """
+        owner_id = _validate_owner(owner_id)
+        record = self.get(owner_id, file_id)
+        if record.extension != ".zip":
+            raise ValidationError("only .zip files can be extracted")
+        archive_path = self._checked_path(record.id, record.extension)
+        entries = self._validate_archive(archive_path, ".zip")
+        file_entries = [e for e in entries if not e.is_dir()]
+        # Audit2 Low 19: directories (explicit + implicit parents)
+        # are inodes too; charge them to the count quota.
+        dir_paths = set()
+        for e in entries:
+            parts = e.filename.rstrip("/").split("/")
+            depth = len(parts) if e.is_dir() else len(parts) - 1
+            for i in range(1, depth + 1):
+                dir_paths.add("/".join(parts[:i]))
+        inode_count = len(file_entries) + len(dir_paths)
+        declared_bytes = sum(e.file_size for e in file_entries)
+        deadline = time.monotonic() + self.quota_wait_seconds
+
+        self._sweep_expired_extracts(best_effort=True)
+        reservation = self._acquire_reservation(
+            owner_id, "extract",
+            needed_bytes=declared_bytes,
+            needed_file_slots=inode_count,
+            needed_extract_slots=1,
+            deadline=deadline,
+        )
+        dest: Optional[Path] = None
+        try:
+            while True:
+                extract_id = f"{record.id}-{secrets.token_hex(4)}"
+                dest = self._extracts_dir / extract_id
+                try:
+                    dest.mkdir(parents=False)
+                    break
+                except FileExistsError:
+                    continue
+            try:
+                os.chmod(dest, 0o700)
+            except OSError:
+                pass
+            dest_resolved = dest.resolve()
+            extracted: list[str] = []
+            total_written = 0
+            with zipfile.ZipFile(archive_path) as archive:
+                for entry in entries:
+                    if entry.is_dir():
+                        continue
+                    target = dest.joinpath(*entry.filename.split("/"))
+                    # Defence in depth on top of entry validation.
+                    parent = target.parent
+                    parent.mkdir(parents=True, exist_ok=True)
+                    if not parent.resolve().is_relative_to(dest_resolved):
+                        raise UnsafeArchiveError(
+                            f"entry escapes destination: {entry.filename!r}"
+                        )
+                    if target.is_symlink() or target.exists():
+                        raise UnsafeArchiveError(
+                            f"refusing to overwrite: {entry.filename!r}"
+                        )
+                    written = 0
+                    fd = os.open(
+                        target,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                        0o600,
+                    )
+                    with os.fdopen(fd, "wb") as out, \
+                            archive.open(entry) as source:
+                        while True:
+                            chunk = source.read(_CHUNK)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            total_written += len(chunk)
+                            if (
+                                written > self.max_zip_uncompressed_bytes
+                                or total_written
+                                > self.max_zip_uncompressed_bytes
+                            ):
+                                raise UnsafeArchiveError(
+                                    "extracted size exceeds cap"
+                                )
+                            if total_written > reservation.reserved_bytes:
+                                # Headers lied about the size: charge
+                                # the extra bytes or reject on quota,
+                                # before writing them (M3).
+                                self._grow_reservation(
+                                    reservation,
+                                    total_written
+                                    - reservation.reserved_bytes,
+                                    deadline,
+                                )
+                            out.write(chunk)
+                    extracted.append(entry.filename)
+
+            created_at = datetime.now(timezone.utc).isoformat()
+            expires_at = time.time() + self.extract_ttl_seconds
+            # Commit: brief lock; reservation converts to the row.
+            with self._lock:
+                if self._closed:
+                    raise StorageError("storage is closed")
+                # Source file may have been deleted mid-extraction;
+                # do not register an extract for a vanished source.
+                self._fetch_locked(owner_id, record.id)
+                try:
+                    self._db.execute(
+                        "INSERT INTO extracts (id, owner_id, file_id, "
+                        "file_count, total_bytes, created_at, expires_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            extract_id, owner_id, record.id,
+                            inode_count, total_written,
+                            created_at, expires_at,
+                        ),
+                    )
+                    self._db.commit()
+                except BaseException:
+                    self._db.rollback()
+                    raise
+                self._release_reservation_locked(reservation)
+            return dest, sorted(extracted)
+        except BaseException as exc:
+            if dest is not None:
+                try:
+                    self._remove_tree(dest)
+                except OSError:
+                    pass
+            self._release_reservation(reservation)
+            if isinstance(exc, zipfile.BadZipFile):
+                # e.g. headers lying about uncompressed size: zipfile
+                # CRC-checks actual bytes, so this fails closed with
+                # no partial tree and no quota charge.
+                raise UnsafeArchiveError(
+                    "archive content does not match its headers"
+                ) from None
+            raise

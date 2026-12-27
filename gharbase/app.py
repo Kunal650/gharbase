@@ -1,0 +1,4412 @@
+"""GharBase integration app — Wave 3 Task 17, wired further in Wave 5 Task 33.
+
+Wires the Wave 2 modules into one runnable, offline, stdlib-only app:
+
+- task10 core server  -> config.py + dashboard/ (copied); the HTTP handler
+  here is adapted from task10 server.py (security headers, JSON envelope,
+  body/header caps, path-only logs) and extended with real routes.
+- task11 auth         -> auth.py (copied unchanged)
+- task12 db-api       -> table_api.py (copied unchanged)
+- task13 storage      -> storage.py (copied unchanged)
+- task14 realtime/jobs-> realtime.py, jobs.py, scheduler.py (copied;
+  scheduler import made package-relative)
+- task16 backup       -> backup.py (copied unchanged)
+- task21 API keys     -> api_keys.py (Task 33: Authorization-header auth on
+  table routes only, scopes enforced, shown-once management routes)
+- task27 rate limit   -> rate_limit.py (Task 33: login checked BEFORE the
+  scrypt verify, upload/api presets, session idle timeout in auth.py)
+- task28 audit log    -> audit_log.py (Task 33: login, permission change,
+  key create/revoke, backup create/restore, export events; admin query)
+- task29 jobs         -> jobs.py + scheduler.py (Task 33: SQLite-persistent
+  queue/schedules in jobs.db, crash recovery on open)
+
+Wave 2 originals are NOT modified; this package is the merged copy.
+
+HTTP-layer security (the pieces Wave 2 explicitly left owed):
+- Session cookie: HttpOnly, SameSite=Lax, Path=/, Max-Age; ``Secure`` (and
+  the ``__Host-`` name prefix) whenever the app serves HTTPS (TLS socket or
+  --secure-cookies behind a TLS proxy). Plain loopback HTTP gets no Secure
+  flag, or the browser would drop the cookie.
+- CSRF: every authenticated mutation must send ``X-CSRF-Token`` equal to
+  HMAC-SHA256(config_secret, "csrf:" + session_token), handed to the client
+  in login/setup/me JSON. It rotates with the session and cannot be forged
+  cross-site. A mismatched ``Origin`` header is also refused outright.
+- Actor is built ONLY from the authenticated session row. Client-supplied
+  user ids / roles / owner fields are never read (table_api also rejects
+  owner_id in payloads as mass assignment).
+- SSE subscribe checks table read permission first; owner-only tables get
+  per-owner topics so members never receive other owners' row events.
+  Every event is additionally filtered/redacted per subscriber at
+  publish time (Task 74, audit H2: hidden columns and foreign owner_id
+  never reach a member, whoever wrote the row), streams reauthorize
+  periodically and close on permission change (audit M16), and each
+  user has a subscriber cap so one member cannot exhaust the bus.
+- Backup excludes config.json (holds the server secret) and previous
+  backups by default. Backups are still NOT encrypted (stdlib AEAD gap):
+  whoever has the file has the data, including password/session hashes.
+- No CORS headers: cross-origin browser access is denied by default.
+- Host header is checked (loopback bind serves loopback Host names only:
+  DNS-rebinding defence). X-Forwarded-For is never trusted by default --
+  the socket peer address is the only client IP (login throttling
+  included). The one exception is explicit trusted-proxy mode
+  (Task 34, proxy.py): --trusted-proxy + --allowed-host <domain> lets a
+  same-machine TLS proxy (Caddy/nginx) forward the real domain Host on
+  a loopback bind; forwarded headers then count only from a loopback
+  peer, and Secure cookies are forced on.
+- Keep-alive drain-or-close (Task 42): an error raised before the request
+  body is read (401/403/404/405/413/415/431 ...) never leaves body bytes
+  to be parsed as the next request. A known body up to the JSON cap is
+  drained after the response and the connection stays usable; anything
+  larger, chunked, or with an unparseable/duplicate Content-Length gets
+  ``Connection: close`` plus a lingering close (shutdown write, bounded
+  discard) so the client reliably reads the error, then EOF. A body on
+  GET/HEAD still closes the connection (audit M5), now with the header.
+  Parse-level failures (garbage request line, unknown method) answer a
+  JSON error with ``Connection: close`` instead of stdlib HTML.
+
+Data layout under --data:
+    config.json          server secret + bind gate (0600, never backed up)
+    gharbase.db          auth + app tables + API-key hashes (one file, WAL)
+    audit.db             hash-chained audit log (backed up)
+    jobs.db              persistent jobs + schedules (backed up, lock excl.)
+    rate.db              rate-limit events, hashed buckets (not backed up:
+                         budgets reset on restore, by design)
+    webhooks.db          webhook endpoints + delivery outbox (not backed
+                         up: re-create endpoints after restore, Task 117)
+    storage/             upload jail (files/ + metadata.sqlite3)
+    backups/             backup ZIPs created through the API/job
+    restored/            restore-by-name output, beside live data
+    restore-tmp/         restore-from-upload staging (transient)
+
+Honest limits: single process; no TLS unless cert/key supplied (or a
+same-machine TLS proxy in trusted-proxy mode, Task 34); API keys work on
+table routes only (files/events/backup/jobs/audit stay session only, and
+table permission rules still apply under a key's scope ceiling); table
+export is capped at 10,000 rows; audit-append failures are logged loudly
+but do not block the request (rate-limiter failures DO fail closed with
+503); backups are NOT encrypted (stdlib AEAD gap).
+
+Task 38 additions: admin-only backup download (path-jailed, streamed,
+not-encrypted warning header), restore-from-upload (verify first,
+explicit X-Confirm-Restore: RESTORE confirmation, safety backup of the
+live data before any swap, pre-restore copy kept under backups/,
+restored sessions revoked, all services closed/reopened around the swap
+-- never a silent overwrite), and trilingual error envelopes
+(message_hi Devanagari + message_hinglish + message_en on every error;
+see ERROR_MESSAGES). Restore-by-name (Task 33) still restores beside the
+live data into data/restored/<name> and never overwrites it; only the
+confirmed upload restore swaps live data. Rate-limit budgets reset on
+upload-restore by design (rate.db is not backed up).
+"""
+
+from __future__ import annotations
+
+import contextvars
+import hashlib
+import hmac
+import errno
+import json
+import logging
+import os
+import re
+import shutil
+import socket
+import tempfile
+import secrets
+import socket
+import sqlite3
+import ssl
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import __version__
+from .auth import (AuthConfig, AuthError, AuthService, InvalidCredentials,
+                   InvalidMfaCode, MfaAlreadyEnabled, MfaNotEnabled,
+                   PasswordPolicyError, RateLimited, ServerBusy,
+                   SetupAlreadyComplete, UserAlreadyExists)
+from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
+                     is_runtime_restore_path,
+                     restore_backup, verify_backup)
+from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
+                               EncryptedBackupError,
+                               EncryptedBackupUnavailable,
+                               WrongPasswordError, create_encrypted_backup,
+                               decrypt_backup_file, libsodium_status)
+from .board import DEFAULT_PUBLIC_DIR, build_board
+from .email_otp import EmailOtpService, OutboxTransport, transport_from_env
+from .reports import (build_report, list_reports, outbox_message,
+                      prune_reports, read_report, write_report)
+from .csv_import import (MAX_IMPORT_BYTES, CsvImportError,
+                         preview_csv)
+from .csv_export import export_columns, render_csv
+from .config import (Config, is_loopback_host, load_or_create_config,
+                     validate_bind)
+from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
+                       KeyNotLive, ScopeDenied, has_scope,
+                       revoke_all_api_keys_in_db)
+from .api_keys import NotFound as KeyNotFound
+from .api_keys import PermissionDenied as KeyPermissionDenied
+from .api_keys import RateLimited as KeyRateLimited
+from .api_keys import ValidationError as KeyValidation
+from .audit_log import AuditLog
+from .hooks import HookRegistry
+from .jobs import JobError, JobQueue
+from .proxy import (host_allowed, is_loopback_peer, resolve_client_ip,
+                    resolve_forwarded_proto, split_host_port,
+                    validate_proxy_settings)
+from .rate_limit import RateLimiter, Rule
+from dataclasses import replace as _dc_replace
+
+from .preview import preview_metadata
+from .realtime import EventBus, RealtimeError
+from .scheduler import Scheduler, SchedulerError
+from .storage import (NotFoundError as StorageNotFound,
+                      QuotaExceededError, StorageError, UploadJail)
+from .storage import ValidationError as StorageValidation
+from .table_api import (Actor, ConflictError, NotFound, PermissionDenied,
+                        TableAPI, ValidationError as TableValidation)
+from .webhooks import WebhookError, WebhookNotFound, WebhookService
+
+log = logging.getLogger("gharbase.app")
+
+DASHBOARD_DIR = Path(__file__).parent / "dashboard"
+_STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/static/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+}
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cache-Control": "no-store",
+    # No HSTS: plain HTTP on loopback must not pin the browser.
+}
+
+# Honest board (Task 43): GET /api/v1/board folds public/ledger.jsonl +
+# public/open-books.jsonl on every request (gharbase/board.py). There is
+# no placeholder figure and no typed users/revenue/cost anywhere; a
+# missing/corrupt source returns status="unavailable" with null numbers.
+
+SESSION_COOKIE = "gb_session"
+SESSION_COOKIE_SECURE = "__Host-gb_session"
+# Audit3 H1: single shared source in backup.py -- app, CLI and
+# scheduled backups exclude exactly the same secret/runtime paths
+# (config, email.db/outbox OTP state, rate.db, locks, staging trees).
+BACKUP_EXCLUDES = SHARED_BACKUP_EXCLUDES
+_BACKUP_NAME_RE = re.compile(
+    r"^gharbase-backup-(scheduled-|safety-)?[0-9TZ.\-]+\.zip$")
+# Task 66: encrypted backups sit beside plain ones in backups/.
+_ENC_BACKUP_NAME_RE = re.compile(r"^gharbase-backup-[0-9TZ.\-]+\.gbenc$")
+# Task 87: scheduled backups are plain (a stored password would defeat
+# the encryption) and carry a distinct prefix so retention pruning can
+# only ever touch scheduled files -- never manual, safety, pre-restore
+# or encrypted backups.
+_SCHEDULED_BACKUP_NAME_RE = re.compile(
+    r"^gharbase-backup-scheduled-[0-9TZ.\-]+\.zip$")
+# Audit3: safety (pre-restore) backups carry their own prefix so no
+# retention path can mistake them for manual backups.
+_SAFETY_BACKUP_NAME_RE = re.compile(
+    r"^gharbase-backup-safety-[0-9TZ.\-]+\.zip$")
+BACKUP_SCHEDULE_NAME = "backup-scheduled"
+BACKUP_SCHEDULE_JOB = "backup.scheduled"
+BACKUP_RETENTION_DEFAULT = 7
+BACKUP_RETENTION_MAX = 100
+# Task 118: scheduled Hindi summary reports (aggregates only).
+REPORT_SCHEDULE_NAME = "report-scheduled"
+REPORT_SCHEDULE_JOB = "report.scheduled"
+REPORT_RETENTION_DEFAULT = 30
+REPORT_RETENTION_MAX = 100
+_DAILY_AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+# Per-request audit context (ip + request id), set by the handler.
+_AUDIT_CTX: contextvars.ContextVar = contextvars.ContextVar(
+    "gharbase_audit_ctx", default={})
+EXPORT_MAX_ROWS = 10_000
+
+
+def session_cookie_header(token: str, *, secure: bool, max_age: int) -> str:
+    """Build the Set-Cookie value. Secure+__Host- only on HTTPS."""
+    name = SESSION_COOKIE_SECURE if secure else SESSION_COOKIE
+    parts = [f"{name}={token}", "Path=/", "HttpOnly", "SameSite=Lax",
+             f"Max-Age={max(0, int(max_age))}"]
+    if secure:
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+def clear_cookie_header(*, secure: bool) -> str:
+    return session_cookie_header("", secure=secure, max_age=0)
+
+
+# Trilingual error catalog (Task 38): code -> (message_hi, message_hinglish).
+# message_en stays the specific English detail at the raise site; hi and
+# hinglish come from here unless a call site passes something more specific,
+# so EVERY error envelope carries all three languages and message_hi is
+# always Devanagari. Unknown codes fall back to the generic pair.
+ERROR_MESSAGES = {
+    "unauthenticated": ("पहले लॉगिन करो।", "Pehle login karo."),
+    "forbidden": ("ये सिर्फ़ admin कर सकता है।",
+                  "Ye sirf admin kar sakta hai."),
+    "csrf": ("सुरक्षा जाँच fail हुई। Page फिर से खोलकर कोशिश करो।",
+             "Suraksha jaanch fail hui. Page phir se kholkar koshish karo."),
+    "host_not_allowed": ("ये पता इस server के लिए allowed नहीं है।",
+                         "Ye pata is server ke liye allowed nahi hai."),
+    "not_found": ("ये नहीं मिला।", "Ye nahi mila."),
+    "bad_request": ("Request सही नहीं है।", "Request sahi nahi hai."),
+    "bad_json": ("भेजा गया data सही JSON नहीं है।",
+                 "Bheja gaya data sahi JSON nahi hai."),
+    "bad_content_type": ("Data का प्रकार सही नहीं है।",
+                         "Data ka prakar sahi nahi hai."),
+    "body_too_large": ("भेजा गया data बहुत बड़ा है।",
+                       "Bheja gaya data bahut bada hai."),
+    "headers_too_large": ("Request बहुत बड़ी है।",
+                          "Request bahut badi hai."),
+    "method_not_allowed": ("ये तरीका allowed नहीं है।",
+                           "Ye tareeka allowed nahi hai."),
+    "validation": ("भरी गई जानकारी सही नहीं है।",
+                   "Bhari gayi jaankari sahi nahi hai."),
+    "conflict": ("ये पहले से है या अभी नहीं हो सकता।",
+                 "Ye pehle se hai ya abhi nahi ho sakta."),
+    "quota_exceeded": ("जगह की सीमा पूरी हो गई है।",
+                       "Jagah ki seema poori ho gayi hai."),
+    "rate_limited": ("बहुत ज़्यादा कोशिशें हुईं। थोड़ी देर बाद फिर कोशिश करो।",
+                     "Bahut zyada koshishein huin. Thodi der baad phir "
+                     "koshish karo."),
+    "invalid_credentials": ("ईमेल या पासवर्ड गलत है।",
+                            "Email ya password galat hai."),
+    "password_policy": ("पासवर्ड मज़बूत नहीं है। लंबा पासवर्ड चुनो।",
+                        "Password mazboot nahi hai. Lamba password chuno."),
+    "auth_error": ("लॉगिन से जुड़ी गड़बड़ हुई।",
+                   "Login se judi gadbar hui."),
+    "backup_invalid": ("Backup फ़ाइल सही नहीं है या उसमें छेड़छाड़ हुई है। "
+                       "Restore नहीं हुआ, कुछ नहीं बदला।",
+                       "Backup file sahi nahi hai ya usme chhedchhad hui "
+                       "hai. Restore nahi hua, kuch nahi badla."),
+    "backup_password_weak": (
+        "Backup password कम से कम 12 अक्षर का रखो। Password खो गया तो "
+        "backup हमेशा के लिए गया — कोई recovery नहीं है।",
+        "Backup password kam se kam 12 akshar ka rakho. Password kho "
+        "gaya to backup hamesha ke liye gaya — koi recovery nahi hai."),
+    "backup_password_wrong": (
+        "Password गलत है या backup फ़ाइल खराब/बदली हुई है। कुछ भी "
+        "restore नहीं हुआ, कुछ नहीं बदला।",
+        "Password galat hai ya backup file kharab/badli hui hai. Kuch "
+        "bhi restore nahi hua, kuch nahi badla."),
+    "backup_password_required": (
+        "ये encrypted backup है — इसका password डालो।",
+        "Ye encrypted backup hai — iska password dalo."),
+    "backup_encryption_unavailable": (
+        "इस machine पर encrypted backup नहीं बन सकता: vetted crypto "
+        "library (libsodium) नहीं मिली। Plain backup चुपके से नहीं "
+        "बनाया गया है।",
+        "Is machine par encrypted backup nahi ban sakta: vetted crypto "
+        "library (libsodium) nahi mili. Plain backup chupke se nahi "
+        "banaya gaya hai."),
+    "backup_schedule_invalid": (
+        "Backup schedule की जानकारी सही नहीं है। समय HH:MM में लिखो "
+        "(जैसे 02:30) और रखने वाले backup 1 से 100 के बीच रखो।",
+        "Backup schedule ki jaankari sahi nahi hai. Samay HH:MM me "
+        "likho (jaise 02:30) aur rakhne wale backup 1 se 100 ke "
+        "beech rakho."),
+    "report_schedule_invalid": (
+        "Report schedule की जानकारी सही नहीं है। समय HH:MM में लिखो "
+        "(जैसे 08:00) और रखने वाली report 1 से 100 के बीच रखो।",
+        "Report schedule ki jaankari sahi nahi hai. Samay HH:MM me "
+        "likho (jaise 08:00) aur rakhne wali report 1 se 100 ke "
+        "beech rakho."),
+    "confirmation_required": ("Restore से पहले पक्का करना ज़रूरी है। "
+                              "कुछ नहीं बदला।",
+                              "Restore se pehle pakka karna zaroori hai. "
+                              "Kuch nahi badla."),
+    "restore_failed": ("Restore बीच में रुक गया। पुराना data वापस रख दिया "
+                       "गया है।",
+                       "Restore beech me ruk gaya. Purana data wapas rakh "
+                       "diya gaya hai."),
+    "invalid_api_key": ("API key सही नहीं है।", "API key sahi nahi hai."),
+    "api_key_not_allowed_here": (
+        "API key यहाँ नहीं चलेगी। Login session चाहिए।",
+        "API key yahan nahi chalegi. Login session chahiye."),
+    "scope_denied": ("इस API key को ये करने की इजाज़त नहीं है।",
+                     "Is API key ko ye karne ki ijazat nahi hai."),
+    # Audit2 H1: dead keys never rotate back to life; say so plainly
+    # and point at the deliberate path (create a fresh key).
+    "api_key_revoked": (
+        "ये API key बंद (revoke) हो चुकी है, इसलिए rotate नहीं होगी। "
+        "ज़रूरत हो तो नई key बनाओ।",
+        "Ye API key band (revoke) ho chuki hai, isliye rotate nahi "
+        "hogi. Zaroorat ho to nayi key banao."),
+    "api_key_expired": (
+        "ये API key expire हो चुकी है, इसलिए rotate नहीं होगी। "
+        "ज़रूरत हो तो नई key बनाओ।",
+        "Ye API key expire ho chuki hai, isliye rotate nahi hogi. "
+        "Zaroorat ho to nayi key banao."),
+    # Task 92 TOTP MFA: second-step failures are distinct only after
+    # a correct password / inside a session, never before.
+    "mfa_invalid": (
+        "Code गलत है या expire हो गया है। Authenticator app का नया "
+        "code डालो, या recovery code इस्तेमाल करो।",
+        "Code galat hai ya expire ho gaya hai. Authenticator app ka "
+        "naya code dalo, ya recovery code istemal karo."),
+    "mfa_already_enabled": (
+        "MFA पहले से चालू है। नया authenticator लगाना है तो पहले "
+        "पुराना बंद करो (password + code)।",
+        "MFA pehle se chalu hai. Naya authenticator lagana hai to "
+        "pehle purana band karo (password + code)."),
+    "mfa_not_enabled": (
+        "MFA चालू नहीं है।",
+        "MFA chalu nahi hai."),
+    "too_many_streams": (
+        "एक साथ बहुत ज़्यादा live stream खुले हैं। कुछ बंद करके फिर "
+        "कोशिश करो।",
+        "Ek saath bahut zyada live stream khule hain. Kuch band karke "
+        "phir koshish karo."),
+    "rate_limiter_unavailable": (
+        "Server अभी request नहीं ले पा रहा। थोड़ी देर बाद कोशिश करो।",
+        "Server abhi request nahi le pa raha. Thodi der baad koshish karo."),
+    "server_busy": (
+        "Server अभी व्यस्त है — एक साथ बहुत login हो रहे हैं। "
+        "थोड़ी देर बाद फिर कोशिश करो, data सुरक्षित है।",
+        "Server abhi vyast hai — ek saath bahut login ho rahe hain. "
+        "Thodi der baad phir koshish karo, data surakshit hai."),
+    "internal": ("Server में गड़बड़ हुई।", "Server me gadbar hui."),
+    # Task 56 (old-laptop ops): disk full / RAM full are the two failures
+    # a dukaan laptop actually hits; say so plainly, with the fix, in
+    # Hindi first -- never a generic "try again shortly".
+    "disk_full": ("Disk भर गई है। कुछ पुरानी files हटाकर जगह खाली करो, "
+                  "फिर कोशिश करो। Data खराब नहीं हुआ है।",
+                  "Disk bhar gayi hai. Kuch purani files hatakar jagah "
+                  "khaali karo, phir koshish karo. Data kharab nahi "
+                  "hua hai."),
+    "memory_full": ("RAM भर गई है। दूसरे program बंद करके फिर कोशिश करो।",
+                    "RAM bhar gayi hai. Doosre program band karke phir "
+                    "koshish karo."),
+    # Task 117 webhooks: SSRF refusals say plainly what was blocked.
+    "webhook_invalid_url": (
+        "Webhook URL सही नहीं है। सिर्फ़ https:// वाला पूरा public "
+        "पता चलेगा (port 443)।",
+        "Webhook URL sahi nahi hai. Sirf https:// wala poora public "
+        "pata chalega (port 443)."),
+    "webhook_blocked_address": (
+        "Webhook किसी private/local address पर नहीं जाएगा। "
+        "Delivery रोक दी गई है।",
+        "Webhook kisi private/local address par nahi jayega. "
+        "Delivery rok di gayi hai."),
+    "webhook_validation": (
+        "Webhook की जानकारी सही नहीं है।",
+        "Webhook ki jaankari sahi nahi hai."),
+    "webhook_not_found": ("ये webhook नहीं मिला।",
+                          "Ye webhook nahi mila."),
+    "webhook_quota": (
+        "Webhook की सीमा पूरी हो गई है। पहले कोई पुराना हटाओ।",
+        "Webhook ki seema poori ho gayi hai. Pehle koi purana hatao."),
+    "webhook_disabled": (
+        "Webhook इस machine पर बंद है।",
+        "Webhook is machine par band hai."),
+    # Task 95 CSV import: specific hi/hinglish ride on the exception;
+    # these catalog pairs are the fallback for each code.
+    "csv_invalid": ("CSV फ़ाइल सही नहीं है।", "CSV file sahi nahi hai."),
+    "csv_empty": ("CSV फ़ाइल खाली है।", "CSV file khali hai."),
+    "csv_too_large": ("CSV फ़ाइल बहुत बड़ी है।",
+                      "CSV file bahut badi hai."),
+    "csv_too_many_rows": ("CSV में बहुत ज़्यादा rows हैं।",
+                          "CSV me bahut zyada rows hain."),
+    "csv_too_wide": ("CSV में बहुत ज़्यादा column हैं।",
+                     "CSV me bahut zyada column hain."),
+    "csv_bad_header": ("CSV का header सही नहीं है।",
+                       "CSV ka header sahi nahi hai."),
+    "csv_bad_mapping": ("Column mapping सही नहीं है।",
+                        "Column mapping sahi nahi hai."),
+    "csv_encoding": ("CSV फ़ाइल UTF-8 में नहीं है। Excel में 'CSV UTF-8' "
+                     "चुनकर save करो।",
+                     "CSV file UTF-8 me nahi hai. Excel me 'CSV UTF-8' "
+                     "chunkar save karo."),
+    "csv_not_csv": ("Import के लिए .csv फ़ाइल चुनो।",
+                    "Import ke liye .csv file chuno."),
+}
+_GENERIC_ERROR = ("कुछ गड़बड़ हुई। फिर कोशिश करो।",
+                  "Kuch gadbar hui. Phir koshish karo.")
+
+# Honest not-encrypted warning, all three languages (Task 38).
+BACKUP_WARNING = {
+    "warning_hi": ("Backup encrypted नहीं है: ये फ़ाइल जिसके पास गई, "
+                   "उसके पास पूरा data गया।"),
+    "warning_hinglish": ("Backup encrypted nahi hai: ye file jiske paas "
+                         "gayi, uske paas pura data gaya."),
+    "warning_en": ("Backup is NOT encrypted: whoever has this file has "
+                   "the whole data."),
+}
+# Top-level data entries a restore must never replace: the server secret,
+# previous backups (incl. the safety/pre-restore copies), and upload staging.
+# Task 66: encrypted-backup honesty note, all three languages. Shown
+# BEFORE creation in the dashboard and returned by the API.
+ENC_BACKUP_NOTE = {
+    "warning_hi": ("ये backup password से encrypted है। Password खो "
+                   "गया तो backup हमेशा के लिए गया — कोई recovery "
+                   "नहीं है। Password कहीं सुरक्षित लिखकर रखो।"),
+    "warning_hinglish": ("Ye backup password se encrypted hai. Password "
+                         "kho gaya to backup hamesha ke liye gaya — "
+                         "koi recovery nahi hai. Password kahin "
+                         "surakshit likhkar rakho."),
+    "warning_en": ("This backup is password-encrypted. A lost password "
+                   "means a lost backup — there is no recovery. Write "
+                   "the password down somewhere safe."),
+}
+# Audit3 M3: restore must say what happens to MFA, before and after.
+MFA_RESTORE_WARNING = {
+    "mfa_warning_hi": ("Restore पर MFA backup के समय की स्थिति में लौटेगा: "
+                       "सारे recovery codes बंद कर दिए जाएँगे (इस्तेमाल "
+                       "हो चुका code फिर नहीं चलेगा) और authenticator "
+                       "से login के बाद नए recovery codes बनाने होंगे। "
+                       "Phone खो चुका है तो restore से पहले सोच लें।"),
+    "mfa_warning_hinglish": ("Restore par MFA backup ke samay ki sthiti "
+                             "me lautega: saare recovery codes band kar "
+                             "diye jayenge (istemaal ho chuka code phir "
+                             "nahi chalega) aur authenticator se login "
+                             "ke baad naye recovery codes banane honge."),
+    "mfa_warning_en": ("Restore returns MFA to backup-time state: all "
+                       "recovery codes are revoked (a spent code will "
+                       "not work again) and fresh codes must be "
+                       "generated after authenticator login."),
+}
+RESTORE_PRESERVED = frozenset(
+    {"config.json", "config.json.tmp", "backups", "restore-tmp"})
+RESTORE_CONFIRMATION = "RESTORE"
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message_en: str,
+                 message_hinglish: str | None = None,
+                 message_hi: str | None = None, headers=None):
+        super().__init__(message_en)
+        self.status = status
+        self.code = code
+        self.message_en = message_en
+        catalog_hi, catalog_hinglish = ERROR_MESSAGES.get(
+            code, _GENERIC_ERROR)
+        self.message_hi = message_hi or catalog_hi
+        self.message_hinglish = message_hinglish or catalog_hinglish
+        self.headers = headers or {}
+
+
+def _err(status, code, en, hinglish=None, hi=None, headers=None):
+    return ApiError(status, code, en, hinglish, hi, headers=headers)
+
+
+def is_disk_full_error(exc: BaseException) -> bool:
+    """True for ENOSPC/EDQUOT, however the layer below wrapped it.
+
+    SQLite reports a full disk as OperationalError("database or disk
+    is full") with no errno; file writes raise OSError(ENOSPC).
+    Task 56: both must reach the user as one honest Hindi message.
+    """
+    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC,
+                                                 errno.EDQUOT):
+        return True
+    if isinstance(exc, sqlite3.OperationalError):
+        msg = str(exc).lower()
+        if "disk is full" in msg or "database or disk is full" in msg:
+            return True
+    # A layer below may have wrapped/masked it; walk the chain.
+    cause = exc.__cause__ or exc.__context__
+    return cause is not None and cause is not exc and \
+        is_disk_full_error(cause)
+
+
+def disk_full_error() -> ApiError:
+    return _err(507, "disk_full",
+                "Disk is full. Free some space, then try again. "
+                "Existing data was not changed.")
+
+
+class GharBaseApp:
+    """One process: config + auth + tables + storage + realtime + jobs."""
+
+    def __init__(self, data_dir: str | Path, *, host: str = "127.0.0.1",
+                 port: int = 8765, secure_cookies: bool = False,
+                 tls_cert: str | None = None, tls_key: str | None = None,
+                 auth_config: AuthConfig | None = None,
+                 heartbeat_seconds: float = 15.0,
+                 sse_reauthorize_seconds: float = 30.0,
+                 sse_max_subscribers_per_user: int = 20,
+                 max_file_bytes: int = 10 * 1024 * 1024,
+                 rate_rules: dict[str, Rule] | None = None,
+                 trusted_proxy: bool = False,
+                 allowed_hosts=(),
+                 allow_unsafe_proxy_bind: bool = False,
+                 max_backup_upload_bytes: int = 256 * 1024 * 1024,
+                 public_dir: str | Path | None = None,
+                 email_env: dict | None = None,
+                 webhook_transport=None, webhook_resolver=None):
+        # Task 34 gate first: unsafe proxy settings refuse before any
+        # file or socket is touched.
+        self.allowed_hosts = validate_proxy_settings(
+            trusted_proxy=trusted_proxy, allowed_hosts=allowed_hosts,
+            tls_cert=tls_cert, host=host,
+            allow_unsafe_proxy_bind=allow_unsafe_proxy_bind)
+        self.trusted_proxy = bool(trusted_proxy)
+        self.allow_unsafe_proxy_bind = bool(allow_unsafe_proxy_bind)
+        # Audit2 M15: board cache, keyed on source file identity
+        # (mtime_ns + size). Generated truth is preserved: any change
+        # to either hash-chained source rebuilds and re-verifies.
+        self._board_cache_lock = threading.Lock()
+        self._board_cache_key = None
+        self._board_cache_value: dict | None = None
+        # Operator/test overrides for rate-limit presets, per surface.
+        self.rate_rules = dict(rate_rules or {})
+        self._closed = False
+        # Board sources (ledger.jsonl + open-books.jsonl). Defaults to
+        # the public/ directory shipped beside the package; tests and
+        # deployments may point it elsewhere. Missing files make the
+        # board honestly unavailable, never zero-by-default.
+        self.public_dir = (Path(public_dir) if public_dir is not None
+                           else DEFAULT_PUBLIC_DIR)
+        self.config: Config = load_or_create_config(data_dir, host=host,
+                                                    port=port)
+        self.data_dir = Path(data_dir)
+        self.db_path = self.data_dir / "gharbase.db"
+        self.backups_dir = self.data_dir / "backups"
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
+        self.reports_dir = self.data_dir / "reports"
+        if sse_reauthorize_seconds <= 0:
+            raise ValueError("sse_reauthorize_seconds must be > 0")
+        if sse_max_subscribers_per_user < 1:
+            raise ValueError("sse_max_subscribers_per_user must be >= 1")
+        self.heartbeat_seconds = heartbeat_seconds
+        self.sse_reauthorize_seconds = sse_reauthorize_seconds
+        self.sse_max_subscribers_per_user = sse_max_subscribers_per_user
+        self._auth_config = auth_config
+        # Task 117: injectable for tests (fake transport/resolver,
+        # no real external call ever in the suite).
+        self._webhook_transport = webhook_transport
+        self._webhook_resolver = webhook_resolver
+        self._max_file_bytes = max_file_bytes
+        self.max_backup_upload_bytes = max_backup_upload_bytes
+        # Trusted-proxy mode forces Secure cookies: the proxy
+        # terminates TLS, so the browser side is HTTPS even though
+        # this socket is plain HTTP on loopback.
+        self.secure_cookies = bool(secure_cookies or tls_cert
+                                   or self.trusted_proxy)
+
+        # Auth and app tables share one SQLite file (separate connections,
+        # WAL): one snapshot in the backup covers both consistently.
+        self.auth = AuthService(str(self.db_path), auth_config)
+        self.tables = TableAPI(str(self.db_path))
+        self.storage = UploadJail(self.data_dir / "storage",
+                                  served_dirs=[DASHBOARD_DIR],
+                                  max_file_bytes=max_file_bytes)
+        # Audit H2: the public-bind gate reads the AUTH store (an admin
+        # with a strong password), never a config flag. Refuse before
+        # opening any socket; close what we opened on refusal.
+        try:
+            validate_bind(self.config,
+                          has_strong_admin=self.auth.has_strong_admin())
+        except Exception:
+            self.auth.close()
+            self.tables.close()
+            self.storage.close()
+            raise
+        self.bus = EventBus(
+            max_subscribers_per_user=sse_max_subscribers_per_user)
+        # Task 33 wiring: audit log, rate limiter, API keys, persistent jobs.
+        self.audit = AuditLog(str(self.data_dir / "audit.db"))
+        self.limiter = RateLimiter(str(self.data_dir / "rate.db"))
+        self.api_keys = ApiKeyService(str(self.db_path),
+                                      audit_fn=self._api_key_audit)
+        self.jobs = JobQueue(str(self.data_dir / "jobs.db"))
+        # Task 93: email/OTP. Default transport is the local outbox
+        # (nothing leaves the machine); SMTP only via GHARBASE_* env,
+        # credentials env-only, misconfiguration fails closed here.
+        self._email_env = dict(os.environ) if email_env is None \
+            else dict(email_env)
+        _env = self._email_env
+        self.email_otp = EmailOtpService(
+            self.data_dir / "email.db",
+            transport_from_env(_env, self.data_dir / "outbox"),
+            secret=self.config.secret,
+            sender=(_env.get("GHARBASE_EMAIL_FROM")
+                    or "gharbase" + "@" + "localhost").strip(),
+            audit_fn=self._email_audit)
+        # Task 117: webhook outbox. No endpoint configured = no
+        # outbound call ever; GHARBASE_WEBHOOKS_DISABLED=1 turns
+        # the whole surface off (offline promise kill switch).
+        self.webhooks = WebhookService(
+            self.data_dir / "webhooks.db",
+            server_secret=self.config.secret,
+            audit_fn=self._webhook_audit,
+            transport=webhook_transport,
+            resolver=webhook_resolver,
+            enabled=os.environ.get(
+                "GHARBASE_WEBHOOKS_DISABLED", "") != "1")
+        self.scheduler = Scheduler(self.jobs)
+        # Task 109: hooks. Operator-code registration only (app.hooks
+        # .register in the embedding process); no route/dashboard/DB
+        # path can supply hook code. Empty by default.
+        self.hooks = HookRegistry(audit_fn=self._hook_audit)
+        self._register_jobs()
+        # Serialises mutations so a backup never races an upload/insert.
+        self._write_lock = threading.RLock()
+        self.started_at = time.monotonic()
+        self._background_started = False
+
+        handler = _make_handler(self)
+        self.server = _Server((self.config.host, self.config.port), handler)
+        if tls_cert:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(tls_cert, tls_key)
+            self.server.socket = ctx.wrap_socket(self.server.socket,
+                                                 server_side=True)
+        self._thread: threading.Thread | None = None
+
+    def board(self) -> dict:
+        """Honest board, cached on source identity (Audit2 M15).
+
+        Folding + hash-verifying the full ledger/books on every
+        unauthenticated request is a CPU sink that grows toward
+        10,000 entries. The cache key is (mtime_ns, size) of both
+        source files, so any append/edit/truncate rebuilds and
+        re-verifies before a number is shown; a missing file keys as
+        None and rebuilds to the honest unavailable shape. Callers get
+        a deep copy so nobody can mutate the cached truth.
+        """
+        import copy as _copy
+        key = []
+        for name in ("ledger.jsonl", "open-books.jsonl"):
+            try:
+                st = (self.public_dir / name).stat()
+                key.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                key.append(None)
+        key = tuple(key)
+        with self._board_cache_lock:
+            if self._board_cache_value is None \
+                    or key != self._board_cache_key:
+                self._board_cache_value = build_board(self.public_dir)
+                self._board_cache_key = key
+            return _copy.deepcopy(self._board_cache_value)
+
+    def disk_low(self, threshold_bytes: int = 200 * 1024 * 1024) -> bool:
+        """True when the data disk has <200 MB free (doctor FAIL line).
+
+        Unknown (stat fails) reports False: health must never invent a
+        warning it cannot measure.
+        """
+        try:
+            return shutil.disk_usage(self.data_dir).free < threshold_bytes
+        except OSError:
+            return False
+
+    # -- lifecycle ---------------------------------------------------------
+    @property
+    def host(self) -> str:
+        return self.server.server_address[0]
+
+    @property
+    def port(self) -> int:
+        return self.server.server_address[1]
+
+    @property
+    def url(self) -> str:
+        if self.trusted_proxy:
+            # Public address is the proxy's domain, not the loopback
+            # bind the proxy forwards to.
+            return f"https://{self.allowed_hosts[0]}"
+        scheme = "https" if self.secure_cookies else "http"
+        return f"{scheme}://{self.host}:{self.port}"
+
+    @property
+    def uptime_seconds(self) -> float:
+        return round(time.monotonic() - self.started_at, 3)
+
+    def start(self) -> None:
+        """Serve in a background thread (tests, embedding)."""
+        self._thread = threading.Thread(target=self.server.serve_forever,
+                                        kwargs={"poll_interval": 0.05},
+                                        daemon=True, name="gharbase-http")
+        self._thread.start()
+
+    def start_background(self) -> None:
+        """Job worker + scheduler (serve() calls this; tests opt in)."""
+        if self._background_started:
+            return
+        self.jobs.start_worker()
+        # ensure_* (not add_*): persisted schedules keep their next_run
+        # across restarts instead of being re-armed or duplicated.
+        self.scheduler.ensure_interval("sessions-cleanup-hourly",
+                                       "sessions.cleanup", 3600)
+        self.scheduler.ensure_interval("rate-limit-prune-daily",
+                                       "rate_limit.prune", 86400)
+        self.scheduler.ensure_interval("email-otp-prune-daily",
+                                       "email_otp.prune", 86400)
+        # Task 117: webhook outbox drain + daily history prune.
+        self.scheduler.ensure_interval("webhooks-deliver",
+                                       "webhooks.deliver", 30)
+        self.scheduler.ensure_interval("webhooks-prune-daily",
+                                       "webhooks.prune", 86400)
+        self.scheduler.start()
+        self._background_started = True
+
+    def stop(self) -> None:
+        if self._background_started:
+            self.scheduler.stop()
+            self.jobs.stop_worker()
+            self._background_started = False
+        self.server.shutdown()
+        self.server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.jobs.close()  # stops worker, releases owner lock; rows persist
+        self.webhooks.close()
+        self.email_otp.close()
+        self.api_keys.close()
+        self.limiter.close()
+        self.audit.close()
+        self.auth.close()
+        self.tables.close()
+        self.storage.close()
+
+    # -- audit + rate limiting (Task 33) ------------------------------------
+    def audit_event(self, actor: str, action: str, result: str,
+                    target: str = "", details: dict | None = None) -> None:
+        """Append to the hash-chained audit log. Never raises into the
+        request path: a broken audit DB is logged loudly instead (the
+        honest limit is stated in the module docstring)."""
+        ctx = _AUDIT_CTX.get()
+        try:
+            self.audit.append(actor=actor or "anonymous", action=action,
+                              result=result, target=target,
+                              ip=ctx.get("ip", ""),
+                              request_id=ctx.get("rid"),
+                              details=details or {})
+        except Exception:
+            log.exception("audit append failed action=%s", action)
+
+    def _hook_audit(self, result: dict) -> None:
+        # Task 109: result carries no row contents by construction.
+        status = result.get("status", "error")
+        self.audit_event(
+            "system:hooks", "hook.dispatch",
+            "success" if status == "ok" else "error",
+            target=f"table:{result.get('table', '')}",
+            details={"hook": result.get("hook"),
+                     "event": result.get("event"),
+                     "row_id": result.get("row_id"),
+                     "status": status,
+                     "actor": result.get("actor", ""),
+                     "depth": result.get("depth", 0),
+                     "error_type": result.get("error_type"),
+                     "duration_ms": result.get("duration_ms")})
+
+    def _email_audit(self, event: dict) -> None:
+        # Task 93: event carries no code/body/address by construction.
+        self.audit_event("system:email", event.get("event", "email"),
+                         event.get("result", "success"),
+                         details={"purpose": event.get("purpose", ""),
+                                  "transport": event.get("transport", "")})
+
+    def _webhook_audit(self, event: dict) -> None:
+        # Task 117: event carries host/event/table/status only --
+        # never URL query, payload, row values or secret (by
+        # construction in webhooks.py; audit redactor is belt+braces).
+        action = event.get("event", "webhook")
+        details = {k: event[k] for k in
+                   ("host", "table", "delivery_event", "attempt",
+                    "status_code", "error", "reason", "pending_dropped",
+                    "outcome", "next_attempt_at")
+                   if k in event}
+        self.audit_event(event.get("actor") or "system:webhooks",
+                         action, event.get("result", "success"),
+                         target=str(event.get("endpoint_id", "")),
+                         details=details)
+
+    def _api_key_audit(self, event: dict) -> None:
+        action = {"api_key.created": "api_key.create",
+                  "api_key.revoked": "api_key.revoke",
+                  "api_key.rotated": "api_key.create",
+                  # Audit2 H1: a refused dead-key rotate is audited as
+                  # denied, never dressed up as a successful create.
+                  "api_key.rotate_denied": "api_key.rotate"}.get(
+                      event.get("event"), "api_key.create")
+        self.audit_event(
+            f"user:{event.get('actor_id')}", action,
+            event.get("result", "success"),
+            target=str(event.get("key_id", "")),
+            details={"event": event.get("event"),
+                     "owner_id": event.get("owner_id"),
+                     "prefix": event.get("prefix"),
+                     "scopes": event.get("scopes")})
+
+    def rate_check(self, surface: str, *, ip: str | None = None,
+                   user_id=None) -> None:
+        """Consume one rate-limit slot or raise 429. Fail CLOSED (503) if
+        the limiter itself errors: never silently unlimited."""
+        try:
+            decision = self.limiter.check_request(
+                surface, ip=ip, user_id=user_id,
+                rule=self.rate_rules.get(surface))
+        except Exception as exc:
+            # Task 56: a full disk makes the limiter DB unwritable and
+            # (fail-closed) blocks every request. Say DISK FULL in
+            # Hindi, not "try again shortly" -- waiting fixes nothing.
+            if is_disk_full_error(exc):
+                log.warning("rate limiter blocked by full disk "
+                            "surface=%s", surface)
+                raise disk_full_error() from None
+            log.exception("rate limiter error surface=%s", surface)
+            raise _err(503, "rate_limiter_unavailable",
+                       "Rate limiter unavailable; try again shortly.") from None
+        if not decision.allowed:
+            raise _err(429, "rate_limited",
+                       "Too many requests. Thoda ruko, phir try karo.",
+                       headers=decision.headers())
+
+    def issue_setup_token_if_needed(self) -> str | None:
+        """One-time first-admin token for the local console, or None."""
+        if self.auth.needs_first_admin_setup():
+            return self.auth.issue_first_admin_setup_token()
+        return None
+
+    # -- jobs (admin-registered in code only; never user-named code) -------
+    def _register_jobs(self) -> None:
+        self.jobs.register("sessions.cleanup",
+                           lambda payload: {"removed":
+                                            self.auth.cleanup_expired_sessions()})
+        self.jobs.register("backup.create",
+                           lambda payload: self.create_backup_file(
+                               actor="system:job"))
+        # Task 87: scheduled backup. Payload carries only the retention
+        # count -- never a password (see backup_schedule_status).
+        self.jobs.register(BACKUP_SCHEDULE_JOB,
+                           lambda payload: self.run_scheduled_backup(payload))
+        # Task 118: scheduled Hindi summary report. Payload carries
+        # only cadence/retention/delivery flag -- never a recipient
+        # address (resolved to the first active admin at run time).
+        self.jobs.register(REPORT_SCHEDULE_JOB,
+                           lambda payload: self.run_scheduled_report(payload))
+        self.jobs.register("rate_limit.prune",
+                           lambda payload: {"pruned": self.limiter.prune()})
+        self.jobs.register("email_otp.prune",
+                           lambda payload: self.email_otp.prune())
+        # Task 117: outbox drain. Payload is empty by design -- the
+        # delivery rows themselves are the queue (webhooks.db).
+        self.jobs.register("webhooks.deliver",
+                           lambda payload: self.webhooks.deliver_due())
+        self.jobs.register("webhooks.prune",
+                           lambda payload: self.webhooks.prune())
+
+    # -- backup --------------------------------------------------------------
+    def _checkpoint(self, db_file: Path) -> None:
+        # Flush WAL into the main file so the storage metadata DB (copied as
+        # a regular file) is consistent; gharbase.db itself is snapshotted
+        # through the SQLite backup API inside create_backup.
+        conn = sqlite3.connect(str(db_file))
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
+
+    def create_backup_file(self, actor: str = "system", *,
+                           scheduled: bool = False,
+                           safety: bool = False,
+                           retention: int | None = None) -> dict:
+        pruned: list[str] = []
+        prune_errors: list[str] = []
+        try:
+            with self._write_lock:
+                self._checkpoint_all()
+                stamp = datetime.now(timezone.utc).strftime(
+                    "%Y%m%dT%H%M%S.%fZ")
+                prefix = ("gharbase-backup-scheduled-" if scheduled
+                          else "gharbase-backup-safety-" if safety
+                          else "gharbase-backup-")
+                name = f"{prefix}{stamp}.zip"
+                manifest = create_backup(self.data_dir, self.db_path,
+                                         self.backups_dir / name,
+                                         exclude=BACKUP_EXCLUDES)
+                if scheduled and retention is not None:
+                    pruned, prune_errors = self._prune_scheduled_backups(
+                        retention, keep_name=name)
+        except Exception:
+            self.audit_event(actor, "backup.create", "error",
+                             details={"scheduled": scheduled})
+            raise
+        # Audit2 Low 19 + Task 87 retention, scoped so neither
+        # overrides the other: scheduled backups are governed only
+        # by the admin-chosen schedule retention (1-100, pruned
+        # above); other server-made (manual) backups are capped at
+        # the newest 20 so repeated creation cannot fill the disk.
+        # Encrypted/safety/pre-restore files are never touched here.
+        manual_pruned = 0
+        # Audit3: a scheduled run must never prune manual/safety
+        # backups; the manual newest-20 cap applies only when a
+        # manual backup is created, and safety files are excluded.
+        made = [] if (scheduled or safety) else sorted(
+            q for q in self.backups_dir.glob("gharbase-backup-*.zip")
+            if not _SCHEDULED_BACKUP_NAME_RE.match(q.name)
+            and not _SAFETY_BACKUP_NAME_RE.match(q.name))
+        for old in made[:-20]:
+            try:
+                old.unlink()
+                manual_pruned += 1
+            except OSError:
+                pass
+        self.audit_event(actor, "backup.create", "success", target=name,
+                         details={"file_count": manifest["file_count"],
+                                  "total_bytes": manifest["total_bytes"],
+                                  "encrypted": False,
+                                  "scheduled": scheduled,
+                                  "retention_pruned": manual_pruned,
+                                  "pruned_count": len(pruned),
+                                  "prune_errors": prune_errors})
+        result = {"filename": name, "file_count": manifest["file_count"],
+                  "total_bytes": manifest["total_bytes"],
+                  "created_at": manifest["created_at"],
+                  "encrypted": False, "scheduled": scheduled,
+                  **BACKUP_WARNING}
+        if scheduled:
+            result["retention"] = retention
+            result["pruned"] = pruned
+            result["prune_errors"] = prune_errors
+        return result
+
+    # -- backup schedule (Task 87) ---------------------------------------
+    # The schedule row in jobs.db is the single source of truth: it
+    # survives restarts and travels inside backups like every other
+    # schedule. Scheduled backups are PLAIN on purpose: encrypting
+    # them would need the password stored on this machine, and a
+    # password stored beside the data defeats the encryption. The
+    # dashboard says so in Hindi before the admin enables anything;
+    # password-encrypted backup stays a manual, opt-in action.
+    def _prune_scheduled_backups(self, retention: int, *,
+                                 keep_name: str | None = None):
+        """Delete oldest scheduled backups beyond ``retention``.
+
+        Only ``gharbase-backup-scheduled-*.zip`` files are candidates:
+        manual, safety, pre-restore and encrypted backups are never
+        pruned. Returns (pruned_names, error_names)."""
+        files = [p for p in self.backups_dir.glob("*.zip")
+                 if _SCHEDULED_BACKUP_NAME_RE.match(p.name)
+                 and p.is_file() and not p.is_symlink()]
+        files.sort(key=lambda p: (p.stat().st_mtime, p.name))
+        if keep_name:  # clock skew must never delete the just-made file
+            files.sort(key=lambda p: p.name == keep_name)
+        excess = files[:-retention] if len(files) > retention else []
+        pruned, errors = [], []
+        for path in excess:
+            try:
+                path.unlink()
+                pruned.append(path.name)
+            except OSError:
+                log.exception("scheduled backup prune failed file=%s",
+                              path.name)
+                errors.append(path.name)
+        return pruned, errors
+
+    @staticmethod
+    def _validate_retention(value) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (1 <= value <= BACKUP_RETENTION_MAX):
+            raise _err(400, "backup_schedule_invalid",
+                       "Retention must be a whole number from 1 to "
+                       f"{BACKUP_RETENTION_MAX}.")
+        return value
+
+    def run_scheduled_backup(self, payload: dict | None) -> dict:
+        """Job body for backup.scheduled. A tampered payload (e.g. from
+        a restored jobs.db) fails loudly instead of pruning wrongly."""
+        payload = payload or {}
+        retention = payload.get("retention", BACKUP_RETENTION_DEFAULT)
+        if isinstance(retention, bool) or not isinstance(retention, int) \
+                or not (1 <= retention <= BACKUP_RETENTION_MAX):
+            raise ValueError(
+                f"invalid scheduled-backup retention {retention!r}")
+        result = self.create_backup_file(actor="system:schedule",
+                                         scheduled=True,
+                                         retention=retention)
+        if result["prune_errors"]:
+            # Backup exists but retention failed: fail the job so the
+            # failure is visible in status, not buried in a result.
+            raise OSError("scheduled backup created but old backups "
+                          "could not be pruned: "
+                          + ", ".join(result["prune_errors"]))
+        return result
+
+    def _backup_schedule_row(self) -> dict | None:
+        # Internal read for the admin-only schedule status: the
+        # payload is the schedule settings themselves, so opt in
+        # explicitly (Audit2 Low 8 redacts payloads by default).
+        for sched in self.scheduler.list_schedules(include_payload=True):
+            if sched["name"] == BACKUP_SCHEDULE_NAME:
+                return sched
+        return None
+
+    def backup_schedule_status(self) -> dict:
+        row = self._backup_schedule_row()
+        payload = (row or {}).get("payload") or {}
+        cadence = payload.get("cadence") or (
+            "weekly" if row and row["interval_seconds"] else "daily")
+        retention = payload.get("retention", BACKUP_RETENTION_DEFAULT)
+        if isinstance(retention, bool) or not isinstance(retention, int):
+            retention = BACKUP_RETENTION_DEFAULT
+        files = sorted(
+            (p for p in self.backups_dir.glob("*.zip")
+             if _SCHEDULED_BACKUP_NAME_RE.match(p.name) and p.is_file()),
+            key=lambda p: (p.stat().st_mtime, p.name))
+        last_backup = None
+        if files:
+            newest = files[-1]
+            stat = newest.stat()
+            last_backup = {
+                "filename": newest.name,
+                "size_bytes": stat.st_size,
+                "created_at": datetime.fromtimestamp(
+                    stat.st_mtime, timezone.utc).isoformat(),
+            }
+        runs = [j for j in self.jobs.list_jobs(limit=200)
+                if j["name"] == BACKUP_SCHEDULE_JOB]
+        failures = [
+            {"id": j["id"], "status": j["status"],
+             "attempts": j["attempts"],
+             "finished_at": j["finished_at"],
+             "last_error": j["last_error"]}
+            for j in runs
+            if j["status"] == "dead"
+            or (j["last_error"] and j["status"] != "done")][:5]
+        last_run = None
+        if runs:
+            j = runs[0]
+            last_run = {"id": j["id"], "status": j["status"],
+                        "attempts": j["attempts"],
+                        "created_at": j["created_at"],
+                        "finished_at": j["finished_at"],
+                        "last_error": j["last_error"]}
+        enabled = bool(row and row["enabled"])
+        return {
+            "enabled": enabled,
+            "cadence": cadence,
+            "daily_at": payload.get("daily_at")
+                        or (row or {}).get("daily_at") or "02:30",
+            "weekday": payload.get("weekday", 0),
+            "retention": retention,
+            "next_run": row["next_run"] if enabled else None,
+            "last_fired": (row or {}).get("last_fired"),
+            "last_backup": last_backup,
+            "scheduled_count": len(files),
+            "scheduled_total_bytes": sum(p.stat().st_size for p in files),
+            "last_run": last_run,
+            "recent_failures": failures,
+            "encrypted": False,
+            **BACKUP_WARNING,
+            "note_hi": ("Schedule वाला backup password से encrypted "
+                        "नहीं होता: password machine पर रखना पड़ेगा, "
+                        "और रखा हुआ password encryption को बेकार कर "
+                        "देता है। Encrypted backup ऊपर से खुद बनाओ।"),
+            "note_hinglish": ("Schedule wala backup password se "
+                              "encrypted nahi hota: password machine "
+                              "par rakhna padega, aur rakha hua "
+                              "password encryption ko bekaar kar deta "
+                              "hai. Encrypted backup upar se khud "
+                              "banao."),
+            "note_en": ("Scheduled backups are not password-encrypted: "
+                        "the password would have to be stored on this "
+                        "machine, which defeats the encryption. Make "
+                        "encrypted backups manually above."),
+        }
+
+    def set_backup_schedule(self, settings: dict, *,
+                            actor: str = "admin") -> dict:
+        """Create/replace/disable the backup schedule (admin only at
+        the HTTP layer). Retention pruning applies on save too, so
+        lowering the count takes effect immediately and visibly."""
+        if not isinstance(settings, dict):
+            raise _err(400, "backup_schedule_invalid",
+                       "Schedule settings must be an object.")
+        enabled = settings.get("enabled")
+        if not isinstance(enabled, bool):
+            raise _err(400, "backup_schedule_invalid",
+                       "enabled must be true or false.")
+        cadence = settings.get("cadence", "daily")
+        if cadence not in ("daily", "weekly"):
+            raise _err(400, "backup_schedule_invalid",
+                       "cadence must be 'daily' or 'weekly'.")
+        daily_at = settings.get("daily_at", "02:30")
+        match = _DAILY_AT_RE.match(daily_at or "")
+        if not match:
+            raise _err(400, "backup_schedule_invalid",
+                       "daily_at must be 'HH:MM' 24h, e.g. '02:30'.")
+        weekday = settings.get("weekday", 0)
+        if isinstance(weekday, bool) or not isinstance(weekday, int) \
+                or not (0 <= weekday <= 6):
+            raise _err(400, "backup_schedule_invalid",
+                       "weekday must be 0 (Monday) to 6 (Sunday).")
+        retention = self._validate_retention(
+            settings.get("retention", BACKUP_RETENTION_DEFAULT))
+        payload = {"retention": retention, "cadence": cadence,
+                   "daily_at": daily_at, "weekday": weekday}
+        try:
+            if self._backup_schedule_row() is not None:
+                self.scheduler.remove_schedule(BACKUP_SCHEDULE_NAME)
+            if cadence == "daily":
+                self.scheduler.add_daily(
+                    BACKUP_SCHEDULE_NAME, BACKUP_SCHEDULE_JOB, daily_at,
+                    payload, start_at=datetime.now().astimezone())
+            else:
+                # Weekly = 7-day interval anchored so the first run is
+                # the next chosen weekday at the chosen local time.
+                now = datetime.now().astimezone()
+                first = now.replace(hour=int(match.group(1)),
+                                    minute=int(match.group(2)),
+                                    second=0, microsecond=0)
+                first += timedelta(days=(weekday - now.weekday()) % 7)
+                if first <= now:
+                    first += timedelta(days=7)
+                self.scheduler.add_interval(
+                    BACKUP_SCHEDULE_NAME, BACKUP_SCHEDULE_JOB,
+                    7 * 24 * 3600, payload,
+                    start_at=first - timedelta(days=7))
+            if not enabled:
+                self.scheduler.set_enabled(BACKUP_SCHEDULE_NAME, False)
+        except SchedulerError as exc:
+            raise _err(400, "backup_schedule_invalid", str(exc)) from exc
+        with self._write_lock:
+            pruned, prune_errors = self._prune_scheduled_backups(retention)
+        self.audit_event(actor, "backup.schedule", "success",
+                         target=BACKUP_SCHEDULE_NAME,
+                         details={**payload, "enabled": enabled,
+                                  "pruned_count": len(pruned),
+                                  "prune_errors": prune_errors})
+        status = self.backup_schedule_status()
+        status["pruned"] = pruned
+        status["prune_errors"] = prune_errors
+        return status
+
+    def run_backup_schedule_now(self, *, actor: str = "admin") -> dict:
+        """Enqueue one scheduled-style backup immediately (same job,
+        same retention), whether or not the schedule is enabled."""
+        status = self.backup_schedule_status()
+        job_id = self.jobs.enqueue(
+            BACKUP_SCHEDULE_JOB, {"retention": status["retention"],
+                                  "cadence": status["cadence"],
+                                  "daily_at": status["daily_at"],
+                                  "weekday": status["weekday"],
+                                  "manual": True})
+        self.audit_event(actor, "backup.schedule.run", "success",
+                         target=f"job:{job_id}",
+                         details={"retention": status["retention"]})
+        return {"job_id": job_id, "schedule": status}
+
+    # -- scheduled Hindi summary reports (Task 118) --------------------
+    # Aggregates only (gharbase/reports.py): counts, new/updated rows,
+    # backup status. No row contents, emails, file names or owner ids
+    # ever enter a report, its audit entry, or the job result. The
+    # schedule row in jobs.db is the source of truth, like backups.
+    # Delivery is dashboard + optional LOCAL outbox .eml; a report is
+    # never sent over SMTP by itself, even if SMTP is configured.
+    def _report_schedule_row(self) -> dict | None:
+        for sched in self.scheduler.list_schedules(include_payload=True):
+            if sched["name"] == REPORT_SCHEDULE_NAME:
+                return sched
+        return None
+
+    @staticmethod
+    def _validate_report_settings(settings) -> dict:
+        if not isinstance(settings, dict):
+            raise _err(400, "report_schedule_invalid",
+                       "Report settings must be an object.")
+        enabled = settings.get("enabled")
+        if not isinstance(enabled, bool):
+            raise _err(400, "report_schedule_invalid",
+                       "enabled must be true or false.")
+        cadence = settings.get("cadence", "daily")
+        if cadence not in ("daily", "weekly"):
+            raise _err(400, "report_schedule_invalid",
+                       "cadence must be 'daily' or 'weekly'.")
+        daily_at = settings.get("daily_at", "08:00")
+        if not _DAILY_AT_RE.match(daily_at or ""):
+            raise _err(400, "report_schedule_invalid",
+                       "daily_at must be 'HH:MM' 24h, e.g. '08:00'.")
+        weekday = settings.get("weekday", 0)
+        if isinstance(weekday, bool) or not isinstance(weekday, int) \
+                or not (0 <= weekday <= 6):
+            raise _err(400, "report_schedule_invalid",
+                       "weekday must be 0 (Monday) to 6 (Sunday).")
+        retention = settings.get("retention", REPORT_RETENTION_DEFAULT)
+        if isinstance(retention, bool) or not isinstance(retention, int) \
+                or not (1 <= retention <= REPORT_RETENTION_MAX):
+            raise _err(400, "report_schedule_invalid",
+                       "Retention must be a whole number from 1 to "
+                       f"{REPORT_RETENTION_MAX}.")
+        deliver = settings.get("deliver_outbox", False)
+        if not isinstance(deliver, bool):
+            raise _err(400, "report_schedule_invalid",
+                       "deliver_outbox must be true or false.")
+        return {"enabled": enabled, "cadence": cadence,
+                "daily_at": daily_at, "weekday": weekday,
+                "retention": retention, "deliver_outbox": deliver}
+
+    def report_schedule_status(self) -> dict:
+        row = self._report_schedule_row()
+        payload = (row or {}).get("payload") or {}
+        cadence = payload.get("cadence") or (
+            "weekly" if row and row["interval_seconds"] else "daily")
+        retention = payload.get("retention", REPORT_RETENTION_DEFAULT)
+        if isinstance(retention, bool) or not isinstance(retention, int) \
+                or not (1 <= retention <= REPORT_RETENTION_MAX):
+            retention = REPORT_RETENTION_DEFAULT
+        history = list_reports(self.reports_dir)
+        latest = read_report(self.reports_dir, history[0]["filename"]) \
+            if history else None
+        runs = [j for j in self.jobs.list_jobs(limit=200)
+                if j["name"] == REPORT_SCHEDULE_JOB]
+        failures = [
+            {"id": j["id"], "status": j["status"],
+             "attempts": j["attempts"],
+             "finished_at": j["finished_at"],
+             "last_error": j["last_error"]}
+            for j in runs
+            if j["status"] == "dead"
+            or (j["last_error"] and j["status"] != "done")][:5]
+        enabled = bool(row and row["enabled"])
+        return {
+            "enabled": enabled,
+            "cadence": cadence,
+            "daily_at": payload.get("daily_at")
+                        or (row or {}).get("daily_at") or "08:00",
+            "weekday": payload.get("weekday", 0),
+            "retention": retention,
+            "deliver_outbox": bool(payload.get("deliver_outbox")),
+            "next_run": row["next_run"] if enabled else None,
+            "last_fired": (row or {}).get("last_fired"),
+            "latest": latest,
+            "history": history,
+            "recent_failures": failures,
+            "aggregates_only": True,
+            "note_hi": ("Report में सिर्फ़ गिनती होती है — किसी row का "
+                        "data, email या फ़ाइल का नाम नहीं। Report इसी "
+                        "machine पर रहती है (dashboard, और चाहो तो "
+                        "local outbox); अपने-आप बाहर email नहीं जाती।"),
+            "note_hinglish": ("Report me sirf ginti hoti hai — kisi row "
+                              "ka data, email ya file ka naam nahi. "
+                              "Report isi machine par rehti hai "
+                              "(dashboard, aur chaho to local outbox); "
+                              "apne-aap bahar email nahi jati."),
+            "note_en": ("The report holds counts only — no row data, "
+                        "emails or file names. It stays on this machine "
+                        "(dashboard, optionally the local outbox); it "
+                        "is never emailed out by itself."),
+        }
+
+    def set_report_schedule(self, settings: dict, *,
+                            actor: str = "admin") -> dict:
+        clean = self._validate_report_settings(settings)
+        payload = {k: clean[k] for k in
+                   ("cadence", "daily_at", "weekday", "retention",
+                    "deliver_outbox")}
+        match = _DAILY_AT_RE.match(clean["daily_at"])
+        try:
+            if self._report_schedule_row() is not None:
+                self.scheduler.remove_schedule(REPORT_SCHEDULE_NAME)
+            if clean["cadence"] == "daily":
+                self.scheduler.add_daily(
+                    REPORT_SCHEDULE_NAME, REPORT_SCHEDULE_JOB,
+                    clean["daily_at"], payload,
+                    start_at=datetime.now().astimezone())
+            else:
+                now = datetime.now().astimezone()
+                first = now.replace(hour=int(match.group(1)),
+                                    minute=int(match.group(2)),
+                                    second=0, microsecond=0)
+                first += timedelta(
+                    days=(clean["weekday"] - now.weekday()) % 7)
+                if first <= now:
+                    first += timedelta(days=7)
+                self.scheduler.add_interval(
+                    REPORT_SCHEDULE_NAME, REPORT_SCHEDULE_JOB,
+                    7 * 24 * 3600, payload,
+                    start_at=first - timedelta(days=7))
+            if not clean["enabled"]:
+                self.scheduler.set_enabled(REPORT_SCHEDULE_NAME, False)
+        except SchedulerError as exc:
+            raise _err(400, "report_schedule_invalid", str(exc)) from exc
+        with self._write_lock:
+            pruned = prune_reports(self.reports_dir, clean["retention"])
+        self.audit_event(actor, "report.schedule", "success",
+                         target=REPORT_SCHEDULE_NAME,
+                         details={**payload, "enabled": clean["enabled"],
+                                  "pruned_count": len(pruned)})
+        status = self.report_schedule_status()
+        status["pruned"] = pruned
+        return status
+
+    def run_scheduled_report(self, payload: dict | None) -> dict:
+        """Job body for report.scheduled. A tampered payload (e.g.
+        from a restored jobs.db) fails loudly, never guesses."""
+        payload = payload or {}
+        clean = self._validate_report_settings(
+            {"enabled": True, **payload})
+        report = build_report(
+            data_dir=self.data_dir, db_path=self.db_path,
+            cadence=clean["cadence"],
+            backup_status=self.backup_schedule_status())
+        with self._write_lock:
+            written = write_report(self.reports_dir, report,
+                                   retention=clean["retention"])
+        delivered = False
+        if clean["deliver_outbox"]:
+            admins = [u for u in self.auth.list_users()
+                      if u["role"] == "admin" and u["is_active"]]
+            if admins:
+                sender = (self._email_env.get("GHARBASE_EMAIL_FROM")
+                          or "gharbase" + "@" + "localhost").strip()
+                OutboxTransport(self.data_dir / "outbox").send(
+                    outbox_message(sender=sender, to=admins[0]["email"],
+                                   report=report))
+                delivered = True
+        result = {
+            "filename": written["filename"],
+            "cadence": clean["cadence"],
+            "generated_at": report["generated_at"],
+            "totals": report["totals"],
+            "delivered_outbox": delivered,
+            "pruned_count": len(written["pruned"]),
+        }
+        self.audit_event("system:schedule", "report.create", "success",
+                         target=written["filename"],
+                         details={"cadence": clean["cadence"],
+                                  "tables": report["totals"]["tables"],
+                                  "new_rows": report["totals"]["new_rows"],
+                                  "delivered_outbox": delivered})
+        return result
+
+    def run_report_schedule_now(self, *, actor: str = "admin") -> dict:
+        status = self.report_schedule_status()
+        job_id = self.jobs.enqueue(
+            REPORT_SCHEDULE_JOB,
+            {"cadence": status["cadence"],
+             "daily_at": status["daily_at"],
+             "weekday": status["weekday"],
+             "retention": status["retention"],
+             "deliver_outbox": status["deliver_outbox"],
+             "manual": True})
+        self.audit_event(actor, "report.schedule.run", "success",
+                         target=f"job:{job_id}",
+                         details={"cadence": status["cadence"]})
+        return {"job_id": job_id, "schedule": status}
+
+    def _checkpoint_all(self) -> None:
+        self._checkpoint(self.db_path)
+        self._checkpoint(self.data_dir / "storage" / "metadata.sqlite3")
+        for extra in ("audit.db", "jobs.db"):
+            path = self.data_dir / extra
+            if path.is_file():
+                self._checkpoint(path)
+
+    def create_encrypted_backup_file(self, password, actor: str = "system") -> dict:
+        """Task 66: opt-in encrypted backup beside the plain ones.
+
+        Fail-closed: weak password / missing libsodium refuse BEFORE any
+        file is written; there is never a silent plaintext fallback.
+        The password is used for the KDF only -- never stored or logged.
+        """
+        if not isinstance(password, str) or len(password) < 12:
+            raise _err(400, "backup_password_weak",
+                       "Backup password must be at least 12 characters. "
+                       "A lost password means a lost backup; there is "
+                       "no recovery.")
+        try:
+            with self._write_lock:
+                self._checkpoint_all()
+                stamp = datetime.now(timezone.utc).strftime(
+                    "%Y%m%dT%H%M%S.%fZ")
+                name = f"gharbase-backup-{stamp}.gbenc"
+                info = create_encrypted_backup(
+                    self.data_dir, self.db_path, self.backups_dir / name,
+                    password, exclude=BACKUP_EXCLUDES)
+        except EncryptedBackupUnavailable as exc:
+            self.audit_event(actor, "backup.create", "error",
+                             details={"encrypted": True,
+                                      "reason": "libsodium_unavailable"})
+            raise _err(503, "backup_encryption_unavailable",
+                       "Encrypted backup unavailable on this machine: "
+                       "libsodium not found. No plaintext backup was "
+                       "written instead.") from exc
+        except EncryptedBackupError as exc:
+            self.audit_event(actor, "backup.create", "error",
+                             details={"encrypted": True})
+            raise _err(400, "backup_password_weak", str(exc)) from exc
+        except Exception:
+            self.audit_event(actor, "backup.create", "error",
+                             details={"encrypted": True})
+            raise
+        self.audit_event(actor, "backup.create", "success", target=name,
+                         details={"file_count": info["manifest_file_count"],
+                                  "total_bytes": info["manifest_total_bytes"],
+                                  "encrypted": True})
+        return {"filename": name,
+                "file_count": info["manifest_file_count"],
+                "total_bytes": info["manifest_total_bytes"],
+                "encrypted": True, **ENC_BACKUP_NOTE}
+
+    def _decrypt_if_encrypted(self, path, password):
+        """(plain_path, encrypted, temp_to_delete) for an uploaded backup.
+
+        Encrypted uploads (GBENC1 magic) need the password; decrypt to a
+        0600 temp under restore-tmp/ and let the existing verify/restore
+        path run on the plain ZIP. Wrong password / missing libsodium
+        refuse cleanly in Hindi; nothing else has been touched yet.
+        """
+        path = Path(path)
+        with open(path, "rb") as fh:
+            magic = fh.read(len(ENC_BACKUP_MAGIC))
+        if magic != ENC_BACKUP_MAGIC:
+            return path, False, None
+        if not password:
+            raise _err(400, "backup_password_required",
+                       "This is an encrypted backup; send its password "
+                       "in the X-Backup-Password header.")
+        tmp_dir = self.data_dir / "restore-tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix="decrypted-", suffix=".zip",
+                                    dir=str(tmp_dir))
+        os.close(fd)
+        plain = Path(name)
+        try:
+            os.chmod(plain, 0o600)
+            decrypt_backup_file(path, plain, password)
+        except WrongPasswordError as exc:
+            plain.unlink(missing_ok=True)
+            raise _err(400, "backup_password_wrong",
+                       "Wrong password or tampered backup; nothing was "
+                       "restored or changed.") from exc
+        except EncryptedBackupUnavailable as exc:
+            plain.unlink(missing_ok=True)
+            raise _err(503, "backup_encryption_unavailable",
+                       "Encrypted backup unavailable on this machine: "
+                       "libsodium not found. Nothing was changed.") from exc
+        except EncryptedBackupError as exc:
+            plain.unlink(missing_ok=True)
+            raise _err(400, "backup_invalid", str(exc)) from exc
+        return plain, True, plain
+
+    def verify_backup_file(self, filename: str, password=None) -> dict:
+        path = self._backup_path(filename)
+        plain, encrypted, temp = self._decrypt_if_encrypted(path, password)
+        try:
+            summary = self._backup_summary(verify_backup(plain))
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        if encrypted:
+            summary = {**summary, "encrypted": True, **ENC_BACKUP_NOTE}
+        return {"filename": filename, **summary}
+
+    @staticmethod
+    def _backup_summary(manifest: dict) -> dict:
+        # Audit2 M17: warn BEFORE restore that no API key survives it,
+        # so the admin is not surprised afterwards.
+        return {"ok": True,
+                "file_count": manifest["file_count"],
+                "total_bytes": manifest["total_bytes"],
+                "created_at": manifest["created_at"],
+                "encrypted": False,
+                "database_row_counts": (manifest.get("database") or {})
+                                       .get("row_counts", {}),
+                "api_keys_revoked_on_restore": True,
+                "mfa_recovery_codes_revoked_on_restore": True,
+                **MFA_RESTORE_WARNING,
+                "note_hi": ("Restore par purane login session aur saari "
+                            "API keys band ho jayengi; baad me nayi keys "
+                            "banani hongi."),
+                "note_hinglish": ("Restore par purane login session aur "
+                                  "saari API keys band ho jayengi; baad "
+                                  "me nayi keys banani hongi."),
+                "note_en": ("Restore revokes old login sessions and all "
+                            "API keys; create fresh keys afterwards."),
+                **BACKUP_WARNING}
+
+    def _check_restorable(self, manifest: dict) -> None:
+        """Refuse archives that must never be swapped into the live data.
+
+        A hand-crafted (or include_secrets) archive could carry
+        config.json and replace the server secret, or write into
+        backups/. Verify-before-restore includes this shape check.
+        """
+        database = manifest.get("database") or {}
+        if database.get("restore_path") != "gharbase.db":
+            raise _err(400, "backup_invalid",
+                       "Backup has no GharBase database to restore.")
+        if (database.get("row_counts") or {}).get("users", 0) < 1:
+            raise _err(400, "backup_invalid",
+                       "Backup database has no users; restoring it would "
+                       "lock everyone out.")
+        for entry in manifest.get("files", []):
+            rel = entry.get("restore_path", "")
+            # Task 68: old CLI archives may carry rate.db / *.lock /
+            # sidecars. restore_backup hash-verifies then ignores
+            # them, so they never reach the live tree -- allow the
+            # archive instead of refusing a restorable backup.
+            if is_runtime_restore_path(rel):
+                continue
+            top = rel.split("/", 1)[0]
+            if top in RESTORE_PRESERVED:
+                raise _err(400, "backup_invalid",
+                           f"Backup contains a path restore must never "
+                           f"replace: {rel}")
+
+    def verify_uploaded_backup(self, zip_path: str | Path,
+                               password=None) -> dict:
+        """Verify an uploaded archive; summary only, nothing changes.
+
+        Encrypted uploads are decrypted (password required) and the
+        plain ZIP is verified exactly as before.
+        """
+        plain, encrypted, temp = self._decrypt_if_encrypted(
+            zip_path, password)
+        try:
+            try:
+                manifest = verify_backup(plain)
+            except BackupError as exc:
+                raise _err(400, "backup_invalid",
+                           f"Backup verification failed: {exc}") from exc
+            self._check_restorable(manifest)
+            summary = self._backup_summary(manifest)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        if encrypted:
+            summary = {**summary, "encrypted": True, **ENC_BACKUP_NOTE}
+        return summary
+
+    def _close_services(self) -> None:
+        # Task 41 merge: Task 38 closed auth/tables/storage around the
+        # restore swap; the Task 33 services hold audit.db / jobs.db /
+        # rate.db / gharbase.db open too, so they must close and reopen
+        # on the swapped tree or they would keep writing to the
+        # pre-restore copies under backups/. Scheduler/worker threads
+        # are stopped by the caller before this runs.
+        for name in ("jobs", "api_keys", "limiter", "audit",
+                     "auth", "tables", "storage", "email_otp",
+                     "webhooks"):
+            service = getattr(self, name, None)
+            if service is None:
+                continue
+            try:
+                service.close()
+            except Exception:
+                pass
+
+    def _open_services(self) -> None:
+        self.auth = AuthService(str(self.db_path), self._auth_config)
+        self.tables = TableAPI(str(self.db_path))
+        self.storage = UploadJail(self.data_dir / "storage",
+                                  served_dirs=[DASHBOARD_DIR],
+                                  max_file_bytes=self._max_file_bytes)
+        self.audit = AuditLog(str(self.data_dir / "audit.db"))
+        # rate.db is not backed up: a fresh limiter here is the designed
+        # "budgets reset on restore" behaviour, not data loss.
+        self.limiter = RateLimiter(str(self.data_dir / "rate.db"))
+        self.api_keys = ApiKeyService(str(self.db_path),
+                                      audit_fn=self._api_key_audit)
+        self.jobs = JobQueue(str(self.data_dir / "jobs.db"))
+        # Task 93: email/OTP. Default transport is the local outbox
+        # (nothing leaves the machine); SMTP only via GHARBASE_* env,
+        # credentials env-only, misconfiguration fails closed here.
+        _env = self._email_env
+        self.email_otp = EmailOtpService(
+            self.data_dir / "email.db",
+            transport_from_env(_env, self.data_dir / "outbox"),
+            secret=self.config.secret,
+            sender=(_env.get("GHARBASE_EMAIL_FROM")
+                    or "gharbase" + "@" + "localhost").strip(),
+            audit_fn=self._email_audit)
+        # Task 117: webhooks.db is not backed up, so this is a
+        # fresh empty outbox after restore -- endpoints must be
+        # re-created deliberately (like API keys, Audit2 M17).
+        self.webhooks = WebhookService(
+            self.data_dir / "webhooks.db",
+            server_secret=self.config.secret,
+            audit_fn=self._webhook_audit,
+            transport=self._webhook_transport,
+            resolver=self._webhook_resolver,
+            enabled=os.environ.get(
+                "GHARBASE_WEBHOOKS_DISABLED", "") != "1")
+        self.scheduler = Scheduler(self.jobs)
+        self._register_jobs()
+        # Re-arm the system schedules if the restored jobs.db predates
+        # them; ensure_* keeps persisted next_run otherwise.
+        self.scheduler.ensure_interval("sessions-cleanup-hourly",
+                                       "sessions.cleanup", 3600)
+        self.scheduler.ensure_interval("rate-limit-prune-daily",
+                                       "rate_limit.prune", 86400)
+        self.scheduler.ensure_interval("email-otp-prune-daily",
+                                       "email_otp.prune", 86400)
+        self.scheduler.ensure_interval("webhooks-deliver",
+                                       "webhooks.deliver", 30)
+        self.scheduler.ensure_interval("webhooks-prune-daily",
+                                       "webhooks.prune", 86400)
+
+    def restore_uploaded_backup(self, zip_path: str | Path, *,
+                                admin_id=None, password=None) -> dict:
+        """Restore a verified upload over the live data. Never silent.
+
+        Order is the safety story: (1) verify the archive fully --
+        a tampered archive is refused before anything is touched;
+        (2) take a safety backup of the current live data;
+        (3) extract to staging (hashes + DB integrity re-checked,
+        restored sessions revoked); (4) only then swap, keeping the
+        pre-restore live tree under backups/pre-restore-<stamp>/.
+        config.json and backups/ are preserved, so the server secret
+        and earlier backups survive. On swap failure the old tree is
+        moved back. The admin must log in again afterwards.
+        """
+        plain_path, was_encrypted, decrypt_temp = \
+            self._decrypt_if_encrypted(zip_path, password)
+        try:
+            return self._restore_plain_upload(
+                plain_path, admin_id=admin_id,
+                was_encrypted=was_encrypted)
+        finally:
+            if decrypt_temp is not None:
+                decrypt_temp.unlink(missing_ok=True)
+
+    def _restore_plain_upload(self, zip_path, *, admin_id=None,
+                              was_encrypted=False) -> dict:
+        with self._write_lock:
+            summary = self.verify_uploaded_backup(zip_path)
+            if was_encrypted:
+                summary = {**summary, "encrypted": True,
+                           **ENC_BACKUP_NOTE}
+            safety = self.create_backup_file(
+                actor=f"user:{admin_id}" if admin_id else "admin",
+                safety=True)
+            stamp = datetime.now(timezone.utc).strftime(
+                "%Y%m%dT%H%M%S.%fZ")
+            staging_parent = self.data_dir / "restore-tmp"
+            staging_parent.mkdir(parents=True, exist_ok=True)
+            staging = staging_parent / f"staged-{stamp}"
+            try:
+                report = restore_with_session_revoke(zip_path, staging)
+            except BackupError as exc:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise _err(400, "backup_invalid",
+                           f"Backup verification failed: {exc}") from exc
+            trash = self.backups_dir / f"pre-restore-{stamp}"
+            trash.mkdir(parents=True)
+            was_background = self._background_started
+            if was_background:
+                self.scheduler.stop()
+                self.jobs.stop_worker()
+            moved_old: list[str] = []
+            moved_new: list[str] = []
+            try:
+                self._close_services()
+                for entry in sorted(self.data_dir.iterdir()):
+                    if entry.name in RESTORE_PRESERVED:
+                        continue
+                    os.replace(entry, trash / entry.name)
+                    moved_old.append(entry.name)
+                for entry in sorted(staging.iterdir()):
+                    os.replace(entry, self.data_dir / entry.name)
+                    moved_new.append(entry.name)
+                staging.rmdir()
+                self._open_services()
+                if not is_loopback_host(self.config.host) and \
+                        not self.auth.has_strong_admin():
+                    raise RuntimeError(
+                        "restored data has no strong admin for a "
+                        "non-loopback bind")
+            except Exception as exc:
+                # Roll back: drop the half-swapped new tree, put the
+                # old tree back, reopen on it. Never leave a mix.
+                self._close_services()
+                for name in moved_new:
+                    target = self.data_dir / name
+                    if target.is_dir():
+                        shutil.rmtree(target, ignore_errors=True)
+                    else:
+                        target.unlink(missing_ok=True)
+                for name in moved_old:
+                    os.replace(trash / name, self.data_dir / name)
+                shutil.rmtree(staging, ignore_errors=True)
+                self._open_services()
+                log.exception("restore swap failed, rolled back")
+                raise _err(500, "restore_failed",
+                           "Restore failed mid-swap; previous data was "
+                           "put back.") from exc
+            finally:
+                if was_background:
+                    self.jobs.start_worker()
+                    self.scheduler.start()
+            # Audit3 L10: pre-restore copy must not retain live OTP
+            # material, and older copies are pruned (keep newest 1).
+            for secret_name in ("email.db", "email.db-wal",
+                                "email.db-shm", "outbox"):
+                target = trash / secret_name
+                if target.is_dir() and not target.is_symlink():
+                    shutil.rmtree(target, ignore_errors=True)
+                elif target.exists() or target.is_symlink():
+                    target.unlink(missing_ok=True)
+            for old in sorted(self.backups_dir.glob("pre-restore-*")):
+                if old != trash and old.is_dir() and not old.is_symlink():
+                    shutil.rmtree(old, ignore_errors=True)
+            self.audit_event(
+                f"user:{admin_id}" if admin_id else "admin",
+                "backup.restore", "success",
+                target=safety["filename"],
+                details={"via": "upload", "created_at": summary["created_at"],
+                         "pre_restore_copy": f"backups/{trash.name}",
+                         "sessions_revoked": True,
+                         # detail key is keys_revoked, not
+                         # api_keys_revoked: the audit redactor hides
+                         # api[_-]?key-shaped detail names.
+                         "keys_revoked":
+                             report.get("api_keys_revoked", 0)})
+            log.info("backup restore done admin_id=%s created_at=%s "
+                     "files=%s safety_backup=%s pre_restore=%s",
+                     admin_id, summary["created_at"],
+                     summary["file_count"], safety["filename"],
+                     trash.name)
+            return {"restored": True,
+                    "created_at": summary["created_at"],
+                    "file_count": summary["file_count"],
+                    "total_bytes": summary["total_bytes"],
+                    "database_row_counts": report.get("row_counts", {}),
+                    "safety_backup": safety["filename"],
+                    "pre_restore_copy": f"backups/{trash.name}",
+                    "sessions_revoked": True,
+                    "api_keys_revoked": report.get("api_keys_revoked", 0),
+                    "mfa_enrolments_restored":
+                        report.get("mfa_enrolments_restored", 0),
+                    "mfa_recovery_codes_revoked":
+                        report.get("mfa_recovery_codes_revoked", 0),
+                    **MFA_RESTORE_WARNING,
+                    "note_hi": ("Purane session aur saari API keys band "
+                                "kar di gayi hain; nayi keys banani "
+                                "hongi."),
+                    "note_hinglish": ("Purane session aur saari API keys "
+                                      "band kar di gayi hain; nayi keys "
+                                      "banani hongi."),
+                    "note_en": ("Old sessions and all API keys were "
+                                "revoked; create fresh keys."),
+                    "login_required": True,
+                    "encrypted": was_encrypted,
+                    **(ENC_BACKUP_NOTE if was_encrypted
+                       else BACKUP_WARNING)}
+
+    def restore_backup_file(self, filename: str, actor: str,
+                            password=None) -> dict:
+        """Restore into data/restored/<stem>-<stamp>/ — never over live
+        data. Restored sessions/setup tokens are revoked (see
+        restore_with_session_revoke)."""
+        path = self._backup_path(filename)
+        plain, encrypted, temp = self._decrypt_if_encrypted(path, password)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        dest = self.data_dir / "restored" / f"{path.stem}-{stamp}"
+        try:
+            with self._write_lock:
+                report = restore_with_session_revoke(plain, dest)
+        except Exception:
+            self.audit_event(actor, "backup.restore", "error",
+                             target=filename)
+            raise
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        self.audit_event(actor, "backup.restore", "success",
+                         target=filename,
+                         details={"restored_to": f"restored/{dest.name}",
+                                  "files_restored": report["files_restored"],
+                                  "sessions_revoked": True,
+                                  "keys_revoked":
+                                      report.get("api_keys_revoked", 0)})
+        return {"filename": filename, "encrypted": encrypted,
+                "restored_to": f"restored/{dest.name}",
+                "files_restored": report["files_restored"],
+                "total_bytes": report["total_bytes"],
+                "sessions_revoked": True,
+                "api_keys_revoked": report.get("api_keys_revoked", 0),
+                "mfa_enrolments_restored":
+                    report.get("mfa_enrolments_restored", 0),
+                "mfa_recovery_codes_revoked":
+                    report.get("mfa_recovery_codes_revoked", 0),
+                **MFA_RESTORE_WARNING,
+                "note_en": ("Restored beside the live data, not over it. "
+                            "Old sessions and all API keys were revoked."),
+                "note_hinglish": ("Live data ke bagal me restore hua, upar "
+                                  "nahi. Purane session aur saari API "
+                                  "keys band kar di gayi."),
+                "note_hi": ("Live data ke bagal me restore hua, upar "
+                            "nahi. Purane session aur saari API keys "
+                            "band kar di gayi.")}
+
+    def _backup_path(self, filename: str) -> Path:
+        if not (_BACKUP_NAME_RE.match(filename or "")
+                or _ENC_BACKUP_NAME_RE.match(filename or "")):
+            raise _err(404, "not_found", "Backup not found.")
+        path = (self.backups_dir / filename).resolve()
+        if path.parent != self.backups_dir.resolve() or not path.is_file():
+            raise _err(404, "not_found", "Backup not found.")
+        return path
+
+    # -- auth helpers ---------------------------------------------------------
+    def csrf_token(self, session_token: str) -> str:
+        return hmac.new(self.config.secret.encode("utf-8"),
+                        ("csrf:" + session_token).encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+
+    def actor_for_user(self, user: dict) -> Actor:
+        """Actor ONLY from the authenticated session's user row."""
+        role = "admin" if user["role"] == "admin" else "member"
+        return Actor(user_id=str(user["id"]), role=role)
+
+    def publish_row_event(self, table: str, event_type: str, row: dict,
+                          actor: str = "") -> None:
+        """Publish the writer's row view; each subscription's transform
+        (see sse_event_filter) redacts it for that subscriber before
+        delivery, so an admin-written row cannot leak hidden columns
+        or a foreign owner_id to members (Task 74, audit H2)."""
+        data = {"table": table, "row": row}
+        try:
+            self.bus.publish(f"table.{table}", data, event_type)
+            owner = row.get("owner_id")
+            if owner:
+                self.bus.publish(f"table.{table}.owner.{owner}", data,
+                                 event_type)
+        except RealtimeError:
+            log.warning("row event publish failed for table %s", table)
+        # Task 109: after-commit hooks, failure-isolated; dispatch
+        # never raises and a hook failure never undoes the write.
+        self.hooks.dispatch(table, event_type, row, actor=actor)
+        # Task 117: webhook outbox enqueue. Only configured fields
+        # leave, hidden columns stripped even if configured; a
+        # webhook failure must never fail the row write itself.
+        try:
+            if self.webhooks.counts()["endpoints"]:
+                hidden = self._hidden_fields(table)
+                result = self.webhooks.enqueue_event(
+                    table, event_type, row, hidden_fields=hidden)
+                if result["enqueued"]:
+                    try:
+                        self.jobs.enqueue("webhooks.deliver", {})
+                    except Exception:
+                        # Scheduler drain (30s) is the backstop.
+                        log.warning("webhook deliver job enqueue failed")
+        except Exception:
+            log.exception("webhook enqueue failed for table %s", table)
+
+    def _hidden_fields(self, table: str) -> set:
+        """Hidden column names for webhook filtering. Fail closed:
+        if the table cannot be described, every field is hidden
+        (payload then carries only the row id)."""
+        try:
+            desc = self.tables.describe_table(
+                table, Actor(user_id="system", role="admin"))
+            return {c["name"] for c in desc["columns"] if c["hidden"]}
+        except Exception:
+            return {"*"}
+
+
+    def sse_event_filter(self, table: str, user_id: int):
+        """Build the per-subscriber SSE filter for one user + table.
+
+        Evaluated at publish time against CURRENT state: the user's
+        live role/active flag and the table's current permissions and
+        columns. Returns the event redacted exactly as _row_to_dict
+        would render the row for this user (hidden columns omitted
+        for non-admins, owner_id only for admin/own row), or None to
+        withhold it (permission gone, owner-only row of someone else,
+        user deactivated). Fail closed on any doubt.
+        """
+        def _filter(event):
+            data = event.data
+            if not isinstance(data, dict) or data.get("table") != table:
+                return None
+            row = data.get("row")
+            if not isinstance(row, dict):
+                return None
+            user = self.auth.get_user(user_id)
+            if user is None or not user["is_active"]:
+                return None
+            actor = self.actor_for_user(user)
+            try:
+                desc = self.tables.describe_table(table, actor)
+            except Exception:
+                return None  # read permission gone / table gone
+            owner = row.get("owner_id")
+            if desc["owner_only"] and not actor.is_admin:
+                if owner is None or str(owner) != actor.user_id:
+                    return None
+            allowed = {"id", "created_at", "updated_at"}
+            allowed.update(col["name"] for col in desc["columns"])
+            if actor.is_admin or (owner is not None
+                                  and str(owner) == actor.user_id):
+                allowed.add("owner_id")
+            redacted = {k: v for k, v in row.items() if k in allowed}
+            if redacted == row:
+                return event
+            return _dc_replace(event,
+                               data={"table": table, "row": redacted})
+        return _filter
+
+    def sse_reauthorize(self, table: str, topic: str, user_id: int,
+                        session_token: str | None) -> bool:
+        """Periodic stream reauthorization (Task 74, audit M16): the
+        session must still be valid for the same user, the user still
+        active, read permission still held, and the subscribed topic
+        still the right one under current owner-only rules (a flip
+        closes the stream; the client reconnects and re-checks)."""
+        if not session_token:
+            return False
+        user = self.auth.validate_session(session_token)
+        if user is None or user["id"] != user_id or not user["is_active"]:
+            return False
+        actor = self.actor_for_user(user)
+        try:
+            desc = self.tables.describe_table(table, actor)
+        except Exception:
+            return False
+        expected = (f"table.{table}" if actor.is_admin
+                    or not desc["owner_only"]
+                    else f"table.{table}.owner.{actor.user_id}")
+        return expected == topic
+
+
+def restore_with_session_revoke(zip_path: str | Path,
+                                dest_dir: str | Path) -> dict:
+    """Restore into a fresh dir, then kill restored credentials.
+
+    A backup contains session hashes and API-key hashes; restoring
+    must not resurrect old logins or old keys. Sessions/setup tokens
+    are deleted and **every restored API key is revoked** (Audit2
+    M17: restoring a backup taken before a key was revoked must not
+    make that raw key validate again — revocation means revocation,
+    so the safest default is that no key survives a restore; owners
+    create fresh keys afterwards, a deliberate audited act).
+    Passwords keep working (admin logs in fresh). config.json is
+    not in the backup, so the restored install generates a new secret.
+    The report gains ``api_keys_revoked`` (count newly revoked) and
+    ``sessions_revoked`` so every restore summary can say so.
+    """
+    report = restore_backup(zip_path, dest_dir)
+    db_file = Path(dest_dir) / "gharbase.db"
+    keys_revoked = 0
+    mfa_codes_revoked = 0
+    mfa_enrolments = 0
+    if db_file.is_file():
+        conn = sqlite3.connect(str(db_file))
+        try:
+            conn.execute("DELETE FROM sessions")
+            conn.execute("DELETE FROM setup_tokens")
+            tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "mfa_challenges" in tables:
+                conn.execute("DELETE FROM mfa_challenges")
+            # Audit3 M3: no recovery code survives a restore (a spent
+            # code must not revive), pending enrolments die, and the
+            # TOTP counter is advanced past "now" so a code accepted
+            # after the backup cannot replay in the restored tree.
+            if "mfa_recovery_codes" in tables:
+                mfa_codes_revoked = conn.execute(
+                    "DELETE FROM mfa_recovery_codes").rowcount
+            if "mfa_totp" in tables:
+                mfa_enrolments = conn.execute(
+                    "SELECT COUNT(*) FROM mfa_totp"
+                    " WHERE status = 'active'").fetchone()[0]
+                conn.execute(
+                    "DELETE FROM mfa_totp WHERE status != 'active'")
+                conn.execute(
+                    "UPDATE mfa_totp SET last_counter = MAX(last_counter, ?)"
+                    " WHERE status = 'active'",
+                    (int(time.time()) // 30,))
+            conn.commit()
+        finally:
+            conn.close()
+        keys_revoked = revoke_all_api_keys_in_db(db_file)
+    report["sessions_revoked"] = True
+    report["api_keys_revoked"] = keys_revoked
+    report["mfa_enrolments_restored"] = mfa_enrolments
+    report["mfa_recovery_codes_revoked"] = mfa_codes_revoked
+    report.update(MFA_RESTORE_WARNING)
+    audit_file = Path(dest_dir) / "audit.db"
+    if audit_file.is_file():
+        try:
+            restored_log = AuditLog(str(audit_file))
+            try:
+                restored_log.append(
+                    actor="cli", action="backup.restore",
+                    result="success", target=Path(zip_path).name,
+                    details={"sessions_revoked": True,
+                             "keys_revoked": keys_revoked,
+                             "mfa_codes_revoked": mfa_codes_revoked})
+            finally:
+                restored_log.close()
+        except Exception:
+            log.exception("could not audit restore into restored audit.db")
+    return report
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
+
+class _BoundedBodyReader:
+    """Stream exactly Content-Length bytes from the socket (Task 53).
+
+    storage.store() pulls 256 KiB chunks through this, so an upload is
+    never buffered whole in RAM. Early EOF is a clean 400, and every
+    byte consumed is reported back so the error path knows how much
+    body is still unread (for the clean-413 drain in _fail).
+    """
+
+    def __init__(self, rfile, length, on_consume):
+        self._rfile = rfile
+        self._remaining = length
+        self._on_consume = on_consume
+
+    def read(self, size=-1):
+        if self._remaining <= 0:
+            return b""
+        if size is None or size < 0:
+            size = self._remaining
+        chunk = self._rfile.read(min(size, self._remaining))
+        if not chunk:
+            raise _err(400, "bad_request", "Request body incomplete.")
+        self._remaining -= len(chunk)
+        self._on_consume(len(chunk))
+        return chunk
+
+
+_CONTENT_LENGTH_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+
+
+def _strict_content_length(raw):
+    """Audit2 Low 15: only plain decimal digits. int() also accepts
+    ``1_0``, ``+10`` and surrounding junk shapes proxies may parse
+    differently -- refuse them all. Returns int or None if malformed."""
+    if raw is None:
+        return 0
+    text = raw.strip()
+    if not _CONTENT_LENGTH_RE.match(text):
+        return None
+    return int(text)
+
+
+def _make_handler(app: GharBaseApp):
+    cfg = app.config
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "GharBase"  # Audit2 Low 13: no version banner
+        sys_version = ""
+        timeout = cfg.request_timeout_seconds
+        # Task 141 (load v2 Nagle floor): responses are written as a
+        # header block then a body write; with Nagle on, the small body
+        # segment waits for the client's delayed ACK, putting a ~100 ms
+        # floor under every keep-alive request (even /health) while
+        # fresh connections answered in ~7 ms. StreamRequestHandler
+        # .setup() turns this into TCP_NODELAY on each accepted
+        # connection (TLS sockets included). Interactive request/
+        # response traffic is exactly what NODELAY is for; bulk writes
+        # (backup download, SSE frames) are large or infrequent enough
+        # that segment coalescing buys nothing here.
+        disable_nagle_algorithm = True
+
+        def version_string(self):
+            return self.server_version
+
+        def log_message(self, fmt, *args):  # silence default (leaks query)
+            pass
+
+        # -- plumbing -------------------------------------------------------
+        def _log(self, status, started):
+            path = urlsplit(self.path).path  # path only, never query/secrets
+            log.info("%s %s %s %.1fms rid=%s", self.command, path, status,
+                     (time.monotonic() - started) * 1000, self._rid)
+
+        # -- keep-alive drain-or-close (Task 42) ---------------------------
+        # self._pending_body: bytes of this request's body not yet read
+        # (int), 0 when fully consumed/absent, or None when the length is
+        # unknowable (chunked, bad/duplicate Content-Length, short read).
+        # Set per request in _dispatch; _read_body keeps it current.
+        _pending_body: int | None = 0
+
+        def _drain_cap(self) -> int:
+            return cfg.max_body_bytes
+
+        def _discard(self, count: int, exact: bool = True) -> bool:
+            """Read and throw away body bytes, bounded in time. With
+            ``exact``, read precisely ``count`` bytes (False if the
+            client sent less / stalled / vanished). Without it, discard
+            up to ``count`` bytes until EOF or a short idle timeout --
+            used when the body length is unknowable."""
+            remaining = count
+            try:
+                self.connection.settimeout(
+                    min(cfg.request_timeout_seconds,
+                        5.0 if exact else 1.0))
+                while remaining > 0:
+                    if exact:
+                        chunk = self.rfile.read(min(65536, remaining))
+                    else:
+                        chunk = self.rfile.read1(min(65536, remaining))
+                    if not chunk:
+                        return not exact
+                    remaining -= len(chunk)
+                return True
+            except (OSError, TimeoutError):
+                return not exact
+            finally:
+                try:
+                    self.connection.settimeout(cfg.request_timeout_seconds)
+                except OSError:
+                    pass
+
+        def _lingering_close(self) -> None:
+            """Close without poisoning or RST-clobbering the response just
+            sent: shutdown the write side (client sees the response, then
+            EOF), discard a bounded amount of whatever body bytes remain
+            so the final close is a FIN, not a RST that could make the
+            client discard the error response. Leftover bytes are thrown
+            away, never parsed as a request."""
+            self.close_connection = True
+            try:
+                self.wfile.flush()
+            except OSError:
+                pass
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                return
+            pending = self._pending_body
+            # Known length: discard exactly it (capped). Unknown length
+            # (chunked/garbage): discard up to the cap until EOF/timeout.
+            budget = self._drain_cap() * 16
+            if pending is not None:
+                budget = min(pending, budget)
+                if budget > 0:
+                    self._discard(budget, exact=True)
+            elif budget > 0:
+                self._discard(budget, exact=False)
+            self._pending_body = 0
+
+        def _send(self, status, body: bytes, content_type, started,
+                  extra_headers=None, head_only=False):
+            # Audit2 M14: HEAD must never carry a body, on ANY route
+            # (ok/fail/static/download-error alike). Enforced here,
+            # centrally, so no route can forget it: Content-Length
+            # still describes the body a GET would have returned, but
+            # zero body bytes are written, keeping keep-alive aligned.
+            if getattr(self, "command", None) == "HEAD":
+                head_only = True
+            pending = self._pending_body
+            drainable = (not self.close_connection
+                         and pending is not None
+                         and 0 < pending <= self._drain_cap())
+            if pending is None or (pending or 0) > self._drain_cap():
+                # Body cannot be safely drained: close, and say so.
+                self.close_connection = True
+            self.send_response(status)
+            sent = set()
+            for name, value in (extra_headers or {}).items():
+                self.send_header(name, value)
+                sent.add(name.lower())
+            for name, value in SECURITY_HEADERS.items():
+                if name.lower() not in sent:
+                    self.send_header(name, value)
+            if "content-type" not in sent:
+                self.send_header("Content-Type", content_type)
+            if "content-length" not in sent:
+                self.send_header("Content-Length", str(len(body)))
+            if self.close_connection and "connection" not in sent:
+                self.send_header("Connection", "close")
+            self.send_header("X-Request-Id", self._rid)
+            self.end_headers()
+            if not head_only and body:
+                self.wfile.write(body)
+            self._log(status, started)
+            # Body was never read (early error / route that ignores it):
+            # drain it now so the next request on this connection parses
+            # cleanly, or close lingeringly so nothing is misparsed.
+            if drainable:
+                if self._discard(pending):
+                    self._pending_body = 0
+                else:
+                    self._lingering_close()
+            elif self.close_connection and pending != 0:
+                self._lingering_close()
+
+        def send_error(self, code, message=None, explain=None):
+            # Parse-level failure (garbage request line, unknown method,
+            # bad version/headers): the byte stream can no longer be
+            # trusted to align with request boundaries, so always close.
+            # JSON envelope + Connection: close, never stdlib HTML, and
+            # no internals leaked. Any unread body is discarded, not
+            # parsed as the next request.
+            self.close_connection = True
+            if not hasattr(self, "_rid"):
+                self._rid = secrets.token_hex(8)
+            self._pending_body = None
+            # stdlib leaves request_version="HTTP/0.9" when the request
+            # line itself is garbage, which suppresses all headers in
+            # send_response; force HTTP/1.1 so the client gets a real
+            # status line + Connection: close.
+            if getattr(self, "request_version", None) in (None, "HTTP/0.9"):
+                self.request_version = "HTTP/1.1"
+            self._headers_buffer = []
+            body = json.dumps({"ok": False, "error": {
+                "code": "bad_request",
+                "message_en": "Bad request.",
+                "message_hinglish": "Request samajh nahi aayi.",
+            }}, ensure_ascii=False).encode("utf-8")
+            try:
+                self.send_response(code)
+                for name, value in SECURITY_HEADERS.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Type",
+                                 "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.send_header("X-Request-Id", self._rid)
+                self.end_headers()
+                if getattr(self, "command", None) != "HEAD":
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+            self._lingering_close()
+
+        def _send_json(self, status, payload, started, extra_headers=None,
+                       head_only=False):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send(status, body, "application/json; charset=utf-8",
+                       started, extra_headers, head_only)
+
+        def _ok(self, status, data, started, extra_headers=None):
+            self._send_json(status, {"ok": True, "data": data}, started,
+                            extra_headers)
+
+        def _fail(self, exc: ApiError, started, extra_headers=None):
+            headers = {**exc.headers, **(extra_headers or {})}
+            # Drain-or-close for any unread body is central in _send
+            # (Task 42 _pending_body); Task 53's separate _unread_body
+            # drain was removed at the v4 merge so the body is drained
+            # exactly once. _send's lingering close still gives an
+            # over-cap uploader the clean JSON error, not a reset.
+            self._send_json(exc.status, {"ok": False, "error": {
+                "code": exc.code, "message_hi": exc.message_hi,
+                "message_hinglish": exc.message_hinglish,
+                "message_en": exc.message_en,
+            }}, started, headers)
+        def _headers_too_large(self) -> bool:
+            total = sum(len(k) + len(v) + 4 for k, v in self.headers.items())
+            return total > cfg.max_header_bytes
+
+        def _read_body(self, cap: int) -> bytes:
+            if self.headers.get("Transfer-Encoding"):
+                self._pending_body = None  # unknowable: close in _send
+                raise _err(400, "bad_request",
+                           "Chunked request bodies are not supported.")
+            raw = self.headers.get("Content-Length")
+            if raw is None:
+                self._pending_body = 0
+                return b""
+            length = _strict_content_length(raw)
+            if length is None:
+                self._pending_body = None
+                raise _err(400, "bad_request", "Bad Content-Length.")
+            if length > cap:
+                # Nothing read yet: _pending_body still holds the full
+                # length, so _send drains (if within cap) or closes
+                # cleanly with Connection: close.
+                raise _err(413, "body_too_large", "Request body too large.",
+                           "Data bahut bada hai.")
+            body = self.rfile.read(length) if length else b""
+            if len(body) != length:
+                self._pending_body = None  # stream no longer aligned
+                raise _err(400, "bad_request", "Request body incomplete.")
+            self._pending_body = 0
+            return body
+
+        def _content_length(self, cap: int) -> int:
+            """Validated Content-Length for a streamed body (Task 53).
+
+            Raises the same errors _read_body does, before any body
+            byte is consumed; _fail drains the refused body so the
+            client still gets a clean 413 while it is sending.
+            """
+            if self.headers.get("Transfer-Encoding"):
+                raise _err(400, "bad_request",
+                           "Chunked request bodies are not supported.")
+            raw = self.headers.get("Content-Length")
+            if raw is None:
+                return 0
+            length = _strict_content_length(raw)
+            if length is None:
+                raise _err(400, "bad_request", "Bad Content-Length.")
+            if length > cap:
+                raise _err(413, "body_too_large", "Request body too large.",
+                           "Data bahut bada hai.")
+            return length
+
+        def _read_upload_to_tempfile(self, cap: int) -> Path:
+            """Stream a raw ZIP body to a 0600 temp file under restore-tmp/.
+
+            The name is generated here, never client-supplied. Caller
+            deletes the file. Size cap enforced while streaming.
+            """
+            if self.headers.get("Transfer-Encoding"):
+                raise _err(400, "bad_request",
+                           "Chunked request bodies are not supported.")
+            ctype = (self.headers.get("Content-Type") or "") \
+                .split(";")[0].strip().lower()
+            if ctype not in ("application/zip", "application/octet-stream",
+                             "application/x-zip-compressed"):
+                raise _err(415, "bad_content_type",
+                           "Backup upload must be application/zip.")
+            raw = self.headers.get("Content-Length")
+            parsed = _strict_content_length(raw) if raw is not None else None
+            length = parsed if parsed is not None else -1
+            if length <= 0:
+                raise _err(400, "bad_request",
+                           "Backup upload needs a Content-Length body.")
+            if length > cap:
+                raise _err(413, "body_too_large",
+                           "Backup file too large for this server.")
+            # Task 42 tracking: this streamed read bypasses _read_body,
+            # so keep _pending_body truthful here too -- full length
+            # until consumed, 0 on success, None if stream misaligns.
+            self._pending_body = length
+            tmp_dir = app.data_dir / "restore-tmp"
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(prefix="upload-", suffix=".zip",
+                                        dir=str(tmp_dir))
+            path = Path(name)
+            try:
+                remaining = length
+                with os.fdopen(fd, "wb") as out:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            self._pending_body = None
+                            raise _err(400, "bad_request",
+                                       "Request body incomplete.")
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                        self._pending_body = remaining
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+            return path
+
+        def _read_json(self) -> dict:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+            if ctype != "application/json":
+                raise _err(415, "bad_content_type",
+                           "Content-Type must be application/json.")
+            body = self._read_body(cfg.max_body_bytes)
+            if not body:
+                return {}
+            try:
+                payload = json.loads(body.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                raise _err(400, "bad_json",
+                           "Request body is not valid JSON.") from None
+            if not isinstance(payload, dict):
+                raise _err(400, "bad_json", "JSON body must be an object.")
+            return payload
+
+        # -- session / CSRF ---------------------------------------------------
+        def _session_token(self) -> str | None:
+            # Audit2 Low 1: in secure mode ONLY the __Host- cookie is
+            # honoured (accepting the plain name defeats __Host-
+            # overwrite protection); duplicate session-cookie names in
+            # one header are refused instead of last-wins.
+            raw = self.headers.get("Cookie")
+            if not raw:
+                return None
+            wanted = (SESSION_COOKIE_SECURE if app.secure_cookies
+                      else SESSION_COOKIE)
+            values = []
+            for part in raw.split(";"):
+                name, sep, value = part.strip().partition("=")
+                if sep and name.strip() == wanted:
+                    values.append(value.strip().strip('"'))
+            if len(values) != 1 or not values[0]:
+                return None
+            return values[0]
+
+        def _require_user(self) -> tuple[dict, str]:
+            token = self._session_token()
+            user = app.auth.validate_session(token) if token else None
+            if user is None:
+                raise _err(401, "unauthenticated",
+                           "Login required.", "Pehle login karo.")
+            return user, token
+
+        def _require_admin(self) -> tuple[dict, str]:
+            user, token = self._require_user()
+            if user["role"] != "admin":
+                raise _err(403, "forbidden", "Admin only.",
+                           "Ye sirf admin kar sakta hai.")
+            return user, token
+
+        # -- trusted proxy (Task 34; proxy.py has the design) ----------
+        def _peer_ip(self) -> str:
+            return self.client_address[0]
+
+        def _client_ip(self) -> str:
+            """Throttling/session IP. Forwarded headers count only in
+            trusted-proxy mode from a loopback peer (proxy.py)."""
+            return resolve_client_ip(self._peer_ip(), self.headers,
+                                     trusted_proxy=app.trusted_proxy)
+
+        def _via_trusted_proxy(self) -> bool:
+            return app.trusted_proxy and is_loopback_peer(self._peer_ip())
+
+        def _check_host(self) -> None:
+            host_header = (self.headers.get("Host") or "").strip()
+            if not host_header:
+                raise _err(400, "bad_request", "Host header required.")
+            hostname, _port = split_host_port(host_header)
+            if hostname is None:
+                raise _err(403, "host_not_allowed",
+                           "Host header is malformed.")
+            if app.trusted_proxy:
+                # Domain Host from the same-machine proxy is the whole
+                # point; anything not allowlisted (DNS-rebinding names
+                # included) is still refused, on any bind.
+                if not host_allowed(host_header, app.allowed_hosts):
+                    raise _err(403, "host_not_allowed",
+                               "Host header is not an allowed host.")
+                return
+            if is_loopback_host(cfg.host):
+                if hostname not in ("127.0.0.1", "localhost", "::1"):
+                    raise _err(403, "host_not_allowed",
+                               "Host header is not a loopback name.")
+            elif cfg.host not in ("0.0.0.0", "::") and \
+                    hostname not in (split_host_port(cfg.host)[0],
+                                     "127.0.0.1",
+                                     "localhost", "::1"):
+                raise _err(403, "host_not_allowed",
+                           "Host header does not match this server.")
+
+        def _check_origin(self) -> None:
+            origin = self.headers.get("Origin")
+            if not origin:
+                return
+            split = urlsplit(origin)
+            origin_host, origin_port = split_host_port(split.netloc)
+            host_name, host_port = split_host_port(
+                self.headers.get("Host") or "")
+            # Same host, and ports compatible: an explicit Origin port
+            # must equal the Host port or the scheme default (proxy
+            # forwards Host: domain, browser sends Origin https://domain).
+            default_port = {"https": 443, "http": 80}.get(split.scheme)
+            # Effective ports must agree (missing = scheme default).
+            port_ok = (origin_port or default_port) == \
+                (host_port or default_port)
+            if split.scheme not in ("http", "https") \
+                    or origin_host is None or origin_host != host_name \
+                    or not port_ok:
+                raise _err(403, "csrf", "Cross-origin request refused.")
+            if self._via_trusted_proxy() and host_name not in \
+                    ("127.0.0.1", "localhost", "::1"):
+                # Arrived through the TLS proxy for the public domain:
+                # the browser side must be HTTPS, and the proxy's own
+                # X-Forwarded-Proto (when sent) must agree.
+                proto = resolve_forwarded_proto(
+                    self._peer_ip(), self.headers, trusted_proxy=True)
+                if split.scheme != "https" or proto == "http":
+                    raise _err(403, "csrf",
+                               "HTTPS origin required behind the proxy.")
+
+        def _check_csrf(self, session_token: str) -> None:
+            self._check_origin()
+            sent = self.headers.get("X-CSRF-Token") or ""
+            if not hmac.compare_digest(sent, app.csrf_token(session_token)):
+                raise _err(403, "csrf",
+                           "Missing or wrong X-CSRF-Token header.")
+
+        def _login_response(self, started, user, token, ttl, status=200):
+            cookie = session_cookie_header(
+                token, secure=app.secure_cookies, max_age=int(ttl))
+            self._ok(status, {"user": user,
+                              "csrf_token": app.csrf_token(token)},
+                     started, {"Set-Cookie": cookie})
+
+        # -- routing ------------------------------------------------------------
+        def _dispatch(self, head_only=False):
+            started = time.monotonic()
+            self._rid = secrets.token_hex(8)
+            _AUDIT_CTX.set({"ip": self._client_ip(), "rid": self._rid})
+            # Task 42: how many body bytes are still unread? Unknown
+            # (None) for chunked / duplicate / unparseable lengths --
+            # those connections are closed after the response, never
+            # reused with bytes left to misparse.
+            if self.headers.get("Transfer-Encoding") or \
+                    len(self.headers.get_all("Content-Length") or []) > 1:
+                self._pending_body = None
+            else:
+                raw_length = self.headers.get("Content-Length")
+                self._pending_body = _strict_content_length(raw_length)
+            try:
+                if self._headers_too_large():
+                    raise _err(431, "headers_too_large",
+                               "Request headers too large.")
+                # Audit M5: duplicate Content-Length = smuggling shape.
+                if len(self.headers.get_all("Content-Length") or []) > 1:
+                    self.close_connection = True
+                    raise _err(400, "bad_request",
+                               "Duplicate Content-Length refused.")
+                # Duplicate Host/Origin = proxy/app disagreement shape.
+                # Audit2 Low 1/15: same for Authorization/Cookie/
+                # X-CSRF-Token/Content-Type (first/last-wins ambiguity).
+                for name in ("Host", "Origin", "Authorization", "Cookie",
+                             "X-CSRF-Token", "Content-Type"):
+                    if len(self.headers.get_all(name) or []) > 1:
+                        self.close_connection = True
+                        raise _err(400, "bad_request",
+                                   f"Duplicate {name} refused.")
+                if self.headers.get("Content-Length") is not None and \
+                        _strict_content_length(
+                            self.headers.get("Content-Length")) is None:
+                    self.close_connection = True
+                    raise _err(400, "bad_request", "Bad Content-Length.")
+                # Audit2 Low 16: absolute-form URLs, doubled slashes and
+                # encoded separators route differently here than at a
+                # proxy ACL -- refuse the shapes outright.
+                raw_target = self.path or ""
+                raw_path = raw_target.split("?", 1)[0]
+                lowered_path = raw_path.lower()
+                if "://" in raw_target or "//" in raw_path or \
+                        "%2f" in lowered_path or "%5c" in lowered_path or \
+                        "\\" in raw_path:
+                    self.close_connection = True
+                    raise _err(400, "bad_request",
+                               "Request path shape refused.")
+                # Host-header / DNS-rebinding check (audit blocker 2):
+                # on a loopback bind, only loopback Host names are served.
+                self._check_host()
+                # Audit M5: a body on GET/HEAD is never consumed and
+                # the connection must not be reused (smuggling shape).
+                # _send adds Connection: close + lingering close.
+                if self.command in ("GET", "HEAD") and \
+                        (_strict_content_length(
+                            self.headers.get("Content-Length")) or 0) != 0:
+                    self.close_connection = True
+                if self.command == "OPTIONS":
+                    # CORS deny-by-default: no Access-Control-* ever.
+                    raise _err(405, "method_not_allowed",
+                               "Cross-origin access is not enabled.")
+                split = urlsplit(self.path)
+                path = unquote(split.path)
+                query = parse_qs(split.query)
+                method = self.command
+                parts = [p for p in path.split("/") if p != ""]
+                mutating = method in ("POST", "PATCH", "PUT", "DELETE")
+
+                # Dashboard shell + health + board (public, no data).
+                # Audit2 M15: these unauthenticated surfaces consume the
+                # api_anon preset (60/min/IP) so they cannot be used as
+                # an unrated CPU sink on a public bind.
+                if method in ("GET", "HEAD") and (
+                        path in _STATIC or path in ("/health",
+                                                    "/api/v1/health",
+                                                    "/api/v1/board")):
+                    app.rate_check("api_anon", ip=self._client_ip())
+                if method in ("GET", "HEAD") and path in _STATIC:
+                    filename, ctype = _STATIC[path]
+                    data = (DASHBOARD_DIR / filename).read_bytes()
+                    return self._send(200, data, ctype, started,
+                                      head_only=head_only)
+                if method in ("GET", "HEAD") and path in ("/health",
+                                                          "/api/v1/health"):
+                    # Audit2 Low 13: unauthenticated health is a bare
+                    # liveness answer. Version/uptime/bind/jobs/audit/
+                    # disk detail is admin-only. needs_setup lives on
+                    # /api/v1/setup/status (the setup flow's own route).
+                    health = {"status": "ok", "service": "gharbase"}
+                    token = self._session_token()
+                    user = (app.auth.validate_session(token)
+                            if token else None)
+                    if user is not None and user["role"] == "admin":
+                        health.update({
+                            "version": __version__,
+                            "uptime_seconds": app.uptime_seconds,
+                            "bind": ("loopback"
+                                     if is_loopback_host(cfg.host)
+                                     else "public"),
+                            "trusted_proxy": app.trusted_proxy,
+                            "needs_setup":
+                                app.auth.needs_first_admin_setup(),
+                            "jobs_registered": app.jobs.registered_names(),
+                            "jobs": app.jobs.counts(),
+                            "jobs_recovered": app.jobs.recovery_report(),
+                            "jobs_zombie_threads": app.jobs.zombie_count(),
+                            "hooks_registered": app.hooks.registered_names(),
+                            "hooks": app.hooks.stats(),
+                            "audit_events": app.audit.count(),
+                            "webhooks": app.webhooks.counts(),
+                            "disk_low": app.disk_low(),
+                        })
+                    return self._ok(200, health, started)
+                if method in ("GET", "HEAD") and path == "/api/v1/board":
+                    # Generated from the hash-chained public files;
+                    # cached on source mtime/size (Audit2 M15), any
+                    # source change rebuilds + re-verifies. Unavailable
+                    # (nulls + reason) if missing/corrupt — never invented.
+                    return self._ok(200, app.board(), started)
+
+                if parts[:2] != ["api", "v1"]:
+                    raise _err(404, "not_found", "Route not found.",
+                               "Ye rasta nahi mila.")
+                rest = parts[2:]
+
+                # ---- setup / auth (no session yet: Origin check only) ----
+                if rest == ["setup", "status"] and method == "GET":
+                    app.rate_check("api_anon", ip=self._client_ip())  # Audit3 V-1
+                    return self._ok(200, {
+                        "needs_setup": app.auth.needs_first_admin_setup()},
+                        started)
+                if rest == ["setup"] and method == "POST":
+                    self._check_origin()
+                    body = self._read_json()
+                    # Audit2 Low 5: junk setup POSTs must not burn the
+                    # signup budget and lock the owner out for an hour.
+                    # Spend it only when the real token is presented
+                    # (still before the scrypt hash).
+                    if app.auth.setup_token_valid(
+                            body.get("setup_token", "")):
+                        app.rate_check("signup", ip=self._client_ip())
+                    try:
+                        with app._write_lock:
+                            user = app.auth.create_first_admin(
+                                body.get("email", ""), body.get("password", ""),
+                                body.get("setup_token", ""))
+                            token = app.auth.create_session(
+                                user["id"], ip=self._client_ip(),
+                                user_agent=self.headers.get("User-Agent", ""))
+                    except Exception:
+                        app.audit_event(
+                            str(body.get("email", ""))[:128] or "anonymous",
+                            "user.create", "failure",
+                            details={"via": "setup"})
+                        raise
+                    app.audit_event(user["email"], "user.create", "success",
+                                    target=f"user:{user['id']}",
+                                    details={"via": "setup", "role": "admin"})
+                    app.audit_event(user["email"], "auth.login", "success",
+                                    details={"via": "setup"})
+                    ttl = app.auth.config.admin_session_ttl_seconds
+                    return self._login_response(started, user, token, ttl,
+                                                status=201)
+                if rest == ["auth", "login"] and method == "POST":
+                    self._check_origin()
+                    body = self._read_json()
+                    email = body.get("email", "")
+                    actor_label = (email.strip().lower()[:128]
+                                   if isinstance(email, str) and email.strip()
+                                   else "anonymous")
+                    # Task 27: rate limit BEFORE authenticate() runs the
+                    # scrypt verify. Audit2 M3: IP bucket only here --
+                    # a per-account HTTP bucket let any attacker lock
+                    # the victim out from everywhere. Account-level
+                    # protection is auth's throttle (IP+account at 10,
+                    # account-only at 30, honest backoff + probe).
+                    try:
+                        app.rate_check("login", ip=self._client_ip())
+                    except ApiError:
+                        app.audit_event(actor_label, "auth.login", "denied",
+                                        details={"reason": "rate_limited"})
+                        raise
+                    try:
+                        result = app.auth.authenticate(
+                            email, body.get("password", ""),
+                            ip=self._client_ip(),
+                            user_agent=self.headers.get("User-Agent", ""))
+                    except ServerBusy:
+                        app.audit_event(actor_label, "auth.login", "denied",
+                                        details={"reason": "server_busy"})
+                        raise
+                    except (InvalidCredentials, RateLimited):
+                        app.audit_event(actor_label, "auth.login", "failure")
+                        raise
+                    if result.get("mfa_required"):
+                        # Task 92: password correct, NO session yet.
+                        # The challenge token is not a cookie and
+                        # grants nothing except one second-step try
+                        # window (attempt-capped, short-lived).
+                        app.audit_event(
+                            result["user"]["email"], "auth.login",
+                            "challenge",
+                            target=f"user:{result['user']['id']}",
+                            details={"stage": "mfa_second_step"})
+                        return self._ok(200, {
+                            "mfa_required": True,
+                            "challenge_token": result["challenge_token"],
+                            "expires_at": result["expires_at"],
+                            "message_hi": (
+                                "Password सही है। अब authenticator app "
+                                "का 6-अंक वाला code डालो।"),
+                            "message_hinglish": (
+                                "Password sahi hai. Ab authenticator "
+                                "app ka 6-ank wala code dalo."),
+                        }, started, {"Set-Cookie": clear_cookie_header(
+                            secure=app.secure_cookies)})  # Audit3 L2
+                    app.audit_event(result["user"]["email"], "auth.login",
+                                    "success",
+                                    target=f"user:{result['user']['id']}")
+                    ttl = result["expires_at"] - time.time()
+                    return self._login_response(
+                        started, result["user"], result["session_token"], ttl)
+                if rest == ["auth", "login", "mfa"] and method == "POST":
+                    # Task 92 second step. No session yet: Origin check
+                    # + mfa rate preset + per-challenge attempt cap.
+                    self._check_origin()
+                    body = self._read_json()
+                    try:
+                        app.rate_check("mfa", ip=self._client_ip())
+                    except ApiError:
+                        app.audit_event("anonymous", "auth.mfa", "denied",
+                                        details={"reason":
+                                                 "rate_limited"})
+                        raise
+                    try:
+                        result = app.auth.complete_mfa_login(
+                            body.get("challenge_token", ""),
+                            body.get("code", ""),
+                            ip=self._client_ip(),
+                            user_agent=self.headers.get("User-Agent", ""))
+                    except InvalidMfaCode:
+                        app.audit_event("anonymous", "auth.mfa", "failure")
+                        raise
+                    app.audit_event(
+                        result["user"]["email"], "auth.login", "success",
+                        target=f"user:{result['user']['id']}",
+                        details={"mfa_method": result["mfa_method"]})
+                    if result["mfa_method"] == "recovery":
+                        app.audit_event(
+                            result["user"]["email"],
+                            "auth.mfa_recovery_used", "success",
+                            target=f"user:{result['user']['id']}",
+                            details={"note": "one recovery code spent; "
+                                             "check remaining count"})
+                    ttl = result["expires_at"] - time.time()
+                    return self._login_response(
+                        started, result["user"], result["session_token"], ttl)
+                if rest == ["auth", "me"] and method == "GET":
+                    user, token = self._require_user()
+                    app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                    return self._ok(200, {"user": user,
+                                          "csrf_token": app.csrf_token(token)},
+                                    started)
+                if rest == ["auth", "logout"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    self._read_body(cfg.max_body_bytes)
+                    app.auth.revoke_session(token)
+                    app.audit_event(user["email"], "auth.logout", "success",
+                                    target=f"user:{user['id']}")
+                    return self._ok(200, {"logged_out": True}, started,
+                                    {"Set-Cookie": clear_cookie_header(
+                                        secure=app.secure_cookies)})
+                # ---- credential rotation / eviction (Audit2 M2) ----
+                if rest == ["auth", "change-password"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    with app._write_lock:
+                        new_token = app.auth.change_password(
+                            user["id"], body.get("current_password", ""),
+                            body.get("new_password", ""),
+                            keep_session_token=token,
+                            ip=self._client_ip(),
+                            user_agent=self.headers.get("User-Agent", ""))
+                        # Keys are credentials too: a password change
+                        # (suspected compromise) evicts them all.
+                        keys_revoked = app.api_keys.revoke_all_for_owner(
+                            str(user["id"]),
+                            actor=KeyActor(user_id=str(user["id"]),
+                                           is_admin=user["role"] == "admin"))
+                    app.audit_event(user["email"], "auth.password_change",
+                                    "success", target=f"user:{user['id']}",
+                                    details={"api_keys_revoked":
+                                             keys_revoked})
+                    ttl = (app.auth.config.admin_session_ttl_seconds
+                           if user["role"] == "admin"
+                           else app.auth.config.session_ttl_seconds)
+                    if new_token:
+                        # Session rotated: old cookie is dead, this
+                        # response carries the fresh one + CSRF token.
+                        return self._ok(200, {
+                            "password_changed": True,
+                            "api_keys_revoked": keys_revoked,
+                            "csrf_token": app.csrf_token(new_token),
+                            "warning_hinglish":
+                                "Sab purane session aur API keys band "
+                                "ho gaye. Nayi key chahiye to dobara "
+                                "banao.",
+                        }, started, {"Set-Cookie": session_cookie_header(
+                            new_token, secure=app.secure_cookies,
+                            max_age=int(ttl))})
+                    return self._ok(200, {
+                        "password_changed": True,
+                        "api_keys_revoked": keys_revoked,
+                        "login_required": True,
+                    }, started, {"Set-Cookie": clear_cookie_header(
+                        secure=app.secure_cookies)})
+                if rest == ["auth", "logout-all"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    self._read_body(cfg.max_body_bytes)
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    removed = app.auth.revoke_all_sessions(user["id"])
+                    app.audit_event(user["email"], "auth.logout_all",
+                                    "success", target=f"user:{user['id']}",
+                                    details={"sessions_revoked": removed})
+                    return self._ok(200, {"logged_out": True,
+                                          "sessions_revoked": removed},
+                                    started,
+                                    {"Set-Cookie": clear_cookie_header(
+                                        secure=app.secure_cookies)})
+                # ---- TOTP MFA management (Task 92) ----
+                # Session + CSRF + credential_change rate on every
+                # mutation; enrol/disable/regenerate additionally need
+                # the account password (and a code where MFA is live),
+                # so a stolen session alone cannot move the second
+                # factor. Secrets/codes are shown once, never audited.
+                if rest == ["auth", "mfa", "status"] and method == "GET":
+                    user, token = self._require_user()
+                    app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                    return self._ok(200, app.auth.mfa_status(user["id"]),
+                                    started)
+                if rest == ["auth", "mfa", "enrol"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        with app._write_lock:
+                            enrolment = app.auth.begin_mfa_enrolment(
+                                user["id"], body.get("password", ""))
+                    except Exception:
+                        app.audit_event(user["email"], "auth.mfa_enrol",
+                                        "failure",
+                                        target=f"user:{user['id']}")
+                        raise
+                    app.audit_event(user["email"], "auth.mfa_enrol",
+                                    "challenge",
+                                    target=f"user:{user['id']}",
+                                    details={"stage": "pending_confirm"})
+                    return self._ok(200, enrolment, started)
+                if rest == ["auth", "mfa", "confirm"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        with app._write_lock:
+                            confirmed = app.auth.confirm_mfa_enrolment(
+                                user["id"], body.get("code", ""),
+                                password=body.get("password", ""),
+                                keep_session_token=token)
+                    except Exception:
+                        app.audit_event(user["email"], "auth.mfa_enrol",
+                                        "failure",
+                                        target=f"user:{user['id']}",
+                                        details={"stage": "confirm"})
+                        raise
+                    app.audit_event(user["email"], "auth.mfa_enrol",
+                                    "success",
+                                    target=f"user:{user['id']}",
+                                    details={"other_sessions_revoked":
+                                             True})
+                    return self._ok(200, confirmed, started)
+                if rest == ["auth", "mfa", "disable"] and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        with app._write_lock:
+                            app.auth.disable_mfa(
+                                user["id"], body.get("password", ""),
+                                body.get("code", ""),
+                                keep_session_token=token)
+                    except Exception:
+                        app.audit_event(user["email"], "auth.mfa_disable",
+                                        "failure",
+                                        target=f"user:{user['id']}")
+                        raise
+                    app.audit_event(user["email"], "auth.mfa_disable",
+                                    "success",
+                                    target=f"user:{user['id']}")
+                    return self._ok(200, {"enabled": False}, started)
+                if rest == ["auth", "mfa", "recovery-codes"] \
+                        and method == "POST":
+                    user, token = self._require_user()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        with app._write_lock:
+                            codes = app.auth.regenerate_recovery_codes(
+                                user["id"], body.get("password", ""),
+                                body.get("code", ""))
+                    except Exception:
+                        app.audit_event(
+                            user["email"],
+                            "auth.mfa_recovery_regenerate", "failure",
+                            target=f"user:{user['id']}")
+                        raise
+                    app.audit_event(
+                        user["email"], "auth.mfa_recovery_regenerate",
+                        "success", target=f"user:{user['id']}",
+                        details={"old_codes_revoked": True})
+                    return self._ok(200, {
+                        "recovery_codes": codes,
+                        "warning_hinglish": (
+                            "Purane saare recovery codes band ho gaye. "
+                            "Ye naye codes sirf ek baar dikh rahe hain "
+                            "-- kagaz par likhkar surakshit rakho."),
+                    }, started)
+                if len(rest) == 4 and rest[:2] == ["auth", "users"] \
+                        and rest[3] == "reset-mfa" and method == "POST":
+                    # Admin rescue: phone + recovery codes both lost.
+                    # Audit3 M2: acting admin password step-up always;
+                    # self-reset also needs a valid MFA/recovery code.
+                    user, token = self._require_admin()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        target_id = int(rest[2])
+                    except ValueError:
+                        raise _err(404, "not_found",
+                                   "User not found.") from None
+                    target = app.auth.get_user(target_id)
+                    if target is None:
+                        raise _err(404, "not_found", "User not found.")
+                    try:
+                        with app._write_lock:
+                            existed = app.auth.admin_reset_mfa(
+                                target_id, admin_id=user["id"],
+                                admin_password=body.get("password", ""),
+                                code=body.get("code"))
+                    except Exception:
+                        app.audit_event(
+                            user["email"], "auth.mfa_admin_reset",
+                            "failure", target=f"user:{target_id}")
+                        raise
+                    app.audit_event(
+                        user["email"], "auth.mfa_admin_reset", "success",
+                        target=f"user:{target_id}",
+                        details={"had_mfa": existed,
+                                 "sessions_revoked": True,
+                                 "note": "password unchanged; user "
+                                         "re-enrols MFA after login"})
+                    return self._ok(200, {"mfa_reset": True,
+                                          "had_mfa": existed}, started)
+                if rest == ["auth", "users"] and method == "GET":
+                    user, token = self._require_admin()
+                    app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                    return self._ok(200, {"users": app.auth.list_users()},
+                                    started)
+                if len(rest) == 4 and rest[:2] == ["auth", "users"] \
+                        and rest[3] in ("deactivate", "activate") \
+                        and method == "POST":
+                    user, token = self._require_admin()
+                    self._check_csrf(token)
+                    self._read_body(cfg.max_body_bytes)
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
+                    try:
+                        target_id = int(rest[2])
+                    except ValueError:
+                        raise _err(404, "not_found",
+                                   "User not found.") from None
+                    target = app.auth.get_user(target_id)
+                    if target is None:
+                        raise _err(404, "not_found", "User not found.")
+                    if rest[3] == "deactivate":
+                        if target_id == user["id"]:
+                            raise _err(400, "validation",
+                                       "You cannot deactivate yourself.",
+                                       "Khud ko band nahi kar sakte.")
+                        if target["role"] == "admin" and target["is_active"] \
+                                and app.auth.count_active_admins() <= 1:
+                            raise _err(409, "conflict",
+                                       "Cannot deactivate the last "
+                                       "active admin.")
+                        with app._write_lock:
+                            updated = app.auth.set_user_active(
+                                target_id, False)
+                            keys_revoked = \
+                                app.api_keys.revoke_all_for_owner(
+                                    str(target_id),
+                                    actor=KeyActor(
+                                        user_id=str(user["id"]),
+                                        is_admin=True))
+                        app.audit_event(user["email"], "user.deactivate",
+                                        "success",
+                                        target=f"user:{target_id}",
+                                        details={"api_keys_revoked":
+                                                 keys_revoked})
+                        return self._ok(200, {
+                            "user": updated,
+                            "api_keys_revoked": keys_revoked}, started)
+                    with app._write_lock:
+                        updated = app.auth.set_user_active(target_id, True)
+                    app.audit_event(user["email"], "user.activate",
+                                    "success", target=f"user:{target_id}",
+                                    details={"note":
+                                             "sessions and api keys stay "
+                                             "revoked; user logs in fresh"})
+                    return self._ok(200, {"user": updated}, started)
+                if rest == ["auth", "users"] and method == "POST":
+                    user, token = self._require_admin()
+                    self._check_csrf(token)
+                    body = self._read_json()
+                    role = body.get("role", "user")
+                    with app._write_lock:
+                        created = app.auth.create_user(
+                            body.get("email", ""), body.get("password", ""),
+                            role=role)
+                    app.audit_event(user["email"], "user.create", "success",
+                                    target=f"user:{created['id']}",
+                                    details={"role": created["role"]})
+                    return self._ok(201, {"user": created}, started)
+
+                # ---- tables ----
+                if rest and rest[0] == "tables":
+                    return self._tables_route(rest, method, query, started)
+
+                # ---- files ----
+                if rest and rest[0] == "files":
+                    return self._files_route(rest, method, query, started)
+
+                # ---- realtime SSE ----
+                if rest == ["events"] and method == "GET":
+                    return self._events_route(query, started)
+
+                # ---- backup ----
+                if rest and rest[0] == "backup":
+                    return self._backup_route(rest, method, started)
+
+                # ---- scheduled summary reports (admin only) ----
+                if rest and rest[0] == "reports":
+                    return self._reports_route(rest, method, started)
+
+                # ---- jobs (enqueue admin-registered names only) ----
+                if rest and rest[0] == "jobs":
+                    return self._jobs_route(rest, method, started)
+
+                # ---- API keys (session-managed; keys act on tables) ----
+                if rest and rest[0] == "api-keys":
+                    return self._api_keys_route(rest, method, query, started)
+
+                # ---- webhooks (admin only; Task 117) ----
+                if rest and rest[0] == "webhooks":
+                    return self._webhooks_route(rest, method, started)
+
+                # ---- audit log (admin only) ----
+                if rest and rest[0] == "audit":
+                    return self._audit_route(rest, method, query, started)
+
+                if mutating:  # enforce size cap even on unknown routes
+                    self._read_body(cfg.max_body_bytes)
+                raise _err(404, "not_found", "Route not found.",
+                           "Ye rasta nahi mila.")
+            except ApiError as exc:
+                self._fail(exc, started)
+            except RateLimited as exc:
+                self._fail(_err(429, "rate_limited", str(exc)), started,
+                           {"Retry-After": str(int(exc.retry_after_seconds) + 1)})
+            except ServerBusy as exc:
+                # Task 59: scrypt queue full. Honest 503, identical for
+                # known/unknown/malformed identifiers (no leak).
+                self._fail(_err(503, "server_busy", str(exc)), started,
+                           {"Retry-After": str(exc.retry_after_seconds)})
+            except InvalidMfaCode as exc:
+                self._fail(_err(401, "mfa_invalid", str(exc)), started)
+            except MfaAlreadyEnabled as exc:
+                self._fail(_err(409, "mfa_already_enabled", str(exc)),
+                           started)
+            except MfaNotEnabled as exc:
+                self._fail(_err(409, "mfa_not_enabled", str(exc)), started)
+            except InvalidCredentials as exc:
+                self._fail(_err(401, "invalid_credentials", str(exc)), started)
+            except PasswordPolicyError as exc:
+                self._fail(_err(400, "password_policy",
+                                "; ".join(exc.problems)), started)
+            except (SetupAlreadyComplete, UserAlreadyExists) as exc:
+                self._fail(_err(409, "conflict", str(exc)), started)
+            except AuthError as exc:
+                self._fail(_err(400, "auth_error", str(exc)), started)
+            except InvalidApiKey:
+                self._fail(_err(401, "invalid_api_key",
+                                "Invalid API key."), started)
+            except KeyNotLive as exc:
+                self._fail(_err(409, f"api_key_{exc.reason}", str(exc)),
+                           started)
+            except ScopeDenied as exc:
+                self._fail(_err(403, "scope_denied", str(exc)), started)
+            except KeyRateLimited as exc:
+                self._fail(_err(429, "rate_limited", str(exc)), started,
+                           {"Retry-After": str(int(exc.retry_after) + 1)})
+            except KeyPermissionDenied as exc:
+                self._fail(_err(403, "forbidden", str(exc)), started)
+            except KeyNotFound as exc:
+                self._fail(_err(404, "not_found", str(exc)), started)
+            except KeyValidation as exc:
+                self._fail(_err(400, "validation", str(exc)), started)
+            except PermissionDenied as exc:
+                self._fail(_err(403, "forbidden", str(exc)), started)
+            except (NotFound, StorageNotFound) as exc:
+                self._fail(_err(404, "not_found", str(exc)), started)
+            except ConflictError as exc:
+                self._fail(_err(409, "conflict", str(exc)), started)
+            except QuotaExceededError as exc:
+                self._fail(_err(413, "quota_exceeded", str(exc)), started)
+            except (TableValidation, StorageValidation) as exc:
+                self._fail(_err(400, "validation", str(exc)), started)
+            except BackupError as exc:
+                self._fail(_err(400, "backup_invalid", str(exc)), started)
+            except WebhookNotFound as exc:
+                self._fail(_err(404, exc.code, str(exc)), started)
+            except WebhookError as exc:
+                status = {"webhook_quota": 409,
+                          "webhook_disabled": 403}.get(exc.code, 400)
+                self._fail(_err(status, exc.code, str(exc)), started)
+            except (StorageError, JobError, RealtimeError) as exc:
+                self._fail(_err(400, "bad_request", str(exc)), started)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+            except MemoryError:
+                # Task 56: old laptop, RAM full (e.g. scrypt login).
+                # 503 + Hindi guidance; building this small response
+                # may itself fail, hence the guard.
+                log.warning("memory full rid=%s",
+                            getattr(self, "_rid", "?"))
+                try:
+                    self._fail(_err(503, "memory_full",
+                                    "Server is out of memory. Close "
+                                    "other programs, then try again."),
+                               started)
+                except Exception:
+                    self.close_connection = True
+            except Exception as exc:  # never leak stack traces/paths
+                if is_disk_full_error(exc):
+                    log.warning("disk full rid=%s path=%s",
+                                getattr(self, "_rid", "?"),
+                                urlsplit(self.path).path)
+                    try:
+                        self._fail(disk_full_error(), started)
+                    except Exception:
+                        self.close_connection = True
+                    return
+                log.exception("internal error rid=%s",
+                              getattr(self, "_rid", "?"))
+                try:
+                    self._fail(_err(500, "internal",
+                                    "Internal server error.",
+                                    "Server me gadbar hui."), started)
+                except Exception:
+                    self.close_connection = True
+
+        # -- sub-routers ------------------------------------------------------
+        def _actor(self, mutating: bool, admin: bool = False,
+                   key_action: str | None = None,
+                   key_table: str | None = None):
+            """Resolve the caller: session cookie, or (table routes only)
+            an API key from the Authorization header.
+
+            Keys are accepted ONLY as ``Authorization: Bearer gb_...`` —
+            never from the query string or body. ``key_action``/``key_table``
+            name the scope this route needs; verify() enforces scope and
+            the per-key rate limit. The table Actor is built from the
+            key owner's user row, capped by the key's scopes: admin only
+            if the owner is admin AND the key holds an admin scope for
+            this table (global for table creation). Table permission
+            rules still apply on top of the scope ceiling.
+            """
+            auth_header = self.headers.get("Authorization")
+            if auth_header is not None:
+                if key_action is None:
+                    raise _err(403, "api_key_not_allowed_here",
+                               "API keys work on table routes only; "
+                               "login session chahiye yahan.")
+                scheme, _, raw_key = auth_header.partition(" ")
+                if scheme.lower() != "bearer" or not raw_key.strip():
+                    raise _err(401, "invalid_api_key", "Invalid API key.")
+                info = app.api_keys.verify(raw_key.strip(),
+                                           action=key_action,
+                                           table=key_table)
+                try:
+                    owner = app.auth.get_user(int(info.owner_id))
+                except (TypeError, ValueError):
+                    owner = None
+                if owner is None or not owner["is_active"]:
+                    raise _err(401, "invalid_api_key", "Invalid API key.")
+                self._key_scopes = info.scopes  # Audit3 R-1
+                is_admin = (owner["role"] == "admin"
+                            and has_scope(info.scopes, "admin", key_table))
+                actor = Actor(user_id=str(owner["id"]),
+                              role="admin" if is_admin else "member")
+                return owner, actor
+            self._key_scopes = None
+            user, token = (self._require_admin() if admin
+                           else self._require_user())
+            if mutating:
+                self._check_csrf(token)
+            app.rate_check("api_user", ip=self._client_ip(),
+                           user_id=user["id"])
+            return user, app.actor_for_user(user)
+
+        def _require_key_read_targets(self, name, actor, only_columns=None):
+            """Audit3 R-1: an API key must hold read scope on every
+            reference TARGET table it touches, not just the source.
+            Session callers (no key scopes) are unaffected."""
+            scopes = getattr(self, "_key_scopes", None)
+            if scopes is None:
+                return
+            try:
+                desc = app.tables.describe_table(name, actor)
+            except Exception:
+                return  # main path will raise the real error
+            for col in desc["columns"]:
+                if col["type"] != "reference" or not col.get("references"):
+                    continue
+                if only_columns is not None and col["name"] not in only_columns:
+                    continue
+                if not has_scope(scopes, "read", col["references"]):
+                    raise _err(403, "scope_denied",
+                               "API key ko linked table padhne ki "
+                               "ijazat nahi hai.")
+
+        def _tables_route(self, rest, method, query, started):
+            # /tables
+            if len(rest) == 1 and method == "GET":
+                # Key needs a global read scope to list tables.
+                user, actor = self._actor(mutating=False, key_action="read")
+                return self._ok(200, {"tables": app.tables.list_tables(actor)},
+                                started)
+            if len(rest) == 1 and method == "POST":
+                # Key needs a global admin scope to create tables.
+                user, actor = self._actor(mutating=True, key_action="admin")
+                body = self._read_json()
+                with app._write_lock:
+                    desc = app.tables.create_table(
+                        body.get("name"), body.get("columns") or [], actor)
+                app.audit_event(user["email"], "table.create", "success",
+                                target=f"table:{desc['name']}")  # Audit3 V-3
+                return self._ok(201, {"table": desc}, started)
+            if len(rest) >= 2:
+                name = rest[1]
+                if len(rest) == 2 and method == "GET":
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    return self._ok(200, {"table": app.tables.describe_table(
+                        name, actor)}, started)
+                if len(rest) == 3 and rest[2] == "permissions" \
+                        and method == "PATCH":
+                    user, actor = self._actor(mutating=True,
+                                              key_action="admin",
+                                              key_table=name)
+                    body = self._read_json()
+                    with app._write_lock:
+                        desc = app.tables.set_permissions(
+                            name, actor,
+                            read_rule=body.get("read_rule"),
+                            write_rule=body.get("write_rule"),
+                            owner_only=body.get("owner_only"))
+                    # Task 74 (audit M16): established SSE streams for
+                    # this table end now; clients reconnect through
+                    # the subscribe-time check under the new rules.
+                    app.bus.close_topic_prefix(f"table.{name}")
+                    app.audit_event(
+                        user["email"], "permission.change", "success",
+                        target=f"table:{name}",
+                        details={"read_rule": desc["read_rule"],
+                                 "write_rule": desc["write_rule"],
+                                 "owner_only": desc["owner_only"]})
+                    return self._ok(200, {"table": desc}, started)
+                if len(rest) == 4 and rest[2] == "reference-options" \
+                        and method == "GET":
+                    # Task 110: picker options, permission-filtered.
+                    # Audit3 R-1: key needs read scope on target too;
+                    # origin-checked and audited like other exports.
+                    self._check_origin()
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    self._require_key_read_targets(
+                        name, actor, only_columns={rest[3]})
+                    selected_raw = (query.get("selected") or [None])[0]
+                    result = app.tables.reference_options(
+                        name, rest[3], actor,
+                        limit=_int_query(query, "limit", 100),
+                        query=(query.get("q") or [None])[0],
+                        selected=(None if selected_raw is None else
+                                  _int_query(query, "selected", 0)))
+                    app.audit_event(
+                        user["email"], "reference.options", "success",
+                        target=f"table:{name}",
+                        details={"column": rest[3],
+                                 "references": result.get("references"),
+                                 "options": len(result.get("options", []))})
+                    return self._ok(200, result, started)
+                if len(rest) == 3 and rest[2] == "export" and method == "GET":
+                    self._check_origin()  # Audit2 Low 12
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    app.rate_check("csv_export", ip=self._client_ip(),
+                                   user_id=user["id"])  # Audit3 V-2
+                    rows, total, cursor = [], 0, None
+                    try:
+                        while len(rows) < EXPORT_MAX_ROWS:
+                            # Keyset paging: deep exports stay index seeks
+                            # and concurrent inserts cannot shift pages.
+                            page = app.tables.list_rows(
+                                name, actor, limit=100, cursor=cursor)
+                            total = page["total"]
+                            rows.extend(page["rows"])
+                            cursor = page["next_cursor"]
+                            if cursor is None or not page["rows"]:
+                                break
+                    except PermissionDenied:
+                        app.audit_event(user["email"], "data.export",
+                                        "denied", target=f"table:{name}")
+                        raise
+                    rows = rows[:EXPORT_MAX_ROWS]
+                    app.audit_event(
+                        user["email"], "data.export", "success",
+                        target=f"table:{name}",
+                        details={"rows_exported": len(rows), "total": total,
+                                 "truncated": total > len(rows)})
+                    return self._ok(200, {"table": name, "rows": rows,
+                                          "total": total,
+                                          "exported_rows": len(rows),
+                                          "truncated": total > len(rows)},
+                                    started)
+
+                if len(rest) == 3 and rest[2] == "export.csv" \
+                        and method == "GET":
+                    # Task 103 CSV export: same actor/read path as the
+                    # JSON export above, so permissions, owner-only
+                    # filtering and hidden-column redaction are
+                    # identical. Every cell is formula-safe (Task 95
+                    # contract); caps surface in headers + audit,
+                    # never as a silently short file.
+                    self._check_origin()  # Audit2 Low 12
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    app.rate_check("csv_export", ip=self._client_ip(),
+                                   user_id=user["id"])
+                    rows, total, cursor = [], 0, None
+                    try:
+                        desc = app.tables.describe_table(name, actor)
+                        while len(rows) < EXPORT_MAX_ROWS:
+                            page = app.tables.list_rows(
+                                name, actor, limit=100, cursor=cursor)
+                            total = page["total"]
+                            rows.extend(page["rows"])
+                            cursor = page["next_cursor"]
+                            if cursor is None or not page["rows"]:
+                                break
+                    except PermissionDenied:
+                        app.audit_event(user["email"], "data.export",
+                                        "denied", target=f"table:{name}",
+                                        details={"format": "csv"})
+                        raise
+                    rendered = render_csv(
+                        export_columns(desc["columns"],
+                                       is_admin=actor.is_admin),
+                        rows[:EXPORT_MAX_ROWS])
+                    truncated = bool(rendered["truncated"]
+                                     or total > rendered["exported_rows"])
+                    app.audit_event(
+                        user["email"], "data.export", "success",
+                        target=f"table:{name}",
+                        details={"format": "csv",
+                                 "rows_exported":
+                                     rendered["exported_rows"],
+                                 "total": total,
+                                 "truncated": truncated})
+                    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", name)
+                    return self._send(
+                        200, rendered["body"],
+                        "text/csv; charset=utf-8", started,
+                        {"Content-Disposition":
+                             f'attachment; filename="{safe_name}.csv"',
+                         "X-GharBase-Exported-Rows":
+                             str(rendered["exported_rows"]),
+                         "X-GharBase-Total-Rows": str(total),
+                         "X-GharBase-Truncated":
+                             "true" if truncated else "false"})
+
+                if len(rest) in (3, 4) and rest[2] == "import" \
+                        and method == "POST" \
+                        and (len(rest) == 3 or rest[3] == "preview"):
+                    # Task 95 CSV import: the file must already be in
+                    # the caller's upload jail (formula/UTF-8 checks
+                    # ran at upload). Preview is a dry-run (mapping +
+                    # per-row errors, nothing written); import inserts
+                    # through TableAPI so permission/owner rules are
+                    # the normal write path. Read permission is needed
+                    # to see columns, write permission to insert -- a
+                    # write-only drop-box actor cannot import.
+                    preview_only = len(rest) == 4
+                    user, actor = self._actor(
+                        mutating=True, key_action="write",
+                        key_table=name)
+                    app.rate_check("csv_import", ip=self._client_ip(),
+                                   user_id=user["id"])
+                    body = self._read_json()
+                    mode = body.get("mode") or "all_or_nothing"
+                    if mode not in ("all_or_nothing", "skip_errors"):
+                        raise _err(400, "validation",
+                                   "mode must be all_or_nothing or "
+                                   "skip_errors.")
+                    try:
+                        desc = app.tables.describe_table(name, actor)
+                    except PermissionDenied:
+                        app.audit_event(user["email"], "data.import",
+                                        "denied", target=f"table:{name}")
+                        raise
+                    file_id = body.get("file_id")
+                    if not isinstance(file_id, str) or not file_id:
+                        raise _err(400, "validation",
+                                   "file_id is required (upload the "
+                                   ".csv first).")
+                    record = app.storage.get(str(user["id"]), file_id)
+                    if record.extension != ".csv":
+                        raise _err(
+                            400, "csv_not_csv",
+                            "Import needs a .csv file; this upload is "
+                            f"{record.extension}.")
+                    if record.size > MAX_IMPORT_BYTES:
+                        raise _err(
+                            413, "csv_too_large",
+                            "CSV file is too large for import "
+                            "(max 5 MiB). Split it into smaller files.")
+                    data = app.storage.read_bytes(str(user["id"]),
+                                                  file_id)
+                    try:
+                        plan = preview_csv(data, desc["columns"],
+                                           body.get("mapping"))
+                    except CsvImportError as exc:
+                        raise _err(400, exc.code, exc.message_en,
+                                   exc.message_hinglish,
+                                   exc.message_hi) from None
+                    public = {k: v for k, v in plan.items()
+                              if k != "valid_rows"}
+                    public["table"] = name
+                    public["file_id"] = file_id
+                    if preview_only:
+                        return self._ok(200, {"import": public},
+                                        started)
+                    errors = list(plan["errors"])
+                    error_count = plan["error_count"]
+                    imported: list[dict] = []
+                    if mode == "all_or_nothing" and error_count:
+                        app.audit_event(
+                            user["email"], "data.import", "error",
+                            target=f"table:{name}",
+                            details={"mode": mode, "imported": 0,
+                                     "errors": error_count,
+                                     "total_rows": plan["total_rows"]})
+                        public.update({"mode": mode, "imported": 0,
+                                       "imported_ids": []})
+                        return self._ok(200, {"import": public},
+                                        started)
+                    try:
+                        with app._write_lock:
+                            if mode == "all_or_nothing":
+                                imported = app.tables.insert_many(
+                                    name,
+                                    [row for _ln, row
+                                     in plan["valid_rows"]],
+                                    actor)
+                            else:
+                                for line, row in plan["valid_rows"]:
+                                    try:
+                                        imported.append(
+                                            app.tables.insert(
+                                                name, row, actor))
+                                    except (ConflictError,
+                                            TableValidation) as exc:
+                                        error_count += 1
+                                        if len(errors) < 100:
+                                            errors.append({
+                                                "row": line,
+                                                "header": None,
+                                                "column": None,
+                                                "value": None,
+                                                "message_en": str(exc),
+                                                "message_hi":
+                                                    "ये row import "
+                                                    "नहीं हुई: unique "
+                                                    "column की value "
+                                                    "पहले से है या data "
+                                                    "सही नहीं है।"})
+                    except ConflictError:
+                        # all_or_nothing: insert_many rolled back.
+                        error_count += 1
+                        errors.append({
+                            "row": None, "header": None, "column": None,
+                            "value": None,
+                            "message_en": "A unique column value "
+                                          "already exists; nothing "
+                                          "was imported (whole batch "
+                                          "rolled back).",
+                            "message_hi": "Unique column की एक value "
+                                          "पहले से है; कुछ भी import "
+                                          "नहीं हुआ (पूरा batch वापस "
+                                          "लिया गया)।"})
+                        app.audit_event(
+                            user["email"], "data.import", "error",
+                            target=f"table:{name}",
+                            details={"mode": mode, "imported": 0,
+                                     "errors": error_count,
+                                     "total_rows": plan["total_rows"]})
+                        public.update({"mode": mode, "imported": 0,
+                                       "imported_ids": [],
+                                       "errors": errors,
+                                       "error_count": error_count})
+                        return self._ok(200, {"import": public},
+                                        started)
+                    except PermissionDenied:
+                        app.audit_event(user["email"], "data.import",
+                                        "denied", target=f"table:{name}")
+                        raise
+                    for row in imported:
+                        app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
+                    app.audit_event(
+                        user["email"], "data.import", "success",
+                        target=f"table:{name}",
+                        details={"mode": mode,
+                                 "imported": len(imported),
+                                 "errors": error_count,
+                                 "total_rows": plan["total_rows"]})
+                    public.update({
+                        "mode": mode, "imported": len(imported),
+                        "imported_ids": [r["id"] for r in imported],
+                        "errors": errors, "error_count": error_count})
+                    return self._ok(200, {"import": public}, started)
+                if len(rest) == 3 and rest[2] == "rows" and method == "GET":
+                    user, actor = self._actor(mutating=False,
+                                              key_action="read",
+                                              key_table=name)
+                    limit = _int_query(query, "limit", 50)
+                    offset = _int_query(query, "offset", 0)
+                    sort = (query.get("sort") or [None])[0]
+                    filters = []
+                    for raw in query.get("filter", []):
+                        bits = raw.split(":", 2)
+                        if len(bits) != 3:
+                            raise _err(400, "validation",
+                                       "filter must be column:op:value")
+                        try:
+                            value = json.loads(bits[2])
+                        except (ValueError, RecursionError):
+                            value = bits[2]
+                        filters.append((bits[0], bits[1], value))
+                    if any(f[1] == "search_hi" for f in filters):
+                        app.rate_check("search_hi",
+                                       ip=self._client_ip(),
+                                       user_id=user["id"])
+                    result = app.tables.list_rows(
+                        name, actor, filters=filters or None, sort=sort,
+                        limit=limit, offset=offset,
+                        cursor=(query.get("cursor") or [None])[0])
+                    return self._ok(200, result, started)
+                if len(rest) == 3 and rest[2] == "rows" and method == "POST":
+                    user, actor = self._actor(mutating=True,
+                                              key_action="write",
+                                              key_table=name)
+                    body = self._read_json()
+                    self._require_key_read_targets(
+                        name, actor,
+                        only_columns=set(body) if isinstance(body, dict)
+                        else None)
+                    with app._write_lock:
+                        row = app.tables.insert(name, body, actor)
+                    app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
+                    return self._ok(201, {"row": row}, started)
+                if len(rest) == 4 and rest[2] == "rows":
+                    row_id = _row_id(rest[3])
+                    if method == "GET":
+                        user, actor = self._actor(mutating=False,
+                                                  key_action="read",
+                                                  key_table=name)
+                        return self._ok(200, {"row": app.tables.get(
+                            name, row_id, actor)}, started)
+                    if method == "PATCH":
+                        user, actor = self._actor(mutating=True,
+                                                  key_action="write",
+                                                  key_table=name)
+                        body = self._read_json()
+                        self._require_key_read_targets(
+                            name, actor,
+                            only_columns=set(body)
+                            if isinstance(body, dict) else None)
+                        with app._write_lock:
+                            row = app.tables.update(name, row_id, body, actor)
+                        app.publish_row_event(name, "row.updated", row, actor=str(user["id"]))
+                        return self._ok(200, {"row": row}, started)
+                    if method == "DELETE":
+                        user, actor = self._actor(mutating=True,
+                                                  key_action="write",
+                                                  key_table=name)
+                        self._read_body(cfg.max_body_bytes)
+                        with app._write_lock:
+                            try:
+                                existing = app.tables.get(
+                                    name, row_id, actor)
+                            except PermissionDenied:
+                                # Audit2 M5: write-only (drop-box)
+                                # actor deleting their own row: no
+                                # contents to publish, minimal event.
+                                existing = {"id": row_id}
+                            effects = []
+                            try:
+                                app.tables.delete(
+                                    name, row_id, actor,
+                                    effects_out=effects)
+                            except ConflictError:
+                                # Audit3 R-2: refusal audited for
+                                # admin (generic error to deleter).
+                                app.audit_event(
+                                    user["email"], "row.delete_refused",
+                                    "denied", target=f"table:{name}",
+                                    details={"row_id": row_id,
+                                             "reason": "referenced"})
+                                raise
+                        app.publish_row_event(name, "row.deleted", existing, actor=str(user["id"]))
+                        # Audit3 R-3: set_null children are visible:
+                        # SSE per affected table + audit count.
+                        for eff in effects:
+                            app.publish_row_event(
+                                eff["table"], "row.updated",
+                                {"id": eff["row_id"],
+                                 "owner_id": eff["owner_id"],
+                                 eff["column"]: None})
+                        if effects:
+                            app.audit_event(
+                                user["email"], "row.set_null", "success",
+                                target=f"table:{name}",
+                                details={"row_id": row_id,
+                                         "children_nulled": len(effects),
+                                         "tables": sorted(
+                                             {e["table"]
+                                              for e in effects})})
+
+                        return self._ok(200, {"deleted": True,
+                                              "id": row_id}, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _files_route(self, rest, method, query, started):
+            if len(rest) == 1 and method == "POST":
+                user, actor = self._actor(mutating=True)
+                # Upload preset checked before the body is read/stored.
+                app.rate_check("upload", ip=self._client_ip(),
+                               user_id=user["id"])
+                filename = (query.get("filename") or [None])[0] \
+                    or self.headers.get("X-Filename")
+                if not filename:
+                    raise _err(400, "validation",
+                               "filename query parameter is required.")
+                # Task 53: stream socket -> jail in chunks, never whole
+                # in RAM, and do NOT hold the app write lock: storage
+                # reserves quota under its own brief lock and streams
+                # lock-free (M2), so concurrent uploads and other
+                # mutations no longer queue behind one big file.
+                length = self._content_length(app.storage.max_file_bytes)
+
+                def _consumed(count):
+                    # Keep Task 42's _pending_body truthful while
+                    # streaming, else _send would drain/close a
+                    # healthy connection after a successful upload.
+                    if self._pending_body is not None:
+                        self._pending_body = max(
+                            0, self._pending_body - count)
+
+                record = app.storage.store(
+                    str(user["id"]), filename,
+                    _BoundedBodyReader(self.rfile, length, _consumed),
+                    expected_size=length)
+                return self._ok(201, {"file": _file_dict(record)}, started)
+            if len(rest) == 1 and method == "GET":
+                user, actor = self._actor(mutating=False)
+                records = app.storage.list_files(
+                    str(user["id"]),
+                    limit=_int_query(query, "limit", 100),
+                    offset=_int_query(query, "offset", 0))
+                return self._ok(200, {"files": [_file_dict(r)
+                                                for r in records]}, started)
+            if len(rest) == 3 and rest[2] == "preview" and method == "GET":
+                # Task 94: header-only preview metadata, owner-only
+                # (same NotFound for "not yours" as download), session
+                # only like every file route. Nothing is decoded.
+                self._check_origin()
+                user, actor = self._actor(mutating=False)
+                record, handle = app.storage.open_stream(
+                    str(user["id"]), rest[1])
+                with handle:
+                    preview = preview_metadata(record, handle)
+                return self._ok(200, {"preview": preview}, started)
+            if len(rest) == 2 and method == "GET":
+                self._check_origin()  # Audit2 Low 12: file download
+                user, actor = self._actor(mutating=False)
+                info = app.storage.serving_info(str(user["id"]), rest[1])
+                # Task 53: stream from disk; file size is not RAM size.
+                _record, handle = app.storage.open_stream(
+                    str(user["id"]), rest[1])
+                self.send_response(200)
+                sent = set()
+                for name, value in info.headers.items():
+                    self.send_header(name, value)
+                    sent.add(name.lower())
+                for name, value in SECURITY_HEADERS.items():
+                    if name.lower() not in sent:
+                        self.send_header(name, value)
+                self.send_header("X-Request-Id", self._rid)
+                self.end_headers()
+                with handle:
+                    shutil.copyfileobj(handle, self.wfile, 256 * 1024)
+                self._log(200, started)
+                return None
+            if len(rest) == 2 and method == "DELETE":
+                user, actor = self._actor(mutating=True)
+                self._read_body(cfg.max_body_bytes)
+                with app._write_lock:
+                    app.storage.delete(str(user["id"]), rest[1])
+                app.audit_event(user["email"], "file.delete", "success",
+                                target=f"file:{rest[1]}")  # Audit3 V-3
+                return self._ok(200, {"deleted": True, "id": rest[1]},
+                                started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _events_route(self, query, started):
+            user, actor = self._actor(mutating=False)
+            table = (query.get("table") or [None])[0]
+            if not table:
+                raise _err(400, "validation",
+                           "table query parameter is required.")
+            # Permission check BEFORE subscribing (deny by default):
+            # describe_table raises PermissionDenied/NotFound as appropriate.
+            desc = app.tables.describe_table(table, actor)
+            if actor.is_admin or not desc["owner_only"]:
+                topic = f"table.{table}"
+            else:
+                topic = f"table.{table}.owner.{actor.user_id}"
+            # Task 74 (audit H2/M16): per-user cap with an honest
+            # refusal, and a per-subscriber filter so this stream can
+            # only ever carry rows as THIS user may see them.
+            try:
+                sub = app.bus.subscribe(
+                    topic, owner_key=str(user["id"]),
+                    transform=app.sse_event_filter(table, user["id"]))
+            except RealtimeError as exc:
+                if "cap reached" in str(exc):
+                    raise _err(
+                        429, "too_many_streams",
+                        "Too many live streams open at once. Close "
+                        "some and try again.",
+                        headers={"Retry-After": "30"}) from exc
+                raise
+            session_token = self._session_token()
+            self.send_response(200)
+            for name, value in SECURITY_HEADERS.items():
+                if name != "Cache-Control":
+                    self.send_header(name, value)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            # Stream owns the connection until it ends, then it closes.
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("X-Request-Id", self._rid)
+            self.end_headers()
+            self._log(200, started)
+            try:
+                self.wfile.write(b": connected\n\n")
+                self.wfile.flush()
+                for frame in sub.stream(
+                        heartbeat_seconds=app.heartbeat_seconds,
+                        reauthorize=lambda: app.sse_reauthorize(
+                            table, topic, user["id"], session_token),
+                        reauthorize_seconds=app.sse_reauthorize_seconds):
+                    self.wfile.write(frame.encode("utf-8"))
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, TimeoutError,
+                    OSError):
+                pass
+            finally:
+                sub.close()
+                self.close_connection = True
+
+        def _reports_route(self, rest, method, started):
+            # Task 118: aggregates-only Hindi summary. Every route is
+            # admin-session only; API keys never reach here (the
+            # _actor admin gate refuses key auth on non-table routes).
+            if rest == ["reports"] and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                return self._ok(
+                    200, {"schedule": app.report_schedule_status()},
+                    started)
+            if rest == ["reports", "schedule"] and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                return self._ok(200, {"schedule":
+                    app.set_report_schedule(body, actor=user["email"])},
+                    started)
+            if rest == ["reports", "schedule", "run"] \
+                    and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                return self._ok(202, app.run_report_schedule_now(
+                    actor=user["email"]), started)
+            if len(rest) == 2 and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                report = read_report(app.reports_dir, rest[1])
+                if report is None:
+                    raise _err(404, "not_found", "Report not found.")
+                return self._ok(200, {"report": report}, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _backup_route(self, rest, method, started):
+            if len(rest) == 1 and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                return self._ok(201, {"backup": app.create_backup_file(
+                    actor=user["email"])}, started)
+            if rest == ["backup", "encrypted"] and method == "POST":
+                # Task 66: opt-in encrypted backup. Password in the JSON
+                # body (never a query string, never logged); weak
+                # password / missing libsodium refuse before any write.
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                return self._ok(201, {"backup":
+                    app.create_encrypted_backup_file(
+                        body.get("password"), actor=user["email"])},
+                    started)
+            if len(rest) == 1 and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                names = sorted(p.name for p in app.backups_dir.glob("*.zip"))
+                enc_names = sorted(
+                    p.name for p in app.backups_dir.glob("*.gbenc"))
+                status = libsodium_status()
+                return self._ok(200, {"backups": names,
+                                      "encrypted_backups": enc_names,
+                                      "schedule":
+                                          app.backup_schedule_status(),
+                                      "encrypted": False,
+                                      "encryption_available":
+                                          status["available"],
+                                      "encryption_note_hi":
+                                          ENC_BACKUP_NOTE["warning_hi"],
+                                      "encryption_note_hinglish":
+                                          ENC_BACKUP_NOTE["warning_hinglish"],
+                                      "encryption_note_en":
+                                          ENC_BACKUP_NOTE["warning_en"],
+                                      **BACKUP_WARNING}, started)
+            # Task 87: backup schedule (admin only). GET = status
+            # (last/next/failures), POST = save settings, POST run =
+            # enqueue one scheduled-style backup now.
+            if rest == ["backup", "schedule"] and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                return self._ok(
+                    200, {"schedule": app.backup_schedule_status()},
+                    started)
+            if rest == ["backup", "schedule"] and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                return self._ok(200, {"schedule":
+                    app.set_backup_schedule(body, actor=user["email"])},
+                    started)
+            if rest == ["backup", "schedule", "run"] \
+                    and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                return self._ok(202, app.run_backup_schedule_now(
+                    actor=user["email"]), started)
+            # Restore-from-upload: verify first (nothing changes), then
+            # restore only with the explicit confirmation header.
+            if rest == ["backup", "restore", "verify"] and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                upload = self._read_upload_to_tempfile(
+                    app.max_backup_upload_bytes)
+                try:
+                    summary = app.verify_uploaded_backup(
+                        upload,
+                        password=self.headers.get("X-Backup-Password"))
+                finally:
+                    upload.unlink(missing_ok=True)
+                log.info("backup restore verify ok admin_id=%s "
+                         "created_at=%s files=%s rid=%s",
+                         user["id"], summary["created_at"],
+                         summary["file_count"], self._rid)
+                return self._ok(200, {"backup": summary}, started)
+            if rest == ["backup", "restore"] and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                if self.headers.get("X-Confirm-Restore") != \
+                        RESTORE_CONFIRMATION:
+                    # Refuse before reading the (possibly huge) body.
+                    self.close_connection = True
+                    raise _err(409, "confirmation_required",
+                               "Restore needs header X-Confirm-Restore: "
+                               "RESTORE. Nothing was changed.")
+                upload = self._read_upload_to_tempfile(
+                    app.max_backup_upload_bytes)
+                try:
+                    result = app.restore_uploaded_backup(
+                        upload, admin_id=user["id"],
+                        password=self.headers.get("X-Backup-Password"))
+                finally:
+                    upload.unlink(missing_ok=True)
+                return self._ok(200, {"restore": result}, started,
+                                {"Set-Cookie": clear_cookie_header(
+                                    secure=app.secure_cookies)})
+            if len(rest) == 3 and rest[2] == "verify" and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                return self._ok(200, {"backup": app.verify_backup_file(
+                    rest[1])}, started)
+            if len(rest) == 3 and rest[2] == "verify" and method == "POST":
+                # Encrypted file verify: password in JSON body.
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                return self._ok(200, {"backup": app.verify_backup_file(
+                    rest[1], password=body.get("password"))}, started)
+            if len(rest) == 3 and rest[2] == "restore" and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                return self._ok(201, {"restore": app.restore_backup_file(
+                    rest[1], actor=user["email"],
+                    password=body.get("password"))}, started)
+            if len(rest) == 3 and rest[2] == "download" and method == "GET":
+                self._check_origin()  # Audit2 Low 12
+                user, actor = self._actor(mutating=False, admin=True)
+                # _backup_path is the jail: strict name pattern, resolved
+                # parent must be backups/ itself (symlink escape denied).
+                path = app._backup_path(rest[1])
+                return self._send_backup_download(path, user, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _send_backup_download(self, path, user, started):
+            size = path.stat().st_size
+            self.send_response(200)
+            for name, value in SECURITY_HEADERS.items():
+                self.send_header(name, value)
+            encrypted = path.name.endswith(".gbenc")
+            self.send_header("Content-Type",
+                             "application/octet-stream" if encrypted
+                             else "application/zip")
+            self.send_header(
+                "Content-Disposition",
+                f'attachment; filename="{path.name}"')
+            self.send_header("Content-Length", str(size))
+            # Honest labelling on the wire (ASCII-only header values).
+            self.send_header("X-GharBase-Backup-Encrypted",
+                             "true" if encrypted else "false")
+            self.send_header(
+                "X-GharBase-Warning",
+                "Encrypted with your password: a lost password means a "
+                "lost backup, there is no recovery" if encrypted else
+                "NOT encrypted: whoever has this file has the whole data")
+            self.send_header("X-Request-Id", self._rid)
+            self.end_headers()
+            with open(path, "rb") as fh:
+                shutil.copyfileobj(fh, self.wfile, 1024 * 1024)
+            # Audit-friendly: who downloaded which backup, never contents.
+            log.info("backup download admin_id=%s filename=%s bytes=%s "
+                     "rid=%s", user["id"], path.name, size, self._rid)
+            self._log(200, started)
+
+        def _jobs_route(self, rest, method, started):
+            if len(rest) == 1 and method == "GET":
+                # Task 62 dashboard list: admin-only, read-only. Jobs,
+                # counts, registered names, schedules and the zombie
+                # (timed-out but still running) count in one call.
+                # Payloads/results are omitted from list snapshots.
+                user, actor = self._actor(mutating=False, admin=True)
+                schedules = []
+                for sched in app.scheduler.list_schedules():
+                    sched = dict(sched)
+                    sched.pop("payload", None)
+                    schedules.append(sched)
+                return self._ok(200, {
+                    "jobs": app.jobs.list_jobs(),
+                    "counts": app.jobs.counts(),
+                    "registered": app.jobs.registered_names(),
+                    "schedules": schedules,
+                    "zombie_count": app.jobs.zombie_count(),
+                    "recovered": app.jobs.recovery_report(),
+                }, started)
+            if len(rest) == 2 and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                job_id = app.jobs.enqueue(rest[1], body)  # registered only
+                app.audit_event(user["email"], "job.create", "success",
+                                target=f"job:{job_id}",
+                                details={"name": rest[1]})
+                return self._ok(202, {"job_id": job_id, "name": rest[1]},
+                                started)
+            if len(rest) == 2 and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                try:
+                    job_id = int(rest[1])
+                except ValueError:
+                    raise _err(404, "not_found", "Job not found.") from None
+                # Admin-only route (checked above): payload explicit.
+                snap = app.jobs.get(job_id, include_payload=True)
+                if snap is None:
+                    raise _err(404, "not_found", "Job not found.")
+                return self._ok(200, {"job": snap}, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _api_keys_route(self, rest, method, query, started):
+            """Session-managed keys. Raw key shown exactly once (create /
+            rotate response); list/get return metadata only.
+
+            Audit2 M1: mutations are rate-limited per user + IP, so a
+            stolen session cannot churn keys at machine speed."""
+            if len(rest) == 1 and method == "POST":
+                user, token = self._require_user()
+                self._check_csrf(token)
+                body = self._read_json()
+                app.rate_check("api_key_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                kwargs = {}
+                if "ttl_seconds" in body:
+                    kwargs["ttl_seconds"] = body["ttl_seconds"]
+                if "rate_limit_per_minute" in body:
+                    kwargs["rate_limit_per_minute"] = \
+                        body["rate_limit_per_minute"]
+                if body.get("owner_id") is not None:
+                    kwargs["owner_id"] = str(body["owner_id"])
+                created = app.api_keys.create_key(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"),
+                    body.get("name", ""), body.get("scopes") or [],
+                    **kwargs)
+                return self._ok(201, {
+                    "api_key": _key_info_dict(created.info),
+                    "raw_key": created.raw_key,
+                    "warning_en": "Shown once only. Copy it now; it "
+                                  "cannot be shown again.",
+                    "warning_hinglish": "Sirf ek baar dikhegi. Abhi copy "
+                                        "kar lo; dobara nahi milegi.",
+                }, started)
+            if len(rest) == 1 and method == "GET":
+                user, token = self._require_user()
+                app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                owner_id = (query.get("owner_id") or [None])[0]
+                infos = app.api_keys.list_keys(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"),
+                    owner_id=owner_id)
+                return self._ok(200, {"api_keys": [_key_info_dict(i)
+                                                   for i in infos]}, started)
+            if len(rest) == 2 and method == "DELETE":
+                user, token = self._require_user()
+                self._check_csrf(token)
+                self._read_body(cfg.max_body_bytes)
+                app.rate_check("api_key_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                info = app.api_keys.revoke_key(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"), rest[1])
+                return self._ok(200, {"api_key": _key_info_dict(info)},
+                                started)
+            if len(rest) == 3 and rest[2] == "rotate" and method == "POST":
+                user, token = self._require_user()
+                self._check_csrf(token)
+                self._read_body(cfg.max_body_bytes)
+                app.rate_check("api_key_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                created = app.api_keys.rotate_key(
+                    KeyActor(user_id=str(user["id"]),
+                             is_admin=user["role"] == "admin"), rest[1])
+                return self._ok(201, {
+                    "api_key": _key_info_dict(created.info),
+                    "raw_key": created.raw_key,
+                    "warning_en": "Shown once only. Old key is revoked.",
+                    "warning_hinglish": "Sirf ek baar dikhegi. Purani key "
+                                        "band ho gayi.",
+                }, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        def _webhooks_route(self, rest, method, started):
+            """Admin-only webhook management (Task 117). Session only:
+            API keys never reach here (_actor without key_action
+            refuses Bearer). Signing secret is shown exactly once on
+            create/rotate; list/detail never carry it or payloads."""
+            if len(rest) == 1 and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                return self._ok(200, {
+                    "webhooks": app.webhooks.list_endpoints(),
+                    "counts": app.webhooks.counts()}, started)
+            if len(rest) == 1 and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                app.rate_check("webhook_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                endpoint, secret = app.webhooks.create_endpoint(
+                    body.get("name", ""), body.get("url", ""),
+                    events=body.get("events"),
+                    tables=body.get("tables"),
+                    fields=body.get("fields"), actor=user["email"])
+                return self._ok(201, {
+                    "webhook": endpoint,
+                    "signing_secret": secret,
+                    "warning_en": "Shown once only. Copy it now; "
+                                  "the receiver needs it to verify "
+                                  "signatures. It cannot be shown "
+                                  "again.",
+                    "warning_hinglish": "Sirf ek baar dikhega. Abhi "
+                                        "copy kar lo; receiver ko "
+                                        "signature jaanchne ke liye "
+                                        "chahiye. Dobara nahi dikhega.",
+                    "warning_hi": "सिर्फ़ एक बार दिखेगा। अभी copy कर "
+                                  "लो; receiver को signature जाँचने "
+                                  "के लिए चाहिए। दोबारा नहीं दिखेगा।",
+                }, started)
+            if len(rest) == 2 and method == "GET":
+                user, actor = self._actor(mutating=False, admin=True)
+                return self._ok(200, {
+                    "webhook": app.webhooks.get_endpoint(rest[1]),
+                    "deliveries": app.webhooks.list_deliveries(rest[1]),
+                }, started)
+            if len(rest) == 2 and method == "PATCH":
+                user, actor = self._actor(mutating=True, admin=True)
+                body = self._read_json()
+                app.rate_check("webhook_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                allowed = {k: body[k] for k in
+                           ("name", "url", "events", "tables",
+                            "fields", "enabled") if k in body}
+                return self._ok(200, {
+                    "webhook": app.webhooks.update_endpoint(
+                        rest[1], actor=user["email"], **allowed)},
+                    started)
+            if len(rest) == 2 and method == "DELETE":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                app.rate_check("webhook_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                return self._ok(200, app.webhooks.delete_endpoint(
+                    rest[1], actor=user["email"]), started)
+            if len(rest) == 3 and rest[2] == "rotate-secret" \
+                    and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                app.rate_check("webhook_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                endpoint, secret = app.webhooks.rotate_secret(
+                    rest[1], actor=user["email"])
+                return self._ok(200, {
+                    "webhook": endpoint, "signing_secret": secret,
+                    "warning_en": "Shown once only. The old secret "
+                                  "stopped working immediately.",
+                    "warning_hinglish": "Sirf ek baar dikhega. "
+                                        "Purana secret turant band "
+                                        "ho gaya.",
+                    "warning_hi": "सिर्फ़ एक बार दिखेगा। पुराना "
+                                  "secret तुरंत बंद हो गया।",
+                }, started)
+            if len(rest) == 3 and rest[2] == "test" and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                self._read_body(cfg.max_body_bytes)
+                app.rate_check("webhook_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                delivery_id = app.webhooks.enqueue_test(
+                    rest[1], actor=user["email"])
+                # One bounded attempt now so the admin sees the
+                # result; failures stay in the outbox for retry.
+                result = app.webhooks.deliver_one(delivery_id)
+                return self._ok(202, {"delivery": result}, started)
+            raise _err(404, "not_found", "Route not found.")
+
+
+        def _audit_route(self, rest, method, query, started):
+            """Admin-only audit query/export. Role comes from the session,
+            never from client input."""
+            if len(rest) == 1 and method == "GET":
+                user, token = self._require_admin()
+                app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                page = app.audit.query(
+                    caller_role=user["role"],
+                    action=(query.get("action") or [None])[0],
+                    result=(query.get("result") or [None])[0],
+                    limit=_int_query(query, "limit", 50),
+                    offset=_int_query(query, "offset", 0))
+                return self._ok(200, page, started)
+            if len(rest) == 2 and rest[1] == "export" and method == "GET":
+                self._check_origin()  # Audit2 Low 12
+                user, token = self._require_admin()
+                app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 export cap
+                blob = app.audit.export_json(caller_role=user["role"],
+                                             actor=user["email"])
+                return self._send(
+                    200, blob.encode("utf-8"),
+                    "application/json; charset=utf-8", started,
+                    {"Content-Disposition":
+                     'attachment; filename="gharbase-audit.json"'})
+            if len(rest) == 2 and rest[1] == "verify" and method == "GET":
+                user, token = self._require_admin()
+                app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 chain-scan cap
+                result = app.audit.verify_chain()
+                return self._ok(200, {"ok": result.ok,
+                                      "checked": result.checked,
+                                      "head_hash": result.head_hash,
+                                      "reason": result.reason}, started)
+            raise _err(404, "not_found", "Route not found.")
+
+        do_GET = lambda self: self._dispatch()          # noqa: E731
+        do_HEAD = lambda self: self._dispatch(head_only=True)  # noqa: E731
+        do_POST = lambda self: self._dispatch()         # noqa: E731
+        do_PUT = lambda self: self._dispatch()          # noqa: E731
+        do_PATCH = lambda self: self._dispatch()        # noqa: E731
+        do_DELETE = lambda self: self._dispatch()       # noqa: E731
+        do_OPTIONS = lambda self: self._dispatch()      # noqa: E731
+
+    return Handler
+
+
+def _int_query(query: dict, key: str, default: int) -> int:
+    raw = (query.get(key) or [None])[0]
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise _err(400, "validation", f"{key} must be an integer.") from None
+
+
+def _row_id(raw: str) -> int:
+    try:
+        return int(raw)
+    except ValueError:
+        raise _err(404, "not_found", "Row not found.") from None
+
+
+def _key_info_dict(info) -> dict:
+    """Key metadata only — never the raw key or its hash."""
+    return {"id": info.id, "owner_id": info.owner_id, "name": info.name,
+            "prefix": info.prefix, "scopes": list(info.scopes),
+            "created_at": info.created_at, "expires_at": info.expires_at,
+            "revoked_at": info.revoked_at,
+            "last_used_at": info.last_used_at,
+            "rate_limit_per_minute": info.rate_limit_per_minute}
+
+
+def _file_dict(record) -> dict:
+    return {"id": record.id, "original_name": record.original_name,
+            "extension": record.extension,
+            "content_type": record.content_type, "size": record.size,
+            "sha256": record.sha256, "created_at": record.created_at}
+
+
+def serve(data_dir: str | Path = "./data", *, host: str | None = None,
+          port: int | None = None, secure_cookies: bool = False,
+          tls_cert: str | None = None, tls_key: str | None = None,
+          trusted_proxy: bool = False, allowed_hosts=(),
+          allow_unsafe_proxy_bind: bool = False,
+          public_dir: str | Path | None = None) -> None:
+    """Blocking one-command start. Setup token printed locally, once."""
+    app = GharBaseApp(data_dir, host=host or "127.0.0.1",
+                      port=8765 if port is None else port,
+                      secure_cookies=secure_cookies,
+                      tls_cert=tls_cert, tls_key=tls_key,
+                      trusted_proxy=trusted_proxy,
+                      allowed_hosts=allowed_hosts,
+                      allow_unsafe_proxy_bind=allow_unsafe_proxy_bind,
+                      public_dir=public_dir)
+    token = app.issue_setup_token_if_needed()
+    print(f"GharBase {__version__} chal raha hai / running: {app.url}/",
+          flush=True)
+    if token:
+        print("Pehla admin banana hai / first-admin setup:", flush=True)
+        print(f"  Setup token (sirf yahi dikhega / shown only here): {token}",
+              flush=True)
+        print(f"  POST {app.url}/api/v1/setup "
+              '{"email": "...", "password": "...", "setup_token": "..."}',
+              flush=True)
+    if app.trusted_proxy:
+        print("Trusted-proxy mode ON: allowed host "
+              + ", ".join(app.allowed_hosts)
+              + " (proxy isi machine par hona chahiye; Secure cookie "
+              "majboori se ON hai).", flush=True)
+        if not is_loopback_host(app.config.host):
+            # Reachable only via explicit --allow-unsafe-proxy-bind
+            # (Audit2 M4: the default is refusal in the constructor).
+            print("CHETAVNI / WARNING: --allow-unsafe-proxy-bind diya "
+                  "gaya hai aur bind loopback nahi hai. Port firewall se "
+                  "band rakhna TUMHARI zimmedari hai, warna koi proxy ko "
+                  "bypass karke seedha plain HTTP par aa sakta hai aur "
+                  "session chura sakta hai.")
+    elif not is_loopback_host(app.config.host):
+        print("CHETAVNI / WARNING: ye bind loopback nahi hai — LAN/public se "
+              "pahunch sakta hai. HTTPS ke bina password raste me padha ja "
+              "sakta hai.")
+        if app.config.host in ("0.0.0.0", "::"):
+            # Audit2 Low 14: wildcard bind cannot pin one Host name, so
+            # the DNS-rebinding Host defence does not apply here.
+            print("CHETAVNI / WARNING: wildcard bind (0.0.0.0/::) par Host "
+                  "check seemit hai — koi bhi Host naam chalega. Sirf "
+                  "bharosemand LAN par rakho, ya --trusted-proxy + "
+                  "--allowed-host ke saath chalao.")
+    print("Band karne ke liye Ctrl+C / press Ctrl+C to stop.", flush=True)
+    app.start_background()
+    try:
+        app.server.serve_forever(poll_interval=0.25)
+    except KeyboardInterrupt:
+        print("\nBand ho raha hai / shutting down…")
+    finally:
+        if app._background_started:
+            app.scheduler.stop()
+            app.jobs.stop_worker()
+        app.server.server_close()
+        app.close()  # jobs/api-keys/limiter/audit/auth/tables/storage

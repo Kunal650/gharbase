@@ -1,0 +1,234 @@
+{
+  "description_en": "Donor list, donation receipts and thank-you follow-ups for a small NGO. Donor contact details are private — nothing is public. No PAN/Aadhaar/bank columns by design.",
+  "description_hi": "छोटी NGO/संस्था के लिए दानदाता सूची, दान की रसीदें और धन्यवाद/फ़ॉलो-अप। दानदाता का फ़ोन-ईमेल निजी जानकारी है — कोई टेबल public नहीं है। PAN/आधार/बैंक जानकारी इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (amount_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "allowed_values": {
+        "donor_type": [
+          "individual",
+          "company",
+          "trust",
+          "anonymous"
+        ]
+      },
+      "columns": [
+        {
+          "name": "donor_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "donor_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "donor_type",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "city",
+          "type": "text"
+        },
+        {
+          "default": false,
+          "name": "consent_to_contact",
+          "type": "bool"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Donor Register",
+      "label_hi": "दानदाता रजिस्टर",
+      "labels_hi": {
+        "city": "शहर",
+        "consent_to_contact": "संपर्क की इजाज़त है?",
+        "donor_code": "दानदाता कोड",
+        "donor_name": "दानदाता का नाम",
+        "donor_type": "प्रकार",
+        "email": "ईमेल",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "फ़ोन"
+      },
+      "name": "donor_register",
+      "permission_reason_hi": "दानदाता का नाम, फ़ोन और ईमेल निजी जानकारी है। सिर्फ़ संस्था के admin देखेंगे — यह सूची कभी public या member मत कीजिए, वरना हर स्वयंसेवक को हर दानदाता का नंबर मिल जाएगा।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "bank",
+          "cheque"
+        ],
+        "purpose_category": [
+          "general",
+          "education",
+          "food",
+          "health",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "donor_id",
+          "on_delete": "restrict",
+          "references": "donor_register",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "receipt_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "upi",
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "purpose_category",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "default": false,
+          "name": "receipt_issued",
+          "type": "bool"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Donation Receipts",
+      "label_hi": "दान रसीदें",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "donor_id": "दानदाता (donor_register से चुनें)",
+        "method": "कैसे मिला",
+        "note": "नोट",
+        "purpose_category": "किस काम के लिए",
+        "receipt_issued": "रसीद दी गई?",
+        "receipt_no": "रसीद नंबर",
+        "received_on": "कब मिला"
+      },
+      "name": "donation_receipts",
+      "permission_reason_hi": "किसने कितना दान दिया — यह दानदाता की निजी आर्थिक जानकारी है। सिर्फ़ admin। रसीद नंबर और रकम यहाँ है; PAN जैसी कर-जानकारी यहाँ मत डालिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "channel": [
+          "call",
+          "whatsapp",
+          "email",
+          "visit"
+        ],
+        "outcome": [
+          "thanked",
+          "pledged",
+          "declined",
+          "no_response"
+        ]
+      },
+      "columns": [
+        {
+          "name": "donor_id",
+          "on_delete": "restrict",
+          "references": "donor_register",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "followup_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "channel",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "outcome",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "next_followup_on",
+          "type": "datetime"
+        },
+        {
+          "name": "handled_by",
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Donor Follow-ups",
+      "label_hi": "दानदाता फ़ॉलो-अप",
+      "labels_hi": {
+        "channel": "कैसे संपर्क किया",
+        "donor_id": "दानदाता (donor_register से चुनें)",
+        "followup_date": "संपर्क की तारीख़",
+        "handled_by": "किसने किया",
+        "next_followup_on": "अगला संपर्क कब",
+        "note": "नोट",
+        "outcome": "क्या हुआ"
+      },
+      "name": "donor_followups",
+      "permission_reason_hi": "फ़ॉलो-अप अब असली दानदाता पंक्ति से जुड़ा है, इसलिए सिर्फ़ admin रखेगा — member को देने से दानदाता सूची खुल सकती है। संपर्क जानकारी नोट में दोबारा मत लिखिए; गुप्त दानदाता का नाम बाहर मत बताइए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "ngo-donor-register",
+  "title_en": "NGO Donor Register",
+  "title_hi": "NGO दानदाता रजिस्टर",
+  "version": 2
+}

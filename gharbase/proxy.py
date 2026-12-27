@@ -1,0 +1,271 @@
+"""Trusted reverse-proxy mode — Wave 5, Task 34 of 10,000.
+
+The problem (Task 31 live probe): behind Caddy/nginx the proxy forwards
+the real domain in ``Host`` and the browser sends
+``Origin: https://<domain>``. On a loopback bind the old Host check
+(loopback names only, DNS-rebinding defence) refused that with
+``403 host_not_allowed``, so the guide had to recommend a ``0.0.0.0``
+bind plus a firewall. This module is the proper fix.
+
+Design (fail closed, off by default):
+
+- Trusted-proxy mode is explicit: ``--trusted-proxy`` plus at least one
+  ``--allowed-host <domain>``. Either half alone refuses to start.
+  Nothing is persisted in config.json and nothing is read from the
+  environment: the operator states it on every start, so the mode can
+  never switch itself on quietly.
+- In the mode, ``Host`` must be an allowed host (exact match, no
+  wildcards) or a loopback name (local admin/health checks keep
+  working). Any other Host -- including a DNS-rebinding name that
+  resolves to 127.0.0.1 -- still gets ``403 host_not_allowed``.
+- ``X-Forwarded-For`` / ``X-Forwarded-Proto`` are honoured ONLY in this
+  mode AND only when the socket peer is loopback (the proxy runs on
+  the same machine). From any other peer they are ignored completely;
+  the socket peer stays the client IP. ``X-Forwarded-Host`` is never
+  trusted: the proxy must forward the real ``Host``.
+- The client IP is the LAST X-Forwarded-For entry -- the address the
+  trusted proxy itself saw and appended (Caddy appends; nginx with
+  ``$proxy_add_x_forwarded_for`` appends). Earlier entries can be
+  pre-seeded by the client, so they are never used for throttling or
+  session records. A proxy that overwrites the header with a single
+  value also works (last == only). Any malformed entry discards the
+  whole header and falls back to the peer address.
+- Secure cookies are forced on in this mode (the proxy terminates
+  TLS, so the browser side is HTTPS even though this socket is plain
+  HTTP on loopback). Combining the mode with direct ``--tls-cert`` is
+  refused: pick one TLS terminator.
+- CSRF is unchanged: the token check always applies, and the Origin
+  check additionally requires ``https`` when the request arrived
+  through the trusted proxy.
+
+Honest limit: only a same-machine (loopback) proxy is trusted. A
+proxy on another host/container network is NOT supported yet; its
+forwarded headers are ignored and per-IP login throttling then sees
+the proxy's address (per-account throttling still applies).
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+
+LOOPBACK_HOSTNAMES = ("127.0.0.1", "localhost", "::1")
+
+# One DNS label: letters/digits, interior hyphens. Total hostname and
+# label lengths are checked separately.
+_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+class ProxyConfigError(ValueError):
+    """Trusted-proxy settings are unsafe/incomplete. Refuse to start."""
+
+
+def _normalise_hostname(name: str) -> str | None:
+    """Lowercase + IDNA-normalise a hostname, or None if invalid."""
+    name = name.strip().rstrip(".").lower()
+    if not name or len(name) > 253:
+        return None
+    # IP literal (v4 or v6 without brackets)?
+    try:
+        return str(ipaddress.ip_address(name))
+    except ValueError:
+        pass
+    try:
+        ascii_name = name.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return None
+    labels = ascii_name.split(".")
+    if any(not _LABEL_RE.match(label) for label in labels):
+        return None
+    return ascii_name
+
+
+def normalise_allowed_hosts(hosts) -> tuple[str, ...]:
+    """Validate operator-supplied allowed hosts. Exact names only.
+
+    Each entry is ``hostname`` or ``hostname:port`` (``[ipv6]:port``
+    for IPv6). Wildcards, schemes, paths and userinfo are refused --
+    a typo must fail loudly at startup, never widen the allowlist.
+    """
+    if isinstance(hosts, str):
+        hosts = [h for h in hosts.replace(",", " ").split() if h]
+    result: list[str] = []
+    for raw in hosts or []:
+        entry = str(raw).strip()
+        if not entry:
+            continue
+        if any(ch in entry for ch in "/*@?#\\ \t"):
+            raise ProxyConfigError(
+                f"Allowed host galat hai / invalid allowed host: {raw!r} "
+                "(sirf domain naam do, jaise meri-dukaan.example.com; "
+                "wildcard/scheme/path mana hai)")
+        hostname, port = split_host_port(entry)
+        normalised = _normalise_hostname(hostname) if hostname else None
+        if normalised is None:
+            raise ProxyConfigError(
+                f"Allowed host galat hai / invalid allowed host: {raw!r}")
+        if port is not None and not (0 < port <= 65535):
+            raise ProxyConfigError(
+                f"Allowed host ka port galat hai / invalid port: {raw!r}")
+        canonical = (f"[{normalised}]:{port}"
+                     if ":" in normalised and port is not None
+                     else f"{normalised}:{port}" if port is not None
+                     else normalised)
+        if canonical not in result:
+            result.append(canonical)
+    return tuple(result)
+
+
+def split_host_port(host_header: str) -> tuple[str | None, int | None]:
+    """Split a Host header / allowed-host entry into (hostname, port).
+
+    Returns (None, None) for anything malformed. A bare IPv6 literal
+    without brackets is malformed in a Host header and is refused.
+    """
+    value = (host_header or "").strip()
+    if not value or any(ch in value for ch in " \t/@?#\\"):
+        return None, None
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return None, None
+        hostname, rest = value[1:end], value[end + 1:]
+        if rest == "":
+            port = None
+        elif rest.startswith(":") and rest[1:].isdigit():
+            port = int(rest[1:])
+        else:
+            return None, None
+    elif value.count(":") == 1:
+        hostname, _, port_text = value.partition(":")
+        if not port_text.isdigit():
+            return None, None
+        port = int(port_text)
+    elif ":" in value:
+        return None, None  # unbracketed IPv6 / garbage
+    else:
+        hostname, port = value, None
+    if port is not None and not (0 < port <= 65535):
+        return None, None
+    hostname = _normalise_hostname(hostname)
+    if hostname is None:
+        return None, None
+    return hostname, port
+
+
+def host_allowed(host_header: str, allowed_hosts: tuple[str, ...]) -> bool:
+    """True if Host matches the allowlist (or is a loopback name).
+
+    An allowlist entry without a port matches that hostname on any
+    port (proxies forward ``Host: domain`` or ``Host: domain:443``);
+    an entry with a port matches only that exact host:port.
+    """
+    hostname, port = split_host_port(host_header)
+    if hostname is None:
+        return False
+    if hostname in LOOPBACK_HOSTNAMES:
+        return True
+    for entry in allowed_hosts:
+        entry_host, entry_port = split_host_port(entry)
+        if entry_host == hostname and \
+                (entry_port is None or entry_port == port):
+            return True
+    return False
+
+
+def is_loopback_peer(peer_ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(peer_ip).is_loopback
+    except ValueError:
+        return False
+
+
+def _forwarded_values(headers, name: str) -> list[str]:
+    """All values of a possibly repeated/comma-joined header."""
+    raw_values = []
+    get_all = getattr(headers, "get_all", None)
+    if get_all is not None:
+        raw_values = get_all(name) or []
+    elif headers.get(name):
+        raw_values = [headers.get(name)]
+    values: list[str] = []
+    for raw in raw_values:
+        values.extend(part.strip() for part in str(raw).split(","))
+    return values
+
+
+def resolve_client_ip(peer_ip: str, headers, *,
+                      trusted_proxy: bool) -> str:
+    """Client IP for throttling/session records.
+
+    Forwarded headers count only in trusted-proxy mode from a
+    loopback peer; otherwise the socket peer is the client, always.
+    """
+    if not trusted_proxy or not is_loopback_peer(peer_ip):
+        return peer_ip
+    entries = _forwarded_values(headers, "X-Forwarded-For")
+    if not entries:
+        return peer_ip
+    parsed = []
+    for entry in entries:
+        try:
+            parsed.append(str(ipaddress.ip_address(entry)))
+        except ValueError:
+            return peer_ip  # malformed chain: trust none of it
+    # Last entry = what the trusted proxy itself saw (see module doc).
+    return parsed[-1]
+
+
+def resolve_forwarded_proto(peer_ip: str, headers, *,
+                            trusted_proxy: bool) -> str | None:
+    """'https'/'http' the browser used, per the trusted proxy, or None."""
+    if not trusted_proxy or not is_loopback_peer(peer_ip):
+        return None
+    entries = [e.lower() for e in
+               _forwarded_values(headers, "X-Forwarded-Proto")]
+    if not entries or any(e not in ("http", "https") for e in entries):
+        return None
+    return entries[-1]
+
+
+def validate_proxy_settings(*, trusted_proxy: bool, allowed_hosts,
+                            tls_cert: str | None,
+                            host: str = "127.0.0.1",
+                            allow_unsafe_proxy_bind: bool = False,
+                            ) -> tuple[str, ...]:
+    """Startup gate. Returns the normalised allowlist or refuses.
+
+    Audit2 M4: trusted-proxy mode on a non-loopback bind lets anyone
+    who can reach the port bypass the TLS proxy and talk plain HTTP
+    directly (Host/Origin checks pass with the allowed domain). That
+    combination refuses to start unless the operator explicitly passes
+    ``allow_unsafe_proxy_bind`` (CLI ``--allow-unsafe-proxy-bind``),
+    accepting the firewall responsibility in writing on every start.
+    """
+    from .config import is_loopback_host
+    if trusted_proxy and not is_loopback_host(host) \
+            and not allow_unsafe_proxy_bind:
+        raise ProxyConfigError(
+            "Trusted-proxy mode ke saath bind sirf 127.0.0.1 (loopback) "
+            f"hona chahiye, '{host}' nahi. Warna koi bhi proxy ko bypass "
+            "karke seedha plain HTTP par aa sakta hai aur session chura "
+            "sakta hai. Refusing trusted-proxy mode on a non-loopback "
+            "bind. Agar firewall se port pakka band hai aur phir bhi "
+            "chahiye, to --allow-unsafe-proxy-bind alag se do.")
+    normalised = normalise_allowed_hosts(allowed_hosts)
+    if trusted_proxy and not normalised:
+        raise ProxyConfigError(
+            "--trusted-proxy ke saath --allowed-host <domain> zaroori hai. "
+            "Refusing trusted-proxy mode without an allowed host: bina "
+            "domain naam ke Host check khul jayega.")
+    if normalised and not trusted_proxy:
+        raise ProxyConfigError(
+            "--allowed-host diya hai par --trusted-proxy nahi. Dono saath "
+            "do, ya dono hatao. Refusing allowed hosts without "
+            "trusted-proxy mode.")
+    if trusted_proxy and tls_cert:
+        raise ProxyConfigError(
+            "--trusted-proxy aur --tls-cert ek saath nahi: TLS ya proxy "
+            "par khatm hoga ya seedha GharBase par, dono nahi. Refusing "
+            "trusted-proxy mode with direct TLS.")
+    return normalised

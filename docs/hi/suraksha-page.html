@@ -1,0 +1,83 @@
+<!-- GharBase dashboard — Suraksha (security) page snippet (Task 31).
+     Drop into Task 18 dashboard index.html inside <main>, and add a nav link:
+       <a href="#/suraksha" data-nav="suraksha" data-i18n="nav_suraksha">सुरक्षा</a>
+     Uses only Task 18 classes (view, card, grid, note, flash error, label.check);
+     no external assets, no inline script/style. Content source:
+     02-suraksha-page-hi.md (i18n keys listed there; long lines stay Hindi
+     until the merge task translates them — not hidden).
+     The HTTP warning box must be shown only when the server is reachable
+     beyond loopback without HTTPS; keep it hidden otherwise. -->
+<section id="view-suraksha" class="view" aria-labelledby="suraksha-title" hidden>
+  <h2 id="suraksha-title" data-i18n="suraksha_title">सुरक्षा — तुम्हारा data, तुम्हारी ज़िम्मेदारी</h2>
+  <p class="note" data-i18n="suraksha_intro">GharBase नया code है और इसका बाहरी सुरक्षा audit अभी नहीं हुआ है। नीचे की चार आदतें ही असली सुरक्षा हैं।</p>
+
+  <p id="suraksha-http-warn" class="flash error" role="alert" hidden
+     data-i18n="suraksha_http_warn">ध्यान दो: यह server अभी plain HTTP पर चल रहा है। अपने computer के बाहर से login करोगे तो password रास्ते में पढ़ा जा सकता है। Internet पर खोलने से पहले HTTPS लगाओ।</p>
+
+  <p class="note" data-i18n="suraksha_checklist_note">निशान सिर्फ़ याददाश्त के लिए है — निशान लगाने से सुरक्षा अपने-आप नहीं बन जाती।</p>
+
+  <div class="grid">
+    <article class="card">
+      <h3 data-i18n="suraksha_pw_title">1. मज़बूत password</h3>
+      <label class="check"><input type="checkbox" id="suraksha-pw-strong">
+        Admin password लंबा वाक्य है (20+ अक्षर), नाम/मोबाइल/जन्मतिथि नहीं है, और यही password कहीं और नहीं चलता।</label>
+      <label class="check"><input type="checkbox" id="suraksha-pw-secret">
+        Password किसी को नहीं बताया — "support" के नाम पर माँगने वाले को भी नहीं। असली support कभी password या OTP नहीं माँगता।</label>
+      <label class="check"><input type="checkbox" id="suraksha-pw-rotated">
+        काम छोड़कर गए साथी/कर्मचारी को password पता था, तो बदल दिया है।</label>
+      <p class="note">GharBase क्या करता है: password असली रूप में कहीं नहीं लिखा जाता, उसका scrypt hash रखा जाता है। ग़लत password बार-बार डालने पर login कुछ देर रुक जाता है। कोई तैयार (default) password नहीं होता।</p>
+    </article>
+
+    <article class="card">
+      <h3 data-i18n="suraksha_backup_title">2. Backup सुरक्षित जगह पर</h3>
+      <label class="check"><input type="checkbox" id="suraksha-backup-tested">
+        ताज़ा backup बना है और एक बार restore करके देखा है।</label>
+      <label class="check"><input type="checkbox" id="suraksha-backup-offsite">
+        Backup की एक प्रति इस computer से बाहर, निजी जगह पर है (अपनी pen-drive / अपना निजी खाता)।</label>
+      <label class="check"><input type="checkbox" id="suraksha-backup-private">
+        Backup किसी को WhatsApp/समूह में नहीं भेजा।</label>
+      <p class="note">सच यह है: <strong>backup अभी encrypted नहीं है।</strong> Backup file जिसके पास गई, पूरा data उसके पास गया। उसे घर की चाबी की तरह रखो।</p>
+    </article>
+
+    <article class="card">
+      <h3 data-i18n="suraksha_update_title">3. Update समय पर</h3>
+      <label class="check"><input type="checkbox" id="suraksha-update-app">
+        GharBase का नया version आया हो तो लगाया है — ख़ासकर जब सुधार सुरक्षा से जुड़ा हो।</label>
+      <label class="check"><input type="checkbox" id="suraksha-update-os">
+        Computer/laptop का अपना update भी चालू है, और computer पर login password व disk encryption चालू है।</label>
+      <p class="note">सच यह है: update अपने-आप नहीं लगता। नया version दिखे तो लगाना तुम्हारा काम है; लगाने से पहले backup ज़रूर लो।</p>
+    </article>
+
+    <article class="card">
+      <h3 data-i18n="suraksha_access_title">4. किसको access दिया है</h3>
+      <label class="check"><input type="checkbox" id="suraksha-access-tables">
+        हर table की अनुमति देखी है — "सब पढ़ सकते हैं" सिर्फ़ वहीं दिया है जहाँ data सच में सबके लिए है।</label>
+      <label class="check"><input type="checkbox" id="suraksha-access-signup">
+        Public signup बंद है, या जानकर खोला है।</label>
+      <label class="check"><input type="checkbox" id="suraksha-access-people">
+        जिन लोगों को अब ज़रूरत नहीं, उनका खाता/पहुँच बंद कर दी है। सबके लिए एक ही साझा admin login नहीं है।</label>
+      <p class="note">GharBase क्या करता है: नई table शुरू में सिर्फ़ admin के लिए खुली रहती है। अनुमति तुम देते हो, तभी खुलती है।</p>
+    </article>
+  </div>
+
+  <article class="card">
+    <h3 data-i18n="suraksha_incident_title">अगर लगे कि कोई घुस गया है — पहले यह करो</h3>
+    <ol>
+      <li>Computer को network से काटो (Wi-Fi बंद / तार निकालो)।</li>
+      <li>किसी साफ़ दूसरे उपकरण से admin password बदलो।</li>
+      <li>सब devices से logout करो और दिए हुए access बंद करो।</li>
+      <li>Backup से वह हालत वापस लाओ जो गड़बड़ से पहले की थी।</li>
+      <li>Project को निजी तौर पर बताओ (repo की <code>SECURITY.md</code>) — खुलेआम लिखने से ठीक होने से पहले कोई फ़ायदा उठा सकता है।</li>
+    </ol>
+  </article>
+
+  <article class="card">
+    <h3 data-i18n="suraksha_limits_title">GharBase क्या नहीं करता — साफ़-साफ़</h3>
+    <ul>
+      <li>यह तुम्हारे computer को virus से नहीं बचाता।</li>
+      <li>यह कमज़ोर password को मज़बूत नहीं बना सकता।</li>
+      <li>Backup encrypted नहीं है (ऊपर देखो)।</li>
+      <li>इसका बाहरी सुरक्षा audit अभी नहीं हुआ है; नया code internet पर रखना जोखिम है, जानकर ही रखो।</li>
+    </ul>
+  </article>
+</section>

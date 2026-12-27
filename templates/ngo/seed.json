@@ -1,0 +1,73 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real donor, donation, or volunteer. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दानदाता, दान या स्वयंसेवक नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "donations": [
+      {
+        "amount_paise": 100000,
+        "donated_on": "2026-12-10T12:00:00+05:30",
+        "donor_id": 1,
+        "is_anonymous": false,
+        "method": "upi",
+        "purpose": "Demo — bachchon ki padhai (nakli)",
+        "receipt_no": "DEMO-DON-001"
+      },
+      {
+        "amount_paise": 50000,
+        "donated_on": "2026-12-15T12:00:00+05:30",
+        "donor_id": 2,
+        "is_anonymous": true,
+        "method": "bank",
+        "purpose": "Demo — khana vitran (nakli)",
+        "receipt_no": "DEMO-DON-002"
+      }
+    ],
+    "donors": [
+      {
+        "city": "Demo Nagar",
+        "consent_to_contact": true,
+        "consent_to_name_publicly": true,
+        "donor_code": "DEMO-DONOR-001",
+        "email": "demo.donor1@example.com",
+        "full_name": "Anita Gupta (Demo)",
+        "phone": "9000000021"
+      },
+      {
+        "city": "Demo Nagar",
+        "consent_to_contact": false,
+        "consent_to_name_publicly": false,
+        "donor_code": "DEMO-DONOR-002",
+        "email": "demo.donor2@example.com",
+        "full_name": "Vikram Yadav (Demo)",
+        "phone": "9000000022"
+      }
+    ],
+    "volunteers": [
+      {
+        "available_days": [
+          "shaniwar",
+          "raviwar"
+        ],
+        "city": "Demo Nagar",
+        "email": "demo.volunteer1@example.com",
+        "full_name": "Neha Patel (Demo)",
+        "is_active": true,
+        "phone": "9000000031",
+        "skills": "Demo — padhana, computer (nakli)"
+      },
+      {
+        "available_days": [
+          "raviwar"
+        ],
+        "city": "Demo Nagar",
+        "email": "demo.volunteer2@example.com",
+        "full_name": "Arjun Kumar (Demo)",
+        "is_active": true,
+        "phone": "9000000032",
+        "skills": "Demo — driving, vitran (nakli)"
+      }
+    ]
+  },
+  "template": "ngo"
+}

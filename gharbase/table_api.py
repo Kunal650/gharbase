@@ -1,0 +1,2366 @@
+"""GharBase database / table API (Wave 2, Task 12 of 10,000).
+
+Python standard library + SQLite only. This module is the query layer that a
+future HTTP layer sits on top of; it is deliberately not an HTTP server.
+
+Security model (Wave 1 Task 5, sections 3.4-3.5):
+- Deny by default: a new table is admin-only for read AND write, and
+  owner-only row filtering is ON, until an admin explicitly opens it via
+  ``set_permissions``.
+- Owner filtering (``owner_id = actor``) is applied inside every query this
+  module builds -- list, get, update and delete -- never left to callers.
+  "Not found" and "not yours" raise the same ``NotFound`` (IDOR defence).
+- Identifiers (table/column/sort names) can never be bound parameters, so
+  they are accepted only from an allowlist: a strict regex plus the actual
+  registered schema, then double-quoted. Values are ALWAYS bound ``?``
+  parameters. No string-formatted SQL containing user input exists here.
+- Mass assignment is blocked by a writable-column allowlist: unknown,
+  non-writable, hidden and system columns (``id``, ``owner_id``,
+  ``created_at``, ``updated_at``) in a payload are rejected, not ignored.
+- Filters use an operator whitelist; LIKE patterns are escaped.
+  Pagination is capped server-side.
+
+IMPORTANT integration contract: ``Actor`` must be built by the server from an
+authenticated session / API key. Never build an Actor from client-supplied
+user ids or roles -- that would hand every caller admin rights.
+
+Concurrency (Wave 7, Task 51): writes serialise on one writer connection
+behind one lock (SQLite allows one writer anyway); reads run on WAL reader
+connections (``query_only``) inside a snapshot read transaction, so readers
+neither block behind writers nor each other, and the permission check +
+owner filter + row fetch of one call all see the same snapshot. Readers
+come from a bounded pool (Task 139): a connection is checked out for one
+snapshot and returned afterwards, never retained per thread -- the HTTP
+server makes a thread per connection, so per-thread retention leaked two
+file descriptors per fresh client connection until the process hit its fd
+limit. ``:memory:`` databases cannot be shared across connections, so they
+keep the old fully-serialised path. ``close()`` refuses new work and waits
+for in-flight reads to drain before closing any connection (restore swap
+relies on this).
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import contextlib
+import json
+import math
+import re
+import sqlite3
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Iterable, Optional, Sequence
+
+try:
+    from .hindi_search import expand_term as _expand_hi_term
+    from .hindi_search import fold_text as _fold_hi_text
+    from .hindi_search import is_short_latin_needle as _is_short_latin
+    from .identity import (canonical_owner_id, chmod_sqlite_files,
+                           prepare_private_sqlite)
+except ImportError:  # standalone module use (copied out of the package)
+    from hindi_search import expand_term as _expand_hi_term
+    from hindi_search import fold_text as _fold_hi_text
+    from hindi_search import is_short_latin_needle as _is_short_latin
+    from identity import (canonical_owner_id, chmod_sqlite_files,
+                          prepare_private_sqlite)
+
+__all__ = [
+    "Actor",
+    "Column",
+    "TableAPI",
+    "GharBaseError",
+    "ValidationError",
+    "PermissionDenied",
+    "NotFound",
+    "ConflictError",
+]
+
+# --------------------------------------------------------------------------
+# Constants / allowlists
+# --------------------------------------------------------------------------
+
+IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+RESERVED_PREFIX = "gb_"  # internal registry tables live under this prefix
+# Audit L3: integration shares one SQLite file with auth; platform table
+# names are reserved so a user table can never shadow/collide with them.
+RESERVED_TABLE_NAMES = frozenset({
+    # Every platform table in any GharBase SQLite file (audit L3):
+    # auth + api_keys share the app DB with user tables today; the rest
+    # are reserved too so a future merge can never collide/shadow.
+    "users", "sessions", "setup_tokens", "login_throttle",
+    "api_keys", "api_key_rate_events",
+    "files", "extracts",
+    "audit_events", "audit_checkpoints", "audit_meta",
+    "jobs", "schedules", "rate_events",
+})
+MAX_FILTERS = 20
+MAX_FILTER_PARAMS = 500  # audit L2: total bound params per query
+SYSTEM_COLUMNS = ("id", "owner_id", "created_at", "updated_at")
+COLUMN_TYPES = {"text": "TEXT", "int": "INTEGER", "real": "REAL",
+                "bool": "INTEGER", "datetime": "TEXT", "json": "TEXT",
+                # Task 110: id of a row in another (or the same) table.
+                "reference": "INTEGER"}
+ON_DELETE_RULES = ("restrict", "set_null")
+RULES = ("admin", "member", "public")
+ROLES = ("anonymous", "member", "admin")
+OPERATORS = ("eq", "ne", "gt", "gte", "lt", "lte", "contains", "search",
+             "search_hi", "in", "is_null")
+
+MAX_COLUMNS = 64
+MAX_TEXT_LEN = 10_000
+MAX_JSON_LEN = 65_536
+MAX_IN_ITEMS = 100
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 100
+MAX_OFFSET = 1_000_000
+# Index strategy (Task 52): every table gets (owner_id, id) plus
+# (owner_id, created_at/updated_at, id). User columns are auto-indexed --
+# both (owner_id, col, id) for owner-only queries and (col, id, owner_id)
+# for admin/public queries -- up to MAX_AUTO_INDEXED_COLUMNS eligible
+# columns (declared order; json and hidden columns are not auto-indexed).
+# Column(indexed=True/False) overrides per column; explicit indexes are
+# capped at MAX_INDEXED_COLUMNS because every index taxes each insert.
+# NOTE: `contains` (LIKE '%x%') can never use a B-tree index. Task 60 adds
+# an FTS5 trigram index for searchable text columns: for needles of 3+
+# characters the FTS index narrows candidates and the LIKE still verifies,
+# so `contains` semantics are unchanged (exact substring, ASCII-only case
+# folding, no nukta/diacritic normalisation). Shorter needles, non-searchable
+# columns and SQLite builds without FTS5 fall back to the LIKE scan.
+MAX_AUTO_INDEXED_COLUMNS = 8
+MAX_INDEXED_COLUMNS = 32
+# Search strategy (Task 60): text, non-hidden columns are auto-searchable
+# (declared order, first MAX_AUTO_SEARCHABLE_COLUMNS) unless the column
+# says searchable=True/False. Explicit opt-ins are capped because every
+# FTS column taxes each insert/update and grows the database file.
+MAX_AUTO_SEARCHABLE_COLUMNS = 8
+MAX_SEARCHABLE_COLUMNS = 32
+MAX_SEARCH_TERMS = 10
+MAX_SEARCH_HI_TERMS = 4  # Audit3 S-1: expansion budget
+MAX_SEARCH_HI_NEEDLES = 32  # total expanded needles per filter
+# Visible-row caps for search_hi. Searchable columns use the folded
+# shadow + FTS5 trigram index (Task 140), so their cap is higher; the
+# fallback folded scan (hidden / searchable=False columns, or a shadow
+# dropped outside the API) keeps the Audit3 S-1 cap. The 30/min rate
+# preset in app.py still applies to both paths.
+MAX_SEARCH_HI_ROWS = 10000  # fallback folded-scan cap
+MAX_SEARCH_HI_INDEXED_ROWS = 100000  # folded-index cap
+MAX_SEARCH_LEN = 1000
+# Candidate cap for the FTS path: when a term matches more rows than
+# this, materialising candidates costs more than the LIKE scan over
+# the owner's rows (measured Task 60), so the query falls back to
+# LIKE. Correctness never depends on the choice (LIKE always verifies).
+MAX_FTS_CANDIDATES = 250
+MAX_CURSOR_LEN = 4096
+ANONYMOUS_OWNER = "__anonymous__"
+# Reader pool cap (Task 139): each WAL reader holds ~2 fds (db + wal/shm)
+# plus a page cache, so the pool -- not the number of client threads --
+# bounds both. Reads beyond the cap queue for a free reader instead of
+# opening another connection; 16 concurrent snapshots is already past
+# what one SQLite file on a small machine serves usefully.
+MAX_READER_CONNECTIONS = 16
+
+
+# --------------------------------------------------------------------------
+# Errors (generic messages: never leak SQL text or file paths to callers)
+# --------------------------------------------------------------------------
+
+class GharBaseError(Exception):
+    """Base class for all table-API errors."""
+
+
+class ValidationError(GharBaseError):
+    """Bad schema, payload, filter, sort or pagination input."""
+
+
+class PermissionDenied(GharBaseError):
+    """The actor's role may not do this on this table."""
+
+
+class NotFound(GharBaseError):
+    """Row/table does not exist -- or is not yours. Same error either way."""
+
+
+class ConflictError(GharBaseError):
+    """Uniqueness or already-exists conflict."""
+
+
+# --------------------------------------------------------------------------
+# Actor + schema definitions
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Actor:
+    """Who is acting. Build ONLY from a server-side authenticated session."""
+
+    user_id: Optional[Any] = None  # str/int; None means anonymous
+    role: str = "anonymous"
+
+    def __post_init__(self) -> None:
+        if self.role not in ROLES:
+            raise ValidationError(f"unknown role: {self.role!r}")
+        if self.role == "anonymous":
+            if self.user_id is not None:
+                raise ValidationError("anonymous actor must not carry a user_id")
+        else:
+            if isinstance(self.user_id, bool) or self.user_id is None:
+                raise ValidationError(f"{self.role} actor needs a user_id")
+            try:  # audit L5: 1, "1", "01" are one owner everywhere
+                uid = canonical_owner_id(self.user_id)
+            except ValueError:
+                raise ValidationError("invalid user_id") from None
+            object.__setattr__(self, "user_id", uid)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+    @property
+    def is_anonymous(self) -> bool:
+        return self.role == "anonymous"
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    type: str  # one of COLUMN_TYPES
+    required: bool = False
+    unique: bool = False
+    writable: bool = True   # False = server/admin-managed, clients cannot set
+    hidden: bool = False    # True = never returned through this API
+    default: Any = None     # applied in Python on insert when field omitted
+    indexed: Optional[bool] = None  # None = auto strategy, True/False = explicit
+    searchable: Optional[bool] = None  # FTS5 trigram; text, non-hidden only
+    references: Optional[str] = None  # Task 110: target table for reference
+    on_delete: str = "restrict"  # restrict (default) | set_null
+
+
+def _validate_identifier(name: Any, kind: str) -> str:
+    if not isinstance(name, str) or not IDENTIFIER_RE.match(name):
+        raise ValidationError(
+            f"invalid {kind} name {name!r}: must match ^[a-z][a-z0-9_]{{0,62}}$")
+    if name.startswith(RESERVED_PREFIX) or name.startswith("sqlite_"):
+        raise ValidationError(f"{kind} name {name!r} is reserved")
+    return name
+
+
+def _quote(identifier: str) -> str:
+    """Double-quote an identifier that has ALREADY passed the allowlist."""
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+# --------------------------------------------------------------------------
+# Value coercion / validation per declared column type
+# --------------------------------------------------------------------------
+
+def _coerce(col_type: str, value: Any, col_name: str) -> Any:
+    """Validate a client value and return the SQLite-storable form."""
+    if col_type == "text":
+        if not isinstance(value, str):
+            raise ValidationError(f"column {col_name!r} expects text")
+        if len(value) > MAX_TEXT_LEN:
+            raise ValidationError(f"column {col_name!r} text too long")
+        return value
+    if col_type == "reference":
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValidationError(
+                f"column {col_name!r} expects a referenced row id")
+        return value
+    if col_type == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValidationError(f"column {col_name!r} expects int")
+        if not (-(2 ** 63) <= value <= 2 ** 63 - 1):
+            raise ValidationError(f"column {col_name!r} int out of range")
+        return value
+    if col_type == "real":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValidationError(f"column {col_name!r} expects a number")
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValidationError(f"column {col_name!r} expects a finite number")
+        return value
+    if col_type == "bool":
+        if not isinstance(value, bool):
+            raise ValidationError(f"column {col_name!r} expects bool")
+        return 1 if value else 0
+    if col_type == "datetime":
+        if isinstance(value, datetime):
+            dt = value
+        elif isinstance(value, str):
+            try:
+                dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValidationError(
+                    f"column {col_name!r} expects an ISO-8601 datetime") from None
+        else:
+            raise ValidationError(f"column {col_name!r} expects a datetime")
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc)
+        return dt.isoformat(timespec="microseconds")
+    if col_type == "json":
+        try:
+            encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ValidationError(f"column {col_name!r} expects JSON data") from None
+        if len(encoded) > MAX_JSON_LEN:
+            raise ValidationError(f"column {col_name!r} JSON too large")
+        return encoded
+    raise ValidationError(f"unknown column type {col_type!r}")  # unreachable
+
+
+def _decode(col_type: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if col_type == "bool":
+        return bool(value)
+    if col_type == "json":
+        return json.loads(value)
+    return value
+
+
+# --------------------------------------------------------------------------
+# The table API
+# --------------------------------------------------------------------------
+
+class TableAPI:
+    """Schema registry + generated CRUD over one SQLite database file."""
+
+    @staticmethod
+    def _probe_fts5() -> bool:
+        """True when this SQLite build has FTS5 + the trigram tokenizer.
+        Probed on a throwaway in-memory database so a build without FTS5
+        degrades to LIKE scans instead of failing to start."""
+        try:
+            probe = sqlite3.connect(":memory:")
+            try:
+                probe.execute(
+                    "CREATE VIRTUAL TABLE probe USING fts5(x, "
+                    "tokenize='trigram')")
+            finally:
+                probe.close()
+            return True
+        except sqlite3.Error:
+            return False
+
+    @property
+    def fts_available(self) -> bool:
+        """Whether contains/search can use the FTS5 trigram index."""
+        return self._fts_available
+
+    def __init__(self, db_path: str = ":memory:") -> None:
+        self._db_path = db_path
+        # Task 51: file DBs get pooled WAL readers; :memory: cannot be
+        # shared across connections, so it stays on the writer connection.
+        self._file_backed = db_path != ":memory:"
+        prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._register_hi_fold(self._conn)
+        self._lock = threading.RLock()  # writer lock (writes + DDL only)
+        self._local = threading.local()  # reentrant snapshot depth only
+        self._readers: set[sqlite3.Connection] = set()  # all pooled readers
+        self._reader_idle: list[sqlite3.Connection] = []
+        self._reader_count = 0  # idle + checked out + being created
+        self._gate = threading.Condition()
+        self._active_reads = 0
+        self._closed = False
+        self._fts_available = self._probe_fts5()
+        with self._lock:
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            # Auth / API keys share this file on their own connections;
+            # wait briefly for their commits instead of erroring.
+            self._conn.execute("PRAGMA busy_timeout = 5000")
+            if self._file_backed:
+                self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS "gb_tables" (
+                    "name" TEXT PRIMARY KEY,
+                    "read_rule" TEXT NOT NULL,
+                    "write_rule" TEXT NOT NULL,
+                    "owner_only" INTEGER NOT NULL,
+                    "created_at" TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS "gb_columns" (
+                    "table_name" TEXT NOT NULL
+                        REFERENCES "gb_tables"("name") ON DELETE CASCADE,
+                    "name" TEXT NOT NULL,
+                    "type" TEXT NOT NULL,
+                    "required" INTEGER NOT NULL,
+                    "unique_flag" INTEGER NOT NULL,
+                    "writable" INTEGER NOT NULL,
+                    "hidden" INTEGER NOT NULL,
+                    "default_json" TEXT,
+                    "position" INTEGER NOT NULL,
+                    "indexed" INTEGER NOT NULL DEFAULT 0,
+                    "searchable" INTEGER NOT NULL DEFAULT 0,
+                    "references_table" TEXT,
+                    "on_delete" TEXT NOT NULL DEFAULT 'restrict',
+                    PRIMARY KEY ("table_name", "name")
+                );
+                """
+            )
+            self._conn.commit()
+            self._migrate_relations()
+            self._migrate_indexes()
+            self._migrate_search()
+            self._migrate_hindi_search()
+            chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+
+    def _migrate_relations(self) -> None:
+        """Existing databases (pre-Task-110): add relation registry
+        columns. Old columns get references_table NULL + restrict, so
+        restored backups open unchanged; no data is rewritten."""
+        cols = [r[1] for r in self._conn.execute(
+            'PRAGMA table_info("gb_columns")')]
+        with self._conn:
+            if "references_table" not in cols:
+                self._conn.execute(
+                    'ALTER TABLE "gb_columns" ADD COLUMN '
+                    '"references_table" TEXT')
+            if "on_delete" not in cols:
+                self._conn.execute(
+                    'ALTER TABLE "gb_columns" ADD COLUMN "on_delete" '
+                    "TEXT NOT NULL DEFAULT 'restrict'")
+
+    def _migrate_indexes(self) -> None:
+        """Existing databases (pre-Task-52): add the registry flag, resolve
+        the auto strategy once for existing tables, and create any missing
+        indexes. Idempotent; runs on every open so a restored old backup
+        gains indexes without a manual step."""
+        cols = [r[1] for r in self._conn.execute(
+            'PRAGMA table_info("gb_columns")')]
+        fresh_flag = "indexed" not in cols
+        if fresh_flag:
+            with self._conn:
+                self._conn.execute(
+                    'ALTER TABLE "gb_columns" ADD COLUMN "indexed" '
+                    'INTEGER NOT NULL DEFAULT 0')
+        names = [r[0] for r in self._conn.execute(
+            'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
+        for name in names:
+            meta = self._load_table(name, self._conn)
+            if fresh_flag:
+                # Registry rows predate the flag: their stored 0 means
+                # "never resolved", not an explicit opt-out.
+                unresolved = [Column(name=c.name, type=c.type,
+                                     required=c.required, unique=c.unique,
+                                     writable=c.writable, hidden=c.hidden,
+                                     default=c.default, indexed=None,
+                                     references=c.references,
+                                     on_delete=c.on_delete)
+                              for c in meta["columns"]]
+                flags = self._resolve_indexed(unresolved)
+                with self._conn:
+                    for col, flag in zip(meta["columns"], flags):
+                        self._conn.execute(
+                            'UPDATE "gb_columns" SET "indexed" = ? '
+                            'WHERE "table_name" = ? AND "name" = ?',
+                            (int(flag), name, col.name))
+                meta = self._load_table(name, self._conn)
+            with self._conn:
+                self._ensure_indexes(meta)
+
+    @staticmethod
+    def _resolve_indexed(cols: Sequence[Column]) -> list[bool]:
+        explicit = sum(1 for c in cols if c.indexed is True)
+        if explicit > MAX_INDEXED_COLUMNS:
+            raise ValidationError(
+                f"too many indexed columns (max {MAX_INDEXED_COLUMNS})")
+        budget = MAX_AUTO_INDEXED_COLUMNS  # explicit opt-ins are extra
+        flags: list[bool] = []
+        for col in cols:
+            if col.indexed is not None:
+                flags.append(bool(col.indexed))
+            elif budget > 0 and col.type != "json" and not col.hidden:
+                flags.append(True)
+                budget -= 1
+            else:
+                flags.append(False)
+        return flags
+
+    def _ensure_indexes(self, meta: dict) -> None:
+        """Create the strategy indexes for one table (IF NOT EXISTS).
+        Caller holds the lock and a transaction."""
+        name = meta["name"]
+        def idx(suffix: str, columns: str) -> None:
+            self._conn.execute(
+                f"CREATE INDEX IF NOT EXISTS "
+                f"{_quote('gb_idx_' + name + suffix)} "
+                f"ON {_quote(name)} ({columns})")
+        idx("_owner_id", '"owner_id", "id"')
+        idx("_owner_created", '"owner_id", "created_at", "id"')
+        idx("_owner_updated", '"owner_id", "updated_at", "id"')
+        for col in meta["columns"]:
+            if not col.indexed:
+                continue
+            idx("_o_" + col.name, f'"owner_id", {_quote(col.name)}, "id"')
+            if not col.unique:  # unique index already serves global lookup
+                idx("_g_" + col.name,
+                    f'{_quote(col.name)}, "id", "owner_id"')
+        # Superseded by the (owner_id, id) composite.
+        self._conn.execute(
+            f"DROP INDEX IF EXISTS {_quote('gb_idx_' + name + '_owner')}")
+
+    @staticmethod
+    def _resolve_searchable(cols: Sequence[Column]) -> list[bool]:
+        explicit = sum(1 for c in cols if c.searchable is True)
+        if explicit > MAX_SEARCHABLE_COLUMNS:
+            raise ValidationError(
+                f"too many searchable columns (max {MAX_SEARCHABLE_COLUMNS})")
+        budget = MAX_AUTO_SEARCHABLE_COLUMNS  # explicit opt-ins are extra
+        flags: list[bool] = []
+        for col in cols:
+            if col.searchable is not None:
+                flags.append(bool(col.searchable))
+            elif budget > 0 and col.type == "text" and not col.hidden:
+                flags.append(True)
+                budget -= 1
+            else:
+                flags.append(False)
+        return flags
+
+    @staticmethod
+    def _searchable_columns(meta: dict) -> list[str]:
+        return [c.name for c in meta["columns"] if c.searchable]
+
+    def _ensure_search_index(self, meta: dict) -> bool:
+        """Create the FTS5 trigram index + sync triggers for one table.
+
+        External-content FTS5 (content = the user table, rowid = id), so
+        the index holds no second copy of the text beyond its postings,
+        and triggers keep it in sync on insert/update/delete -- including
+        writes that bypass this API. The index spans all owners (it lives
+        in the same database file as the data); it is only ever used to
+        narrow candidate rowids, and the owner clause on the base table
+        still decides what an actor may see. Caller holds the lock and a
+        transaction. Returns True when the index was newly built."""
+        cols = self._searchable_columns(meta)
+        if not cols or not self._fts_available:
+            return False
+        name = meta["name"]
+        fts = "gb_fts_" + name
+        exists = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (fts,)).fetchone()
+        col_list = ", ".join(_quote(c) for c in cols)
+        new_list = ", ".join("new." + _quote(c) for c in cols)
+        old_list = ", ".join("old." + _quote(c) for c in cols)
+        if not exists:
+            self._conn.execute(
+                f"CREATE VIRTUAL TABLE {_quote(fts)} USING fts5("
+                f"{col_list}, content={_quote(name)}, "
+                f"content_rowid='id', tokenize='trigram')")
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(fts + '_ai')} "
+            f"AFTER INSERT ON {_quote(name)} BEGIN "
+            f"INSERT INTO {_quote(fts)}(rowid, {col_list}) "
+            f"VALUES (new.\"id\", {new_list}); END")
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(fts + '_ad')} "
+            f"AFTER DELETE ON {_quote(name)} BEGIN "
+            f"INSERT INTO {_quote(fts)}({_quote(fts)}, rowid, {col_list}) "
+            f"VALUES ('delete', old.\"id\", {old_list}); END")
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(fts + '_au')} "
+            f"AFTER UPDATE OF {col_list} ON {_quote(name)} BEGIN "
+            f"INSERT INTO {_quote(fts)}({_quote(fts)}, rowid, {col_list}) "
+            f"VALUES ('delete', old.\"id\", {old_list}); "
+            f"INSERT INTO {_quote(fts)}(rowid, {col_list}) "
+            f"VALUES (new.\"id\", {new_list}); END")
+        if not exists:
+            # Index rows that predate the index (migration / restored
+            # backup). Triggers cover everything written from now on.
+            self._conn.execute(
+                f"INSERT INTO {_quote(fts)}({_quote(fts)}) VALUES ('rebuild')")
+            return True
+        return False
+
+    def _migrate_search(self) -> None:
+        """Existing databases (pre-Task-60): add the registry flag, resolve
+        the auto strategy once for existing tables, and build any missing
+        FTS index (with a rebuild over existing rows). Idempotent; a
+        restored old backup gains search on open. When FTS5 is unavailable
+        the flags are still recorded, so a later open on a build with
+        FTS5 builds the index then; queries fall back to LIKE meanwhile."""
+        cols = [r[1] for r in self._conn.execute(
+            'PRAGMA table_info("gb_columns")')]
+        fresh_flag = "searchable" not in cols
+        if fresh_flag:
+            with self._conn:
+                self._conn.execute(
+                    'ALTER TABLE "gb_columns" ADD COLUMN "searchable" '
+                    'INTEGER NOT NULL DEFAULT 0')
+        names = [r[0] for r in self._conn.execute(
+            'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
+        for name in names:
+            meta = self._load_table(name, self._conn)  # Task 51: conn explicit
+            if fresh_flag:
+                unresolved = [Column(name=c.name, type=c.type,
+                                     required=c.required, unique=c.unique,
+                                     writable=c.writable, hidden=c.hidden,
+                                     default=c.default, indexed=c.indexed,
+                                     searchable=None,
+                                     references=c.references,
+                                     on_delete=c.on_delete)
+                              for c in meta["columns"]]
+                flags = self._resolve_searchable(unresolved)
+                with self._conn:
+                    for col, flag in zip(meta["columns"], flags):
+                        self._conn.execute(
+                            'UPDATE "gb_columns" SET "searchable" = ? '
+                            'WHERE "table_name" = ? AND "name" = ?',
+                            (int(flag), name, col.name))
+                meta = self._load_table(name, self._conn)  # Task 51: conn explicit
+            with self._conn:
+                self._ensure_search_index(meta)
+
+    # -- Hindi folded index (Task 140) ---------------------------------------
+    #
+    # search_hi used to evaluate gb_hi_fold(column) -- a Python UDF --
+    # once per row per expanded needle, so a 10k-row table collapsed
+    # under a handful of concurrent Hindi searches (load v2, Task 136).
+    # Now every searchable column (same set as exact FTS: text,
+    # non-hidden, auto/explicit searchable) also maintains a folded
+    # shadow row in gb_hi_shadow, kept in sync by triggers, plus an
+    # FTS5 trigram index over the folded text (gb_hi_fts, external
+    # content on the shadow). Needles of 3+ characters narrow through
+    # the FTS index and are then verified exactly against the stored
+    # folded text; shorter needles verify against the shadow with a
+    # C-speed LIKE/GLOB scan. Either way no Python fold runs per row
+    # at query time, and the owner clause on the base table still
+    # decides visibility -- the shadow/FTS only return candidate ids.
+    #
+    # Costs, honestly: the shadow duplicates the folded text of every
+    # searchable column (same database file, same backup) and the
+    # trigram postings grow the file further; every insert/update of a
+    # searchable column pays one fold + shadow write. Hidden and
+    # searchable=False columns are NOT shadowed (no hidden-column
+    # oracle, opt-out honoured); search_hi on them keeps the old
+    # folded scan, folded once per visible row.
+    #
+    # The sync triggers call gb_hi_fold(), so a writer connection that
+    # bypasses this API must register that function or its writes to a
+    # table with searchable columns will fail loudly instead of
+    # silently desyncing the index. All GharBase connections register
+    # it. A restored pre-Task-140 backup gains shadow + triggers +
+    # backfill on open (one-time O(rows) cost).
+
+    def _ensure_hindi_shadow_store(self) -> bool:
+        """Create gb_hi_shadow + gb_hi_fts + shadow sync triggers.
+
+        Caller holds the lock and a transaction. Idempotent; a missing
+        FTS table or shadow trigger (dropped/tampered outside the API)
+        is recreated and the FTS index rebuilt from the shadow.
+        Returns True when the shadow table itself was newly created
+        (callers must backfill: sync triggers may already exist)."""
+        shadow_existed = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'gb_hi_shadow'").fetchone()
+        self._conn.execute(
+            'CREATE TABLE IF NOT EXISTS "gb_hi_shadow" ('
+            '"id" INTEGER PRIMARY KEY, '
+            '"table_name" TEXT NOT NULL, '
+            '"column_name" TEXT NOT NULL, '
+            '"row_id" INTEGER NOT NULL, '
+            '"folded" TEXT, '
+            'UNIQUE ("table_name", "column_name", "row_id"))')
+        if not self._fts_available:
+            return not shadow_existed
+        fts_existed = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'gb_hi_fts'").fetchone()
+        if not fts_existed:
+            self._conn.execute(
+                "CREATE VIRTUAL TABLE \"gb_hi_fts\" USING fts5("
+                "folded, content='gb_hi_shadow', content_rowid='id', "
+                "tokenize='trigram')")
+        trigger_names = ("gb_hi_shadow_ai", "gb_hi_shadow_ad",
+                         "gb_hi_shadow_au")
+        existing_triggers = {r[0] for r in self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND name IN (?, ?, ?)", trigger_names)}
+        self._conn.execute(
+            'CREATE TRIGGER IF NOT EXISTS "gb_hi_shadow_ai" '
+            'AFTER INSERT ON "gb_hi_shadow" BEGIN '
+            'INSERT INTO "gb_hi_fts"(rowid, folded) '
+            'VALUES (new."id", new."folded"); END')
+        self._conn.execute(
+            'CREATE TRIGGER IF NOT EXISTS "gb_hi_shadow_ad" '
+            'AFTER DELETE ON "gb_hi_shadow" BEGIN '
+            'INSERT INTO "gb_hi_fts"("gb_hi_fts", rowid, folded) '
+            "VALUES ('delete', old.\"id\", old.\"folded\"); END")
+        self._conn.execute(
+            'CREATE TRIGGER IF NOT EXISTS "gb_hi_shadow_au" '
+            'AFTER UPDATE OF "folded" ON "gb_hi_shadow" BEGIN '
+            'INSERT INTO "gb_hi_fts"("gb_hi_fts", rowid, folded) '
+            "VALUES ('delete', old.\"id\", old.\"folded\"); "
+            'INSERT INTO "gb_hi_fts"(rowid, folded) '
+            'VALUES (new."id", new."folded"); END')
+        if shadow_existed and (not fts_existed
+                               or len(existing_triggers) < 3):
+            # Index rows that predate the (re)created FTS/triggers.
+            self._conn.execute(
+                "INSERT INTO \"gb_hi_fts\"(\"gb_hi_fts\") VALUES ('rebuild')")
+        return not shadow_existed
+
+    def _backfill_hindi_shadow(self, meta: dict) -> None:
+        """(Re)build one table's shadow rows from the table itself and
+        drop stale shadow rows (unknown column / deleted row id).
+        Caller holds the lock and a transaction."""
+        name = meta["name"]
+        cols = self._searchable_columns(meta)
+        if not cols:
+            self._conn.execute(
+                'DELETE FROM "gb_hi_shadow" WHERE "table_name" = ?',
+                (name,))
+            return
+        placeholders = ", ".join("?" for _ in cols)
+        self._conn.execute(
+            f'DELETE FROM "gb_hi_shadow" WHERE "table_name" = ? AND '
+            f'("column_name" NOT IN ({placeholders}) OR "row_id" NOT IN '
+            f'(SELECT "id" FROM {_quote(name)}))',
+            [name] + cols)
+        for col in cols:
+            self._conn.execute(
+                'INSERT INTO "gb_hi_shadow" '
+                '("table_name", "column_name", "row_id", "folded") '
+                f'SELECT ?, ?, "id", gb_hi_fold({_quote(col)}) '
+                f'FROM {_quote(name)} WHERE 1 '
+                'ON CONFLICT ("table_name", "column_name", "row_id") '
+                'DO UPDATE SET "folded" = excluded."folded"',
+                (name, col))
+
+    def _ensure_hindi_index(self, meta: dict,
+                            force_backfill: bool = False) -> None:
+        """Shadow store + per-table sync triggers for searchable cols.
+
+        Backfills when a trigger was missing (new table on an old
+        database, restored pre-Task-140 backup, tampered schema), so
+        the shadow can never silently start empty/stale. Caller holds
+        the lock and a transaction."""
+        cols = self._searchable_columns(meta)
+        if not cols:
+            return
+        shadow_new = self._ensure_hindi_shadow_store()
+        name = meta["name"]
+        prefix = "gb_hi_t_" + name  # not gb_hi_: a table named "shadow" would collide with the store triggers
+        existing = {r[0] for r in self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND name IN (?, ?, ?)",
+            (prefix + "_ai", prefix + "_ad", prefix + "_au"))}
+        # Table/column names passed the identifier allowlist, so they
+        # are safe as string literals here (no quote can appear).
+        values = ", ".join(
+            f"('{name}', '{col}', new.\"id\", "
+            f"gb_hi_fold(new.{_quote(col)}))" for col in cols)
+        upserts = " ".join(
+            'INSERT INTO "gb_hi_shadow" '
+            '("table_name", "column_name", "row_id", "folded") '
+            f"VALUES ('{name}', '{col}', new.\"id\", "
+            f"gb_hi_fold(new.{_quote(col)})) "
+            'ON CONFLICT ("table_name", "column_name", "row_id") '
+            'DO UPDATE SET "folded" = excluded."folded";'
+            for col in cols)
+        col_list = ", ".join(_quote(c) for c in cols)
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(prefix + '_ai')} "
+            f"AFTER INSERT ON {_quote(name)} BEGIN "
+            f'INSERT INTO "gb_hi_shadow" '
+            f'("table_name", "column_name", "row_id", "folded") '
+            f"VALUES {values}; END")
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(prefix + '_ad')} "
+            f"AFTER DELETE ON {_quote(name)} BEGIN "
+            f'DELETE FROM "gb_hi_shadow" WHERE "table_name" = \'{name}\' '
+            f'AND "row_id" = old."id"; END')
+        self._conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS {_quote(prefix + '_au')} "
+            f"AFTER UPDATE OF {col_list} ON {_quote(name)} BEGIN "
+            f"{upserts} END")
+        if len(existing) < 3 or shadow_new or force_backfill:
+            self._backfill_hindi_shadow(meta)
+
+    def _migrate_hindi_search(self) -> None:
+        """Existing databases (pre-Task-140): build the folded shadow
+        + FTS index and backfill every searchable column. Idempotent;
+        a restored old backup gains the index on open. When FTS5 is
+        unavailable the shadow is still built, so search_hi verifies
+        against stored folded text instead of folding per row."""
+        # Shadow dropped outside the API: every table needs a
+        # backfill, not just the first one that recreates the store.
+        shadow_missing = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'gb_hi_shadow'").fetchone() is None
+        names = [r[0] for r in self._conn.execute(
+            'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
+        for name in names:
+            meta = self._load_table(name, self._conn)
+            with self._conn:
+                self._ensure_hindi_index(
+                    meta, force_backfill=shadow_missing)
+
+    def _hindi_index_ready(self, conn, meta: dict,
+                           col_name: str) -> bool:
+        """True when search_hi on this column can use the shadow.
+
+        Checked on the caller's snapshot connection (never the shared
+        writer connection: concurrent probes there race). A
+        shadow/trigger dropped outside the API falls back to the
+        folded scan instead of erroring, and rebuild_search_index /
+        next open repairs it."""
+        col = meta["by_name"].get(col_name)
+        if col is None or not col.searchable:
+            return False
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE "
+                "(type = 'table' AND name = 'gb_hi_shadow') OR "
+                "(type = 'trigger' AND name IN (?, ?, ?))",
+                ("gb_hi_t_" + meta["name"] + "_ai",
+                 "gb_hi_t_" + meta["name"] + "_ad",
+                 "gb_hi_t_" + meta["name"] + "_au")).fetchone()
+        except sqlite3.Error:
+            return False
+        return row[0] == 4
+
+    def _hindi_fts_ready(self, conn) -> bool:
+        if not self._fts_available:
+            return False
+        try:
+            return conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'gb_hi_fts'").fetchone() is not None
+        except sqlite3.Error:
+            return False
+
+    def rebuild_search_index(self, name: str, actor: Actor) -> dict:
+        """Admin: rebuild one table's FTS index from the table itself.
+        Recovery path if the index is ever suspected stale; normal
+        insert/update/delete keep it in sync via triggers. Also
+        rebuilds the Hindi folded shadow for the table (Task 140)."""
+        self._require_admin(actor, "rebuild search indexes")
+        with self._lock:
+            meta = self._load_table(name, self._conn)  # Task 51: conn explicit
+            cols = self._searchable_columns(meta)
+            if not cols:
+                raise ValidationError(
+                    f"table {name!r} has no searchable columns")
+            if not self._fts_available:
+                raise GharBaseError(
+                    "FTS5 is not available in this SQLite build; "
+                    "contains/search use the LIKE scan")
+            with self._conn:
+                self._ensure_search_index(meta)
+                fts = "gb_fts_" + name
+                self._conn.execute(
+                    f"INSERT INTO {_quote(fts)}({_quote(fts)}) "
+                    f"VALUES ('rebuild')")
+                self._ensure_hindi_index(meta)
+                self._backfill_hindi_shadow(meta)
+                self._conn.execute(
+                    "INSERT INTO \"gb_hi_fts\"(\"gb_hi_fts\") "
+                    "VALUES ('rebuild')")
+            return {"table": name, "searchable_columns": cols}
+
+    def close(self) -> None:
+        """Refuse new work, drain in-flight reads, close every connection.
+
+        Idempotent. Restore calls this before swapping the data tree, so
+        no reader may still hold the old file when it returns.
+        """
+        with self._gate:
+            if self._closed:
+                return
+            self._closed = True
+            # Wake reads queued for a pooled reader: they refuse instead
+            # of checking out a connection close() is about to close.
+            self._gate.notify_all()
+            while self._active_reads:
+                self._gate.wait()
+        with self._lock:
+            self._conn.close()
+            for conn in self._readers:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            self._readers.clear()
+            self._reader_idle.clear()
+            self._reader_count = 0
+
+    # -- connection plumbing (Task 51, pooled Task 139) ---------------------
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise GharBaseError("table API is closed")
+
+    @staticmethod
+    def _register_hi_fold(conn: sqlite3.Connection) -> None:
+        """Task 111: gb_hi_fold() for the opt-in search_hi operator.
+
+        Registered on every connection this API queries through
+        (writer + pooled readers); exact contains/search never
+        call it, so their nukta-exact semantics are untouched."""
+        conn.create_function("gb_hi_fold", 1, _fold_hi_text,
+                             deterministic=True)
+
+    def _checkout_reader(self) -> sqlite3.Connection:
+        """Take a read-only WAL connection from the bounded pool.
+
+        Reuses an idle reader when one exists, creates one while under
+        MAX_READER_CONNECTIONS, otherwise queues until a snapshot
+        returns its reader (or close() refuses the wait). The caller
+        must pair every checkout with _checkin_reader.
+        """
+        while True:
+            with self._gate:
+                self._check_open()
+                if self._reader_idle:
+                    return self._reader_idle.pop()
+                if self._reader_count < MAX_READER_CONNECTIONS:
+                    # Reserve the slot, then connect outside the gate so
+                    # a slow filesystem cannot stall other readers/close.
+                    self._reader_count += 1
+                    break
+                self._gate.wait()
+        try:
+            conn = sqlite3.connect(self._db_path, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            self._register_hi_fold(conn)
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("PRAGMA query_only = ON")
+        except BaseException:
+            with self._gate:
+                self._reader_count -= 1
+                self._gate.notify_all()
+            raise
+        with self._gate:
+            if not self._closed:
+                self._readers.add(conn)
+                return conn
+            self._reader_count -= 1
+            self._gate.notify_all()
+        conn.close()
+        raise GharBaseError("table API is closed")
+
+    def _checkin_reader(self, conn: sqlite3.Connection,
+                        reusable: bool = True) -> None:
+        """Return a reader to the pool, or close it when it cannot be
+        trusted again (failed COMMIT/ROLLBACK) or the API is closing."""
+        with self._gate:
+            if reusable and not self._closed:
+                self._reader_idle.append(conn)
+            else:
+                self._readers.discard(conn)
+                self._reader_count -= 1
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            self._gate.notify_all()
+
+    @contextlib.contextmanager
+    def _read_snapshot(self):
+        """Yield a connection inside one consistent read snapshot.
+
+        File DB: pooled reader + explicit read transaction, so the
+        registry lookup, permission check and row fetch of one call all
+        see the same committed state even while a writer commits. The
+        reader returns to the pool when the snapshot ends -- it is
+        never kept by the calling thread (Task 139 fd leak). A nested
+        snapshot on the same thread reuses the outer connection and
+        transaction instead of queueing for a second reader.
+        :memory:: the writer connection under the writer lock (old path).
+        """
+        with self._gate:
+            self._check_open()
+            self._active_reads += 1
+        try:
+            if not self._file_backed:
+                with self._lock:
+                    yield self._conn
+                return
+            depth = getattr(self._local, "reader_depth", 0)
+            if depth:
+                self._local.reader_depth = depth + 1
+                try:
+                    yield self._local.reader
+                finally:
+                    self._local.reader_depth = depth
+                return
+            conn = self._checkout_reader()
+            self._local.reader = conn
+            self._local.reader_depth = 1
+            reusable = True
+            try:
+                conn.execute("BEGIN")
+                try:
+                    yield conn
+                except BaseException:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        reusable = False
+                    raise
+                else:
+                    try:
+                        conn.execute("COMMIT")
+                    except sqlite3.Error:
+                        reusable = False
+                        raise
+            except BaseException:
+                if reusable and conn.in_transaction:
+                    # BEGIN itself failed part-way: only pool the
+                    # connection if it is provably out of transaction.
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        reusable = False
+                raise
+            finally:
+                self._local.reader = None
+                self._local.reader_depth = 0
+                self._checkin_reader(conn, reusable)
+        finally:
+            with self._gate:
+                self._active_reads -= 1
+                self._gate.notify_all()
+
+    def __enter__(self) -> "TableAPI":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    # -- schema administration (admin only) --------------------------------
+
+    def create_table(self, name: str, columns: Sequence[Column | dict],
+                     actor: Actor) -> dict:
+        """Create a table. Starts PRIVATE: admin-only read/write, owner-only."""
+        self._require_admin(actor, "create tables")
+        _validate_identifier(name, "table")
+        if name in RESERVED_TABLE_NAMES:
+            raise ValidationError(f"table name {name!r} is reserved")
+        cols = [self._normalise_column(c) for c in columns]
+        if not cols:
+            raise ValidationError("a table needs at least one column")
+        if len(cols) > MAX_COLUMNS:
+            raise ValidationError(f"too many columns (max {MAX_COLUMNS})")
+        seen: set[str] = set()
+        for col in cols:
+            if col.name in seen:
+                raise ValidationError(f"duplicate column {col.name!r}")
+            seen.add(col.name)
+
+        for col in cols:
+            if col.type == "reference" and col.references != name:
+                # Target must already exist (self-reference allowed).
+                # _load_table raises NotFound with the same shape as a
+                # missing table; reserved names fail identifier checks.
+                self._load_table(col.references, self._conn)
+        col_ddl = [
+            '"id" INTEGER PRIMARY KEY',
+            '"owner_id" TEXT NOT NULL',
+        ]
+        for col in cols:
+            piece = f"{_quote(col.name)} {COLUMN_TYPES[col.type]}"
+            if col.required:
+                piece += " NOT NULL"
+            if col.unique:
+                piece += " UNIQUE"
+            if col.type == "reference":
+                action = ("RESTRICT" if col.on_delete == "restrict"
+                          else "SET NULL")
+                piece += (f" REFERENCES {_quote(col.references)}"
+                          f'("id") ON DELETE {action}')
+            col_ddl.append(piece)
+        col_ddl += ['"created_at" TEXT NOT NULL', '"updated_at" TEXT NOT NULL']
+        ddl = f"CREATE TABLE {_quote(name)} ({', '.join(col_ddl)})"
+        flags = self._resolve_indexed(cols)
+        search_flags = self._resolve_searchable(cols)
+        cols = [Column(name=c.name, type=c.type, required=c.required,
+                       unique=c.unique, writable=c.writable,
+                       hidden=c.hidden, default=c.default, indexed=flag,
+                       searchable=sflag, references=c.references,
+                       on_delete=c.on_delete)
+                for c, flag, sflag in zip(cols, flags, search_flags)]
+
+        with self._lock:
+            self._check_open()
+            try:
+                with self._conn:  # one transaction: DDL + registry
+                    self._conn.execute(ddl)
+                    self._conn.execute(
+                        'INSERT INTO "gb_tables" VALUES (?, ?, ?, ?, ?)',
+                        (name, "admin", "admin", 1, _now_iso()))
+                    for pos, col in enumerate(cols):
+                        self._conn.execute(
+                            'INSERT INTO "gb_columns" ("table_name",'
+                            '"name","type","required","unique_flag",'
+                            '"writable","hidden","default_json",'
+                            '"position","indexed","searchable",'
+                            '"references_table","on_delete") '
+                            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                            (name, col.name, col.type, int(col.required),
+                             int(col.unique), int(col.writable), int(col.hidden),
+                             None if col.default is None
+                             else json.dumps(col.default),
+                             pos, int(bool(col.indexed)),
+                             int(bool(col.searchable)), col.references,
+                             col.on_delete))
+                    self._ensure_indexes({"name": name, "columns": cols})
+                    self._ensure_search_index({"name": name, "columns": cols})
+                    self._ensure_hindi_index({"name": name, "columns": cols})
+            except sqlite3.IntegrityError:
+                raise ConflictError(f"table {name!r} already exists") from None
+            except sqlite3.OperationalError:
+                raise ConflictError(f"table {name!r} already exists") from None
+        return self.describe_table(name, actor)
+
+    def set_permissions(self, name: str, actor: Actor, *,
+                        read_rule: Optional[str] = None,
+                        write_rule: Optional[str] = None,
+                        owner_only: Optional[bool] = None) -> dict:
+        """Explicitly open (or re-close) a table. Admin only.
+
+        Rules: "admin" (default, private), "member" (logged-in), "public"
+        (anyone, incl. anonymous). While ``owner_only`` is True (default),
+        non-admin actors only ever see/touch their own rows and anonymous
+        actors are refused even on a "public" table -- opening a public
+        catalogue means deliberately setting ``owner_only=False`` too.
+        Anonymous actors may only INSERT on a public-write table, never
+        update/delete existing rows.
+
+        Audit2 M5: a write rule more permissive than the read rule
+        (e.g. read="admin", write="member", owner_only=False -- a
+        drop-box) is allowed but contained: an actor who cannot read
+        the table may only update/delete their OWN rows and receives
+        a minimal receipt (id + owner_id), never row contents. The
+        combination is flagged in describe_table() warnings.
+        """
+        self._require_admin(actor, "change table permissions")
+        for rule in (read_rule, write_rule):
+            if rule is not None and rule not in RULES:
+                raise ValidationError(f"rule must be one of {RULES}")
+        if owner_only is not None and not isinstance(owner_only, bool):
+            raise ValidationError("owner_only must be a bool")
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            new_read = read_rule if read_rule is not None else meta["read_rule"]
+            new_write = write_rule if write_rule is not None else meta["write_rule"]
+            new_owner = (int(owner_only) if owner_only is not None
+                         else meta["owner_only"])
+            with self._conn:
+                self._conn.execute(
+                    'UPDATE "gb_tables" SET "read_rule"=?, "write_rule"=?, '
+                    '"owner_only"=? WHERE "name"=?',
+                    (new_read, new_write, new_owner, name))
+        return self.describe_table(name, actor)
+
+    def describe_table(self, name: str, actor: Actor) -> dict:
+        with self._read_snapshot() as conn:
+            meta = self._load_table(name, conn)
+            self._check_rule(meta, actor, "read")
+            cols = []
+            for col in meta["columns"]:
+                if col.hidden and not actor.is_admin:
+                    continue
+                cols.append({"name": col.name, "type": col.type,
+                             "required": col.required, "unique": col.unique,
+                             "writable": col.writable, "hidden": col.hidden,
+                             "has_default": col.default is not None,
+                             "indexed": bool(col.indexed),
+                             "searchable": bool(col.searchable),
+                             "references": col.references,
+                             "on_delete": col.on_delete})
+            warnings = []
+            if (not meta["owner_only"]
+                    and RULES.index(meta["write_rule"])
+                    > RULES.index(meta["read_rule"])):
+                # Audit2 M5: write-without-read. Contained in the
+                # write paths (own rows only, minimal receipt), but
+                # the admin should choose it knowingly.
+                warnings.append(
+                    f"write_rule {meta['write_rule']!r} is more "
+                    f"permissive than read_rule {meta['read_rule']!r} "
+                    "with owner_only=False (drop-box): writers who "
+                    "cannot read this table can only update/delete "
+                    "their own rows and never receive row contents.")
+            for col in meta["columns"]:
+                if col.type != "reference":
+                    continue
+                if col.hidden and not actor.is_admin:
+                    continue  # never name a hidden column to members
+                if col.default is not None:
+                    # Audit3 R-5: defaults are validated against the
+                    # INSERTER, so a default pointing at a row members
+                    # cannot read makes every member insert that omits
+                    # the column fail with the generic reference
+                    # error. Warn at schema level, where admin sees it.
+                    warnings.append(
+                        f"reference column {col.name!r} has a default: "
+                        "the default is checked against each inserter, "
+                        "so if the target row is not readable by a "
+                        "member, every member insert omitting this "
+                        "column fails. Prefer no default, or a target "
+                        "row every inserter can read.")
+                # Audit3 R-4: a registry target that no longer exists
+                # (restored/tampered DB) is reported here instead of
+                # leaking through later errors. Generic wording: the
+                # target name is schema the actor may already see,
+                # but the warning must not become an oracle either.
+                target = conn.execute(
+                    'SELECT 1 FROM "gb_tables" WHERE "name" = ?',
+                    (col.references,)).fetchone()
+                if target is None:
+                    warnings.append(
+                        f"reference column {col.name!r} points at a "
+                        "table that is not available; inserts using it "
+                        "will fail until the schema is repaired. Run "
+                        "the admin reference-integrity report.")
+            if meta["owner_only"]:
+                # Audit L1: uniqueness is GLOBAL (by design, e.g. SKU /
+                # admission number), so on an owner-only table a member
+                # who hits ConflictError learns that value exists in
+                # someone else's row. Surface that at schema level so
+                # the admin chooses knowingly; do not put phone/email
+                # in a unique column on an owner-only table.
+                for col in meta["columns"]:
+                    if col.unique:
+                        warnings.append(
+                            f"unique column {col.name!r} is unique across "
+                            "ALL owners: a conflict reveals the value "
+                            "exists in another owner's row (existence "
+                            "oracle). Avoid unique phone/email columns "
+                            "on owner-only tables.")
+            return {"name": name, "read_rule": meta["read_rule"],
+                    "write_rule": meta["write_rule"],
+                    "owner_only": bool(meta["owner_only"]), "columns": cols,
+                    "warnings": warnings}
+
+    def list_tables(self, actor: Actor) -> list[str]:
+        """Table names the actor may read. Private tables stay invisible."""
+        with self._read_snapshot() as conn:
+            rows = conn.execute(
+                'SELECT "name", "read_rule", "owner_only" FROM "gb_tables" '
+                'ORDER BY "name"').fetchall()
+            visible = []
+            for row in rows:
+                try:
+                    self._check_rule(dict(row), actor, "read")
+                except PermissionDenied:
+                    continue
+                visible.append(row["name"])
+            return visible
+
+    # -- CRUD ---------------------------------------------------------------
+
+    def insert(self, name: str, data: dict, actor: Actor) -> dict:
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            self._check_rule(meta, actor, "write")
+            values = self._validate_payload(meta, data, partial=False)
+            self._validate_references(meta, values, actor)
+            now = _now_iso()
+            owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
+            names = ["owner_id"] + list(values) + ["created_at", "updated_at"]
+            params = [owner] + list(values.values()) + [now, now]
+            sql = (f"INSERT INTO {_quote(name)} "
+                   f"({', '.join(_quote(n) for n in names)}) "
+                   f"VALUES ({', '.join('?' for _ in names)})")
+            try:
+                with self._conn:
+                    cur = self._conn.execute(sql, params)
+            except sqlite3.IntegrityError:
+                raise ConflictError("a unique column value already exists") from None
+            # Read-your-write on the writer connection, still under the
+            # writer lock: a reader snapshot could lag this commit.
+            # Audit2 M5: an actor who cannot read the table (drop-box
+            # writer) gets a minimal receipt, never row contents.
+            if not self._can_read(meta, actor):
+                return {"id": cur.lastrowid, "owner_id": owner}
+            return self._get_row(self._conn, meta, cur.lastrowid, actor,
+                                 for_write=False, bypass_owner=True)
+
+    def insert_many(self, name: str, rows: Sequence[dict],
+                    actor: Actor) -> list[dict]:
+        """Insert many rows atomically (Task 95 CSV import).
+
+        Same permission check, owner assignment and payload validation
+        as insert(), but one transaction: either every row lands or
+        none does. A unique conflict anywhere rolls the whole batch
+        back and raises ConflictError. Returns rows as insert() would
+        (minimal receipts for a write-only actor).
+        """
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            self._check_rule(meta, actor, "write")
+            prepared = [self._validate_payload(meta, data, partial=False)
+                        for data in rows]
+            for values in prepared:
+                self._validate_references(meta, values, actor)
+            owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
+            ids: list[int] = []
+            try:
+                with self._conn:  # one transaction for the batch
+                    for values in prepared:
+                        now = _now_iso()
+                        names = (["owner_id"] + list(values)
+                                 + ["created_at", "updated_at"])
+                        params = ([owner] + list(values.values())
+                                  + [now, now])
+                        sql = (f"INSERT INTO {_quote(name)} "
+                               f"({', '.join(_quote(n) for n in names)}) "
+                               f"VALUES "
+                               f"({', '.join('?' for _ in names)})")
+                        cur = self._conn.execute(sql, params)
+                        ids.append(cur.lastrowid)
+            except sqlite3.IntegrityError:
+                raise ConflictError(
+                    "a unique column value already exists") from None
+            if not self._can_read(meta, actor):
+                return [{"id": row_id, "owner_id": owner}
+                        for row_id in ids]
+            return [self._get_row(self._conn, meta, row_id, actor,
+                                  for_write=False, bypass_owner=True)
+                    for row_id in ids]
+
+    def get(self, name: str, row_id: Any, actor: Actor) -> dict:
+        with self._read_snapshot() as conn:
+            meta = self._load_table(name, conn)
+            self._check_rule(meta, actor, "read")
+            return self._get_row(conn, meta,
+                                 self._validate_row_id(row_id), actor)
+
+    def list_rows(self, name: str, actor: Actor, *,
+                  filters: Optional[Iterable[Sequence[Any]]] = None,
+                  sort: Optional[str] = None,
+                  limit: int = DEFAULT_LIMIT,
+                  offset: int = 0,
+                  cursor: Optional[str] = None) -> dict:
+        """List rows. Returns {rows, limit, offset, total, next_cursor}.
+
+        Two paging modes, same ordering (sort column, then id ASC):
+        - offset (original API, unchanged): deep offsets scan and discard
+          rows, so page cost grows with depth.
+        - cursor (keyset, Task 52): pass the previous response's
+          ``next_cursor``; the next page is an index seek, same cost at any
+          depth, and rows inserted before the cursor do not shift pages.
+          A cursor is only a position -- the owner clause is applied on
+          every request, so a crafted or borrowed cursor cannot widen
+          what the actor may see. ``total`` still counts all matching
+          rows (filters applied, cursor ignored) in both modes.
+        """
+        limit, offset = self._validate_pagination(limit, offset)
+        if cursor is not None and offset:
+            raise ValidationError("pass either offset or cursor, not both")
+        if filters is not None:
+            filters = list(filters)
+        with self._read_snapshot() as conn:
+            meta = self._load_table(name, conn)
+            self._check_rule(meta, actor, "read")
+            owner_where, owner_params = self._owner_clause(meta, actor)
+            where, params = owner_where, list(owner_params)
+            f_where, f_params = self._filter_clause(meta, actor, filters,
+                                                    conn)
+            where += f_where
+            params += f_params
+            col_name, direction = self._parse_sort(meta, actor, sort)
+            order = f'{_quote(col_name)} {direction}, "id" ASC'
+            # Audit3 S-1 / Task 140: cap the visible-row set search_hi
+            # may work over. Folded-index columns get the higher cap;
+            # any fallback folded-scan filter keeps the lower one.
+            hi_cols = [f[0] for f in (filters or [])
+                       if isinstance(f, (tuple, list)) and len(f) == 3
+                       and f[1] == "search_hi"]
+            if hi_cols:
+                indexed = all(self._hindi_index_ready(conn, meta, c)
+                              for c in hi_cols)
+                cap = (MAX_SEARCH_HI_INDEXED_ROWS if indexed
+                       else MAX_SEARCH_HI_ROWS)
+                visible = conn.execute(
+                    f"SELECT COUNT(*) FROM {_quote(name)} "
+                    f"WHERE {owner_where}", owner_params).fetchone()[0]
+                if visible > cap:
+                    raise ValidationError(
+                        "search_hi: table bahut badi hai "
+                        f"({visible} rows, max {cap}); "
+                        "exact search use karo")
+            total = conn.execute(
+                f"SELECT COUNT(*) FROM {_quote(name)} WHERE {where}",
+                params).fetchone()[0]
+            if cursor is None:
+                rows = conn.execute(
+                    f"SELECT * FROM {_quote(name)} WHERE {where} "
+                    f"ORDER BY {order} LIMIT ? OFFSET ?",
+                    params + [limit + 1, offset]).fetchall()
+            else:
+                c_where, c_params = self._cursor_clause(
+                    meta, actor, name, col_name, direction, cursor)
+                rows = conn.execute(
+                    f"SELECT * FROM {_quote(name)} WHERE {where} AND {c_where} "
+                    f"ORDER BY {order} LIMIT ?",
+                    params + c_params + [limit + 1]).fetchall()
+            page = rows[:limit]
+            next_cursor = None
+            if len(rows) > limit and page:
+                last = page[-1]
+                next_cursor = self._encode_cursor(
+                    name, col_name, direction, last[col_name], last["id"])
+            return {"rows": [self._row_to_dict(meta, r, actor) for r in page],
+                    "limit": limit, "offset": offset, "total": total,
+                    "next_cursor": next_cursor}
+
+    def update(self, name: str, row_id: Any, data: dict, actor: Actor) -> dict:
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            self._check_rule(meta, actor, "write", existing_row=True)
+            values = self._validate_payload(meta, data, partial=True)
+            self._validate_references(meta, values, actor)
+            if not values:
+                raise ValidationError("nothing to update")
+            rid = self._validate_row_id(row_id)
+            where, params = self._write_owner_clause(meta, actor)
+            assignments = ", ".join(f"{_quote(n)} = ?" for n in values)
+            sql = (f"UPDATE {_quote(name)} SET {assignments}, "
+                   f"\"updated_at\" = ? WHERE \"id\" = ? AND {where}")
+            try:
+                with self._conn:
+                    cur = self._conn.execute(
+                        sql, list(values.values()) + [_now_iso(), rid] + params)
+            except sqlite3.IntegrityError:
+                raise ConflictError("a unique column value already exists") from None
+            if cur.rowcount == 0:
+                raise NotFound("row not found")
+            # Audit2 M5: never return a row the actor cannot read.
+            if not self._can_read(meta, actor):
+                return {"id": rid, "owner_id": actor.user_id}
+            return self._get_row(self._conn, meta, rid, actor,
+                                 bypass_owner=actor.is_admin)
+
+    def delete(self, name: str, row_id: Any, actor: Actor,
+               effects_out: list | None = None) -> bool:
+        with self._lock:
+            self._check_open()
+            meta = self._load_table(name, self._conn)
+            self._check_rule(meta, actor, "write", existing_row=True)
+            rid = self._validate_row_id(row_id)
+            where, params = self._write_owner_clause(meta, actor)
+            # Task 110 restrict: refuse while any restrict reference
+            # points here. Generic message: no referencing table, row
+            # or owner is revealed to the deleter.
+            for ref_table, ref_col in self._referencing_columns(name):
+                if ref_col.on_delete != "restrict":
+                    continue
+                try:
+                    hit = self._conn.execute(
+                        f"SELECT 1 FROM {_quote(ref_table)} "
+                        f"WHERE {_quote(ref_col.name)} = ? LIMIT 1",
+                        (rid,)).fetchone()
+                except sqlite3.Error:
+                    # Audit3 R-4: registry names a physical table
+                    # that is gone (restored/tampered DB). Generic
+                    # error, never a raw sqlite 500 shape.
+                    raise ValidationError(
+                        "corrupt table registry") from None
+                if hit:
+                    # Only refuse if the row itself is deletable by
+                    # this actor; otherwise NotFound below must win
+                    # so existence of others' rows stays hidden.
+                    own = self._conn.execute(
+                        f"SELECT 1 FROM {_quote(name)} "
+                        f"WHERE \"id\" = ? AND {where}",
+                        [rid] + params).fetchone()
+                    if own:
+                        raise ConflictError(
+                            "row is still referenced by other rows; "
+                            "remove those references first")
+                    break
+            # Audit3 R-3: collect set_null children BEFORE delete so
+            # the caller can publish/audit their change; FK alone
+            # mutated other owners' rows silently.
+            set_null_children = []
+            for ref_table, ref_col in self._referencing_columns(name):
+                if ref_col.on_delete != "set_null":
+                    continue
+                try:
+                    kids = self._conn.execute(
+                        f"SELECT \"id\", \"owner_id\" FROM {_quote(ref_table)} "
+                        f"WHERE {_quote(ref_col.name)} = ?", (rid,)).fetchall()
+                except sqlite3.Error:
+                    kids = []
+                set_null_children.extend(
+                    (ref_table, ref_col.name, k["id"], k["owner_id"])
+                    for k in kids)
+            try:
+                with self._conn:
+                    cur = self._conn.execute(
+                        f"DELETE FROM {_quote(name)} WHERE \"id\" = ? AND {where}",
+                        [rid] + params)
+                    if cur.rowcount:
+                        for ref_table, _c, kid, _o in set_null_children:
+                            self._conn.execute(
+                                f"UPDATE {_quote(ref_table)} SET "
+                                f"\"updated_at\" = ? WHERE \"id\" = ?",
+                                (_now_iso(), kid))
+            except sqlite3.IntegrityError:
+                raise ConflictError(
+                    "row is still referenced by other rows; "
+                    "remove those references first") from None
+            except sqlite3.Error:
+                raise ValidationError(
+                    "corrupt table registry") from None
+            if cur.rowcount == 0:
+                raise NotFound("row not found")
+            if effects_out is not None:
+                effects_out.extend(
+                    {"table": t, "column": c, "row_id": kid,
+                     "owner_id": owner}
+                    for t, c, kid, owner in set_null_children)
+            return True
+
+    # -- internals ----------------------------------------------------------
+
+    @staticmethod
+    def _require_admin(actor: Actor, action: str) -> None:
+        if not isinstance(actor, Actor) or not actor.is_admin:
+            raise PermissionDenied(f"only an admin can {action}")
+
+    def _normalise_column(self, raw: Column | dict) -> Column:
+        if isinstance(raw, dict):
+            try:
+                col = Column(**raw)
+            except TypeError as exc:
+                raise ValidationError(f"bad column definition: {exc}") from None
+        elif isinstance(raw, Column):
+            col = raw
+        else:
+            raise ValidationError("columns must be Column objects or dicts")
+        _validate_identifier(col.name, "column")
+        if col.name in SYSTEM_COLUMNS:
+            raise ValidationError(f"column name {col.name!r} is reserved")
+        if col.type not in COLUMN_TYPES:
+            raise ValidationError(
+                f"column {col.name!r}: type must be one of {sorted(COLUMN_TYPES)}")
+        if col.indexed is not None and not isinstance(col.indexed, bool):
+            raise ValidationError(f"column {col.name!r}: indexed must be bool")
+        if col.searchable is not None and not isinstance(col.searchable, bool):
+            raise ValidationError(
+                f"column {col.name!r}: searchable must be bool")
+        if col.searchable and (col.type != "text" or col.hidden):
+            # Hidden text stays out of the FTS index entirely, so search
+            # can never become an oracle for values members cannot see.
+            raise ValidationError(
+                f"column {col.name!r}: only text, non-hidden columns "
+                "can be searchable")
+        if col.on_delete not in ON_DELETE_RULES:
+            raise ValidationError(
+                f"column {col.name!r}: on_delete must be one of "
+                f"{ON_DELETE_RULES}")
+        if col.type == "reference":
+            if not col.references:
+                raise ValidationError(
+                    f"column {col.name!r}: reference columns need "
+                    "'references' naming the target table")
+            _validate_identifier(col.references, "table")
+            if col.references in RESERVED_TABLE_NAMES:
+                raise ValidationError(
+                    f"column {col.name!r}: cannot reference a "
+                    "reserved table")
+            if col.searchable:
+                raise ValidationError(
+                    f"column {col.name!r}: reference columns cannot "
+                    "be searchable")
+            if col.on_delete == "set_null" and col.required:
+                raise ValidationError(
+                    f"column {col.name!r}: on_delete=set_null needs "
+                    "a non-required column")
+        elif col.references is not None:
+            raise ValidationError(
+                f"column {col.name!r}: 'references' is only for "
+                "reference columns")
+        for flag in ("required", "unique", "writable", "hidden"):
+            if not isinstance(getattr(col, flag), bool):
+                raise ValidationError(f"column {col.name!r}: {flag} must be bool")
+        if col.default is not None:
+            _coerce(col.type, col.default, col.name)  # validate default early
+        if col.required and col.default is None and (not col.writable
+                                                     or col.hidden):
+            raise ValidationError(
+                f"column {col.name!r} is required but clients cannot set it "
+                "and it has no default -- inserts would be impossible")
+        return col
+
+    def _load_table(self, name: str, conn: sqlite3.Connection) -> dict:
+        """Load + re-validate registry metadata (defence in depth: even a
+        tampered registry cannot smuggle a bad identifier into SQL)."""
+        _validate_identifier(name, "table")
+        row = conn.execute(
+            'SELECT * FROM "gb_tables" WHERE "name" = ?', (name,)).fetchone()
+        if row is None:
+            raise NotFound(f"table {name!r} not found")
+        if row["read_rule"] not in RULES or row["write_rule"] not in RULES:
+            raise ValidationError("corrupt table registry")
+        col_rows = conn.execute(
+            'SELECT * FROM "gb_columns" WHERE "table_name" = ? '
+            'ORDER BY "position"', (name,)).fetchall()
+        columns = []
+        for r in col_rows:
+            _validate_identifier(r["name"], "column")
+            if r["type"] not in COLUMN_TYPES or r["name"] in SYSTEM_COLUMNS:
+                raise ValidationError("corrupt table registry")
+            columns.append(Column(
+                name=r["name"], type=r["type"], required=bool(r["required"]),
+                unique=bool(r["unique_flag"]), writable=bool(r["writable"]),
+                hidden=bool(r["hidden"]),
+                default=(None if r["default_json"] is None
+                         else json.loads(r["default_json"])),
+                indexed=bool(r["indexed"])
+                if "indexed" in r.keys() else None,
+                searchable=bool(r["searchable"])
+                if "searchable" in r.keys() else None,
+                references=(r["references_table"]
+                            if "references_table" in r.keys() else None),
+                on_delete=(r["on_delete"]
+                           if "on_delete" in r.keys() else "restrict")))
+            _c = columns[-1]
+            # Audit3 R-4: validate the whole relation shape on load,
+            # not just identifier spelling. A reserved target, a
+            # references_table on a non-reference column, or a bad
+            # on_delete is corrupt registry -- generic error, no
+            # names, and a 4xx shape instead of a raw 500. Target
+            # EXISTENCE is not required here (describe_table warns,
+            # reference_options/insert fail generically), so a
+            # restored DB stays inspectable instead of unopenable.
+            if _c.on_delete not in ON_DELETE_RULES:
+                raise ValidationError("corrupt table registry")
+            if _c.type == "reference":
+                if not _c.references:
+                    raise ValidationError("corrupt table registry")
+                _validate_identifier(_c.references, "table")
+                if _c.references in RESERVED_TABLE_NAMES \
+                        or _c.references.startswith(RESERVED_PREFIX):
+                    raise ValidationError("corrupt table registry")
+            elif _c.references is not None:
+                raise ValidationError("corrupt table registry")
+        return {"name": name, "read_rule": row["read_rule"],
+                "write_rule": row["write_rule"],
+                "owner_only": int(row["owner_only"]), "columns": columns,
+                "by_name": {c.name: c for c in columns}}
+
+    def _check_rule(self, meta: dict, actor: Actor, kind: str, *,
+                    existing_row: bool = False) -> None:
+        if not isinstance(actor, Actor):
+            raise PermissionDenied("a valid actor is required")
+        if actor.is_admin:
+            return
+        rule = meta["read_rule"] if kind == "read" else meta["write_rule"]
+        if rule == "admin":
+            raise PermissionDenied("this table is private")
+        if rule == "member" and actor.is_anonymous:
+            raise PermissionDenied("login required for this table")
+        # rule == "public" reaches here for anyone, subject to owner rules:
+        if meta["owner_only"] and actor.is_anonymous:
+            raise PermissionDenied("login required for this table")
+        if existing_row and actor.is_anonymous:
+            raise PermissionDenied("anonymous actors cannot modify existing rows")
+
+    def _owner_clause(self, meta: dict, actor: Actor) -> tuple[str, list]:
+        """The owner filter, built here so no caller can forget it."""
+        if actor.is_admin or not meta["owner_only"]:
+            return "1 = 1", []
+        # _check_rule has already refused anonymous actors in this branch.
+        return '"owner_id" = ?', [actor.user_id]
+
+    def _can_read(self, meta: dict, actor: Actor) -> bool:
+        try:
+            self._check_rule(meta, actor, "read")
+        except PermissionDenied:
+            return False
+        return True
+
+    def _write_owner_clause(self, meta: dict,
+                            actor: Actor) -> tuple[str, list]:
+        """Owner filter for update/delete of EXISTING rows (Audit2 M5).
+
+        Shared-table editing (owner_only=False) is only honoured for
+        actors who can also READ the table. A write-only actor
+        (read rule stricter than write rule) is confined to their own
+        rows even when owner_only=False, so a drop-box table can
+        never be used to update/delete -- or, via the return value,
+        read -- another owner's row. Anonymous actors are already
+        refused existing-row writes by _check_rule.
+        """
+        if actor.is_admin:
+            return "1 = 1", []
+        if not meta["owner_only"] and self._can_read(meta, actor):
+            return "1 = 1", []
+        return '"owner_id" = ?', [actor.user_id]
+
+    def _referencing_columns(self, target: str):
+        """(table, Column) pairs whose reference points at target."""
+        out = []
+        rows = self._conn.execute(
+            'SELECT "table_name", "name", "on_delete" FROM "gb_columns" '
+            'WHERE "type" = ? AND "references_table" = ?',
+            ("reference", target)).fetchall()
+        for r in rows:
+            # Audit3 R-4: registry rows are re-validated before any
+            # identifier reaches SQL; poisoned shapes are a generic
+            # corrupt-registry error, never raw sqlite text.
+            try:
+                _validate_identifier(r["table_name"], "table")
+                _validate_identifier(r["name"], "column")
+            except ValidationError:
+                raise ValidationError(
+                    "corrupt table registry") from None
+            if r["on_delete"] not in ON_DELETE_RULES \
+                    or r["table_name"] in RESERVED_TABLE_NAMES \
+                    or r["table_name"].startswith(RESERVED_PREFIX):
+                raise ValidationError("corrupt table registry")
+            out.append((r["table_name"], Column(
+                name=r["name"], type="reference", references=target,
+                on_delete=r["on_delete"])))
+        return out
+
+    def _validate_references(self, meta: dict, values: dict,
+                             actor: Actor) -> None:
+        """Task 110: a reference may only point at a row the actor can
+        actually read in the target table (admin: any row; owner-only
+        target: own rows; shared readable target: visible rows).
+        Missing, hidden-by-permission and other-owner rows all give
+        the SAME error, so ids cannot be probed for existence."""
+        for col in meta["columns"]:
+            if col.type != "reference" or col.name not in values:
+                continue
+            target_id = values[col.name]
+            if target_id is None:
+                continue
+            ok = False
+            try:
+                tmeta = self._load_table(col.references, self._conn)
+                if self._can_read(tmeta, actor):
+                    where, params = self._owner_clause(tmeta, actor)
+                    ok = self._conn.execute(
+                        f"SELECT 1 FROM {_quote(col.references)} "
+                        f'WHERE "id" = ? AND {where}',
+                        [target_id] + params).fetchone() is not None
+            except (NotFound, GharBaseError, sqlite3.Error):
+                # Missing target table / missing physical table /
+                # corrupt registry: same generic unavailable error
+                # as a missing or other-owner row (Audit3 R-4).
+                ok = False
+            if not ok:
+                raise ValidationError(
+                    f"column {col.name!r} references a row that is "
+                    "not available to you")
+
+    def reference_integrity_report(self, actor: Actor) -> dict:
+        """Admin-only dangling-reference report (Audit3 R-4).
+
+        Run after a restore (or whenever the registry may have been
+        tampered with): every reference column is checked for child
+        rows whose target id no longer exists, and for registry
+        shapes that cannot be checked at all (missing/reserved
+        target, missing physical table). Dangling rows are REPORTED
+        (counts + up to 20 child ids per column), never silently
+        followed or deleted. Admin-only because it names tables and
+        row ids across owners."""
+        self._require_admin(actor, "run the reference-integrity report")
+        # Read snapshot: the scan must not hold the writer lock.
+        with self._read_snapshot() as conn:
+            problems: list[dict] = []
+            dangling: list[dict] = []
+            checked = 0
+            rows = conn.execute(
+                'SELECT "table_name", "name", "references_table", '
+                '"on_delete" FROM "gb_columns" '
+                'WHERE "type" = ? ORDER BY "table_name", "name"',
+                ("reference",)).fetchall()
+            known = {r[0] for r in conn.execute(
+                'SELECT "name" FROM "gb_tables"')}
+            for r in rows:
+                table, column = r["table_name"], r["name"]
+                target = r["references_table"]
+                entry = {"table": table, "column": column,
+                         "references": target}
+                try:
+                    _validate_identifier(table, "table")
+                    _validate_identifier(column, "column")
+                    _validate_identifier(target, "table")
+                except ValidationError:
+                    problems.append({**entry,
+                                     "problem": "bad_identifier"})
+                    continue
+                if target in RESERVED_TABLE_NAMES \
+                        or target.startswith(RESERVED_PREFIX) \
+                        or table in RESERVED_TABLE_NAMES \
+                        or table.startswith(RESERVED_PREFIX):
+                    problems.append({**entry,
+                                     "problem": "reserved_table"})
+                    continue
+                if r["on_delete"] not in ON_DELETE_RULES:
+                    problems.append({**entry,
+                                     "problem": "bad_on_delete"})
+                    continue
+                if table not in known:
+                    problems.append({**entry,
+                                     "problem": "source_table_missing"})
+                    continue
+                if target not in known:
+                    problems.append({**entry,
+                                     "problem": "target_table_missing"})
+                    continue
+                try:
+                    hits = conn.execute(
+                        f"SELECT c.\"id\", c.{_quote(column)} "
+                        f"FROM {_quote(table)} c "
+                        f"LEFT JOIN {_quote(target)} t "
+                        f"ON t.\"id\" = c.{_quote(column)} "
+                        f"WHERE c.{_quote(column)} IS NOT NULL "
+                        f"AND t.\"id\" IS NULL ORDER BY c.\"id\" "
+                        f"LIMIT 21").fetchall()
+                    total = conn.execute(
+                        f"SELECT COUNT(*) FROM {_quote(table)} c "
+                        f"LEFT JOIN {_quote(target)} t "
+                        f"ON t.\"id\" = c.{_quote(column)} "
+                        f"WHERE c.{_quote(column)} IS NOT NULL "
+                        f"AND t.\"id\" IS NULL").fetchone()[0]
+                except sqlite3.Error:
+                    problems.append({**entry,
+                                     "problem": "physical_table_missing"})
+                    continue
+                checked += 1
+                if total:
+                    dangling.append({**entry, "dangling_count": total,
+                                     "child_ids": [h[0] for h in hits[:20]],
+                                     "truncated": total > 20})
+            return {"checked_columns": checked,
+                    "dangling": dangling, "problems": problems,
+                    "ok": not dangling and not problems}
+
+    def reference_options(self, name: str, column: str, actor: Actor,
+                          limit: int = 100, query: str | None = None,
+                          selected: int | None = None) -> dict:
+        """Rows the actor may pick for a reference column: id + label
+        (first non-hidden text column, else id). Only rows visible
+        under the target table's read/owner rules are returned, so
+        the picker can never leak other owners' or hidden data.
+        Task 116: ``query`` searches only that visible label/id set
+        (literal substring, wildcards are not special); ``selected``
+        pins the current value first only if it is visible too."""
+        if isinstance(limit, bool) or not isinstance(limit, int) \
+                or limit < 1:
+            raise ValidationError("limit must be a positive integer")
+        limit = min(limit, 500)
+        if query is not None and not isinstance(query, str):
+            raise ValidationError("query must be text")
+        query = (query or "").strip()
+        if len(query) > 200:
+            raise ValidationError("query is too long")
+        if selected is not None and (isinstance(selected, bool)
+                                     or not isinstance(selected, int)
+                                     or selected < 1):
+            raise ValidationError("selected must be a positive integer")
+        with self._read_snapshot() as conn:
+            meta = self._load_table(name, conn)
+            self._check_rule(meta, actor, "read")
+            col = meta["by_name"].get(column)
+            if col is None or col.type != "reference" \
+                    or (col.hidden and not actor.is_admin):
+                raise NotFound("reference column not found")
+            try:
+                tmeta = self._load_table(col.references, conn)
+            except (NotFound, ValidationError):
+                # Audit3 R-4: never leak the registry target name
+                # ("table 'ghost_table' not found") to a member;
+                # same generic shape as a bad column.
+                raise NotFound("reference column not found") from None
+            self._check_rule(tmeta, actor, "read")
+            label_col = next(
+                (c.name for c in tmeta["columns"]
+                 if c.type == "text" and not c.hidden), None)
+            where, params = self._owner_clause(tmeta, actor)
+            select = '"id"' + (f", {_quote(label_col)}" if label_col
+                                else "")
+            def option_of(r):
+                return {"id": r["id"],
+                        "label": (str(r[label_col])
+                                  if label_col and r[label_col] is not None
+                                  else f"#{r['id']}")}
+
+            search_where, search_params = where, list(params)
+            if query:
+                # instr() = literal substring: % and _ typed by the
+                # user can never widen the search. Hidden columns are
+                # never searched; only the visible label and the id.
+                if label_col:
+                    search_where += (
+                        f" AND (instr(lower(CAST({_quote(label_col)} "
+                        'AS TEXT)), lower(?)) > 0 OR instr(CAST("id" '
+                        "AS TEXT), ?) > 0)")
+                    search_params += [query, query]
+                else:
+                    search_where += (
+                        ' AND instr(CAST("id" AS TEXT), ?) > 0')
+                    search_params += [query]
+            try:
+                rows = conn.execute(
+                    f"SELECT {select} FROM {_quote(col.references)} "
+                    f'WHERE {search_where} ORDER BY "id" LIMIT ?',
+                    search_params + [limit + 1]).fetchall()
+            except sqlite3.Error:
+                raise NotFound("reference column not found") from None
+            options = [option_of(r) for r in rows[:limit]]
+            if selected is not None and all(
+                    o["id"] != selected for o in options):
+                # Pin the editing row's current value (with its label)
+                # only when this actor may see that row; another
+                # owner's id is silently absent, never confirmed.
+                pin = conn.execute(
+                    f"SELECT {select} FROM {_quote(col.references)} "
+                    f'WHERE {where} AND "id" = ?',
+                    params + [selected]).fetchone()
+                if pin is not None:
+                    options.insert(0, option_of(pin))
+            return {"table": name, "column": column,
+                    "references": col.references, "options": options,
+                    "truncated": len(rows) > limit}
+
+    def _validate_payload(self, meta: dict, data: Any, *,
+                          partial: bool) -> dict:
+        if not isinstance(data, dict):
+            raise ValidationError("row data must be an object")
+        values: dict[str, Any] = {}
+        for key, value in data.items():
+            col = meta["by_name"].get(key) if isinstance(key, str) else None
+            if col is None:
+                raise ValidationError(f"unknown or reserved column {key!r}")
+            if not col.writable or col.hidden:
+                raise ValidationError(f"column {key!r} is not writable")
+            if value is None:
+                if col.required:
+                    raise ValidationError(f"column {key!r} is required")
+                values[key] = None
+            else:
+                values[key] = _coerce(col.type, value, key)
+        if not partial:
+            for col in meta["columns"]:
+                if col.name in values:
+                    continue
+                if col.default is not None:
+                    values[col.name] = _coerce(col.type, col.default, col.name)
+                elif col.required:
+                    raise ValidationError(f"column {col.name!r} is required")
+        return values
+
+    @staticmethod
+    def _validate_row_id(row_id: Any) -> int:
+        if isinstance(row_id, bool) or not isinstance(row_id, int) or row_id < 1:
+            raise ValidationError("row id must be a positive integer")
+        return row_id
+
+    @staticmethod
+    def _validate_pagination(limit: Any, offset: Any) -> tuple[int, int]:
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValidationError("limit must be an integer")
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise ValidationError("offset must be an integer")
+        if limit < 1:
+            raise ValidationError("limit must be at least 1")
+        if offset < 0 or offset > MAX_OFFSET:
+            raise ValidationError(f"offset must be between 0 and {MAX_OFFSET}")
+        return min(limit, MAX_LIMIT), offset  # hard cap, clamped server-side
+
+    def _filterable(self, meta: dict, actor: Actor) -> dict[str, str]:
+        """column name -> type, for columns this actor may filter/sort by."""
+        allowed = {"id": "int", "created_at": "datetime",
+                   "updated_at": "datetime"}
+        if actor.is_admin:
+            allowed["owner_id"] = "text"
+        for col in meta["columns"]:
+            if col.hidden and not actor.is_admin:
+                continue
+            allowed[col.name] = col.type
+        return allowed
+
+    def _filter_clause(self, meta: dict, actor: Actor,
+                       filters: Optional[Iterable[Sequence[Any]]],
+                       conn) -> tuple[str, list]:
+        if filters is None:
+            return "", []
+        filters = list(filters)
+        if len(filters) > MAX_FILTERS:  # audit L2
+            raise ValidationError(f"too many filters (max {MAX_FILTERS})")
+        allowed = self._filterable(meta, actor)
+        clauses: list[str] = []
+        params: list[Any] = []
+        for item in filters:
+            if not isinstance(item, (tuple, list)) or len(item) != 3:
+                raise ValidationError("each filter is (column, operator, value)")
+            col_name, op, value = item
+            if col_name not in allowed:
+                raise ValidationError(f"cannot filter by column {col_name!r}")
+            if op not in OPERATORS:
+                raise ValidationError(f"operator must be one of {OPERATORS}")
+            col_type = allowed[col_name]
+            quoted = _quote(col_name)
+            if op == "is_null":
+                if not isinstance(value, bool):
+                    raise ValidationError("is_null expects a bool")
+                clauses.append(f"{quoted} IS {'NULL' if value else 'NOT NULL'}")
+            elif op in ("contains", "search", "search_hi"):
+                if col_type != "text" or not isinstance(value, str):
+                    raise ValidationError(
+                        f"{op} needs a text column and value")
+                if op == "contains":
+                    terms = [value]
+                else:
+                    # search = every whitespace-separated term must appear
+                    # as a substring, in any order. No stemming, no
+                    # ranking, no phrase syntax: terms are literal.
+                    if len(value) > MAX_SEARCH_LEN:
+                        raise ValidationError(
+                            f"search text too long (max {MAX_SEARCH_LEN})")
+                    terms = value.split()
+                    if not terms:
+                        raise ValidationError("search needs at least one term")
+                    if len(terms) > MAX_SEARCH_TERMS:
+                        raise ValidationError(
+                            f"too many search terms (max {MAX_SEARCH_TERMS})")
+                if op == "search_hi":
+                    if len(terms) > MAX_SEARCH_HI_TERMS:
+                        raise ValidationError(
+                            "search_hi: too many terms "
+                            f"(max {MAX_SEARCH_HI_TERMS}); "
+                            "exact search use karo")
+                    clause, term_params = self._hindi_search_clause(
+                        meta, actor, col_name, terms, conn)
+                else:
+                    clause, term_params = self._substring_clause(
+                        meta, col_name, terms, conn)
+                clauses.append(clause)
+                params.extend(term_params)
+            elif op == "in":
+                if (not isinstance(value, (list, tuple))
+                        or not value or len(value) > MAX_IN_ITEMS):
+                    raise ValidationError(
+                        f"in expects a list of 1..{MAX_IN_ITEMS} values")
+                coerced = [_coerce(col_type, v, col_name) for v in value]
+                clauses.append(
+                    f"{quoted} IN ({', '.join('?' for _ in coerced)})")
+                params.extend(coerced)
+            else:
+                if value is None:
+                    raise ValidationError("use is_null to test for NULL")
+                symbol = {"eq": "=", "ne": "!=", "gt": ">", "gte": ">=",
+                          "lt": "<", "lte": "<="}[op]
+                clauses.append(f"{quoted} {symbol} ?")
+                params.append(_coerce(col_type, value, col_name))
+        if len(params) > MAX_FILTER_PARAMS:  # audit L2 total cap
+            raise ValidationError(
+                f"too many filter values (max {MAX_FILTER_PARAMS})")
+        if not clauses:
+            return "", []
+        return " AND " + " AND ".join(clauses), params
+
+    def _substring_clause(self, meta: dict, col_name: str,
+                          terms: list[str], conn) -> tuple[str, list]:
+        """Exact-substring clause for contains (one term) / search (many).
+
+        Semantics are always the LIKEs: exact codepoints (nukta and matra
+        distinctions kept, precomposed != decomposed), ASCII-only case
+        folding, %/_/\\ literal. When the column is searchable, FTS5 is
+        available and a term has 3+ characters, the trigram index first
+        narrows to candidate rowids (one combined MATCH for all eligible
+        terms) and the LIKEs verify each candidate -- trigram
+        case-folding is wider than LIKE's, so the candidate set can only
+        over-include, never change the result. The owner clause in
+        list_rows still bounds visibility; the FTS subquery alone grants
+        nothing. Shorter terms have no trigram and rely on their LIKE,
+        as do non-searchable columns and no-FTS5 builds.
+
+        A capped candidate probe picks the path: a term matching a large
+        share of the table is cheaper by LIKE scan than by candidate
+        materialisation (measured Task 60), so over-cap queries fall
+        back to LIKE. The probe is a performance choice only; data
+        changing between probe and query cannot affect correctness."""
+        likes = []
+        params: list[Any] = []
+        for needle in terms:
+            escaped = (needle.replace("\\", "\\\\").replace("%", "\\%")
+                       .replace("_", "\\_"))
+            # Unary + : LIKE '%x%' cannot seek a B-tree index; stop the
+            # planner picking the (owner, col) index and doing a random
+            # table lookup per row (measured 4x slower, Task 52).
+            likes.append(f"+{_quote(col_name)} LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        like_sql = " AND ".join(likes)
+        col = meta["by_name"].get(col_name)
+        eligible = [t for t in terms if len(t) >= 3]
+        if not (self._fts_available and col is not None and col.searchable
+                and eligible):
+            return like_sql, params
+        fts = "gb_fts_" + meta["name"]
+        # col_name passed the identifier allowlist; terms travel as one
+        # bound parameter with FTS phrase quoting ("" = literal ").
+        match = " AND ".join(
+            f'{col_name} : "{t.replace(chr(34), chr(34) * 2)}"'
+            for t in eligible)
+        try:
+            # Fetch the candidates themselves (capped): embedding the ids
+            # avoids evaluating MATCH a second time in the main query.
+            candidate_ids = [r[0] for r in conn.execute(
+                f"SELECT rowid FROM {_quote(fts)} "
+                f"WHERE {_quote(fts)} MATCH ? LIMIT ?",
+                (match, MAX_FTS_CANDIDATES + 1))]
+        except sqlite3.Error:
+            # Index missing/damaged (e.g. dropped outside the API):
+            # LIKE still answers correctly; rebuild_search_index repairs.
+            return like_sql, params
+        if len(candidate_ids) > MAX_FTS_CANDIDATES:
+            return like_sql, params
+        if not candidate_ids:
+            # Candidate set is a superset of LIKE matches; empty means
+            # no row can match, whatever the short terms say.
+            return "1 = 0", []
+        placeholders = ", ".join("?" for _ in candidate_ids)
+        return (f'("id" IN ({placeholders}) AND {like_sql})',
+                candidate_ids + params)
+
+    @staticmethod
+    def _hi_verify(expr: str, needles: list[str]) -> tuple[str, list]:
+        """Exact needle verification against a folded-text expression.
+
+        Semantics are the pre-Task-140 ones, unchanged: substring LIKE
+        with wildcards escaped, except short Latin needles (Audit3
+        S-2: bus/tel/shop) which must match as whole words via GLOB
+        boundaries. ``expr`` is either the stored shadow folded text
+        or a gb_hi_fold(...) call; both are already lower-cased, which
+        GLOB's case-sensitive match relies on."""
+        likes = []
+        params: list[Any] = []
+        for needle in needles:
+            if _is_short_latin(needle):
+                likes.append(
+                    f"({expr} = ? OR {expr} GLOB ? "
+                    f"OR {expr} GLOB ? OR {expr} GLOB ?)")
+                params.extend([
+                    needle,
+                    f"{needle}[^a-z0-9]*",
+                    f"*[^a-z0-9]{needle}",
+                    f"*[^a-z0-9]{needle}[^a-z0-9]*"])
+                continue
+            escaped = (needle.replace("\\", "\\\\")
+                       .replace("%", "\\%").replace("_", "\\_"))
+            likes.append(f"{expr} LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        return "(" + " OR ".join(likes) + ")", params
+
+    def _hindi_search_clause(self, meta: dict, actor: Actor,
+                             col_name: str, terms: list[str],
+                             conn) -> tuple[str, list]:
+        """Opt-in forgiving Hindi search (Task 111, indexed Task 140).
+
+        Every term must match (AND across terms); a term matches when
+        ANY of its expanded needles (synonyms, Hinglish forms,
+        stemming-lite) appears in the nukta-folded column value.
+        Semantics, owner isolation and hidden-column rules are
+        unchanged; only the execution path differs:
+
+        - Searchable column with a live shadow: needles of 3+
+          characters narrow candidate ids through the folded FTS5
+          trigram index, then verify exactly on the stored folded
+          text; shorter needles verify on the shadow directly
+          (C-speed LIKE/GLOB, no Python fold per row). The shadow
+          spans all owners like the exact FTS index; it only returns
+          candidate ids and the owner clause in list_rows still
+          decides what the actor may see or count.
+        - Hidden / searchable=False column, or shadow dropped outside
+          the API: fallback folded scan over the rows the owner
+          clause allows, folding each visible row once (not once per
+          needle as before Task 140).
+
+        Needles are bound parameters with LIKE wildcards escaped and
+        FTS phrase quoting, same as exact search; expansion is
+        capped per term in hindi_search."""
+        clauses = []
+        params: list[Any] = []
+        needle_budget = MAX_SEARCH_HI_NEEDLES
+        indexed = self._hindi_index_ready(conn, meta, col_name)
+        fts_ready = indexed and self._hindi_fts_ready(conn)
+        for term in terms:
+            needles = _expand_hi_term(term)[:needle_budget]
+            needle_budget -= len(needles)
+            if needle_budget < 0:
+                raise ValidationError("search_hi: term budget exceeded")
+            if not needles:
+                raise ValidationError("search_hi needs a real term")
+            if not indexed:
+                # Fold once per visible row: the owner clause is
+                # repeated inside the subquery so other owners' rows
+                # are never folded (or counted) for this actor.
+                owner_where, owner_params = self._owner_clause(meta, actor)
+                verify, verify_params = self._hi_verify("f", needles)
+                clauses.append(
+                    f'("id" IN (SELECT "id" FROM (SELECT "id", '
+                    f'gb_hi_fold({_quote(col_name)}) AS f '
+                    f'FROM {_quote(meta["name"])} WHERE {owner_where}) '
+                    f'WHERE {verify}))')
+                params.extend(owner_params + verify_params)
+                continue
+            eligible = [n for n in needles if len(n) >= 3] \
+                if fts_ready else []
+            rest = [n for n in needles if n not in eligible] \
+                if fts_ready else list(needles)
+            branches = []
+            if eligible:
+                # One MATCH for all eligible needles (OR = any needle
+                # may match); verification on the shadow folded text
+                # keeps the result exact even where trigram matching
+                # over-includes (case folding, punctuation).
+                match = " OR ".join(
+                    '"' + n.replace('"', '""') + '"' for n in eligible)
+                verify, verify_params = self._hi_verify(
+                    's."folded"', eligible)
+                # CROSS JOIN pins the join order (FTS MATCH first,
+                # shadow by PK); a plain JOIN lets the planner scan
+                # the shadow by (table, column) and probe the FTS
+                # per row -- measured ~180x slower at 10k rows.
+                branches.append(
+                    '("id" IN (SELECT s."row_id" FROM "gb_hi_fts" f '
+                    'CROSS JOIN "gb_hi_shadow" s ON s."id" = f.rowid '
+                    'WHERE f."gb_hi_fts" MATCH ? '
+                    'AND s."table_name" = ? AND s."column_name" = ? '
+                    f'AND {verify}))')
+                params.extend([match, meta["name"], col_name]
+                              + verify_params)
+            if rest:
+                # No trigram for <3-char needles: verify on the
+                # shadow directly. Still no Python fold per row.
+                verify, verify_params = self._hi_verify(
+                    's."folded"', rest)
+                branches.append(
+                    '("id" IN (SELECT s."row_id" FROM "gb_hi_shadow" s '
+                    'WHERE s."table_name" = ? AND s."column_name" = ? '
+                    f'AND {verify}))')
+                params.extend([meta["name"], col_name] + verify_params)
+            clauses.append("(" + " OR ".join(branches) + ")")
+        return " AND ".join(clauses), params
+
+
+    def _parse_sort(self, meta: dict, actor: Actor,
+                    sort: Optional[str]) -> tuple[str, str]:
+        if sort is None:
+            return "id", "ASC"
+        if not isinstance(sort, str) or not sort:
+            raise ValidationError("sort must be a column name, '-' prefix = desc")
+        direction = "ASC"
+        col_name = sort
+        if sort.startswith("-"):
+            direction, col_name = "DESC", sort[1:]
+        if col_name not in self._filterable(meta, actor):
+            raise ValidationError(f"cannot sort by column {col_name!r}")
+        return col_name, direction
+
+    # -- keyset cursor -------------------------------------------------------
+    # Opaque position token: base64url(JSON {v, t, c, d, x, i}) = version,
+    # table, sort column, direction, last sort value, last id. Not signed:
+    # it grants nothing, the owner/filter clauses still bound every query.
+
+    @staticmethod
+    def _encode_cursor(table: str, col_name: str, direction: str,
+                       value: Any, row_id: int) -> str:
+        raw = json.dumps({"v": 1, "t": table, "c": col_name, "d": direction,
+                          "x": value, "i": row_id},
+                         ensure_ascii=False, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    def _cursor_clause(self, meta: dict, actor: Actor, table: str,
+                       col_name: str, direction: str,
+                       cursor: Any) -> tuple[str, list]:
+        if (not isinstance(cursor, str) or not cursor
+                or len(cursor) > MAX_CURSOR_LEN):
+            raise ValidationError("invalid cursor")
+        try:
+            padded = cursor + "=" * (-len(cursor) % 4)
+            data = json.loads(base64.urlsafe_b64decode(padded.encode()))
+        except (ValueError, binascii.Error, UnicodeDecodeError,
+                RecursionError):
+            raise ValidationError("invalid cursor") from None
+        if (not isinstance(data, dict) or data.get("v") != 1
+                or data.get("t") != table or data.get("c") != col_name
+                or data.get("d") != direction
+                or isinstance(data.get("i"), bool)
+                or not isinstance(data.get("i"), int) or data["i"] < 1
+                or "x" not in data):
+            raise ValidationError(
+                "cursor does not match this table/sort; restart paging")
+        value = data["x"]
+        if value is not None:
+            col_type = self._filterable(meta, actor)[col_name]
+            # bool columns are stored 0/1; cursor carries the stored form.
+            if col_type == "bool":
+                if value not in (0, 1) or isinstance(value, bool):
+                    raise ValidationError("invalid cursor")
+            elif col_type == "json":
+                if not isinstance(value, str):
+                    raise ValidationError("invalid cursor")
+            else:
+                value = _coerce(col_type, value, col_name)
+        row_id = data["i"]
+        q = _quote(col_name)
+        # Ordering is (col dir, id ASC); SQLite puts NULLs first on ASC and
+        # last on DESC. Each branch is the exact "strictly after" set.
+        if col_name == "id":
+            if direction == "ASC":
+                return '"id" > ?', [row_id]
+            return '"id" < ?', [row_id]
+        if direction == "ASC":
+            if value is None:
+                return (f'(({q} IS NULL AND "id" > ?) OR {q} IS NOT NULL)',
+                        [row_id])
+            return (f'({q} > ? OR ({q} = ? AND "id" > ?))',
+                    [value, value, row_id])
+        if value is None:
+            return f'({q} IS NULL AND "id" > ?)', [row_id]
+        return (f'({q} < ? OR ({q} = ? AND "id" > ?) OR {q} IS NULL)',
+                [value, value, row_id])
+
+    def _get_row(self, conn: sqlite3.Connection, meta: dict,
+                 row_id: int, actor: Actor, *,
+                 for_write: bool = False, bypass_owner: bool = False) -> dict:
+        if bypass_owner:
+            where, params = "1 = 1", []
+        else:
+            where, params = self._owner_clause(meta, actor)
+        row = conn.execute(
+            f"SELECT * FROM {_quote(meta['name'])} "
+            f"WHERE \"id\" = ? AND {where}", [row_id] + params).fetchone()
+        if row is None:
+            raise NotFound("row not found")  # same for missing and not-yours
+        return self._row_to_dict(meta, row, actor)
+
+    def _row_to_dict(self, meta: dict, row: sqlite3.Row, actor: Actor) -> dict:
+        out: dict[str, Any] = {"id": row["id"]}
+        # owner_id is only shown to the admin or the row's own owner.
+        if actor.is_admin or (not actor.is_anonymous
+                              and row["owner_id"] == actor.user_id):
+            out["owner_id"] = row["owner_id"]
+        for col in meta["columns"]:
+            if col.hidden and not actor.is_admin:
+                continue
+            out[col.name] = _decode(col.type, row[col.name])
+        out["created_at"] = row["created_at"]
+        out["updated_at"] = row["updated_at"]
+        return out

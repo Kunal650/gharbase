@@ -1,0 +1,457 @@
+"""GharBase HTTP rate limiting + session idle-timeout policy (Task 27).
+
+Stdlib only. Two pieces, both closing audit finding M8 / Wave 3 gaps
+("no audit log, session idle timeout, or HTTP rate limits yet") and
+implementing the defaults in wave1/task05-security.md section 3.7:
+
+1. ``RateLimiter`` -- exact sliding-window limiter, SQLite-backed so
+   limits survive a restart (a restart must not reset a login
+   attacker's budget). Buckets are arbitrary keys; helpers build
+   per-IP / per-user / per-route keys and ``check_many`` consumes from
+   several buckets atomically (all-or-nothing), which is how
+   "per IP *and* per account" login limits are enforced without a
+   denied request burning budget in the other buckets.
+
+   Denied requests are NOT recorded. Recording them would let an
+   attacker keep extending their own (or a victim account's) window
+   forever and would make Retry-After slide on every retry.
+
+   Bucket keys are stored only as SHA-256 hashes, so the limiter DB
+   does not become a list of visitor IPs / account ids.
+
+2. ``SessionPolicy`` + ``apply_session_policy`` -- idle expiry kept
+   separate from absolute expiry (Task 5 section 3.3: admin idle 12 h,
+   absolute 7 d; app-user idle default 7 d), with activity-touch
+   throttling so ``last_seen_at`` is not rewritten on every request
+   (the write-per-request behaviour audit M8 flagged in auth.py).
+
+The clock is injectable everywhere (``clock=`` callable returning epoch
+seconds) so tests run on a fake clock. In production pass nothing:
+``time.time`` is used. Persisted timestamps need wall-clock time; if
+the host clock jumps backwards, future-dated events simply keep
+counting until the window passes them -- restrictive, never permissive.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import math
+import os
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional, Sequence
+
+try:
+    from .identity import chmod_sqlite_files, prepare_private_sqlite
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import chmod_sqlite_files, prepare_private_sqlite
+
+__all__ = [
+    "Rule",
+    "Decision",
+    "RateLimiter",
+    "PRESETS",
+    "ip_key",
+    "user_key",
+    "route_key",
+    "client_ip",
+    "SessionPolicy",
+    "SessionDecision",
+    "ADMIN_SESSION_POLICY",
+    "APP_USER_SESSION_POLICY",
+    "apply_session_policy",
+]
+
+Clock = Callable[[], float]
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Rule:
+    """``limit`` events allowed per sliding ``window_seconds``."""
+
+    limit: int
+    window_seconds: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.limit, int) or self.limit < 1:
+            raise ValueError("limit must be a positive int")
+        if not (self.window_seconds > 0):
+            raise ValueError("window_seconds must be positive")
+
+
+# Defaults from wave1/task05-security.md section 3.7. Operator-tunable at
+# the call site (pass your own Rule); these are the shipped presets.
+# Login additionally gets exponential backoff from auth's existing
+# login_throttle -- this limiter is the hard cap on top of it.
+PRESETS: dict[str, Rule] = {
+    "login": Rule(limit=10, window_seconds=10 * 60),          # per IP + per account
+    "signup": Rule(limit=5, window_seconds=60 * 60),          # per IP; signup off by default
+    "otp": Rule(limit=3, window_seconds=60 * 60),             # per phone + per IP
+    "password_reset": Rule(limit=3, window_seconds=60 * 60),  # per account + IP, generic 200 outside
+    "upload": Rule(limit=20, window_seconds=60 * 60),         # per user, plus storage quota
+    "api_anon": Rule(limit=60, window_seconds=60),            # generated API, anonymous
+    "api_user": Rule(limit=300, window_seconds=60),           # generated API, logged-in user
+    "api_key": Rule(limit=600, window_seconds=60),            # generated API, API key
+    # Audit2 M1/M2: credential-management surfaces are rate-limited too,
+    # so a stolen session cannot churn keys/passwords at machine speed.
+    "api_key_manage": Rule(limit=30, window_seconds=60),      # create/rotate/revoke, per user + IP
+    "credential_change": Rule(limit=10, window_seconds=60 * 60),  # password change / logout-all / deactivate
+    # Task 92: second-step MFA code guesses, per IP. On top of the
+    # per-challenge attempt cap in auth (burned challenge = fresh
+    # password login required).
+    "mfa": Rule(limit=10, window_seconds=10 * 60),            # TOTP/recovery code attempts
+    "csv_import": Rule(limit=30, window_seconds=60 * 60),  # CSV preview+import, per user + IP (Task 95)
+    "csv_export": Rule(limit=30, window_seconds=60 * 60),  # CSV download, per user + IP (Task 103)
+    "webhook_manage": Rule(limit=30, window_seconds=60),  # webhook create/update/test, per user + IP (Task 117)
+    "search_hi": Rule(limit=30, window_seconds=60),  # Audit3 S-1 / Task 140, per user + IP
+}
+
+
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    limit: int
+    remaining: int            # budget left after this request (0 if denied)
+    retry_after_seconds: int  # 0 if allowed; else seconds until a slot frees
+    reset_at: float           # epoch when the oldest counted event leaves the window
+    bucket: str = ""          # key of the deciding bucket (the denied one, if any)
+
+    @property
+    def http_status(self) -> int:
+        return 200 if self.allowed else 429
+
+    def headers(self) -> dict[str, str]:
+        """Headers for the HTTP layer. Retry-After only on a 429."""
+        h = {
+            "X-RateLimit-Limit": str(self.limit),
+            "X-RateLimit-Remaining": str(self.remaining),
+            "X-RateLimit-Reset": str(int(math.ceil(self.reset_at))),
+        }
+        if not self.allowed:
+            h["Retry-After"] = str(self.retry_after_seconds)
+        return h
+
+
+def _hash_key(key: str) -> str:
+    if not isinstance(key, str) or not key or len(key) > 512:
+        raise ValueError("bucket key must be a non-empty string of <=512 chars")
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def ip_key(surface: str, ip: str) -> str:
+    return f"{surface}:ip:{ip}"
+
+
+def user_key(surface: str, user_id: object) -> str:
+    return f"{surface}:user:{user_id}"
+
+
+def route_key(surface: str, route: str) -> str:
+    """Per-route bucket. Pass the route *template* (``/api/tables/{name}``),
+    never a raw path with ids in it -- raw paths explode bucket cardinality
+    and let an attacker mint a fresh bucket per id."""
+    return f"{surface}:route:{route.split('?', 1)[0]}"
+
+
+def client_ip(remote_addr: str, x_forwarded_for: Optional[str] = None,
+              trusted_proxy: bool = False) -> str:
+    """IP to key limits on (Task 5 section 3.7).
+
+    ``X-Forwarded-For`` is attacker-controlled text: it is ignored unless
+    the operator explicitly enabled trusted-proxy mode AND the socket
+    peer is loopback (same-machine proxy, mirroring proxy.py -- Audit2
+    Low 5: the old first-entry/no-peer-check shape was a loaded gun).
+    The LAST entry is the one the trusted proxy appended; any malformed
+    entry discards the whole header.
+    """
+    try:
+        peer_is_loopback = ipaddress.ip_address(remote_addr).is_loopback
+    except ValueError:
+        peer_is_loopback = False
+    if trusted_proxy and peer_is_loopback and x_forwarded_for:
+        entries = [e.strip() for e in x_forwarded_for.split(",")]
+        try:
+            parsed = [str(ipaddress.ip_address(e)) for e in entries]
+        except ValueError:
+            return remote_addr
+        if parsed:
+            return parsed[-1]
+    return remote_addr
+
+
+class RateLimiter:
+    """Exact sliding-window limiter over a SQLite event log.
+
+    ``db_path`` may be a file path (limits survive restart; file is
+    chmodded 0600 best-effort) or ``":memory:"`` for tests/ephemeral use.
+    One instance is thread-safe; separate processes sharing the file are
+    kept consistent by ``BEGIN IMMEDIATE`` transactions.
+    """
+
+    def __init__(self, db_path: str = ":memory:", clock: Clock = time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+        self._conn = sqlite3.connect(db_path, check_same_thread=False,
+                                     isolation_level=None)
+        if db_path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS rate_events ("
+            " bucket_hash TEXT NOT NULL, ts REAL NOT NULL)")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_rate_events_bucket_ts"
+            " ON rate_events(bucket_hash, ts)")
+
+    # -- core -----------------------------------------------------------
+
+    def hit(self, key: str, rule: Rule) -> Decision:
+        """Consume one slot from ``key`` if the rule allows it."""
+        return self.check_many([(key, rule)])
+
+    def check_many(self, buckets: Sequence[tuple[str, Rule]]) -> Decision:
+        """Atomically consume one slot from every bucket, or from none.
+
+        This is the per-IP + per-user + per-route composition: if any
+        bucket is exhausted the request is denied and *no* bucket is
+        charged, so e.g. an IP-blocked attacker cannot burn a victim
+        account's budget, and a user at their cap does not consume the
+        shared route budget.
+        """
+        if not buckets:
+            raise ValueError("check_many needs at least one bucket")
+        now = float(self._clock())
+        prepared = [(key, _hash_key(key), rule) for key, rule in buckets]
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                states = []
+                for key, bucket_hash, rule in prepared:
+                    # Prune this bucket's expired events, then count the
+                    # exact sliding window (now - window, now].
+                    cur.execute(
+                        "DELETE FROM rate_events WHERE bucket_hash = ? AND ts <= ?",
+                        (bucket_hash, now - rule.window_seconds))
+                    count, oldest = cur.execute(
+                        "SELECT COUNT(*), MIN(ts) FROM rate_events"
+                        " WHERE bucket_hash = ? AND ts > ?",
+                        (bucket_hash, now - rule.window_seconds)).fetchone()
+                    states.append((key, bucket_hash, rule, count, oldest))
+                denied = [s for s in states if s[3] >= s[2].limit]
+                if denied:
+                    # Report the bucket that frees up last: that is the
+                    # earliest moment a retry can possibly succeed.
+                    key, _, rule, _, oldest = max(
+                        denied, key=lambda s: s[4] + s[2].window_seconds)
+                    reset_at = oldest + rule.window_seconds
+                    cur.execute("COMMIT")  # keep the pruning, charge nothing
+                    return Decision(
+                        allowed=False, limit=rule.limit, remaining=0,
+                        retry_after_seconds=max(1, math.ceil(reset_at - now)),
+                        reset_at=reset_at, bucket=key)
+                for _, bucket_hash, _, _, _ in states:
+                    cur.execute(
+                        "INSERT INTO rate_events (bucket_hash, ts) VALUES (?, ?)",
+                        (bucket_hash, now))
+                cur.execute("COMMIT")
+            except BaseException:
+                try:
+                    cur.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
+        # Remaining/reset describe the tightest bucket after this hit.
+        tightest = min(states, key=lambda s: s[2].limit - s[3] - 1)
+        key, _, rule, count, oldest = tightest
+        return Decision(
+            allowed=True, limit=rule.limit,
+            remaining=rule.limit - count - 1, retry_after_seconds=0,
+            reset_at=(oldest if oldest is not None else now) + rule.window_seconds,
+            bucket=key)
+
+    def peek(self, key: str, rule: Rule) -> Decision:
+        """What ``hit`` would decide right now, without consuming a slot."""
+        now = float(self._clock())
+        bucket_hash = _hash_key(key)
+        with self._lock:
+            count, oldest = self._conn.execute(
+                "SELECT COUNT(*), MIN(ts) FROM rate_events"
+                " WHERE bucket_hash = ? AND ts > ?",
+                (bucket_hash, now - rule.window_seconds)).fetchone()
+        if count >= rule.limit:
+            reset_at = oldest + rule.window_seconds
+            return Decision(False, rule.limit, 0,
+                            max(1, math.ceil(reset_at - now)), reset_at, key)
+        return Decision(True, rule.limit, rule.limit - count, 0,
+                        (oldest if oldest is not None else now) + rule.window_seconds,
+                        key)
+
+    def check_request(self, surface: str, *, ip: Optional[str] = None,
+                      user_id: object = None, route: Optional[str] = None,
+                      rule: Optional[Rule] = None,
+                      route_rule: Optional[Rule] = None) -> Decision:
+        """Convenience composition for the HTTP layer.
+
+        ``surface`` names a preset (``"login"``, ``"upload"``, ...) or
+        pass ``rule=`` to override. Every supplied dimension (ip, user,
+        route) becomes a bucket charged atomically; the route bucket
+        uses ``route_rule`` if given (a shared ceiling usually wants a
+        bigger number than the per-user one), else the surface rule.
+        """
+        base = rule if rule is not None else PRESETS[surface]
+        buckets: list[tuple[str, Rule]] = []
+        if ip is not None:
+            buckets.append((ip_key(surface, ip), base))
+        if user_id is not None:
+            buckets.append((user_key(surface, user_id), base))
+        if route is not None:
+            buckets.append((route_key(surface, route),
+                            route_rule if route_rule is not None else base))
+        if not buckets:
+            raise ValueError("check_request needs ip, user_id, or route")
+        return self.check_many(buckets)
+
+    # -- maintenance ------------------------------------------------------
+
+    def prune(self, max_window_seconds: Optional[float] = None) -> int:
+        """Delete events too old to count under any rule in use.
+
+        Per-bucket pruning already happens on every hit; this sweep is
+        for buckets nobody hits any more. Defaults to the longest preset
+        window. Returns rows deleted.
+        """
+        window = (max_window_seconds if max_window_seconds is not None
+                  else max(r.window_seconds for r in PRESETS.values()))
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM rate_events WHERE ts <= ?",
+                (float(self._clock()) - window,))
+            return cur.rowcount
+
+    def event_count(self) -> int:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT COUNT(*) FROM rate_events").fetchone()[0]
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Session idle / absolute expiry policy (audit M8)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SessionPolicy:
+    """Idle expiry is separate from absolute expiry.
+
+    A session dies at whichever comes first: ``idle_seconds`` after its
+    last recorded activity, or ``absolute_seconds`` after creation --
+    activity can never push a session past its absolute deadline.
+    ``touch_throttle_seconds`` caps how often activity is persisted:
+    ``last_seen_at`` is rewritten at most once per throttle interval
+    instead of on every request. Keep it far below the idle limit
+    (default 60 s vs hours); the trade-off is that a session can expire
+    up to one throttle interval earlier than its true last activity.
+    """
+
+    idle_seconds: float
+    absolute_seconds: float
+    touch_throttle_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        if not (self.idle_seconds > 0 and self.absolute_seconds > 0):
+            raise ValueError("idle/absolute seconds must be positive")
+        if not (0 <= self.touch_throttle_seconds < self.idle_seconds):
+            raise ValueError("touch throttle must be >= 0 and < idle_seconds")
+
+    def evaluate(self, *, created_at: float, last_seen_at: float,
+                 now: float) -> "SessionDecision":
+        absolute_deadline = created_at + self.absolute_seconds
+        idle_deadline = last_seen_at + self.idle_seconds
+        if now >= absolute_deadline:
+            return SessionDecision(False, "absolute_expired", False,
+                                   idle_deadline, absolute_deadline)
+        if now >= idle_deadline:
+            return SessionDecision(False, "idle_expired", False,
+                                   idle_deadline, absolute_deadline)
+        should_touch = (now - last_seen_at) >= self.touch_throttle_seconds
+        return SessionDecision(True, "ok", should_touch,
+                               idle_deadline, absolute_deadline)
+
+
+@dataclass(frozen=True)
+class SessionDecision:
+    valid: bool
+    reason: str  # "ok" | "idle_expired" | "absolute_expired"
+    should_touch: bool  # persist last_seen_at=now (throttled)
+    idle_expires_at: float
+    absolute_expires_at: float
+
+
+# Task 5 section 3.3: admin idle 12 h, absolute 7 d; app-user idle
+# configurable, default 7 d (absolute 30 d chosen here -- Task 5 does
+# not name an app-user absolute limit; operator can override).
+ADMIN_SESSION_POLICY = SessionPolicy(idle_seconds=12 * 3600,
+                                     absolute_seconds=7 * 24 * 3600)
+APP_USER_SESSION_POLICY = SessionPolicy(idle_seconds=7 * 24 * 3600,
+                                        absolute_seconds=30 * 24 * 3600)
+
+
+def apply_session_policy(conn: sqlite3.Connection, token_hash: str,
+                         policy: SessionPolicy,
+                         clock: Clock = time.time) -> Optional[SessionDecision]:
+    """Enforce ``policy`` against one row of auth's ``sessions`` table.
+
+    Expects the Task 11/17 schema: ``sessions(token_hash, user_id,
+    created_at, expires_at, last_seen_at, ...)`` where ``expires_at``
+    is the absolute deadline written at creation. The effective absolute
+    deadline is the *earlier* of the stored ``expires_at`` and
+    ``created_at + policy.absolute_seconds``, so tightening the policy
+    applies to sessions already issued.
+
+    Returns ``None`` if no such session row exists. On expiry the row
+    is deleted (a dead session must not be revivable). On a valid
+    session, ``last_seen_at`` is updated only when the touch throttle
+    has elapsed -- the UPDATE is itself guarded on the old value so
+    concurrent requests cannot turn it back into a write per request.
+    The caller still owns user lookup / is_active checks and commits
+    policy for its own connection (this helper commits its writes).
+    """
+    row = conn.execute(
+        "SELECT created_at, expires_at, last_seen_at FROM sessions"
+        " WHERE token_hash = ?", (token_hash,)).fetchone()
+    if row is None:
+        return None
+    created_at, stored_expires_at, last_seen_at = row[0], row[1], row[2]
+    now = float(clock())
+    decision = policy.evaluate(created_at=created_at,
+                               last_seen_at=last_seen_at, now=now)
+    if decision.valid and now >= stored_expires_at:
+        decision = SessionDecision(False, "absolute_expired", False,
+                                   decision.idle_expires_at,
+                                   min(decision.absolute_expires_at,
+                                       stored_expires_at))
+    if not decision.valid:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?",
+                     (token_hash,))
+        conn.commit()
+        return decision
+    if decision.should_touch:
+        conn.execute(
+            "UPDATE sessions SET last_seen_at = ?"
+            " WHERE token_hash = ? AND last_seen_at <= ?",
+            (now, token_hash, now - policy.touch_throttle_seconds))
+        conn.commit()
+    return decision

@@ -1,0 +1,63 @@
+# --- Secrets & credentials: never commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*
+*secret*
+*token*
+.netrc
+.aws/
+.ssh/
+.gnupg/
+
+# --- GharBase runtime data: owner data stays out of git ---
+data/
+storage/
+uploads/
+backups/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+gharbase-export*.zip
+*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# --- Local scratch (never public) ---
+scratch/
+tmp/
+*.local.md
+
+# Node (JS SDK tests)
+node_modules/
+
+# Pilot demo fake-data folder
+demo-data/
+
+# Ledger lock files (runtime, never public)
+*.lock

@@ -1,0 +1,901 @@
+# Changelog — GharBase
+
+All notable changes to GharBase are recorded here, including
+failures, rejected work, and security-audit findings. Format follows
+Keep a Changelog (Added / Changed / Fixed / Security / Breaking /
+Known issues). Versioning rules: see `VERSIONING.md`.
+
+Honesty notes that apply to every entry below:
+
+- Everything so far happened on 2026-12-27, in waves of
+  specialist agent-tasks under boss Muse, who re-ran test suites
+  before recording each PASS. The public ledger
+  (`public/LEDGER.md`) is the source of truth; this file summarises
+  it and must never contradict it.
+- **No version below has been released.** Nothing has been
+  published or pushed; there is no public repo yet. Users: 0.
+  Revenue: ₹0. Cost: ₹0.
+- Version labels `0.1.0` / `0.2.0` are the labels found in the code
+  at those milestones (see `VERSIONING.md`). The `0.3.0` label was
+  applied in Wave 11 Task 83 as the first public-release label;
+  applying the label is not a release. The do-not-publish checklist
+  in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
+
+## Wave 18 — Audit3 closure, load-v2 fixes, pilot demo (Tasks 137–144, 2026-12-27)
+
+Ledger after Wave 18: 133/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 137 (merge v14) and 143 (clean-clone v13) were uncounted
+routine-merge/verification work. Branches below merged into
+canonical v15 at Task 145 (Wave 19, uncounted). Nothing published.
+
+### Security
+
+- Audit3 closure re-audit (Task 138): High FIXED in canonical v13
+  by live probe (CLI backup ships no OTP state; a used OTP stays
+  dead across restore), 10 Medium fixed / 2 partial (restrict
+  cross-owner reference still blocks delete; `search_hi` perf,
+  fixed in Task 140 below), Low 25/27.
+
+### Fixed
+
+- Fresh-connection fd leak (Task 139, found by load v2): bounded
+  WAL reader pool (cap 16) replaces per-thread readers retained
+  forever; probe fd delta +400 -> +0. Excess reads queue; no
+  queue timeout (documented limit).
+- `search_hi` performance (Task 140): folded shadow + FTS5 trigram
+  index on searchable columns with exact verification; bench shape
+  single-query p50 1,481 ms -> 6.8 ms and x25 36.4 s -> 391 ms on
+  a loaded shared box (absolutes not quotable); DB +45% on the
+  bench seed, stated. Hidden/`searchable: false` columns keep a
+  folded scan.
+- Nagle keep-alive floor (Task 141): handler sets
+  `disable_nagle_algorithm = True` (TCP_NODELAY per accepted
+  connection); ~98 ms p50 floor measured 0.5-3 ms p50 after on
+  the same shared box; regression-tested.
+- Webhook retry audit entries were silently lost (Task 142, found
+  by load v2): `retry` is now a first-class audit result (Hindi:
+  दोबारा कोशिश होगी), every delivery outcome is audited, and a
+  failed audit write is logged loudly instead of swallowed.
+  Fake-transport tests only; no external call.
+- Pilot demo refresh (Task 144): 12-minute Hindi demo on v13
+  truth (Hindi search, relation picker, MFA, backup warnings),
+  timed rehearsal all segments PASS; guide 06 recovery-code
+  contradiction corrected (no recovery code survives restore).
+- Clean-clone v13 (Task 143, uncounted): stranger flow 39/39,
+  verify block 19/19, Audit3 H1 probe PASS in canonical tree.
+
+## Wave 17 — SDK, templates v2, Hindi docs, fuzzing, load v2 (Tasks 129–136, 2026-12-27)
+
+Ledger after Wave 17: 127/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 129 (merge v13) and 131 (clean-clone v12) were uncounted
+verification/routine-merge work. Branches below merged into
+canonical v14 at Task 137 (Wave 18, uncounted). Nothing published.
+
+### Added
+
+- SDK new surfaces (Task 132): JS + Python reference options,
+  `search_hi`, CSV preview/import/export, webhook admin; live
+  conformance Python 83/83, JS 82/82; webhook test-delivery
+  unit-tested only (no external call).
+- Templates v2 (Task 133): all six templates with real `restrict`
+  relations, sensitive columns rejected by validator, pilot loader
+  schema-order; validator 6/6.
+- Hindi docs refresh (Task 134): 24 guides, claims 0/90; the
+  guide-19 H1 warning added there is removed in v14 because the
+  Task 122 fix is in this tree (CLI/app/scheduled/encrypted all
+  exclude OTP state).
+- Fuzzing harness (Task 135): stdlib seeded fuzzing; found and
+  fixed nested-JSON `RecursionError` HTTP 500; 14,000 runs,
+  0 crashes after fix.
+- Load test v2 (Task 136): plateau shape, zero errors to x50;
+  fresh-connection fd leak, `search_hi` collapse, Nagle floor and
+  webhook retry-audit bug found — fixes assigned Wave 18.
+- Re-audit on v12 (Task 130) honestly recorded Audit3 open there;
+  closure re-audit on v13+ is Task 138.
+
+## Wave 16 — Audit3 fixes (Tasks 121–128, 2026-12-27)
+
+Ledger after Wave 16: 121/10,000 passed, 1 BLOCKED (Task 100).
+Task 121 merge v12 was uncounted (routine-merge rule). Audit3 fix
+branches merged into canonical v13 at Task 129 (Wave 17, uncounted).
+
+### Security
+
+- Audit3 H1 fixed (Task 122): one shared backup-exclude source;
+  CLI/app/scheduled/encrypted backups all exclude `email.db` +
+  `outbox/` OTP state, restore ignores it in old archives, and a
+  used OTP stays dead across backup/restore (regression-tested).
+- MFA (Task 123): admin reset requires password step-up (self-reset
+  also a valid MFA/recovery code); no recovery code survives
+  restore, Hindi warning before restore.
+- SMTP/OTP (Task 124): TLS certificate+hostname verified, flags
+  fail closed, credentials refused without TLS; OTP issue no
+  longer holds the lock across the network send.
+- CSV/retention (Task 125): tab/pipe formula jail; scheduled
+  pruning never touches manual/safety backups.
+- Branch Mediums (Task 126): hooks dispatch off the request
+  thread, reference-options API-key target scope, set_null
+  audited + SSE, `search_hi` caps/rate limit.
+- Lows (Task 127): 25 of 27 fixed, limits documented.
+- Re-audit on v11 (Task 128) honestly recorded Audit3 NOT closed
+  there (fixes unmerged); closure re-audit runs on v13 (Task 130).
+
+## Wave 15 — picker, webhooks, reports, backup copy, Audit3, padding audit (Tasks 113–120, 2026-12-27)
+
+Ledger after Wave 15: 114/10,000 passed, 1 BLOCKED (Task 100),
+after the Task 120 padding-audit correction below. Nothing
+published. Features below were boss-verified in their branches and
+merged into canonical v12 at Task 121 (Wave 16, uncounted routine
+merge). Hindi guides renumbered at merge (hooks keeps 21, webhooks
+22, scheduled reports 23, backup copy 24).
+
+### Added
+
+- Merge v11 (Task 113, boss verified): canonical repo 216 files,
+  generated board 111/10,000 (pre-decount), app tests 542/542.
+- Task 116: Hindi-first reference picker in the dashboard row form —
+  search by name/id, label + `(#id)` list, clear choice, current
+  value kept across search/edit/language switch. The
+  `reference-options` API gained `q` (literal substring over the
+  visible label/id only; hidden columns never searched) and
+  `selected` (pins the current value only if the actor may see it).
+### Added
+
+- SSRF-safe webhook outbox (Task 117): admin-configured HTTPS-only
+  endpoints (port 443, no userinfo/fragment, private/local/metadata
+  addresses refused by name, number and DNS answer), pinned-IP
+  delivery with TLS hostname verification (DNS rebinding cannot swap
+  the target), redirects never followed, HMAC-SHA256 signed payloads
+  (`t=…,v1=…`, secret shown once and derived, never stored),
+  configured-fields-only row data with hidden columns stripped,
+  persistent outbox with bounded retry/backoff, dead-delivery
+  auto-disable, audit without URL query/payload/secret.
+  `webhooks.db` is excluded from backups and ignored on restore —
+  endpoints must be re-created after restore, like API keys.
+  Hindi guide `docs/hi/22-webhooks.md`. No dashboard UI yet;
+  admin API only. Tests use a fake transport/resolver — no real
+  external call in the suite.
+### Added
+
+- Scheduled Hindi summary reports (Task 118): admin-only daily/weekly
+  aggregate report (per-table total/new/changed rows, user/file
+  counts, job health, backup status) built by a persisted schedule
+  job, shown in a Hindi-first dashboard Reports page and optionally
+  copied to the local outbox as `.eml`. Aggregates only by
+  construction — no row contents, hidden-column names, emails, file
+  names or owner ids — and never sent over SMTP by itself. Reports
+  live in `<data>/reports/` (0600, retention-pruned) and are excluded
+  from backups as regenerable. Hindi guide:
+  `docs/hi/23-scheduled-reports.md`.
+- Added `gharbase backup-copy`: copy a backup to an operator-chosen
+  second folder (USB/second disk) with SHA-256 verification after
+  copy, retention of the newest N copies, Hindi failure messages,
+  symlink refusal, and no overwrite of a different file. The source
+  backup is never deleted. Hindi guide `docs/hi/24-backup-copy.md`.
+
+### Security / audit
+
+- Audit3 (Task 114): 0 Critical, 1 High, 12 Medium, 27 Low. The
+  High: the documented CLI backup includes `email.db` + `outbox/`
+  with a live OTP readable, and restore can resurrect a used OTP.
+  App/scheduled backups exclude correctly. Launch and the Task 100
+  gate stay BLOCKED until this is fixed in the canonical tree with
+  a regression test (Wave 16). Audit2's two Highs held.
+
+### Fixed / corrected
+
+- Clean-clone rehearsal on v10 (Task 115) found the stale board
+  test again (506/509); the board test now derives its totals from
+  the shipped ledger instead of hardcoding them (Task 121).
+- Padding audit (Task 120): Tasks 58, 82, 84, 104 and 107
+  de-counted as repeat verification / generated-draft / micro-split
+  meta work, recorded as CORRECTION entries that move the board
+  down. Routine merges are uncounted from Wave 16.
+
+### Known issues
+
+- Task 100 gate remains BLOCKED (10/24); launch gate NOT passed.
+  Real phone/screen-reader tests and first GitHub Actions run
+  still owed.
+
+## Wave 14 — hooks, relations, Hindi search, D-0010 (Tasks 105–112, 2026-12-27)
+
+Ledger after Wave 14: 111/10,000 passed, 1 BLOCKED (Task 100).
+Nothing published. Features below were boss-verified in their
+branches and merged into canonical v11 at Task 113 (Wave 15).
+
+### Added
+
+- Safe hooks (Task 109, `gharbase/hooks.py`): operator-code-only
+  registration of Python functions for `row.created` /
+  `row.updated` / `row.deleted`, after-commit, failure-isolated,
+  per-hook timeout with zombie visibility, recursion guard, audit
+  without row contents, Hindi guide `docs/hi/21-hooks.md`. No HTTP
+  route, dashboard field or database row can supply hook code; no
+  eval/shell/user code upload. Hooks cannot veto or mutate writes.
+- Relations/foreign keys (Task 110): `reference` column type with
+  target table, `restrict` delete default (`set_null` optional, no
+  cascade), visibility-checked linking with no id-probing oracle,
+  reference-options API, Hindi dashboard labels.
+- Hindi-aware search (Task 111): opt-in `search_hi` operator +
+  dashboard mode "हिंदी समझकर खोजें" — synonym groups
+  (किताब=पुस्तक), Hinglish dictionary, nukta/chandrabindu/
+  Devanagari-digit fold (किला=क़िला only in this mode), stemming
+  lite. Exact `contains`/`search` unchanged and test-pinned;
+  owner isolation unchanged. Limits: small dictionary, no general
+  transliteration, no typo tolerance, no ranking, folded LIKE scan.
+
+### Fixed
+
+- Stale board-test expectations from merge v9 (501/502, found by
+  Task 106 clean-clone rehearsal) synced to the generated board in
+  canonical v11; no check weakened.
+- Decision D-0010 (canonical assembly, explicitly not a launch
+  decision) appended to the hash-chained decision log (Task 107).
+
+### Known issues
+
+- Task 100 gate remains BLOCKED (10/24); launch gate NOT passed.
+  Real phone/screen-reader tests and first GitHub Actions run
+  still owed. Audit3 scope prepared (Task 112); hooks are its top
+  risk surface.
+
+## [0.3.0] — label applied, NOT released (Wave 11, 2026-12-27)
+
+- App version `0.2.0` → `0.3.0`, single source in
+  `gharbase/__init__.py` (Task 83); backup `module_version` derives
+  from it (Task 68), so manifests say `0.3.0` with no second label.
+- SDKs `0.1.0` → `0.2.0`: JS in `sdk/js/package.json`, Python in
+  `gharbase_sdk/client.py` with `pyproject.toml` reading it
+  dynamically. Release pairing: server `0.3.0` with SDKs `0.2.0`.
+- Canonical v10 (Task 105, Wave 14) merges the Wave 13 branches
+  into v9: generated board **103 / 10,000 · 0 users · Revenue ₹0 ·
+  Cost ₹0**, with Task 100 recorded BLOCKED. No tag, no release,
+  nothing published or pushed.
+
+## Wave 13 — MFA UI, SDK MFA, CSV export, gate BLOCKED (Tasks 97–104, 2026-12-27)
+
+Ledger after Wave 13: 103/10,000 passed, 1 BLOCKED. Nothing
+published. Features below were boss-verified in their branches and
+merged into canonical v10 at Task 105.
+
+### Added
+
+- MFA dashboard UI (Task 101): Hindi-first सुरक्षा page — enrol
+  (secret + otpauth URI shown once, no QR claimed), confirm,
+  recovery codes shown once, disable/regenerate with password +
+  code and confirm dialogs, admin reset list (self-reset logs the
+  admin out honestly), and the login second step (challenge token
+  in memory only, never persisted; password field cleared).
+  Secret/codes are never kept in JS state and are cleared on
+  hide/confirm/logout. Merged as a union with the Task 91
+  account-security cards on the same page.
+- SDK MFA second step (Task 102): JS + Python SDK `login()` raises
+  typed `MfaRequiredError` (challenge token + expiry, stale local
+  auth cleared, no session) for MFA accounts, with
+  `completeMfaLogin()` / `complete_mfa_login()` and one-call
+  code/code-provider options. Wrong code is `mfa_invalid`, still
+  no session; no bypass, no SDK enrol helper.
+- CSV export (Task 103): `GET /api/v1/tables/<name>/export.csv` +
+  dashboard download card, same actor/read path as JSON export
+  (permissions, owner-only, hidden columns identical), every cell
+  formula-safe via the Task 95 contract, 10,000-row/16 MiB caps
+  surfaced in headers, audit log and Hindi UI — never a silently
+  short file.
+
+### Fixed
+
+- Gate docs (Task 98): SECURITY.md/README stale audit claims
+  corrected (both internal audits stated, Audit2 fixes merged in
+  v7, 2 Low partials documented); decision D-0010 drafted, not
+  logged; launch-gate boxes unchanged (20/34, NOT passed).
+- Final QA (Task 99): clean-clone + real-browser 15/15 on v8;
+  F1 logout-button-visible bug proven fixed.
+
+### Known issues
+
+- **Task 100 public MVP demo gate: BLOCKED** (10 of 24 criteria
+  passed). Open: Kunal650 identity live verify, IP India trademark
+  check, dedicated email + private vulnerability reporting, public
+  repo, first push/Actions run, tag, launch decision. Recorded in
+  the ledger as BLOCKED, not counted as passed.
+- Weekly Report W53 is a generated draft (Task 104); final report
+  generates Monday 2027-01-04, never hand-edited.
+
+## Wave 12 — MFA, email/OTP, preview, CSV, gate audit (Tasks 89–96, 2026-12-27)
+
+Ledger after Wave 12: 96/10,000 passed. Nothing published. The
+features below were boss-verified in their task branches and merged
+into the canonical tree in Wave 13 Task 97 (merge v9); Hindi guides
+renumbered at merge (LAN keeps 17, MFA 18, email/OTP 19, CSV 20).
+
+### Added
+
+- Merge v8 (Task 89, boss verified): canonical repo 195 files,
+  board generated 88/10,000, version label 0.3.0, app tests 445/445.
+- Account-security dashboard page (Task 91, QA 151/151): सुरक्षा
+  page with change-password (warnings before the fields; sessions
+  and API keys revoked), logout-everywhere, and the admin user list
+  with deactivate/activate.
+- TOTP MFA (Task 92, boss re-ran 22/22): RFC 4226/6238 stdlib-only,
+  enrolment with recovery codes stored hashed and single-use,
+  replay-proof login second step, admin reset. Honest limits: no QR
+  code (text `otpauth://` URI only), and the TOTP secret is stored
+  recoverably, so a stolen database or plain backup defeats MFA —
+  encrypted backup is the mitigation (`docs/hi/18-mfa.md`).
+- Email/OTP service (Task 93, 11/11): local outbox `.eml` transport
+  by default (nothing leaves the machine), SMTP only via environment
+  config and fail-closed, OTP codes hashed, expiring, single-use,
+  and excluded from backups (`docs/hi/19-email-otp.md`). No HTTP
+  route or dashboard page yet; no real email has been sent.
+- File preview metadata (Task 94, 11/11): header-only parsing for
+  images/text/CSV/PDF/ZIP, owner-only, EXIF GPS/camera data never
+  read or shown, unknown facts shown as unknown, never guessed.
+  No thumbnails are generated.
+- CSV import (Task 95, 13/13): upload-jail first, dry-run preview
+  with Hindi row errors, header mapping, all-or-nothing or
+  skip-errors import, Devanagari digits accepted
+  (`docs/hi/20-csv-import.md`). No `.xlsx` import.
+
+### Known issues
+
+- Task-100 gate audit (Task 96): 10 criteria PASS, 14 OPEN — the
+  public MVP demo gate would be recorded BLOCKED today. Clean-clone
+  rehearsal on v7 (Task 90) passed the stranger flow with H1/H2
+  regression 19/19 in-tree; the launch gate stays NOT passed
+  (owner/boss boxes remain). Real phone and screen-reader tests
+  are still owed.
+
+## Wave 11 — merge v7, version, browser test, launch pack (Tasks 81–88, 2026-12-27)
+
+Ledger after Wave 11: 88/10,000 passed. Nothing published.
+
+### Added
+
+- Merge v7 (Task 81, boss verified): canonical repo 191 files,
+  board generated 80/10,000, app tests 432/432. The Audit2 fixes
+  (Wave 10) are merged and proven in the canonical tree — H1/H2
+  regression 19/19 re-run by the boss in that tree.
+- Backup schedule (Task 87, 9/9): daily/weekly automatic plain
+  backups via jobs/schedules, retention of the newest N scheduled
+  files only, Hindi-first dashboard controls with last/next/failure
+  status. Scheduled backups are not password-encrypted on purpose:
+  a stored password would defeat the encryption. Merge note
+  (Task 89): scheduled retention and the Audit2 Low 19 cap are
+  scoped apart — scheduled files follow the admin-chosen retention
+  (1–100); other server-made backups keep the newest-20 cap.
+- LAN/phone Hindi guide (Task 86, simulation 10/10):
+  `docs/hi/17-lan-phone.md` — same-Wi-Fi phone access, specific-IP
+  bind recommended, plain-HTTP port-forwarding forbidden.
+- Launch pack (Task 88, claims 0/65): Kunal one-sitting checklist,
+  12 phases in order, no invented URLs or addresses.
+
+### Fixed
+
+- Real-browser dashboard test (Task 85): headless Chromium
+  click-through 13/13 on canonical v6; found F1 (logout button
+  visible before login — `.btn` display overrode `[hidden]`) and
+  F2 (tab title kept the previous language). Both fixed in the
+  Task 89 merge. Real phone and screen-reader tests still owed.
+- Version 0.3.0 label + changelog/release-notes sync (Task 83,
+  boss verified 4/4 version tests); Weekly Report #2 draft
+  generated and labelled draft (Task 84, regenerate, never
+  hand-edit); clean-clone rehearsal on v6 (Task 82) recorded that
+  v6 must not launch and the rehearsal must re-run on the merged
+  tree.
+
+## Wave 10 — Audit2 fixes, merged in v7 (Tasks 73–80, 2026-12-27)
+
+Ledger after Wave 10: 80/10,000 passed. Fixes below were
+boss-verified in their task branches and merged into the canonical
+tree in Wave 11 Task 81 (merge v7).
+
+### Security (Audit2, Task 69: 0 Critical / 2 High / 17 Medium / 19 Low)
+
+- **H1 + M17 revocation (Task 73, boss re-ran 10/10):** a revoked
+  or expired API key can no longer be rotated back to life (409,
+  Hindi refusal), and no API key survives any restore — restoring
+  an old backup cannot resurrect revoked keys. Warned in Hindi
+  before restore; fresh keys are created after login.
+- **H2 + M16 SSE leak (Task 74, 9/9):** realtime events are
+  filtered per subscriber, so hidden columns never reach members
+  even when an admin writes the row; permission flips and logout
+  close established streams; per-user stream cap with an honest
+  Hindi 429.
+- **M1–M3 auth (Task 75, 20/20):** member API-key caps, expiry and
+  rate ceilings; password-change / logout-all / deactivate routes
+  (password change kills all sessions and keys); login lockout now
+  locks the attacking IP, not the victim, with honest Retry-After.
+- **M4/M14/M15 platform (Task 76, 8/8):** trusted-proxy mode
+  refuses a non-loopback bind; HEAD responses carry no body;
+  board endpoint cached and rate-limited, tamper never serves a
+  stale number.
+- **M5–M7 jobs/permissions (Task 77, 10/10):** write-only actors
+  cannot update, delete, or receive other owners' rows; zombie
+  jobs do not duplicate across close/reopen; one poisoned schedule
+  row cannot block all cron.
+- **M8–M13 transparency (Task 78, tools 134/134):** decision log
+  hash-chained; head anchors with the claim stated honestly
+  (truncation is detected only against a previously committed
+  copy); ledger PASS requires assignment and a correction cannot
+  create a PASS; open-books corrections can only reduce; scanner
+  catches hidden PII shapes (zero-width, Devanagari digits).
+- **Lows (Task 80, 21/21):** 17 of 19 fixed. Wildcard-Host pinning
+  is partial (startup warning + mitigation, documented); the
+  git-object history scan remains a launch-gate item.
+- Merge v6 (Task 79, boss verified): canonical repo 182 files,
+  board 72/10,000, app tests 354/354, dashboard QA 122/122,
+  claims 0 forbidden phrases in 76 docs. Audit2 fixes were
+  deliberately not in that tree; they merged in v7.
+
+### Known issues carried out of Wave 10
+
+- Launch gate still NOT passed: Kunal650 identity live verify
+  (owner's one login step), repo name / commit author / copyright
+  holder, official IP India name check, contact-route activation
+  (dedicated email + private vulnerability reporting), boss
+  clean-clone re-run on the merged tree, first GitHub Actions run,
+  git-history scan, decision entries.
+
+## Wave 9 — merge v5, UI, audit (Tasks 65–72, 2026-12-27)
+
+Ledger after Wave 9: 72/10,000 passed. Nothing published.
+
+### Added
+
+- Encrypted-backup dashboard + CLI wiring (Task 66, 6/6):
+  lost-password warning first in Hindi, wrong password never
+  touches live data, password never logged, no silent plaintext
+  fallback.
+- Dashboard multi-term search UI (Task 67, QA 83/83): all-words
+  and exact-phrase modes with a Hindi hint, including short-word
+  slowness on big tables.
+- School attendance, NGO donor, and clinic appointment templates
+  (Task 71, validator + 6/6): fake labelled seed data; sensitive
+  columns (PAN/Aadhaar, diagnosis, children's birth dates)
+  deliberately absent.
+- Contributor pack (Task 72): dev setup Hindi+English,
+  architecture map, 10 good-first-issue drafts, PR checklist.
+- Merge v5 (Task 65, boss verified): canonical repo 161 files,
+  board generated 64/10,000, app tests 336/336.
+
+### Fixed
+
+- Backup archive no longer carries `rate.db` or lock files, old
+  archives restore-ignore them safely, and backup
+  `module_version` derives from the single app version (Task 68,
+  6/6).
+- Dashboard accessibility (Task 70): focus management, Hindi ARIA
+  labels, border contrast, forced-colors support. A real
+  screen-reader test is still owed; no accessibility claim is
+  made until then.
+
+### Security
+
+- **Second security audit (Task 69): 0 Critical / 2 High /
+  17 Medium / 19 Low**, report in `docs/audits/AUDIT2.md`. H1: a
+  revoked API key could be rotated back to life. H2: hidden
+  columns leaked to members over SSE when an admin wrote a row.
+  Core defences held under red-team (IDOR, SQL injection, upload
+  jail, CSRF, dashboard XSS). Fixes became Wave 10; launch was
+  blocked until they close.
+
+## Wave 8 — merge v4, search, encrypted backup (Tasks 57–64, 2026-12-27)
+
+Ledger after Wave 8: 64/10,000 passed. Nothing published.
+
+### Added
+
+- Opt-in encrypted backup (Task 61, 7/7): libsodium AEAD with a
+  scrypt-derived key, fail-closed, never a silent plaintext
+  fallback. Plain backup stays labelled not encrypted.
+  Availability depends on the machine having libsodium; where it
+  is absent, encryption is refused, not faked. Lost password
+  means lost backup, stated in Hindi.
+- Full-text search (Task 60, 31/31): FTS5 trigram, Hindi nukta
+  preserved (किला and क़िला stay different), owner isolation,
+  selectivity guard; database grows about 37% with two searchable
+  columns, stated in the docs.
+- Dashboard API-keys and Jobs UI (Task 62, live QA 101/101): raw
+  key shown once, member isolation, zombie jobs visible honestly.
+- Complete Hindi docs set (Task 63): 13 Devanagari docs, every
+  command live-verified, honest limits in each.
+- Pilot pack (Task 64): Hindi demo script, consent, feedback,
+  success criteria. Preparation only; no outreach happened.
+- Merge v4 (Task 57, boss verified): canonical repo 140 files,
+  board generated 56/10,000, app tests 299/299. The merge caught
+  a migration crash on restored databases; fixed.
+
+### Fixed
+
+- Scrypt concurrency semaphore (Task 59, 8/8): at most 2 password
+  checks at once, about a 64 MiB ceiling, exact rate limiting,
+  honest Hindi 503 when busy; being busy never counts toward
+  lockout.
+- Clean-clone rehearsal on v3 (Task 58): stranger flow end to
+  end, 17/17 verify and CI steps green locally. Findings G3
+  (backup carried `rate.db`) and G4 (version label) were carried
+  to Wave 9 and fixed in Task 68.
+
+## Wave 7 — merge v3, performance fixes (Tasks 49–56, 2026-12-27)
+
+Ledger after Wave 7: 56/10,000 passed. Nothing published.
+
+### Added
+
+- Merge v3 (Task 49, boss verified): canonical repo 125 files,
+  board generated 48/10,000, keep-alive gap fixed, Devanagari
+  `message_hi` present, SDK conformance Python 56/56, JS 55/55.
+- Privacy page Hindi+English with a code-verified no-telemetry
+  statement, generated decision log, launch gate at 19/34 ticked
+  (Task 55, tools 109/109).
+- Old-laptop profile (Task 56, 14/14): startup about 0.2 CPU-s,
+  idle about 28 MB, works at a 96 MB memory floor, no committed
+  loss on SIGKILL; disk-full now answers an honest Hindi 507
+  ("Data खराब नहीं हुआ है"), background loops retry, Hindi ops
+  guide added. Limit stated: a completely full disk still blocks
+  reads and login (fail-closed; the message is honest).
+
+### Fixed
+
+- Login-stall (Task 50, 14/14): password verification moved out
+  of the auth lock with in-flight reservations; rate limit stays
+  exact for known and unknown accounts; session validation is
+  read-only in steady state.
+- Table lock split (Task 51, 7/7): WAL reader connections,
+  permission flips atomic, owner isolation under concurrency.
+- Indexes and cursor pagination (Task 52, 12/12): sort/search
+  several times quicker in measured shape, keyset pagination
+  depth-independent, contains-scan limit documented in Hindi,
+  borrowed cursors cannot widen visibility.
+- Upload streaming (Task 53, 9/9): no whole-file RAM, text
+  validation about 12x quicker in shape, clean Hindi 413 while
+  the client is still sending, jail rules unchanged.
+
+### Security
+
+- Remaining Wave 3 audit findings closed (Task 54, 12/12):
+  M4/M9/M10 and L2–L5 fixed; L1 (unique-column oracle) documented
+  with a Hindi warning as a knowing admin choice. Wave 3 audit
+  findings are now all closed or honestly documented.
+
+## Wave 6 — merge v2, transparency (Tasks 41–48, 2026-12-27)
+
+Ledger after Wave 6: 48/10,000 passed. Nothing published.
+
+### Added
+
+- Merge v2 (Task 41, boss re-ran 209/209, scanner clean with
+  exemptions disabled): all Wave 5 branches in one canonical repo
+  (104 files). The merge found and fixed a restore-integration
+  hole and restored a boss-passed storage security fix that was
+  missing from every branch.
+- Board wiring (Task 43, 29/29): the dashboard board is generated
+  from the ledger and open-books; a corrupt or missing source
+  shows unavailable with nulls, never invented numbers.
+- Contact-routes pack (Task 45): private vulnerability reporting
+  plus a dedicated email plan, Hindi/English reporter guidance,
+  honest 7-day acknowledge wording; no address invented.
+- Release pack (Task 46): this changelog, versioning policy
+  (first public release `v0.3.0`, SDKs `0.2.0`), do-not-publish
+  release-notes draft, Hindi upgrade guide; claim check clean.
+- Weekly Report #1 (Task 48): generated from the hash-chained
+  ledger and open-books, failures visible, no hand-typed numbers.
+
+### Fixed
+
+- Keep-alive poisoning (Task 42, 25/25): an error sent before the
+  request body is read no longer poisons the connection; garbage
+  requests get JSON errors, never HTML.
+
+### Known issues recorded in Wave 6
+
+- Load smoke (Task 47) ran on an overloaded shared VM, so its
+  absolute numbers are not quotable; the shape is trusted: zero
+  errors at 10–50 concurrent clients on 10k rows, throughput
+  plateaus, a login burst stalled the app (fixed in Wave 7
+  Task 50), rate limits exact including shared-NAT lockout.
+  Honest scale: a small dukaan/school/NGO with a handful of staff
+  at once; not built for hundreds of simultaneous users.
+- Clean-clone rehearsal (Task 44): stranger-following-docs run
+  passed, 11 doc failures found and 7 fixed; launch gate 11/30
+  ticked then, still NOT passed.
+
+## Internal milestone 0.2.0 — Wave 5 wiring (Tasks 33–40, 2026-12-27)
+
+Ledger after Wave 5: 40/10,000 passed. Still nothing published,
+pushed, or spent; no GitHub repo created; pilot not started.
+
+### Added
+
+- API keys, rate limiting, session idle timeout, audit log, and
+  jobs persistence wired into the canonical app (Task 33, boss
+  re-ran 23/23 tests). API keys are header-only and scoped; rate
+  limiting runs before password verification; audit log records
+  security actions; jobs survive crash recovery.
+- Trusted-proxy support for HTTPS reverse proxy behind a loopback
+  bind (Task 34, 40/40). Off by default; spoofed forwarded headers
+  are ignored.
+- Backup download route and restore UI with verify → confirm →
+  safety-backup flow and a plain not-encrypted warning; server
+  error messages in Hindi/Hinglish/English including Devanagari
+  (Task 38, 25/25).
+- Dashboard Hindi search and pagination (Task 37).
+- Pilot-readiness pack: doctor check, fake-data demo, Hindi pilot
+  checklist with strict no-sensitive-data rules (Task 40, 11/11).
+  Pilot itself not started; users remain 0.
+- CI workflow with every step proven locally, and a tree scan that
+  is clean even with exemptions disabled (Task 36, boss verified).
+
+### Fixed
+
+- Both SDKs were effectively unusable against a live server
+  (CSRF handling, cookie jar, upload format, routes, filters).
+  Fixed in SDK copies against the real server; boss re-ran live
+  conformance: Python 50/50, JS 49/49 (Task 35). Merged into the
+  canonical tree in Wave 6 Task 41.
+- 12 dashboard bugs found by live QA and fixed (Task 37, boss
+  re-ran QA 72/72). A real-browser/phone click test is still owed.
+
+### Changed
+
+- Name decision confirmed with a qualifier: keep **GharBase** with
+  its tagline, never shorten to "GBase" (Task 39). The official
+  IP India trademark search is still owed (it is OTP-gated);
+  registry/domain/GitHub availability remains unverified and
+  nothing is registered.
+
+### Known issues carried out of Wave 5
+
+- Keep-alive poisoning bug in the server, found by Task 35,
+  documented then; fixed in Wave 6 Task 42.
+- Canonical server had no `message_hi` in errors (fixed in the
+  Task 38 copy, merged in Wave 6) and no files-total field.
+- Launch gate still not passed: identity under GitHub Kunal650
+  verified live, official name check, contact routes
+  (security + code of conduct), boss clean-clone re-run, Wave 5
+  merge, and first real GitHub Actions run are all still open.
+- Version label stayed `0.2.0` through all of Wave 5 despite the
+  changes above — recorded as a defect in `VERSIONING.md`.
+
+## Internal milestone 0.2.0 — Wave 4 canonical repo (Tasks 25–32, 2026-12-27)
+
+Ledger after Wave 4: 32/10,000 passed. Nothing pushed; no GitHub
+repo created.
+
+### Added
+
+- Canonical repo assembled locally: 69 files, one tree —
+  integration app + dashboard pages merged (shell replaced), repo
+  pack, Hindi docs, templates, both SDKs, ledger tooling, public
+  ledger seeded through Task 24 with generated board (24/10,000 at
+  assembly, 0 users, ₹0/₹0), open-books opening entry (Task 25;
+  boss re-ran app tests 16/16, ledger verify OK, 24 entries,
+  chain intact).
+- Rate limiting + session idle timeout module (Task 27, 21/21),
+  audit log module (Task 28, 23/23), jobs/cron SQLite persistence
+  with crash recovery (Task 29, 17/17) — built and proven as
+  modules; wiring into the app happened in Wave 5.
+- HTTPS/reverse-proxy guide + Hindi suraksha (security) page
+  (Task 31, claim check clean).
+- Open-books + weekly-report generator (Task 32, 39/39): revenue
+  ₹0, cost ₹0, users 0, hash-chained, PII blocked, board numbers
+  derived, never typed.
+
+### Fixed (security-audit findings from Task 24)
+
+- **H3** — ledger secret scanner could be exempted by text inside
+  the scanned entry itself. Fixed (Task 26, 61/61): ledger entries
+  can never exempt themselves; exemptions narrowed to a named
+  pattern + recorded reason in docs/tests only.
+- **M3** — extracted zips were unquota'd and never cleaned (disk
+  could be filled by repeat extraction). Fixed with quota-charged
+  extracts and TTL cleanup (Task 30, 56/56).
+- **M2 (storage half)** — storage lock was held across upload
+  streaming, so one slow upload blocked file operations. Lock
+  scope narrowed; quota exact under races (Task 30).
+
+### Known issues / honest limits from Wave 4
+
+- **Launch gate NOT passed** (10 boxes ticked, 20 open at
+  assembly). Blockers named then: identity, name availability,
+  contact routes, scanner not clean (23 findings — every one
+  verified fake/demo, no real secret), CI missing, boss
+  clean-clone re-run. Nothing was pushed to hide any of this.
+- Dashboard↔API mismatches found during assembly and fixed in the
+  client, documented honestly: no backup download route existed
+  yet (added Wave 5), server sent no `message_hi` yet, SDK live
+  conformance still owed (done Wave 5), and the board's
+  first-attempt 100% figure was a seeding artefact, caveated.
+- A live probe found the reverse-proxy loopback bind blocked by
+  the Host check; trusted-proxy fix was owed to Wave 5 (done,
+  Task 34).
+
+## Internal milestone 0.2.0 — Wave 3 integration (Tasks 17–24, 2026-12-27)
+
+Ledger after Wave 3: 24/10,000 passed. Version label in code became
+`0.2.0` at Task 17. Nothing published, pushed, or spent.
+
+### Added
+
+- **GharBase runs as one app** (Task 17, boss re-ran 16/16 tests).
+  One command (`python3 -m gharbase serve --data ./data`),
+  offline, binds `127.0.0.1` by default. Proven end to end: fresh
+  folder → first-admin setup with one-time token → login → create
+  table → insert row → upload file → live SSE event → backup →
+  restore into a fresh folder → login → rows and file present.
+  Denials proven: unauthenticated access, CSRF/Origin mismatch,
+  cross-owner rows/files/SSE, actor spoofing, script upload.
+- Dashboard pages: login, tables CRUD UI, Hindi-first (Task 18,
+  75/75 static checks, zero HTML-string rendering). Live-API
+  verification was still owed at that point; pages were merged
+  into the canonical repo in Wave 4.
+- JavaScript SDK (Task 19, 32/32) and Python SDK (Task 20, 19/19),
+  both labelled `0.1.0`. They defined the HTTP contract; live
+  conformance was still owed — and Wave 5 later found both
+  effectively unusable live before fixes. Recorded here so the
+  Wave 3 test counts are not read as more than they were.
+- API-keys module: hashed, scoped, rate-limited (Task 21, 35/35).
+  Not wired into the app until Wave 5.
+- Example templates — kirana dukaan, school, NGO — validated
+  against the real table API with permission probes; seed data
+  labelled fake (Task 22).
+- Hindi docs: shuruaat (getting started), backup, suraksha, FAQ —
+  4,231 words, claim checker 0 forbidden phrases (Task 23).
+
+### Security
+
+- **Full security audit of the Wave 2 code published** (Task 24):
+  20 findings — 0 critical, 4 high, 10 medium, 6 low. The verdict
+  in plain words: module-level engineering was strong, but the
+  system was not safe to integrate or expose yet. The four highs:
+  - **H1** backup included secrets by default (config, session
+    hashes, setup tokens);
+  - **H2** public-bind gate checked a different admin password
+    than the login system;
+  - **H3** ledger scanner could be exempted by text inside the
+    scanned entry;
+  - **H4** restore/verify size caps trusted the manifest, not the
+    actual bytes.
+  Mediums included scanner false positives blocking the project's
+  own tree (M1, 42 findings), auth lock held across scrypt (M2),
+  unquota'd extracts (M3), job timeout not stopping the job (M4),
+  HTTP keep-alive desync on unread bodies (M5), self-asserted
+  config trust flags (M6, M7), sessions without idle timeout (M8),
+  restored-file permissions (M9), and ledger append not
+  concurrency-safe (M10). Lows L1–L6 included a cross-owner
+  existence oracle via unique columns and a stale placeholder
+  board. The never-ship checklist scored honestly at 2 met /
+  13 partial / 4 missing before integration fixes.
+- **H1, H2, H4 fixed inside integration (Task 17), with tests:**
+  backup excludes config by default and scrubs live sessions/setup
+  tokens from the snapshot (test proves the secret and session
+  token appear nowhere in archive bytes); one credential system —
+  the config admin password and strong-flag were deleted, public
+  bind requires a real strong auth admin; restore/verify cap
+  actual decompressed bytes while streaming.
+- H3 and mediums became Wave 4 fix tasks (see Wave 4 entry).
+  Findings with no fix recorded in the Wave 4–5 reports — M4 job
+  timeout, M9 restore permissions, M10 ledger concurrency, and
+  lows L1–L5 — remained open at Wave 3; all were closed or
+  honestly documented in Wave 7 Task 54 (see Wave 7 entry).
+  M5's keep-alive family resurfaced as the Wave 5 keep-alive
+  poisoning bug, fixed in Wave 6 Task 42.
+
+### Known issues carried out of Wave 3
+
+- Dashboard in the app was still the Wave 2 shell; board numbers
+  were labelled placeholders; API keys not wired; jobs in-memory;
+  no audit log, session idle timeout, or HTTP rate limits yet;
+  backup not encrypted (Python stdlib has no AEAD cipher, and
+  crypto is never hand-rolled — labelled in the product);
+  single process; TLS only with a supplied cert/key.
+
+## Internal milestone 0.1.0 — Wave 2 modules (Tasks 9–16, 2026-12-27)
+
+Ledger after Wave 2: 16/10,000 passed. Boss personally re-ran every
+suite: 177/177 tests pass (39 ledger + 20 core + 25 auth + 28 db +
+38 storage + 12 realtime/jobs + 15 backup; repo pack verified by
+file count, JSONL parse, and forbidden-claims grep). Nothing
+published, pushed, or spent. **No runnable release was claimed** —
+modules were proven alone, not yet integrated.
+
+### Added
+
+- Ledger tooling (Task 9): append-only JSONL + SHA-256 hash chain,
+  generated LEDGER/BOARD (hand-edited numbers caught by `--check`),
+  secret/PII scanner, seeded with real Wave 1 entries. Tampering
+  breaks the chain; corrections can move the count down.
+- Core server skeleton (Task 10, labelled `0.1.0`): one command,
+  Hindi/Hinglish/English dashboard shell, default bind
+  `127.0.0.1`, public bind refused without a strong admin password,
+  security headers, honest-board placeholders labelled as
+  placeholders.
+- Auth module (Task 11): scrypt password hashing, no default
+  credentials (one-time setup token for first admin), hashed
+  revocable sessions, rate-limit lockout, byte-level proof that no
+  plaintext secrets sit in the DB.
+- Database/table API module (Task 12): deny-by-default tables,
+  owner filtering in the query layer (cross-owner access fails as
+  NotFound), parameterised SQL only, identifier allowlists.
+- Upload jail (Task 13): magic-byte verification, renamed
+  script/HTML/SVG rejected, quotas, traversal/zip-slip defences,
+  owner checks.
+- Realtime + jobs (Task 14): SSE event bus, admin-registered jobs
+  only (no shell/eval path), retry/backoff/dead-letter, cron
+  scheduler.
+- Repo launch pack drafts (Task 15): honest README, MIT licence,
+  contributing/security/code-of-conduct, decision log including
+  the rename below, launch-gate checklist — marked NOT PASSED,
+  nothing pushed.
+- Backup/export/restore (Task 16): manifest hashes,
+  verify-before-restore, tamper detection, honest not-encrypted
+  labelling.
+
+### Known issues carried out of Wave 2
+
+- HTTP-layer pieces still owed: cookie flags/CSRF/CORS, actor built
+  only from authenticated session, upload rate limiting, SSE
+  permission checks, jobs persistence, backup default exclusions
+  for secrets, generated board wired into dashboard. Several of
+  these became the Task 24 audit findings in Wave 3.
+
+## Wave 1 — foundation reports, no code release (Tasks 1–8, 2026-12-27)
+
+Ledger after Wave 1: 8/10,000 passed. All 8 reports boss-checked.
+Nothing published, pushed, or spent.
+
+### Added (decisions, recorded in the decision log)
+
+- Stack locked: Python standard library only, zero runtime
+  dependencies — threaded `http.server`, SQLite, jailed filesystem
+  storage, SSE realtime, in-process jobs/cron, vanilla Hindi
+  dashboard, one process, one command, fully offline. MVP proof:
+  Wi-Fi off → Hindi admin setup → table CRUD via dashboard + API
+  key → file upload → live SSE update → cron backup → export zip
+  restores clean. Any internet need = MVP failure.
+- Honest difference recorded: no single feature is new. PocketBase
+  already covers single-binary + SQLite + MIT. The only defensible
+  edge is the combination — Hindi/Hinglish-first non-expert UX,
+  offline old-laptop operation without Docker, India-shaped
+  templates, plain-format owner backup, and the public
+  10,000-task ledger. Twelve never-make claims recorded (for
+  example, claims of being the earliest or the sole option in this
+  space are false and banned in docs by the claim checker).
+- 10,000-task decomposition verified to sum to exactly 10,000
+  (boss re-ran the arithmetic), with anti-padding rules: rework
+  and retries never increment the count, meta-work capped,
+  quarterly padding audit with public de-counting. Honest pace:
+  1–2 waves a day means years; no finish date promised.
+- Transparency system designed: append-only JSONL source of truth,
+  generated ledger/board/reports, SHA-256 hash chain, corrections
+  as new entries that can move the count down, privacy line, and a
+  secret/PII scanner before any public push.
+- Security rules locked: crypto is never hand-rolled
+  (`hashlib.scrypt`, `secrets` tokens, hashed sessions); no
+  default credentials; default bind `127.0.0.1`; public bind
+  refused with a weak admin password; deny-by-default tables;
+  upload jail with magic-byte checks; rate limits; public signup
+  off by default. Honest gap recorded: stdlib has no AEAD/Ed25519,
+  so encrypted backups and signed updates need one declared,
+  vetted dependency or do not ship. A 20-item never-ship-without
+  gate was set for the first public demo.
+- Money route recorded honestly: software MIT-licensed; sell work
+  only, and only after MVP + restore proof + free pilots. No
+  income promised; earnings reported plainly, including zero.
+- Quality gates locked: no brief with a checkable outcome = no
+  work; workers never pass themselves; max 2 rework cycles then
+  REJECT; security or fake-evidence failure = automatic REJECT;
+  pilot first; failures stay public. Task 100 is the public MVP
+  demo gate — recorded BLOCKED honestly if gates fail, never
+  faked.
+
+### Changed / rejected
+
+- **Name "NeenvCloud" REJECTED → renamed GharBase** (Task 6). An
+  exact-name Neenv Cloud Services (Gurugram) and a near-identical
+  NeevCloud with a registered India Class 42 mark already exist in
+  this space. GharBase had no exact-name product in search;
+  registry/domain/GitHub availability was and remains unverified,
+  nothing registered. Wave 1 reports written before the rename
+  still say NeenvCloud and are kept as-is for transparency.

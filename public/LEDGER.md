@@ -1,0 +1,655 @@
+# Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
+
+Honest board: **133 / 10,000 tasks passed (1.33%) · 0 users · Revenue ₹0 · Cost ₹0**
+Updated: 2026-12-27 (IST)
+
+Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
+
+| Task | Role | Brief | Artifact | Boss verdict | Date |
+|---:|---|---|---|---|---|
+| 1 | Competitor analyst | Map Supabase/Appwrite/Firebase/PocketBase; find honest difference | wave1/task01-competitors.md | PASS | 2026-12-27 |
+| 2 | Architect | Architecture + MVP scope; runtime decision with evidence | wave1/task02-architecture.md | PASS | 2026-12-27 |
+| 3 | Planner | Verify/revise 10,000-task decomposition; anti-padding rules | wave1/task03-decomposition.md | PASS | 2026-12-27 |
+| 4 | Transparency designer | Public ledger/board/decision-log/weekly-report system | wave1/task04-transparency.md | PASS | 2026-12-27 |
+| 5 | Security engineer | Threat model; auth/crypto/upload/abuse design rules | wave1/task05-security.md | PASS | 2026-12-27 |
+| 6 | Name checker | NeenvCloud conflict search + alternatives; no registration — name REJECTED \(exact-name and registered-mark conflicts in India\), renamed GharBase | wave1/task06-name.md | PASS | 2026-12-27 |
+| 7 | Money analyst | Honest earning route + $300/month math; no promises | wave1/task07-money.md | PASS | 2026-12-27 |
+| 8 | Quality lead | Boss quality gates + first-100-tasks roadmap | wave1/task08-quality-roadmap.md | PASS | 2026-12-27 |
+| 9 | Ledger engineer | Transparency ledger tooling \(JSONL, hash chain, generator, scanner\) | wave2/task09-ledger-tooling/ | PASS | 2026-12-27 |
+| 10 | Core engineer | Core server skeleton + Hindi dashboard shell | wave2/task10-core-server/ | PASS | 2026-12-27 |
+| 11 | Auth engineer | Auth module \(scrypt, hashed sessions, rate limit\) | wave2/task11-auth/ | PASS | 2026-12-27 |
+| 12 | Database engineer | Database/table-API module \(deny-by-default, owner filter\) | wave2/task12-db-api/ | PASS | 2026-12-27 |
+| 13 | Storage engineer | Upload-jail module \(magic bytes, quotas, traversal defence\) | wave2/task13-storage/ | PASS | 2026-12-27 |
+| 14 | Realtime engineer | SSE event bus + job queue + scheduler | wave2/task14-realtime-jobs/ | PASS | 2026-12-27 |
+| 15 | Repo packager | Repo launch pack drafts \(no push\) | wave2/task15-repo-pack/ | PASS | 2026-12-27 |
+| 16 | Backup engineer | Backup/export/restore with manifest hashes — backup not encrypted \(stdlib gap\), labelled honestly | wave2/task16-backup/ | PASS | 2026-12-27 |
+| 17 | Integration engineer | Integration app\: all modules wired, one command, e2e test | wave3/task17-integration/ | PASS | 2026-12-27 |
+| 18 | Dashboard engineer | Dashboard pages \(login, tables CRUD UI, Hindi-first\) — live-API verification still owed at PASS, merged in Task 25 | wave3/task18-dashboard/ | PASS | 2026-12-27 |
+| 19 | SDK engineer | JavaScript SDK \(zero dependency\) — live-server conformance still owed at PASS \(see Task 35\) | wave3/task19-js-sdk/ | PASS | 2026-12-27 |
+| 20 | SDK engineer | Python SDK \(stdlib only\) — live-server conformance still owed at PASS \(see Task 35\) | wave3/task20-python-sdk/ | PASS | 2026-12-27 |
+| 21 | Auth engineer | API keys module \(hashed, scopes, rate limit\) — not yet wired into the app at PASS \(wired in Task 33\) | wave3/task21-api-keys/ | PASS | 2026-12-27 |
+| 22 | Template builder | Example templates\: kirana, school, NGO | wave3/task22-templates/ | PASS | 2026-12-27 |
+| 23 | Docs writer | Hindi docs\: shuruaat, backup, suraksha, FAQ | wave3/task23-docs/ | PASS | 2026-12-27 |
+| 24 | Security auditor | Security audit of Wave 2 code — 20 findings \(0 critical, 4 high, 10 medium, 6 low\), published in full; fixes became Wave 4 tasks | wave3/task24-security-audit/ | PASS | 2026-12-27 |
+| 25 | Repo assembler | Canonical repo assembly \(app+dashboard+docs+templates+SDKs\), scan, no push — LAUNCH GATE NOT PASSED, scanner 23 verified-fake findings, nothing pushed | wave4/task25-canonical-repo/ | PASS | 2026-12-27 |
+| 26 | Security engineer | Fix audit H3 scanner self-exemption + false positives | wave4/task26-scanner-fix/ | PASS | 2026-12-27 |
+| 27 | Security engineer | Rate limiting + session idle timeout | wave4/task27-rate-limit/ | PASS | 2026-12-27 |
+| 28 | Platform engineer | Audit log module | wave4/task28-audit-log/ | PASS | 2026-12-27 |
+| 29 | Platform engineer | Jobs/cron SQLite persistence | wave4/task29-jobs-persistence/ | PASS | 2026-12-27 |
+| 30 | Storage engineer | Fix extract quota + storage lock scope \(audit M2/M3\) | wave4/task30-storage-fix/ | PASS | 2026-12-27 |
+| 31 | Docs writer | HTTPS/reverse-proxy guide + Hindi security page — live probe found reverse-proxy loopback bind blocked, trusted-proxy fix owed Wave 5 | wave4/task31-https-guide/ | PASS | 2026-12-27 |
+| 32 | Transparency engineer | Weekly report generator + open-books module | wave4/task32-open-books/ | PASS | 2026-12-27 |
+| 33 | Integration engineer | Wire API keys + rate limit + audit log + jobs persistence into canonical app | wave5/task33-wiring/ | PASS | 2026-12-27 |
+| 34 | Security engineer | Trusted-proxy/allowed-host fix for reverse-proxy HTTPS | wave5/task34-trusted-proxy/ | PASS | 2026-12-27 |
+| 35 | SDK engineer | SDK live conformance vs real server \(JS + Python\) — both SDKs effectively unusable live before fixes \(CSRF, cookie jar, upload format, routes, filters\); keep-alive poisoning bug documented | wave5/task35-sdk-conformance/ | PASS | 2026-12-27 |
+| 36 | Release engineer | Scanner-clean canonical repo + CI workflow — first real GitHub Actions run still owed \(no repo yet\) | wave5/task36-ci-scanner/ | PASS | 2026-12-27 |
+| 37 | Dashboard engineer | Dashboard live QA + pagination/search — 12 bugs found and fixed; real-browser/phone click test owed | wave5/task37-dashboard-qa/ | PASS | 2026-12-27 |
+| 38 | Platform engineer | Backup download route + restore UI + Hindi server errors | wave5/task38-backup-ui/ | PASS | 2026-12-27 |
+| 39 | Name checker | GharBase deep availability check \(GitHub/domain/trademark\) — keep with tagline qualifier, never shorten to GBase; IP India official search still owed | wave5/task39-name-deep-check/ | PASS | 2026-12-27 |
+| 40 | Pilot lead | First-pilot readiness\: installer/doctor, demo data, Hindi pilot checklist — pilot not started, users 0 | wave5/task40-pilot-readiness/ | PASS | 2026-12-27 |
+| 41 | Merge engineer | Merge Wave 5 branches into canonical repo v2, full suite green | wave6/task41-merge-v2/ | PASS | 2026-12-27 |
+| 42 | Platform engineer | Fix keep-alive poisoning server bug + regression test | wave6/task42-keepalive-fix/ | PASS | 2026-12-27 |
+| 43 | Transparency engineer | App board generated from ledger + open-books \(no placeholder\) | wave6/task43-board-wiring/ | PASS | 2026-12-27 |
+| 44 | Release engineer | Clean-clone gate rehearsal\: doctor, demo, CI steps, launch-gate update | wave6/task44-clean-clone/ | PASS | 2026-12-27 |
+| 45 | Community lead | Contact routes + security reporting pack \(no invented address\) | wave6/task45-contact-routes/ | PASS | 2026-12-27 |
+| 46 | Docs writer | Release notes, versioning, changelog, Hindi upgrade guide | wave6/task46-release-notes/ | PASS | 2026-12-27 |
+| 47 | Performance engineer | Load smoke\: concurrency, big-table pagination, uploads measured | wave6/task47-load-smoke/ | PASS | 2026-12-27 |
+| 48 | Transparency engineer | Weekly report \#1 from real ledger/books + board sync to Task 40 | wave6/task48-weekly-report/ | PASS | 2026-12-27 |
+| 49 | Merge engineer | Merge v4 predecessor\: canonical repo v3, Wave 6 branches merged, board 48 | wave7/task49-merge-v3/ | PASS | 2026-12-27 |
+| 50 | Auth engineer | Login-stall fix\: scrypt outside lock, session validate without write-per-request | wave7/task50-login-stall/ | PASS | 2026-12-27 |
+| 51 | Platform engineer | Table lock granularity\: reads not blocked by writes, measured | wave7/task51-lock-split/ | PASS | 2026-12-27 |
+| 52 | Database engineer | Indexes for search/sort + deep pagination fix, measured | wave7/task52-indexes/ | PASS | 2026-12-27 |
+| 53 | Storage engineer | Upload streaming, fast validation, clean over-cap 413 | wave7/task53-upload-stream/ | PASS | 2026-12-27 |
+| 54 | Security engineer | Close remaining audit findings M4/M9/M10/L1-L5 | wave7/task54-audit-close/ | PASS | 2026-12-27 |
+| 55 | Release engineer | Privacy page, decisions generator sync, launch-gate burn-down | wave7/task55-gate-burndown/ | PASS | 2026-12-27 |
+| 56 | Ops engineer | Old-laptop profile\: startup, disk-full, resource limits, Hindi ops guide | wave7/task56-old-laptop/ | PASS | 2026-12-27 |
+| 57 | Merge engineer | Merge v4\: Wave 7 fixes into canonical v3, ledger to 56, full suite | wave8/task57-merge-v4/ | PASS | 2026-12-27 |
+| 58 | Release engineer | Boss clean-clone re-run pack on merged tree + launch decision draft | wave8/task58-clean-clone-v4/ | REJECT † | 2026-12-27 |
+| 59 | Auth engineer | Scrypt concurrency semaphore + memory guard | wave8/task59-scrypt-semaphore/ | PASS | 2026-12-27 |
+| 60 | Database engineer | Full-text search for contains queries, honest limits | wave8/task60-fts-search/ | PASS | 2026-12-27 |
+| 61 | Security engineer | Encrypted backup\: vetted-dependency decision + implementation or honest gate | wave8/task61-encrypted-backup/ | PASS | 2026-12-27 |
+| 62 | Dashboard engineer | Dashboard API-keys + jobs UI, Hindi-first | wave8/task62-dashboard-ui/ | PASS | 2026-12-27 |
+| 63 | Docs writer | Complete Hindi docs set, claim-checked | wave8/task63-hindi-docs/ | PASS | 2026-12-27 |
+| 64 | Pilot lead | Pilot outreach pack ready \(no outreach\)\: Hindi demo script, consent, feedback | wave8/task64-pilot-pack/ | PASS | 2026-12-27 |
+| 65 | Merge engineer | Merge v5\: Wave 8 work into canonical v4, ledger to 64, full suite | wave9/task65-merge-v5/ | PASS | 2026-12-27 |
+| 66 | Dashboard engineer | Encrypted backup dashboard + CLI wiring, lost-password warning | wave9/task66-enc-backup-ui/ | PASS | 2026-12-27 |
+| 67 | Dashboard engineer | Dashboard multi-term search UI | wave9/task67-search-ui/ | PASS | 2026-12-27 |
+| 68 | Platform engineer | Backup rate.db exclusion + version sync fixes \(rehearsal G3/G4\) | wave9/task68-backup-fixes/ | PASS | 2026-12-27 |
+| 69 | Security engineer | Second security audit\: red-team canonical v4 | wave9/task69-audit2/ | PASS | 2026-12-27 |
+| 70 | Accessibility engineer | Dashboard accessibility audit + fixes | wave9/task70-a11y/ | PASS | 2026-12-27 |
+| 71 | Templates engineer | Template expansion\: school, NGO, clinic \(fake data\) | wave9/task71-templates2/ | PASS | 2026-12-27 |
+| 72 | Community lead | Contributor pack\: dev setup Hindi+English, good-first-issues drafts | wave9/task72-contributor-pack/ | PASS | 2026-12-27 |
+| 73 | Security engineer | Audit2 H1+M17\: revocation means revocation \(rotate/restore\) | wave10/task73-revocation/ | PASS | 2026-12-27 |
+| 74 | Security engineer | Audit2 H2+M16\: SSE hidden-column leak + auth recheck/cap | wave10/task74-sse-leak/ | PASS | 2026-12-27 |
+| 75 | Auth engineer | Audit2 M1+M2+M3\: key caps, password change/logout-all, lockout honesty | wave10/task75-auth-hardening/ | PASS | 2026-12-27 |
+| 76 | Platform engineer | Audit2 M4+M14+M15\: proxy bind refuse, HEAD body, board cache | wave10/task76-platform-fixes/ | PASS | 2026-12-27 |
+| 77 | Platform engineer | Audit2 M5+M6+M7\: permission combo, zombie duplicate, poisoned schedule | wave10/task77-jobs-permissions/ | PASS | 2026-12-27 |
+| 78 | Transparency engineer | Audit2 M8-M13\: decision chain, truncation, ledger/books/scanner hardening | wave10/task78-transparency-hardening/ | PASS | 2026-12-27 |
+| 79 | Merge engineer | Merge v6\: Wave 9 work into canonical v5, ledger to 72, full suite | wave10/task79-merge-v6/ | PASS | 2026-12-27 |
+| 80 | Security engineer | Audit2 Low findings hardening bundle | wave10/task80-low-hardening/ | PASS | 2026-12-27 |
+| 81 | Merge engineer | Merge v7\: Audit2 fixes into canonical v6, ledger to 80, full suite | wave11/task81-merge-v7/ | PASS | 2026-12-27 |
+| 82 | Release engineer | Clean-clone re-run on v7 + launch-gate update | wave11/task82-clean-clone-v7/ | REJECT † | 2026-12-27 |
+| 83 | Release engineer | Version 0.3.0 bump + release notes sync | wave11/task83-version-030/ | PASS | 2026-12-27 |
+| 84 | Transparency engineer | Weekly report \#2 + board sync | wave11/task84-weekly2/ | REJECT † | 2026-12-27 |
+| 85 | QA engineer | Real-browser dashboard test pack, honest limits | wave11/task85-browser-test/ | PASS | 2026-12-27 |
+| 86 | Docs writer | LAN/phone access Hindi guide + simulation test | wave11/task86-lan-guide/ | PASS | 2026-12-27 |
+| 87 | Dashboard engineer | Backup schedule + retention UI | wave11/task87-backup-schedule-ui/ | PASS | 2026-12-27 |
+| 88 | Release engineer | Launch pack\: Kunal one-sitting checklist | wave11/task88-launch-pack/ | PASS | 2026-12-27 |
+| 89 | Merge engineer | Merge v8\: Wave 11 branches + F1 fix, ledger to 88 | wave12/task89-merge-v8/ | PASS | 2026-12-27 |
+| 90 | Release engineer | Boss clean-clone re-run on newest canonical | wave12/task90-clean-clone/ | PASS | 2026-12-27 |
+| 91 | Dashboard engineer | Password-change + logout-all UI | wave12/task91-password-ui/ | PASS | 2026-12-27 |
+| 92 | Auth engineer | TOTP MFA build, stdlib only | wave12/task92-totp-mfa/ | PASS | 2026-12-27 |
+| 93 | Platform engineer | Email/OTP local outbox abstraction | wave12/task93-email-outbox/ | PASS | 2026-12-27 |
+| 94 | Storage engineer | Image preview metadata, honest limits | wave12/task94-file-preview/ | PASS | 2026-12-27 |
+| 95 | Dashboard engineer | CSV import Hindi UI | wave12/task95-csv-import/ | PASS | 2026-12-27 |
+| 96 | Auditor | Task-100 gate readiness audit | wave12/task96-gate-audit/ | PASS | 2026-12-27 |
+| 97 | Merge engineer | Merge v9\: Wave 12 branches, ledger to 96 | wave13/task97-merge-v9/ | PASS | 2026-12-27 |
+| 98 | Release engineer | Gate doc fixes + decision D-0010 draft | wave13/task98-gate-docs/ | PASS | 2026-12-27 |
+| 99 | QA engineer | Final clean-clone + browser re-run | wave13/task99-final-qa/ | PASS | 2026-12-27 |
+| 100 | Boss gate | Task-100 public MVP demo gate verdict, honest | wave13/task100-demo-gate/ | BLOCKED | 2026-12-27 |
+| 101 | Dashboard engineer | MFA dashboard UI | wave13/task101-mfa-ui/ | PASS | 2026-12-27 |
+| 102 | SDK engineer | SDK MFA second step | wave13/task102-sdk-mfa/ | PASS | 2026-12-27 |
+| 103 | Platform engineer | Formula-safe CSV export | wave13/task103-csv-export/ | PASS | 2026-12-27 |
+| 104 | Transparency engineer | Weekly W53 final prep | wave13/task104-weekly-w53/ | REJECT † | 2026-12-27 |
+| 105 | Merge engineer | Merge v10\: Wave 13 branches + BLOCKED entry | wave14/task105-merge-v10/ | PASS | 2026-12-27 |
+| 106 | QA engineer | Clean-clone newest canonical | wave14/task106-clean-clone/ | PASS | 2026-12-27 |
+| 107 | Transparency engineer | Decision D-0010 append after boss review | wave14/task107-d0010/ | REJECT † | 2026-12-27 |
+| 108 | Pilot engineer | Demo rehearsal pack refresh | wave14/task108-demo-rehearsal/ | PASS | 2026-12-27 |
+| 109 | Platform engineer | Hooks/functions safe design + build | wave14/task109-hooks/ | PASS | 2026-12-27 |
+| 110 | Database engineer | Relations/foreign keys | wave14/task110-relations/ | PASS | 2026-12-27 |
+| 111 | Search engineer | Hindi search synonyms/stemming lite | wave14/task111-hindi-search/ | PASS | 2026-12-27 |
+| 112 | Auditor | Audit3 scope + threat refresh | wave14/task112-audit3-scope/ | PASS | 2026-12-27 |
+| 113 | Merge engineer | Merge v11\: Wave 14 branches | wave15/task113-merge-v11/ | PASS | 2026-12-27 |
+| 114 | Auditor | Audit3 run on newest canonical | wave15/task114-audit3/ | PASS | 2026-12-27 |
+| 115 | QA engineer | Clean-clone newest canonical | wave15/task115-clean-clone/ | PASS | 2026-12-27 |
+| 116 | Dashboard engineer | Reference picker UI | wave15/task116-reference-picker/ | PASS | 2026-12-27 |
+| 117 | Platform engineer | Webhook outbox, SSRF-safe | wave15/task117-webhooks/ | PASS | 2026-12-27 |
+| 118 | Dashboard engineer | Scheduled Hindi reports | wave15/task118-scheduled-reports/ | PASS | 2026-12-27 |
+| 119 | Ops engineer | Backup copy to second folder guide+tool | wave15/task119-backup-copy/ | PASS | 2026-12-27 |
+| 120 | Auditor | Padding audit\: first 111 tasks | wave15/task120-padding-audit/ | PASS | 2026-12-27 |
+| 122 | Security engineer | Audit3 H1\: OTP out of CLI backup | wave16/task122-audit3-h1/ | PASS | 2026-12-27 |
+| 123 | Auth engineer | Audit3 MFA restore/reset semantics | wave16/task123-audit3-mfa/ | PASS | 2026-12-27 |
+| 124 | Platform engineer | Audit3 SMTP TLS + OTP lock | wave16/task124-audit3-smtp/ | PASS | 2026-12-27 |
+| 125 | Platform engineer | Audit3 CSV jail + retention scope | wave16/task125-audit3-csv/ | PASS | 2026-12-27 |
+| 126 | Security engineer | Audit3 branch Mediums hooks/relations/search | wave16/task126-audit3-branch/ | PASS | 2026-12-27 |
+| 127 | Security engineer | Audit3 Low bundle | wave16/task127-audit3-low/ | PASS | 2026-12-27 |
+| 128 | Auditor | Re-audit canonical after fixes | wave16/task128-reaudit/ | PASS | 2026-12-27 |
+| 130 | Auditor | Re-audit Audit3 closure on v13 | wave17/task130-reaudit-v13/ | PASS | 2026-12-27 |
+| 132 | SDK engineer | SDK relations/search\_hi/webhooks | wave17/task132-sdk-new/ | PASS | 2026-12-27 |
+| 133 | Template engineer | Templates v2 with relations | wave17/task133-templates-v2/ | PASS | 2026-12-27 |
+| 134 | Docs writer | Hindi docs complete refresh | wave17/task134-hindi-docs/ | PASS | 2026-12-27 |
+| 135 | QA engineer | Fuzzing harness | wave17/task135-fuzzing/ | PASS | 2026-12-27 |
+| 136 | QA engineer | Load test v2 | wave17/task136-load-v2/ | PASS | 2026-12-27 |
+| 138 | Auditor | Re-audit Audit3 closure on v13+ | wave18/task138-reaudit/ | PASS | 2026-12-27 |
+| 139 | Platform engineer | Fresh-connection fd leak fix | wave18/task139-fd-leak/ | PASS | 2026-12-27 |
+| 140 | Platform engineer | search\_hi performance | wave18/task140-search-hi-perf/ | PASS | 2026-12-27 |
+| 141 | Platform engineer | Nagle floor fix + remeasure | wave18/task141-nagle/ | PASS | 2026-12-27 |
+| 142 | Platform engineer | Webhook retry audit fix | wave18/task142-webhook-audit/ | PASS | 2026-12-27 |
+| 144 | Docs writer | Pilot demo refresh v13 | wave18/task144-pilot-demo/ | PASS | 2026-12-27 |
+
+## Entry history (tasks with more than one entry)
+
+### Task 41 — standing state: PASS
+
+- `L-000041` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000042` 2026-12-27 · attempt 1 · PASS
+
+### Task 42 — standing state: PASS
+
+- `L-000043` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000044` 2026-12-27 · attempt 1 · PASS
+
+### Task 43 — standing state: PASS
+
+- `L-000045` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000046` 2026-12-27 · attempt 1 · PASS
+
+### Task 44 — standing state: PASS
+
+- `L-000047` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000048` 2026-12-27 · attempt 1 · PASS
+
+### Task 45 — standing state: PASS
+
+- `L-000049` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000050` 2026-12-27 · attempt 1 · PASS
+
+### Task 46 — standing state: PASS
+
+- `L-000051` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000052` 2026-12-27 · attempt 1 · PASS
+
+### Task 47 — standing state: PASS
+
+- `L-000053` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000054` 2026-12-27 · attempt 1 · PASS
+
+### Task 48 — standing state: PASS
+
+- `L-000055` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000056` 2026-12-27 · attempt 1 · PASS
+
+### Task 49 — standing state: PASS
+
+- `L-000057` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000058` 2026-12-27 · attempt 1 · PASS
+
+### Task 50 — standing state: PASS
+
+- `L-000059` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000060` 2026-12-27 · attempt 1 · PASS
+
+### Task 51 — standing state: PASS
+
+- `L-000061` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000062` 2026-12-27 · attempt 1 · PASS
+
+### Task 52 — standing state: PASS
+
+- `L-000063` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000064` 2026-12-27 · attempt 1 · PASS
+
+### Task 53 — standing state: PASS
+
+- `L-000065` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000066` 2026-12-27 · attempt 1 · PASS
+
+### Task 54 — standing state: PASS
+
+- `L-000067` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000068` 2026-12-27 · attempt 1 · PASS
+
+### Task 55 — standing state: PASS
+
+- `L-000069` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000070` 2026-12-27 · attempt 1 · PASS
+
+### Task 56 — standing state: PASS
+
+- `L-000071` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000072` 2026-12-27 · attempt 1 · PASS
+
+### Task 57 — standing state: PASS
+
+- `L-000073` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000074` 2026-12-27 · attempt 1 · PASS
+
+### Task 58 — standing state: REJECT
+
+- `L-000075` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000076` 2026-12-27 · attempt 1 · PASS
+- `L-000201` 2026-12-27 · attempt 1 · CORRECTION of L-000076 → verdict revised to REJECT — De-counted per Task 120 padding audit\: repeat clean-clone verification on the wrong tree \(v3\), superseded by later rehearsals; verification does not increment the count. Not a quality rejection of the rehearsal itself.
+
+### Task 59 — standing state: PASS
+
+- `L-000077` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000078` 2026-12-27 · attempt 1 · PASS
+
+### Task 60 — standing state: PASS
+
+- `L-000079` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000080` 2026-12-27 · attempt 1 · PASS
+
+### Task 61 — standing state: PASS
+
+- `L-000081` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000082` 2026-12-27 · attempt 1 · PASS
+
+### Task 62 — standing state: PASS
+
+- `L-000083` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000084` 2026-12-27 · attempt 1 · PASS
+
+### Task 63 — standing state: PASS
+
+- `L-000085` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000086` 2026-12-27 · attempt 1 · PASS
+
+### Task 64 — standing state: PASS
+
+- `L-000087` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000088` 2026-12-27 · attempt 1 · PASS
+
+### Task 65 — standing state: PASS
+
+- `L-000089` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000090` 2026-12-27 · attempt 1 · PASS
+
+### Task 66 — standing state: PASS
+
+- `L-000091` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000092` 2026-12-27 · attempt 1 · PASS
+
+### Task 67 — standing state: PASS
+
+- `L-000093` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000094` 2026-12-27 · attempt 1 · PASS
+
+### Task 68 — standing state: PASS
+
+- `L-000095` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000096` 2026-12-27 · attempt 1 · PASS
+
+### Task 69 — standing state: PASS
+
+- `L-000097` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000098` 2026-12-27 · attempt 1 · PASS
+
+### Task 70 — standing state: PASS
+
+- `L-000099` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000100` 2026-12-27 · attempt 1 · PASS
+
+### Task 71 — standing state: PASS
+
+- `L-000101` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000102` 2026-12-27 · attempt 1 · PASS
+
+### Task 72 — standing state: PASS
+
+- `L-000103` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000104` 2026-12-27 · attempt 1 · PASS
+
+### Task 73 — standing state: PASS
+
+- `L-000105` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000106` 2026-12-27 · attempt 1 · PASS
+
+### Task 74 — standing state: PASS
+
+- `L-000107` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000108` 2026-12-27 · attempt 1 · PASS
+
+### Task 75 — standing state: PASS
+
+- `L-000109` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000110` 2026-12-27 · attempt 1 · PASS
+
+### Task 76 — standing state: PASS
+
+- `L-000111` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000112` 2026-12-27 · attempt 1 · PASS
+
+### Task 77 — standing state: PASS
+
+- `L-000113` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000114` 2026-12-27 · attempt 1 · PASS
+
+### Task 78 — standing state: PASS
+
+- `L-000115` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000116` 2026-12-27 · attempt 1 · PASS
+
+### Task 79 — standing state: PASS
+
+- `L-000117` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000118` 2026-12-27 · attempt 1 · PASS
+
+### Task 80 — standing state: PASS
+
+- `L-000119` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000120` 2026-12-27 · attempt 1 · PASS
+
+### Task 81 — standing state: PASS
+
+- `L-000121` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000122` 2026-12-27 · attempt 1 · PASS
+
+### Task 82 — standing state: REJECT
+
+- `L-000123` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000124` 2026-12-27 · attempt 1 · PASS
+- `L-000202` 2026-12-27 · attempt 1 · CORRECTION of L-000124 → verdict revised to REJECT — De-counted per Task 120 padding audit\: brief was v7 but rehearsal ran on v6 and itself required a re-run; Task 90 did the actual v7 run. Repeat verification does not increment the count. Not a quality rejection.
+
+### Task 83 — standing state: PASS
+
+- `L-000125` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000126` 2026-12-27 · attempt 1 · PASS
+
+### Task 84 — standing state: REJECT
+
+- `L-000127` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000128` 2026-12-27 · attempt 1 · PASS
+- `L-000203` 2026-12-27 · attempt 1 · CORRECTION of L-000128 → verdict revised to REJECT — De-counted per Task 120 padding audit\: generated Weekly \#2 draft before its week started; the generator was already counted at Task 32 and regeneration is still owed. Generated output does not multiply. Not a quality rejection.
+
+### Task 85 — standing state: PASS
+
+- `L-000129` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000130` 2026-12-27 · attempt 1 · PASS
+
+### Task 86 — standing state: PASS
+
+- `L-000131` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000132` 2026-12-27 · attempt 1 · PASS
+
+### Task 87 — standing state: PASS
+
+- `L-000133` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000134` 2026-12-27 · attempt 1 · PASS
+
+### Task 88 — standing state: PASS
+
+- `L-000135` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000136` 2026-12-27 · attempt 1 · PASS
+
+### Task 89 — standing state: PASS
+
+- `L-000137` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000138` 2026-12-27 · attempt 1 · PASS
+
+### Task 90 — standing state: PASS
+
+- `L-000139` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000140` 2026-12-27 · attempt 1 · PASS
+
+### Task 91 — standing state: PASS
+
+- `L-000141` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000142` 2026-12-27 · attempt 1 · PASS
+
+### Task 92 — standing state: PASS
+
+- `L-000143` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000144` 2026-12-27 · attempt 1 · PASS
+
+### Task 93 — standing state: PASS
+
+- `L-000145` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000146` 2026-12-27 · attempt 1 · PASS
+
+### Task 94 — standing state: PASS
+
+- `L-000147` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000148` 2026-12-27 · attempt 1 · PASS
+
+### Task 95 — standing state: PASS
+
+- `L-000149` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000150` 2026-12-27 · attempt 1 · PASS
+
+### Task 96 — standing state: PASS
+
+- `L-000151` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000152` 2026-12-27 · attempt 1 · PASS
+
+### Task 97 — standing state: PASS
+
+- `L-000153` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000154` 2026-12-27 · attempt 1 · PASS
+
+### Task 98 — standing state: PASS
+
+- `L-000155` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000156` 2026-12-27 · attempt 1 · PASS
+
+### Task 99 — standing state: PASS
+
+- `L-000157` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000158` 2026-12-27 · attempt 1 · PASS
+
+### Task 100 — standing state: BLOCKED
+
+- `L-000159` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000160` 2026-12-27 · attempt 1 · BLOCKED — 10 PASS / 14 OPEN criteria; owner sitting required \(Kunal650 identity, trademark OTP, dedicated email, public repo, push/Actions, tag, launch decision\).
+
+### Task 101 — standing state: PASS
+
+- `L-000161` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000162` 2026-12-27 · attempt 1 · PASS
+
+### Task 102 — standing state: PASS
+
+- `L-000163` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000164` 2026-12-27 · attempt 1 · PASS
+
+### Task 103 — standing state: PASS
+
+- `L-000165` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000166` 2026-12-27 · attempt 1 · PASS
+
+### Task 104 — standing state: REJECT
+
+- `L-000167` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000168` 2026-12-27 · attempt 1 · PASS
+- `L-000204` 2026-12-27 · attempt 1 · CORRECTION of L-000168 → verdict revised to REJECT — De-counted per Task 120 padding audit\: same W53 generated draft already counted at Task 84; generated output does not multiply. Not a quality rejection.
+
+### Task 105 — standing state: PASS
+
+- `L-000169` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000170` 2026-12-27 · attempt 1 · PASS
+
+### Task 106 — standing state: PASS
+
+- `L-000171` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000172` 2026-12-27 · attempt 1 · PASS
+
+### Task 107 — standing state: REJECT
+
+- `L-000173` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000174` 2026-12-27 · attempt 1 · PASS
+- `L-000205` 2026-12-27 · attempt 1 · CORRECTION of L-000174 → verdict revised to REJECT — De-counted per Task 120 padding audit\: D-0010 draft was already counted at Task 98; draft-plus-append is micro-splitting below minimum task size. The decision entry itself stands. Not a quality rejection.
+
+### Task 108 — standing state: PASS
+
+- `L-000175` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000176` 2026-12-27 · attempt 1 · PASS
+
+### Task 109 — standing state: PASS
+
+- `L-000177` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000178` 2026-12-27 · attempt 1 · PASS
+
+### Task 110 — standing state: PASS
+
+- `L-000179` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000180` 2026-12-27 · attempt 1 · PASS
+
+### Task 111 — standing state: PASS
+
+- `L-000181` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000182` 2026-12-27 · attempt 1 · PASS
+
+### Task 112 — standing state: PASS
+
+- `L-000183` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000184` 2026-12-27 · attempt 1 · PASS
+
+### Task 113 — standing state: PASS
+
+- `L-000185` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000186` 2026-12-27 · attempt 1 · PASS
+
+### Task 114 — standing state: PASS
+
+- `L-000187` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000188` 2026-12-27 · attempt 1 · PASS
+
+### Task 115 — standing state: PASS
+
+- `L-000189` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000190` 2026-12-27 · attempt 1 · PASS
+
+### Task 116 — standing state: PASS
+
+- `L-000191` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000192` 2026-12-27 · attempt 1 · PASS
+
+### Task 117 — standing state: PASS
+
+- `L-000193` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000194` 2026-12-27 · attempt 1 · PASS
+
+### Task 118 — standing state: PASS
+
+- `L-000195` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000196` 2026-12-27 · attempt 1 · PASS
+
+### Task 119 — standing state: PASS
+
+- `L-000197` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000198` 2026-12-27 · attempt 1 · PASS
+
+### Task 120 — standing state: PASS
+
+- `L-000199` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000200` 2026-12-27 · attempt 1 · PASS
+
+### Task 122 — standing state: PASS
+
+- `L-000206` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000207` 2026-12-27 · attempt 1 · PASS
+
+### Task 123 — standing state: PASS
+
+- `L-000208` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000209` 2026-12-27 · attempt 1 · PASS
+
+### Task 124 — standing state: PASS
+
+- `L-000210` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000211` 2026-12-27 · attempt 1 · PASS
+
+### Task 125 — standing state: PASS
+
+- `L-000212` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000213` 2026-12-27 · attempt 1 · PASS
+
+### Task 126 — standing state: PASS
+
+- `L-000214` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000215` 2026-12-27 · attempt 1 · PASS
+
+### Task 127 — standing state: PASS
+
+- `L-000216` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000217` 2026-12-27 · attempt 1 · PASS
+
+### Task 128 — standing state: PASS
+
+- `L-000218` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000219` 2026-12-27 · attempt 1 · PASS
+
+### Task 130 — standing state: PASS
+
+- `L-000220` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000221` 2026-12-27 · attempt 1 · PASS
+
+### Task 132 — standing state: PASS
+
+- `L-000222` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000223` 2026-12-27 · attempt 1 · PASS
+
+### Task 133 — standing state: PASS
+
+- `L-000224` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000225` 2026-12-27 · attempt 1 · PASS
+
+### Task 134 — standing state: PASS
+
+- `L-000226` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000227` 2026-12-27 · attempt 1 · PASS
+
+### Task 135 — standing state: PASS
+
+- `L-000228` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000229` 2026-12-27 · attempt 1 · PASS
+
+### Task 136 — standing state: PASS
+
+- `L-000230` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000231` 2026-12-27 · attempt 1 · PASS
+
+### Task 138 — standing state: PASS
+
+- `L-000232` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000233` 2026-12-27 · attempt 1 · PASS
+
+### Task 139 — standing state: PASS
+
+- `L-000234` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000235` 2026-12-27 · attempt 1 · PASS
+
+### Task 140 — standing state: PASS
+
+- `L-000236` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000237` 2026-12-27 · attempt 1 · PASS
+
+### Task 141 — standing state: PASS
+
+- `L-000238` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000239` 2026-12-27 · attempt 1 · PASS
+
+### Task 142 — standing state: PASS
+
+- `L-000240` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000241` 2026-12-27 · attempt 1 · PASS
+
+### Task 144 — standing state: PASS
+
+- `L-000242` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000243` 2026-12-27 · attempt 1 · PASS
+
+† corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
+
+
+_Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._

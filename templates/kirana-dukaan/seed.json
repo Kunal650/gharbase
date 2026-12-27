@@ -1,0 +1,168 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real customer, phone number, or shop. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली ग्राहक, फ़ोन नंबर या दुकान नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "grahak": [
+      {
+        "full_name": "Ramesh Kumar (Demo)",
+        "grahak_code": "DEMO-G001",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "full_name": "Sunita Devi (Demo)",
+        "grahak_code": "DEMO-G002",
+        "is_active": true,
+        "phone": "9000000002"
+      }
+    ],
+    "orders": [
+      {
+        "fulfilment": "delivery",
+        "grahak_id": 1,
+        "items": [
+          {
+            "qty": 1,
+            "sku": "DEMO-ATTA-10KG"
+          },
+          {
+            "qty": 2,
+            "sku": "DEMO-CHINI-1KG"
+          }
+        ],
+        "ordered_on": "2026-12-26T09:30:00+05:30",
+        "payment_method": "upi",
+        "status": "mil_gaya",
+        "total_paise": 51000
+      },
+      {
+        "fulfilment": "pickup",
+        "grahak_id": 2,
+        "items": [
+          {
+            "qty": 2,
+            "sku": "DEMO-DOODH-500ML"
+          }
+        ],
+        "ordered_on": "2026-12-27T08:00:00+05:30",
+        "payment_method": "cash",
+        "status": "naya",
+        "total_paise": 5400
+      }
+    ],
+    "products": [
+      {
+        "category": "atta-chawal",
+        "is_active": true,
+        "mrp_paise": 45000,
+        "name_en": "Wheat Atta 10kg (Demo)",
+        "name_hi": "गेहूँ आटा 10 किलो (Demo)",
+        "price_paise": 42000,
+        "sku": "DEMO-ATTA-10KG",
+        "unit": "packet"
+      },
+      {
+        "category": "atta-chawal",
+        "is_active": true,
+        "mrp_paise": 4800,
+        "name_en": "Sugar 1kg (Demo)",
+        "name_hi": "चीनी 1 किलो (Demo)",
+        "price_paise": 4500,
+        "sku": "DEMO-CHINI-1KG",
+        "unit": "kg"
+      },
+      {
+        "category": "dal",
+        "is_active": true,
+        "mrp_paise": 17500,
+        "name_en": "Arhar Dal (Demo)",
+        "name_hi": "अरहर दाल (Demo)",
+        "price_paise": 16000,
+        "sku": "DEMO-DAL-ARHAR",
+        "unit": "kg"
+      },
+      {
+        "category": "doodh",
+        "is_active": true,
+        "mrp_paise": 2700,
+        "name_en": "Milk 500ml (Demo)",
+        "name_hi": "दूध 500 ml (Demo)",
+        "price_paise": 2700,
+        "sku": "DEMO-DOODH-500ML",
+        "unit": "packet"
+      },
+      {
+        "category": "ghar",
+        "is_active": false,
+        "mrp_paise": 4000,
+        "name_en": "Bathing Soap (Demo)",
+        "name_hi": "नहाने का साबुन (Demo)",
+        "price_paise": 3500,
+        "sku": "DEMO-SABUN",
+        "unit": "piece"
+      }
+    ],
+    "stock": [
+      {
+        "cost_paise": 38500,
+        "last_restocked_on": "2026-12-20T10:00:00+05:30",
+        "product_id": 1,
+        "quantity_on_hand": 24,
+        "reorder_level": 5,
+        "supplier_name": "Demo Supplier (nakli)"
+      },
+      {
+        "cost_paise": 4100,
+        "last_restocked_on": "2026-12-20T10:00:00+05:30",
+        "product_id": 2,
+        "quantity_on_hand": 48.5,
+        "reorder_level": 10,
+        "supplier_name": "Demo Supplier (nakli)"
+      },
+      {
+        "cost_paise": 14200,
+        "last_restocked_on": "2026-12-15T10:00:00+05:30",
+        "product_id": 3,
+        "quantity_on_hand": 3,
+        "reorder_level": 8,
+        "supplier_name": "Demo Supplier (nakli)"
+      },
+      {
+        "cost_paise": 2400,
+        "last_restocked_on": "2026-12-27T06:00:00+05:30",
+        "product_id": 4,
+        "quantity_on_hand": 40,
+        "reorder_level": 20,
+        "supplier_name": "Demo Dairy (nakli)"
+      }
+    ],
+    "udhaar_khata": [
+      {
+        "amount_paise": 45000,
+        "balance_after_paise": 45000,
+        "entry_on": "2026-12-10T18:00:00+05:30",
+        "entry_type": "udhaar",
+        "grahak_id": 1,
+        "note": "Demo entry — nakli"
+      },
+      {
+        "amount_paise": 20000,
+        "balance_after_paise": 25000,
+        "entry_on": "2026-12-18T18:00:00+05:30",
+        "entry_type": "jama",
+        "grahak_id": 1,
+        "note": "Demo entry — nakli"
+      },
+      {
+        "amount_paise": 12000,
+        "balance_after_paise": 12000,
+        "entry_on": "2026-12-22T11:00:00+05:30",
+        "entry_type": "udhaar",
+        "grahak_id": 2,
+        "note": "Demo entry — nakli"
+      }
+    ]
+  },
+  "template": "kirana-dukaan"
+}

@@ -1,0 +1,1031 @@
+"""GharBase backup / export / restore (Task 16 of 10,000).
+
+Python standard library only. A backup is a plain ZIP archive containing:
+
+    manifest.json          format, version, created-at, per-file size + SHA-256
+    data/<relative path>   every regular file from the data directory
+    data/<db relative>     SQLite snapshot (if the DB lives in the data dir)
+    database/<db name>     SQLite snapshot (if the DB lives elsewhere)
+
+The SQLite snapshot is taken with the sqlite3 online backup API
+(``Connection.backup``), never by copying a live database file, so a
+backup taken while the server is running is consistent.
+
+HONEST LABELLING: backups are NOT encrypted. Python's standard library
+has no AEAD cipher (no AES-GCM, no ChaCha20-Poly1305) and no Ed25519,
+and this project never hand-rolls cryptography (Wave 1 Task 5). Legacy
+ZIP passwords (ZipCrypto) are not used either -- that would be fake
+security. Whoever gets the backup file gets the whole data:
+"Ye file jiske paas gayi, uske paas pura data gaya."
+Encrypted backups wait for a declared, vetted crypto dependency.
+
+The manifest SHA-256 hashes detect corruption and casual tampering.
+They do NOT prove authenticity: someone who can rewrite the archive
+can also rewrite the manifest. Signing needs the same vetted
+dependency decision.
+
+Restore safety:
+- every archive entry and manifest path is checked for zip-slip
+  (absolute paths, ``..`` components, backslashes, drive letters,
+  NUL bytes, symlink entries) before anything is written;
+- every file's size and SHA-256 must match the manifest, and the
+  archive must contain exactly the files the manifest lists;
+- the destination must be fresh (missing or empty) -- restore never
+  overwrites an existing install;
+- extraction happens in a staging directory and is only moved into
+  place after the restored database opens, passes
+  ``PRAGMA integrity_check``, and its per-table row counts match the
+  manifest.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+from . import __version__
+
+__all__ = [
+    "BackupError",
+    "TamperedBackupError",
+    "UnsafePathError",
+    "create_backup",
+    "verify_backup",
+    "restore_backup",
+    "is_runtime_restore_path",
+    "MANIFEST_NAME",
+    "FORMAT_VERSION",
+    "MODULE_VERSION",
+    "DEFAULT_RUNTIME_EXCLUDES",
+    "DEFAULT_SECRET_EXCLUDES",
+    "SHARED_BACKUP_EXCLUDES",
+]
+
+MANIFEST_NAME = "manifest.json"
+FORMAT_NAME = "gharbase-backup"
+FORMAT_VERSION = 1
+# Task 68 (rehearsal G4): single source of truth -- the manifest's
+# module_version is the app version, never a second hand-kept label
+# (it sat at 0.1.0 while the app said 0.2.0).
+MODULE_VERSION = __version__
+
+_CHUNK = 1024 * 1024
+# Zip-bomb guardrails (generous for a dukaan/school laptop, finite on purpose).
+DEFAULT_MAX_ENTRIES = 100_000
+DEFAULT_MAX_TOTAL_BYTES = 10 * 1024**3
+# Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
+# config.json holds the generated server secret; WAL/SHM sidecars can hold
+# recent session rows; tmp/extracts are derived data. Only an explicit
+# include_secrets=True (red-warning territory) turns this off.
+DEFAULT_SECRET_EXCLUDES = (
+    "config.json", "config.json.tmp",
+    "*.db-wal", "*.db-shm", "*.db-journal",
+    "*.sqlite3-wal", "*.sqlite3-shm", "*.sqlite3-journal",
+    "*.sqlite-wal", "*.sqlite-shm", "*.sqlite-journal",
+    "storage/tmp", "storage/extracts", "backups",
+)
+# Task 68 (rehearsal G3): process state is not data, whoever calls us --
+# the CLI path must exclude exactly what the app path excludes
+# (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
+# budgets reset on restore by design; *.lock files (jobs.db.lock) are
+# dead weight in a restore. These are excluded UNCONDITIONALLY, even
+# with include_secrets=True: that flag is about secrets, and a lock
+# file or rate bucket is never worth archiving. Old archives that do
+# contain them still verify (hashes checked) but restore ignores them
+# (see is_runtime_restore_path).
+DEFAULT_RUNTIME_EXCLUDES = (
+    "rate.db", "rate.db-wal", "rate.db-shm", "rate.db-journal",
+    "*.lock",
+    # Audit3 H1: OTP state is never archivable, whoever calls us --
+    # email.db holds OTP hashes, outbox/*.eml may hold the live code
+    # in plaintext. Unconditional (even include_secrets=True): a used
+    # OTP must stay dead across backup/restore.
+    "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
+    "outbox",
+    # Restore staging/output trees must never nest into a new backup.
+    "restored", "restore-tmp",
+    # Task 117: webhook endpoints/deliveries never travel in a backup
+    # and never resurrect on restore (outbound URLs + signing salts);
+    # re-create endpoints after restore, like API keys (Audit2 M17).
+    "webhooks.db", "webhooks.db-wal", "webhooks.db-shm",
+    "webhooks.db-journal",
+    # Task 118: scheduled-report summaries are regenerable, and a
+    # restored old summary is not current truth.
+    "reports",
+)
+# Single shared source (Audit3 H1): app, CLI and scheduled backups all
+# use exactly this tuple; no layer keeps its own list to drift.
+SHARED_BACKUP_EXCLUDES = DEFAULT_RUNTIME_EXCLUDES + DEFAULT_SECRET_EXCLUDES
+
+
+def is_runtime_restore_path(restore_rel: str) -> bool:
+    """True for archive entries restore must ignore, never write.
+
+    Covers what DEFAULT_RUNTIME_EXCLUDES keeps out of new backups
+    (rate.db at the data root, any *.lock) plus SQLite sidecars, so
+    an old/hand-made archive carrying them restores safely: the
+    entries are hash-verified, then skipped -- a restored rate.db
+    must not resurrect old rate-limit budgets, and a stale lock
+    file must not land in the fresh tree.
+    """
+    if restore_rel in ("rate.db", "email.db", "webhooks.db"):
+        return True
+    if restore_rel.split("/", 1)[0] in (
+            "outbox", "restored", "restore-tmp", "reports"):
+        return True
+    name = restore_rel.rsplit("/", 1)[-1]
+    return name.endswith((
+        ".lock",
+        ".db-wal", ".db-shm", ".db-journal",
+        ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal",
+        ".sqlite-wal", ".sqlite-shm", ".sqlite-journal",
+    ))
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+
+
+class BackupError(Exception):
+    """Base error for backup / verify / restore failures."""
+
+
+def _fsync_dir(path: Path) -> None:
+    """Best-effort directory fsync (power-loss durability of renames).
+
+    Some filesystems/platforms refuse directory fsync; the rename has
+    already happened, so failure here is not fatal.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+class TamperedBackupError(BackupError):
+    """Archive contents do not match the manifest (hash/size/count/rows)."""
+
+
+class UnsafePathError(BackupError):
+    """An archive or manifest path would escape the restore directory."""
+
+
+# --------------------------------------------------------------------------
+# Path safety
+# --------------------------------------------------------------------------
+
+def _check_safe_relpath(path: str, what: str = "path") -> str:
+    """Validate a POSIX-style relative path; return it unchanged or raise."""
+    if not isinstance(path, str) or not path:
+        raise UnsafePathError(f"{what} is empty or not a string: {path!r}")
+    if "\x00" in path:
+        raise UnsafePathError(f"{what} contains a NUL byte: {path!r}")
+    if "\\" in path:
+        raise UnsafePathError(f"{what} contains a backslash: {path!r}")
+    if path.startswith("/") or PurePosixPath(path).is_absolute():
+        raise UnsafePathError(f"{what} is absolute: {path!r}")
+    # Windows drive letter, e.g. "C:/evil" or "C:evil".
+    if len(path) >= 2 and path[1] == ":" and path[0].isalpha():
+        raise UnsafePathError(f"{what} has a drive letter: {path!r}")
+    parts = PurePosixPath(path).parts
+    if any(part in ("..", ".", "") for part in parts):
+        raise UnsafePathError(f"{what} escapes its directory: {path!r}")
+    return path
+
+
+def _is_symlink_entry(info: zipfile.ZipInfo) -> bool:
+    # Unix file type lives in the high 16 bits of external_attr.
+    return (info.external_attr >> 16) & 0o170000 == 0o120000
+
+
+# --------------------------------------------------------------------------
+# Hashing / SQLite helpers
+# --------------------------------------------------------------------------
+
+def _sha256_file(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(_CHUNK)
+            if not chunk:
+                break
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _sha256_stream(fh) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    while True:
+        chunk = fh.read(_CHUNK)
+        if not chunk:
+            break
+        digest.update(chunk)
+        size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _table_row_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name"
+    ).fetchall()
+    counts: dict[str, int] = {}
+    for (name,) in rows:
+        quoted = '"' + name.replace('"', '""') + '"'
+        counts[name] = conn.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+    return counts
+
+
+def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
+    """Consistent online backup via the sqlite3 backup API.
+
+    Returns per-table row counts read from the snapshot itself, so the
+    manifest describes exactly the bytes that were archived.
+    """
+    source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        dest = sqlite3.connect(str(snapshot_path))
+        try:
+            source.backup(dest)
+            return _table_row_counts(dest)
+        finally:
+            dest.close()
+    finally:
+        source.close()
+
+
+def _check_restored_database(db_file: Path, expected_counts: dict) -> dict[str, int]:
+    conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()
+        if not result or result[0] != "ok":
+            raise TamperedBackupError(
+                f"restored database failed integrity_check: {result!r}"
+            )
+        counts = _table_row_counts(conn)
+    except sqlite3.DatabaseError as exc:
+        raise TamperedBackupError(f"restored database does not open: {exc}") from exc
+    finally:
+        conn.close()
+    if counts != expected_counts:
+        raise TamperedBackupError(
+            f"database row counts do not match manifest: "
+            f"manifest={expected_counts!r} restored={counts!r}"
+        )
+    return counts
+
+
+# --------------------------------------------------------------------------
+# Create
+# --------------------------------------------------------------------------
+
+def create_backup(
+    data_dir: str | os.PathLike,
+    db_path: str | os.PathLike | None,
+    output_zip: str | os.PathLike,
+    *,
+    exclude: tuple[str, ...] | list[str] = (),
+    include_secrets: bool = False,
+) -> dict:
+    """Export ``data_dir`` plus a consistent SQLite snapshot into a ZIP.
+
+    Secrets are excluded BY DEFAULT (audit H1): ``config.json`` (server
+    secret), DB sidecars, tmp/extract/backup dirs never enter the archive,
+    and live ``sessions``/``setup_tokens`` rows are scrubbed from the DB
+    snapshot copy (password hashes remain -- restore needs them to log in;
+    the archive is still unencrypted, treat it as the whole data).
+    ``include_secrets=True`` disables all of that: explicit, dangerous.
+    Process state (``rate.db``, ``*.lock``) is excluded regardless --
+    see DEFAULT_RUNTIME_EXCLUDES (Task 68).
+    ``exclude`` adds fnmatch patterns (POSIX paths relative to data_dir).
+    The database file and its sidecars are handled via the snapshot,
+    never copied live. Symlinks in ``data_dir`` are refused.
+
+    Returns the manifest dict that was written into the archive.
+    The archive is written to a temp file and renamed into place, so a
+    crash never leaves a half-written backup at ``output_zip``.
+    """
+    exclude = tuple(exclude) + DEFAULT_RUNTIME_EXCLUDES
+    if not include_secrets:
+        exclude = exclude + DEFAULT_SECRET_EXCLUDES
+    data_dir = Path(data_dir).resolve()
+    output_zip = Path(output_zip)
+    if not data_dir.is_dir():
+        raise BackupError(f"data directory does not exist: {data_dir}")
+
+    db_resolved: Path | None = None
+    db_restore_rel: str | None = None
+    db_arcname: str | None = None
+    sidecars: set[Path] = set()
+    if db_path is not None:
+        db_resolved = Path(db_path).resolve()
+        if not db_resolved.is_file():
+            raise BackupError(f"database file does not exist: {db_resolved}")
+        sidecars = {
+            Path(str(db_resolved) + suffix)
+            for suffix in ("-wal", "-shm", "-journal")
+        }
+        try:
+            rel = db_resolved.relative_to(data_dir)
+            db_restore_rel = rel.as_posix()
+            db_arcname = "data/" + db_restore_rel
+        except ValueError:
+            db_restore_rel = "database/" + db_resolved.name
+            db_arcname = db_restore_rel
+
+    # Collect payload files (sorted for a stable, reviewable manifest).
+    payload: list[tuple[Path, str, str]] = []  # (source, arcname, restore_rel)
+    directories: list[str] = []
+    for root, dirnames, filenames in os.walk(data_dir):
+        dirnames.sort()
+        root_path = Path(root)
+        for dirname in list(dirnames):
+            full = root_path / dirname
+            if full.is_symlink():
+                raise BackupError(f"refusing to back up symlink directory: {full}")
+            rel = full.relative_to(data_dir).as_posix()
+            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
+                dirnames.remove(dirname)
+                continue
+            directories.append(rel)
+        for filename in sorted(filenames):
+            full = root_path / filename
+            if full.is_symlink():
+                raise BackupError(f"refusing to back up symlink file: {full}")
+            resolved = full.resolve()
+            if db_resolved is not None and (
+                resolved == db_resolved or resolved in sidecars
+            ):
+                continue  # snapshot below replaces the live files
+            rel = full.relative_to(data_dir).as_posix()
+            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
+                continue
+            payload.append((full, "data/" + rel, rel))
+
+    output_zip.parent.mkdir(parents=True, exist_ok=True)
+    # Task 56: snapshot temp lives beside the output ZIP, never in the
+    # system temp dir -- on an old laptop /tmp is often a small RAM
+    # tmpfs, so a big DB snapshot there eats RAM and can fail (or
+    # worse, swap) while the data disk still has room. Same-disk temp
+    # also makes the free-space accounting honest.
+    with tempfile.TemporaryDirectory(
+            prefix=".gharbase-backup-", dir=str(output_zip.parent)) as tmp:
+        tmp_dir = Path(tmp)
+        database_info = None
+        snapshot_path: Path | None = None
+        if db_resolved is not None:
+            snapshot_path = tmp_dir / "snapshot.db"
+            row_counts = _snapshot_database(db_resolved, snapshot_path)
+            if not include_secrets:
+                # Scrub live credential material from the snapshot COPY
+                # (the live DB is untouched): a restored/shared backup
+                # must not carry usable session or setup-token hashes.
+                conn = sqlite3.connect(str(snapshot_path))
+                try:
+                    tables = {r[0] for r in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'")}
+                    for secret_table in ("sessions", "setup_tokens",
+                                         "mfa_challenges"):
+                        if secret_table in tables:
+                            conn.execute(f'DELETE FROM "{secret_table}"')
+                    conn.commit()
+                    row_counts = _table_row_counts(conn)
+                finally:
+                    conn.close()
+            database_info = {
+                "arcname": db_arcname,
+                "restore_path": db_restore_rel,
+                "row_counts": row_counts,
+                "total_rows": sum(row_counts.values()),
+            }
+            payload.append((snapshot_path, db_arcname, db_restore_rel))
+
+        files_meta = []
+        for source, arcname, restore_rel in payload:
+            _check_safe_relpath(arcname, "archive path")
+            _check_safe_relpath(restore_rel, "restore path")
+            sha256, size = _sha256_file(source)
+            files_meta.append(
+                {
+                    "path": arcname,
+                    "restore_path": restore_rel,
+                    "kind": "database" if source == snapshot_path else "file",
+                    "size": size,
+                    "sha256": sha256,
+                }
+            )
+        files_meta.sort(key=lambda entry: entry["path"])
+        if len({e["path"] for e in files_meta}) != len(files_meta):
+            raise BackupError("duplicate archive paths in backup payload")
+        if len({e["restore_path"] for e in files_meta}) != len(files_meta):
+            raise BackupError("duplicate restore paths in backup payload")
+
+        manifest = {
+            "format": FORMAT_NAME,
+            "version": FORMAT_VERSION,
+            "module_version": MODULE_VERSION,
+            "created_at": datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "encrypted": False,
+            "encryption_note": (
+                "NOT encrypted. Python stdlib has no AEAD cipher; "
+                "whoever has this file has the whole data."
+            ),
+            "file_count": len(files_meta),
+            "total_bytes": sum(e["size"] for e in files_meta),
+            "directories": sorted(directories),
+            "files": files_meta,
+            "database": database_info,
+        }
+
+        fd, tmp_zip_name = tempfile.mkstemp(
+            prefix=output_zip.name + ".", suffix=".tmp", dir=str(output_zip.parent)
+        )
+        os.close(fd)
+        tmp_zip = Path(tmp_zip_name)
+        try:
+            source_by_arcname = {arc: src for src, arc, _ in payload}
+            with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(
+                    MANIFEST_NAME,
+                    json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                )
+                for entry in files_meta:
+                    zf.write(source_by_arcname[entry["path"]], entry["path"])
+            # Task 56 (bijli jaye to?): rename is atomic, but without
+            # fsync a power cut can leave the renamed ZIP with
+            # unflushed (zero/torn) contents. Flush file, rename,
+            # flush directory.
+            fd = os.open(tmp_zip, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp_zip, output_zip)
+            _fsync_dir(output_zip.parent)
+        except BaseException:
+            tmp_zip.unlink(missing_ok=True)
+            raise
+
+    return manifest
+
+
+# --------------------------------------------------------------------------
+# Verify
+# --------------------------------------------------------------------------
+
+def _load_manifest(zf: zipfile.ZipFile) -> dict:
+    names = zf.namelist()
+    if MANIFEST_NAME not in names:
+        raise TamperedBackupError("archive has no manifest.json")
+    # Audit H4: never read the manifest unbounded into memory.
+    info = zf.getinfo(MANIFEST_NAME)
+    if info.file_size > MAX_MANIFEST_BYTES:
+        raise TamperedBackupError(
+            f"manifest.json is {info.file_size} bytes, over the "
+            f"{MAX_MANIFEST_BYTES}-byte cap")
+    raw = b""
+    with zf.open(MANIFEST_NAME, "r") as fh:
+        while True:
+            chunk = fh.read(_CHUNK)
+            if not chunk:
+                break
+            raw += chunk
+            if len(raw) > MAX_MANIFEST_BYTES:  # header lied; actual bytes
+                raise TamperedBackupError("manifest.json exceeds size cap")
+    try:
+        manifest = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError,
+            RecursionError) as exc:
+        raise TamperedBackupError(f"manifest.json is not valid JSON: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise TamperedBackupError("manifest.json is not a JSON object")
+    if manifest.get("format") != FORMAT_NAME:
+        raise TamperedBackupError(
+            f"unknown backup format: {manifest.get('format')!r}"
+        )
+    if manifest.get("version") != FORMAT_VERSION:
+        raise BackupError(
+            f"unsupported backup format version: {manifest.get('version')!r} "
+            f"(this module reads version {FORMAT_VERSION})"
+        )
+    if manifest.get("encrypted"):
+        raise BackupError(
+            "manifest claims encryption, but this module never writes or "
+            "reads encrypted backups (stdlib AEAD gap); refusing"
+        )
+    return manifest
+
+
+def verify_backup(
+    zip_path: str | os.PathLike,
+    *,
+    max_entries: int = DEFAULT_MAX_ENTRIES,
+    max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
+) -> dict:
+    """Verify an archive against its manifest without restoring it.
+
+    Checks: manifest shape/version, zip-slip safety of every entry and
+    manifest path, no symlink entries, archive contains exactly the
+    manifest's files, file_count/total_bytes agree, and every file's
+    size + SHA-256 match. Raises BackupError (or a subclass) on any
+    problem. Returns the manifest on success.
+
+    Note: database row counts are checked during restore, when the
+    snapshot is on disk; verify alone does not open the database.
+    """
+    zip_path = Path(zip_path)
+    if not zip_path.is_file():
+        raise BackupError(f"backup file does not exist: {zip_path}")
+    try:
+        zf = zipfile.ZipFile(zip_path, "r")
+    except zipfile.BadZipFile as exc:
+        raise TamperedBackupError(f"not a valid ZIP archive: {exc}") from exc
+
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > max_entries:
+            raise TamperedBackupError(
+                f"archive has {len(infos)} entries, over the {max_entries} cap"
+            )
+        # Zip-slip / symlink check on the raw entries first, before the
+        # manifest is even trusted.
+        seen: set[str] = set()
+        for info in infos:
+            name = info.filename
+            if name.endswith("/"):
+                _check_safe_relpath(name[:-1], "archive directory entry")
+                continue
+            _check_safe_relpath(name, "archive entry")
+            if _is_symlink_entry(info):
+                raise UnsafePathError(f"archive entry is a symlink: {name!r}")
+            if name in seen:
+                raise TamperedBackupError(f"duplicate archive entry: {name!r}")
+            seen.add(name)
+
+        manifest = _load_manifest(zf)
+
+        files = manifest.get("files")
+        if not isinstance(files, list):
+            raise TamperedBackupError("manifest 'files' is not a list")
+        directories = manifest.get("directories", [])
+        if not isinstance(directories, list):
+            raise TamperedBackupError("manifest 'directories' is not a list")
+        # Audit2 Low 19: manifest directories become real inodes on
+        # restore, so they count against the entry cap too.
+        if len(infos) + len(directories) > max_entries:
+            raise TamperedBackupError(
+                f"archive entries + manifest directories "
+                f"({len(infos) + len(directories)}) over the "
+                f"{max_entries} cap")
+        if len(set(map(str, directories))) != len(directories):
+            raise TamperedBackupError("manifest directories repeat")
+        for directory in directories:
+            _check_safe_relpath(directory, "manifest directory")
+
+        expected: dict[str, dict] = {}
+        restore_paths: set[str] = set()
+        for entry in files:
+            if not isinstance(entry, dict):
+                raise TamperedBackupError(f"manifest file entry is not an object: {entry!r}")
+            arcname = _check_safe_relpath(entry.get("path"), "manifest file path")
+            restore_rel = _check_safe_relpath(
+                entry.get("restore_path"), "manifest restore path"
+            )
+            if arcname == MANIFEST_NAME:
+                raise TamperedBackupError("manifest lists itself as a payload file")
+            if arcname in expected:
+                raise TamperedBackupError(f"manifest lists {arcname!r} twice")
+            if restore_rel in restore_paths:
+                raise TamperedBackupError(
+                    f"manifest restore path used twice: {restore_rel!r}"
+                )
+            if not isinstance(entry.get("size"), int) or entry["size"] < 0:
+                raise TamperedBackupError(f"bad size in manifest for {arcname!r}")
+            sha = entry.get("sha256")
+            if (
+                not isinstance(sha, str)
+                or len(sha) != 64
+                or any(c not in "0123456789abcdef" for c in sha)
+            ):
+                raise TamperedBackupError(f"bad sha256 in manifest for {arcname!r}")
+            expected[arcname] = entry
+            restore_paths.add(restore_rel)
+
+        if manifest.get("file_count") != len(files):
+            raise TamperedBackupError(
+                f"manifest file_count {manifest.get('file_count')!r} "
+                f"does not match {len(files)} listed files"
+            )
+        total_bytes = sum(e["size"] for e in files)
+        if manifest.get("total_bytes") != total_bytes:
+            raise TamperedBackupError(
+                f"manifest total_bytes {manifest.get('total_bytes')!r} "
+                f"does not match {total_bytes} from listed files"
+            )
+        if total_bytes > max_total_bytes:
+            raise TamperedBackupError(
+                f"backup payload {total_bytes} bytes exceeds the "
+                f"{max_total_bytes}-byte cap (possible zip bomb)"
+            )
+
+        actual = seen - {MANIFEST_NAME}
+        if actual != set(expected):
+            missing = sorted(set(expected) - actual)
+            extra = sorted(actual - set(expected))
+            raise TamperedBackupError(
+                f"archive contents do not match manifest; "
+                f"missing={missing!r} unlisted={extra!r}"
+            )
+
+        database = manifest.get("database")
+        if database is not None:
+            if not isinstance(database, dict):
+                raise TamperedBackupError("manifest 'database' is not an object")
+            db_arc = _check_safe_relpath(database.get("arcname"), "database arcname")
+            _check_safe_relpath(database.get("restore_path"), "database restore path")
+            if db_arc not in expected:
+                raise TamperedBackupError(
+                    "manifest database arcname is not among the listed files"
+                )
+            row_counts = database.get("row_counts")
+            if not isinstance(row_counts, dict) or not all(
+                isinstance(v, int) and v >= 0 for v in row_counts.values()
+            ):
+                raise TamperedBackupError("manifest database row_counts are invalid")
+            if database.get("total_rows") != sum(row_counts.values()):
+                raise TamperedBackupError(
+                    "manifest database total_rows does not match row_counts"
+                )
+
+        actual_total = 0
+        for arcname, entry in expected.items():
+            # Audit H4: cap ACTUAL decompressed bytes while streaming;
+            # the manifest's claimed sizes are attacker-controlled.
+            digest = hashlib.sha256()
+            size = 0
+            with zf.open(arcname, "r") as fh:
+                while True:
+                    chunk = fh.read(_CHUNK)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    actual_total += len(chunk)
+                    if size > entry["size"]:
+                        raise TamperedBackupError(
+                            f"{arcname!r} decompresses past its claimed "
+                            f"{entry['size']} bytes (zip bomb / tampered)")
+                    if actual_total > max_total_bytes:
+                        raise TamperedBackupError(
+                            f"actual decompressed bytes exceed the "
+                            f"{max_total_bytes}-byte cap (zip bomb)")
+                    digest.update(chunk)
+            sha256 = digest.hexdigest()
+            if size != entry["size"] or sha256 != entry["sha256"]:
+                raise TamperedBackupError(
+                    f"hash/size mismatch for {arcname!r}: manifest says "
+                    f"size={entry['size']} sha256={entry['sha256']}, "
+                    f"archive has size={size} sha256={sha256}"
+                )
+
+    return manifest
+
+
+# --------------------------------------------------------------------------
+# Restore
+# --------------------------------------------------------------------------
+
+def restore_backup(
+    zip_path: str | os.PathLike,
+    dest_dir: str | os.PathLike,
+    *,
+    max_entries: int = DEFAULT_MAX_ENTRIES,
+    max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
+) -> dict:
+    """Restore a verified backup into a fresh directory.
+
+    ``dest_dir`` must not exist, or must be an empty directory; restore
+    never overwrites existing data. The archive is fully verified
+    (hashes, zip-slip, counts) before anything is written, extracted
+    into a staging directory with hashes re-checked as bytes land, and
+    the database must open, pass integrity_check, and match the
+    manifest row counts before the staging directory is moved into
+    place. On any failure the staging directory is removed and
+    ``dest_dir`` is left as it was.
+
+    Entries that are process state (rate.db, *.lock, DB sidecars --
+    only possible in old/hand-made archives, new backups exclude
+    them) are hash-verified by verify_backup, then ignored: never
+    written into the restored tree (Task 68).
+
+    Returns a report dict: destination, files_restored, total_bytes
+    (bytes actually restored), ignored_files, database restore path
+    (or None), and verified row_counts.
+    """
+    zip_path = Path(zip_path)
+    dest_dir = Path(dest_dir)
+    if dest_dir.exists():
+        if not dest_dir.is_dir():
+            raise BackupError(f"restore destination is not a directory: {dest_dir}")
+        if any(dest_dir.iterdir()):
+            raise BackupError(
+                f"restore destination is not empty, refusing to overwrite: {dest_dir}"
+            )
+
+    manifest = verify_backup(
+        zip_path, max_entries=max_entries, max_total_bytes=max_total_bytes
+    )
+
+    dest_parent = dest_dir.resolve().parent
+    dest_parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=dest_dir.name + ".restore-", dir=str(dest_parent))
+    )
+    try:
+        os.chmod(staging, 0o700)  # audit M9: restored tree stays private
+        for directory in manifest.get("directories", []):
+            target_dir = staging / directory
+            target_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(target_dir, 0o700)
+
+        actual_total = 0
+        ignored_files: list[str] = []
+        restored_bytes = 0
+        database = manifest.get("database") or {}
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for entry in manifest["files"]:
+                # Task 68: old archives may carry rate.db / *.lock /
+                # sidecars. Verified above; never written. The
+                # manifest database entry is exempt -- if someone
+                # backed up a DB under such a name, it IS the data.
+                if entry["path"] != database.get("arcname") and \
+                        is_runtime_restore_path(entry["restore_path"]):
+                    ignored_files.append(entry["restore_path"])
+                    continue
+                target = staging / entry["restore_path"]
+                # Defence in depth: resolved target must stay in staging.
+                if not target.resolve().is_relative_to(staging.resolve()):
+                    raise UnsafePathError(
+                        f"restore path escapes destination: {entry['restore_path']!r}"
+                    )
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # Audit M9: intermediate dirs not listed in the
+                # manifest must not keep umask modes either.
+                parent = target.parent
+                while parent != staging and staging in parent.parents:
+                    os.chmod(parent, 0o700)
+                    parent = parent.parent
+                digest = hashlib.sha256()
+                size = 0
+                # 0600 from birth (M9); abort the moment ACTUAL bytes pass
+                # the claimed size or the total cap (H4) -- never write a
+                # zip bomb to disk and only then notice.
+                fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                             0o600)
+                with zf.open(entry["path"], "r") as src, \
+                        os.fdopen(fd, "wb") as out:
+                    while True:
+                        chunk = src.read(_CHUNK)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        actual_total += len(chunk)
+                        if size > entry["size"] or \
+                                actual_total > max_total_bytes:
+                            raise TamperedBackupError(
+                                f"{entry['path']!r} decompresses past its "
+                                f"claimed size / the total cap (zip bomb); "
+                                f"restore aborted, staging removed")
+                        digest.update(chunk)
+                        out.write(chunk)
+                    out.flush()
+                    os.fsync(out.fileno())  # Task 56: power-cut safe
+                if size != entry["size"] or digest.hexdigest() != entry["sha256"]:
+                    raise TamperedBackupError(
+                        f"hash/size mismatch while restoring {entry['path']!r}"
+                    )
+                restored_bytes += size
+
+        row_counts: dict[str, int] = {}
+        database = manifest.get("database")
+        if database is not None:
+            row_counts = _check_restored_database(
+                staging / database["restore_path"], database["row_counts"]
+            )
+
+        if dest_dir.exists():
+            dest_dir.rmdir()  # known empty (checked above)
+        os.replace(staging, dest_dir)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    return {
+        "destination": str(dest_dir),
+        "files_restored": manifest["file_count"] - len(ignored_files),
+        "total_bytes": restored_bytes,
+        "ignored_files": sorted(ignored_files),
+        "database_path": (
+            str(dest_dir / database["restore_path"]) if database else None
+        ),
+        "row_counts": row_counts,
+        "created_at": manifest.get("created_at"),
+        "version": manifest.get("version"),
+    }
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+def _main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="backup",
+        description=(
+            "GharBase backup/export/restore. Plain backups are NOT "
+            "encrypted -- whoever has the file has the data. "
+            "--encrypted makes a password-encrypted .gbenc where "
+            "libsodium exists (Task 61/66); a lost password means a "
+            "lost backup."
+        ),
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_create = sub.add_parser("create", help="export data dir + DB into a ZIP")
+    p_create.add_argument("--data", required=True, help="data directory")
+    p_create.add_argument("--db", default=None, help="SQLite database file")
+    p_create.add_argument("--out", required=True, help="output .zip path")
+    p_create.add_argument(
+        "--encrypted", action="store_true",
+        help="password-encrypted .gbenc banao (password prompt se; "
+             "kam se kam 12 akshar; kho gaya to backup gaya)")
+    p_create.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="fnmatch pattern (relative to --data) to leave out; repeatable",
+    )
+
+    p_verify = sub.add_parser("verify", help="verify a backup against its manifest")
+    p_verify.add_argument("zip")
+
+    p_restore = sub.add_parser("restore", help="restore into a fresh directory")
+    p_restore.add_argument("zip")
+    p_restore.add_argument("--dest", required=True, help="fresh destination directory")
+
+    args = parser.parse_args(argv)
+    # Task 66: encrypted helpers imported lazily (encrypted_backup
+    # imports this module; no cycle at import time).
+    from .encrypted_backup import (MAGIC as _ENC_MAGIC,
+                                   create_encrypted_backup,
+                                   decrypt_backup_file)
+    import getpass as _getpass
+
+    def _plain_path(path):
+        """(path_to_plain_zip, temp_or_None); decrypts .gbenc via prompt."""
+        with open(path, "rb") as fh:
+            if fh.read(len(_ENC_MAGIC)) != _ENC_MAGIC:
+                return path, None
+        print("Ye encrypted backup hai.", file=sys.stderr)
+        password = _getpass.getpass("Backup password: ")
+        fd, tmp = tempfile.mkstemp(prefix="gharbase-decrypted-",
+                                   suffix=".zip")
+        os.close(fd)
+        try:
+            decrypt_backup_file(path, tmp, password)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+        return tmp, tmp
+
+    try:
+        if args.command == "create" and args.encrypted:
+            print("Dhyan do: password kho gaya to backup hamesha ke "
+                  "liye gaya — koi recovery nahi hai.", file=sys.stderr)
+            password = _getpass.getpass(
+                "Backup password (kam se kam 12 akshar): ")
+            if password != _getpass.getpass("Password dobara likho: "):
+                print("error: dono password alag hain; kuch nahi "
+                      "banaya gaya.", file=sys.stderr)
+                return 1
+            info = create_encrypted_backup(
+                args.data, args.db, args.out, password,
+                exclude=tuple(args.exclude))
+            print(json.dumps({"encrypted": True, "output": args.out,
+                              "file_count": info["manifest_file_count"],
+                              "total_bytes": info["manifest_total_bytes"]},
+                             indent=2, ensure_ascii=False))
+        elif args.command == "create":
+            manifest = create_backup(
+                args.data, args.db, args.out, exclude=tuple(args.exclude)
+            )
+            print(
+                "WARNING: backup is NOT encrypted. "
+                "Ye file jiske paas gayi, uske paas pura data gaya.",
+                file=sys.stderr,
+            )
+            print(json.dumps(manifest, indent=2, ensure_ascii=False))
+        elif args.command == "verify":
+            plain, tmp = _plain_path(args.zip)
+            try:
+                manifest = verify_backup(plain)
+            finally:
+                if tmp:
+                    os.unlink(tmp)
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "file_count": manifest["file_count"],
+                        "total_bytes": manifest["total_bytes"],
+                        "created_at": manifest.get("created_at"),
+                        "database": manifest.get("database"),
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+        elif args.command == "restore":
+            plain, tmp = _plain_path(args.zip)
+            try:
+                report = restore_backup(plain, args.dest)
+            finally:
+                if tmp:
+                    os.unlink(tmp)
+            # Audit2 M17: a restored install must not resurrect old
+            # logins or revoked API keys, on this CLI path too.
+            db_file = Path(args.dest) / "gharbase.db"
+            keys_revoked = 0
+            if db_file.is_file():
+                conn = sqlite3.connect(str(db_file))
+                try:
+                    for table in ("sessions", "setup_tokens",
+                                          "mfa_challenges",
+                                          # Audit3 M3: recovery codes
+                                          # never survive a restore.
+                                          "mfa_recovery_codes"):
+                        if conn.execute(
+                                "SELECT 1 FROM sqlite_master"
+                                " WHERE type = 'table' AND name = ?",
+                                (table,)).fetchone():
+                            conn.execute(f"DELETE FROM {table}")
+                    if conn.execute(
+                            "SELECT 1 FROM sqlite_master"
+                            " WHERE type = 'table'"
+                            " AND name = 'api_keys'").fetchone():
+                        keys_revoked = conn.execute(
+                            "UPDATE api_keys SET revoked_at = ?"
+                            " WHERE revoked_at IS NULL",
+                            (time.time(),)).rowcount
+                        conn.execute("DELETE FROM api_key_rate_events")
+                    if conn.execute(
+                            "SELECT 1 FROM sqlite_master"
+                            " WHERE type = 'table'"
+                            " AND name = 'mfa_totp'").fetchone():
+                        conn.execute(
+                            "DELETE FROM mfa_totp"
+                            " WHERE status != 'active'")
+                        conn.execute(
+                            "UPDATE mfa_totp SET last_counter ="
+                            " MAX(last_counter, ?)"
+                            " WHERE status = 'active'",
+                            (int(time.time()) // 30,))
+                    conn.commit()
+                finally:
+                    conn.close()
+            report["sessions_revoked"] = True
+            report["api_keys_revoked"] = keys_revoked
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            print("Purane session aur saari API keys band kar di gayi "
+                  f"hain ({keys_revoked} keys); nayi keys banani hongi. "
+                  "Saare MFA recovery codes bhi band ho gaye hain; "
+                  "authenticator se login karke naye banao. "
+                  "/ Old sessions, API keys and MFA recovery codes "
+                  "were revoked.",
+                  file=sys.stderr)
+    except BackupError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

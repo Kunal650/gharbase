@@ -1,0 +1,85 @@
+"""Canonical owner identity + private SQLite files (audit L5/M9).
+
+One owner-id format for every module: auth user ids are ints, table
+``Actor`` ids, storage owner ids and API-key owner ids must all denote
+the SAME identity for the same user. ``canonical_owner_id`` is the only
+conversion: ``1``, ``"1"`` and ``" 01 "`` are one owner (``"1"``), never
+three. Non-numeric ids (admin/service labels like ``"demo-admin"``) must
+match the storage owner shape, so an id accepted by one module is
+accepted identically by all of them.
+
+M9: SQLite ``-wal``/``-shm`` sidecars inherit the main file's mode when
+created, so the database file must exist at 0600 BEFORE connecting —
+chmodding only the main file afterwards leaves sidecars (which hold
+recent password/session rows) at the default umask mode.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+OWNER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
+ANONYMOUS_OWNER = "__anonymous__"
+
+
+def canonical_owner_id(value) -> str:
+    """Return the one canonical string form of an owner/user id.
+
+    Raises ValueError for bools, non-positive ints, empty/overlong or
+    shape-invalid strings, and the reserved anonymous sentinel.
+    """
+    if isinstance(value, bool):
+        raise ValueError("owner id must not be a bool")
+    if isinstance(value, int):
+        if value < 1:
+            raise ValueError("owner id must be a positive integer")
+        return str(value)
+    if not isinstance(value, str):
+        raise ValueError("owner id must be an int or string")
+    text = value.strip()
+    if not text or len(text) > 128 or text == ANONYMOUS_OWNER:
+        raise ValueError("invalid owner id")
+    if text.isascii() and text.isdigit():
+        number = int(text)
+        if number < 1:
+            raise ValueError("owner id must be a positive integer")
+        return str(number)  # "01" and 1 are the same owner: "1"
+    if not OWNER_ID_RE.match(text):
+        raise ValueError("invalid owner id")
+    return text
+
+
+def prepare_private_sqlite(db_path) -> None:
+    """Create the DB file at 0600 before sqlite connects (audit M9), so
+    WAL sidecars are born private too. Existing files are tightened.
+    Best-effort on filesystems without POSIX modes; a missing parent
+    directory is left for sqlite to report as before."""
+    path = str(db_path)
+    if path == ":memory:":
+        return
+    try:
+        if os.path.exists(path):
+            os.chmod(path, 0o600)
+            return
+        parent = os.path.dirname(os.path.abspath(path))
+        if os.path.isdir(parent):
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+            os.chmod(path, 0o600)
+    except (OSError, FileExistsError):
+        pass
+
+
+def chmod_sqlite_files(db_path) -> None:
+    """Tighten DB + sidecars to 0600 (best-effort). Call after WAL is
+    enabled and schema created, to cover sidecars created during init
+    on a pre-existing loose-mode database."""
+    path = str(db_path)
+    if path == ":memory:":
+        return
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        try:
+            os.chmod(path + suffix, 0o600)
+        except OSError:
+            pass

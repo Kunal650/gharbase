@@ -1,0 +1,88 @@
+# GharBase CI — Task 36 of 10,000 (Wave 5), extended at Task 41 + 49 + 55 merges.
+# Zero runtime dependencies (Python stdlib + vanilla JS), so there is no
+# install step and no secret is needed anywhere in this workflow.
+# Every command below is also listed in README "How to verify us" and was
+# run locally, in this order, before this file landed (see task report).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node (JS SDK tests only)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: App + module tests (end-to-end, audit blockers, wiring, proxy, backup UI)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Dashboard static checks
+        run: python3 tests/test_dashboard_static.py
+
+      - name: Dashboard live QA (real HTTP, fake data)
+        run: python3 tests/qa_dashboard_http.py
+
+      - name: Transparency tools tests (ledger, generator, scanner, open books)
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Python SDK tests
+        working-directory: sdk/python
+        run: python3 -m unittest discover -s tests -v
+
+      - name: JavaScript SDK tests
+        working-directory: sdk/js
+        run: node --test
+
+      - name: Templates validator (schemas + seed vs real table API)
+        run: python3 templates/validate_templates.py
+
+      - name: Forbidden-claims check (all docs in tree)
+        run: python3 docs/hi/check_claims.py .
+
+      - name: Public files verify (both hash chains + scanners)
+        run: python3 tools/generate_public.py --verify
+
+      - name: Public files generated check (BOARD/LEDGER/OPEN-BOOKS/report)
+        run: python3 tools/generate_public.py --check
+
+      - name: Ledger verify (hash chain + scan + semantics)
+        run: python3 tools/build_public.py --ledger public/ledger.jsonl --verify
+
+      - name: Ledger/board generated-files check (hand-edit detector)
+        run: python3 tools/build_public.py --ledger public/ledger.jsonl --out-dir public --check
+
+      - name: Pilot pack tests (doctor + fake-data demo loader)
+        run: python3 -m unittest discover -s pilot/tests -v
+
+      - name: SDK live conformance vs this server (Python + JS)
+        run: python3 sdk/conformance/run_conformance.py
+
+      - name: Decisions verify + generated-file check (hand-edit detector)
+        run: |
+          python3 tools/decisions.py --decisions public/decisions.jsonl --verify
+          python3 tools/decisions.py --decisions public/decisions.jsonl --out public/DECISIONS.md --check
+
+      - name: Open-books verify (hash chain + scanner + totals)
+        run: python3 tools/open_books.py verify --books public/open-books.jsonl
+
+      - name: Secret/PII scanner over the whole tree
+        run: python3 tools/scanner.py .
+
+      - name: Secret/PII scanner, launch-gate mode (no exemptions)
+        run: python3 tools/scanner.py --no-exemptions .

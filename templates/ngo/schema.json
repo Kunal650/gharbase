@@ -1,0 +1,189 @@
+{
+  "description_en": "For a small NGO: donors, donations, volunteers. Show transparency with totals, never with donor personal data.",
+  "description_hi": "छोटी सामाजिक संस्था के लिए: दानदाता, दान और स्वयंसेवक। पारदर्शिता कुल रकम से दिखाएँ, दानदाता की निजी जानकारी से नहीं।",
+  "money_note": "All money columns are integer paise (amount_paise 100000 = Rs 1,000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "donor_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "city",
+          "type": "text"
+        },
+        {
+          "default": false,
+          "name": "consent_to_contact",
+          "type": "bool"
+        },
+        {
+          "default": false,
+          "name": "consent_to_name_publicly",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Donors",
+      "label_hi": "दानदाता",
+      "labels_hi": {
+        "city": "शहर",
+        "consent_to_contact": "संपर्क करने की अनुमति है?",
+        "consent_to_name_publicly": "नाम सार्वजनिक करने की अनुमति है?",
+        "donor_code": "दानदाता कोड",
+        "email": "ईमेल",
+        "full_name": "नाम",
+        "phone": "फ़ोन"
+      },
+      "name": "donors",
+      "permission_reason_hi": "दानदाता का फ़ोन और ईमेल निजी है। सिर्फ़ संस्था के admin देखेंगे। PAN/आधार जैसी पहचान इस टेम्पलेट में जानबूझकर नहीं रखी गई — ज़रूरत पड़े तो पहले कानूनी सलाह लें, फिर अलग सुरक्षित व्यवस्था करें।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "bank",
+          "cheque"
+        ]
+      },
+      "columns": [
+        {
+          "name": "donor_id",
+          "on_delete": "restrict",
+          "references": "donors",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "receipt_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "donated_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "upi",
+          "name": "method",
+          "type": "text"
+        },
+        {
+          "name": "purpose",
+          "type": "text"
+        },
+        {
+          "default": false,
+          "name": "is_anonymous",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Donations",
+      "label_hi": "दान",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "donated_on": "दान की तारीख़",
+        "donor_id": "दानदाता (donors से चुनें)",
+        "is_anonymous": "गुप्त दान है?",
+        "method": "कैसे दिया",
+        "purpose": "किस काम के लिए",
+        "receipt_no": "रसीद नंबर"
+      },
+      "name": "donations",
+      "permission_reason_hi": "किसने कितना दिया, यह निजी है — गुप्त दान देने वाले का नाम तो बिल्कुल नहीं खुलना चाहिए। सार्वजनिक रिपोर्ट में सिर्फ़ कुल रकम और दानदाताओं की संख्या दिखाएँ, यह टेबल public कभी न करें।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "phone",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "city",
+          "type": "text"
+        },
+        {
+          "name": "skills",
+          "type": "text"
+        },
+        {
+          "name": "available_days",
+          "type": "json"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Volunteers",
+      "label_hi": "स्वयंसेवक",
+      "labels_hi": {
+        "available_days": "किन दिनों आ सकते हैं (JSON सूची)",
+        "city": "शहर",
+        "email": "ईमेल",
+        "full_name": "नाम",
+        "is_active": "अभी सक्रिय हैं?",
+        "phone": "फ़ोन",
+        "skills": "क्या काम कर सकते हैं"
+      },
+      "name": "volunteers",
+      "permission_reason_hi": "स्वयंसेवक (member) अपनी जानकारी खुद डाल और बदल सकता है; owner_only की वजह से उसे सिर्फ़ अपनी पंक्ति दिखेगी, दूसरों के फ़ोन नंबर नहीं। admin को सब दिखेगा। फ़ोन नंबरों की सूची public कभी न करें।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "ngo",
+  "title_en": "NGO",
+  "title_hi": "NGO / सामाजिक संस्था",
+  "version": 2
+}

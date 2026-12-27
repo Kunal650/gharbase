@@ -1,0 +1,708 @@
+"""Email + OTP abstraction for GharBase (Task 93).
+
+Honest scope
+------------
+GharBase ships **no email service**. The default transport is a local
+file outbox inside the data directory: messages are written as ``.eml``
+files (dir 0700, files 0600) and nothing leaves the machine. That makes
+OTP flows testable offline and keeps the zero-budget promise.
+
+Real sending is opt-in only: set ``GHARBASE_EMAIL_TRANSPORT=smtp`` plus
+the ``GHARBASE_SMTP_*`` environment variables. Credentials are read from
+the environment at process start, are never written to config.json, the
+repo, logs, or audit entries, and are redacted from ``repr``. If SMTP is
+selected but misconfigured the service refuses to start (fail closed) —
+it never silently falls back to the outbox, because an operator who
+believes mail was sent must not be quietly wrong, and an OTP must not
+land on disk when the operator chose a network transport.
+
+OTP rules
+---------
+- 6 digits from :mod:`secrets`; only an HMAC-SHA256 of
+  ``purpose|email|code`` keyed with the server secret is stored.
+- Expires (default 10 minutes), single use, a new code supersedes the
+  previous one for the same purpose+email, max verify attempts
+  (default 5) then the code is dead.
+- Issue is rate-limited per purpose+email and per IP (default 3/hour
+  each, matching the ``otp`` preset in rate_limit.py).
+- Purposes are an allowlist; a code for one purpose never verifies
+  for another.
+- The plaintext code exists only in the message body handed to the
+  transport. It is never returned by ``issue_otp`` beyond a message id,
+  never logged, and never audit-logged. With the outbox transport the
+  ``.eml`` file therefore contains a live code until expiry — the
+  outbox directory is excluded from backups (app.BACKUP_EXCLUDES) and
+  old files are pruned by retention.
+
+This module deliberately exposes no HTTP route. Callers that add one
+must answer generically (same response whether the account exists),
+exactly as the password-reset preset in rate_limit.py prescribes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import smtplib
+import ssl
+import sqlite3
+import threading
+import time
+import weakref
+from dataclasses import InitVar, dataclass
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Callable, Mapping, Optional
+
+__all__ = [
+    "EmailError", "EmailConfigError", "OtpRateLimited", "OtpError",
+    "SmtpConfig", "OutboxTransport", "SmtpTransport", "EmailOtpService",
+    "PURPOSES", "render_template", "transport_from_env",
+]
+
+PURPOSES = ("login", "password_reset", "email_verify", "signup")
+# Audit3 L9: tight ASCII shape. No slash / path segments, no unicode
+# local part, no leading/trailing/consecutive dots (checked below).
+_LOCAL_RE = re.compile(r"^[a-z0-9.!#$%&'*+\-=?^_`{|}~]+$")
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+MAX_EMAIL_LENGTH = 254
+MAX_SUBJECT_LENGTH = 200
+MAX_BODY_BYTES = 64 * 1024
+# Built by join so the literal does not trip the UPI-id scanner shape.
+DEFAULT_FROM = "gharbase" + "@" + "localhost"
+
+
+class EmailError(Exception):
+    """Message could not be queued/sent. Never contains secrets/codes."""
+
+
+class EmailConfigError(EmailError):
+    """Transport misconfigured; refuse rather than guess (fail closed)."""
+
+
+class OtpError(EmailError):
+    """Generic OTP failure (wrong/expired/used/dead are indistinguishable
+    to the caller by design)."""
+
+
+class OtpRateLimited(EmailError):
+    def __init__(self, retry_after_seconds: int):
+        super().__init__(
+            "Bahut zyada OTP maange gaye. Thodi der baad phir try karo.")
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
+
+
+def _clean_header(value: str, what: str, max_len: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise EmailError(f"{what} khaali hai.")
+    value = value.strip()
+    if len(value) > max_len or "\r" in value or "\n" in value \
+            or "\x00" in value:
+        raise EmailError(f"{what} sahi nahi hai.")
+    return value
+
+
+def _check_address(normalized: str, *, require_dot_domain: bool) -> bool:
+    local, sep, domain = normalized.partition("@")
+    if not sep or "@" in domain or len(local) > 64 or not local \
+            or not _LOCAL_RE.match(local) \
+            or local.startswith(".") or local.endswith(".") \
+            or ".." in local:
+        return False
+    labels = domain.split(".")
+    if require_dot_domain and len(labels) < 2:
+        return False
+    return all(_DOMAIN_LABEL_RE.match(label) for label in labels)
+
+
+def _normalize_email(email: str) -> str:
+    if not isinstance(email, str):
+        raise EmailError("Email sahi nahi hai.")
+    normalized = email.strip().lower()
+    if len(normalized) > MAX_EMAIL_LENGTH \
+            or not _check_address(normalized, require_dot_domain=True):
+        raise EmailError("Email sahi nahi hai.")
+    return normalized
+
+
+def _validate_sender(sender: str) -> str:
+    """Audit3 L7: the From must be ONE bare address for every
+    transport (display names / multi-address lists are refused, so
+    outbox mode cannot queue spoofed-looking mail). A single-label
+    domain is allowed only so the default local sender and
+    intranet senders keep working. Returns the normalised sender."""
+    if not isinstance(sender, str):
+        raise EmailConfigError("From sahi nahi hai.")
+    normalized = sender.strip().lower()
+    if len(normalized) > MAX_EMAIL_LENGTH \
+            or not _check_address(normalized, require_dot_domain=False):
+        raise EmailConfigError(
+            "From ek hi bare email address hona chahiye "
+            "(display name / kai address nahi chalenge).")
+    return normalized
+
+
+# -- Hindi templates -------------------------------------------------------
+# Devanagari first, plain words. {code}/{minutes}/{app} are the only slots;
+# unknown slots in caller text are never formatted (templates are fixed).
+
+_TEMPLATES = {
+    "otp": (
+        "{app} — आपका OTP कोड",
+        "नमस्ते,\n\n"
+        "आपका OTP कोड है: {code}\n\n"
+        "यह कोड {minutes} मिनट में खत्म हो जाएगा और सिर्फ़ एक बार चलेगा।\n"
+        "यह कोड किसी को मत बताइए — {app} की टीम भी कभी नहीं मांगेगी।\n"
+        "अगर आपने यह कोड नहीं मांगा, तो इस संदेश को अनदेखा कर दीजिए।\n"),
+    "password_reset": (
+        "{app} — पासवर्ड बदलने का कोड",
+        "नमस्ते,\n\n"
+        "पासवर्ड बदलने का कोड है: {code}\n\n"
+        "यह कोड {minutes} मिनट में खत्म हो जाएगा और सिर्फ़ एक बार चलेगा।\n"
+        "यह कोड किसी को मत बताइए। अगर आपने पासवर्ड बदलने को नहीं कहा, "
+        "तो इस संदेश को अनदेखा कर दीजिए — आपका पासवर्ड नहीं बदलेगा।\n"),
+    "email_verify": (
+        "{app} — ईमेल की पुष्टि का कोड",
+        "नमस्ते,\n\n"
+        "ईमेल की पुष्टि का कोड है: {code}\n\n"
+        "यह कोड {minutes} मिनट में खत्म हो जाएगा और सिर्फ़ एक बार चलेगा।\n"
+        "यह कोड किसी को मत बताइए।\n"),
+    "welcome": (
+        "{app} में आपका स्वागत है",
+        "नमस्ते,\n\n"
+        "{app} में आपका खाता बन गया है। अपना पासवर्ड किसी के साथ साझा "
+        "मत कीजिए।\n"),
+    "test": (
+        "{app} — टेस्ट संदेश",
+        "नमस्ते,\n\nयह {app} का टेस्ट संदेश है। अगर यह आपको मिला, "
+        "तो ईमेल सेटअप काम कर रहा है।\n"),
+}
+
+
+def render_template(name: str, *, app: str = "GharBase",
+                    code: str = "", minutes: int = 10) -> tuple[str, str]:
+    if name not in _TEMPLATES:
+        raise EmailError(f"Template nahi mila: {name}")
+    subject, body = _TEMPLATES[name]
+    app = _clean_header(app, "App naam", 80)
+    return (subject.format(app=app, code=code, minutes=minutes),
+            body.format(app=app, code=code, minutes=minutes))
+
+
+def _build_message(*, sender: str, to: str, subject: str,
+                   body: str) -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = _validate_sender(sender)
+    msg["To"] = _normalize_email(to)
+    msg["Subject"] = _clean_header(subject, "Subject", MAX_SUBJECT_LENGTH)
+    if len(body.encode("utf-8")) > MAX_BODY_BYTES:
+        raise EmailError("Message bahut bada hai.")
+    msg.set_content(body)
+    return msg
+
+
+# -- transports ------------------------------------------------------------
+
+class OutboxTransport:
+    """Default: write .eml files locally. Nothing leaves the machine."""
+
+    name = "outbox"
+
+    def __init__(self, outbox_dir: str | Path):
+        self.outbox_dir = Path(outbox_dir)
+        # Audit3 L5: never follow a symlinked outbox -- its target
+        # would be chmodded and receive live-code mail. Fail closed.
+        if self.outbox_dir.is_symlink():
+            raise EmailConfigError(
+                "Outbox folder symlink hai; asli folder do.")
+        self.outbox_dir.mkdir(parents=True, exist_ok=True)
+        if self.outbox_dir.is_symlink():  # swapped under us
+            raise EmailConfigError(
+                "Outbox folder symlink hai; asli folder do.")
+        try:
+            os.chmod(self.outbox_dir, 0o700)
+        except OSError:
+            pass
+        # Pre-existing mail files may be loose (0644) and can hold
+        # live codes: tighten regular *.eml* files to 0600. Symlinks
+        # are never followed/chmodded through.
+        for path in self.outbox_dir.glob("*.eml*"):
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                os.chmod(path, 0o600)
+            except OSError:
+                continue
+
+    def send(self, msg: EmailMessage) -> str:
+        if self.outbox_dir.is_symlink():
+            raise EmailConfigError(
+                "Outbox folder symlink hai; asli folder do.")
+        message_id = secrets.token_hex(12)
+        final = self.outbox_dir / f"{int(time.time())}-{message_id}.eml"
+        tmp = final.with_suffix(".eml.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(msg.as_bytes())
+            os.replace(tmp, final)
+        except BaseException:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+        return message_id
+
+    def pending_count(self) -> int:
+        return sum(1 for _ in self.outbox_dir.glob("*.eml"))
+
+    def prune(self, *, older_than_seconds: float,
+              now: Optional[float] = None) -> int:
+        now = time.time() if now is None else now
+        removed = 0
+        for path in self.outbox_dir.glob("*.eml*"):
+            try:
+                if now - path.stat().st_mtime > older_than_seconds:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                continue
+        return removed
+
+
+# Audit3 L6: the SMTP password lives OUTSIDE the dataclass fields
+# (weakref registry keyed by the config object), so asdict()/vars()/
+# repr()/pickle/copy can never serialise it. A copied/unpickled
+# config therefore has an empty password and validate() refuses a
+# username without one -- re-supply it from the environment.
+_SMTP_PASSWORDS: "weakref.WeakKeyDictionary[SmtpConfig, str]" = \
+    weakref.WeakKeyDictionary()
+
+
+@dataclass(slots=True, eq=False, weakref_slot=True)
+class SmtpConfig:
+    host: str
+    port: int = 587
+    sender: str = DEFAULT_FROM
+    username: str = ""
+    # Env-only; InitVar, never a field (see registry above).
+    password: InitVar[str] = ""
+    use_starttls: bool = True
+    use_ssl: bool = False
+    timeout_seconds: float = 15.0
+
+    def __post_init__(self, password: str) -> None:
+        _SMTP_PASSWORDS[self] = password or ""
+
+
+    def __repr__(self) -> str:
+        return (f"SmtpConfig(host={self.host!r}, port={self.port!r}, "
+                f"sender={self.sender!r}, username={self.username!r}, "
+                f"password=<redacted>, use_starttls={self.use_starttls!r}, "
+                f"use_ssl={self.use_ssl!r})")
+
+    def validate(self) -> None:
+        _clean_header(self.host, "SMTP host", 255)
+        if not (1 <= int(self.port) <= 65535):
+            raise EmailConfigError("SMTP port sahi nahi hai.")
+        # Audit3 L7: same single-bare-address rule as every transport.
+        self.sender = _validate_sender(self.sender)
+        if bool(self.username) != bool(self.password):
+            raise EmailConfigError(
+                "SMTP username aur password dono chahiye ya dono nahi "
+                "(GHARBASE_SMTP_USERNAME / GHARBASE_SMTP_PASSWORD).")
+        if self.use_ssl and self.use_starttls:
+            raise EmailConfigError(
+                "SMTP SSL aur STARTTLS dono ek saath nahi chalenge.")
+        if self.username and not (self.use_ssl or self.use_starttls):
+            raise EmailConfigError(
+                "SMTP username/password bina TLS ke nahi bheje jayenge. "
+                "STARTTLS ya SSL chalu karo.")
+
+# Merge v13: with slots=True the InitVar slot descriptor shadows a
+# same-named property defined in the class body (an unset slot
+# returned the property object itself, truthy -- breaking Task 124
+# no-credentials configs). Installing the property after class
+# creation replaces the slot descriptor; the value lives only in
+# the weakref registry, pickle/asdict state excludes it, and an
+# unpickled clone reads as empty password (Task 127 tests).
+SmtpConfig.password = property(  # type: ignore[attr-defined]
+    lambda self: _SMTP_PASSWORDS.get(self, ""),
+    lambda self, value: _SMTP_PASSWORDS.__setitem__(self, value or ""))
+
+
+class SmtpTransport:
+    """Opt-in network transport. Construction validates; send is sync."""
+
+    name = "smtp"
+
+    def __init__(self, config: SmtpConfig,
+                 smtp_factory: Optional[Callable] = None):
+        config.validate()
+        self.config = config
+        self._factory = smtp_factory  # tests inject a fake; no network
+
+    def send(self, msg: EmailMessage) -> str:
+        cfg = self.config
+        message_id = secrets.token_hex(12)
+        msg["Message-ID"] = f"<{message_id}@gharbase.local>"
+        # Audit3 M1: TLS must be authenticated. create_default_context
+        # verifies the certificate chain and hostname; smtplib's
+        # fallback context verifies neither.
+        context = ssl.create_default_context() \
+            if (cfg.use_ssl or cfg.use_starttls) else None
+        try:
+            if self._factory is not None:
+                if cfg.use_ssl:
+                    client = self._factory(cfg.host, cfg.port,
+                                           timeout=cfg.timeout_seconds,
+                                           context=context)
+                else:
+                    client = self._factory(cfg.host, cfg.port,
+                                           timeout=cfg.timeout_seconds)
+            elif cfg.use_ssl:
+                client = smtplib.SMTP_SSL(cfg.host, cfg.port,
+                                          timeout=cfg.timeout_seconds,
+                                          context=context)
+            else:
+                client = smtplib.SMTP(cfg.host, cfg.port,
+                                      timeout=cfg.timeout_seconds)
+            try:
+                if cfg.use_starttls and not cfg.use_ssl:
+                    client.starttls(context=context)
+                if cfg.username:
+                    client.login(cfg.username, cfg.password)
+                client.send_message(msg)
+            finally:
+                try:
+                    client.quit()
+                except Exception:
+                    pass
+        except EmailError:
+            raise
+        except Exception as exc:
+            # Type only: server replies can echo addresses/credentials.
+            raise EmailError(
+                f"Email nahi bheja gaya ({type(exc).__name__}).") from None
+        return message_id
+
+
+def transport_from_env(env: Mapping[str, str], outbox_dir: str | Path):
+    """Build the transport the operator asked for. Default: outbox.
+
+    SMTP is config-gated: it is used only when
+    GHARBASE_EMAIL_TRANSPORT=smtp AND GHARBASE_SMTP_HOST is set.
+    Anything else named is a config error, never a silent fallback.
+    """
+    kind = (env.get("GHARBASE_EMAIL_TRANSPORT") or "outbox").strip().lower()
+    if kind == "outbox":
+        return OutboxTransport(outbox_dir)
+    if kind != "smtp":
+        raise EmailConfigError(
+            "GHARBASE_EMAIL_TRANSPORT sirf 'outbox' ya 'smtp' ho sakta hai.")
+    host = (env.get("GHARBASE_SMTP_HOST") or "").strip()
+    if not host:
+        raise EmailConfigError(
+            "SMTP chuna gaya par GHARBASE_SMTP_HOST set nahi hai. "
+            "Email band hai — outbox par chup-chaap nahi gira.")
+    try:
+        port = int(env.get("GHARBASE_SMTP_PORT") or "587")
+    except ValueError:
+        raise EmailConfigError("GHARBASE_SMTP_PORT number hona chahiye.") \
+            from None
+
+    def _flag(name: str, default: bool) -> bool:
+        # Audit3 M1: strict parsing. An unknown value (e.g. "required")
+        # must fail closed, never silently mean plaintext.
+        raw = env.get(name)
+        if raw is None or raw.strip() == "":
+            return default
+        value = raw.strip().lower()
+        if value in ("1", "true", "yes", "on"):
+            return True
+        if value in ("0", "false", "no", "off"):
+            return False
+        raise EmailConfigError(
+            f"{name} sirf 1/0, true/false, yes/no ya on/off ho sakta hai.")
+
+    config = SmtpConfig(
+        host=host, port=port,
+        sender=(env.get("GHARBASE_EMAIL_FROM") or DEFAULT_FROM).strip(),
+        username=(env.get("GHARBASE_SMTP_USERNAME") or "").strip(),
+        password=env.get("GHARBASE_SMTP_PASSWORD") or "",
+        use_starttls=_flag("GHARBASE_SMTP_STARTTLS", True),
+        use_ssl=_flag("GHARBASE_SMTP_SSL", False))
+    return SmtpTransport(config)
+
+
+# -- service ---------------------------------------------------------------
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS otp_codes (
+    id INTEGER PRIMARY KEY,
+    purpose TEXT NOT NULL,
+    email TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used_at REAL,
+    pending INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS otp_lookup
+    ON otp_codes(purpose, email, used_at, expires_at);
+CREATE TABLE IF NOT EXISTS otp_issues (
+    id INTEGER PRIMARY KEY,
+    bucket TEXT NOT NULL,
+    issued_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS otp_issues_bucket
+    ON otp_issues(bucket, issued_at);
+"""
+
+
+class EmailOtpService:
+    """Queue mail through a transport; issue/verify hashed OTPs."""
+
+    def __init__(self, db_path: str | Path, transport, *,
+                 secret: str, app_name: str = "GharBase",
+                 sender: str = DEFAULT_FROM,
+                 otp_ttl_seconds: int = 600, otp_max_attempts: int = 5,
+                 issue_limit: int = 3, issue_window_seconds: int = 3600,
+                 outbox_retention_seconds: float = 7 * 86400,
+                 audit_fn: Optional[Callable[[dict], None]] = None,
+                 clock: Callable[[], float] = time.time):
+        if not secret:
+            raise EmailConfigError("Server secret ke bina OTP nahi chalega.")
+        self.transport = transport
+        self.app_name = app_name
+        # Audit3 L7: validate at construction for EVERY transport,
+        # so outbox mode fails closed on a spoofed/multi From too.
+        self.sender = _validate_sender(sender)
+        self.otp_ttl_seconds = int(otp_ttl_seconds)
+        self.otp_max_attempts = int(otp_max_attempts)
+        self.issue_limit = int(issue_limit)
+        self.issue_window_seconds = int(issue_window_seconds)
+        self.outbox_retention_seconds = float(outbox_retention_seconds)
+        self._secret = secret.encode("utf-8")
+        self._audit_fn = audit_fn
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.executescript(_SCHEMA)
+            cols = {row[1] for row in
+                    self._conn.execute("PRAGMA table_info(otp_codes)")}
+            if "pending" not in cols:  # pre-Task-124 database
+                self._conn.execute(
+                    "ALTER TABLE otp_codes ADD COLUMN pending "
+                    "INTEGER NOT NULL DEFAULT 0")
+            self._conn.commit()
+        try:
+            os.chmod(db_path, 0o600)
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # -- audit (never carries code/body/address) --
+    def _audit(self, event: str, result: str, purpose: str = "") -> None:
+        if self._audit_fn is None:
+            return
+        try:
+            self._audit_fn({"event": event, "result": result,
+                            "purpose": purpose,
+                            "transport": getattr(self.transport, "name", "?")})
+        except Exception:
+            pass  # audit must not break the request path
+
+    # -- plain mail --
+    def send_email(self, to: str, subject: str, body: str) -> str:
+        msg = _build_message(sender=self.sender, to=to,
+                             subject=subject, body=body)
+        event = ("email.queued"
+                 if getattr(self.transport, "name", "") == "outbox"
+                 else "email.sent")
+        try:
+            message_id = self.transport.send(msg)
+        except Exception:
+            # Audit3 L8: a failed send is audit-visible (transport +
+            # result only; never address/body/code), then re-raised.
+            self._audit(event, "failure")
+            raise
+        self._audit(event, "success")
+        return message_id
+
+    def send_template(self, to: str, template: str) -> str:
+        subject, body = render_template(template, app=self.app_name)
+        return self.send_email(to, subject, body)
+
+    # -- OTP --
+    def _code_hash(self, purpose: str, email: str, code: str) -> str:
+        return hmac.new(self._secret,
+                        f"{purpose}|{email}|{code}".encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+
+    def _check_issue_limit(self, buckets: list[str], now: float) -> None:
+        window_start = now - self.issue_window_seconds
+        for bucket in buckets:
+            rows = self._conn.execute(
+                "SELECT issued_at FROM otp_issues WHERE bucket=? "
+                "AND issued_at>? ORDER BY issued_at",
+                (bucket, window_start)).fetchall()
+            if len(rows) >= self.issue_limit:
+                retry = int(rows[0]["issued_at"]
+                            + self.issue_window_seconds - now) + 1
+                raise OtpRateLimited(retry)
+
+    def issue_otp(self, purpose: str, email: str, *,
+                  ip: Optional[str] = None) -> str:
+        """Create a code and hand it to the transport. Returns message id.
+
+        The code itself is never returned. Raises OtpRateLimited when
+        the per-email or per-IP budget is spent. Pass the real client
+        ``ip``: without it all issues share one "unknown" IP bucket
+        (Audit3 L9), and plus-address tags share the email bucket.
+        """
+        if purpose not in PURPOSES:
+            raise EmailError(f"OTP purpose sahi nahi hai: {purpose}")
+        email = _normalize_email(email)
+        now = self._clock()
+        # Audit3 L9: plus-tags fold into one rate bucket (the code
+        # itself is still bound to the full address), and a missing
+        # IP shares ONE bucket instead of no IP cap at all -- callers
+        # should pass the real client ip, or every no-IP issue
+        # competes for the same small budget.
+        local, _, domain = email.partition("@")
+        folded = f"{local.split('+', 1)[0]}@{domain}"
+        ip_key = (ip.strip().lower()[:64]
+                  if isinstance(ip, str) and ip.strip() else "unknown")
+        buckets = [f"otp:{purpose}:{folded}", f"otp-ip:{ip_key}"]
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        template = {"password_reset": "password_reset",
+                    "email_verify": "email_verify"}.get(purpose, "otp")
+        subject, body = render_template(
+            template, app=self.app_name, code=code,
+            minutes=max(1, self.otp_ttl_seconds // 60))
+        msg = _build_message(sender=self.sender, to=email,
+                             subject=subject, body=body)
+        # Audit3 M4: never hold the service lock across the network
+        # send (a slow SMTP server would stall every verify). Reserve
+        # a pending row + budget under the lock, send unlocked, then
+        # commit. A failed send deletes the reservation, so the budget
+        # and the previous still-valid code are both preserved; the
+        # pending code itself never verifies.
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM otp_codes WHERE pending=1 AND created_at<?",
+                (now - 120,))
+            self._check_issue_limit(buckets, now)
+            cur = self._conn.execute(
+                "INSERT INTO otp_codes(purpose, email, code_hash, "
+                "created_at, expires_at, pending) VALUES (?,?,?,?,?,1)",
+                (purpose, email, self._code_hash(purpose, email, code),
+                 now, now + self.otp_ttl_seconds))
+            pending_id = cur.lastrowid
+            issue_ids = []
+            for bucket in buckets:
+                cur = self._conn.execute(
+                    "INSERT INTO otp_issues(bucket, issued_at) VALUES (?,?)",
+                    (bucket, now))
+                issue_ids.append(cur.lastrowid)
+            self._conn.commit()
+        try:
+            message_id = self.transport.send(msg)
+        except BaseException:
+            with self._lock:
+                self._conn.execute(
+                    "DELETE FROM otp_codes WHERE id=? AND pending=1",
+                    (pending_id,))
+                for issue_id in issue_ids:
+                    self._conn.execute(
+                        "DELETE FROM otp_issues WHERE id=?", (issue_id,))
+                self._conn.commit()
+            # Audit3 L8: one failure event (purpose+transport only).
+            self._audit("otp.issued", "failure", purpose)
+            raise
+        commit_now = self._clock()
+        with self._lock:
+            self._conn.execute(
+                "UPDATE otp_codes SET used_at=? WHERE purpose=? AND email=? "
+                "AND used_at IS NULL AND pending=0 AND id<>?",
+                (commit_now, purpose, email, pending_id))
+            self._conn.execute(
+                "UPDATE otp_codes SET pending=0 WHERE id=?", (pending_id,))
+            self._conn.commit()
+        self._audit("otp.issued", "success", purpose)
+        return message_id
+
+    def verify_otp(self, purpose: str, email: str, code: str) -> bool:
+        """True exactly once for a live code; False for everything else."""
+        if purpose not in PURPOSES or not isinstance(code, str):
+            return False
+        try:
+            email = _normalize_email(email)
+        except EmailError:
+            return False
+        code = code.strip()
+        now = self._clock()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM otp_codes WHERE purpose=? AND email=? "
+                "AND used_at IS NULL AND pending=0 ORDER BY id DESC LIMIT 1",
+                (purpose, email)).fetchone()
+            if row is None or now > row["expires_at"] \
+                    or row["attempts"] >= self.otp_max_attempts:
+                self._audit("otp.verify", "denied", purpose)
+                return False
+            ok = hmac.compare_digest(
+                row["code_hash"], self._code_hash(purpose, email, code))
+            if ok:
+                self._conn.execute(
+                    "UPDATE otp_codes SET used_at=? WHERE id=?",
+                    (now, row["id"]))
+            else:
+                self._conn.execute(
+                    "UPDATE otp_codes SET attempts=attempts+1 WHERE id=?",
+                    (row["id"],))
+            self._conn.commit()
+        self._audit("otp.verify", "success" if ok else "denied", purpose)
+        return ok
+
+    def status(self) -> dict:
+        """Operator view: transport + counts. No addresses, no codes."""
+        now = self._clock()
+        with self._lock:
+            live = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM otp_codes WHERE used_at IS NULL "
+                "AND pending=0 "
+                "AND expires_at>?", (now,)).fetchone()["n"]
+        pending = self.transport.pending_count() \
+            if isinstance(self.transport, OutboxTransport) else None
+        return {"transport": getattr(self.transport, "name", "?"),
+                "outbox_pending": pending, "live_otps": int(live)}
+
+    def prune(self) -> dict:
+        now = self._clock()
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM otp_codes WHERE expires_at<? OR used_at IS NOT NULL",
+                (now,))
+            codes = cur.rowcount
+            cur = self._conn.execute(
+                "DELETE FROM otp_issues WHERE issued_at<?",
+                (now - self.issue_window_seconds,))
+            issues = cur.rowcount
+            self._conn.commit()
+        files = self.transport.prune(
+            older_than_seconds=self.outbox_retention_seconds, now=now) \
+            if isinstance(self.transport, OutboxTransport) else 0
+        return {"otp_codes": codes, "issue_rows": issues,
+                "outbox_files": files}

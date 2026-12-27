@@ -1,0 +1,62 @@
+# GharBase — हिंदी दस्तावेज़ (पूरी सूची)
+
+> **स्थिति पहले पढ़िए:** GharBase अभी शुरुआती निर्माण (early build) में है।
+> कोई तैयार public release अभी नहीं आया है, कोई बाहरी सुरक्षा audit
+> नहीं हुआ है। Users: 0 · Revenue: ₹0 · Cost: ₹0 — यही सच board पर है।
+> असली दुकान/स्कूल का असली data अभी इस पर न डालिए; नकली data से
+> आज़माइए, सीखिए, backup-restore खुद जाँचकर देखिए।
+
+GharBase एक open-source, हिंदी-प्रथम backend है जो आपके अपने पुराने
+laptop या छोटे server पर चलता है — login, table/database API, file
+storage, realtime सूचना, background jobs, हिंदी dashboard और backup,
+सब एक ही program में, सिर्फ़ Python की standard library से।
+नारा: **"एक laptop, पूरा cloud"** — पर यह किसी बड़ी company का cloud
+नहीं है; यह आपके computer पर चलने वाला छोटा program है।
+
+साफ़ बात: Supabase, Appwrite, PocketBase जैसे platform सुविधाओं में
+इससे बहुत आगे हैं। यहाँ का प्रयत्न सिर्फ़ इतना है — हिंदी में समझ आने
+वाला, internet के बिना एक machine पर चलने वाला, भारत की दुकान/स्कूल/
+NGO जैसे काम के लिए बना, और खुलेआम बनने वाला छोटा विकल्प।
+
+## कौन-सी guide कब पढ़ें
+
+| Guide | विषय |
+|---|---|
+| [01-shuruaat.md](01-shuruaat.md) | Install/quickstart — Python जाँच, एक command से चलाना, पहला admin |
+| [02-pehli-table.md](02-pehli-table.md) | पहली table — खाने (columns), पंक्तियाँ, अनुमति (permissions), API |
+| [03-auth-users.md](03-auth-users.md) | Login, users, session, password नियम, rate limit |
+| [04-files.md](04-files.md) | File upload/download, कौन-सी file चलेगी, सीमाएँ |
+| [05-realtime.md](05-realtime.md) | Realtime सूचना (SSE) — data बदले तो तुरंत पता |
+| [06-backup-restore.md](06-backup-restore.md) | Backup बनाना, download, restore — और ज़रूरी चेतावनी |
+| [07-https-suraksha.md](07-https-suraksha.md) | HTTPS, trusted-proxy, network सुरक्षा |
+| [08-khoj-page.md](08-khoj-page.md) | खोज (search/filter), sort, page (pagination) |
+| [09-api-keys.md](09-api-keys.md) | API keys — program से जोड़ना, scopes, rotate/revoke |
+| [10-jobs.md](10-jobs.md) | Background jobs और तय समय के काम |
+| [11-purana-laptop-ops.md](11-purana-laptop-ops.md) | पुराना laptop — बिजली, disk, रोज़ की देखभाल |
+| [12-samasya-samadhan.md](12-samasya-samadhan.md) | आम गड़बड़ियाँ और उनका हल (troubleshooting) |
+| [13-encrypted-backup.md](13-encrypted-backup.md) | Password वाला backup — कब बनता है, password भूले तो क्या |
+| [14-upgrade.md](14-upgrade.md) | नया version लगाने से पहले backup, फिर update, गड़बड़ हो तो rollback |
+| [15-faq.md](15-faq.md) | आम सवाल — पैसा लगेगा क्या, data कहाँ रहता है |
+| [16-suraksha-page.md](16-suraksha-page.md) | चार सुरक्षा आदतों का content (Account पन्ना है; यह content अभी जुड़ा नहीं) |
+| [17-lan-phone.md](17-lan-phone.md) | Phone se GharBase — ghar/dukaan ke apne Wi-Fi (LAN) par, port-forward bilkul nahi |
+| [18-mfa.md](18-mfa.md) | MFA (TOTP) — phone के code से दूसरा ताला, recovery codes, सीमाएँ |
+| [19-email-otp.md](19-email-otp.md) | Email/OTP — local outbox, OTP की सीमाएँ |
+| [20-csv-import.md](20-csv-import.md) | CSV import — Excel/Sheets से dry-run जाँच, mapping, गलत rows की सूची |
+| [21-hooks.md](21-hooks.md) | Hooks — row बदले तो operator का अपना function, सुरक्षा नियम समेत |
+| [22-webhooks.md](22-webhooks.md) | Webhook — data बदले तो बाहर सूचना, signature जाँच, सीमाएँ |
+| [23-scheduled-reports.md](23-scheduled-reports.md) | तय समय की रिपोर्ट — रोज़/हफ़्ते की गिनती, सिर्फ़ admin, data कभी नहीं |
+| [24-backup-copy.md](24-backup-copy.md) | Backup की दूसरी copy — USB/दूसरी disk, hash जाँच, retention |
+
+## भाषा और ईमानदारी का नियम
+
+- मुख्य भाषा देवनागरी हिंदी है; तकनीकी शब्दों के English नाम साथ हैं,
+  ताकि dashboard/code में वही शब्द पहचान सकें।
+- Dashboard में हिंदी / Hinglish / English तीनों विकल्प हैं। Server के
+  error भी तीनों भाषा में आते हैं (`message_hi`, `message_hinglish`,
+  `message_en`)।
+- इन guides में वही लिखा है जो बना है। जो नहीं बना, वह साफ़ लिखा है।
+  हर command असली code/CLI से जाँचकर लिखा गया है।
+  `check_claims.py` इन files को जाँचती है कि मना किए गए दावे न आएँ:
+  `python3 check_claims.py`
+
+Licence: code MIT, दस्तावेज़ CC BY 4.0.

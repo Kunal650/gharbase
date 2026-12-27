@@ -1,0 +1,1848 @@
+"""GharBase auth module — Task 11 of 10,000 (Wave 2).
+
+Python standard library only. Implements the exact primitives locked in
+wave1/task05-security.md (section 3.1-3.3, 3.7):
+
+- Passwords: hashlib.scrypt, per-user 16-byte salt from secrets.token_bytes,
+  n=2**15, r=8, p=1, dklen=32, maxmem=128 MiB. Stored self-describing:
+  ``scrypt$n=32768,r=8,p=1$<b64 salt>$<b64 hash>`` so parameters can be
+  raised later and old hashes upgraded transparently on next login.
+- Verification compares with hmac.compare_digest (constant time).
+- Sessions: opaque ``secrets.token_urlsafe(32)`` tokens; only
+  ``hashlib.sha256(token)`` is stored, with an absolute expiry. Revocable
+  instantly (single session or all sessions for a user).
+- No default credentials, ever. The first admin is created through a
+  one-time setup-token flow: the token is generated locally, shown once
+  (local console), stored only as SHA-256, expires, and is single-use.
+  Once an admin exists the setup flow is closed permanently.
+- Login rate limiting: failures counted per account, per IP+account and
+  per IP (SQLite-backed, survives restart), with exponential-backoff
+  lockout. Attempts made while locked do not extend the lock. Audit2
+  M3: ``locked_until`` is honoured — when the backoff expires exactly
+  one probe attempt is admitted (a failure re-locks with doubled
+  backoff, a success clears), and Retry-After always states the real
+  remaining lock. The account-only threshold (30) is higher than the
+  IP+account one (10), so one attacking IP locks only itself out of
+  the victim's account; the victim on another IP still gets in.
+- Login failures do not leak whether the email exists: identical error,
+  and a dummy scrypt verify runs for unknown users (same timing shape).
+- Every scrypt operation (verify, hash, dummy verify) runs under a
+  bounded concurrency semaphore (Task 59): each production verify wants
+  ~32 MiB, so an unbounded parallel burst could OOM a 512 MB old laptop.
+  Excess attempts queue briefly, then get an honest ServerBusy (503)
+  instead of memory pressure. A busy refusal records no login failure
+  and is identical for known, unknown and malformed identifiers.
+- The scrypt verify runs OUTSIDE the auth lock (Task 50: a login burst
+  must not stall session validation for everyone else). Exactness is
+  kept by reserving an in-flight slot per throttle key under the lock
+  before verifying: recorded failures + in-flight attempts may never
+  reach past a threshold, so a concurrent burst gets the same
+  401/429 split as a sequential one, and the 429s are answered cheaply
+  without burning scrypt.
+- Password policy for non-experts: minimum 10 characters, paste and long
+  Hindi/Hinglish passphrases allowed, no forced symbol/rotation rules;
+  common passwords, the project name and the email local-part rejected.
+- TOTP MFA (Task 92): opt-in per user, RFC 6238 via totp.py. A
+  correct password for an MFA user mints NO session -- only a
+  short-lived, hashed, attempt-capped challenge token; the session
+  exists only after a valid TOTP code (replay-proof: matched counter
+  must exceed the last accepted) or a single-use recovery code
+  (stored hashed, never plaintext). The TOTP secret itself must be
+  stored recoverably (server recomputes the phone's code), so DB /
+  unencrypted-backup theft defeats MFA -- stated in the Hindi docs.
+- All SQL is parameterised (``?`` placeholders). No formatted SQL.
+
+This module is the auth core only. Cookie flags (HttpOnly, SameSite,
+Secure, __Host-), CSRF tokens, CORS and security headers belong to the
+HTTP layer (Wave 2 Task 10 / Wave 3 integration) per task05 sections
+3.3 and 3.11.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import unicodedata
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from .identity import chmod_sqlite_files, prepare_private_sqlite
+from .rate_limit import SessionPolicy, apply_session_policy
+from .totp import (RECOVERY_CODE_COUNT, decode_secret_b32,
+                   generate_recovery_codes, generate_secret_b32,
+                   hash_recovery_code, match_totp_counter,
+                   normalize_recovery_code, otpauth_uri)
+
+__all__ = [
+    "AuthService",
+    "AuthConfig",
+    "AuthError",
+    "InvalidCredentials",
+    "InvalidMfaCode",
+    "MfaAlreadyEnabled",
+    "MfaNotEnabled",
+    "PasswordPolicyError",
+    "RateLimited",
+    "ServerBusy",
+    "SetupAlreadyComplete",
+    "UserAlreadyExists",
+    "check_password_policy",
+    "check_strong_password",
+    "hash_password",
+    "verify_password",
+]
+
+# --------------------------------------------------------------------------
+# Constants (task05-security.md section 3.2 — do not weaken)
+# --------------------------------------------------------------------------
+
+SCRYPT_N = 2**15          # 32768
+SCRYPT_R = 8
+SCRYPT_P = 1
+SCRYPT_DKLEN = 32
+SCRYPT_MAXMEM = 128 * 1024 * 1024
+SALT_BYTES = 16
+# task05: never lower n below 2**14 in production to make login "feel fast".
+SCRYPT_MIN_PRODUCTION_N = 2**14
+# Upper bounds accepted when verifying a stored hash, so a tampered DB row
+# cannot make the server burn unbounded CPU/memory on one login attempt.
+_SCRYPT_MAX_N = 2**20
+_SCRYPT_MAX_R = 16
+_SCRYPT_MAX_P = 8
+# Audit2 Low 3: cap the work product, not just each factor. Production
+# is 32768*8*1; allow 4x headroom for a future parameter raise, refuse
+# a tampered row that would burn ~13x CPU per login.
+_SCRYPT_MAX_WORK = SCRYPT_N * SCRYPT_R * SCRYPT_P * 4
+_SCRYPT_MIN_SALT_BYTES = 16
+_SCRYPT_MAX_SALT_BYTES = 64
+
+SESSION_TOKEN_BYTES = 32  # secrets.token_urlsafe(32) -> 256 bits
+SETUP_TOKEN_BYTES = 32
+
+MIN_PASSWORD_LENGTH = 10
+# Cap input size so a multi-megabyte "password" cannot be used to burn CPU.
+MAX_PASSWORD_LENGTH = 1024
+MAX_EMAIL_LENGTH = 254
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+# Small built-in deny-list of the most common passwords (lower-cased).
+# Deliberately short: this is a floor, not a breach-corpus check.
+_COMMON_PASSWORDS = frozenset({
+    "password", "password1", "password123", "passw0rd", "12345678",
+    "123456789", "1234567890", "12345678910", "qwerty123", "qwertyuiop",
+    "admin123", "administrator", "letmein123", "iloveyou", "welcome123",
+    "india123", "india1234", "cricket123", "ganpati123", "sharma123",
+    "kumar1234", "9876543210", "0123456789", "abcd1234", "abc123456",
+    "monkey123", "dragon123", "football", "sunshine", "princess",
+    "gharbase", "gharbase123", "neenvcloud", "neenvcloud123",
+})
+
+_PROJECT_WORDS = ("gharbase", "neenvcloud")
+
+
+# --------------------------------------------------------------------------
+# Errors
+# --------------------------------------------------------------------------
+
+class AuthError(Exception):
+    """Base class for auth failures."""
+
+
+class InvalidCredentials(AuthError):
+    """Generic login failure — never reveals whether the email exists."""
+
+    def __init__(self, message: str = "Email ya password galat hai."):
+        super().__init__(message)
+
+
+class InvalidMfaCode(InvalidCredentials):
+    """Wrong/expired/replayed second-step code. Only reachable after
+    a correct password (or inside an authenticated session), so a
+    distinct error leaks nothing to a password-less attacker."""
+
+    def __init__(self, message: str = "Code galat hai ya expire ho gaya "
+                 "hai. Authenticator app ka naya code dalo."):
+        AuthError.__init__(self, message)
+
+
+class MfaAlreadyEnabled(AuthError):
+    """Enrolment refused: MFA is already active (disable it first,
+    with password + code, so a stolen session cannot swap the
+    authenticator silently)."""
+
+
+class MfaNotEnabled(AuthError):
+    """The operation needs active (or pending) MFA enrolment."""
+
+
+class PasswordPolicyError(AuthError):
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+class RateLimited(AuthError):
+    def __init__(self, retry_after_seconds: float):
+        self.retry_after_seconds = max(1, int(round(retry_after_seconds)))
+        super().__init__(
+            "Bahut zyada galat koshish. "
+            f"{self.retry_after_seconds} second baad phir try karo."
+        )
+
+
+class ServerBusy(AuthError):
+    """Scrypt queue full (Task 59): too many password operations at once
+    for this machine's memory. Honest 503, never an OOM. Identical for
+    known, unknown and malformed identifiers, so it leaks nothing; no
+    login failure is recorded for a busy refusal."""
+
+    def __init__(self, retry_after_seconds: float = 2):
+        self.retry_after_seconds = max(1, int(round(retry_after_seconds)))
+        super().__init__(
+            "Server abhi vyast hai (ek saath bahut login ho rahe hain). "
+            f"{self.retry_after_seconds} second baad phir try karo."
+        )
+
+
+class SetupAlreadyComplete(AuthError):
+    """First-admin setup is closed because an admin already exists."""
+
+
+class UserAlreadyExists(AuthError):
+    """A user with this email already exists."""
+
+
+# --------------------------------------------------------------------------
+# Password policy + hashing (pure functions)
+# --------------------------------------------------------------------------
+
+
+# Homoglyphs that survive NFKC (Cyrillic/Greek lookalikes of Latin).
+_HOMOGLYPHS = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u03b1": "a", "\u03bf": "o", "\u03c1": "p", "\u03b5": "e",
+    "\u03b9": "i", "\u03ba": "k", "\u03bd": "v", "\u03c4": "t",
+    "\u03c7": "x", "\u03c9": "w",
+})
+
+
+def _normalize_for_policy(password: str) -> str:
+    """NFKC + homoglyph folding so fullwidth/Cyrillic evasions of a
+    banned word (``gharb\u0430se12345``) match the plain spelling."""
+    return unicodedata.normalize("NFKC", password).translate(
+        _HOMOGLYPHS).lower()
+
+
+def _low_entropy_problems(password: str) -> list[str]:
+    """Audit2 Low 2: reject predictable shapes length alone misses --
+    few distinct characters, repeated patterns, keyboard/alphabet
+    sequences, mostly-spaces padding."""
+    problems = []
+    stripped = password.strip()
+    non_space = [c for c in password if not c.isspace()]
+    if len(stripped) < MIN_PASSWORD_LENGTH or \
+            (non_space and len(non_space) * 2 < len(password)):
+        problems.append(
+            "Password ke aage-peeche khaali jagah (space) se lamba mat "
+            "banao; asal akshar hi ginne jayenge.")
+    if len(set(non_space)) < 4:
+        problems.append(
+            "Password me bahut kam alag-alag character hain; kuch aur "
+            "alag shabdon wali lambi line rakho.")
+    lowered = _normalize_for_policy(stripped)
+    for period in (1, 2, 3, 4):
+        unit = lowered[:period]
+        if unit and len(lowered) >= period * 3 and \
+                (unit * (len(lowered) // period + 1))[:len(lowered)] == lowered:
+            problems.append(
+                "Ek hi pattern baar-baar dohrane wala password mat rakho.")
+            break
+    alnum = "".join(c for c in lowered if c.isalnum())
+    sequences = ("abcdefghijklmnopqrstuvwxyz", "0123456789",
+                 "qwertyuiop", "asdfghjkl", "zxcvbnm")
+    for seq in sequences:
+        for text in (seq, seq[::-1]):
+            if any(text[i:i + 6] in alnum
+                   for i in range(len(text) - 5)):
+                problems.append(
+                    "Keyboard/ankon ki seedhi line wala password "
+                    "(qwerty, 123456 jaisa) mat rakho.")
+                return problems
+    return problems
+
+
+def check_password_policy(password: str, email: Optional[str] = None) -> list[str]:
+    """Return a list of policy problems (empty list = acceptable).
+
+    Rules (task05 section 3.2): minimum 10 characters; long passphrases
+    welcome; no forced symbols or rotation; reject common passwords, the
+    project name, and the operator's own email local-part.
+    """
+    problems: list[str] = []
+    if not isinstance(password, str) or not password:
+        return ["Password khaali nahi ho sakta."]
+    if len(password) < MIN_PASSWORD_LENGTH:
+        problems.append(
+            f"Password kam se kam {MIN_PASSWORD_LENGTH} character ka rakho "
+            "(ek lambi line / passphrase sabse achhi hai)."
+        )
+    if len(password) > MAX_PASSWORD_LENGTH:
+        problems.append(f"Password {MAX_PASSWORD_LENGTH} character se lamba nahi ho sakta.")
+    lowered = _normalize_for_policy(password.strip())
+    if lowered in _COMMON_PASSWORDS:
+        problems.append("Ye password bahut common hai, kuch alag rakho.")
+    if any(word in lowered for word in _PROJECT_WORDS + ("password",)):
+        problems.append("Password me project ka naam mat rakho.")
+    if email:
+        local = email.strip().lower().split("@", 1)[0]
+        if local and len(local) >= 3 and local in lowered:
+            problems.append("Password me apna email wala naam mat rakho.")
+    if len(set(password)) == 1:
+        problems.append("Ek hi character baar-baar wala password mat rakho.")
+    problems.extend(_low_entropy_problems(password))
+    return problems
+
+
+def check_strong_password(password: str) -> list[str]:
+    """Strong policy for ADMIN passwords (Task 24 audit H2: one credential
+    system; the public-bind gate trusts this, recorded at set time).
+
+    12+ chars with 3+ character classes, or a 20+ char passphrase; common
+    passwords, project/admin words and single-repeated-char rejected.
+    """
+    problems: list[str] = []
+    if not isinstance(password, str) or not password:
+        return ["Admin password khaali nahi ho sakta."]
+    if len(password) < 12:
+        problems.append("Admin password kam se kam 12 character ka rakho.")
+    lowered = _normalize_for_policy(password.strip())
+    if lowered in _COMMON_PASSWORDS:
+        problems.append("Ye password bahut common hai, kuch alag rakho.")
+    if any(w in lowered for w in _PROJECT_WORDS + ("admin", "password")):
+        problems.append("Admin password me 'admin'/'password'/project ka "
+                        "naam mat rakho.")
+    if len(set(password)) == 1:
+        problems.append("Ek hi character baar-baar wala password mat rakho.")
+    problems.extend(_low_entropy_problems(password))
+    classes = sum([
+        any(c.islower() for c in password),
+        any(c.isupper() for c in password),
+        any(c.isdigit() for c in password),
+        any(not c.isalnum() for c in password),
+    ])
+    if classes < 3 and len(password) < 20:
+        problems.append("Admin password me 3 tarah ke character milao "
+                        "(chhote/bade akshar, ank, nishan) ya 20+ character "
+                        "ki lambi line rakho.")
+    return problems
+
+
+def _b64encode(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _b64decode(text: str) -> bytes:
+    return base64.b64decode(text.encode("ascii"), validate=True)
+
+
+def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
+                  p: int = SCRYPT_P) -> str:
+    """Hash a password with scrypt and a fresh per-user salt.
+
+    Returns the self-describing storage string from task05 section 3.2.
+    """
+    salt = secrets.token_bytes(SALT_BYTES)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN, maxmem=SCRYPT_MAXMEM,
+    )
+    return f"scrypt$n={n},r={r},p={p}${_b64encode(salt)}${_b64encode(derived)}"
+
+
+def _parse_stored_hash(stored: str) -> Optional[tuple[int, int, int, bytes, bytes]]:
+    try:
+        scheme, params, salt_b64, hash_b64 = stored.split("$")
+        if scheme != "scrypt":
+            return None
+        values = {}
+        for part in params.split(","):
+            key, sep, value = part.partition("=")
+            if not sep or key in values or not re.fullmatch(r"[0-9]+", value):
+                return None
+            values[key] = int(value)
+        if set(values) != {"n", "r", "p"}:
+            return None
+        n, r, p = values["n"], values["r"], values["p"]
+        salt, expected = _b64decode(salt_b64), _b64decode(hash_b64)
+    except (ValueError, KeyError, AttributeError):
+        return None
+    # Reject absurd parameters from a tampered/corrupt row before hashing.
+    if not (2 <= n <= _SCRYPT_MAX_N and (n & (n - 1)) == 0):
+        return None
+    if not (1 <= r <= _SCRYPT_MAX_R and 1 <= p <= _SCRYPT_MAX_P):
+        return None
+    if n * r * p > _SCRYPT_MAX_WORK:
+        return None
+    if not (_SCRYPT_MIN_SALT_BYTES <= len(salt)
+            <= _SCRYPT_MAX_SALT_BYTES):
+        return None
+    if len(expected) != SCRYPT_DKLEN:
+        return None
+    return n, r, p, salt, expected
+
+
+def verify_password(password: str, stored: str, *,
+                    allow_weak_params: bool = False) -> bool:
+    """Constant-time verify of a password against a stored scrypt string.
+
+    Audit2 Low 3: a stored hash below the production floor
+    (n < 2**14) is refused unless the caller explicitly opted into
+    test parameters -- a tampered/weakened row must not quietly
+    downgrade login cost. Work-product and salt bounds live in
+    _parse_stored_hash."""
+    if not isinstance(password, str) or len(password) > MAX_PASSWORD_LENGTH:
+        return False
+    parsed = _parse_stored_hash(stored) if isinstance(stored, str) else None
+    if parsed is None:
+        return False
+    if parsed[0] < SCRYPT_MIN_PRODUCTION_N and not allow_weak_params:
+        return False
+    n, r, p, salt, expected = parsed
+    try:
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN,
+            maxmem=SCRYPT_MAXMEM,
+        )
+    except (ValueError, MemoryError):
+        return False
+    return hmac.compare_digest(derived, expected)
+
+
+def _token_hash(token: str) -> str:
+    """SHA-256 hex digest under which a session/setup token is stored."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _normalize_email(email: str) -> str:
+    if not isinstance(email, str):
+        raise AuthError("Email sahi nahi hai.")
+    normalized = email.strip().lower()
+    if len(normalized) > MAX_EMAIL_LENGTH or not _EMAIL_RE.match(normalized):
+        raise AuthError("Email sahi nahi hai.")
+    return normalized
+
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+
+@dataclass
+class AuthConfig:
+    """Tunables. Defaults follow task05; tests may shrink the numbers."""
+
+    scrypt_n: int = SCRYPT_N
+    # Test-only escape hatch: production must never go below 2**14.
+    allow_test_scrypt_params: bool = False
+    session_ttl_seconds: float = 7 * 24 * 3600        # app-user absolute 7d
+    admin_session_ttl_seconds: float = 7 * 24 * 3600  # admin absolute 7d
+    # Idle timeouts (Task 27, audit M8): admin 12h, app user 7d. Activity
+    # never extends a session past its absolute expiry above.
+    session_idle_seconds: float = 7 * 24 * 3600
+    admin_session_idle_seconds: float = 12 * 3600
+    session_touch_throttle_seconds: float = 60.0
+    setup_token_ttl_seconds: float = 3600             # 1 hour
+    # Login throttling (task05 section 3.7): 10 failures / 10 min, backoff.
+    max_failed_attempts: int = 10          # per IP+account
+    # Audit2 M3: the account-only key locks at a higher threshold, so a
+    # single attacking IP cannot lock the victim out from everywhere;
+    # it takes failures from several IPs to lock the account itself.
+    max_failed_attempts_account: int = 30  # per account, all IPs combined
+    max_failed_attempts_per_ip: int = 50   # credential stuffing across users
+    # Audit2 M2: cap live sessions per user; the oldest are evicted
+    # when a new login would exceed the cap.
+    max_sessions_per_user: int = 10
+    failure_window_seconds: float = 600
+    base_lockout_seconds: float = 60
+    max_lockout_seconds: float = 3600
+    # Scrypt concurrency bound (Task 59). One production verify
+    # (n=2**15, r=8, p=1) allocates ~128*n*r*p = 32 MiB; 10 parallel
+    # verifies would spike ~320 MiB and can OOM a 512 MB old laptop.
+    # Default 2 caps scrypt memory at ~64 MiB. Excess operations queue
+    # up to the timeout, then fail honestly with ServerBusy (503).
+    scrypt_max_concurrent: int = 2
+    scrypt_queue_timeout_seconds: float = 10.0
+    # TOTP MFA (Task 92): second-step challenge lifetime and the
+    # wrong-code budget per challenge / pending enrolment. A burned
+    # challenge needs a fresh password login (scrypt + login limits),
+    # so 5 guesses per password proof is the real bound.
+    mfa_challenge_ttl_seconds: float = 300
+    mfa_max_attempts: int = 5
+    # Audit3 L1: a pending (unconfirmed) enrolment is a standing
+    # activation path, so it expires quickly; begin again after that.
+    mfa_pending_ttl_seconds: float = 900
+    # Audit3 L4: wrong-code lockout for disable/regenerate in the auth
+    # layer itself (HTTP rate limits are a second belt, not the only).
+    mfa_code_lockout_seconds: float = 900
+    mfa_recovery_code_count: int = RECOVERY_CODE_COUNT
+    now_fn: Callable[[], float] = field(default=time.time)
+
+    def validate(self) -> None:
+        if self.scrypt_n < 2 or (self.scrypt_n & (self.scrypt_n - 1)) != 0:
+            raise ValueError("scrypt_n must be a power of two")
+        if self.scrypt_n < SCRYPT_MIN_PRODUCTION_N and not self.allow_test_scrypt_params:
+            raise ValueError(
+                "scrypt_n below 2**14 is forbidden outside tests "
+                "(task05-security.md section 3.2)"
+            )
+        if self.max_failed_attempts < 1 or self.max_failed_attempts_per_ip < 1 \
+                or self.max_failed_attempts_account < 1:
+            raise ValueError("rate-limit thresholds must be >= 1")
+        if self.max_sessions_per_user < 1:
+            raise ValueError("max_sessions_per_user must be >= 1")
+        if not (1 <= self.scrypt_max_concurrent <= 16):
+            raise ValueError("scrypt_max_concurrent must be 1..16")
+        if not (0 < self.scrypt_queue_timeout_seconds <= 60):
+            raise ValueError("scrypt_queue_timeout_seconds must be (0, 60]")
+        if not (30 <= self.mfa_challenge_ttl_seconds <= 900):
+            raise ValueError("mfa_challenge_ttl_seconds must be 30..900")
+        if not (1 <= self.mfa_max_attempts <= 10):
+            raise ValueError("mfa_max_attempts must be 1..10")
+        if not (60 <= self.mfa_pending_ttl_seconds <= 3600):
+            raise ValueError("mfa_pending_ttl_seconds must be 60..3600")
+        if not (60 <= self.mfa_code_lockout_seconds <= 86400):
+            raise ValueError("mfa_code_lockout_seconds must be 60..86400")
+        if not (1 <= self.mfa_recovery_code_count <= 20):
+            raise ValueError("mfa_recovery_code_count must be 1..20")
+        # Constructing the policies validates idle/absolute/throttle.
+        self.session_policy("admin")
+        self.session_policy("user")
+
+    def session_policy(self, role: str) -> SessionPolicy:
+        if role == "admin":
+            return SessionPolicy(
+                idle_seconds=self.admin_session_idle_seconds,
+                absolute_seconds=self.admin_session_ttl_seconds,
+                touch_throttle_seconds=self.session_touch_throttle_seconds)
+        return SessionPolicy(
+            idle_seconds=self.session_idle_seconds,
+            absolute_seconds=self.session_ttl_seconds,
+            touch_throttle_seconds=self.session_touch_throttle_seconds)
+
+
+# --------------------------------------------------------------------------
+# Auth service (SQLite-backed)
+# --------------------------------------------------------------------------
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    password_strong INTEGER NOT NULL DEFAULT 0 CHECK (password_strong IN (0, 1)),
+    created_at    REAL NOT NULL,
+    updated_at    REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  REAL NOT NULL,
+    expires_at  REAL NOT NULL,
+    last_seen_at REAL NOT NULL,
+    ip          TEXT NOT NULL DEFAULT '',
+    user_agent  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS setup_tokens (
+    token_hash TEXT PRIMARY KEY,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    used_at    REAL
+);
+CREATE TABLE IF NOT EXISTS login_throttle (
+    key_hash      TEXT PRIMARY KEY,
+    failure_count INTEGER NOT NULL,
+    first_failure_at REAL NOT NULL,
+    locked_until  REAL NOT NULL DEFAULT 0,
+    updated_at    REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_inflight (
+    reservation_id TEXT NOT NULL,
+    key_hash       TEXT NOT NULL,
+    expires_at     REAL NOT NULL,
+    PRIMARY KEY (reservation_id, key_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_login_inflight_key
+    ON login_inflight(key_hash, expires_at);
+-- Task 92 TOTP MFA. secret_b32 is stored recoverably BY NECESSITY
+-- (the server must recompute the authenticator's code; it cannot be
+-- hashed like a password). DB/unencrypted-backup theft therefore
+-- defeats MFA -- documented, never hidden. Recovery codes are the
+-- opposite: only SHA-256 hashes, single-use via used_at.
+CREATE TABLE IF NOT EXISTS mfa_totp (
+    user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_b32   TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('pending', 'active')),
+    created_at   REAL NOT NULL,
+    confirmed_at REAL,
+    last_counter INTEGER NOT NULL DEFAULT -1,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    attempts_locked_until REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash  TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    used_at    REAL,
+    UNIQUE (user_id, code_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user
+    ON mfa_recovery_codes(user_id);
+-- Second-step login challenges: hashed like sessions, short-lived,
+-- attempt-capped, deleted on success/burn. A challenge token is NOT
+-- a session and validate_session never accepts it.
+CREATE TABLE IF NOT EXISTS mfa_challenges (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    ip         TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user
+    ON mfa_challenges(user_id);
+"""
+
+
+class AuthService:
+    """SQLite-backed users, sessions, first-admin setup and throttling."""
+
+    def __init__(self, db_path: str = ":memory:",
+                 config: Optional[AuthConfig] = None):
+        self.config = config or AuthConfig()
+        self.config.validate()
+        self.db_path = db_path
+        self._lock = threading.RLock()
+        # Login attempts currently verifying (scrypt) outside the lock,
+        # counted per throttle key hash. Guarded by _lock. This is what
+        # keeps rate limiting exact once verification leaves the lock:
+        # admission requires failures + in-flight < threshold.
+        self._login_inflight: dict[str, int] = {}
+        prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+        # Bounded scrypt concurrency (Task 59): caps simultaneous
+        # password operations so a login burst queues instead of
+        # spiking RAM (~32 MiB per production verify) into an OOM.
+        # Holders never take _lock while holding a slot, so a caller
+        # that hashes under _lock can wait for a slot without deadlock.
+        self._scrypt_semaphore = threading.BoundedSemaphore(
+            self.config.scrypt_max_concurrent)
+        self._scrypt_stats_lock = threading.Lock()
+        self._scrypt_active = 0
+        self._scrypt_peak = 0
+        self._scrypt_busy_rejections = 0
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            self._conn.execute("PRAGMA busy_timeout = 5000")
+            if db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.executescript(_SCHEMA)
+            cols = {r[1] for r in
+                    self._conn.execute("PRAGMA table_info(users)")}
+            if "password_strong" not in cols:  # pre-Task-17 database
+                self._conn.execute(
+                    "ALTER TABLE users ADD COLUMN password_strong "
+                    "INTEGER NOT NULL DEFAULT 0")
+            mfa_cols = {r[1] for r in
+                        self._conn.execute("PRAGMA table_info(mfa_totp)")}
+            if mfa_cols and "attempts_locked_until" not in mfa_cols:
+                # Audit3 L4 lockout column on a pre-existing database.
+                self._conn.execute(
+                    "ALTER TABLE mfa_totp ADD COLUMN "
+                    "attempts_locked_until REAL NOT NULL DEFAULT 0")
+            self._conn.commit()
+        # DB holds password hashes and session hashes: owner-only,
+        # including -wal/-shm sidecars (audit M9).
+        chmod_sqlite_files(db_path)
+        # Dummy stored hash (same cost parameters) so unknown-user logins
+        # run a real scrypt verify and match the known-user timing shape.
+        self._dummy_hash = (
+            f"scrypt$n={self.config.scrypt_n},r={SCRYPT_R},p={SCRYPT_P}$"
+            f"{_b64encode(bytes(SALT_BYTES))}${_b64encode(bytes(SCRYPT_DKLEN))}"
+        )
+
+    # -- plumbing ----------------------------------------------------------
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def __enter__(self) -> "AuthService":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _now(self) -> float:
+        return float(self.config.now_fn())
+
+    @staticmethod
+    def _public_user(row: sqlite3.Row) -> dict:
+        # password_hash is never exposed outside this module.
+        return {
+            "id": row["id"],
+            "email": row["email"],
+            "role": row["role"],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"],
+        }
+
+    @contextlib.contextmanager
+    def _scrypt_slot(self):
+        """One bounded scrypt operation (Task 59).
+
+        Queues up to scrypt_queue_timeout_seconds for a slot; on timeout
+        raises ServerBusy instead of allocating ~32 MiB the machine may
+        not have. The wait is identical whatever the identifier, so the
+        refusal leaks nothing about account existence.
+        """
+        acquired = self._scrypt_semaphore.acquire(
+            timeout=self.config.scrypt_queue_timeout_seconds)
+        if not acquired:
+            with self._scrypt_stats_lock:
+                self._scrypt_busy_rejections += 1
+            raise ServerBusy()
+        with self._scrypt_stats_lock:
+            self._scrypt_active += 1
+            self._scrypt_peak = max(self._scrypt_peak, self._scrypt_active)
+        try:
+            yield
+        finally:
+            with self._scrypt_stats_lock:
+                self._scrypt_active -= 1
+            self._scrypt_semaphore.release()
+
+    def scrypt_stats(self) -> dict:
+        """Concurrency/memory shape of password operations (Task 59)."""
+        approx_per_op = 128 * self.config.scrypt_n * SCRYPT_R * SCRYPT_P
+        with self._scrypt_stats_lock:
+            return {
+                "max_concurrent": self.config.scrypt_max_concurrent,
+                "active": self._scrypt_active,
+                "peak": self._scrypt_peak,
+                "busy_rejections": self._scrypt_busy_rejections,
+                "approx_bytes_per_op": approx_per_op,
+                "approx_peak_bytes": approx_per_op
+                * self.config.scrypt_max_concurrent,
+            }
+
+    def _hash(self, password: str) -> str:
+        with self._scrypt_slot():
+            return hash_password(password, n=self.config.scrypt_n)
+
+    def _verify(self, password: str, stored: str) -> bool:
+        with self._scrypt_slot():
+            return verify_password(
+                password, stored,
+                allow_weak_params=self.config.allow_test_scrypt_params)
+
+    # -- first-admin setup (no default credentials, ever) ------------------
+
+    def needs_first_admin_setup(self) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE role = 'admin'"
+            ).fetchone()
+            return row["c"] == 0
+
+    def has_strong_admin(self) -> bool:
+        """True iff an active admin whose password met the strong policy
+        at set time exists. This -- not any config flag -- is what the
+        public-bind gate checks (Task 24 audit H2/M6)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE role = 'admin'"
+                " AND is_active = 1 AND password_strong = 1"
+            ).fetchone()
+            return row["c"] > 0
+
+    def issue_first_admin_setup_token(self) -> str:
+        """Generate the one-time setup token. Show it once, locally only.
+
+        Re-issuing replaces any previous unused token (lost-token path is
+        local access to the machine, which already wins — task05 3.2).
+        """
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                return self._issue_setup_token_locked()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def _issue_setup_token_locked(self) -> str:
+        if not self.needs_first_admin_setup():
+            raise SetupAlreadyComplete(
+                "Admin pehle se bana hai; setup band hai."
+            )
+        token = secrets.token_urlsafe(SETUP_TOKEN_BYTES)
+        now = self._now()
+        self._conn.execute("DELETE FROM setup_tokens WHERE used_at IS NULL")
+        self._conn.execute(
+            "INSERT INTO setup_tokens (token_hash, created_at, expires_at)"
+            " VALUES (?, ?, ?)",
+            (_token_hash(token), now, now + self.config.setup_token_ttl_seconds),
+        )
+        self._conn.commit()
+        return token
+
+    def create_first_admin(self, email: str, password: str,
+                           setup_token: str) -> dict:
+        """Create the first admin. Requires a valid one-time setup token."""
+        # Audit2 Low 5: token BEFORE email/password policy, so an
+        # unauthenticated caller gets no policy oracle and cannot force
+        # scrypt. Hash outside the lock (Task 59 semaphore); final
+        # claim is one BEGIN IMMEDIATE transaction (Low 4) so two
+        # AuthService instances on one DB cannot both spend the token.
+        with self._lock:
+            token_hash = self._check_setup_token_locked(setup_token)
+        email = _normalize_email(email)
+        problems = check_password_policy(password, email) \
+            + check_strong_password(password)
+        if problems:
+            raise PasswordPolicyError(problems)
+        password_hash = self._hash(password)
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if self._check_setup_token_locked(setup_token) != token_hash:
+                    raise InvalidCredentials(
+                        "Setup token galat ya expire ho gaya hai.")
+                now = self._now()
+                user = self._insert_user(
+                    email, password, role="admin", now=now,
+                    password_hash=password_hash)
+                cursor = self._conn.execute(
+                    "UPDATE setup_tokens SET used_at = ?"
+                    " WHERE token_hash = ? AND used_at IS NULL",
+                    (now, token_hash),
+                )
+                if cursor.rowcount != 1:
+                    raise InvalidCredentials(
+                        "Setup token galat ya expire ho gaya hai.")
+                self._conn.commit()
+                return user
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def setup_token_valid(self, setup_token: str) -> bool:
+        """Peek (never consumes): lets the HTTP layer spend the signup
+        rate budget only on attempts carrying the real token, so junk
+        POSTs cannot lock the owner out of setup (Audit2 Low 5)."""
+        with self._lock:
+            try:
+                self._check_setup_token_locked(setup_token)
+            except AuthError:
+                return False
+            return True
+
+    def _check_setup_token_locked(self, setup_token: str) -> str:
+        """Validate setup state; caller holds _lock. Returns token hash."""
+        if not self.needs_first_admin_setup():
+            raise SetupAlreadyComplete(
+                "Admin pehle se bana hai; setup band hai."
+            )
+        if not isinstance(setup_token, str) or not setup_token:
+            raise InvalidCredentials("Setup token galat ya expire ho gaya hai.")
+        row = self._conn.execute(
+            "SELECT token_hash, expires_at, used_at FROM setup_tokens"
+            " WHERE token_hash = ?",
+            (_token_hash(setup_token),),
+        ).fetchone()
+        if (row is None or row["used_at"] is not None
+                or row["expires_at"] <= self._now()):
+            raise InvalidCredentials("Setup token galat ya expire ho gaya hai.")
+        # Constant-time confirmation of the stored hash match.
+        if not hmac.compare_digest(row["token_hash"], _token_hash(setup_token)):
+            raise InvalidCredentials("Setup token galat ya expire ho gaya hai.")
+        return row["token_hash"]
+
+    # -- user management ----------------------------------------------------
+
+    def _insert_user(self, email: str, password: str, role: str,
+                     now: float,
+                     password_hash: Optional[str] = None) -> dict:
+        try:
+            cursor = self._conn.execute(
+                "INSERT INTO users (email, password_hash, role, is_active,"
+                " password_strong, created_at, updated_at)"
+                " VALUES (?, ?, ?, 1, ?, ?, ?)",
+                (email, password_hash or self._hash(password), role,
+                 0 if check_strong_password(password) else 1, now, now),
+            )
+        except sqlite3.IntegrityError:
+            raise UserAlreadyExists("Is email se account pehle se hai.") from None
+        row = self._conn.execute(
+            "SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+        return self._public_user(row)
+
+    def create_user(self, email: str, password: str, role: str = "user") -> dict:
+        """Create a user. Caller (HTTP layer) must authorise this action;
+        public signup is off by default per task05 section 3.7."""
+        if role not in ("admin", "user"):
+            raise AuthError("Role sahi nahi hai.")
+        email = _normalize_email(email)
+        problems = check_password_policy(password, email)
+        if role == "admin":
+            problems += check_strong_password(password)
+        if problems:
+            raise PasswordPolicyError(problems)
+        # Hash outside the lock (Task 59 semaphore queue must not stall
+        # session validation); caller already authorised this action.
+        password_hash = self._hash(password)
+        with self._lock:
+            user = self._insert_user(email, password, role=role,
+                                     now=self._now(),
+                                     password_hash=password_hash)
+            self._conn.commit()
+            return user
+
+    def get_user(self, user_id: int) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            return self._public_user(row) if row else None
+
+    def list_users(self) -> list[dict]:
+        """All users (public shape only). Caller must authorise (admin)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM users ORDER BY id").fetchall()
+            return [self._public_user(r) for r in rows]
+
+    def count_active_admins(self) -> int:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT COUNT(*) FROM users"
+                " WHERE role = 'admin' AND is_active = 1").fetchone()[0]
+
+    def set_user_active(self, user_id: int, active: bool) -> Optional[dict]:
+        """Deactivating a user also revokes all of their sessions.
+
+        Returns the updated public user, or None if no such user.
+        Audit2 M2: the HTTP layer additionally revokes the user's API
+        keys on deactivation; reactivation never revives sessions or
+        keys (both are deleted/revoked, not suspended).
+        """
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
+                (1 if active else 0, self._now(), user_id),
+            )
+            if cursor.rowcount == 0:
+                self._conn.rollback()
+                return None
+            if not active:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+                )
+                # Pending second-step challenges die too (Task 92);
+                # the MFA enrolment itself stays, so reactivation
+                # does not silently downgrade the account.
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE user_id = ?",
+                    (user_id,))
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return self._public_user(row)
+
+    def change_password(self, user_id: int, current_password: str,
+                        new_password: str,
+                        keep_session_token: Optional[str] = None,
+                        ip: str = "", user_agent: str = ""
+                        ) -> Optional[str]:
+        """Change password; evict every session, rotate the kept one.
+
+        Task 50: both scrypt operations (verify current, hash new) run
+        outside the auth lock so one change cannot stall everyone else;
+        the update is a compare-and-swap on the verified hash, so a
+        password changed concurrently wins and this call fails instead
+        of overwriting it on stale proof.
+
+        Audit2 M2: ALL sessions are deleted, including the caller's.
+        If ``keep_session_token`` was a live session of this user, a
+        fresh replacement token is minted and returned (the old token
+        is dead, so a stolen copy of it does not survive the change);
+        otherwise None is returned and the user logs in fresh. The
+        HTTP layer additionally revokes the user's API keys.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            snapshot = dict(row) if row is not None else None
+        if snapshot is None or not self._verify(
+                current_password, snapshot["password_hash"]):
+            raise InvalidCredentials()
+        problems = check_password_policy(new_password, snapshot["email"])
+        if problems:
+            raise PasswordPolicyError(problems)
+        if snapshot["role"] == "admin":
+            strong_problems = check_strong_password(new_password)
+            if strong_problems:
+                raise PasswordPolicyError(strong_problems)
+        new_hash = self._hash(new_password)  # scrypt, outside the lock
+        with self._lock:
+            now = self._now()
+            cursor = self._conn.execute(
+                "UPDATE users SET password_hash = ?, password_strong = ?,"
+                " updated_at = ? WHERE id = ? AND password_hash = ?",
+                (new_hash,
+                 0 if check_strong_password(new_password) else 1,
+                 now, user_id, snapshot["password_hash"]),
+            )
+            if cursor.rowcount == 0:
+                self._conn.rollback()
+                raise InvalidCredentials()
+            # Was the kept token a live session of this user? Only then
+            # mint its replacement; every old token dies either way.
+            rotate = False
+            if keep_session_token:
+                row = self._conn.execute(
+                    "SELECT expires_at FROM sessions"
+                    " WHERE token_hash = ? AND user_id = ?",
+                    (_token_hash(keep_session_token), user_id),
+                ).fetchone()
+                rotate = row is not None and row["expires_at"] > now
+            self._conn.execute(
+                "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            # Task 92: challenges minted on the old password die with
+            # it. The MFA enrolment itself survives a password change.
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+            self._conn.commit()
+            if rotate:
+                return self.create_session(user_id, ip=ip,
+                                           user_agent=user_agent)
+            return None
+
+    # -- login throttling ----------------------------------------------------
+
+    def _throttle_keys(self, email: str, ip: str) -> list[tuple[str, int]]:
+        """(hashed key, threshold) pairs: account, IP+account, IP."""
+        cfg = self.config
+        raw = [
+            (f"acct:{email}", cfg.max_failed_attempts_account),
+            (f"ipacct:{ip}:{email}", cfg.max_failed_attempts),
+            (f"ip:{ip}", cfg.max_failed_attempts_per_ip),
+        ]
+        return [(hashlib.sha256(k.encode("utf-8")).hexdigest(), t)
+                for k, t in raw]
+
+    def _check_throttle(self, email: str, ip: str, now: float) -> None:
+        for key_hash, _threshold in self._throttle_keys(email, ip):
+            row = self._conn.execute(
+                "SELECT locked_until FROM login_throttle WHERE key_hash = ?",
+                (key_hash,),
+            ).fetchone()
+            if row is not None and row["locked_until"] > now:
+                raise RateLimited(row["locked_until"] - now)
+
+    def _admit_login(self, email: str, ip: str,
+                     now: float) -> list[tuple[str, str]]:
+        """Reserve an in-flight login slot (Task 50; Audit2 Low 4).
+
+        Caller must hold _lock and must pass the returned reservations
+        to _release_login under the lock when the attempt finishes.
+        Reservations live in SQLite under BEGIN IMMEDIATE, so two
+        AuthService instances/processes on one DB share one admission
+        budget (the old in-memory dict split it). Rows expire after
+        180 s so a crashed attempt cannot reserve forever; expired
+        rows are pruned inside the admission transaction.
+
+        Raises RateLimited if any throttle key is locked, or if
+        recorded failures plus in-flight attempts reach the threshold.
+        Audit2 M3: after ``locked_until`` passes exactly one probe
+        attempt is admitted (success clears, failure re-locks with
+        doubled backoff), so Retry-After is never a lie and one burst
+        is not a 10-minute account DoS. Unknown and known accounts
+        reserve identically."""
+        cfg = self.config
+        keys = self._throttle_keys(email, ip)
+        reservation_id = uuid.uuid4().hex
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            self._conn.execute(
+                "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
+            for key_hash, threshold in keys:
+                row = self._conn.execute(
+                    "SELECT failure_count, first_failure_at, locked_until"
+                    " FROM login_throttle WHERE key_hash = ?",
+                    (key_hash,),
+                ).fetchone()
+                if row is not None and row["locked_until"] > now:
+                    raise RateLimited(row["locked_until"] - now)
+                failures = 0
+                if row is not None and not (
+                        now - row["first_failure_at"]
+                        > cfg.failure_window_seconds
+                        and row["locked_until"] <= now):
+                    failures = row["failure_count"]
+                inflight = self._conn.execute(
+                    "SELECT COUNT(*) AS c FROM login_inflight"
+                    " WHERE key_hash = ? AND expires_at > ?",
+                    (key_hash, now)).fetchone()["c"]
+                if failures >= threshold:
+                    # Audit2 M3: lock expired (checked above) -- admit
+                    # exactly one probe; it clears on success or
+                    # re-locks with doubled backoff on failure. While
+                    # a probe is in flight, refuse cheaply.
+                    if inflight >= 1:
+                        raise RateLimited(1)
+                elif failures + inflight >= threshold:
+                    raise RateLimited(1)
+            for key_hash, _threshold in keys:
+                self._conn.execute(
+                    "INSERT INTO login_inflight"
+                    " (reservation_id, key_hash, expires_at)"
+                    " VALUES (?, ?, ?)",
+                    (reservation_id, key_hash, now + 180.0))
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        for key_hash, _threshold in keys:
+            self._login_inflight[key_hash] = \
+                self._login_inflight.get(key_hash, 0) + 1
+        return [(reservation_id, key_hash) for key_hash, _ in keys]
+
+    def _release_login(self, reservations: list[tuple[str, str]]) -> None:
+        """Drop in-flight reservations. Caller must hold _lock, and
+        must record the attempt's outcome before releasing, so
+        admission never sees a gap (the DB row still counts until
+        this delete commits)."""
+        if not reservations:
+            return
+        reservation_id = reservations[0][0]
+        try:
+            self._conn.execute(
+                "DELETE FROM login_inflight WHERE reservation_id = ?",
+                (reservation_id,))
+            self._conn.commit()
+        except sqlite3.Error:
+            self._conn.rollback()
+            raise
+        for _rid, key_hash in reservations:
+            remaining = self._login_inflight.get(key_hash, 0) - 1
+            if remaining > 0:
+                self._login_inflight[key_hash] = remaining
+            else:
+                self._login_inflight.pop(key_hash, None)
+
+    def _record_login_failure(self, email: str, ip: str, now: float) -> None:
+        cfg = self.config
+        for key_hash, threshold in self._throttle_keys(email, ip):
+            row = self._conn.execute(
+                "SELECT failure_count, first_failure_at, locked_until"
+                " FROM login_throttle WHERE key_hash = ?",
+                (key_hash,),
+            ).fetchone()
+            if (row is None
+                    or (now - row["first_failure_at"] > cfg.failure_window_seconds
+                        and row["locked_until"] <= now)):
+                count, first = 1, now
+            else:
+                count, first = row["failure_count"] + 1, row["first_failure_at"]
+            locked_until = 0.0
+            if count >= threshold:
+                backoff = min(
+                    cfg.base_lockout_seconds * (2 ** (count - threshold)),
+                    cfg.max_lockout_seconds,
+                )
+                locked_until = now + backoff
+            self._conn.execute(
+                "INSERT INTO login_throttle"
+                " (key_hash, failure_count, first_failure_at, locked_until,"
+                "  updated_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(key_hash) DO UPDATE SET"
+                "  failure_count = excluded.failure_count,"
+                "  first_failure_at = excluded.first_failure_at,"
+                "  locked_until = excluded.locked_until,"
+                "  updated_at = excluded.updated_at",
+                (key_hash, count, first, locked_until, now),
+            )
+        self._conn.commit()
+
+    def _clear_throttle(self, email: str, ip: str) -> None:
+        # Success clears the account-scoped keys. The pure-IP key is kept
+        # so one valid login cannot launder a credential-stuffing run.
+        keys = self._throttle_keys(email, ip)[:2]
+        for key_hash, _threshold in keys:
+            self._conn.execute(
+                "DELETE FROM login_throttle WHERE key_hash = ?", (key_hash,)
+            )
+        self._conn.commit()
+
+    # -- sessions --------------------------------------------------------------
+
+    def create_session(self, user_id: int, ip: str = "",
+                       user_agent: str = "") -> str:
+        """Create a session; returns the raw token (shown to client once)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT role, is_active FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if row is None or not row["is_active"]:
+                raise InvalidCredentials()
+            token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+            now = self._now()
+            ttl = (self.config.admin_session_ttl_seconds
+                   if row["role"] == "admin"
+                   else self.config.session_ttl_seconds)
+            # Audit2 M2: cap live sessions per user (oldest evicted),
+            # so a stolen password cannot mint unbounded sessions.
+            self._conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash"
+                " NOT IN (SELECT token_hash FROM sessions"
+                "          WHERE user_id = ?"
+                "          ORDER BY created_at DESC, rowid DESC"
+                "          LIMIT ?)",
+                (user_id, user_id,
+                 max(0, self.config.max_sessions_per_user - 1)))
+            self._conn.execute(
+                "INSERT INTO sessions (token_hash, user_id, created_at,"
+                " expires_at, last_seen_at, ip, user_agent)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (_token_hash(token), user_id, now, now + ttl, now,
+                 (ip or "")[:64], (user_agent or "")[:256]),
+            )
+            self._conn.commit()
+            return token
+
+    def validate_session(self, token: str) -> Optional[dict]:
+        """Return the session's user, or None if unknown/expired/revoked."""
+        if not isinstance(token, str) or not token:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT s.expires_at AS expires_at, u.* FROM sessions s"
+                " JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+                (_token_hash(token),),
+            ).fetchone()
+            if row is None:
+                return None
+            if not row["is_active"]:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE token_hash = ?",
+                    (_token_hash(token),),
+                )
+                self._conn.commit()
+                return None
+            # Task 27 wiring (audit M8): idle + absolute policy, with
+            # last_seen_at rewritten at most once per touch throttle
+            # instead of on every request. Deletes the row on expiry.
+            # Task 50: steady state is read-only -- inside the touch
+            # throttle this path performs no UPDATE/DELETE/commit at all
+            # (proven by total_changes tests), so authenticated reads
+            # are not writes; the lock is held only for two SELECTs.
+            decision = apply_session_policy(
+                self._conn, _token_hash(token),
+                self.config.session_policy(row["role"]),
+                clock=self._now)
+            if decision is None or not decision.valid:
+                return None
+            return self._public_user(row)
+
+    def revoke_session(self, token: str) -> bool:
+        if not isinstance(token, str) or not token:
+            return False
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM sessions WHERE token_hash = ?",
+                (_token_hash(token),),
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
+
+    def revoke_all_sessions(self, user_id: int) -> int:
+        """'Sab devices se logout' — delete every session row for a user."""
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+            )
+            self._conn.commit()
+            return cursor.rowcount
+
+    def cleanup_expired_sessions(self) -> int:
+        """Delete absolute-expired AND idle-expired sessions."""
+        with self._lock:
+            now = self._now()
+            cursor = self._conn.execute(
+                "DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            removed = cursor.rowcount
+            for role in ("admin", "user"):
+                idle = self.config.session_policy(role).idle_seconds
+                cursor = self._conn.execute(
+                    "DELETE FROM sessions WHERE last_seen_at + ? <= ?"
+                    " AND user_id IN (SELECT id FROM users WHERE role = ?)",
+                    (idle, now, role))
+                removed += cursor.rowcount
+            self._conn.commit()
+            return removed
+
+    # -- TOTP MFA (Task 92) --------------------------------------------------
+
+    def _mfa_row(self, user_id: int):
+        return self._conn.execute(
+            "SELECT * FROM mfa_totp WHERE user_id = ?", (user_id,)
+        ).fetchone()
+
+    def _purge_expired_pending_locked(self, user_id: int, now: float):
+        """Audit3 L1: delete a pending enrolment past its TTL.
+        Caller holds _lock and commits. Returns the live row or None."""
+        row = self._mfa_row(user_id)
+        if row is not None and row["status"] == "pending" and \
+                row["created_at"] + self.config.mfa_pending_ttl_seconds \
+                <= now:
+            self._conn.execute(
+                "DELETE FROM mfa_totp WHERE user_id = ?"
+                " AND status = 'pending'", (user_id,))
+            return None
+        return row
+
+    def mfa_status(self, user_id: int) -> dict:
+        """Enrolment state for the dashboard. Never carries the secret.
+        An expired pending enrolment is purged here too (Audit3 L1),
+        so status never advertises a dead activation path."""
+        with self._lock:
+            row = self._purge_expired_pending_locked(user_id, self._now())
+            self._conn.commit()
+            remaining = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM mfa_recovery_codes"
+                " WHERE user_id = ? AND used_at IS NULL",
+                (user_id,)).fetchone()["c"]
+            return {
+                "enabled": row is not None and row["status"] == "active",
+                "pending": row is not None and row["status"] == "pending",
+                "pending_expires_at": (
+                    row["created_at"]
+                    + self.config.mfa_pending_ttl_seconds
+                    if row is not None and row["status"] == "pending"
+                    else None),
+                "confirmed_at": (row["confirmed_at"] if row else None),
+                "recovery_codes_remaining": remaining,
+            }
+
+    def _verify_user_password(self, user_id: int, password: str) -> dict:
+        """Snapshot + scrypt verify outside the lock (Task 50 shape).
+        Raises InvalidCredentials; returns the user row snapshot."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            snapshot = dict(row) if row is not None else None
+        if snapshot is None or not snapshot["is_active"] or not self._verify(
+                password if isinstance(password, str) else "",
+                snapshot["password_hash"]):
+            raise InvalidCredentials()
+        return snapshot
+
+    def begin_mfa_enrolment(self, user_id: int, password: str) -> dict:
+        """Start enrolment: password proof first, then a fresh pending
+        secret shown ONCE (plus its otpauth URI as text -- no QR
+        library in stdlib, and none is claimed). Refused while MFA is
+        active: swapping authenticators requires disable (password +
+        code) first, so a stolen session alone cannot do it. A new
+        begin replaces any unconfirmed pending secret."""
+        snapshot = self._verify_user_password(user_id, password)
+        secret_b32 = generate_secret_b32()
+        with self._lock:
+            row = self._mfa_row(user_id)
+            if row is not None and row["status"] == "active":
+                raise MfaAlreadyEnabled(
+                    "MFA pehle se chalu hai. Naya authenticator lagana "
+                    "hai to pehle purana band karo (password + code).")
+            now = self._now()
+            self._conn.execute(
+                "INSERT INTO mfa_totp (user_id, secret_b32, status,"
+                " created_at, confirmed_at, last_counter, attempts)"
+                " VALUES (?, ?, 'pending', ?, NULL, -1, 0)"
+                " ON CONFLICT(user_id) DO UPDATE SET"
+                "  secret_b32 = excluded.secret_b32,"
+                "  status = 'pending', created_at = excluded.created_at,"
+                "  confirmed_at = NULL, last_counter = -1, attempts = 0,"
+                "  attempts_locked_until = 0",
+                (user_id, secret_b32, now))
+            self._conn.commit()
+        return {
+            "expires_at": now + self.config.mfa_pending_ttl_seconds,
+            "secret": secret_b32,
+            "otpauth_uri": otpauth_uri(secret_b32, snapshot["email"]),
+            "warning_hinglish": (
+                "Ye secret sirf ek baar dikh raha hai. Authenticator "
+                "app me haath se dalo (QR code nahi banta), phir app "
+                "ka 6-ank wala code dekar confirm karo. Secret kisi "
+                "ko mat bhejo."),
+        }
+
+    def _check_mfa_code_locked(self, user_id: int, code: object,
+                               now: float) -> str | None:
+        """Verify a TOTP or recovery code against the ACTIVE enrolment.
+        Caller holds _lock; on success the replay counter / recovery
+        use is recorded in the same hold. Returns 'totp'/'recovery'
+        or None. Does not commit (caller owns the transaction)."""
+        row = self._mfa_row(user_id)
+        if row is None or row["status"] != "active":
+            return None
+        try:
+            secret = decode_secret_b32(row["secret_b32"])
+        except ValueError:
+            secret = None
+        if secret is not None:
+            counter = match_totp_counter(secret, code, now)
+            if counter is not None and counter > row["last_counter"]:
+                self._conn.execute(
+                    "UPDATE mfa_totp SET last_counter = ?"
+                    " WHERE user_id = ?", (counter, user_id))
+                return "totp"
+        if normalize_recovery_code(code) is not None:
+            cursor = self._conn.execute(
+                "UPDATE mfa_recovery_codes SET used_at = ?"
+                " WHERE user_id = ? AND code_hash = ?"
+                " AND used_at IS NULL",
+                (now, user_id, hash_recovery_code(code)))  # type: ignore[arg-type]
+            if cursor.rowcount == 1:
+                return "recovery"
+        return None
+
+    def _mint_recovery_codes_locked(self, user_id: int,
+                                    now: float) -> list[str]:
+        """Replace all recovery codes; return plaintext ONCE (only
+        SHA-256 hashes are stored). Caller holds _lock, commits."""
+        codes = generate_recovery_codes(
+            self.config.mfa_recovery_code_count)
+        self._conn.execute(
+            "DELETE FROM mfa_recovery_codes WHERE user_id = ?", (user_id,))
+        for code in codes:
+            self._conn.execute(
+                "INSERT INTO mfa_recovery_codes"
+                " (user_id, code_hash, created_at) VALUES (?, ?, ?)",
+                (user_id, hash_recovery_code(code), now))
+        return codes
+
+    def confirm_mfa_enrolment(self, user_id: int, code: object,
+                              keep_session_token: Optional[str] = None,
+                              password: Optional[str] = None
+                              ) -> dict:
+        """Activate a pending enrolment with the authenticator's code.
+        Returns the shown-once recovery codes. Wrong codes burn the
+        pending secret after mfa_max_attempts. Other sessions are
+        revoked (enrolling MFA is exactly when a possibly-stolen
+        second session must die); the caller's session survives.
+
+        Audit3 L1: the pending secret expires after
+        mfa_pending_ttl_seconds (checked here and in mfa_status; an
+        expired pending row is deleted, so begin again). ``password``,
+        when supplied, is re-verified before activation; it stays
+        optional only so the existing HTTP route keeps working until
+        app.py passes the password through -- callers that can supply
+        it should."""
+        if password is not None:
+            self._verify_user_password(user_id, password)
+        with self._lock:
+            now = self._now()
+            row = self._purge_expired_pending_locked(user_id, now)
+            self._conn.commit()
+            if row is None or row["status"] != "pending":
+                raise MfaNotEnabled(
+                    "Koi pending MFA enrolment nahi hai. Pehle "
+                    "enrolment shuru karo.")
+            try:
+                secret = decode_secret_b32(row["secret_b32"])
+            except ValueError:
+                secret = None
+            counter = (match_totp_counter(secret, code, now)
+                       if secret is not None else None)
+            if counter is None:
+                attempts = row["attempts"] + 1
+                if attempts >= self.config.mfa_max_attempts:
+                    self._conn.execute(
+                        "DELETE FROM mfa_totp WHERE user_id = ?"
+                        " AND status = 'pending'", (user_id,))
+                else:
+                    self._conn.execute(
+                        "UPDATE mfa_totp SET attempts = ?"
+                        " WHERE user_id = ?", (attempts, user_id))
+                self._conn.commit()
+                raise InvalidMfaCode()
+            self._conn.execute(
+                "UPDATE mfa_totp SET status = 'active',"
+                " confirmed_at = ?, last_counter = ?, attempts = 0,"
+                " attempts_locked_until = 0"
+                " WHERE user_id = ?", (now, counter, user_id))
+            codes = self._mint_recovery_codes_locked(user_id, now)
+            if keep_session_token:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?"
+                    " AND token_hash != ?",
+                    (user_id, _token_hash(keep_session_token)))
+            else:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+            self._conn.commit()
+            return {
+                "enabled": True,
+                "recovery_codes": codes,
+                "warning_hinglish": (
+                    "Recovery codes sirf ek baar dikh rahe hain. "
+                    "Kagaz par likhkar surakshit jagah rakho -- phone "
+                    "kho jaye to yahi login ka raasta hai. Har code "
+                    "sirf ek baar chalta hai."),
+            }
+
+    def _mfa_code_gate_locked(self, user_id: int, code: object,
+                              now: float) -> str:
+        """Audit3 L4: code check with an auth-layer attempt cap for
+        disable/regenerate. Caller holds _lock; commits on failure
+        (and on the success reset) before returning/raising. After
+        mfa_max_attempts wrong codes, even the correct code is
+        refused until mfa_code_lockout_seconds pass; a success or an
+        expired lockout resets the counter. Raises InvalidMfaCode."""
+        row = self._mfa_row(user_id)
+        locked_until = row["attempts_locked_until"] if row else 0
+        if locked_until and locked_until > now:
+            raise InvalidMfaCode()
+        if locked_until:  # lockout window passed: fresh budget
+            self._conn.execute(
+                "UPDATE mfa_totp SET attempts = 0,"
+                " attempts_locked_until = 0 WHERE user_id = ?",
+                (user_id,))
+            self._conn.commit()
+            row = self._mfa_row(user_id)
+        method = self._check_mfa_code_locked(user_id, code, now)
+        if method is None:
+            attempts = (row["attempts"] if row else 0) + 1
+            lock = (now + self.config.mfa_code_lockout_seconds
+                    if attempts >= self.config.mfa_max_attempts else 0)
+            self._conn.execute(
+                "UPDATE mfa_totp SET attempts = ?,"
+                " attempts_locked_until = ? WHERE user_id = ?",
+                (attempts, lock, user_id))
+            self._conn.commit()
+            raise InvalidMfaCode()
+        self._conn.execute(
+            "UPDATE mfa_totp SET attempts = 0,"
+            " attempts_locked_until = 0 WHERE user_id = ?", (user_id,))
+        return method
+
+    def disable_mfa(self, user_id: int, password: str, code: object,
+                    keep_session_token: Optional[str] = None) -> None:
+        """Turn MFA off: password AND a valid code (TOTP or recovery).
+        Other sessions and pending challenges are revoked."""
+        self._verify_user_password(user_id, password)
+        with self._lock:
+            now = self._now()
+            row = self._mfa_row(user_id)
+            if row is None or row["status"] != "active":
+                raise MfaNotEnabled("MFA chalu hi nahi hai.")
+            self._mfa_code_gate_locked(user_id, code, now)
+            self._conn.execute(
+                "DELETE FROM mfa_totp WHERE user_id = ?", (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_recovery_codes WHERE user_id = ?",
+                (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+            if keep_session_token:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?"
+                    " AND token_hash != ?",
+                    (user_id, _token_hash(keep_session_token)))
+            self._conn.commit()
+
+    def regenerate_recovery_codes(self, user_id: int, password: str,
+                                  code: object) -> list[str]:
+        """Fresh recovery-code set (password + valid code required);
+        every old code dies, used or not. Plaintext returned once."""
+        self._verify_user_password(user_id, password)
+        with self._lock:
+            now = self._now()
+            row = self._mfa_row(user_id)
+            if row is None or row["status"] != "active":
+                raise MfaNotEnabled("MFA chalu hi nahi hai.")
+            self._mfa_code_gate_locked(user_id, code, now)
+            codes = self._mint_recovery_codes_locked(user_id, now)
+            self._conn.commit()
+            return codes
+
+    def admin_reset_mfa(self, user_id: int, *, admin_id: int,
+                        admin_password: str, code: object = None) -> bool:
+        """Admin rescue for a user who lost phone AND recovery codes.
+
+        Audit3 M2 step-up: the acting admin must prove their own
+        password, so a stolen admin session alone cannot strip MFA.
+        Resetting YOURSELF additionally requires a valid MFA/recovery
+        code (same proof as disable) -- password + stolen session must
+        not convert into password-only access. A sole admin who lost
+        phone AND codes cannot self-rescue over HTTP; another admin
+        (with step-up) or the machine operator must do it. Removes
+        enrolment, codes and challenges and revokes sessions; the
+        password is never revealed or changed. Caller must authorise
+        admin and audit-log loudly. False if nothing to reset."""
+        self._verify_user_password(admin_id, admin_password)
+        if admin_id == user_id:
+            with self._lock:
+                row = self._mfa_row(user_id)
+                if row is not None and row["status"] == "active":
+                    if self._check_mfa_code_locked(
+                            user_id, code, self._now()) is None:
+                        self._conn.rollback()
+                        raise InvalidMfaCode()
+        with self._lock:
+            existed = self._mfa_row(user_id) is not None
+            self._conn.execute(
+                "DELETE FROM mfa_totp WHERE user_id = ?", (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_recovery_codes WHERE user_id = ?",
+                (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+            self._conn.execute(
+                "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            self._conn.commit()
+            return existed
+
+    def complete_mfa_login(self, challenge_token: str, code: object,
+                           ip: str = "unknown",
+                           user_agent: str = "",
+                           require_same_ip: bool = True) -> dict:
+        """Second login step: challenge token + TOTP/recovery code ->
+        session. Wrong codes count against the challenge; at
+        mfa_max_attempts the challenge is burned and a fresh password
+        login is required. Returns the authenticate() result shape
+        plus ``mfa_method`` ('totp' or 'recovery').
+
+        Audit3 L3: with ``require_same_ip`` (default) a challenge
+        minted from a concrete IP only completes from that same IP,
+        so a leaked challenge is not usable from anywhere. The check
+        is skipped when either side has no concrete IP (''/'unknown',
+        e.g. a caller that cannot supply one) and can be turned off
+        explicitly for deployments whose client IP legitimately
+        churns mid-login. User-Agent is recorded but deliberately
+        not bound (browser updates change it; IP is the signal).
+        An IP mismatch refuses generically WITHOUT consuming the
+        code or an attempt, so the real user can still finish from
+        the original IP. Callers must pass the trusted-proxy-aware
+        client IP (app.py already resolves it for authenticate())."""
+        if not isinstance(challenge_token, str) or not challenge_token:
+            raise InvalidMfaCode()
+        token_hash = _token_hash(challenge_token)
+        with self._lock:
+            now = self._now()
+            row = self._conn.execute(
+                "SELECT c.*, u.email AS email, u.role AS role,"
+                " u.is_active AS is_active, u.created_at AS u_created"
+                " FROM mfa_challenges c JOIN users u ON u.id = c.user_id"
+                " WHERE c.token_hash = ?", (token_hash,)).fetchone()
+            if row is None or row["expires_at"] <= now \
+                    or not row["is_active"]:
+                if row is not None:
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                        (token_hash,))
+                    self._conn.commit()
+                raise InvalidMfaCode()
+            if require_same_ip:
+                minted_ip = (row["ip"] or "").strip()
+                given_ip = (ip or "").strip()[:64]
+                concrete = ("", "unknown")
+                if minted_ip not in concrete \
+                        and given_ip not in concrete \
+                        and minted_ip != given_ip:
+                    raise InvalidMfaCode()
+            user_id = row["user_id"]
+            method = self._check_mfa_code_locked(user_id, code, now)
+            if method is None:
+                # Roll back any partial counter/recovery write (there
+                # is none on failure, but stay exact), then count the
+                # attempt; burn the challenge at the cap.
+                self._conn.rollback()
+                attempts = row["attempts"] + 1
+                if attempts >= self.config.mfa_max_attempts:
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                        (token_hash,))
+                else:
+                    self._conn.execute(
+                        "UPDATE mfa_challenges SET attempts = ?"
+                        " WHERE token_hash = ?", (attempts, token_hash))
+                self._conn.commit()
+                raise InvalidMfaCode()
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                (token_hash,))
+            self._conn.commit()
+            token = self.create_session(user_id, ip=(ip or "unknown")[:64],
+                                        user_agent=user_agent)
+            ttl = (self.config.admin_session_ttl_seconds
+                   if row["role"] == "admin"
+                   else self.config.session_ttl_seconds)
+            return {
+                "session_token": token,
+                "user": {"id": user_id, "email": row["email"],
+                         "role": row["role"], "is_active": True,
+                         "created_at": row["u_created"]},
+                "expires_at": now + ttl,
+                "mfa_method": method,
+            }
+
+    # -- login -----------------------------------------------------------------
+
+    def authenticate(self, email: str, password: str, ip: str = "unknown",
+                     user_agent: str = "") -> dict:
+        """Verify credentials and open a fresh session (rotation on login).
+
+        Returns {"session_token", "user", "expires_at"}. Raises
+        InvalidCredentials (generic) or RateLimited.
+
+        Task 92: if the user has active TOTP MFA, a correct password
+        mints NO session. The result is {"mfa_required": True,
+        "challenge_token", "user", "expires_at"} and the caller must
+        finish with complete_mfa_login(). MFA status is revealed only
+        after a correct password, never to a password-less caller.
+        """
+        try:
+            email = _normalize_email(email)
+        except AuthError:
+            # Same generic failure as a wrong password; still run the
+            # dummy verify so the timing shape does not leak anything.
+            # Task 59: through the semaphore too -- this path was the
+            # unbounded parallel-scrypt hole Task 50 recorded. A busy
+            # refusal here is identical to a known-account busy refusal.
+            self._verify(password if isinstance(password, str) else "",
+                         self._dummy_hash)
+            raise InvalidCredentials() from None
+        ip = (ip or "unknown")[:64]
+        # Phase 1 (lock, brief): throttle admission + snapshot the row.
+        # The reservation keeps the rate limit exact while phase 2 runs
+        # unlocked; a burst past the threshold is refused here, cheaply,
+        # before any scrypt is burned.
+        with self._lock:
+            admitted = self._admit_login(email, ip, self._now())
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE email = ?", (email,)
+            ).fetchone()
+            snapshot = dict(row) if row is not None else None
+        # Phase 2 (NO lock): the expensive scrypt verify. Unknown users
+        # verify against the dummy hash, same cost, same timing shape.
+        # Session validation and every other request proceed meanwhile;
+        # only CPU is shared, never the auth lock (Task 50).
+        try:
+            stored = (snapshot["password_hash"] if snapshot is not None
+                      else self._dummy_hash)
+            # Task 59: semaphore-bounded; queueing is identical for
+            # known/unknown accounts. ServerBusy propagates after the
+            # reservation is released below, with NO failure recorded:
+            # a busy machine must not count towards anyone's lockout.
+            verified = self._verify(password, stored)
+            # Transparent hash upgrade if parameters were raised since;
+            # hashed here, outside the lock, applied by CAS in phase 3.
+            upgraded_hash = None
+            if verified and snapshot is not None:
+                parsed = _parse_stored_hash(stored)
+                if parsed is not None and parsed[0] < self.config.scrypt_n:
+                    upgraded_hash = self._hash(password)
+        except BaseException:
+            with self._lock:
+                self._release_login(admitted)
+            raise
+        # Phase 3 (lock, brief): record the outcome and release the
+        # reservation in the same hold. The credential must still be the
+        # one that was verified: if the password changed or the account
+        # was deactivated/deleted during phase 2, this login fails
+        # generically instead of minting a session on stale proof.
+        with self._lock:
+            try:
+                now = self._now()
+                current = None
+                if snapshot is not None:
+                    current = self._conn.execute(
+                        "SELECT * FROM users WHERE id = ?",
+                        (snapshot["id"],),
+                    ).fetchone()
+                if (not verified or snapshot is None or current is None
+                        or not current["is_active"]
+                        or current["password_hash"] != snapshot["password_hash"]):
+                    self._record_login_failure(email, ip, now)
+                    raise InvalidCredentials()
+                self._clear_throttle(email, ip)
+                if upgraded_hash is not None:
+                    self._conn.execute(
+                        "UPDATE users SET password_hash = ?, updated_at = ?"
+                        " WHERE id = ? AND password_hash = ?",
+                        (upgraded_hash, now, current["id"],
+                         snapshot["password_hash"]),
+                    )
+                    self._conn.commit()
+                mfa = self._mfa_row(current["id"])
+                if mfa is not None and mfa["status"] == "active":
+                    # Task 92 second step: challenge, not a session.
+                    # One live challenge per user -- a fresh password
+                    # proof replaces any older unfinished attempt.
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE user_id = ?",
+                        (current["id"],))
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE expires_at <= ?",
+                        (now,))
+                    challenge = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+                    expires = now + self.config.mfa_challenge_ttl_seconds
+                    self._conn.execute(
+                        "INSERT INTO mfa_challenges (token_hash, user_id,"
+                        " created_at, expires_at, attempts, ip, user_agent)"
+                        " VALUES (?, ?, ?, ?, 0, ?, ?)",
+                        (_token_hash(challenge), current["id"], now,
+                         expires, ip, (user_agent or "")[:256]))
+                    self._conn.commit()
+                    return {
+                        "mfa_required": True,
+                        "challenge_token": challenge,
+                        "user": self._public_user(current),
+                        "expires_at": expires,
+                    }
+                token = self.create_session(current["id"], ip=ip,
+                                            user_agent=user_agent)
+                ttl = (self.config.admin_session_ttl_seconds
+                       if current["role"] == "admin"
+                       else self.config.session_ttl_seconds)
+                return {
+                    "session_token": token,
+                    "user": self._public_user(current),
+                    "expires_at": now + ttl,
+                }
+            finally:
+                self._release_login(admitted)

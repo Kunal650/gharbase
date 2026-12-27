@@ -1,0 +1,112 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real student, guardian, or school. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली विद्यार्थी, अभिभावक या स्कूल नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "attendance": [
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "present",
+        "student_id": 1
+      },
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "absent",
+        "student_id": 2
+      },
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "late",
+        "student_id": 3
+      }
+    ],
+    "fees": [
+      {
+        "amount_paise": 50000,
+        "fee_month": "2026-12",
+        "method": "upi",
+        "paid_on": "2026-12-05T10:00:00+05:30",
+        "receipt_no": "DEMO-RCPT-001",
+        "status": "paid",
+        "student_id": 1
+      },
+      {
+        "amount_paise": 50000,
+        "fee_month": "2026-12",
+        "method": "cash",
+        "receipt_no": "DEMO-RCPT-002",
+        "status": "pending",
+        "student_id": 2
+      },
+      {
+        "amount_paise": 80000,
+        "fee_month": "2026-12",
+        "method": "bank",
+        "paid_on": "2026-12-06T10:00:00+05:30",
+        "receipt_no": "DEMO-RCPT-003",
+        "status": "paid",
+        "student_id": 3
+      }
+    ],
+    "school_classes": [
+      {
+        "class_code": "DEMO-5A",
+        "class_name": "Class 5 (Demo)",
+        "class_teacher": "Demo Teacher 1 (nakli)",
+        "is_active": true,
+        "section": "A"
+      },
+      {
+        "class_code": "DEMO-8B",
+        "class_name": "Class 8 (Demo)",
+        "class_teacher": "Demo Teacher 2 (nakli)",
+        "is_active": true,
+        "section": "B"
+      }
+    ],
+    "school_student_sampark": [
+      {
+        "guardian_name": "Demo Guardian 1 (nakli)",
+        "guardian_phone": "9000000011",
+        "student_id": 1
+      },
+      {
+        "guardian_name": "Demo Guardian 2 (nakli)",
+        "guardian_phone": "9000000012",
+        "student_id": 2
+      },
+      {
+        "guardian_name": "Demo Guardian 3 (nakli)",
+        "guardian_phone": "9000000013",
+        "student_id": 3
+      }
+    ],
+    "school_students": [
+      {
+        "admission_no": "DEMO-2026-001",
+        "class_group_id": 1,
+        "full_name": "Aarav Sharma (Demo)",
+        "is_active": true
+      },
+      {
+        "admission_no": "DEMO-2026-002",
+        "class_group_id": 1,
+        "full_name": "Priya Verma (Demo)",
+        "is_active": true
+      },
+      {
+        "admission_no": "DEMO-2026-003",
+        "class_group_id": 2,
+        "full_name": "Kabir Singh (Demo)",
+        "is_active": true
+      }
+    ]
+  },
+  "template": "school"
+}

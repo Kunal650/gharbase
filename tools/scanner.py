@@ -1,0 +1,466 @@
+"""Secret / PII pattern scanner for GharBase public files.
+
+Stdlib only. Blocks (exit 1) on likely credentials or personal data so they
+never reach the public ledger/repo. Findings are reported REDACTED: the full
+matched value is never printed, logged, or stored.
+
+Honest limit: pattern scanning catches known shapes, not every secret.
+It is one gate among several (boss review, .gitignore, no secrets in repo),
+never proof that a file is clean.
+
+Usage:
+    python3 scanner.py [--no-exemptions] <file-or-dir> [more paths...]
+    python3 scanner.py --help
+    # exit 0 = clean, 1 = findings, 2 = usage/IO error
+
+Hash false positives (Tasks 43 + 48, merged Task 49): a bare digit run
+inside a long pure-hex token (a SHA-256 hash, which the ledger is full
+of) is not a phone number or a payment card. The digit-shape checks
+(india-mobile, payment-card-number) skip such matches only when the
+surrounding hex token is >= 32 chars and contains a hex letter, so a
+standalone number -- spaced, dashed, or bare -- still blocks.
+
+Exemptions (Task 26, audit H3 + M1 — narrowed, fail-closed):
+  * `scan-allow:` exempts ONE named pattern on ONE line, only for matches
+    before the marker, and only with a recorded reason of >= 3 words:
+        <example shape>  scan-allow: openai-style-key documented fake example
+    The old form (`scan-allow: <reason>`, whole line skipped) no longer
+    exempts anything. Other patterns on the same line, and any match after
+    the marker, still block. Two markers on a line exempt nothing.
+  * File scans honour the marker only in docs/test files (.md/.txt/.rst,
+    test_*.py, *_test.py, anything under tests/); production code, JSON and
+    JSONL can never exempt themselves. `--no-exemptions` disables it
+    everywhere (launch-gate mode).
+  * Ledger entries are scanned per-field with exemptions DISABLED
+    (ledger.py `_scan_entry`): text inside an entry can never exempt the
+    entry, or any field of it.
+  * The fixture allowlist below is exact-value only and applies solely to
+    email-address / india-mobile / credential-assignment. It can never
+    hide a real key shape (private-key, AWS/GitHub/OpenAI/... tokens, JWT,
+    bearer, connection strings, cards, PAN/Aadhaar/UPI, high-entropy):
+    `_is_allowlisted` returns False for every other pattern by construction.
+"""
+
+from __future__ import annotations
+
+import html
+import math
+import os
+import re
+import sys
+from dataclasses import dataclass
+
+# Emails on these exact domains are project test/demo fixtures and always
+# allowed. example.in is the fixture domain used across wave2 tests (audit
+# M1: 39 of 42 findings); it is allowed by exact domain only — subdomains,
+# lookalikes (fakeexample.in) and suffix tricks (example.in.evil.com) still
+# block. Trade-off, recorded: a real mailbox @example.in would be missed;
+# fixtures must use this domain, real addresses must never be written here.
+ALLOWED_EMAIL_DOMAINS = ("example.invalid", "example.com", "example.org",
+                         "example.net", "example.in")
+# Reserved TLDs (RFC 2606/6761): cannot be real, deliverable addresses.
+_RESERVED_EMAIL_SUFFIXES = (".invalid", ".example", ".test", ".localhost")
+
+# Exact-value fixture allowlist (audit M1). Narrow by design:
+#   - only the three patterns below are allowlistable, ever;
+#   - only the exact values listed, each with its recorded reason;
+#   - adding a value here is a boss-reviewed code change, not a data edit.
+# Key/token shapes are NOT allowlistable: no entry here can hide one.
+_FIXTURE_ALLOWLIST: dict[str, dict[str, str]] = {
+    "india-mobile": {
+        "9876543210": "common-password deny-list entry, wave2/task11-auth/auth.py",
+        "9000000001": "fake customer phone fixture, wave2/task12-db-api tests",
+        # Demo seed phones shipped in wave3 templates (labelled demo data).
+        **{n: "demo seed phone, wave3/task22-templates seed.json"
+           for n in ("9000000002", "9000000011", "9000000012", "9000000013",
+                     "9000000021", "9000000022", "9000000031", "9000000032")},
+    },
+    "credential-assignment": {
+        # Matched on the quoted value, exactly.
+        "do-not-ship": "backup exclude-pattern test fixture, wave2/task16-backup",
+        "lamba-password": "JS SDK test login fixture, wave3/task19-js-sdk",
+    },
+}
+_ALLOWLISTABLE_PATTERNS = frozenset(_FIXTURE_ALLOWLIST) | {"email-address"}
+
+_ALLOW_MARKER = "scan-allow:"
+# scan-allow: <pattern-name> <reason, at least 3 words>
+_ALLOW_RE = re.compile(r"scan-allow:\s*([a-z][a-z0-9-]*)\s+(\S+(?:\s+\S+){2,})")
+
+
+@dataclass(frozen=True)
+class Finding:
+    pattern: str
+    source: str
+    line_no: int
+    redacted: str  # first <=4 chars + "***" + length; never the full value
+
+    def __str__(self) -> str:
+        return f"{self.source}:{self.line_no}: [{self.pattern}] {self.redacted}"
+
+
+def _redact(value: str) -> str:
+    head = value[:4] if len(value) > 8 else ""
+    return f"{head}***({len(value)} chars)"
+
+
+# (name, regex). Order matters only for reporting; all patterns run.
+_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("private-key-block",
+     re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----")),
+    ("aws-access-key-id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("github-token",
+     re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
+                r"|\bgithub_pat_[A-Za-z0-9_]{22,}\b")),
+    ("openai-style-key",
+     re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}\b")),
+    ("anthropic-style-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}\b")),
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
+    ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b")),
+    ("stripe-live-key", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
+                       r"\.[A-Za-z0-9_\-]{10,}\b")),
+    ("bearer-token",
+     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}")),
+    ("credential-assignment",
+     re.compile(r"(?i)\b(?:api[_-]?key|secret|password|passwd|pwd|token|"
+                r"auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+                r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
+                # Unquoted value (audit2 M13) must mix letters+digits,
+                # so code like `password: password` / `api_key=api_key`
+                # and prose like `password = lost-backup` stay clean.
+                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))")),
+    # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
+    # hash and stays exempt, but hex assigned to a credential name is a key.
+    ("labelled-hex-secret",
+     re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
+                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
+                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?")),
+    ("connection-string-password",
+     re.compile(r"\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:[^/\s:@]{4,}@")),
+    # Indian PII shapes (privacy line, wave1/task04-transparency.md §8)
+    # PAN: lowercase and group-spaced forms are still PANs (audit2 M13).
+    ("india-pan", re.compile(r"\b[A-Za-z]{5}\s?[0-9]{4}\s?[A-Za-z]\b")),
+    # Aadhaar: spaced, dashed, or bare 12 digits (bare run inside a long
+    # hex hash is exempted by _inside_hex_token, like mobiles/cards).
+    ("india-aadhaar", re.compile(
+        r"(?<!\d)[2-9][0-9]{3}[ \-]?[0-9]{4}[ \-]?[0-9]{4}(?!\d)")),
+    # Mobile: bare, +91, and grouped (98 7654 3210 / 98765 43210 / …).
+    ("india-mobile", re.compile(
+        r"(?<!\d)(?:\+91[\s\-]?)?(?:[6-9][0-9]{9}"
+        r"|[6-9][0-9][\s\-][0-9]{4}[\s\-][0-9]{4}"
+        r"|[6-9][0-9]{4}[\s\-][0-9]{5}"
+        r"|[6-9][0-9]{3}[\s\-][0-9]{3}[\s\-][0-9]{3})(?!\d)")),
+    # UPI: any name-at-word handle with no dot-TLD, not only known bank
+    # suffixes (an unknown bank suffix is still a UPI id). Real emails are caught
+    # by the email pattern; @mentions have no local part and don't match.
+    ("upi-id", re.compile(r"(?<![A-Za-z0-9._\-/])[A-Za-z0-9.\-_]{2,}@[A-Za-z]{2,}\b"
+                          r"(?!\.[A-Za-z])")),
+]
+
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")
+_TOKEN_RE = re.compile(r"[A-Za-z0-9+/=_\-]{32,}")
+_PURE_HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
+
+
+def _luhn_ok(digits: str) -> bool:
+    total, alt = 0, False
+    for ch in reversed(digits):
+        d = int(ch)
+        if alt:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+        alt = not alt
+    return total % 10 == 0
+
+
+def _shannon_entropy(s: str) -> float:
+    counts: dict[str, int] = {}
+    for ch in s:
+        counts[ch] = counts.get(ch, 0) + 1
+    n = len(s)
+    return -sum((c / n) * math.log2(c / n) for c in counts.values())
+
+
+def _high_entropy_findings(line: str, source: str,
+                           line_no: int) -> list[tuple[Finding, int]]:
+    """(finding, match_end) pairs. Long mixed-case tokens that look random.
+    Pure-hex strings (SHA-256 / git hashes, which the ledger is full of)
+    are explicitly exempt."""
+    out = []
+    for m in _TOKEN_RE.finditer(line):
+        tok = m.group(0)
+        if _PURE_HEX_RE.match(tok):
+            continue
+        mixed = (any(c.islower() for c in tok)
+                 and any(c.isupper() for c in tok)
+                 and any(c.isdigit() for c in tok))
+        # Lowercase 40+ char alphanumeric token with digits (audit2 M13);
+        # pure hex stays exempt (hash), underscores excluded so long
+        # identifiers/file names do not flag.
+        lower_long = (len(tok) >= 40 and tok.isalnum() and tok.islower()
+                      and any(c.isdigit() for c in tok)
+                      and _shannon_entropy(tok) >= 4.2)
+        if not mixed and not lower_long:
+            continue
+        if lower_long or _shannon_entropy(tok) >= 4.5:
+            out.append((Finding("high-entropy-token", source, line_no,
+                                _redact(tok)), m.end()))
+    return out
+
+
+_KNOWN_PATTERNS = frozenset(name for name, _ in _PATTERNS) | {
+    "email-address", "payment-card-number", "high-entropy-token"}
+
+
+def _is_allowlisted(pattern: str, matched: str) -> bool:
+    """Exact-value fixture allowlist. False for every key/token shape, so
+    this mechanism cannot hide a real credential even if mis-edited."""
+    if pattern not in _ALLOWLISTABLE_PATTERNS:
+        return False
+    if pattern == "email-address":
+        domain = matched.rsplit("@", 1)[1].lower()
+        return domain in ALLOWED_EMAIL_DOMAINS or \
+            domain.endswith(_RESERVED_EMAIL_SUFFIXES)
+    allowed = _FIXTURE_ALLOWLIST.get(pattern, {})
+    if pattern == "india-mobile":
+        digits = re.sub(r"\D", "", matched)
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        return digits in allowed
+    if pattern == "credential-assignment":
+        m = re.search(r"['\"]([^'\"]*)['\"]\s*$", matched)
+        return bool(m) and m.group(1) in allowed
+    return matched in allowed
+
+
+def _exemption_for_line(line: str) -> tuple[str, int] | None:
+    """Return (pattern, marker_start) for a valid single exemption, else None.
+
+    Valid = exactly one marker, naming a known pattern, with a reason of
+    at least 3 words. Anything else (bare marker, reason-only old form,
+    unknown pattern, two markers) exempts nothing — fail closed."""
+    if line.count(_ALLOW_MARKER) != 1:
+        return None
+    m = _ALLOW_RE.search(line)
+    if not m or m.group(1) not in _KNOWN_PATTERNS:
+        return None
+    return m.group(1), m.start()
+
+
+_DIGIT_SHAPE_PATTERNS = {"india-mobile", "india-aadhaar"}
+
+
+def _inside_hex_token(line: str, start: int, end: int) -> bool:
+    """True if the match is a bare digit run inside a long pure-hex token.
+
+    SHA-256 hashes (64 hex chars) routinely contain mobile-shaped and
+    Luhn-valid digit runs by chance (Task 43 ledger seeding, Task 48
+    entry 18). That is a hash, not PII. Requirements, all of: the match
+    itself is bare digits (a spaced/dashed number never matches),
+    expanding over adjacent hex chars yields a token of >= 32 chars, and
+    that token contains at least one hex letter (a long all-digit string
+    is never exempted)."""
+    if not line[start:end].isdigit():
+        return False
+    lo = start
+    while lo > 0 and line[lo - 1] in "0123456789abcdefABCDEF":
+        lo -= 1
+    hi = end
+    while hi < len(line) and line[hi] in "0123456789abcdefABCDEF":
+        hi += 1
+    token = line[lo:hi]
+    return len(token) >= 32 and any(c.isalpha() for c in token)
+
+
+_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _normalize(line: str) -> str:
+    """Decode shapes attackers use to split a secret past the patterns
+    (audit2 M13): HTML entities (&#115;k-…), zero-width/bidi inserts,
+    Devanagari digits. Scanning runs on the normalized line; findings
+    stay redacted."""
+    out = line
+    for _ in range(3):  # double-encoded entities
+        decoded = html.unescape(out)
+        if decoded == out:
+            break
+        out = decoded
+    return _INVISIBLE_RE.sub("", out).translate(_DEVANAGARI_DIGITS)
+
+
+def scan_text(text: str, source: str = "<text>", *,
+              allow_exemptions: bool = True,
+              allow_fixtures: bool = True) -> list[Finding]:
+    """Scan text line by line.
+
+    With allow_exemptions, a valid `scan-allow: <pattern> <reason>` marker
+    exempts only matches of that one pattern ending before the marker on
+    that one line. Ledger scanning passes allow_exemptions=False, so entry
+    text can never exempt itself (audit H3)."""
+    findings: list[Finding] = []
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = _normalize(raw_line)
+        exemption = _exemption_for_line(line) if allow_exemptions else None
+
+        exempted = {"used": False}
+
+        def exempt(pattern: str, end: int) -> bool:
+            # Audit2 Low 18: one marker exempts ONE match, not every
+            # match of that pattern on the line.
+            if exemption is not None and exemption[0] == pattern \
+                    and end <= exemption[1] and not exempted["used"]:
+                exempted["used"] = True
+                return True
+            return False
+
+        key_spans: list[tuple[int, int]] = []
+        for name, rx in _PATTERNS:
+            for m in rx.finditer(line):
+                if name in ("credential-assignment", "labelled-hex-secret") \
+                        and any(m.start() < e and s < m.end()
+                                for s, e in key_spans):
+                    continue  # same secret already reported by its shape
+                if name not in ("credential-assignment",
+                                "labelled-hex-secret", "india-pan",
+                                "india-aadhaar", "india-mobile", "upi-id"):
+                    key_spans.append((m.start(), m.end()))
+                if (allow_fixtures and _is_allowlisted(name, m.group(0))) \
+                        or exempt(name, m.end()):
+                    continue
+                if name in _DIGIT_SHAPE_PATTERNS and \
+                        _inside_hex_token(line, m.start(), m.end()):
+                    continue  # digit run inside a hash, not PII
+                findings.append(Finding(name, source, line_no, _redact(m.group(0))))
+        for m in _EMAIL_RE.finditer(line):
+            if (allow_fixtures
+                    and _is_allowlisted("email-address", m.group(0))) \
+                    or exempt("email-address", m.end()):
+                continue
+            findings.append(Finding("email-address", source, line_no,
+                                    _redact(m.group(0))))
+        for m in _CARD_CANDIDATE_RE.finditer(line):
+            digits = re.sub(r"\D", "", m.group(0))
+            if 13 <= len(digits) <= 19 and _luhn_ok(digits) \
+                    and not _inside_hex_token(line, m.start(), m.end()) \
+                    and not exempt("payment-card-number", m.end()):
+                findings.append(Finding("payment-card-number", source, line_no,
+                                        _redact(digits)))
+        for f, end in _high_entropy_findings(line, source, line_no):
+            if not exempt("high-entropy-token", end):
+                findings.append(f)
+    # A key split across lines (audit2 M13) evades every per-line
+    # pattern. Re-scan the newline-joined normalized text for key
+    # shapes only, and report shapes not already found on one line.
+    if "\n" in text and not allow_exemptions:
+        joined = _normalize(text).replace("\r", "").replace("\n", "")
+        seen = {(f.pattern, f.redacted) for f in findings}
+        for name, rx in _PATTERNS:
+            if name in _DIGIT_SHAPE_PATTERNS or name in (
+                    "india-pan", "upi-id", "credential-assignment",
+                    "labelled-hex-secret", "connection-string-password"):
+                continue
+            for m in rx.finditer(joined):
+                key = (name, _redact(m.group(0)))
+                if key not in seen:
+                    seen.add(key)
+                    findings.append(Finding(name, source, 1, key[1]))
+    return findings
+
+
+# Audit2 Low 18: .git is scanned too (config/hooks/refs are text and
+# can carry a credential); only the compressed object store and the
+# binary index are skipped -- history scanning is a separate gate.
+_SKIP_DIRS = {"__pycache__", "node_modules", ".venv"}
+_GIT_SKIP = {"objects"}
+_GIT_SKIP_FILES = {"index"}
+
+
+_EXEMPTION_SUFFIXES = {".md", ".markdown", ".txt", ".rst"}
+
+
+def _exemptions_allowed_for_path(path: str) -> bool:
+    """`scan-allow:` is honoured only where pattern-shape examples belong:
+    docs and test files. Production code, JSON/JSONL (incl. the ledger
+    file itself) and config can never exempt themselves (audit H3)."""
+    parts = path.replace(os.sep, "/").split("/")
+    name = parts[-1].lower()
+    if "tests" in parts[:-1] or name.startswith("test_") \
+            or name.endswith("_test.py"):
+        return True
+    return os.path.splitext(name)[1] in _EXEMPTION_SUFFIXES
+
+
+def scan_paths(paths: list[str], *,
+               allow_exemptions: bool = True) -> list[Finding]:
+    findings: list[Finding] = []
+    for path in paths:
+        if os.path.isdir(path):
+            for root, dirs, files in os.walk(path):
+                in_git = ".git" in root.replace(os.sep, "/").split("/")
+                dirs[:] = [d for d in dirs if d not in _SKIP_DIRS
+                           and not (in_git and d in _GIT_SKIP)
+                           and not (d == "objects"
+                                    and os.path.basename(root) == ".git")]
+                for name in sorted(files):
+                    if in_git and name in _GIT_SKIP_FILES:
+                        continue
+                    findings.extend(scan_paths(
+                        [os.path.join(root, name)],
+                        allow_exemptions=allow_exemptions))
+        elif os.path.isfile(path):
+            # Low 18: extension/NUL no longer skip a file -- a secret
+            # pasted into x.png or after a NUL byte still blocks.
+            # Bytes decode lossily; pattern shapes are ASCII.
+            with open(path, "rb") as fh:
+                raw = fh.read()
+            # Control bytes become separators so a secret glued to
+            # binary bytes still sits on a word boundary.
+            text = re.sub(r"[^\x09\x0a\x20-\x7e\u0080-\uffff]",
+                          "\n", raw.decode("utf-8", errors="replace"))
+            findings.extend(scan_text(
+                text, path,
+                allow_exemptions=allow_exemptions
+                and _exemptions_allowed_for_path(path)))
+        else:
+            raise FileNotFoundError(path)
+    return findings
+
+
+def main(argv: list[str]) -> int:
+    if any(a in ("--help", "-h") for a in argv):
+        print(__doc__.strip())
+        return 0
+    allow_exemptions = True
+    paths = []
+    for arg in argv:
+        if arg == "--no-exemptions":
+            allow_exemptions = False
+        else:
+            paths.append(arg)
+    if not paths:
+        print("usage: python3 scanner.py [--no-exemptions] <file-or-dir> [...]",
+              file=sys.stderr)
+        return 2
+    try:
+        findings = scan_paths(paths, allow_exemptions=allow_exemptions)
+    except OSError as exc:
+        print(f"scanner error: {exc}", file=sys.stderr)
+        return 2
+    for f in findings:
+        print(f"BLOCKED {f}")
+    if findings:
+        print(f"scanner: {len(findings)} finding(s) — do not publish. "
+              "Remove the value, rotate it if it was real, and re-scan.")
+        return 1
+    print("scanner: clean (no known secret/PII patterns found)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

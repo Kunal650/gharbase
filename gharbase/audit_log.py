@@ -1,0 +1,797 @@
+"""GharBase audit log — Task 28 of 10,000 (Wave 4).
+
+Python standard library only + SQLite. Implements the audit requirements
+locked in wave1/task05-security.md section 3.13:
+
+- Append-only events: actor, action, target, result, IP, timestamp,
+  request id, plus a redacted ``details`` mapping.
+- Hash-chained entries (SHA-256 over the previous entry's hash + a
+  canonical encoding of this entry) so editing, deleting or reordering
+  history is detectable by ``verify_chain()``.
+- Secret/PII redaction on write: passwords/tokens/keys/OTPs and similar
+  are never stored, even if a caller passes them by mistake.
+- Admin-only query (filters + pagination) and admin-only export.
+  Exports and prunes are themselves audit-logged (task05: "export is
+  admin-only + logged").
+- Retention/prune that preserves verifiability: pruned prefixes are
+  replaced by a hash-chained checkpoint recording the last pruned
+  entry's hash, so the remaining chain still verifies end to end.
+- Hindi incident-card export: a plain-language summary of the last N
+  security events plus the task05 incident steps, for a non-expert
+  operator.
+
+Honest limits (also in README.md):
+
+- ``caller_role`` is asserted by the calling (HTTP) layer, which must
+  pass the *authenticated* role. This module enforces the contract
+  (non-admin is denied); it cannot authenticate anyone itself.
+- Hash chaining is tamper-*evident*, not tamper-proof. An attacker with
+  write access to the DB file who rewrites the whole chain *and* all
+  checkpoints can forge a consistent history. Defence: copy the latest
+  checkpoint/entry hash somewhere else (the incident card prints it);
+  a rewritten chain will not match that external anchor.
+- The append-only triggers stop accidental/app-level edits and deletes.
+  They do not stop someone who can open the DB file directly — that is
+  what chain verification is for.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+try:
+    from .identity import chmod_sqlite_files, prepare_private_sqlite
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import chmod_sqlite_files, prepare_private_sqlite
+from typing import Any, Callable, Optional
+
+__all__ = [
+    "AuditLog",
+    "AuditError",
+    "PermissionDenied",
+    "VerifyResult",
+    "redact",
+    "KNOWN_ACTIONS",
+    "SECURITY_ACTIONS",
+    "RESULTS",
+    "GENESIS_HASH",
+]
+
+GENESIS_HASH = "0" * 64
+REDACTED = "[REDACTED]"
+
+# "challenge" (Task 92): password accepted, second MFA step pending
+# -- neither a login success nor a failure yet.
+# "retry" (Task 142): a webhook delivery attempt failed but another
+# attempt is queued -- not yet a final failure ("failure" is dead).
+# Before Task 142 webhooks audited "retry" without it being listed
+# here, so append() rejected and every retry entry was lost.
+RESULTS = frozenset({"success", "failure", "denied", "error",
+                     "challenge", "retry"})
+
+# Events task05 section 3.13 requires, plus close neighbours. The log
+# accepts any well-formed dotted action so new modules need no change
+# here, but callers should prefer these names.
+KNOWN_ACTIONS = frozenset({
+    "admin.login",            # result success/failure distinguishes
+    "auth.login",
+    "auth.logout",
+    "auth.mfa",               # Task 92 second-step outcome
+    "auth.mfa_enrol",
+    "auth.mfa_disable",
+    "auth.mfa_recovery_used",
+    "auth.mfa_recovery_regenerate",
+    "auth.mfa_admin_reset",
+    "permission.change",
+    "api_key.create",
+    "api_key.revoke",
+    "data.export",
+    "backup.create",
+    "backup.restore",
+    "job.create",
+    "job.delete",
+    "system.update",
+    "password.reset",
+    "password.change",
+    "cli.recovery",
+    "audit.export",
+    "audit.prune",
+    "session.revoke_all",
+    "table.create",
+    "table.delete",
+    "user.create",
+    "user.delete",
+})
+
+# Actions shown on the Hindi incident card (plus any failure/denied).
+SECURITY_ACTIONS = frozenset({
+    "admin.login", "auth.login", "auth.mfa", "auth.mfa_disable",
+    "auth.mfa_recovery_used", "auth.mfa_admin_reset",
+    "permission.change",
+    "api_key.create", "api_key.revoke", "data.export",
+    "backup.restore", "password.reset", "password.change",
+    "cli.recovery", "session.revoke_all", "system.update",
+    "audit.export", "audit.prune", "user.delete", "table.delete",
+})
+
+_ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}$")
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+MAX_ACTOR_LEN = 128
+MAX_TARGET_LEN = 256
+MAX_DETAILS_BYTES = 4096
+MAX_DETAILS_DEPTH = 4
+MAX_LIST_LEN = 20
+MAX_STR_LEN = 512
+MAX_QUERY_LIMIT = 500
+
+# ---------------------------------------------------------------------------
+# Redaction
+# ---------------------------------------------------------------------------
+
+_SENSITIVE_KEY_RE = re.compile(
+    r"(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
+    r"private[_-]?key|authorization|cookie|session|otp|cvv|pin|"
+    r"credential|auth[_-]?key|bearer|signature|salt|hash)",
+    re.IGNORECASE,
+)
+
+# Value patterns scrubbed out of any free-text string, even under an
+# innocent-looking key. Order matters: specific shapes first.
+_VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
+    # Authorization: Bearer <token>
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer " + REDACTED),
+    # JWT (three base64url segments, header starts eyJ)
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"), REDACTED),
+    # key=value / key: value secrets in text
+    (re.compile(
+        r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|otp|pin|cvv)"
+        r"(\s*[:=]\s*)\S+"), r"\1\2" + REDACTED),
+    # Well-known token prefixes (GitHub, OpenAI-style, GharBase keys)
+    (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test|gb_live|gb_test)"
+                r"_[A-Za-z0-9_]{8,}\b"), REDACTED),
+    (re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"), REDACTED),
+    # Email (PII in details/free text; the actor field is kept as-is
+    # because the audit log's job is to say *who* acted — see README)
+    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[EMAIL]"),
+    # Aadhaar-style 4-4-4 digit groups
+    (re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b"), "[AADHAAR]"),
+    # PAN
+    (re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[PAN]"),
+    # Card-like 13-19 digit runs (with optional spaces/dashes)
+    (re.compile(r"\b(?:\d[ -]?){12,18}\d\b"), "[CARD]"),
+    # Indian mobile: optional +91, then 10 digits starting 6-9
+    (re.compile(r"(?<!\d)(?:\+91[ -]?)?[6-9]\d{9}(?!\d)"), "[PHONE]"),
+]
+
+
+def _redact_string(value: str) -> str:
+    out = value[:MAX_STR_LEN]
+    for pattern, replacement in _VALUE_PATTERNS:
+        out = pattern.sub(replacement, out)
+    return out
+
+
+def redact(value: Any, _depth: int = 0) -> Any:
+    """Return a copy of ``value`` with secrets/PII removed.
+
+    Dict keys that look sensitive have their whole value replaced.
+    Strings are scrubbed for token/PII shapes. Depth, list length and
+    string length are capped so a caller cannot stuff the log.
+    """
+    if _depth > MAX_DETAILS_DEPTH:
+        return REDACTED
+    if isinstance(value, dict):
+        out = {}
+        for key, item in list(value.items())[:50]:
+            key_str = str(key)[:64]
+            if _SENSITIVE_KEY_RE.search(key_str):
+                out[key_str] = REDACTED
+            else:
+                out[key_str] = redact(item, _depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [redact(item, _depth + 1) for item in value[:MAX_LIST_LEN]]
+    if isinstance(value, str):
+        return _redact_string(value)
+    if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
+        return value
+    # Anything else: stringify, then scrub like free text.
+    return _redact_string(str(value))
+
+
+# ---------------------------------------------------------------------------
+# Errors / results
+# ---------------------------------------------------------------------------
+
+class AuditError(Exception):
+    """Base class for audit-log failures."""
+
+
+class PermissionDenied(AuditError, PermissionError):
+    """Raised when a non-admin caller tries to query/export/prune."""
+
+
+@dataclass
+class VerifyResult:
+    ok: bool
+    checked: int                 # events checked
+    checkpoints_checked: int
+    first_bad_seq: Optional[int] = None
+    reason: str = ""
+    head_hash: str = GENESIS_HASH  # latest entry (or checkpoint) hash
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _iso(ts_epoch: float) -> str:
+    return datetime.fromtimestamp(ts_epoch, tz=timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_ts(value: Any) -> float:
+    """Accept epoch seconds or an ISO-8601 string; return epoch."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    raise ValueError(f"bad timestamp: {value!r}")
+
+
+def _entry_hash(prev_hash: str, fields: dict) -> str:
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False)
+    return hashlib.sha256(
+        (prev_hash + "\n" + canonical).encode("utf-8")).hexdigest()
+
+
+def _require_admin(caller_role: Any) -> None:
+    if caller_role != "admin":
+        raise PermissionDenied(
+            "Audit log sirf admin dekh sakta hai. (admin-only)")
+
+
+# ---------------------------------------------------------------------------
+# AuditLog
+# ---------------------------------------------------------------------------
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS audit_events (
+    seq         INTEGER PRIMARY KEY,
+    ts          TEXT NOT NULL,
+    ts_epoch    REAL NOT NULL,
+    actor       TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    target      TEXT NOT NULL DEFAULT '',
+    result      TEXT NOT NULL,
+    ip          TEXT NOT NULL DEFAULT '',
+    request_id  TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    prev_hash   TEXT NOT NULL,
+    entry_hash  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action);
+CREATE INDEX IF NOT EXISTS idx_audit_actor  ON audit_events(actor);
+CREATE INDEX IF NOT EXISTS idx_audit_ts     ON audit_events(ts_epoch);
+
+CREATE TABLE IF NOT EXISTS audit_checkpoints (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    pruned_through_seq  INTEGER NOT NULL,
+    checkpoint_hash     TEXT NOT NULL,
+    prev_chain_hash     TEXT NOT NULL,
+    chain_hash          TEXT NOT NULL,
+    pruned_count        INTEGER NOT NULL,
+    created_ts          TEXT NOT NULL,
+    reason              TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS audit_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+INSERT OR IGNORE INTO audit_meta(key, value) VALUES ('prune_in_progress', '0');
+
+-- Append-only enforcement at the app/DB-contract level. UPDATE is never
+-- allowed. DELETE is allowed only inside prune(), which sets the flag
+-- in the same transaction; direct file access can still bypass this,
+-- which is exactly what hash-chain verification detects.
+CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+BEFORE DELETE ON audit_events
+WHEN COALESCE((SELECT value FROM audit_meta
+               WHERE key = 'prune_in_progress'), '0') != '1'
+BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_checkpoints_no_update
+BEFORE UPDATE ON audit_checkpoints
+BEGIN SELECT RAISE(ABORT, 'audit_checkpoints is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_checkpoints_no_delete
+BEFORE DELETE ON audit_checkpoints
+BEGIN SELECT RAISE(ABORT, 'audit_checkpoints is append-only'); END;
+"""
+
+
+class AuditLog:
+    """Append-only, hash-chained audit log backed by SQLite.
+
+    ``db_path`` may be a file path or ``":memory:"``.
+    ``clock`` returns epoch seconds (injectable for tests).
+    """
+
+    def __init__(self, db_path: str = ":memory:",
+                 clock: Callable[[], float] = time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+        self._conn = sqlite3.connect(db_path, check_same_thread=False,
+                                     isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        if db_path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=FULL")
+        self._conn.executescript(_SCHEMA)
+        chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+
+    # -- lifecycle ------------------------------------------------------
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def __enter__(self) -> "AuditLog":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # -- append ---------------------------------------------------------
+    def append(self, *, actor: str, action: str, result: str,
+               target: str = "", ip: str = "",
+               request_id: Optional[str] = None,
+               details: Optional[dict] = None,
+               timestamp: Any = None) -> dict:
+        """Append one event. Returns the stored event (with hashes).
+
+        Secrets/PII in ``details``/``target`` are redacted before
+        storage. ``actor`` is kept verbatim (truncated) because the
+        log must say who acted; never pass a password/token as actor.
+        """
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("actor is required")
+        actor = actor.strip()[:MAX_ACTOR_LEN]
+        if not _ACTION_RE.match(action or ""):
+            raise ValueError(f"bad action: {action!r} "
+                             "(expected dotted lowercase, e.g. 'admin.login')")
+        if result not in RESULTS:
+            raise ValueError(f"bad result: {result!r} "
+                             f"(expected one of {sorted(RESULTS)})")
+        if ip:
+            try:
+                ip = str(ipaddress.ip_address(ip.strip()))
+            except ValueError:
+                raise ValueError(f"bad ip: {ip!r}") from None
+        if request_id is None:
+            request_id = secrets.token_hex(8)
+        elif not _REQUEST_ID_RE.match(request_id):
+            raise ValueError(f"bad request_id: {request_id!r}")
+        target = _redact_string(str(target or ""))[:MAX_TARGET_LEN]
+        clean_details = redact(details or {})
+        details_json = json.dumps(clean_details, sort_keys=True,
+                                  ensure_ascii=False)
+        if len(details_json.encode("utf-8")) > MAX_DETAILS_BYTES:
+            details_json = json.dumps(
+                {"_truncated": True,
+                 "note": "details too large, dropped on write"},
+                sort_keys=True)
+        ts_epoch = self._clock() if timestamp is None else _parse_ts(timestamp)
+        ts = _iso(ts_epoch)
+
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                last = cur.execute(
+                    "SELECT seq, entry_hash FROM audit_events "
+                    "ORDER BY seq DESC LIMIT 1").fetchone()
+                if last is not None:
+                    seq, prev_hash = last["seq"] + 1, last["entry_hash"]
+                else:
+                    cp = cur.execute(
+                        "SELECT pruned_through_seq, checkpoint_hash "
+                        "FROM audit_checkpoints ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                    if cp is not None:
+                        seq = cp["pruned_through_seq"] + 1
+                        prev_hash = cp["checkpoint_hash"]
+                    else:
+                        seq, prev_hash = 1, GENESIS_HASH
+                fields = {
+                    "seq": seq, "ts": ts, "actor": actor, "action": action,
+                    "target": target, "result": result, "ip": ip,
+                    "request_id": request_id, "details_json": details_json,
+                }
+                entry_hash = _entry_hash(prev_hash, fields)
+                cur.execute(
+                    "INSERT INTO audit_events(seq, ts, ts_epoch, actor, "
+                    "action, target, result, ip, request_id, details_json, "
+                    "prev_hash, entry_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (seq, ts, ts_epoch, actor, action, target, result, ip,
+                     request_id, details_json, prev_hash, entry_hash))
+                cur.execute("COMMIT")
+            except BaseException:
+                # Task 56: on a full disk COMMIT itself fails and no
+                # transaction is active; a bare ROLLBACK then raises
+                # "cannot rollback" and MASKS the real ENOSPC in logs.
+                try:
+                    cur.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+        return {**fields, "details": json.loads(details_json),
+                "prev_hash": prev_hash, "entry_hash": entry_hash}
+
+    # Convenience wrappers for the task05 section 3.13 events.
+    def log_login(self, *, actor: str, success: bool, ip: str = "",
+                  request_id: Optional[str] = None) -> dict:
+        return self.append(actor=actor, action="admin.login",
+                           result="success" if success else "failure",
+                           ip=ip, request_id=request_id)
+
+    # -- admin-only query ------------------------------------------------
+    def query(self, *, caller_role: str, actor: Optional[str] = None,
+              action: Optional[str] = None, result: Optional[str] = None,
+              ip: Optional[str] = None, request_id: Optional[str] = None,
+              target_contains: Optional[str] = None,
+              since: Any = None, until: Any = None,
+              limit: int = 50, offset: int = 0,
+              order: str = "desc") -> dict:
+        """Admin-only filtered, paginated query.
+
+        Returns ``{"events": [...], "total": N, "limit": L, "offset": O}``.
+        """
+        _require_admin(caller_role)
+        if order not in ("asc", "desc"):
+            raise ValueError("order must be 'asc' or 'desc'")
+        limit = max(1, min(int(limit), MAX_QUERY_LIMIT))
+        offset = max(0, int(offset))
+        where, params = [], []
+        for column, value in (("actor", actor), ("action", action),
+                              ("result", result), ("ip", ip),
+                              ("request_id", request_id)):
+            if value is not None:
+                where.append(f"{column} = ?")
+                params.append(value)
+        if target_contains is not None:
+            where.append("target LIKE ? ESCAPE '\\'")
+            params.append("%" + target_contains.replace(
+                "\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        if since is not None:
+            where.append("ts_epoch >= ?")
+            params.append(_parse_ts(since))
+        if until is not None:
+            where.append("ts_epoch <= ?")
+            params.append(_parse_ts(until))
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        direction = "ASC" if order == "asc" else "DESC"
+        with self._lock:
+            total = self._conn.execute(
+                f"SELECT COUNT(*) AS n FROM audit_events{clause}",
+                params).fetchone()["n"]
+            rows = self._conn.execute(
+                f"SELECT * FROM audit_events{clause} "
+                f"ORDER BY seq {direction} LIMIT ? OFFSET ?",
+                [*params, limit, offset]).fetchall()
+        return {"events": [self._row_to_event(r) for r in rows],
+                "total": total, "limit": limit, "offset": offset}
+
+    @staticmethod
+    def _row_to_event(row: sqlite3.Row) -> dict:
+        return {
+            "seq": row["seq"], "ts": row["ts"], "actor": row["actor"],
+            "action": row["action"], "target": row["target"],
+            "result": row["result"], "ip": row["ip"],
+            "request_id": row["request_id"],
+            "details": json.loads(row["details_json"]),
+            "prev_hash": row["prev_hash"], "entry_hash": row["entry_hash"],
+        }
+
+    def count(self) -> int:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT COUNT(*) AS n FROM audit_events").fetchone()["n"]
+
+    # -- verification -----------------------------------------------------
+    def verify_chain(self) -> VerifyResult:
+        """Recompute every hash and link. Leaks no event data, so no
+        role is required; callers may still gate it in the HTTP layer.
+        """
+        with self._lock:
+            checkpoints = self._conn.execute(
+                "SELECT * FROM audit_checkpoints ORDER BY id ASC").fetchall()
+            rows = self._conn.execute(
+                "SELECT * FROM audit_events ORDER BY seq ASC").fetchall()
+
+        prev_chain = GENESIS_HASH
+        expected_prev = GENESIS_HASH
+        expected_seq = 1
+        for cp in checkpoints:
+            chain = hashlib.sha256(
+                f"{prev_chain}\n{cp['checkpoint_hash']}\n"
+                f"{cp['pruned_through_seq']}\n{cp['pruned_count']}"
+                .encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(chain, cp["chain_hash"]) or \
+                    not hmac.compare_digest(prev_chain, cp["prev_chain_hash"]):
+                return VerifyResult(
+                    False, 0, len(checkpoints),
+                    first_bad_seq=cp["pruned_through_seq"],
+                    reason="checkpoint hash mismatch (prune record tampered)")
+            prev_chain = cp["chain_hash"]
+            expected_prev = cp["checkpoint_hash"]
+            expected_seq = cp["pruned_through_seq"] + 1
+
+        head = expected_prev
+        for row in rows:
+            if row["seq"] != expected_seq:
+                return VerifyResult(
+                    False, row["seq"], len(checkpoints),
+                    first_bad_seq=row["seq"],
+                    reason=f"sequence gap: expected {expected_seq}, "
+                           f"found {row['seq']} (entry deleted?)")
+            if not hmac.compare_digest(row["prev_hash"], expected_prev):
+                return VerifyResult(
+                    False, row["seq"], len(checkpoints),
+                    first_bad_seq=row["seq"],
+                    reason="prev_hash link broken (history rewritten?)")
+            fields = {
+                "seq": row["seq"], "ts": row["ts"], "actor": row["actor"],
+                "action": row["action"], "target": row["target"],
+                "result": row["result"], "ip": row["ip"],
+                "request_id": row["request_id"],
+                "details_json": row["details_json"],
+            }
+            if not hmac.compare_digest(
+                    _entry_hash(row["prev_hash"], fields), row["entry_hash"]):
+                return VerifyResult(
+                    False, row["seq"], len(checkpoints),
+                    first_bad_seq=row["seq"],
+                    reason="entry hash mismatch (entry tampered)")
+            expected_prev = row["entry_hash"]
+            head = row["entry_hash"]
+            expected_seq += 1
+        return VerifyResult(True, len(rows), len(checkpoints),
+                            reason="chain OK", head_hash=head)
+
+    # -- retention / prune --------------------------------------------------
+    def prune(self, *, caller_role: str, actor: str = "system",
+              retain_days: Optional[float] = None,
+              keep_last_n: Optional[int] = None,
+              reason: str = "retention policy") -> dict:
+        """Delete a contiguous old prefix, leaving a checkpoint.
+
+        At least one of ``retain_days`` / ``keep_last_n`` is required;
+        when both are given, an entry is pruned only if it is older
+        than ``retain_days`` AND beyond the newest ``keep_last_n``.
+        The checkpoint records the last pruned entry's hash (chained
+        to earlier checkpoints), so ``verify_chain()`` still passes and
+        the next append continues the same chain. The prune itself is
+        audit-logged. Admin-only.
+        """
+        _require_admin(caller_role)
+        if retain_days is None and keep_last_n is None:
+            raise ValueError("prune needs retain_days and/or keep_last_n")
+        if retain_days is not None and retain_days < 0:
+            raise ValueError("retain_days must be >= 0")
+        if keep_last_n is not None and keep_last_n < 0:
+            raise ValueError("keep_last_n must be >= 0")
+        cutoff_epoch = (self._clock() - retain_days * 86400
+                        if retain_days is not None else None)
+
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                rows = cur.execute(
+                    "SELECT seq, ts_epoch, entry_hash FROM audit_events "
+                    "ORDER BY seq ASC").fetchall()
+                limit = len(rows)
+                if keep_last_n is not None:
+                    limit = min(limit, max(0, len(rows) - keep_last_n))
+                prunable = []
+                for row in rows[:limit]:
+                    if cutoff_epoch is not None and \
+                            row["ts_epoch"] >= cutoff_epoch:
+                        break  # prefix only: stop at first too-new entry
+                    prunable.append(row)
+                if not prunable:
+                    cur.execute("COMMIT")
+                    return {"pruned": 0, "checkpoint": None}
+                last = prunable[-1]
+                prev_cp = cur.execute(
+                    "SELECT chain_hash, pruned_count FROM audit_checkpoints "
+                    "ORDER BY id DESC LIMIT 1").fetchone()
+                prev_chain = prev_cp["chain_hash"] if prev_cp else GENESIS_HASH
+                total_pruned = (prev_cp["pruned_count"] if prev_cp else 0) \
+                    + len(prunable)
+                chain_hash = hashlib.sha256(
+                    f"{prev_chain}\n{last['entry_hash']}\n"
+                    f"{last['seq']}\n{total_pruned}".encode("utf-8")
+                ).hexdigest()
+                cur.execute(
+                    "INSERT INTO audit_checkpoints(pruned_through_seq, "
+                    "checkpoint_hash, prev_chain_hash, chain_hash, "
+                    "pruned_count, created_ts, reason) VALUES (?,?,?,?,?,?,?)",
+                    (last["seq"], last["entry_hash"], prev_chain, chain_hash,
+                     total_pruned, _iso(self._clock()),
+                     _redact_string(str(reason))[:MAX_TARGET_LEN]))
+                cur.execute("UPDATE audit_meta SET value='1' "
+                            "WHERE key='prune_in_progress'")
+                cur.execute("DELETE FROM audit_events WHERE seq <= ?",
+                            (last["seq"],))
+                cur.execute("UPDATE audit_meta SET value='0' "
+                            "WHERE key='prune_in_progress'")
+                cur.execute("COMMIT")
+            except BaseException:
+                try:
+                    cur.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
+
+        checkpoint = {
+            "pruned_through_seq": last["seq"],
+            "checkpoint_hash": last["entry_hash"],
+            "chain_hash": chain_hash,
+            "pruned_count": total_pruned,
+        }
+        # The prune itself is an auditable event (appended after, so it
+        # is never inside the prefix it just removed).
+        self.append(actor=actor, action="audit.prune", result="success",
+                    details={"pruned": len(prunable),
+                             "pruned_through_seq": last["seq"],
+                             "checkpoint_hash": last["entry_hash"][:16] + "…",
+                             "reason": str(reason)[:128]})
+        return {"pruned": len(prunable), "checkpoint": checkpoint}
+
+    # -- export -------------------------------------------------------------
+    def export_json(self, *, caller_role: str, actor: str = "admin") -> str:
+        """Admin-only JSON export of all remaining events + checkpoints.
+        The export is audit-logged before it is produced."""
+        _require_admin(caller_role)
+        self.append(actor=actor, action="audit.export", result="success",
+                    details={"format": "json"})
+        events, offset = [], 0
+        while True:
+            page = self.query(caller_role="admin", limit=MAX_QUERY_LIMIT,
+                              offset=offset, order="asc")
+            events.extend(page["events"])
+            offset += len(page["events"])
+            if offset >= page["total"]:
+                break
+        with self._lock:
+            checkpoints = [dict(r) for r in self._conn.execute(
+                "SELECT pruned_through_seq, checkpoint_hash, chain_hash, "
+                "pruned_count, created_ts, reason FROM audit_checkpoints "
+                "ORDER BY id ASC").fetchall()]
+        verify = self.verify_chain()
+        return json.dumps({
+            "exported_at": _iso(self._clock()),
+            "chain_ok": verify.ok,
+            "head_hash": verify.head_hash,
+            "checkpoints": checkpoints,
+            "events": events,
+        }, ensure_ascii=False, indent=2)
+
+    _HINDI_ACTION = {
+        "admin.login": "Admin login",
+        "auth.login": "Login",
+        "auth.logout": "Logout",
+        "permission.change": "Permission badli gayi",
+        "api_key.create": "Nayi API key bani",
+        "api_key.revoke": "API key band ki gayi",
+        "data.export": "Data export hua",
+        "backup.create": "Backup bana",
+        "backup.restore": "Backup restore hua",
+        "job.create": "Naya job bana",
+        "job.delete": "Job hataya gaya",
+        "system.update": "System update hua",
+        "password.reset": "Password reset hua",
+        "password.change": "Password badla gaya",
+        "cli.recovery": "CLI recovery use hui",
+        "audit.export": "Audit log export hua",
+        "audit.prune": "Purana audit log saaf (prune) hua",
+        "session.revoke_all": "Sab sessions band kiye gaye",
+        "table.create": "Nayi table bani",
+        "table.delete": "Table hatayi gayi",
+        "user.create": "Naya user bana",
+        "user.delete": "User hataya gaya",
+    }
+    _HINDI_RESULT = {
+        "success": "सफल", "failure": "असफल",
+        "denied": "रोका गया", "error": "गलती (error)",
+        "challenge": "दूसरा कदम बाकी",
+        "retry": "दोबारा कोशिश होगी",
+    }
+
+    def export_incident_card(self, *, caller_role: str,
+                             actor: str = "admin",
+                             limit: int = 20) -> str:
+        """Admin-only Hindi incident card: plain-language summary of the
+        last ``limit`` security events + what to do if something looks
+        wrong (task05 section 3.13). Details payloads are never printed.
+        The export itself is audit-logged."""
+        _require_admin(caller_role)
+        limit = max(1, min(int(limit), 200))
+        self.append(actor=actor, action="audit.export", result="success",
+                    details={"format": "hindi_incident_card", "limit": limit})
+        # Pull a generous window, then keep security events only.
+        page = self.query(caller_role="admin", limit=MAX_QUERY_LIMIT,
+                          order="desc")
+        security = [e for e in page["events"]
+                    if e["action"] in SECURITY_ACTIONS
+                    or e["result"] in ("failure", "denied")][:limit]
+        verify = self.verify_chain()
+
+        lines = [
+            "# सुरक्षा कार्ड (Incident Card) — GharBase",
+            f"बनाया गया: {_iso(self._clock())} (UTC)",
+            "",
+            "## लॉग की हालत",
+            ("- Audit log की chain ठीक है — कोई छेड़छाड़ नहीं दिखी।"
+             if verify.ok else
+             f"- ⚠️ Audit log में गड़बड़ मिली (entry #{verify.first_bad_seq}: "
+             f"{verify.reason}) — किसी ने लॉग से छेड़छाड़ की हो सकती है।"),
+            f"- जाँची गई entries: {verify.checked}, "
+            f"पुराने checkpoints: {verify.checkpoints_checked}",
+            f"- आखिरी hash (इसे कहीं और लिखकर रखो, बाद में मिलान होगा): "
+            f"`{verify.head_hash}`",
+            "",
+            f"## आखिरी {len(security)} सुरक्षा घटनाएँ (नयी पहले)",
+        ]
+        if not security:
+            lines.append("- कोई सुरक्षा घटना नहीं मिली। सब शांत है।")
+        for e in security:
+            label = self._HINDI_ACTION.get(e["action"], e["action"])
+            result = self._HINDI_RESULT.get(e["result"], e["result"])
+            ip_part = f", IP: {e['ip']}" if e["ip"] else ""
+            target_part = f" — {e['target']}" if e["target"] else ""
+            lines.append(
+                f"- {e['ts']} · {label}{target_part} · नतीजा: {result} "
+                f"· किसने: {e['actor']}{ip_part}")
+        lines += [
+            "",
+            "## अगर लगे कि कोई घुस गया है — पहले ये करो",
+            "1. Server ko network/internet se turant disconnect karo.",
+            "2. Kisi saaf (clean) device se admin password badlo.",
+            "3. Sab sessions aur API keys band (revoke) karo.",
+            "4. Upar wali घटनाएँ ध्यान से dekho — anjaan IP ya samay par "
+            "login dikhe to wahi sabse bada sanket hai.",
+            "5. Ghuspaith se pehle wale backup se restore karo.",
+            "6. Phir humein report karo — ye card saath bhejo, "
+            "password kabhi mat bhejna.",
+            "",
+            "Note: Ye card sirf summary hai. Password/token is log mein "
+            "kabhi save nahi hote.",
+        ]
+        return "\n".join(lines) + "\n"

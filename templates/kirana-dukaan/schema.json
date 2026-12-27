@@ -1,0 +1,316 @@
+{
+  "description_en": "For a small grocery shop: public product catalogue, stock, udhaar (credit) khata, and customer orders.",
+  "description_hi": "छोटी किराना दुकान के लिए: सामान की सूची (सबको दिखने वाली), स्टॉक, उधार खाता और ग्राहक ऑर्डर।",
+  "money_note": "All money columns are integer paise (price_paise 4500 = Rs 45.00). Never store money as real/float.",
+  "tables": [
+    {
+      "allowed_values": {
+        "unit": [
+          "kg",
+          "gram",
+          "litre",
+          "ml",
+          "packet",
+          "piece",
+          "dozen"
+        ]
+      },
+      "columns": [
+        {
+          "name": "sku",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "name_hi",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "name_en",
+          "type": "text"
+        },
+        {
+          "name": "category",
+          "type": "text"
+        },
+        {
+          "default": "packet",
+          "name": "unit",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "price_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "mrp_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Products",
+      "label_hi": "सामान (प्रोडक्ट)",
+      "labels_hi": {
+        "category": "श्रेणी",
+        "is_active": "अभी बिक रहा है?",
+        "mrp_paise": "MRP (पैसे में)",
+        "name_en": "नाम (English)",
+        "name_hi": "सामान का नाम",
+        "price_paise": "बेचने का दाम (पैसे में)",
+        "sku": "सामान कोड",
+        "unit": "इकाई (kg/packet/litre)"
+      },
+      "name": "products",
+      "permission_reason_hi": "ग्राहक बिना लॉगिन के सामान और दाम देख सके, इसलिए read public है। दाम सिर्फ़ दुकान मालिक (admin) बदलेगा। ख़रीद दाम (cost) इस टेबल में जानबूझकर नहीं है — वह stock टेबल में है जो admin-only है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "grahak_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers",
+      "label_hi": "ग्राहक",
+      "labels_hi": {
+        "full_name": "ग्राहक का नाम",
+        "grahak_code": "ग्राहक कोड",
+        "is_active": "अभी ग्राहक है?",
+        "phone": "फ़ोन नंबर"
+      },
+      "name": "grahak",
+      "permission_reason_hi": "ग्राहक अपनी प्रोफ़ाइल खुद बनाता है और owner_only की वजह से उसे सिर्फ़ अपनी पंक्ति दिखती है; दुकान मालिक (admin) को सब दिखती हैं। फ़ोन इसी टेबल में है — orders/udhaar में दोबारा मत लिखिए। पता, आधार या बैंक जानकारी इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "product_id",
+          "on_delete": "restrict",
+          "references": "products",
+          "required": true,
+          "type": "reference",
+          "unique": true
+        },
+        {
+          "default": 0,
+          "name": "quantity_on_hand",
+          "required": true,
+          "type": "real"
+        },
+        {
+          "default": 0,
+          "name": "reorder_level",
+          "type": "real"
+        },
+        {
+          "name": "cost_paise",
+          "type": "int"
+        },
+        {
+          "name": "supplier_name",
+          "type": "text"
+        },
+        {
+          "name": "last_restocked_on",
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Stock",
+      "label_hi": "स्टॉक (गोदाम)",
+      "labels_hi": {
+        "cost_paise": "ख़रीद दाम (पैसे में, गुप्त)",
+        "last_restocked_on": "आख़िरी बार कब आया",
+        "product_id": "सामान (products से चुनें)",
+        "quantity_on_hand": "अभी कितना बचा है",
+        "reorder_level": "इतना बचे तो फिर मँगाओ",
+        "supplier_name": "सप्लायर का नाम"
+      },
+      "name": "stock",
+      "permission_reason_hi": "स्टॉक और ख़रीद दाम दुकान का अंदर का मामला है — ग्राहक को कभी नहीं दिखना चाहिए। इसलिए admin-only (deny-by-default)। भरोसेमंद कर्मचारी हो तो बाद में read_rule member कर सकते हैं, write admin ही रखें।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "allowed_values": {
+        "entry_type": [
+          "udhaar",
+          "jama"
+        ]
+      },
+      "columns": [
+        {
+          "name": "grahak_id",
+          "on_delete": "restrict",
+          "references": "grahak",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "entry_type",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "balance_after_paise",
+          "type": "int"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        },
+        {
+          "name": "entry_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Udhaar (credit) khata",
+      "label_hi": "उधार खाता",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "balance_after_paise": "इसके बाद कुल बकाया (पैसे में)",
+        "entry_on": "तारीख़",
+        "entry_type": "उधार दिया / जमा हुआ",
+        "grahak_id": "ग्राहक (grahak से चुनें)",
+        "note": "नोट"
+      },
+      "name": "udhaar_khata",
+      "permission_reason_hi": "किस ग्राहक पर कितना उधार है, यह निजी जानकारी है। admin-only रखें; कभी public या member मत करें। ग्राहक grahak टेबल से जुड़ा है, इसलिए ग़लत ग्राहक पर उधार नहीं चढ़ेगा और जुड़े ग्राहक की पंक्ति मिटेगी भी नहीं (restrict)।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "fulfilment": [
+          "pickup",
+          "delivery"
+        ],
+        "payment_method": [
+          "cash",
+          "upi",
+          "udhaar"
+        ],
+        "status": [
+          "naya",
+          "taiyaar",
+          "bhej_diya",
+          "mil_gaya",
+          "cancel"
+        ]
+      },
+      "columns": [
+        {
+          "name": "grahak_id",
+          "on_delete": "restrict",
+          "references": "grahak",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "default": "pickup",
+          "name": "fulfilment",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "items",
+          "required": true,
+          "type": "json"
+        },
+        {
+          "name": "total_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "default": "naya",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "default": "cash",
+          "name": "payment_method",
+          "type": "text"
+        },
+        {
+          "name": "ordered_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Customer orders",
+      "label_hi": "ग्राहक ऑर्डर",
+      "labels_hi": {
+        "fulfilment": "दुकान से लेगा / डिलीवरी",
+        "grahak_id": "ग्राहक (अपनी grahak प्रोफ़ाइल चुनें)",
+        "items": "सामान की सूची (JSON)",
+        "ordered_on": "ऑर्डर की तारीख़",
+        "payment_method": "पैसे कैसे देगा",
+        "status": "हालत",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "orders",
+      "permission_reason_hi": "लॉगिन किया ग्राहक (member) पहले अपनी grahak प्रोफ़ाइल बनाकर उसी से जुड़ा ऑर्डर डाल सकता है; owner_only से हर ग्राहक को सिर्फ़ अपने ऑर्डर और अपनी प्रोफ़ाइल दिखेगी, मालिक (admin) को सब। ऑर्डर में फ़ोन या पता दोबारा नहीं रखा गया है — डिलीवरी का पता इस टेम्पलेट में जानबूझकर नहीं है, ज़रूरत हो तो फ़ोन पर पूछिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "kirana-dukaan",
+  "title_en": "Kirana (grocery) shop",
+  "title_hi": "किराना दुकान",
+  "version": 2
+}

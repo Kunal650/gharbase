@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>GharBase — एक लैपटॉप, पूरा क्लाउड</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">मुख्य भाग पर जाएँ</a>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">घ</span>
+    <div>
+      <h1>GharBase</h1>
+      <p data-i18n="tagline">एक लैपटॉप, पूरा क्लाउड</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <nav class="lang" aria-label="Language / भाषा">
+      <button type="button" data-lang="hi" class="active" aria-pressed="true">हिंदी</button>
+      <button type="button" data-lang="hinglish" aria-pressed="false">Hinglish</button>
+      <button type="button" data-lang="en" aria-pressed="false">English</button>
+    </nav>
+    <p class="user-line"><span id="user-label"></span>
+      <button type="button" id="logout-btn" class="btn ghost" hidden data-i18n="logout">लॉगआउट</button>
+    </p>
+  </div>
+</header>
+
+<nav class="mainnav" aria-label="GharBase">
+  <a href="#/board" data-nav="board" data-i18n="nav_board">सच्चा बोर्ड</a>
+  <a href="#/tables" data-nav="tables" data-i18n="nav_tables">तालिकाएँ</a>
+  <a href="#/files" data-nav="files" data-i18n="nav_files">फ़ाइलें</a>
+  <a href="#/backup" data-nav="backup" data-i18n="nav_backup">Backup</a>
+  <a href="#/keys" data-nav="keys" data-i18n="nav_keys" hidden>API Keys</a>
+  <a href="#/jobs" data-nav="jobs" data-i18n="nav_jobs" hidden>काम (Jobs)</a>
+  <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
+  <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
+  <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
+</nav>
+
+<main id="main" tabindex="-1">
+  <p id="flash" class="flash" role="status" aria-live="polite" hidden></p>
+  <p id="error-box" class="flash error" role="alert" hidden></p>
+
+  <!-- Honest board -->
+  <section id="view-board" class="view" aria-labelledby="board-title">
+    <div class="card status">
+      <span id="status-dot" class="dot unknown" aria-hidden="true"></span>
+      <div>
+        <h2 data-i18n="status_title">Server की हालत</h2>
+        <p id="status-text" aria-live="polite" data-i18n="status_checking">जाँच हो रही है…</p>
+      </div>
+    </div>
+    <h2 id="board-title" tabindex="-1" data-i18n="board_title">सच्चा बोर्ड (Honest Board)</h2>
+    <p class="note" id="board-note" data-i18n="board_note">शून्य मतलब शून्य — कोई झूठा नंबर नहीं।</p>
+    <div class="grid">
+      <article class="card stat"><p class="stat-label" data-i18n="tasks">पूरे हुए काम</p>
+        <p class="stat-value"><span id="tasks-passed">–</span><span class="stat-total"> / <span id="tasks-total">10,000</span></span></p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="users">उपयोगकर्ता</p>
+        <p class="stat-value" id="users">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="revenue">कमाई</p>
+        <p class="stat-value">₹<span id="revenue">–</span></p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="cost">खर्च</p>
+        <p class="stat-value">₹<span id="cost">–</span></p></article>
+    </div>
+    <p class="note" id="board-source"></p>
+    <div id="board-categories"></div>
+  </section>
+
+  <!-- Login -->
+  <section id="view-login" class="view" aria-labelledby="login-title" hidden>
+    <form id="login-form" class="card form" novalidate>
+      <h2 id="login-title" tabindex="-1" data-i18n="login_title">लॉगिन करो</h2>
+      <label for="login-email" data-i18n="email">ईमेल</label>
+      <input id="login-email" name="email" type="email" autocomplete="username" required>
+      <label for="login-password" data-i18n="password">पासवर्ड</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="btn primary" id="login-submit" data-i18n="login_btn">लॉगिन</button>
+      <p class="note"><a href="#/setup" data-i18n="go_setup">पहली बार? पहला admin बनाओ</a></p>
+    </form>
+    <!-- MFA second step (Task 101): shown only after a correct password
+         for an MFA account; no session exists until the code passes. -->
+    <form id="mfa-login-form" class="card form" novalidate hidden>
+      <h3 id="mfa-login-title" tabindex="-1" data-i18n="mfa_login_title">दूसरी जाँच — code डालो</h3>
+      <p class="note" data-i18n="mfa_login_note">Password सही है। अब authenticator app का 6-अंक वाला code डालो, या एक recovery code इस्तेमाल करो।</p>
+      <p class="note" id="mfa-login-expires" aria-live="polite"></p>
+      <label for="mfa-login-code" data-i18n="mfa_login_code">Code (authenticator या recovery)</label>
+      <input id="mfa-login-code" name="mfa_login_code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+      <button type="submit" class="btn primary" id="mfa-login-submit" data-i18n="mfa_login_btn">Code से login करो</button>
+      <button type="button" class="btn ghost" id="mfa-login-cancel" data-i18n="mfa_login_cancel">रद्द करो, फिर से login करो</button>
+    </form>
+  </section>
+
+  <!-- First-admin setup -->
+  <section id="view-setup" class="view" aria-labelledby="setup-title" hidden>
+    <form id="setup-form" class="card form" novalidate>
+      <h2 id="setup-title" tabindex="-1" data-i18n="setup_title">पहला admin बनाओ</h2>
+      <p class="note" id="setup-note" data-i18n="setup_note">Setup token server के console पर एक बार दिखता है। वही यहाँ डालो। Admin बनते ही setup हमेशा के लिए बंद हो जाएगा।</p>
+      <label for="setup-email" data-i18n="email">ईमेल</label>
+      <input id="setup-email" name="email" type="email" autocomplete="username" required>
+      <label for="setup-password" data-i18n="password">पासवर्ड</label>
+      <input id="setup-password" name="password" type="password" autocomplete="new-password" required>
+      <label for="setup-token" data-i18n="setup_token">Setup token</label>
+      <input id="setup-token" name="setup_token" type="text" autocomplete="one-time-code" aria-describedby="setup-note" required>
+      <button type="submit" class="btn primary" id="setup-submit" data-i18n="setup_btn">Admin बनाओ</button>
+      <p class="note"><a href="#/login" data-i18n="go_login">पहले से admin है? लॉगिन करो</a></p>
+    </form>
+  </section>
+
+  <!-- Tables list + create -->
+  <section id="view-tables" class="view" aria-labelledby="tables-title" hidden>
+    <h2 id="tables-title" tabindex="-1" data-i18n="tables_title">तालिकाएँ (Tables)</h2>
+    <p class="note" data-i18n="tables_note">अपना डेटा रखो, REST API अपने-आप बनेगी। नई तालिका शुरू में सिर्फ़ admin के लिए खुली रहती है।</p>
+    <div id="tables-list" class="grid"></div>
+    <p id="tables-empty" class="note" hidden data-i18n="tables_empty">अभी कोई तालिका नहीं है। नीचे पहली तालिका बनाओ।</p>
+
+    <form id="create-table-form" class="card form" novalidate>
+      <h3 data-i18n="create_table_title">नई तालिका बनाओ</h3>
+      <label for="table-name" data-i18n="table_name">तालिका का नाम (छोटे अक्षर, जैसे grahak)</label>
+      <input id="table-name" name="name" type="text" pattern="[a-z][a-z0-9_]*" autocomplete="off" required>
+      <div id="column-rows"></div>
+      <button type="button" id="add-column-btn" class="btn ghost" data-i18n="add_column">+ एक और column</button>
+      <button type="submit" class="btn primary" id="create-table-submit" data-i18n="create_table_btn">तालिका बनाओ</button>
+    </form>
+  </section>
+
+  <!-- Rows of one table -->
+  <section id="view-rows" class="view" aria-labelledby="rows-title" hidden>
+    <p><a href="#/tables" data-i18n="back_tables">← सभी तालिकाएँ</a></p>
+    <h2 id="rows-title" tabindex="-1"></h2>
+    <form id="rows-search-form" class="card rows-toolbar" novalidate>
+      <div>
+        <label for="rows-search-column" data-i18n="search_column">किस column में खोजें</label>
+        <select id="rows-search-column"></select>
+      </div>
+      <div class="rows-search-box">
+        <label for="rows-search" data-i18n="search_rows">Rows खोजो</label>
+        <input id="rows-search" type="search" autocomplete="off"
+               data-i18n-placeholder="search_placeholder"
+               placeholder="जैसे: किताब मोहल्ला" aria-describedby="rows-search-hint">
+      </div>
+      <div>
+        <label for="rows-search-mode" data-i18n="search_mode">खोज का तरीका</label>
+        <select id="rows-search-mode">
+          <option value="search" selected data-i18n="search_mode_all">सभी शब्द मिलें</option>
+          <option value="contains" data-i18n="search_mode_phrase">पूरा वाक्यांश मिले</option>
+          <option value="search_hi" data-i18n="search_mode_hi">हिंदी समझकर खोजें</option>
+        </select>
+      </div>
+      <button type="submit" class="btn primary" id="rows-search-btn" data-i18n="search_btn">खोजो</button>
+      <button type="button" class="btn ghost" id="rows-search-clear" data-i18n="search_clear">खोज हटाओ</button>
+      <p class="note" id="rows-search-hint" data-i18n="search_hint">सभी शब्द: हर शब्द मिलना चाहिए, क्रम कोई भी हो। पूरा वाक्यांश: शब्द उसी क्रम में साथ मिलें। छोटे शब्द (3 अक्षर से कम, जैसे घर) भी चलते हैं; बड़ी तालिका पर थोड़ा धीमा हो सकता है।</p>
+    </form>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="rows-title">
+      <table id="rows-table">
+        <caption id="rows-caption" class="sr-only"></caption>
+        <thead id="rows-head"></thead>
+        <tbody id="rows-body"></tbody>
+      </table>
+    </div>
+    <p id="rows-empty" class="note" hidden data-i18n="rows_empty">इस तालिका में अभी कोई row नहीं है।</p>
+    <nav class="pagination" id="rows-pagination" aria-label="Pagination">
+      <button type="button" class="btn ghost" id="rows-prev" data-i18n="prev_page">← पिछला पेज</button>
+      <p class="note" id="rows-page-info" aria-live="polite" tabindex="-1"></p>
+      <button type="button" class="btn ghost" id="rows-next" data-i18n="next_page">अगला पेज →</button>
+      <label for="rows-page-size" data-i18n="page_size">एक पेज पर rows</label>
+      <select id="rows-page-size">
+        <option value="10" selected>10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+      </select>
+    </nav>
+
+    <form id="row-form" class="card form" novalidate>
+      <h3 id="row-form-title" data-i18n="add_row_title">नई row जोड़ो</h3>
+      <div id="row-fields"></div>
+      <div class="row-actions">
+        <button type="submit" class="btn primary" id="row-submit-btn" data-i18n="save_row">Row सहेजो</button>
+        <button type="button" class="btn ghost" id="row-cancel-btn" hidden data-i18n="cancel_edit">बदलाव रद्द करो</button>
+      </div>
+    </form>
+
+    <div class="card form" id="csv-export-card">
+      <h3 data-i18n="csv_export_title">CSV download करो</h3>
+      <p class="note" data-i18n="csv_export_note">इस table की वे rows जो तुम देख सकते हो, Excel/Sheets के लिए CSV फ़ाइल में मिलेंगी। Formula वाला ख़ाना (= से शुरू) text बनकर जाएगा — spreadsheet उसे चलाएगा नहीं। सीमा: 10,000 rows; ज़्यादा हों तो फ़ाइल अधूरी होगी और नीचे साफ़ लिखा आएगा।</p>
+      <div class="row-actions">
+        <button type="button" id="csv-export-btn" class="btn primary" data-i18n="csv_export_btn">CSV download करो</button>
+      </div>
+      <p class="note" id="csv-export-result" aria-live="polite"></p>
+    </div>
+
+    <div class="card form" id="csv-import-card">
+      <h3 data-i18n="csv_import_title">CSV से import करो</h3>
+      <p class="note" data-i18n="csv_import_note">Excel/Sheets से CSV UTF-8 save करके चुनो। पहले जाँच (dry-run) होगी — कुछ लिखा नहीं जाएगा। Header को column से जोड़ो, गलत rows की सूची देखो, फिर import करो। सीमा: 5 MiB, 10,000 rows। Formula वाला ख़ाना (= से शुरू) सुरक्षा के लिए upload पर ही रुक जाएगा।</p>
+      <label for="csv-file" data-i18n="csv_file">CSV फ़ाइल चुनो (.csv)</label>
+      <input id="csv-file" name="csv_file" type="file" accept=".csv,text/csv">
+      <div class="row-actions">
+        <button type="button" id="csv-preview-btn" class="btn ghost" data-i18n="csv_preview_btn">पहले जाँच करो (dry-run)</button>
+      </div>
+      <div id="csv-mapping-wrap" hidden>
+        <h4 data-i18n="csv_mapping_title">Header किस column में जाए?</h4>
+        <div id="csv-mapping-rows"></div>
+        <div class="row-actions">
+          <button type="button" id="csv-repreview-btn" class="btn ghost" data-i18n="csv_repreview_btn">Mapping बदलकर फिर जाँचो</button>
+        </div>
+      </div>
+      <p class="note" id="csv-summary" aria-live="polite"></p>
+      <div id="csv-warnings-wrap" hidden>
+        <h4 data-i18n="csv_warnings_title">ध्यान दो</h4>
+        <ul id="csv-warnings" class="file-list"></ul>
+      </div>
+      <div id="csv-errors-wrap" hidden>
+        <h4 data-i18n="csv_errors_title">गलत rows — ये import नहीं होंगी</h4>
+        <ul id="csv-errors" class="file-list"></ul>
+      </div>
+      <div id="csv-sample-wrap" hidden>
+        <h4 data-i18n="csv_sample_title">झलक — पहली सही rows</h4>
+        <ul id="csv-sample" class="file-list"></ul>
+      </div>
+      <label for="csv-mode" data-i18n="csv_mode">गलती हो तो क्या हो?</label>
+      <select id="csv-mode">
+        <option value="all_or_nothing" selected data-i18n="csv_mode_all">सब या कुछ नहीं — एक भी गलती हो तो कुछ import न हो</option>
+        <option value="skip_errors" data-i18n="csv_mode_skip">गलत rows छोड़कर बाकी import करो</option>
+      </select>
+      <div class="row-actions">
+        <button type="button" id="csv-import-btn" class="btn primary" data-i18n="csv_import_btn">Import करो</button>
+      </div>
+      <p class="note" id="csv-result" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <!-- Files -->
+  <section id="view-files" class="view" aria-labelledby="files-title" hidden>
+    <h2 id="files-title" tabindex="-1" data-i18n="files_title">फ़ाइलें (Files)</h2>
+    <p class="note" data-i18n="files_note">फ़ोटो और दस्तावेज़ सुरक्षित जगह पर। खतरनाक फ़ाइलें server रोक देता है।</p>
+    <form id="upload-form" class="card form" novalidate>
+      <label for="upload-file" data-i18n="choose_file">फ़ाइल चुनो</label>
+      <input id="upload-file" name="file" type="file" required>
+      <button type="submit" class="btn primary" id="upload-submit" data-i18n="upload_btn">Upload करो</button>
+    </form>
+    <ul id="files-list" class="file-list"></ul>
+    <p id="files-empty" class="note" hidden data-i18n="files_empty">अभी कोई फ़ाइल नहीं है।</p>
+    <div id="file-preview" class="card" hidden>
+      <h3 id="file-preview-title" data-i18n="preview_title">फ़ाइल की झलक</h3>
+      <div id="file-preview-body"></div>
+      <button type="button" class="btn ghost" id="file-preview-close" data-i18n="preview_close">झलक बंद करो</button>
+    </div>
+  </section>
+
+  <!-- Backup -->
+  <section id="view-backup" class="view" aria-labelledby="backup-title" hidden>
+    <h2 id="backup-title" tabindex="-1" data-i18n="backup_title">Backup — तुम्हारा डेटा, तुम्हारे पास</h2>
+    <p class="note" data-i18n="backup_note">पूरा डेटा एक फ़ाइल में। साधारण backup encrypted नहीं है — उसे pen-drive की तरह निजी जगह रखो। नीचे password वाला encrypted backup भी बना सकते हो।</p>
+    <div class="card">
+      <button type="button" id="backup-create-btn" class="btn primary" data-i18n="backup_create">अभी backup बनाओ</button>
+      <p class="note" id="backup-status" aria-live="polite"></p>
+      <ul id="backup-list" class="file-list"></ul>
+      <p id="backup-empty" class="note" hidden data-i18n="backup_empty">अभी कोई backup नहीं बना है।</p>
+    </div>
+    <div class="card form">
+      <h3 data-i18n="sched_title">अपने-आप backup (Schedule)</h3>
+      <p class="note" data-i18n="sched_note">समय तय कर दो, server खुद backup बनाएगा। ये backup password से encrypted नहीं होगा — password machine पर रखना पड़ेगा और रखा हुआ password encryption को बेकार कर देता है। Encrypted backup नीचे से खुद बनाओ।</p>
+      <label class="check" for="sched-enabled">
+        <input id="sched-enabled" name="sched_enabled" type="checkbox">
+        <span data-i18n="sched_enabled">अपने-आप backup चालू करो</span>
+      </label>
+      <label for="sched-cadence" data-i18n="sched_cadence">कितनी बार</label>
+      <select id="sched-cadence" name="sched_cadence">
+        <option value="daily" data-i18n="sched_daily">रोज़</option>
+        <option value="weekly" data-i18n="sched_weekly">हर हफ़्ते</option>
+      </select>
+      <label for="sched-weekday" data-i18n="sched_weekday">हफ़्ते का दिन (सिर्फ़ हर-हफ़्ते के लिए)</label>
+      <select id="sched-weekday" name="sched_weekday">
+        <option value="0" data-i18n="weekday_mon">सोमवार</option>
+        <option value="1" data-i18n="weekday_tue">मंगलवार</option>
+        <option value="2" data-i18n="weekday_wed">बुधवार</option>
+        <option value="3" data-i18n="weekday_thu">गुरुवार</option>
+        <option value="4" data-i18n="weekday_fri">शुक्रवार</option>
+        <option value="5" data-i18n="weekday_sat">शनिवार</option>
+        <option value="6" data-i18n="weekday_sun">रविवार</option>
+      </select>
+      <label for="sched-time" data-i18n="sched_time">समय (रात का समय अच्छा है, जैसे 02:30)</label>
+      <input id="sched-time" name="sched_time" type="time" value="02:30">
+      <label for="sched-retention" data-i18n="sched_retention">कितने scheduled backup रखो (1–100)</label>
+      <input id="sched-retention" name="sched_retention" type="number" min="1" max="100" step="1" value="7">
+      <p class="note" data-i18n="sched_retention_note">इससे ज़्यादा पुराने scheduled backup अपने-आप मिट जाएँगे। खुद बनाए, encrypted और safety backup कभी नहीं मिटेंगे।</p>
+      <div class="row-actions">
+        <button type="button" id="sched-save-btn" class="btn primary" data-i18n="sched_save">Schedule सहेजो</button>
+        <button type="button" id="sched-run-btn" class="btn ghost" data-i18n="sched_run_now">अभी एक scheduled backup चलाओ</button>
+      </div>
+      <p class="note" id="sched-status" aria-live="polite"></p>
+      <ul id="sched-failures" class="file-list"></ul>
+    </div>
+    <div class="card form">
+      <h3 data-i18n="enc_backup_title">Password वाला encrypted backup</h3>
+      <p class="note" data-i18n="enc_backup_note">ये backup password से बंद होगा। Password खो गया तो backup हमेशा के लिए गया — कोई recovery नहीं है। Password कहीं सुरक्षित लिखकर रखो।</p>
+      <p class="note" id="enc-backup-unavailable" hidden data-i18n="enc_backup_unavailable">इस machine पर encrypted backup नहीं बन सकता (libsodium नहीं मिला)। साधारण backup encrypted नहीं होता — उसे निजी जगह रखो।</p>
+      <label for="enc-backup-password" data-i18n="enc_backup_password">Backup password (कम से कम 12 अक्षर)</label>
+      <input id="enc-backup-password" name="enc_backup_password" type="password" autocomplete="new-password" minlength="12">
+      <label for="enc-backup-password2" data-i18n="enc_backup_password2">Password फिर से लिखो</label>
+      <input id="enc-backup-password2" name="enc_backup_password2" type="password" autocomplete="new-password" minlength="12">
+      <button type="button" id="enc-backup-create-btn" class="btn primary" data-i18n="enc_backup_create">Encrypted backup बनाओ</button>
+      <p class="note" id="enc-backup-status" aria-live="polite"></p>
+    </div>
+    <div class="card form">
+      <h3 data-i18n="restore_title">Backup से restore करो</h3>
+      <p class="note" data-i18n="restore_note">पहले फ़ाइल की जाँच होगी। Restore करने पर अभी का data backup वाले data से बदल जाएगा — उससे पहले server अभी के data का safety backup खुद बनाएगा। Restore के बाद फिर से लॉगिन करना होगा।</p>
+      <label for="restore-file" data-i18n="restore_file">Backup फ़ाइल (.zip या .gbenc) चुनो</label>
+      <input id="restore-file" name="restore_file" type="file" accept=".zip,.gbenc,application/zip,application/octet-stream" required>
+      <label for="restore-password" data-i18n="restore_password">Encrypted backup का password (.gbenc हो तो)</label>
+      <input id="restore-password" name="restore_password" type="password" autocomplete="off">
+      <button type="button" id="restore-verify-btn" class="btn ghost" data-i18n="restore_verify">पहले जाँच करो</button>
+      <p class="note" id="restore-summary" aria-live="polite"></p>
+      <label for="restore-confirm" data-i18n="restore_confirm_label">पक्का करने के लिए RESTORE लिखो</label>
+      <input id="restore-confirm" name="restore_confirm" type="text" autocomplete="off">
+      <button type="button" id="restore-btn" class="btn danger" data-i18n="restore_btn">Restore करो — अभी का data बदल जाएगा</button>
+    </div>
+  </section>
+
+  <!-- API keys -->
+  <section id="view-keys" class="view" aria-labelledby="keys-title" hidden>
+    <h2 id="keys-title" tabindex="-1" data-i18n="keys_title">API Keys — app के लिए चाबियाँ</h2>
+    <p class="note" data-i18n="keys_note">Key password जैसी है: जिसे मिली, वह तुम्हारी tables तक पहुँच सकता है। Key सिर्फ़ एक बार दिखती है — बनते ही copy करके सुरक्षित जगह रखो।</p>
+
+    <div id="key-reveal" class="card form" hidden>
+      <h3 data-i18n="key_reveal_title">तुम्हारी नई key — सिर्फ़ एक बार दिखेगी</h3>
+      <p class="note" id="key-reveal-warning" data-i18n="key_reveal_warning">अभी copy कर लो। ये key दोबारा कभी नहीं दिखाई जाएगी — खो गई तो नई बनानी पड़ेगी। किसी के साथ साझा मत करो।</p>
+      <label for="key-raw" data-i18n="key_raw_label">Key (copy करो)</label>
+      <input id="key-raw" name="key_raw" type="text" readonly autocomplete="off">
+      <div class="row-actions">
+        <button type="button" id="key-copy-btn" class="btn primary" data-i18n="key_copy">Copy करो</button>
+        <button type="button" id="key-hide-btn" class="btn ghost" data-i18n="key_hide">Copy कर लिया, छिपाओ</button>
+      </div>
+    </div>
+
+    <form id="create-key-form" class="card form" novalidate>
+      <h3 data-i18n="key_create_title">नई key बनाओ</h3>
+      <label for="key-name" data-i18n="key_name">Key का नाम (जैसे dukaan-app)</label>
+      <input id="key-name" name="key_name" type="text" autocomplete="off" required>
+      <fieldset class="column-row">
+        <legend data-i18n="key_scopes">इजाज़त (scopes) चुनो</legend>
+        <label for="key-scope-action" data-i18n="key_scope_action">क्या कर सकती है</label>
+        <select id="key-scope-action">
+          <option value="read" data-i18n="scope_read">सिर्फ़ पढ़ना (read)</option>
+          <option value="write" data-i18n="scope_write">पढ़ना + लिखना (write)</option>
+          <option value="admin" id="key-scope-admin-option" data-i18n="scope_admin">पूरा control (admin)</option>
+        </select>
+        <label for="key-scope-table" data-i18n="key_scope_table">किस table पर</label>
+        <select id="key-scope-table">
+          <option value="" data-i18n="scope_all_tables">सभी tables</option>
+        </select>
+        <button type="button" id="key-scope-add" class="btn ghost" data-i18n="key_scope_add">+ ये इजाज़त जोड़ो</button>
+        <ul id="key-scopes-chosen" class="scope-list" aria-live="polite"></ul>
+        <p class="note" id="key-scopes-empty" data-i18n="key_scopes_empty">अभी कोई इजाज़त नहीं चुनी। कम से कम एक चुनो — जितनी कम, उतना सुरक्षित।</p>
+        <p class="note" id="key-admin-scope-note" data-i18n="key_admin_scope_note" hidden>Admin इजाज़त वाली key सिर्फ़ admin बना सकता है।</p>
+      </fieldset>
+      <label for="key-ttl" data-i18n="key_ttl">Key कब तक चलेगी</label>
+      <select id="key-ttl">
+        <option value="30" data-i18n="key_ttl_30">30 दिन</option>
+        <option value="90" data-i18n="key_ttl_90">90 दिन</option>
+        <option value="365" selected data-i18n="key_ttl_365">365 दिन</option>
+        <option value="never" data-i18n="key_ttl_never">कभी खत्म नहीं (खतरनाक)</option>
+      </select>
+      <p class="note" id="key-ttl-never-warning" data-i18n="key_ttl_never_warning" hidden>चेतावनी: कभी खत्म न होने वाली key चोरी हो जाए तो हमेशा काम करेगी। समय वाली key सुरक्षित है।</p>
+      <label for="key-rate" data-i18n="key_rate">एक minute में ज़्यादा से ज़्यादा requests</label>
+      <input id="key-rate" name="key_rate" type="number" min="1" step="1" value="600" required>
+      <button type="submit" class="btn primary" id="create-key-submit" data-i18n="key_create_btn">Key बनाओ</button>
+    </form>
+
+    <h3 data-i18n="keys_list_title">तुम्हारी keys</h3>
+    <ul id="keys-list" class="file-list" aria-live="polite"></ul>
+    <p id="keys-empty" class="note" hidden data-i18n="keys_empty">अभी कोई key नहीं है। ऊपर पहली key बनाओ।</p>
+  </section>
+
+  <!-- Jobs (admin) -->
+  <section id="view-jobs" class="view" aria-labelledby="jobs-title" hidden>
+    <h2 id="jobs-title" tabindex="-1" data-i18n="jobs_title">काम (Jobs) — पीछे चलने वाले काम</h2>
+    <p class="note" data-i18n="jobs_note">ये server के अपने काम हैं (पुराने session साफ़ करना, backup, rate-limit सफ़ाई)। ये पेज सिर्फ़ admin के लिए है।</p>
+    <div class="grid">
+      <article class="card stat"><p class="stat-label" data-i18n="job_queued">लाइन में</p>
+        <p class="stat-value" id="jobs-queued">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="job_running">चल रहे</p>
+        <p class="stat-value" id="jobs-running">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="job_done">पूरे हुए</p>
+        <p class="stat-value" id="jobs-done">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="job_dead">हार गए (dead)</p>
+        <p class="stat-value" id="jobs-dead">–</p></article>
+      <article class="card stat"><p class="stat-label" data-i18n="job_zombie">अटके हुए (zombie)</p>
+        <p class="stat-value" id="jobs-zombie">–</p></article>
+    </div>
+    <p class="flash error" id="jobs-zombie-warning" role="alert" hidden></p>
+    <p class="note" id="jobs-registered"></p>
+    <button type="button" id="jobs-refresh-btn" class="btn ghost" data-i18n="jobs_refresh">फिर से देखो</button>
+    <h3 data-i18n="jobs_list_title">हाल के काम</h3>
+    <div class="table-wrap">
+      <table id="jobs-table">
+        <caption id="jobs-caption" class="sr-only"></caption>
+        <thead><tr>
+          <th scope="col">id</th>
+          <th scope="col" data-i18n="job_name">काम</th>
+          <th scope="col" data-i18n="job_status">हालत</th>
+          <th scope="col" data-i18n="job_attempts">कोशिशें</th>
+          <th scope="col" data-i18n="job_created">बना</th>
+          <th scope="col" data-i18n="job_finished">खत्म</th>
+          <th scope="col" data-i18n="job_error">आख़िरी गलती</th>
+        </tr></thead>
+        <tbody id="jobs-body"></tbody>
+      </table>
+    </div>
+    <p id="jobs-empty" class="note" hidden data-i18n="jobs_empty">अभी कोई काम नहीं चला है।</p>
+    <h3 data-i18n="schedules_title">समय पर चलने वाले काम (Schedules)</h3>
+    <ul id="schedules-list" class="file-list" aria-live="polite"></ul>
+    <p id="schedules-empty" class="note" hidden data-i18n="schedules_empty">कोई schedule नहीं है।</p>
+  </section>
+
+  <!-- Scheduled summary reports (Task 118, admin) -->
+  <section id="view-reports" class="view" aria-labelledby="reports-title" hidden>
+    <h2 id="reports-title" tabindex="-1" data-i18n="reports_title">रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="reports_note">तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।</p>
+    <div class="card form">
+      <label class="check" for="report-enabled">
+        <input id="report-enabled" name="report_enabled" type="checkbox">
+        <span data-i18n="report_enabled">अपने-आप रिपोर्ट चालू करो</span>
+      </label>
+      <label for="report-cadence" data-i18n="sched_cadence">कितनी बार</label>
+      <select id="report-cadence" name="report_cadence">
+        <option value="daily" data-i18n="sched_daily">रोज़</option>
+        <option value="weekly" data-i18n="sched_weekly">हर हफ़्ते</option>
+      </select>
+      <label for="report-weekday" data-i18n="sched_weekday">हफ़्ते का दिन (सिर्फ़ हर-हफ़्ते के लिए)</label>
+      <select id="report-weekday" name="report_weekday">
+        <option value="0" data-i18n="weekday_mon">सोमवार</option>
+        <option value="1" data-i18n="weekday_tue">मंगलवार</option>
+        <option value="2" data-i18n="weekday_wed">बुधवार</option>
+        <option value="3" data-i18n="weekday_thu">गुरुवार</option>
+        <option value="4" data-i18n="weekday_fri">शुक्रवार</option>
+        <option value="5" data-i18n="weekday_sat">शनिवार</option>
+        <option value="6" data-i18n="weekday_sun">रविवार</option>
+      </select>
+      <label for="report-time" data-i18n="report_time">समय (जैसे सुबह 08:00)</label>
+      <input id="report-time" name="report_time" type="time" value="08:00">
+      <label for="report-retention" data-i18n="report_retention">कितनी रिपोर्ट रखो (1–100)</label>
+      <input id="report-retention" name="report_retention" type="number" min="1" max="100" step="1" value="30">
+      <p class="note" data-i18n="report_retention_note">इससे ज़्यादा पुरानी रिपोर्ट अपने-आप मिट जाएँगी।</p>
+      <label class="check" for="report-deliver">
+        <input id="report-deliver" name="report_deliver" type="checkbox">
+        <span data-i18n="report_deliver">Local outbox में भी copy रखो (.eml, machine से बाहर नहीं जाएगी)</span>
+      </label>
+      <div class="row-actions">
+        <button type="button" id="report-save-btn" class="btn primary" data-i18n="report_save">Report schedule सहेजो</button>
+        <button type="button" id="report-run-btn" class="btn ghost" data-i18n="report_run_now">अभी एक रिपोर्ट बनाओ</button>
+      </div>
+      <p class="note" id="report-status" aria-live="polite"></p>
+      <ul id="report-failures" class="file-list"></ul>
+    </div>
+    <div class="card">
+      <h3 data-i18n="report_latest">आख़िरी रिपोर्ट</h3>
+      <pre id="report-latest" aria-live="polite"></pre>
+      <p class="note" id="report-none" hidden data-i18n="report_none">अभी कोई रिपोर्ट नहीं बनी है।</p>
+      <h3 data-i18n="report_history">पुरानी रिपोर्ट</h3>
+      <ul id="report-history" class="file-list"></ul>
+    </div>
+  </section>
+
+  <!-- Account security (Task 91): Task 75 routes in the dashboard -->
+  <section id="view-account" class="view" aria-labelledby="account-title" hidden>
+    <h2 id="account-title" tabindex="-1" data-i18n="account_title">सुरक्षा — password और session</h2>
+    <p class="note" data-i18n="account_note">Password बदलना या सब जगह से logout करना चोरी हुए session को तुरंत बेकार कर देता है।</p>
+
+    <form id="change-password-form" class="card form" novalidate>
+      <h3 data-i18n="change_password_title">Password बदलो</h3>
+      <p class="note" id="change-password-warning" data-i18n="change_password_warning">चेतावनी: password बदलते ही सब पुराने session और तुम्हारी सारी API keys बंद हो जाएँगी। यहाँ का session नई cookie के साथ चलता रहेगा। जो app तुम्हारी API key इस्तेमाल कर रहे हैं, वे रुक जाएँगे — ज़रूरी keys दोबारा बनानी होंगी।</p>
+      <label for="current-password" data-i18n="current_password">अभी का password</label>
+      <input id="current-password" name="current_password" type="password" autocomplete="current-password" aria-describedby="change-password-warning" required>
+      <label for="new-password" data-i18n="new_password">नया password</label>
+      <input id="new-password" name="new_password" type="password" autocomplete="new-password" required>
+      <label for="new-password-again" data-i18n="new_password_again">नया password फिर से लिखो</label>
+      <input id="new-password-again" name="new_password_again" type="password" autocomplete="new-password" required>
+      <button type="submit" class="btn primary" id="change-password-submit" data-i18n="change_password_btn">Password बदलो — पुराने session और keys बंद होंगे</button>
+    </form>
+
+    <div class="card form">
+      <h3 data-i18n="logout_all_title">सब जगह से logout करो</h3>
+      <p class="note" data-i18n="logout_all_note">हर device का session तुरंत खत्म हो जाएगा — इस device का भी। फिर से लॉगिन करना होगा। API keys इससे बंद नहीं होतीं।</p>
+      <button type="button" id="logout-all-btn" class="btn danger" data-i18n="logout_all_btn">सब जगह से logout करो</button>
+    </div>
+
+    <div id="admin-users-card" hidden>
+      <h3 data-i18n="users_title">Users (सिर्फ़ admin)</h3>
+      <p class="note" data-i18n="users_note">User बंद करते ही उसके session और API keys तुरंत बंद हो जाते हैं और login भी बंद हो जाता है। दोबारा चालू करने पर पुराने session/keys वापस नहीं आते — user नया login करेगा।</p>
+      <ul id="users-list" class="file-list"></ul>
+      <p id="users-empty" class="note" hidden data-i18n="users_empty">कोई user नहीं मिला।</p>
+    </div>
+
+    <!-- MFA (Task 101) -->
+    <div class="card">
+      <p class="badge" id="mfa-status" aria-live="polite"></p>
+      <p class="note" id="mfa-status-detail"></p>
+    </div>
+
+    <form id="mfa-enrol-form" class="card form" novalidate hidden>
+      <h3 data-i18n="mfa_enrol_title">MFA चालू करो</h3>
+      <p class="note" data-i18n="mfa_enrol_note">पहले अपना password दो। फिर एक secret सिर्फ़ एक बार दिखेगा — उसे authenticator app में हाथ से डालना होगा, QR code नहीं बनता। Secret किसी को मत भेजो।</p>
+      <label for="mfa-enrol-password" data-i18n="mfa_password">तुम्हारा password</label>
+      <input id="mfa-enrol-password" name="mfa_enrol_password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="btn primary" id="mfa-enrol-submit" data-i18n="mfa_enrol_btn">Secret बनाओ</button>
+    </form>
+
+    <div id="mfa-secret-reveal" class="card form" hidden>
+      <h3 data-i18n="mfa_secret_title">तुम्हारा secret — सिर्फ़ एक बार दिखेगा</h3>
+      <p class="note" data-i18n="mfa_secret_warning">अभी authenticator app में डाल लो। ये secret दोबारा नहीं दिखेगा। खो गया तो नया secret बनाना पड़ेगा।</p>
+      <label for="mfa-secret" data-i18n="mfa_secret_label">Secret (copy करो)</label>
+      <input id="mfa-secret" name="mfa_secret" type="text" readonly autocomplete="off" spellcheck="false">
+      <label for="mfa-otpauth-uri" data-i18n="mfa_uri_label">otpauth link (app माँगे तो)</label>
+      <input id="mfa-otpauth-uri" name="mfa_otpauth_uri" type="text" readonly autocomplete="off" spellcheck="false">
+      <div class="row-actions">
+        <button type="button" id="mfa-secret-copy-btn" class="btn primary" data-i18n="mfa_copy">Copy करो</button>
+        <button type="button" id="mfa-secret-hide-btn" class="btn ghost" data-i18n="mfa_hide_secret">डाल लिया, secret छिपाओ</button>
+      </div>
+    </div>
+
+    <form id="mfa-confirm-form" class="card form" novalidate hidden>
+      <h3 data-i18n="mfa_confirm_title">Code डालकर confirm करो</h3>
+      <p class="note" data-i18n="mfa_confirm_note">Authenticator app में दिख रहा 6-अंक वाला code डालो। Confirm होते ही बाकी सभी session बंद हो जाएँगे।</p>
+      <label for="mfa-confirm-password" data-i18n="mfa_password">तुम्हारा password</label>
+      <input id="mfa-confirm-password" name="mfa_confirm_password" type="password" autocomplete="current-password" required>
+      <label for="mfa-confirm-code" data-i18n="mfa_code">Authenticator का code</label>
+      <input id="mfa-confirm-code" name="mfa_confirm_code" type="text" autocomplete="one-time-code" inputmode="numeric" spellcheck="false" required>
+      <button type="submit" class="btn primary" id="mfa-confirm-submit" data-i18n="mfa_confirm_btn">Confirm करो — MFA चालू करो</button>
+    </form>
+
+    <div id="mfa-recovery-reveal" class="card form" hidden>
+      <h3 data-i18n="mfa_recovery_title">Recovery codes — सिर्फ़ एक बार दिखेंगे</h3>
+      <p class="note" data-i18n="mfa_recovery_warning">इन्हें कागज़ पर लिखकर सुरक्षित जगह रखो। Phone खो जाए तो यही login का रास्ता है। हर code सिर्फ़ एक बार चलता है, और ये दोबारा नहीं दिखेंगे।</p>
+      <label for="mfa-recovery-codes" data-i18n="mfa_recovery_label">Recovery codes (copy करो)</label>
+      <textarea id="mfa-recovery-codes" name="mfa_recovery_codes" rows="10" readonly autocomplete="off" spellcheck="false"></textarea>
+      <div class="row-actions">
+        <button type="button" id="mfa-recovery-copy-btn" class="btn primary" data-i18n="mfa_copy">Copy करो</button>
+        <button type="button" id="mfa-recovery-hide-btn" class="btn ghost" data-i18n="mfa_hide_recovery">लिख लिया, codes छिपाओ</button>
+      </div>
+    </div>
+
+    <form id="mfa-regen-form" class="card form" novalidate hidden>
+      <h3 data-i18n="mfa_regen_title">नए recovery codes बनाओ</h3>
+      <p class="note" data-i18n="mfa_regen_note">Password और सही code चाहिए। नए codes बनते ही पुराने सारे recovery codes बंद हो जाएँगे।</p>
+      <label for="mfa-regen-password" data-i18n="mfa_password">तुम्हारा password</label>
+      <input id="mfa-regen-password" name="mfa_regen_password" type="password" autocomplete="current-password" required>
+      <label for="mfa-regen-code" data-i18n="mfa_code">Authenticator का code</label>
+      <input id="mfa-regen-code" name="mfa_regen_code" type="text" autocomplete="one-time-code" spellcheck="false" required>
+      <button type="submit" class="btn primary" id="mfa-regen-submit" data-i18n="mfa_regen_btn">नए recovery codes बनाओ</button>
+    </form>
+
+    <form id="mfa-disable-form" class="card form" novalidate hidden>
+      <h3 data-i18n="mfa_disable_title">MFA बंद करो</h3>
+      <p class="note" data-i18n="mfa_disable_note">बंद करने के लिए password और सही code दोनों चाहिए। बंद होते ही login सिर्फ़ password से होगा और बाकी session बंद हो जाएँगे।</p>
+      <label for="mfa-disable-password" data-i18n="mfa_password">तुम्हारा password</label>
+      <input id="mfa-disable-password" name="mfa_disable_password" type="password" autocomplete="current-password" required>
+      <label for="mfa-disable-code" data-i18n="mfa_code">Authenticator का code</label>
+      <input id="mfa-disable-code" name="mfa_disable_code" type="text" autocomplete="one-time-code" spellcheck="false" required>
+      <button type="submit" class="btn danger" id="mfa-disable-submit" data-i18n="mfa_disable_btn">MFA बंद करो</button>
+    </form>
+
+    <div id="mfa-admin-card" class="card" hidden>
+      <h3 data-i18n="mfa_admin_title">Admin: किसी का MFA reset करो</h3>
+      <p class="note" data-i18n="mfa_admin_note">सिर्फ़ तब, जब किसी का phone और recovery codes दोनों खो गए हों। Reset से उसका MFA और सारे session बंद होंगे; password नहीं बदलेगा, इसलिए reset अकेला किसी को login नहीं देता।</p>
+      <ul id="mfa-users-list" class="file-list"></ul>
+      <p id="mfa-users-empty" class="note" hidden data-i18n="mfa_users_empty">कोई user नहीं मिला।</p>
+    </div>
+  </section>
+
+  <footer>
+    <p data-i18n="footer">GharBase open source है (MIT). तुम्हारा डेटा तुम्हारे laptop पर रहता है — कोई lock-in नहीं, कोई telemetry नहीं।</p>
+  </footer>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

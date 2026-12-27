@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Task 71 demo-load test: load the 3 new templates into the real TableAPI.
+
+Also loads the 3 existing canonical templates into the SAME TableAPI to
+prove the new table names coexist with the old ones, then probes
+permissions: anonymous refused on every non-public table, anonymous can
+read the two public catalogues, a member sees zero admin-owned rows on
+owner-only member tables, and a member cannot read admin-only tables
+(appointments, donor_register, leave_requests) at all.
+
+Stdlib only. Run from the task folder:
+    python3 -m unittest discover -s tests -v
+"""
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+NEW_TEMPLATES = REPO / "templates"
+EXISTING_TEMPLATES = REPO / "templates"
+sys.path.insert(0, str(REPO))
+
+from gharbase.table_api import Actor, PermissionDenied, TableAPI  # noqa: E402
+
+
+def load_template(api, tpl_dir, admin):
+    schema = json.loads((tpl_dir / "schema.json").read_text(encoding="utf-8"))
+    seed = json.loads((tpl_dir / "seed.json").read_text(encoding="utf-8"))
+    assert seed["fake_data"] is True, f"{tpl_dir.name}: seed not labelled fake"
+    for table in schema["tables"]:
+        api.create_table(table["name"], table["columns"], admin)
+        p = table["permissions"]
+        api.set_permissions(table["name"], admin, read_rule=p["read_rule"],
+                            write_rule=p["write_rule"],
+                            owner_only=p["owner_only"])
+        for row in seed["rows"][table["name"]]:
+            api.insert(table["name"], row, admin)
+    return schema, seed
+
+
+class DemoLoadTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.admin = Actor("demo-admin", "admin")
+        cls.member = Actor("demo-member", "member")
+        cls.anon = Actor()
+        cls.api = TableAPI(":memory:")
+        cls.loaded = {}
+        for tpl_dir in sorted(d for d in NEW_TEMPLATES.iterdir()
+                              if d.is_dir() and (d / "schema.json").is_file()):
+            cls.loaded[tpl_dir.name] = load_template(
+                cls.api, tpl_dir, cls.admin)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.api.close()
+
+    def test_all_six_templates_coexist(self):
+        self.assertEqual(
+            sorted(self.loaded),
+            ["clinic-appointment", "kirana-dukaan", "ngo",
+             "ngo-donor-register", "school", "school-attendance"])
+
+    def test_seed_counts_visible_to_admin(self):
+        for name, (schema, seed) in self.loaded.items():
+            for table in schema["tables"]:
+                got = self.api.list_rows(
+                    table["name"], self.admin, limit=100)["total"]
+                self.assertEqual(got, len(seed["rows"][table["name"]]),
+                                 f"{name}.{table['name']}")
+
+    def test_anonymous_refused_except_public_catalogues(self):
+        public = {"products", "clinic_services"}
+        for name, (schema, seed) in self.loaded.items():
+            for table in schema["tables"]:
+                if table["name"] in public:
+                    got = self.api.list_rows(
+                        table["name"], self.anon, limit=100)["total"]
+                    self.assertEqual(got, len(seed["rows"][table["name"]]))
+                else:
+                    with self.assertRaises(PermissionDenied,
+                                           msg=f"{name}.{table['name']}"):
+                        self.api.list_rows(table["name"], self.anon, limit=100)
+
+    def test_member_sees_zero_admin_rows_on_owner_only_tables(self):
+        for name, (schema, _seed) in self.loaded.items():
+            for table in schema["tables"]:
+                p = table["permissions"]
+                if p["read_rule"] == "member" and p["owner_only"]:
+                    got = self.api.list_rows(
+                        table["name"], self.member, limit=100)["total"]
+                    self.assertEqual(got, 0, f"{name}.{table['name']}")
+
+    def test_member_cannot_read_admin_only_sensitive_tables(self):
+        for tname in ("appointments", "donor_register", "donation_receipts",
+                      "leave_requests"):
+            with self.assertRaises(PermissionDenied, msg=tname):
+                self.api.list_rows(tname, self.member, limit=100)
+
+    def test_member_can_read_non_personal_member_tables(self):
+        # class list + doctor sessions carry no personal data: member-read
+        # is deliberate and must actually work.
+        self.assertEqual(self.api.list_rows(
+            "class_groups", self.member, limit=100)["total"], 2)
+        self.assertEqual(self.api.list_rows(
+            "doctor_sessions", self.member, limit=100)["total"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

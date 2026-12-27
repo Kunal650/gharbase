@@ -1,0 +1,537 @@
+"""GharBase encrypted backup (Task 61 of 10,000) -- OPT-IN only.
+
+The plain backup path in :mod:`gharbase.backup` is unchanged and still
+honestly labelled NOT encrypted. This module wraps that ZIP in a vetted
+AEAD stream when the owner explicitly asks for a password:
+
+- Cipher: libsodium ``crypto_secretstream_xchacha20poly1305`` -- a
+  battle-tested streaming AEAD (XChaCha20-Poly1305) that detects
+  modification, truncation, reordering and duplication of chunks.
+  Nothing is hand-rolled: Python stdlib has no AEAD, so the primitive
+  comes from the system libsodium shared library (ISC licence),
+  called through ctypes with fully declared prototypes.
+- Key: ``hashlib.scrypt`` (stdlib) over the owner's password with a
+  fresh 16-byte random salt, n=32768, r=8, p=1 (same cost family as
+  auth password hashing). The password itself is never stored,
+  logged, or written anywhere.
+- The JSON header (KDF parameters, salt, stream header, chunk size)
+  is passed as additional data to every chunk, so header tampering
+  fails authentication instead of silently changing parameters.
+
+Fail-closed rules:
+- If libsodium is not present / too old, encrypted backup REFUSES
+  with a Hindi+English explanation. It never falls back to writing a
+  plaintext file the owner believes is encrypted.
+- Wrong password, tampered bytes, truncation, or trailing garbage:
+  clean Hindi refusal, no plaintext output file left behind.
+- Restore decrypts to a temp file, then the existing
+  verify-then-restore path runs unchanged (manifest hashes, zip-slip,
+  staging, integrity_check) before anything is swapped into place.
+- Losing the password means losing the backup. There is no recovery
+  key and no back door; the UI/docs must say so before creation.
+
+File format (``.gbenc``)::
+
+    "GBENC1\\n"                       magic
+    uint32be header_len               length of header JSON
+    header JSON (utf-8)               format/kdf/cipher/stream header
+    chunks: uint32be ct_len + ciphertext   (plaintext 64 KiB per chunk,
+                                            last chunk carries FINAL tag)
+"""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import ctypes.util
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import struct
+import tempfile
+from pathlib import Path
+
+from .api_keys import revoke_all_api_keys_in_db
+from .backup import BackupError, create_backup, restore_backup, verify_backup
+
+__all__ = [
+    "EncryptedBackupError",
+    "EncryptedBackupUnavailable",
+    "WrongPasswordError",
+    "libsodium_status",
+    "encrypt_backup_file",
+    "decrypt_backup_file",
+    "create_encrypted_backup",
+    "verify_encrypted_backup",
+    "restore_encrypted_backup",
+    "MAGIC",
+    "MIN_PASSWORD_CHARS",
+]
+
+MAGIC = b"GBENC1\n"
+FORMAT_NAME = "gharbase-encrypted-backup"
+FORMAT_VERSION = 1
+CHUNK_PLAINTEXT = 64 * 1024
+MIN_PASSWORD_CHARS = 12
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 32768, 8, 1
+_SALT_BYTES = 16
+_KEY_BYTES = 32
+_MAX_HEADER_BYTES = 64 * 1024
+# Sanity caps so a hostile header cannot force huge allocations / KDF cost.
+_MAX_CHUNK_CIPHERTEXT = CHUNK_PLAINTEXT + 1024
+_MAX_SCRYPT_N = 2**20
+
+
+class EncryptedBackupError(BackupError):
+    """Encrypted-backup failure (message is Hindi-first, English after)."""
+
+
+class EncryptedBackupUnavailable(EncryptedBackupError):
+    """No vetted AEAD library on this machine; refusing, not faking."""
+
+
+class WrongPasswordError(EncryptedBackupError):
+    """Password wrong or file tampered (indistinguishable by design)."""
+
+
+_HI_UNAVAILABLE = (
+    "Encrypted backup is machine par nahi ban sakta: vetted crypto "
+    "library (libsodium) nahi mili. Plain backup chupke se NAHI banaya "
+    "gaya hai. (Encrypted backup unavailable: libsodium not found; "
+    "no plaintext fallback was written.)"
+)
+_HI_WRONG = (
+    "Password galat hai ya backup file kharab/badli hui hai. Kuch bhi "
+    "restore nahi hua. (Wrong password or tampered backup; nothing "
+    "was restored.)"
+)
+_HI_WEAK = (
+    f"Backup password kam se kam {MIN_PASSWORD_CHARS} akshar ka rakho "
+    "aur kahin surakshit likh kar rakho -- password kho gaya to backup "
+    "hamesha ke liye gaya, koi recovery nahi hai. (Use at least "
+    f"{MIN_PASSWORD_CHARS} characters; a lost password means a lost "
+    "backup, there is no recovery.)"
+)
+
+
+# --------------------------------------------------------------------------
+# libsodium loading (declared prototypes only; see Task 61 report for why
+# a bare ctypes call without restype segfaulted during research)
+# --------------------------------------------------------------------------
+
+_lib = None
+_lib_tried = False
+
+
+def _load_libsodium():
+    """Return the loaded libsodium CDLL or raise Unavailable (cached)."""
+    global _lib, _lib_tried
+    if _lib_tried:
+        if _lib is None:
+            raise EncryptedBackupUnavailable(_HI_UNAVAILABLE)
+        return _lib
+    _lib_tried = True
+    candidates = []
+    found = ctypes.util.find_library("sodium")
+    if found:
+        candidates.append(found)
+    candidates += ["libsodium.so.23", "libsodium.so", "libsodium.dll",
+                   "libsodium.dylib"]
+    lib = None
+    for name in candidates:
+        try:
+            lib = ctypes.CDLL(name)
+            break
+        except OSError:
+            continue
+    if lib is None:
+        raise EncryptedBackupUnavailable(_HI_UNAVAILABLE)
+    try:
+        _declare_prototypes(lib)
+        if lib.sodium_init() < 0:
+            raise EncryptedBackupUnavailable(_HI_UNAVAILABLE)
+        version = lib.sodium_version_string().decode("ascii", "replace")
+        parts = tuple(int(p) for p in version.split(".")[:3])
+        # secretstream_xchacha20poly1305 exists since libsodium 1.0.14.
+        if parts < (1, 0, 14):
+            raise EncryptedBackupUnavailable(_HI_UNAVAILABLE)
+        if lib.crypto_secretstream_xchacha20poly1305_keybytes() != _KEY_BYTES:
+            raise EncryptedBackupUnavailable(_HI_UNAVAILABLE)
+    except (AttributeError, ValueError):
+        raise EncryptedBackupUnavailable(_HI_UNAVAILABLE) from None
+    _lib = lib
+    return lib
+
+
+def _declare_prototypes(lib) -> None:
+    vp, sz, i = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int
+    lib.sodium_init.argtypes, lib.sodium_init.restype = [], i
+    lib.sodium_version_string.argtypes = []
+    lib.sodium_version_string.restype = ctypes.c_char_p
+    for name in ("keybytes", "headerbytes", "abytes", "statebytes"):
+        fn = getattr(lib, f"crypto_secretstream_xchacha20poly1305_{name}")
+        fn.argtypes, fn.restype = [], sz
+    lib.crypto_secretstream_xchacha20poly1305_init_push.argtypes = [vp, vp, vp]
+    lib.crypto_secretstream_xchacha20poly1305_init_push.restype = i
+    lib.crypto_secretstream_xchacha20poly1305_push.argtypes = [
+        vp, vp, ctypes.POINTER(ctypes.c_ulonglong), vp, ctypes.c_ulonglong,
+        vp, ctypes.c_ulonglong, ctypes.c_ubyte]
+    lib.crypto_secretstream_xchacha20poly1305_push.restype = i
+    lib.crypto_secretstream_xchacha20poly1305_init_pull.argtypes = [vp, vp, vp]
+    lib.crypto_secretstream_xchacha20poly1305_init_pull.restype = i
+    lib.crypto_secretstream_xchacha20poly1305_pull.argtypes = [
+        vp, vp, ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ubyte),
+        vp, ctypes.c_ulonglong, vp, ctypes.c_ulonglong]
+    lib.crypto_secretstream_xchacha20poly1305_pull.restype = i
+    lib.crypto_secretstream_xchacha20poly1305_tag_final.argtypes = []
+    lib.crypto_secretstream_xchacha20poly1305_tag_final.restype = ctypes.c_ubyte
+    lib.sodium_memzero.argtypes, lib.sodium_memzero.restype = [vp, sz], None
+
+
+def libsodium_status() -> dict:
+    """{'available': bool, 'version': str|None} -- never raises."""
+    try:
+        lib = _load_libsodium()
+    except EncryptedBackupUnavailable:
+        return {"available": False, "version": None}
+    return {"available": True,
+            "version": lib.sodium_version_string().decode("ascii", "replace")}
+
+
+def _state_buffer(lib):
+    size = lib.crypto_secretstream_xchacha20poly1305_statebytes()
+    # uint64 array => 8-byte alignment for the opaque state struct.
+    return (ctypes.c_uint64 * ((size + 7) // 8))()
+
+
+def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p,
+                          dklen=_KEY_BYTES, maxmem=256 * 1024 * 1024)
+
+
+def _check_password_strength(password: str) -> None:
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD_CHARS:
+        raise EncryptedBackupError(_HI_WEAK)
+
+
+def _atomic_write(out_path: Path, write_fn) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=out_path.name + ".", suffix=".tmp",
+                                    dir=str(out_path.parent))
+    tmp = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            write_fn(fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, out_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+# --------------------------------------------------------------------------
+# Encrypt / decrypt a plain backup ZIP
+# --------------------------------------------------------------------------
+
+def encrypt_backup_file(plain_zip, out_path, password: str) -> dict:
+    """Encrypt an existing plain backup ZIP to ``out_path`` (.gbenc)."""
+    _check_password_strength(password)
+    lib = _load_libsodium()
+    plain_zip, out_path = Path(plain_zip), Path(out_path)
+    if not plain_zip.is_file():
+        raise EncryptedBackupError(f"backup file nahi mili: {plain_zip}")
+    if plain_zip.resolve() == out_path.resolve():
+        raise EncryptedBackupError(
+            "Encrypted file plain file ke upar nahi likhi jayegi. "
+            "(Refusing to overwrite the plain backup in place.)")
+
+    salt = secrets.token_bytes(_SALT_BYTES)
+    key = bytearray(_derive_key(password, salt, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P))
+    header_bytes_len = lib.crypto_secretstream_xchacha20poly1305_headerbytes()
+    stream_header = ctypes.create_string_buffer(header_bytes_len)
+    state = _state_buffer(lib)
+    key_buf = (ctypes.c_ubyte * _KEY_BYTES).from_buffer(key)
+    if lib.crypto_secretstream_xchacha20poly1305_init_push(
+            state, stream_header, key_buf) != 0:
+        lib.sodium_memzero(key_buf, _KEY_BYTES)
+        raise EncryptedBackupError("Encryption shuru nahi ho payi. "
+                                   "(Encryption init failed.)")
+    header = {
+        "format": FORMAT_NAME, "version": FORMAT_VERSION,
+        "cipher": "libsodium-secretstream-xchacha20poly1305",
+        "kdf": {"name": "scrypt", "n": _SCRYPT_N, "r": _SCRYPT_R,
+                "p": _SCRYPT_P, "salt_b64": base64.b64encode(salt).decode()},
+        "chunk_plaintext_bytes": CHUNK_PLAINTEXT,
+        "stream_header_b64": base64.b64encode(stream_header.raw).decode(),
+        "note_hi": "Ye backup password se encrypted hai. Password kho "
+                   "gaya to backup hamesha ke liye gaya.",
+    }
+    header_json = json.dumps(header, ensure_ascii=False,
+                             sort_keys=True).encode("utf-8")
+    abytes = lib.crypto_secretstream_xchacha20poly1305_abytes()
+    tag_final = lib.crypto_secretstream_xchacha20poly1305_tag_final()
+    total_plain = 0
+
+    def write_all(fh):
+        nonlocal total_plain
+        fh.write(MAGIC)
+        fh.write(struct.pack(">I", len(header_json)))
+        fh.write(header_json)
+        with open(plain_zip, "rb") as src:
+            while True:
+                chunk = src.read(CHUNK_PLAINTEXT)
+                nxt = src.read(1) if len(chunk) == CHUNK_PLAINTEXT else b""
+                final = not nxt
+                if nxt:  # peeked one byte too far: rewind it
+                    src.seek(-1, os.SEEK_CUR)
+                total_plain += len(chunk)
+                ct = ctypes.create_string_buffer(len(chunk) + abytes)
+                ct_len = ctypes.c_ulonglong(0)
+                pt_buf = (ctypes.c_ubyte * max(len(chunk), 1)).from_buffer_copy(chunk)
+                ad_buf = (ctypes.c_ubyte * len(header_json)).from_buffer_copy(header_json)
+                rc = lib.crypto_secretstream_xchacha20poly1305_push(
+                    state, ct, ctypes.byref(ct_len), pt_buf, len(chunk),
+                    ad_buf, len(header_json), tag_final if final else 0)
+                if rc != 0:
+                    raise EncryptedBackupError(
+                        "Encryption beech mein fail ho gayi; aadhi file "
+                        "nahi rakhi gayi. (Encryption failed mid-stream.)")
+                fh.write(struct.pack(">I", ct_len.value))
+                fh.write(ct.raw[:ct_len.value])
+                if final:
+                    break
+
+    try:
+        _atomic_write(out_path, write_all)
+    finally:
+        lib.sodium_memzero(key_buf, _KEY_BYTES)
+    return {"encrypted": True, "cipher": header["cipher"],
+            "plain_bytes": total_plain, "output": str(out_path)}
+
+
+def _read_header(fh) -> tuple[dict, bytes]:
+    magic = fh.read(len(MAGIC))
+    if magic != MAGIC:
+        raise EncryptedBackupError(
+            "Ye GharBase encrypted backup file nahi lagti. "
+            "(Not a GharBase encrypted backup file.)")
+    raw_len = fh.read(4)
+    if len(raw_len) != 4:
+        raise WrongPasswordError(_HI_WRONG)
+    (header_len,) = struct.unpack(">I", raw_len)
+    if header_len == 0 or header_len > _MAX_HEADER_BYTES:
+        raise WrongPasswordError(_HI_WRONG)
+    header_json = fh.read(header_len)
+    if len(header_json) != header_len:
+        raise WrongPasswordError(_HI_WRONG)
+    try:
+        header = json.loads(header_json.decode("utf-8"))
+        kdf = header["kdf"]
+        if (header["format"] != FORMAT_NAME
+                or header["version"] != FORMAT_VERSION
+                or header["cipher"] != "libsodium-secretstream-xchacha20poly1305"
+                or kdf["name"] != "scrypt"):
+            raise ValueError("shape")
+        n, r, p = int(kdf["n"]), int(kdf["r"]), int(kdf["p"])
+        salt = base64.b64decode(kdf["salt_b64"], validate=True)
+        stream_header = base64.b64decode(header["stream_header_b64"],
+                                         validate=True)
+        chunk_size = int(header["chunk_plaintext_bytes"])
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise WrongPasswordError(_HI_WRONG) from exc
+    if (n < 2**14 or n > _MAX_SCRYPT_N or n & (n - 1) or r < 1 or r > 32
+            or p < 1 or p > 16 or len(salt) < 16 or len(salt) > 64
+            or chunk_size < 1024 or chunk_size > 1024 * 1024):
+        raise WrongPasswordError(_HI_WRONG)
+    header["_parsed"] = (n, r, p, salt, stream_header, chunk_size)
+    return header, header_json
+
+
+def decrypt_backup_file(enc_path, out_zip, password: str) -> dict:
+    """Decrypt ``enc_path`` to ``out_zip``; refusal leaves no output."""
+    if not isinstance(password, str) or not password:
+        raise WrongPasswordError(_HI_WRONG)
+    lib = _load_libsodium()
+    enc_path, out_zip = Path(enc_path), Path(out_zip)
+    if not enc_path.is_file():
+        raise EncryptedBackupError(f"backup file nahi mili: {enc_path}")
+    if enc_path.resolve() == out_zip.resolve():
+        raise EncryptedBackupError(
+            "Decrypted file encrypted file ke upar nahi likhi jayegi. "
+            "(Refusing to overwrite in place.)")
+    abytes = lib.crypto_secretstream_xchacha20poly1305_abytes()
+    tag_final = lib.crypto_secretstream_xchacha20poly1305_tag_final()
+    total_plain = 0
+
+    with open(enc_path, "rb") as src:
+        header, header_json = _read_header(src)
+        n, r, p, salt, stream_header, chunk_size = header.pop("_parsed")
+        if len(stream_header) != lib.crypto_secretstream_xchacha20poly1305_headerbytes():
+            raise WrongPasswordError(_HI_WRONG)
+        key = bytearray(_derive_key(password, salt, n, r, p))
+        key_buf = (ctypes.c_ubyte * _KEY_BYTES).from_buffer(key)
+        state = _state_buffer(lib)
+        sh_buf = (ctypes.c_ubyte * len(stream_header)).from_buffer_copy(stream_header)
+        try:
+            if lib.crypto_secretstream_xchacha20poly1305_init_pull(
+                    state, sh_buf, key_buf) != 0:
+                raise WrongPasswordError(_HI_WRONG)
+
+            def write_all(fh):
+                nonlocal total_plain
+                seen_final = False
+                while True:
+                    raw_len = src.read(4)
+                    if not raw_len:
+                        break
+                    if len(raw_len) != 4 or seen_final:
+                        raise WrongPasswordError(_HI_WRONG)
+                    (ct_len,) = struct.unpack(">I", raw_len)
+                    if ct_len < abytes or ct_len > chunk_size + abytes \
+                            or ct_len > _MAX_CHUNK_CIPHERTEXT:
+                        raise WrongPasswordError(_HI_WRONG)
+                    ct = src.read(ct_len)
+                    if len(ct) != ct_len:
+                        raise WrongPasswordError(_HI_WRONG)
+                    pt = ctypes.create_string_buffer(ct_len)
+                    pt_len = ctypes.c_ulonglong(0)
+                    tag = ctypes.c_ubyte(0)
+                    ct_buf = (ctypes.c_ubyte * ct_len).from_buffer_copy(ct)
+                    ad_buf = (ctypes.c_ubyte * len(header_json)).from_buffer_copy(header_json)
+                    rc = lib.crypto_secretstream_xchacha20poly1305_pull(
+                        state, pt, ctypes.byref(pt_len), ctypes.byref(tag),
+                        ct_buf, ct_len, ad_buf, len(header_json))
+                    if rc != 0:
+                        raise WrongPasswordError(_HI_WRONG)
+                    if tag.value == tag_final:
+                        seen_final = True
+                    elif tag.value != 0:
+                        raise WrongPasswordError(_HI_WRONG)
+                    fh.write(pt.raw[:pt_len.value])
+                    total_plain += pt_len.value
+                if not seen_final:  # truncated stream
+                    raise WrongPasswordError(_HI_WRONG)
+
+            _atomic_write(out_zip, write_all)
+        finally:
+            lib.sodium_memzero(key_buf, _KEY_BYTES)
+    return {"decrypted": True, "plain_bytes": total_plain,
+            "output": str(out_zip)}
+
+
+# --------------------------------------------------------------------------
+# Whole-flow helpers (plain path untouched; verify before any swap)
+# --------------------------------------------------------------------------
+
+def create_encrypted_backup(data_dir, db_path, out_path, password: str,
+                            **create_kwargs) -> dict:
+    """create_backup() to a temp ZIP, encrypt it, delete the plain temp."""
+    _check_password_strength(password)
+    _load_libsodium()  # refuse BEFORE doing any work / writing anything
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".gb-plain-", suffix=".zip",
+                                    dir=str(out_path.parent))
+    os.close(fd)
+    tmp_zip = Path(tmp_name)
+    try:
+        os.chmod(tmp_zip, 0o600)
+        manifest = create_backup(data_dir, db_path, tmp_zip, **create_kwargs)
+        info = encrypt_backup_file(tmp_zip, out_path, password)
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+    return {**info, "manifest_file_count": manifest["file_count"],
+            "manifest_total_bytes": manifest["total_bytes"]}
+
+
+def verify_encrypted_backup(enc_path, password: str, **verify_kwargs) -> dict:
+    """Decrypt to temp, run the existing manifest verification, clean up."""
+    with tempfile.TemporaryDirectory(prefix="gharbase-enc-verify-") as tmp:
+        plain = Path(tmp) / "backup.zip"
+        decrypt_backup_file(enc_path, plain, password)
+        return verify_backup(plain, **verify_kwargs)
+
+
+# Top-level entries that must never survive a restore, even from a
+# hand-made or include_secrets=True archive (Audit3 L2): the server
+# secret, live OTP material, and nested backup/restore trees that
+# could carry a decrypted plain backup. Normal archives exclude
+# all of these at create time; this is defence in depth.
+_RESTORED_SECRET_ENTRIES = (
+    "config.json", "config.json.tmp",
+    "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
+    "outbox", "restored", "restore-tmp", "backups",
+)
+# Live-credential tables cleared from the restored DB. MFA
+# ENROLMENT (TOTP secret, recovery codes) is not in this list: it
+# rolls back to backup time, which the restore docs state plainly.
+_RESTORED_SECRET_TABLES = (
+    "sessions", "setup_tokens", "mfa_challenges",
+    "otp_codes", "otp_issues",
+)
+
+
+def _scrub_restored_secrets(dest_dir) -> list[str]:
+    """Remove secret entries a restored archive should not carry.
+
+    Symlinks are unlinked, never followed, so a planted link cannot
+    trick the scrub into deleting outside ``dest_dir``. Returns the
+    names actually removed.
+    """
+    dest = Path(dest_dir)
+    removed: list[str] = []
+    for name in _RESTORED_SECRET_ENTRIES:
+        entry = dest / name
+        if entry.is_symlink() or entry.is_file():
+            entry.unlink()
+            removed.append(name)
+        elif entry.is_dir():
+            shutil.rmtree(entry)
+            removed.append(name)
+    return removed
+
+
+def restore_encrypted_backup(enc_path, dest_dir, password: str,
+                             **restore_kwargs) -> dict:
+    """Decrypt to temp; existing verify+staging restore does the swap.
+
+    Audit2 M17 + Audit3 L2: like every restore path, restored
+    sessions/setup tokens/MFA challenges (and any OTP rows) are
+    deleted, every restored API key is revoked, and secret entries
+    a normal archive never carries (``config.json``, ``email.db``,
+    ``outbox/``, nested backup/restore trees) are removed, so an
+    old or hand-made backup can never resurrect a revoked key, a
+    used OTP, or a live MFA challenge. The report gains
+    ``sessions_revoked`` / ``mfa_challenges_cleared`` /
+    ``secret_entries_removed`` / ``api_keys_revoked``.
+    """
+    import sqlite3
+    with tempfile.TemporaryDirectory(prefix="gharbase-enc-restore-") as tmp:
+        plain = Path(tmp) / "backup.zip"
+        decrypt_backup_file(enc_path, plain, password)
+        report = restore_backup(plain, dest_dir, **restore_kwargs)
+    removed = _scrub_restored_secrets(dest_dir)
+    db_file = Path(dest_dir) / "gharbase.db"
+    keys_revoked = 0
+    if db_file.is_file():
+        conn = sqlite3.connect(str(db_file))
+        try:
+            for table in _RESTORED_SECRET_TABLES:
+                exists = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = ?", (table,)).fetchone()
+                if exists:
+                    conn.execute(f'DELETE FROM "{table}"')
+            conn.commit()
+        finally:
+            conn.close()
+        keys_revoked = revoke_all_api_keys_in_db(db_file)
+    report["sessions_revoked"] = True
+    report["mfa_challenges_cleared"] = True
+    report["secret_entries_removed"] = removed
+    report["api_keys_revoked"] = keys_revoked
+    return report

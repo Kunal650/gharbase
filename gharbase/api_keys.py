@@ -1,0 +1,825 @@
+"""GharBase API-keys module — Task 21 of 10,000 (Wave 3).
+
+Python standard library only (``sqlite3``, ``hashlib``, ``hmac``,
+``secrets``). Implements the API-key rules locked in
+``wave1/task05-security.md`` sections 3.1, 3.3, 3.7 and 3.8:
+
+- Keys are shown **once**, at creation. Only a SHA-256 hash is stored, so a
+  leaked database yields no usable keys. The raw key is never written to
+  the DB, never returned by list/get, never included in ``repr`` and never
+  passed to the audit hook.
+- Key format (recognisable by secret scanners, per task05 section 3.3)::
+
+      gb_live_<lookup>.<secret>
+      gb_test_<lookup>.<secret>
+
+  ``<lookup>`` is a public 16-hex-char prefix stored in clear and indexed
+  for O(1) lookup; ``<secret>`` is ``secrets.token_urlsafe(32)`` (256 bits).
+  The stored hash is ``sha256(full_key)`` and verification compares hashes
+  with :func:`hmac.compare_digest` (constant time). Unknown/malformed keys
+  run a dummy compare so the timing shape does not leak whether a prefix
+  exists. All authentication failures raise the same generic
+  :class:`InvalidApiKey` — the caller cannot tell malformed vs unknown vs
+  revoked vs expired apart (map it to one generic 401 in the HTTP layer).
+- Scopes: ``read`` / ``write`` / ``admin``, either global (``"read"``,
+  ``"write"``, ``"admin"`` — equivalently ``"read:*"`` etc.) or per-table
+  (``"read:customers"``, ``"write:orders"``, ``"admin:stock"``).
+  Hierarchy within the same reach: admin > write > read. A global scope
+  covers every table; a per-table scope covers only that table, and a
+  per-table ``admin`` never implies global admin. Creating any
+  ``admin``-scoped key requires an admin actor (no privilege escalation
+  by minting yourself an admin key).
+- Expiry (default 365 days; never-expiring is admin-only, Audit2 M1),
+  instant revocation, rotation (new key with same scopes, old key
+  revoked — live keys only: a revoked/expired key can never be
+  rotated back to life, Audit2 H1), and ``last_used_at`` tracking
+  (updated only on a successful, in-scope, in-limit verify).
+- Per-key rate limiting: sliding 60-second window, SQLite-backed so it
+  survives restart, default 600 requests/minute (task05 section 3.7
+  generated-API key limit). There is deliberately **no "unlimited"**
+  setting: the limit must be a positive integer.
+- Actor-based caps (Audit2 M1): a member minting their own keys is
+  capped at 600/minute, a finite TTL of at most 365 days (never-expiring
+  keys are admin-only), and 10 active keys per owner. An admin actor is
+  capped at 10,000/minute and 50 active keys per owner. Rotating a
+  legacy over-cap key clamps the replacement into the caps instead of
+  failing, and the replaced key does not count against the cap.
+- Owner isolation: a non-admin actor can create/list/get/revoke/rotate
+  only their own keys. Touching another owner's key raises
+  :class:`NotFound` — identical to a nonexistent key, so key IDs cannot
+  be enumerated. An admin actor manages all keys.
+
+Trust boundary: :class:`Actor` must be built by the integration layer
+**only** from an authenticated session (Wave 2 Task 11 auth), never from
+request-supplied fields. This module trusts the ``Actor`` it is given.
+Keys must travel in the ``Authorization`` header, never the query string
+(logs leak) — that is an HTTP-layer rule, noted here because it is part
+of the same design.
+
+All SQL is parameterised (``?`` placeholders). No formatted SQL.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Iterable, Optional
+
+try:
+    from .identity import (canonical_owner_id, chmod_sqlite_files,
+                           prepare_private_sqlite)
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import (canonical_owner_id, chmod_sqlite_files,
+                          prepare_private_sqlite)
+
+__all__ = [
+    "Actor",
+    "ApiKeyInfo",
+    "ApiKeyService",
+    "CreatedApiKey",
+    "ApiKeyError",
+    "InvalidApiKey",
+    "KeyNotLive",
+    "revoke_all_api_keys_in_db",
+    "NotFound",
+    "PermissionDenied",
+    "RateLimited",
+    "ScopeDenied",
+    "ValidationError",
+    "has_scope",
+    "normalize_scopes",
+    "DEFAULT_RATE_LIMIT_PER_MINUTE",
+    "DEFAULT_TTL_SECONDS",
+    "MEMBER_MAX_RATE_LIMIT_PER_MINUTE",
+    "MEMBER_MAX_TTL_SECONDS",
+    "MEMBER_MAX_ACTIVE_KEYS",
+    "ADMIN_MAX_ACTIVE_KEYS",
+]
+
+# --------------------------------------------------------------------------
+# Constants (task05-security.md sections 3.3 / 3.7 — do not weaken)
+# --------------------------------------------------------------------------
+
+KEY_PREFIXES = ("gb_live_", "gb_test_")
+LOOKUP_HEX_CHARS = 16          # 64-bit public lookup id, stored in clear
+SECRET_BYTES = 32              # 256-bit secret, secrets.token_urlsafe(32)
+DEFAULT_RATE_LIMIT_PER_MINUTE = 600   # task05 section 3.7: API key 600/min
+# Audit2 M1: no actor may mint a 1,000,000/min key. Members are capped
+# at the task05 generated-API ceiling; admins get headroom for a busy
+# integration but still a hard, finite ceiling.
+MEMBER_MAX_RATE_LIMIT_PER_MINUTE = 600
+MAX_RATE_LIMIT_PER_MINUTE = 10_000
+RATE_WINDOW_SECONDS = 60.0
+DEFAULT_TTL_SECONDS = 365 * 24 * 3600  # keys expire by default
+MEMBER_MAX_TTL_SECONDS = 365 * 24 * 3600  # finite; never-expiry is admin-only
+MEMBER_MAX_ACTIVE_KEYS = 10   # per owner, when the actor is a member
+ADMIN_MAX_ACTIVE_KEYS = 50    # per owner, when the actor is an admin
+MAX_SCOPES_PER_KEY = 50
+MAX_NAME_CHARS = 100
+
+_ACTIONS = ("read", "write", "admin")
+# Hierarchy: a stronger action implies the weaker ones in the same reach.
+_ACTION_RANK = {"read": 1, "write": 2, "admin": 3}
+_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_LOOKUP_RE = re.compile(r"^[0-9a-f]{16}$")
+
+# Dummy hash compared against for unknown/malformed keys (timing shape).
+_DUMMY_HASH = hashlib.sha256(b"gharbase-dummy-api-key-hash").hexdigest()
+
+
+# --------------------------------------------------------------------------
+# Errors
+# --------------------------------------------------------------------------
+
+class ApiKeyError(Exception):
+    """Base class for API-key failures."""
+
+
+class ValidationError(ApiKeyError):
+    """Bad input (name, scopes, expiry, rate limit, env)."""
+
+
+class PermissionDenied(ApiKeyError):
+    """The actor may not do this (e.g. non-admin minting an admin key)."""
+
+
+class NotFound(ApiKeyError):
+    """Key does not exist — or belongs to someone else. Same error either
+    way, deliberately, so key IDs cannot be enumerated."""
+
+
+class InvalidApiKey(ApiKeyError):
+    """Generic authentication failure: malformed, unknown, wrong secret,
+    revoked or expired. One error for all of them so an unauthenticated
+    caller learns nothing about which case it hit."""
+
+
+class KeyNotLive(ApiKeyError):
+    """Rotate was asked for a revoked or expired key (Audit2 H1).
+
+    Revocation must mean revocation: a dead key can never mint a
+    replacement, however often rotate is called on its id. ``reason``
+    is ``"revoked"`` or ``"expired"`` so the HTTP layer can answer with
+    a clear Hindi message; the caller already sees this status in
+    their own key list, so naming it leaks nothing. Cross-owner ids
+    still raise NotFound before this check.
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(f"api key is {reason}; rotate refused")
+        self.reason = reason
+
+
+class ScopeDenied(ApiKeyError):
+    """Key is valid but its scopes do not allow this action/table."""
+
+
+class RateLimited(ApiKeyError):
+    """Per-key rate limit exceeded. ``retry_after`` is in seconds."""
+
+    def __init__(self, message: str, retry_after: float):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+# --------------------------------------------------------------------------
+# Actor / records
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Actor:
+    """Who is managing keys. Build ONLY from an authenticated session."""
+
+    user_id: str
+    is_admin: bool = False
+
+    def __post_init__(self):
+        # Audit L5: one canonical owner id across modules (1 == "01").
+        try:
+            object.__setattr__(self, "user_id",
+                               canonical_owner_id(self.user_id))
+        except ValueError:
+            raise ValidationError(
+                "actor user_id must be a valid owner id") from None
+
+
+@dataclass(frozen=True)
+class ApiKeyInfo:
+    """Public metadata for a key. Contains no hash and no raw key, ever."""
+
+    id: str
+    owner_id: str
+    name: str
+    prefix: str                 # public lookup prefix, e.g. gb_live_ab12…
+    scopes: tuple
+    created_at: float
+    expires_at: Optional[float]
+    revoked_at: Optional[float]
+    last_used_at: Optional[float]
+    rate_limit_per_minute: int
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def is_expired(self, now: Optional[float] = None) -> bool:
+        if self.expires_at is None:
+            return False
+        return (time.time() if now is None else now) >= self.expires_at
+
+
+@dataclass(frozen=True)
+class CreatedApiKey:
+    """Returned exactly once, at creation/rotation. ``raw_key`` is the only
+    place the secret ever exists outside the caller's hands; it is excluded
+    from ``repr`` so it cannot leak into logs via a stray print."""
+
+    info: ApiKeyInfo
+    raw_key: str = field(repr=False)
+
+
+# --------------------------------------------------------------------------
+# Scopes
+# --------------------------------------------------------------------------
+
+def normalize_scopes(scopes: Iterable[str]) -> tuple:
+    """Validate and canonicalise scopes.
+
+    Accepted: ``read`` / ``write`` / ``admin`` (global, stored as
+    ``read:*`` etc.), ``read:*`` / ``write:*`` / ``admin:*``, and
+    ``read:<table>`` / ``write:<table>`` / ``admin:<table>`` where
+    ``<table>`` matches ``^[A-Za-z_][A-Za-z0-9_]*$``.
+    Returns a sorted, de-duplicated tuple of canonical ``action:reach``.
+    """
+    if isinstance(scopes, (str, bytes)) or scopes is None:
+        raise ValidationError("scopes must be an iterable of scope strings")
+    out = set()
+    for i, raw in enumerate(scopes):
+        if i >= 1000:  # bound work on hostile/huge input before dedupe
+            raise ValidationError("too many scopes")
+        if not isinstance(raw, str):
+            raise ValidationError("scope must be a string")
+        s = raw.strip()
+        if not s:
+            raise ValidationError("empty scope")
+        if ":" in s:
+            action, _, reach = s.partition(":")
+            action, reach = action.strip().lower(), reach.strip()
+        else:
+            action, reach = s.lower(), "*"
+        if action not in _ACTION_RANK:
+            raise ValidationError(
+                "unknown scope action (use read/write/admin)")
+        if reach != "*" and not _TABLE_RE.match(reach):
+            raise ValidationError("invalid table name in scope")
+        out.add(f"{action}:{reach}")
+    if not out:
+        raise ValidationError("at least one scope is required")
+    if len(out) > MAX_SCOPES_PER_KEY:
+        raise ValidationError(f"too many scopes (max {MAX_SCOPES_PER_KEY})")
+    return tuple(sorted(out))
+
+
+def has_scope(scopes: Iterable[str], action: str, table: Optional[str] = None) -> bool:
+    """True if ``scopes`` allow ``action`` on ``table``.
+
+    ``table=None`` asks about the global reach (e.g. an admin-only
+    operation not tied to a table): only a global scope of sufficient
+    rank satisfies it — a per-table admin never implies global admin.
+    Hierarchy: admin > write > read within the same reach; a global
+    scope covers every table.
+    """
+    if action not in _ACTION_RANK:
+        raise ValidationError("unknown action")
+    if table is not None and not _TABLE_RE.match(table):
+        raise ValidationError("invalid table name")
+    need = _ACTION_RANK[action]
+    for scope in normalize_scopes(scopes):
+        s_action, _, reach = scope.partition(":")
+        if _ACTION_RANK[s_action] < need:
+            continue
+        if reach == "*":
+            return True
+        if table is not None and reach == table:
+            return True
+    return False
+
+
+def _has_admin_scope(scopes: tuple) -> bool:
+    return any(s.startswith("admin:") for s in scopes)
+
+
+# --------------------------------------------------------------------------
+# Key format helpers
+# --------------------------------------------------------------------------
+
+def _hash_key(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+def _parse_key(raw_key) -> Optional[str]:
+    """Return the public prefix (``gb_live_<lookup>``) or None if malformed.
+
+    Malformed keys still go through a dummy hash compare in verify(), so
+    this early shape check does not create a timing oracle.
+    """
+    if not isinstance(raw_key, str):
+        return None
+    for env_prefix in KEY_PREFIXES:
+        if raw_key.startswith(env_prefix):
+            rest = raw_key[len(env_prefix):]
+            lookup, dot, secret = rest.partition(".")
+            if dot and _LOOKUP_RE.match(lookup) and len(secret) >= 32:
+                return env_prefix + lookup
+            return None
+    return None
+
+
+# --------------------------------------------------------------------------
+# Service
+# --------------------------------------------------------------------------
+
+class ApiKeyService:
+    """SQLite-backed API-key store.
+
+    ``db_path`` may be a filesystem path or ``":memory:"``.
+    ``now_fn`` is injectable for tests. ``audit_fn(event: dict)`` is called
+    on create/revoke/rotate with metadata only — never the raw key or hash.
+    """
+
+    def __init__(self, db_path: str = ":memory:",
+                 now_fn: Callable[[], float] = time.time,
+                 audit_fn: Optional[Callable[[dict], None]] = None):
+        self._now = now_fn
+        self._audit = audit_fn
+        # RLock: rotate_key holds the lock across check-live + create +
+        # revoke-old (Audit2 H1) while create/revoke re-acquire it, so
+        # two concurrent rotates of one live key cannot both mint.
+        self._lock = threading.RLock()
+        prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            if db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS api_keys (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    prefix TEXT NOT NULL UNIQUE,
+                    key_hash TEXT NOT NULL,
+                    scopes TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    expires_at REAL,
+                    revoked_at REAL,
+                    last_used_at REAL,
+                    rate_limit_per_minute INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_api_keys_owner
+                    ON api_keys(owner_id);
+                CREATE TABLE IF NOT EXISTS api_key_rate_events (
+                    key_id TEXT NOT NULL REFERENCES api_keys(id),
+                    ts REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_rate_events_key_ts
+                    ON api_key_rate_events(key_id, ts);
+                """
+            )
+            self._conn.commit()
+        chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # -- internal helpers --------------------------------------------------
+
+    def _emit_audit(self, event: str, info: ApiKeyInfo, actor: Actor,
+                    result: str = "success") -> None:
+        if self._audit is not None:
+            self._audit({
+                "event": event,
+                "result": result,
+                "key_id": info.id,
+                "owner_id": info.owner_id,
+                "prefix": info.prefix,
+                "scopes": list(info.scopes),
+                "actor_id": actor.user_id,
+                "actor_is_admin": actor.is_admin,
+                "at": self._now(),
+            })
+
+    @staticmethod
+    def _row_to_info(row: sqlite3.Row) -> ApiKeyInfo:
+        return ApiKeyInfo(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            name=row["name"],
+            prefix=row["prefix"],
+            scopes=tuple(json.loads(row["scopes"])),
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            revoked_at=row["revoked_at"],
+            last_used_at=row["last_used_at"],
+            rate_limit_per_minute=row["rate_limit_per_minute"],
+        )
+
+    def _get_row(self, key_id: str) -> Optional[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+
+    def _visible_row(self, actor: Actor, key_id: str) -> sqlite3.Row:
+        """Fetch a key the actor may manage, else NotFound (cross-owner
+        looks exactly like nonexistent)."""
+        row = self._get_row(key_id)
+        if row is None or (not actor.is_admin and row["owner_id"] != actor.user_id):
+            raise NotFound("api key not found")
+        return row
+
+    @staticmethod
+    def _validate_rate_limit(value) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValidationError("rate_limit_per_minute must be an integer")
+        if value < 1 or value > MAX_RATE_LIMIT_PER_MINUTE:
+            raise ValidationError(
+                f"rate_limit_per_minute must be 1..{MAX_RATE_LIMIT_PER_MINUTE} "
+                "(unlimited is not offered)")
+        return value
+
+    # -- create ------------------------------------------------------------
+
+    def create_key(self, actor: Actor, name: str, scopes: Iterable[str], *,
+                   owner_id: Optional[str] = None,
+                   env: str = "live",
+                   ttl_seconds=...,  # omitted = DEFAULT_TTL_SECONDS; None = never
+                   expires_at: Optional[float] = None,
+                   rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
+                   _replacing_key_id: Optional[str] = None
+                   ) -> CreatedApiKey:
+        """Create a key. The raw key in the result is shown this once only.
+
+        Non-admin actors create keys only for themselves and cannot mint
+        ``admin``-scoped keys. Admins may create for any owner.
+        ``ttl_seconds=None`` means no expiry and is admin-only (Audit2
+        M1); members must pick a finite TTL of at most 365 days and a
+        rate of at most 600/minute, and may hold at most 10 active keys.
+        ``expires_at`` (epoch seconds) is an alternative to ``ttl_seconds``.
+        ``_replacing_key_id`` is internal (rotation): that key is about
+        to be revoked, so it does not count against the active cap.
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise ValidationError("name must be a non-empty string")
+        name = name.strip()
+        if len(name) > MAX_NAME_CHARS:
+            raise ValidationError(f"name too long (max {MAX_NAME_CHARS} chars)")
+        if env not in ("live", "test"):
+            raise ValidationError("env must be 'live' or 'test'")
+        canonical = normalize_scopes(scopes)
+        rate = self._validate_rate_limit(rate_limit_per_minute)
+
+        try:  # audit L5: canonical owner id (1 == "01" == "1")
+            owner = canonical_owner_id(
+                actor.user_id if owner_id is None else owner_id)
+        except ValueError:
+            raise ValidationError("owner_id must be a valid owner id") \
+                from None
+        if owner != actor.user_id and not actor.is_admin:
+            raise PermissionDenied("you can only create keys for yourself")
+        if _has_admin_scope(canonical) and not actor.is_admin:
+            raise PermissionDenied(
+                "only an admin can create an admin-scoped key")
+
+        now = self._now()
+        if expires_at is not None and ttl_seconds is not ...:
+            raise ValidationError("pass ttl_seconds or expires_at, not both")
+        if ttl_seconds is ...:
+            ttl_seconds = DEFAULT_TTL_SECONDS
+        if expires_at is not None:
+            expiry = float(expires_at)
+        elif ttl_seconds is None:
+            expiry = None
+        else:
+            if isinstance(ttl_seconds, bool) or not isinstance(
+                    ttl_seconds, (int, float)) or ttl_seconds <= 0:
+                raise ValidationError("ttl_seconds must be positive or None")
+            expiry = now + float(ttl_seconds)
+        if expiry is not None and expiry <= now:
+            raise ValidationError("expiry must be in the future")
+        # Audit2 M1 actor caps: a member session (possibly stolen) must
+        # not mint effectively unlimited, immortal API access.
+        if not actor.is_admin:
+            if rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE:
+                raise ValidationError(
+                    "rate_limit_per_minute for a member key must be at "
+                    f"most {MEMBER_MAX_RATE_LIMIT_PER_MINUTE} "
+                    "(admin se zyada limit mang sakte ho)")
+            if expiry is None:
+                raise ValidationError(
+                    "member keys must expire: ttl_seconds=None "
+                    "(never expires) is admin-only; pick 30/90/365 days")
+            if expiry - now > MEMBER_MAX_TTL_SECONDS:
+                raise ValidationError(
+                    "member key ttl must be at most "
+                    f"{MEMBER_MAX_TTL_SECONDS // 86400} days")
+
+        with self._lock:
+            # Per-owner active-key cap, counted under the lock so a
+            # concurrent burst cannot race past it. Revoked/expired
+            # keys do not count; the key being rotated away does not
+            # count either.
+            cap = (ADMIN_MAX_ACTIVE_KEYS if actor.is_admin
+                   else MEMBER_MAX_ACTIVE_KEYS)
+            active = self._conn.execute(
+                "SELECT COUNT(*) FROM api_keys WHERE owner_id = ?"
+                " AND revoked_at IS NULL"
+                " AND (expires_at IS NULL OR expires_at > ?)"
+                " AND id != ?",
+                (owner, now, _replacing_key_id or "")).fetchone()[0]
+            if active >= cap:
+                raise ValidationError(
+                    f"too many active api keys for this owner "
+                    f"(max {cap}); revoke an old key first "
+                    "(purani key band karo, phir nayi banao)")
+            for _attempt in range(5):  # retry on (astronomically rare) prefix clash
+                lookup = secrets.token_hex(LOOKUP_HEX_CHARS // 2)
+                prefix = f"gb_{env}_{lookup}"
+                raw_key = f"{prefix}.{secrets.token_urlsafe(SECRET_BYTES)}"
+                key_id = secrets.token_hex(16)
+                try:
+                    self._conn.execute(
+                        "INSERT INTO api_keys (id, owner_id, name, prefix,"
+                        " key_hash, scopes, created_at, expires_at,"
+                        " revoked_at, last_used_at, rate_limit_per_minute)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
+                        (key_id, owner, name, prefix, _hash_key(raw_key),
+                         json.dumps(list(canonical)), now, expiry, rate))
+                    self._conn.commit()
+                    break
+                except sqlite3.IntegrityError:
+                    self._conn.rollback()
+                    continue
+            else:  # pragma: no cover - 64-bit lookup collision x5
+                raise ApiKeyError("could not allocate a unique key prefix")
+            info = self._row_to_info(self._get_row(key_id))
+        self._emit_audit("api_key.created", info, actor)
+        return CreatedApiKey(info=info, raw_key=raw_key)
+
+    # -- verify / authorise --------------------------------------------------
+
+    def verify(self, raw_key: str, *, action: Optional[str] = None,
+               table: Optional[str] = None,
+               consume_rate_limit: bool = True,
+               allow_test_keys: bool = False) -> ApiKeyInfo:
+        """Authenticate a presented key; optionally enforce scope + rate limit.
+
+        Raises :class:`InvalidApiKey` (generic) for malformed / unknown /
+        wrong-secret / revoked / expired, :class:`ScopeDenied` if
+        ``action``/``table`` is outside the key's scopes (checked before
+        the rate limit is consumed), and :class:`RateLimited` when the
+        per-key sliding window is full. On success updates
+        ``last_used_at`` and returns the key metadata.
+        """
+        prefix = _parse_key(raw_key)
+        candidate_hash = _hash_key(raw_key) if isinstance(raw_key, str) else _DUMMY_HASH
+        now = self._now()
+        with self._lock:
+            row = None
+            if prefix is not None:
+                row = self._conn.execute(
+                    "SELECT * FROM api_keys WHERE prefix = ?",
+                    (prefix,)).fetchone()
+            stored_hash = row["key_hash"] if row is not None else _DUMMY_HASH
+            # Constant-time compare in every path, including unknown keys.
+            hash_ok = hmac.compare_digest(candidate_hash, stored_hash)
+            if row is None or not hash_ok:
+                raise InvalidApiKey("invalid api key")
+            # Audit2 Low 5: gb_test_ keys never authenticate on live
+            # routes; a test fixture must opt in explicitly.
+            if not allow_test_keys and row["prefix"].startswith("gb_test_"):
+                raise InvalidApiKey("invalid api key")
+            if row["revoked_at"] is not None:
+                raise InvalidApiKey("invalid api key")
+            if row["expires_at"] is not None and now >= row["expires_at"]:
+                raise InvalidApiKey("invalid api key")
+
+            info = self._row_to_info(row)
+            if action is not None and not has_scope(info.scopes, action, table):
+                raise ScopeDenied(
+                    f"key scopes do not allow {action}"
+                    + (f" on {table}" if table else ""))
+
+            if consume_rate_limit:
+                self._consume_rate_limit(row["id"],
+                                         row["rate_limit_per_minute"], now)
+            self._conn.execute(
+                "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
+                (now, row["id"]))
+            self._conn.commit()
+            info = self._row_to_info(self._get_row(row["id"]))
+            return info
+
+    def _consume_rate_limit(self, key_id: str, limit: int, now: float) -> None:
+        """Sliding-window consume. Caller must hold the lock, so the
+        count-then-insert is atomic within this process; SQLite rows make
+        the window survive restart."""
+        cutoff = now - RATE_WINDOW_SECONDS
+        self._conn.execute(
+            "DELETE FROM api_key_rate_events WHERE key_id = ? AND ts <= ?",
+            (key_id, cutoff))
+        count, oldest = self._conn.execute(
+            "SELECT COUNT(*), MIN(ts) FROM api_key_rate_events"
+            " WHERE key_id = ?", (key_id,)).fetchone()
+        if count >= limit:
+            self._conn.commit()  # persist the prune
+            retry_after = max(0.0, (oldest + RATE_WINDOW_SECONDS) - now)
+            raise RateLimited("api key rate limit exceeded",
+                              retry_after=retry_after)
+        self._conn.execute(
+            "INSERT INTO api_key_rate_events (key_id, ts) VALUES (?, ?)",
+            (key_id, now))
+        # committed by verify() together with last_used_at
+
+    @staticmethod
+    def authorize(info: ApiKeyInfo, action: str,
+                  table: Optional[str] = None) -> None:
+        """Scope check for an already-verified key. Raises ScopeDenied."""
+        if not has_scope(info.scopes, action, table):
+            raise ScopeDenied(
+                f"key scopes do not allow {action}"
+                + (f" on {table}" if table else ""))
+
+    # -- manage (owner isolation) -------------------------------------------
+
+    def get_key(self, actor: Actor, key_id: str) -> ApiKeyInfo:
+        with self._lock:
+            return self._row_to_info(self._visible_row(actor, key_id))
+
+    def list_keys(self, actor: Actor,
+                  owner_id: Optional[str] = None) -> list:
+        """Own keys for a normal actor; admins may list any owner's, or
+        all keys when ``owner_id`` is None."""
+        if owner_id is not None:
+            try:
+                owner_id = canonical_owner_id(owner_id)
+            except ValueError:
+                raise ValidationError(
+                    "owner_id must be a valid owner id") from None
+        if owner_id is not None and owner_id != actor.user_id \
+                and not actor.is_admin:
+            raise PermissionDenied("you can only list your own keys")
+        with self._lock:
+            if actor.is_admin and owner_id is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM api_keys ORDER BY created_at, rowid").fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM api_keys WHERE owner_id = ?"
+                    " ORDER BY created_at, rowid",
+                    (owner_id or actor.user_id,)).fetchall()
+        return [self._row_to_info(r) for r in rows]
+
+    def revoke_key(self, actor: Actor, key_id: str) -> ApiKeyInfo:
+        """Revoke instantly. Idempotent: revoking an already-revoked key
+        returns its info unchanged. Cross-owner raises NotFound."""
+        with self._lock:
+            row = self._visible_row(actor, key_id)
+            if row["revoked_at"] is None:
+                self._conn.execute(
+                    "UPDATE api_keys SET revoked_at = ? WHERE id = ?",
+                    (self._now(), key_id))
+                self._conn.commit()
+                row = self._get_row(key_id)
+            info = self._row_to_info(row)
+        self._emit_audit("api_key.revoked", info, actor)
+        return info
+
+    def revoke_all_for_owner(self, owner_id: str,
+                             actor: Optional[Actor] = None) -> int:
+        """Revoke every active key of an owner; returns how many.
+
+        Audit2 M2: password change and deactivation must evict API keys
+        too, not just sessions — and because revocation is permanent,
+        reactivation can never revive them. ``actor`` is only for the
+        audit hook; authorisation is the caller's job (this is an
+        eviction primitive, not a user-facing route).
+        """
+        try:
+            owner = canonical_owner_id(owner_id)
+        except ValueError:
+            raise ValidationError("owner_id must be a valid owner id") \
+                from None
+        now = self._now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM api_keys WHERE owner_id = ?"
+                " AND revoked_at IS NULL", (owner,)).fetchall()
+            if rows:
+                self._conn.execute(
+                    "UPDATE api_keys SET revoked_at = ?"
+                    " WHERE owner_id = ? AND revoked_at IS NULL",
+                    (now, owner))
+                self._conn.commit()
+            infos = [self._row_to_info(self._get_row(r["id"]))
+                     for r in rows]
+        if actor is not None:
+            for info in infos:
+                self._emit_audit("api_key.revoked", info, actor)
+        return len(infos)
+
+    def rotate_key(self, actor: Actor, key_id: str) -> CreatedApiKey:
+        """Mint a replacement for a LIVE key (same owner/name/scopes)
+        and revoke the old key. The new raw key is shown once.
+
+        Audit2 H1: a revoked or expired key is refused with
+        :class:`KeyNotLive` and mints nothing — revocation is the
+        compromise/abuse response and must not be undoable by the key
+        owner. A rotated-away key is revoked, so it can never mint
+        again either. The whole check+create+revoke runs under the
+        lock, so concurrent rotates of one live key mint exactly one
+        replacement. To get a working key after revocation/expiry,
+        create a fresh key (a deliberate, audited act).
+
+        Audit2 M1: a legacy key minted before the actor caps (member
+        never-expiring, or rate above the member ceiling) rotates into
+        a clamped replacement — finite TTL, rate capped — so rotation
+        stays possible but never perpetuates over-cap access.
+        """
+        with self._lock:
+            old = self._row_to_info(self._visible_row(actor, key_id))
+            now = self._now()
+            reason = None
+            if old.revoked_at is not None:
+                reason = "revoked"
+            elif old.is_expired(now):
+                reason = "expired"
+            if reason is not None:
+                self._emit_audit("api_key.rotate_denied", old, actor,
+                                 result="denied")
+                raise KeyNotLive(reason)
+            rate = old.rate_limit_per_minute
+            if not actor.is_admin:
+                rate = min(rate, MEMBER_MAX_RATE_LIMIT_PER_MINUTE)
+            env = "test" if old.prefix.startswith("gb_test_") else "live"
+            if old.expires_at is not None:
+                # Live key: expiry is in the future (checked above).
+                expires_at = old.expires_at
+                if not actor.is_admin:
+                    expires_at = min(expires_at,
+                                     now + MEMBER_MAX_TTL_SECONDS)
+                created = self.create_key(
+                    actor, old.name, old.scopes, owner_id=old.owner_id,
+                    env=env, expires_at=expires_at,
+                    rate_limit_per_minute=rate,
+                    _replacing_key_id=key_id)
+            else:
+                # Never-expiring survives rotation only for an admin
+                # actor (M1); a member gets the default finite TTL.
+                ttl = (None if actor.is_admin else DEFAULT_TTL_SECONDS)
+                created = self.create_key(
+                    actor, old.name, old.scopes, owner_id=old.owner_id,
+                    env=env, ttl_seconds=ttl,
+                    rate_limit_per_minute=rate,
+                    _replacing_key_id=key_id)
+            self.revoke_key(actor, key_id)
+        self._emit_audit("api_key.rotated", created.info, actor)
+        return created
+
+
+def revoke_all_api_keys_in_db(db_path, now: Optional[float] = None) -> int:
+    """Revoke every not-yet-revoked key in a restored database file.
+
+    Audit2 M17: restoring an older backup must not resurrect keys
+    that were revoked after the backup was taken, so restore paths
+    call this on the restored ``gharbase.db`` before it goes live.
+    Returns how many keys were newly revoked (0 when the table is
+    absent, e.g. a pre-API-keys backup). Rate-limit events for the
+    dead keys are cleared too.
+    """
+    conn = sqlite3.connect(str(db_path))
+    try:
+        has_keys = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'api_keys'").fetchone()
+        if not has_keys:
+            return 0
+        cursor = conn.execute(
+            "UPDATE api_keys SET revoked_at = ?"
+            " WHERE revoked_at IS NULL",
+            (time.time() if now is None else now,))
+        revoked = cursor.rowcount
+        conn.execute("DELETE FROM api_key_rate_events")
+        conn.commit()
+        return revoked
+    finally:
+        conn.close()

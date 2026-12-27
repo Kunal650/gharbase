@@ -1,0 +1,22 @@
+{
+  "dependencies": {},
+  "description": "GharBase JavaScript SDK — Hindi-first self-hosted backend client. Zero dependencies, browser + Node 18+.",
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "default": "./src/index.js",
+      "types": "./src/index.d.ts"
+    }
+  },
+  "license": "MIT",
+  "main": "./src/index.js",
+  "name": "gharbase",
+  "scripts": {
+    "test": "node --test"
+  },
+  "type": "module",
+  "types": "./src/index.d.ts",
+  "version": "0.2.0"
+}

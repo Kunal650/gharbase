@@ -1,0 +1,735 @@
+"""GharBase background jobs: SQLite-persistent queue, retries, dead-letter.
+
+Wave 4 Task 29. Adapted from Wave 2 Task 14 ``jobs.py`` (in-process
+engine); the public surface (register / enqueue / get / dead_letter /
+counts / process_due / start_worker / stop_worker) is kept so the
+integration app can swap engines, but every state change is now
+committed to SQLite before it is acted on, so a restart loses nothing:
+
+- enqueue() inserts a ``queued`` row and commits before returning.
+- process_due() claims a job by committing ``status='running'`` with
+  ``attempts`` already incremented BEFORE the function runs. If the
+  process dies mid-job, the row is still ``running`` on next open.
+- Crash recovery (on open): a ``running`` row returns to ``queued``
+  due immediately, with the crashed attempt counted. If that attempt
+  exhausted the retry budget (attempts > max_retries) it goes straight
+  to dead-letter instead of looping forever.
+- Failure commits the retry (status/run_at backoff/last_error) or the
+  dead-letter row; success commits ``done``. Dead-letter rows survive
+  restart and are never rerun or silently discarded.
+
+Security rules (unchanged from Task 14 / Wave 1 Task 5 section 3.10):
+- Job functions are registered in code by the admin/platform only
+  (``register``). Callers enqueue a *registered name* + JSON payload.
+  There is no shell, no eval/exec, and no way for user input (or a row
+  in the database) to name code to run: an unregistered name is
+  rejected at enqueue, and a persisted job whose name is not
+  re-registered after restart stays visibly ``queued`` (never executed,
+  never dropped) until the admin registers it again.
+- Queue size, payload size, retries and backoff are all capped.
+- Errors are recorded as "TypeName: message" (truncated); payloads are
+  data passed to the registered function, never executed.
+
+Honest limits (documented, not hidden):
+- Per-attempt timeout is a wall-time cap enforced by joining a daemon
+  thread. A Python thread cannot be forcibly killed, so a timed-out
+  job's thread may keep running (and may still produce side effects)
+  until it returns. Audit M4 bounds that: the zombie thread is tracked,
+  the same job is NOT retried while its zombie is alive (no concurrent
+  duplicate execution), at most ``max_zombie_threads`` zombies may exist
+  before the queue stops starting new work, and ``zombie_count()`` /
+  ``zombie_running`` make them visible. Audit2 M6: zombie tracking is
+  process-wide per database path, so close()+reopen in the same
+  process (e.g. the restore service-reopen path) adopts the still-live
+  zombies instead of running a retry concurrently with them; a real
+  process restart has no zombies by definition. Registered functions are
+  closures, so a killable subprocess pool is not possible without
+  changing the registration contract; hard CPU/memory caps remain a
+  future task. Job functions must still be idempotent.
+- Delivery is AT-LEAST-ONCE, not exactly-once. A job that finished its
+  side effect but crashed before ``done`` was committed will run
+  again after recovery. Job functions must be idempotent.
+- Single owner: one live process may own a jobs database. Opening a
+  second queue on the same file while the first is alive raises
+  JobError (advisory file lock), because crash recovery on open
+  assumes any ``running`` row belongs to a dead process. GharBase is
+  single-process by design (Wave 3); this makes the assumption loud
+  instead of corrupting state silently.
+- The database file is only as durable as the disk: WAL +
+  synchronous=FULL means committed rows survive process death and OS
+  crash as far as the filesystem honours fsync. It is not encrypted;
+  payloads should not carry secrets.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import logging
+import os
+import re
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+try:
+    from .identity import chmod_sqlite_files, prepare_private_sqlite
+except ImportError:  # standalone module use (copied out of the package)
+    from identity import chmod_sqlite_files, prepare_private_sqlite
+
+log = logging.getLogger("gharbase.jobs")
+
+# Audit2 M6: process-wide zombie registry, keyed by absolute db path.
+# close() releases the owner flock while a timed-out thread may still
+# run; reopening the same DB in this process must adopt those zombies
+# or the retry would execute concurrently with its own zombie.
+_PROCESS_ZOMBIES: dict[str, dict[int, threading.Thread]] = {}
+_PROCESS_ZOMBIES_LOCK = threading.Lock()
+
+
+def _zombie_registry_for(db_path: str) -> dict[int, threading.Thread]:
+    if db_path == ":memory:":
+        return {}  # each in-memory DB is its own world; never shared
+    key = os.path.abspath(db_path)
+    with _PROCESS_ZOMBIES_LOCK:
+        return _PROCESS_ZOMBIES.setdefault(key, {})
+
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
+
+DEFAULT_MAX_QUEUE = 1000
+DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024
+DEFAULT_TIMEOUT_SECONDS = 60.0
+MAX_TIMEOUT_SECONDS = 3600.0
+DEFAULT_MAX_RETRIES = 3
+MAX_RETRIES_CAP = 10
+DEFAULT_BACKOFF_BASE_SECONDS = 5.0
+DEFAULT_BACKOFF_CAP_SECONDS = 900.0
+
+SCHEMA_VERSION = 1
+
+JobFunc = Callable[[dict], Any]
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT    NOT NULL,
+    payload_json    TEXT    NOT NULL,
+    status          TEXT    NOT NULL CHECK (status IN ('queued','running','done','dead')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    max_retries     INTEGER NOT NULL,
+    timeout_seconds REAL    NOT NULL,
+    run_at          REAL    NOT NULL,
+    created_at      REAL    NOT NULL,
+    finished_at     REAL,
+    last_error      TEXT,
+    result_json     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_due ON jobs (status, run_at, id);
+CREATE TABLE IF NOT EXISTS schedules (
+    name             TEXT PRIMARY KEY,
+    job_name         TEXT    NOT NULL,
+    payload_json     TEXT    NOT NULL,
+    interval_seconds REAL,
+    daily_at         TEXT,
+    enabled          INTEGER NOT NULL DEFAULT 1,
+    next_run         TEXT,
+    last_fired       TEXT,
+    created_at       REAL    NOT NULL
+);
+"""
+
+
+class JobError(ValueError):
+    """Invalid registration/enqueue, a cap was exceeded, or the
+    database is already owned by a live process."""
+
+
+class JobTimeoutError(TimeoutError):
+    """A job exceeded its wall-time cap."""
+
+
+@dataclass
+class _Registered:
+    func: JobFunc
+    timeout_seconds: float
+    max_retries: int
+
+
+def _acquire_owner_lock(db_path: str):
+    """Advisory exclusive lock on ``<db_path>.lock``; returns the open
+    file object to hold for the queue's lifetime, or None for
+    in-memory databases / platforms without flock. Raises JobError if
+    another live process already owns this database."""
+    if db_path == ":memory:":
+        return None
+    lock_path = db_path + ".lock"
+    fh = open(lock_path, "a+")
+    try:
+        try:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:  # Windows fallback
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as exc:
+        fh.close()
+        raise JobError(
+            f"jobs database {db_path!r} is already open by a live "
+            "process; GharBase jobs are single-owner (close the other "
+            "queue first)"
+        ) from exc
+    return fh
+
+
+class PersistentJobQueue:
+    """SQLite-backed job queue. Drive it deterministically with
+    process_due() (tests, fake clock) or with start_worker().
+
+    ``db_path`` is a filesystem path (parent dirs are created) or
+    ":memory:" (no persistence, no owner lock; tests/tools only).
+    Call close() on shutdown; reopening the same path is a restart:
+    queued/retry/dead rows and schedules are exactly as left, and
+    ``running`` rows are crash-recovered (see module docstring).
+    """
+
+    def __init__(
+        self,
+        db_path: str,
+        *,
+        max_queue: int = DEFAULT_MAX_QUEUE,
+        max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
+        backoff_base_seconds: float = DEFAULT_BACKOFF_BASE_SECONDS,
+        backoff_cap_seconds: float = DEFAULT_BACKOFF_CAP_SECONDS,
+        max_zombie_threads: int = 4,
+        max_done_rows: int = 1000,
+        clock=time.time,
+    ) -> None:
+        if max_queue < 1:
+            raise JobError("max_queue must be >= 1")
+        if backoff_base_seconds < 0 or backoff_cap_seconds < backoff_base_seconds:
+            raise JobError("invalid backoff settings")
+        if max_zombie_threads < 1 or max_done_rows < 1:
+            raise JobError("max_zombie_threads/max_done_rows must be >= 1")
+        self._max_zombie_threads = max_zombie_threads
+        self._max_done_rows = max_done_rows
+        # Audit M4 + Audit2 M6: shared per-path registry (see above).
+        self._zombies = _zombie_registry_for(db_path)
+        self._db_path = db_path
+        self._max_queue = max_queue
+        self._max_payload_bytes = max_payload_bytes
+        self._backoff_base = backoff_base_seconds
+        self._backoff_cap = backoff_cap_seconds
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._registry: dict[str, _Registered] = {}
+        self._worker: Optional[threading.Thread] = None
+        # (Zombie threads are tracked in the dict above: audit M4
+        # tracking, surfaced on the dashboard by Task 62.)
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._closed = False
+
+        if db_path != ":memory:":
+            parent = os.path.dirname(os.path.abspath(db_path))
+            os.makedirs(parent, exist_ok=True)
+        self._lock_fh = _acquire_owner_lock(db_path)
+        try:
+            # isolation_level=None: autocommit; multi-statement units
+            # use explicit BEGIN IMMEDIATE so claim/enqueue+schedule
+            # updates are atomic and committed before acting.
+            prepare_private_sqlite(db_path)  # M9: sidecars born 0600
+            self._conn = sqlite3.connect(
+                db_path, isolation_level=None, check_same_thread=False,
+                timeout=5.0,
+            )
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=FULL")
+            self._conn.execute("PRAGMA busy_timeout=5000")
+            version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > SCHEMA_VERSION:
+                raise JobError(
+                    f"jobs database schema v{version} is newer than this "
+                    f"code (v{SCHEMA_VERSION}); refusing to open"
+                )
+            self._conn.executescript(_SCHEMA)
+            if version < SCHEMA_VERSION:
+                self._conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+            self._recovered = self._recover_crashed()
+        except BaseException:
+            if self._lock_fh is not None:
+                self._lock_fh.close()
+                self._lock_fh = None
+            raise
+
+    # -- crash recovery ---------------------------------------------------
+    def _recover_crashed(self) -> dict:
+        """Rows left 'running' by a dead process: requeue (attempt
+        already counted at claim time) or dead-letter if the crashed
+        attempt exhausted the retry budget. Runs once, on open."""
+        now = self._clock()
+        requeued = dead = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, attempts, max_retries FROM jobs "
+                "WHERE status='running' ORDER BY id"
+            ).fetchall()
+            if not rows:
+                return {"requeued": 0, "dead_lettered": 0}
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                for row in rows:
+                    note = (
+                        "CrashRecovery: process died during attempt "
+                        f"{row['attempts']}; attempt counted, "
+                    )
+                    if row["attempts"] > row["max_retries"]:
+                        self._conn.execute(
+                            "UPDATE jobs SET status='dead', finished_at=?, "
+                            "last_error=? WHERE id=? AND status='running'",
+                            (now, (note + "retry budget exhausted, "
+                                   "dead-lettered")[:500], row["id"]),
+                        )
+                        dead += 1
+                    else:
+                        self._conn.execute(
+                            "UPDATE jobs SET status='queued', run_at=?, "
+                            "last_error=? WHERE id=? AND status='running'",
+                            (now, (note + "job requeued")[:500], row["id"]),
+                        )
+                        requeued += 1
+                self._conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
+        return {"requeued": requeued, "dead_lettered": dead}
+
+    def recovery_report(self) -> dict:
+        """What crash recovery did when this queue was opened:
+        {"requeued": n, "dead_lettered": m}."""
+        return dict(self._recovered)
+
+    # -- admin registration (code only, never user input) -----------------
+    def register(
+        self,
+        name: str,
+        func: JobFunc,
+        *,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+    ) -> None:
+        if not isinstance(name, str) or not _NAME_RE.match(name):
+            raise JobError(f"invalid job name {name!r}")
+        if not callable(func):
+            raise JobError("job func must be callable")
+        if not (0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
+            raise JobError(f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}]")
+        if not (0 <= max_retries <= MAX_RETRIES_CAP):
+            raise JobError(f"max_retries must be in [0, {MAX_RETRIES_CAP}]")
+        with self._lock:
+            if name in self._registry:
+                raise JobError(f"job {name!r} already registered")
+            self._registry[name] = _Registered(
+                func, float(timeout_seconds), int(max_retries))
+
+    def registered_names(self) -> list[str]:
+        with self._lock:
+            return sorted(self._registry)
+
+    # -- enqueue ------------------------------------------------------------
+    def _validate_payload(self, payload: Optional[dict]) -> str:
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise JobError("payload must be a dict (JSON object)")
+        try:
+            encoded = json.dumps(payload, ensure_ascii=False,
+                                 allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise JobError(f"payload is not JSON-serializable: {exc}") from exc
+        if len(encoded.encode("utf-8")) > self._max_payload_bytes:
+            raise JobError("payload exceeds size cap")
+        return encoded
+
+    def _insert_job_locked(self, name: str, payload_json: str,
+                           retries: int, timeout_seconds: float,
+                           run_at: float, now: float) -> int:
+        """Insert inside the caller's transaction (lock held). Enforces
+        the active-queue cap against persisted state."""
+        active = self._conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')"
+        ).fetchone()[0]
+        if active >= self._max_queue:
+            raise JobError("job queue is full")
+        cur = self._conn.execute(
+            "INSERT INTO jobs (name, payload_json, status, attempts, "
+            "max_retries, timeout_seconds, run_at, created_at) "
+            "VALUES (?, ?, 'queued', 0, ?, ?, ?, ?)",
+            (name, payload_json, retries, timeout_seconds, run_at, now),
+        )
+        return int(cur.lastrowid)
+
+    def enqueue(
+        self,
+        name: str,
+        payload: Optional[dict] = None,
+        *,
+        delay_seconds: float = 0.0,
+        max_retries: Optional[int] = None,
+    ) -> int:
+        """Enqueue a registered job by name, committed to SQLite before
+        returning. Unknown names (including anything shell-like) are
+        rejected: names are data, never code."""
+        payload_json = self._validate_payload(payload)
+        # Audit2 Low 7: inf would park a queue slot forever; nan used
+        # to surface as a raw sqlite IntegrityError.
+        if isinstance(delay_seconds, bool) or \
+                not isinstance(delay_seconds, (int, float)) or \
+                not math.isfinite(delay_seconds) or delay_seconds < 0:
+            raise JobError("delay_seconds must be a finite number >= 0")
+        with self._lock:
+            self._ensure_open()
+            reg = self._registry.get(name)
+            if reg is None:
+                raise JobError(f"unknown job {name!r}: not admin-registered")
+            retries = reg.max_retries if max_retries is None else max_retries
+            if not (0 <= retries <= MAX_RETRIES_CAP):
+                raise JobError(f"max_retries must be in [0, {MAX_RETRIES_CAP}]")
+            now = self._clock()
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                job_id = self._insert_job_locked(
+                    name, payload_json, int(retries), reg.timeout_seconds,
+                    now + delay_seconds, now)
+                self._conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
+        self._wake.set()
+        return job_id
+
+    # -- inspection ---------------------------------------------------------
+    def _snapshot(self, row: sqlite3.Row,
+                  include_payload: bool = False) -> dict:
+        # Audit M4: payloads/results are not exposed by default;
+        # inspection callers (admin-only at the HTTP layer) must ask
+        # explicitly. Payloads must never carry secrets regardless.
+        return {
+            "id": row["id"], "name": row["name"],
+            "payload": (json.loads(row["payload_json"])
+                        if include_payload else None),
+            "zombie_running": self._zombie_alive(row["id"]),
+            "status": row["status"], "attempts": row["attempts"],
+            "max_retries": row["max_retries"],
+            "timeout_seconds": row["timeout_seconds"],
+            "run_at": row["run_at"], "created_at": row["created_at"],
+            "finished_at": row["finished_at"],
+            "last_error": row["last_error"],
+            "result": (json.loads(row["result_json"])
+                       if include_payload
+                       and row["result_json"] is not None else None),
+        }
+
+    def _zombie_alive(self, job_id: int) -> bool:
+        with _PROCESS_ZOMBIES_LOCK:
+            thread = self._zombies.get(job_id)
+        return thread is not None and thread.is_alive()
+
+    def zombie_count(self) -> int:
+        """Timed-out job threads still running (audit M4). They cannot
+        be killed; zero is healthy, anything above is shown on the
+        dashboard (Task 62), never hidden. Includes zombies adopted
+        across close/reopen (Audit2 M6)."""
+        with _PROCESS_ZOMBIES_LOCK:
+            threads = list(self._zombies.values())
+        return sum(1 for t in threads if t.is_alive())
+
+    def get(self, job_id: int, *,
+            include_payload: bool = False) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            return self._snapshot(row, include_payload) if row else None
+
+    def dead_letter(self, *,
+                    include_payload: bool = False) -> list[dict]:
+        """Jobs that exhausted retries, oldest first. Persisted and
+        kept visible for the admin dashboard; never silently discarded
+        and never rerun."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM jobs WHERE status='dead' "
+                "ORDER BY finished_at, id").fetchall()
+            return [self._snapshot(r, include_payload) for r in rows]
+
+    def counts(self) -> dict:
+        with self._lock:
+            out = {"queued": 0, "running": 0, "done": 0, "dead": 0}
+            for row in self._conn.execute(
+                    "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
+                out[row["status"]] = row["n"]
+            return out
+
+    def list_jobs(self, limit: int = 50,
+                  status: Optional[str] = None) -> list[dict]:
+        """Recent jobs, newest first, for the admin dashboard (Task 62).
+
+        Payload and result are deliberately omitted: they can carry user
+        data and the list view does not need them (admin get-by-id keeps
+        the full snapshot). ``limit`` is clamped to 1..200.
+        """
+        limit = max(1, min(int(limit), 200))
+        with self._lock:
+            if status is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM jobs ORDER BY id DESC LIMIT ?",
+                    (limit,)).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM jobs WHERE status=? "
+                    "ORDER BY id DESC LIMIT ?", (status, limit)).fetchall()
+            out = []
+            for row in rows:
+                snap = self._snapshot(row)
+                snap.pop("payload", None)
+                snap.pop("result", None)
+                out.append(snap)
+            return out
+
+    def prune_done(self, before_ts: float) -> int:
+        """Delete ``done`` rows finished before ``before_ts`` (epoch
+        seconds, queue clock) so the table cannot grow forever.
+        Dead-letter rows are never pruned here. Returns rows deleted."""
+        with self._lock:
+            self._ensure_open()
+            cur = self._conn.execute(
+                "DELETE FROM jobs WHERE status='done' AND finished_at < ?",
+                (before_ts,))
+            return cur.rowcount
+
+    def prune_dead(self, before_ts: float) -> int:
+        """Explicitly delete dead-letter rows finished before
+        ``before_ts`` (audit M4 retention). Never automatic: dead rows
+        stay visible until an admin prunes them. Returns rows deleted.
+        Rows with a live zombie thread are kept."""
+        with self._lock:
+            self._ensure_open()
+            rows = self._conn.execute(
+                "SELECT id FROM jobs WHERE status='dead' "
+                "AND finished_at < ?", (before_ts,)).fetchall()
+            ids = [r["id"] for r in rows if not self._zombie_alive(r["id"])]
+            for job_id in ids:
+                self._conn.execute(
+                    "DELETE FROM jobs WHERE id=? AND status='dead'",
+                    (job_id,))
+            return len(ids)
+
+    def _enforce_done_retention_locked(self) -> None:
+        """Audit M4: done rows cannot grow without bound. Keep the
+        newest ``max_done_rows``; dead rows are untouched."""
+        self._conn.execute(
+            "DELETE FROM jobs WHERE status='done' AND id NOT IN "
+            "(SELECT id FROM jobs WHERE status='done' "
+            "ORDER BY finished_at DESC, id DESC LIMIT ?)",
+            (self._max_done_rows,))
+
+    # -- execution ------------------------------------------------------------
+    def _backoff(self, attempts: int) -> float:
+        # attempts is 1-based count of failures so far: base, 2*base, 4*base...
+        return min(self._backoff_cap, self._backoff_base * (2 ** (attempts - 1)))
+
+    def _run_with_timeout(self, func: JobFunc, payload: dict,
+                          timeout: float, job_id: int) -> Any:
+        box: dict[str, Any] = {}
+
+        def target() -> None:
+            try:
+                box["result"] = func(dict(payload))
+            except BaseException as exc:  # job code must not kill the worker
+                box["error"] = exc
+            finally:
+                with self._lock:
+                    box["finished"] = True
+                with _PROCESS_ZOMBIES_LOCK:
+                    if self._zombies.get(job_id) is \
+                            threading.current_thread():
+                        del self._zombies[job_id]
+
+        t = threading.Thread(target=target, daemon=True, name="gharbase-job")
+        t.start()
+        t.join(timeout)
+        if t.is_alive():
+            # Audit M4: track the zombie. The job is not retried while
+            # this thread lives, and the zombie cap stops new work
+            # piling up behind hung jobs. See module docstring.
+            with self._lock:
+                finished = bool(box.get("finished"))
+            if not finished and t.is_alive():
+                with _PROCESS_ZOMBIES_LOCK:
+                    self._zombies[job_id] = t
+            raise JobTimeoutError(f"job exceeded {timeout}s wall-time cap")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
+
+    def _claim_due(self, now: float) -> Optional[sqlite3.Row]:
+        """Atomically claim the earliest due queued job whose name is
+        currently registered: commit status='running' with attempts
+        incremented BEFORE the function runs, so a crash mid-job is
+        recoverable with the attempt counted. Due jobs with no
+        registered function stay queued (visible, not lost, not run)
+        and do not block registered jobs behind them."""
+        with self._lock:
+            self._ensure_open()
+            rows = self._conn.execute(
+                "SELECT * FROM jobs WHERE status='queued' AND run_at <= ? "
+                "ORDER BY run_at, id", (now,)).fetchall()
+            if self.zombie_count() >= self._max_zombie_threads:
+                # Audit M4 anti-pile-up: hung jobs must not accumulate
+                # unbounded threads; start nothing new until a zombie
+                # exits. Queued jobs stay queued and visible.
+                return None
+            for row in rows:
+                if row["name"] not in self._registry:
+                    continue
+                if self._zombie_alive(row["id"]):
+                    # Never run a retry concurrently with its zombie.
+                    continue
+                cur = self._conn.execute(
+                    "UPDATE jobs SET status='running', "
+                    "attempts=attempts+1 WHERE id=? AND status='queued'",
+                    (row["id"],))
+                if cur.rowcount == 1:
+                    return self._conn.execute(
+                        "SELECT * FROM jobs WHERE id=?",
+                        (row["id"],)).fetchone()
+            return None
+
+    def process_due(self, now: Optional[float] = None) -> int:
+        """Run every due queued job once (one attempt each), committing
+        each transition. Returns how many attempts ran. Deterministic
+        with an injected fake clock."""
+        if now is None:
+            now = self._clock()
+        ran = 0
+        while True:
+            with self._lock:
+                self._ensure_open()
+            job = self._claim_due(now)
+            if job is None:
+                return ran
+            ran += 1
+            with self._lock:
+                reg = self._registry[job["name"]]
+            payload = json.loads(job["payload_json"])
+            try:
+                result = self._run_with_timeout(
+                    reg.func, payload, job["timeout_seconds"], job["id"])
+            except BaseException as exc:
+                error = f"{type(exc).__name__}: {exc}"[:500]
+                with self._lock:
+                    if self._closed:
+                        return ran
+                    if job["attempts"] > job["max_retries"]:
+                        self._conn.execute(
+                            "UPDATE jobs SET status='dead', finished_at=?, "
+                            "last_error=? WHERE id=? AND status='running'",
+                            (now, error, job["id"]))
+                    else:
+                        self._conn.execute(
+                            "UPDATE jobs SET status='queued', run_at=?, "
+                            "last_error=? WHERE id=? AND status='running'",
+                            (now + self._backoff(job["attempts"]),
+                             error, job["id"]))
+            else:
+                result_json = None
+                try:
+                    encoded = json.dumps(result, ensure_ascii=False,
+                                         allow_nan=False)
+                    if len(encoded.encode("utf-8")) <= self._max_payload_bytes:
+                        result_json = encoded
+                except (TypeError, ValueError):
+                    result_json = None  # result kept only if JSON-safe
+                with self._lock:
+                    if self._closed:
+                        return ran
+                    self._conn.execute(
+                        "UPDATE jobs SET status='done', finished_at=?, "
+                        "last_error=NULL, result_json=? "
+                        "WHERE id=? AND status='running'",
+                        (now, result_json, job["id"]))
+                    self._enforce_done_retention_locked()
+
+    # -- background worker (real clock use) -----------------------------------
+    def start_worker(self, poll_seconds: float = 0.5) -> None:
+        with self._lock:
+            self._ensure_open()
+            if self._worker and self._worker.is_alive():
+                return
+            self._stop.clear()
+
+            def loop() -> None:
+                while not self._stop.is_set():
+                    try:
+                        self.process_due()
+                    except JobError:
+                        return  # queue closed under us
+                    except Exception:
+                        # Task 56: a full disk (or any transient DB
+                        # error) must not kill the worker thread
+                        # forever; log loudly and retry next poll.
+                        log.exception("job worker error; retrying")
+                    self._wake.wait(poll_seconds)
+                    self._wake.clear()
+
+            self._worker = threading.Thread(
+                target=loop, daemon=True, name="gharbase-jobs")
+            self._worker.start()
+
+    def stop_worker(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        worker, self._worker = self._worker, None
+        if worker:
+            worker.join(timeout)
+
+    # -- lifecycle --------------------------------------------------------------
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise JobError("job queue is closed")
+
+    def close(self) -> None:
+        """Stop the worker, close SQLite, release the owner lock.
+        Persisted state is untouched: reopening is a restart.
+        Live zombie threads stay in the process-wide registry
+        (Audit2 M6) so a reopened queue adopts them."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        self.stop_worker()
+        with self._lock:
+            self._conn.close()
+            if self._lock_fh is not None:
+                self._lock_fh.close()  # releases the flock
+                self._lock_fh = None
+
+    def __enter__(self) -> "PersistentJobQueue":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+# Drop-in alias: integration code written against Task 14's JobQueue
+# swaps to persistence by passing a db_path: JobQueue("data/jobs.db").
+JobQueue = PersistentJobQueue

@@ -1,0 +1,225 @@
+{
+  "description_en": "Daily attendance and leave requests only, for a small school/coaching. No date of birth, address or fees by design. Nothing is public.",
+  "description_hi": "छोटे स्कूल/कोचिंग के लिए सिर्फ़ रोज़ की हाज़िरी और छुट्टी की अर्ज़ी। विद्यार्थी की जन्मतिथि, पता या फ़ीस इसमें जानबूझकर नहीं है — जितनी जानकारी ज़रूरी, उतनी ही। कोई टेबल public नहीं है।",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "class_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "class_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "section",
+          "type": "text"
+        },
+        {
+          "name": "class_teacher",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Class Groups",
+      "label_hi": "कक्षा समूह",
+      "labels_hi": {
+        "class_code": "कक्षा कोड",
+        "class_name": "कक्षा का नाम",
+        "class_teacher": "कक्षा शिक्षक",
+        "is_active": "अभी चल रही है?",
+        "section": "सेक्शन"
+      },
+      "name": "class_groups",
+      "permission_reason_hi": "कक्षा की सूची में किसी बच्चे की निजी जानकारी नहीं है, इसलिए शिक्षक (member) इसे देख सकते हैं; बनाना-बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "admission_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "class_group_id",
+          "on_delete": "restrict",
+          "references": "class_groups",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Students",
+      "label_hi": "विद्यार्थी सूची",
+      "labels_hi": {
+        "admission_no": "प्रवेश नंबर",
+        "class_group_id": "कक्षा (class_groups से चुनें)",
+        "full_name": "विद्यार्थी का नाम",
+        "is_active": "अभी पढ़ रहा है?"
+      },
+      "name": "students",
+      "permission_reason_hi": "इसमें सिर्फ़ विद्यार्थी का नाम, प्रवेश नंबर और कक्षा है ताकि शिक्षक सही विद्यार्थी चुन सकें। जन्मतिथि, पता, अभिभावक फ़ोन और आधार इसमें जानबूझकर नहीं हैं। बनाना-बदलना सिर्फ़ admin, public कभी नहीं।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "present",
+          "absent",
+          "late",
+          "leave",
+          "half_day"
+        ]
+      },
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "attendance_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "marked_by",
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Attendance Register",
+      "label_hi": "हाज़िरी रजिस्टर",
+      "labels_hi": {
+        "attendance_date": "तारीख़",
+        "marked_by": "किस शिक्षक ने लगाई",
+        "note": "नोट",
+        "status": "हाज़िर / ग़ैरहाज़िर",
+        "student_id": "विद्यार्थी (students से चुनें)"
+      },
+      "name": "attendance_register",
+      "permission_reason_hi": "शिक्षक (member) अपनी लगाई हाज़िरी डाल और देख सकता है; owner_only से एक शिक्षक दूसरे की हाज़िरी नहीं बदलेगा। हाज़िरी कभी public नहीं — इससे पता चलता है बच्चा किस दिन नहीं आया।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "reason_category": [
+          "sick",
+          "family",
+          "travel",
+          "other"
+        ],
+        "status": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "guardian_phone",
+          "type": "text"
+        },
+        {
+          "name": "from_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "to_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "reason_category",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "default": "pending",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "decided_by",
+          "type": "text"
+        }
+      ],
+      "label_en": "Leave Requests",
+      "label_hi": "छुट्टी की अर्ज़ी",
+      "labels_hi": {
+        "decided_by": "किसने तय किया",
+        "from_date": "कब से",
+        "guardian_phone": "अभिभावक का फ़ोन",
+        "reason_category": "वजह की श्रेणी",
+        "status": "हालत",
+        "student_id": "विद्यार्थी (students से चुनें)",
+        "to_date": "कब तक"
+      },
+      "name": "leave_requests",
+      "permission_reason_hi": "छुट्टी की अर्ज़ी में अभिभावक का फ़ोन और छुट्टी की वजह होती है — सिर्फ़ admin (प्रशासन) देखेगा। बीमारी की तफ़सील यहाँ मत लिखिए, सिर्फ़ श्रेणी चुनिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "school-attendance",
+  "title_en": "School Attendance",
+  "title_hi": "स्कूल हाज़िरी",
+  "version": 2
+}

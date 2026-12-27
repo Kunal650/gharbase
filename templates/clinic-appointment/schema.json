@@ -1,0 +1,281 @@
+{
+  "description_en": "Service list, doctor sessions and appointments for a small clinic. Patient name/phone are private — appointments are admin-only. No diagnosis/medical record by design.",
+  "description_hi": "छोटे क्लिनिक के लिए सेवा सूची, डॉक्टर के सत्र और अपॉइंटमेंट। मरीज़ का नाम-फ़ोन निजी जानकारी है — अपॉइंटमेंट टेबल सिर्फ़ admin के लिए है। बीमारी/निदान (diagnosis) इसमें जानबूझकर नहीं है; यह मेडिकल रिकॉर्ड नहीं है।",
+  "money_note": "All money columns are integer paise (fee_paise 30000 = Rs 300.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "duration_minutes",
+          "type": "int"
+        },
+        {
+          "name": "fee_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Clinic Services",
+      "label_hi": "सेवाएँ",
+      "labels_hi": {
+        "duration_minutes": "समय (मिनट)",
+        "fee_paise": "फ़ीस (पैसे में)",
+        "is_active": "अभी उपलब्ध है?",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "clinic_services",
+      "permission_reason_hi": "सेवा का नाम और फ़ीस क्लिनिक की सार्वजनिक सूची है (जैसे दुकान का बोर्ड) — इसमें किसी मरीज़ की जानकारी नहीं है। फ़ीस सार्वजनिक न रखनी हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "doctor_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "session_start",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "session_end",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "max_patients",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_open",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Doctor Sessions",
+      "label_hi": "डॉक्टर सत्र",
+      "labels_hi": {
+        "doctor_name": "डॉक्टर का नाम",
+        "is_open": "बुकिंग खुली है?",
+        "max_patients": "अधिकतम मरीज़",
+        "session_end": "सत्र ख़त्म",
+        "session_start": "सत्र शुरू"
+      },
+      "name": "doctor_sessions",
+      "permission_reason_hi": "कौन-सा डॉक्टर कब बैठेगा — यह कर्मचारियों (member) के काम की जानकारी है, किसी मरीज़ की निजी जानकारी नहीं। सत्र बनाना-बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "patient_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Patients (private)",
+      "label_hi": "मरीज़ सूची (गुप्त)",
+      "labels_hi": {
+        "full_name": "मरीज़ का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "patient_code": "मरीज़ कोड",
+        "phone": "मरीज़ का फ़ोन"
+      },
+      "name": "patients",
+      "permission_reason_hi": "मरीज़ का नाम और फ़ोन निजी स्वास्थ्य-संबंधी जानकारी है — सिर्फ़ admin (रिसेप्शन/क्लिनिक संचालक)। बीमारी, निदान, दवाई, रिपोर्ट, आधार या बीमा जानकारी इसमें जानबूझकर नहीं है और जोड़नी भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "confirmed",
+          "completed",
+          "cancelled",
+          "no_show"
+        ]
+      },
+      "columns": [
+        {
+          "name": "appointment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "patient_id",
+          "on_delete": "restrict",
+          "references": "patients",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "clinic_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "doctor_session_id",
+          "on_delete": "restrict",
+          "references": "doctor_sessions",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "appointment_at",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Appointments",
+      "label_hi": "अपॉइंटमेंट",
+      "labels_hi": {
+        "appointment_at": "अपॉइंटमेंट का समय",
+        "appointment_code": "अपॉइंटमेंट कोड",
+        "doctor_session_id": "डॉक्टर सत्र (doctor_sessions से चुनें)",
+        "note": "नोट (बीमारी मत लिखिए)",
+        "patient_id": "मरीज़ (patients से चुनें)",
+        "service_id": "सेवा (clinic_services से चुनें)",
+        "status": "हालत"
+      },
+      "name": "appointments",
+      "permission_reason_hi": "अपॉइंटमेंट मरीज़, सेवा और डॉक्टर सत्र से जुड़ा है — ग़लत मरीज़/सेवा पर बुकिंग नहीं होगी और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। फिर भी यह निजी स्वास्थ्य-संबंधी जानकारी है: सिर्फ़ admin, member/public कभी नहीं। बीमारी या निदान नोट में मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "channel": [
+          "call",
+          "whatsapp",
+          "sms",
+          "visit"
+        ],
+        "status": [
+          "pending",
+          "sent",
+          "done"
+        ]
+      },
+      "columns": [
+        {
+          "name": "appointment_id",
+          "on_delete": "restrict",
+          "references": "appointments",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "reminder_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "channel",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "default": "pending",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "handled_by",
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Follow-up Reminders",
+      "label_hi": "फ़ॉलो-अप याद",
+      "labels_hi": {
+        "appointment_id": "अपॉइंटमेंट (appointments से चुनें)",
+        "channel": "कैसे याद दिलाया",
+        "handled_by": "किसने किया",
+        "note": "नोट",
+        "reminder_date": "याद की तारीख़",
+        "status": "हालत"
+      },
+      "name": "followup_reminders",
+      "permission_reason_hi": "याद (reminder) अब असली अपॉइंटमेंट से जुड़ी है, इसलिए इसे सिर्फ़ admin (रिसेप्शन) रखेगा — member को देने से मरीज़ की अपॉइंटमेंट जानकारी खुल सकती है। इसमें फ़ोन या बीमारी दोबारा मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "clinic-appointment",
+  "title_en": "Clinic Appointment",
+  "title_hi": "क्लिनिक अपॉइंटमेंट",
+  "version": 2
+}

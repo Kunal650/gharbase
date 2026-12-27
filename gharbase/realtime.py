@@ -1,0 +1,339 @@
+"""GharBase realtime: in-memory SSE event bus (Python stdlib only).
+
+Single-instance by design (Wave 1 architecture): subscribers live in this
+process. A second instance on the same data dir must refuse to start
+elsewhere in the platform; this module makes no clustering claim.
+
+Security notes (Wave 1 Task 5):
+- Topic names are allowlist-validated; payloads must be JSON-serializable
+  and size-capped, so a publisher cannot flood memory via huge events.
+- Subscriber and topic counts are capped (abuse / slow-loris guard).
+- A slow consumer whose bounded queue fills is dropped (disconnected),
+  never allowed to block publishers or grow memory without bound.
+- This module does no auth: the HTTP layer must check table permissions
+  before subscribing a client to a topic (deny-by-default). It does
+  support the HTTP layer's per-subscriber duties (Task 74, audit H2/M16):
+  a ``transform`` callable filters/redacts each event for that one
+  subscriber at publish time (return None = do not deliver), an
+  ``owner_key`` caps subscriptions per user, and ``stream`` can
+  periodically reauthorize and close the stream when it fails.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import queue
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterator, Optional
+
+_TOPIC_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
+_EVENT_TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]{0,63}$")
+
+DEFAULT_MAX_QUEUE = 100          # events buffered per subscriber
+DEFAULT_MAX_SUBSCRIBERS = 500    # total across all topics
+DEFAULT_MAX_SUBSCRIBERS_PER_USER = 20  # one user cannot exhaust the bus
+DEFAULT_MAX_TOPICS = 200
+DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024
+DEFAULT_HEARTBEAT_SECONDS = 15.0
+
+
+class RealtimeError(ValueError):
+    """Raised for invalid topics/payloads or exceeded caps."""
+
+
+@dataclass(frozen=True)
+class Event:
+    id: int
+    topic: str
+    type: str
+    data: Any
+    published_at: float  # epoch seconds from the bus clock
+
+
+def format_sse(event: Event) -> str:
+    """Render one event as an SSE frame. Data is single-line JSON, so a
+    payload can never inject extra SSE fields via embedded newlines."""
+    payload = json.dumps(event.data, ensure_ascii=False, separators=(",", ":"))
+    return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"
+
+
+def format_heartbeat() -> str:
+    """SSE comment frame: keeps proxies/browsers from timing the stream
+    out, ignored by EventSource clients."""
+    return ": heartbeat\n\n"
+
+
+class Subscription:
+    """One subscriber's bounded queue for one topic."""
+
+    def __init__(self, bus: "EventBus", topic: str, max_queue: int,
+                 owner_key: Optional[str] = None,
+                 transform: Optional[Callable[[Event], Optional[Event]]] = None
+                 ) -> None:
+        self._bus = bus
+        self.topic = topic
+        self.owner_key = owner_key
+        # Per-subscriber filter/redaction, applied at publish time in
+        # the publisher's thread. Must be fast and never block.
+        self.transform = transform
+        self._queue: "queue.Queue[Event]" = queue.Queue(maxsize=max_queue)
+        self._closed = threading.Event()
+        self.dropped_reason: Optional[str] = None
+
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
+    def get(self, timeout: Optional[float] = None) -> Event:
+        """Next event; raises queue.Empty on timeout, RealtimeError if closed
+        and drained."""
+        while True:
+            if self._closed.is_set() and self._queue.empty():
+                raise RealtimeError(
+                    f"subscription closed ({self.dropped_reason or 'unsubscribed'})"
+                )
+            try:
+                return self._queue.get(timeout=0.05 if timeout is None else min(timeout, 0.05))
+            except queue.Empty:
+                if timeout is not None:
+                    timeout -= 0.05
+                    if timeout <= 0:
+                        raise
+
+    def stream(self, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
+               reauthorize: Optional[Callable[[], bool]] = None,
+               reauthorize_seconds: float = 30.0) -> Iterator[str]:
+        """Yield SSE frames forever (until closed), emitting a heartbeat
+        comment whenever no event arrives within heartbeat_seconds.
+        The HTTP handler writes each yielded string and flushes.
+
+        ``reauthorize`` (Task 74, audit M16) is re-checked every
+        ``reauthorize_seconds`` -- on idle wakes and before delivering
+        an event once due -- and the stream closes when it returns
+        False or raises, so permission tightening, session revocation
+        or deactivation stops an established stream instead of only
+        being checked at subscribe time."""
+        if heartbeat_seconds <= 0:
+            raise RealtimeError("heartbeat_seconds must be > 0")
+        if reauthorize is not None and reauthorize_seconds <= 0:
+            raise RealtimeError("reauthorize_seconds must be > 0")
+        next_check = (time.monotonic() + reauthorize_seconds
+                      if reauthorize is not None else None)
+        last_frame = time.monotonic()
+        while not self.closed:
+            wait = heartbeat_seconds - (time.monotonic() - last_frame)
+            if next_check is not None:
+                wait = min(wait, next_check - time.monotonic())
+            try:
+                event = self.get(timeout=max(wait, 0.01))
+            except queue.Empty:
+                event = None
+            except RealtimeError:
+                return
+            if next_check is not None and time.monotonic() >= next_check:
+                try:
+                    allowed = bool(reauthorize())
+                except Exception:
+                    allowed = False
+                if not allowed:
+                    self.close(reason="reauthorization-failed")
+                    return
+                next_check = time.monotonic() + reauthorize_seconds
+            if event is None:
+                if time.monotonic() - last_frame >= heartbeat_seconds:
+                    last_frame = time.monotonic()
+                    yield format_heartbeat()
+                continue
+            last_frame = time.monotonic()
+            yield format_sse(event)
+
+    def close(self, reason: str = "unsubscribed") -> None:
+        if not self._closed.is_set():
+            self.dropped_reason = reason
+            self._closed.set()
+            self._bus._remove(self)
+
+    def __enter__(self) -> "Subscription":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    # internal: called by bus.publish; False means "queue full, drop me"
+    def _offer(self, event: Event) -> bool:
+        if self._closed.is_set():
+            return False
+        # Each subscriber gets its own copy of the payload.
+        event = Event(id=event.id, topic=event.topic, type=event.type,
+                      data=copy.deepcopy(event.data),
+                      published_at=event.published_at)
+        try:
+            self._queue.put_nowait(event)
+            return True
+        except queue.Full:
+            return False
+
+
+@dataclass
+class PublishResult:
+    delivered: int = 0
+    dropped_slow_consumers: int = 0
+
+
+class EventBus:
+    def __init__(
+        self,
+        *,
+        max_queue: int = DEFAULT_MAX_QUEUE,
+        max_subscribers: int = DEFAULT_MAX_SUBSCRIBERS,
+        max_subscribers_per_user: int = DEFAULT_MAX_SUBSCRIBERS_PER_USER,
+        max_topics: int = DEFAULT_MAX_TOPICS,
+        max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
+        clock=time.time,
+    ) -> None:
+        if (max_queue < 1 or max_subscribers < 1 or max_topics < 1
+                or max_subscribers_per_user < 1):
+            raise RealtimeError("caps must be >= 1")
+        self._max_queue = max_queue
+        self._max_subscribers = max_subscribers
+        self._max_subscribers_per_user = max_subscribers_per_user
+        self._max_topics = max_topics
+        self._max_payload_bytes = max_payload_bytes
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._topics: dict[str, set[Subscription]] = {}
+        # Audit2 Low 9: per-topic sequence, so ID gaps cannot leak
+        # other topics' activity volume to a subscriber.
+        self._topic_ids: dict[str, int] = {}
+        self._subscriber_count = 0
+        self._owner_counts: dict[str, int] = {}
+
+    # -- validation -----------------------------------------------------
+    @staticmethod
+    def validate_topic(topic: str) -> str:
+        if not isinstance(topic, str) or not _TOPIC_RE.match(topic):
+            raise RealtimeError(
+                "topic must match ^[a-z][a-z0-9_.-]{0,127}$ "
+                f"(got {topic!r})"
+            )
+        return topic
+
+    # -- subscribe / unsubscribe ---------------------------------------
+    def subscribe(self, topic: str, owner_key: Optional[str] = None,
+                  transform: Optional[Callable[[Event], Optional[Event]]] = None
+                  ) -> Subscription:
+        self.validate_topic(topic)
+        owner = str(owner_key) if owner_key is not None else None
+        with self._lock:
+            if self._subscriber_count >= self._max_subscribers:
+                raise RealtimeError("subscriber cap reached")
+            if (owner is not None and self._owner_counts.get(owner, 0)
+                    >= self._max_subscribers_per_user):
+                raise RealtimeError("per-user subscriber cap reached")
+            if topic not in self._topics and len(self._topics) >= self._max_topics:
+                raise RealtimeError("topic cap reached")
+            sub = Subscription(self, topic, self._max_queue,
+                               owner_key=owner, transform=transform)
+            self._topics.setdefault(topic, set()).add(sub)
+            self._subscriber_count += 1
+            if owner is not None:
+                self._owner_counts[owner] = \
+                    self._owner_counts.get(owner, 0) + 1
+            return sub
+
+    def close_topic_prefix(self, prefix: str,
+                           reason: str = "permissions-changed") -> int:
+        """Close every subscription on topics starting with ``prefix``.
+
+        Used when a table's permissions change (Task 74): established
+        streams end and clients reconnect through the subscribe-time
+        permission check under the new rules, instead of streaming on
+        under the old ones."""
+        with self._lock:
+            targets = [sub for topic, subs in self._topics.items()
+                       if topic == prefix or topic.startswith(prefix + ".")
+                       for sub in subs]
+        for sub in targets:
+            sub.close(reason=reason)
+        return len(targets)
+
+    def _remove(self, sub: Subscription) -> None:
+        with self._lock:
+            subs = self._topics.get(sub.topic)
+            if subs and sub in subs:
+                subs.discard(sub)
+                self._subscriber_count -= 1
+                if sub.owner_key is not None:
+                    left = self._owner_counts.get(sub.owner_key, 1) - 1
+                    if left > 0:
+                        self._owner_counts[sub.owner_key] = left
+                    else:
+                        self._owner_counts.pop(sub.owner_key, None)
+                if not subs:
+                    del self._topics[sub.topic]
+
+    def subscriber_count(self, topic: Optional[str] = None,
+                         owner_key: Optional[str] = None) -> int:
+        with self._lock:
+            if owner_key is not None:
+                return self._owner_counts.get(str(owner_key), 0)
+            if topic is None:
+                return self._subscriber_count
+            return len(self._topics.get(topic, ()))
+
+    # -- publish ---------------------------------------------------------
+    def publish(self, topic: str, data: Any, event_type: str = "message") -> PublishResult:
+        """Deliver to every subscriber of `topic` only. Never blocks:
+        a subscriber with a full queue is dropped and counted."""
+        self.validate_topic(topic)
+        if not _EVENT_TYPE_RE.match(event_type or ""):
+            raise RealtimeError(f"invalid event_type {event_type!r}")
+        try:
+            encoded = json.dumps(data, ensure_ascii=False,
+                                 allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise RealtimeError(f"payload is not JSON-serializable: {exc}") from exc
+        # Audit2 Low 6: snapshot the payload; later mutation of the
+        # publisher's object must not change queued events, and
+        # subscribers must not share one mutable object.
+        data = json.loads(encoded)
+        if len(encoded.encode("utf-8")) > self._max_payload_bytes:
+            raise RealtimeError("payload exceeds size cap")
+
+        with self._lock:
+            self._topic_ids[topic] = self._topic_ids.get(topic, 0) + 1
+            event = Event(
+                id=self._topic_ids[topic],
+                topic=topic,
+                type=event_type,
+                data=data,
+                published_at=self._clock(),
+            )
+            targets = list(self._topics.get(topic, ()))
+
+        result = PublishResult()
+        for sub in targets:
+            # Per-subscriber filter/redaction (Task 74): the same event
+            # may be delivered whole to an admin, redacted to a member,
+            # or not at all. A transform that raises fails closed --
+            # the event is withheld and the subscription dropped.
+            delivered_event = event
+            if sub.transform is not None:
+                try:
+                    delivered_event = sub.transform(event)
+                except Exception:
+                    sub.close(reason="filter-error")
+                    continue
+                if delivered_event is None:
+                    continue
+            if sub._offer(delivered_event):
+                result.delivered += 1
+            elif not sub.closed:
+                # Slow consumer: drop the subscription, keep everyone else.
+                sub.close(reason="slow-consumer")
+                result.dropped_slow_consumers += 1
+        return result

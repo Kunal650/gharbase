@@ -1,0 +1,815 @@
+"""Honest board, generated from public data — Wave 6, Task 43.
+
+The board numbers are folded, on every request, from two hash-chained
+append-only files shipped in ``public/``:
+
+- ``ledger.jsonl``     one entry per task EVENT (PASS/REWORK/...),
+                       folded to standing counts + category progress
+                       (Task 9 / Task 32 semantics).
+- ``open-books.jsonl`` one entry per money/user movement; users,
+                       revenue and cost are derived from it (Task 32
+                       semantics) — there is no parameter, flag or
+                       constant anywhere in this module by which a
+                       typed users/revenue/cost number could reach
+                       the board.
+
+Honesty rules enforced here:
+
+- Both hash chains are verified before any number is derived. A
+  tampered, reordered or semantically invalid file makes the board
+  *unavailable*: every numeric field is ``null`` and the response says
+  which file broke and why. Numbers are never invented, and a broken
+  source is never silently shown as zero.
+- Honest limit (audit2 M10): a hash chain alone cannot detect tail
+  truncation or a whole-chain rewrite — both verify internally. When
+  ``HEAD-ANCHORS.json`` is present beside the sources, its recorded
+  heads/counts are checked and a mismatch makes the board unavailable;
+  that detects truncation/rewrite only against an anchor committed
+  earlier (git history). With no anchor file, truncation is
+  undetectable here and this module does not claim otherwise.
+- A missing file is likewise unavailable, not zero. The only honest
+  zero state is data that says so: an empty ledger (0 tasks) plus an
+  open-books file whose opening entry records revenue/cost/users 0.
+- ``source`` is ``"ledger+open-books"`` and ``generated`` is true only
+  when the figures really were folded from the files just now. There
+  is no placeholder path left in the app.
+
+This module only reads. Appending ledger/books entries stays with the
+transparency tooling (``tools/ledger.py`` and the Task 32 open-books
+module). Stdlib only, offline.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+TOTAL_TASKS = 10_000
+GENESIS_HASH = "0" * 64
+
+# Locked decomposition (PROJECT.md, verified Wave 1 Task 3). Sums to 10,000.
+CATEGORY_BUDGETS = {
+    "Core platform": 1200,
+    "Auth & security": 800,
+    "Database & query layer": 1000,
+    "Storage & files": 600,
+    "Realtime, queues, cron, functions": 1000,
+    "Dashboard, Hindi UX, accessibility": 800,
+    "SDKs": 1000,
+    "Templates & example apps": 800,
+    "Docs, tutorials, translations": 1000,
+    "Tests, fuzzing, security audits": 1000,
+    "Deploy, backup, migration, ops": 800,
+}
+assert sum(CATEGORY_BUDGETS.values()) == TOTAL_TASKS
+
+LEDGER_FILENAME = "ledger.jsonl"
+BOOKS_FILENAME = "open-books.jsonl"
+ANCHOR_FILENAME = "HEAD-ANCHORS.json"
+# Task 48 legacy seed (audit2 M11): seq 1-40 PASS-only, grandfathered.
+_LEGACY_SEED_MAX_SEQ = 40
+_LEGACY_SEED_MARKER = "Seeded retroactively at Task 48"
+
+# Default: the public/ directory shipped beside the package in the repo.
+# If the package is installed without it, the board honestly reports
+# the files as missing instead of showing remembered numbers.
+DEFAULT_PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
+
+_EVENTS = {"ASSIGNED", "DELIVERED", "PASS", "REWORK", "REJECT",
+           "BLOCKED", "CORRECTION"}
+_VERDICTS = {"PASS", "REWORK", "REJECT"}
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+_BOOK_TYPES = {"opening", "revenue", "cost", "user"}
+_BOOK_CATEGORIES = {
+    "opening": {"opening"},
+    "revenue": {"setup-service", "support", "donation", "other"},
+    "cost": {"hosting", "domain", "tools", "other"},
+    "user": {"users"},
+}
+_ANON_RE = re.compile(
+    r"^(Customer|Donor|User) #\d+( \([A-Za-z0-9 ,\-]{1,40}\))?$")
+_COMPANY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&\-]{1,59}$")
+_USER_RE = re.compile(r"^User #\d+$")
+
+
+class BoardSourceError(Exception):
+    """A board source file is missing or corrupt. Carries a stable
+    ``code`` and the bare ``filename`` (never a filesystem path, so the
+    public endpoint leaks nothing about the host layout)."""
+
+    def __init__(self, code: str, filename: str, detail: str):
+        super().__init__(detail)
+        self.code = code
+        self.filename = filename
+        self.detail = detail
+
+
+def _missing(filename: str) -> BoardSourceError:
+    return BoardSourceError(
+        "board_source_missing", filename,
+        f"{filename} is missing — board figures cannot be generated, "
+        "so none are shown (missing is not zero)")
+
+
+def _corrupt(filename: str, detail: str) -> BoardSourceError:
+    return BoardSourceError("board_source_corrupt", filename, detail)
+
+
+# --------------------------------------------------------------------------
+# Reading + hash-chain verification (same scheme as Task 9 / Task 32)
+# --------------------------------------------------------------------------
+
+def _canonical(entry: dict) -> str:
+    return json.dumps(entry, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False)
+
+
+def _strict_loads(line: str):
+    """Audit2 Low 10: duplicate keys / NaN / Infinity are corrupt."""
+    def no_dupes(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate key")
+            obj[key] = value
+        return obj
+    def no_constant(name):
+        raise ValueError("non-standard JSON number")
+    try:
+        return json.loads(line, object_pairs_hook=no_dupes,
+                          parse_constant=no_constant)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None
+
+
+# Audit2 Low 17: the runtime board must reject what the tooling
+# rejects. Secret/PII shapes (subset mirroring tools/scanner.py +
+# tools/open_books.py); matched values are never echoed in details.
+_SECRET_SHAPES = [
+    re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
+               r"|\bgithub_pat_[A-Za-z0-9_]{22,}\b"),
+    re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
+               r"\.[A-Za-z0-9_\-]{10,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
+    re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
+    re.compile(r"\b[2-9][0-9]{3} [0-9]{4} [0-9]{4}\b"),
+    re.compile(r"(?<!\d)(?:\+91[\s\-]?)?[6-9][0-9]{9}(?!\d)"),
+    re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"(?<!\d)\d{11,}(?!\d)"),
+]
+# Demo fixture phones the tooling allowlists exactly (templates seed).
+_FIXTURE_PHONES = {"9000000002", "9000000011", "9000000012",
+                   "9000000013", "9000000021", "9000000022",
+                   "9000000031", "9000000032", "9876543210"}
+
+
+def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
+    def walk(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for v in value.values():
+                yield from walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                yield from walk(v)
+    for key, value in entry.items():
+        if key in ("hash", "prev_hash"):
+            continue
+        for text in walk(value):
+            for shape in _SECRET_SHAPES:
+                for m in shape.finditer(text):
+                    digits = re.sub(r"\D", "", m.group(0))
+                    if digits in _FIXTURE_PHONES:
+                        continue
+                    if m.group(0).rsplit("@", 1)[-1].lower() in (
+                            "example.com", "example.org", "example.net",
+                            "example.in", "example.invalid"):
+                        continue
+                    raise _corrupt(
+                        filename,
+                        f"{where}: entry text matches a secret/PII "
+                        "shape the tooling scanner blocks")
+
+
+def _entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "hash"}
+    return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()
+
+
+def _read_entries(path: Path, filename: str) -> list[dict]:
+    if not path.is_file():
+        raise _missing(filename)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise _corrupt(filename,
+                       f"{filename} cannot be read ({exc.strerror or exc})"
+                       ) from exc
+    entries = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            raise _corrupt(filename,
+                           f"{filename}:{line_no}: blank line in JSONL")
+        try:
+            obj = _strict_loads(line)
+        except ValueError as exc:
+            raise _corrupt(
+                filename,
+                f"{filename}:{line_no}: invalid JSON") from exc
+        if not isinstance(obj, dict):
+            raise _corrupt(filename,
+                           f"{filename}:{line_no}: line is not a JSON object")
+        entries.append(obj)
+    return entries
+
+
+def _verify_chain(entries: list[dict], prefix: str, filename: str) -> None:
+    prev_hash = GENESIS_HASH
+    for i, entry in enumerate(entries, start=1):
+        where = f"{filename} entry {i} ({entry.get('entry_id', '?')})"
+        if type(entry.get("seq")) is not int or entry.get("seq") != i:
+            raise _corrupt(
+                filename,
+                f"{where}: seq is {entry.get('seq')!r}, expected {i} "
+                "(line deleted, inserted, or reordered?)")
+        if entry.get("entry_id") != f"{prefix}-{i:06d}":
+            raise _corrupt(filename,
+                           f"{where}: entry_id does not match seq {i}")
+        if entry.get("prev_hash") != prev_hash:
+            raise _corrupt(
+                filename,
+                f"{where}: prev_hash mismatch — an earlier entry was "
+                "edited or removed")
+        if entry.get("hash") != _entry_hash(entry):
+            raise _corrupt(
+                filename,
+                f"{where}: hash mismatch — this entry was edited after "
+                "it was appended (tampered ledger/books are reported, "
+                "never folded into numbers)")
+        prev_hash = entry["hash"]
+
+
+def _check_date(value: object, filename: str, where: str) -> str:
+    if not isinstance(value, str) or not _DATE_RE.match(value):
+        raise _corrupt(filename, f"{where}: date must be YYYY-MM-DD")
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise _corrupt(filename,
+                       f"{where}: date is not a real date") from None
+    return value
+
+
+# --------------------------------------------------------------------------
+# Task ledger folding (Task 9 semantics; corrections can move count down)
+# --------------------------------------------------------------------------
+
+def _fold_ledger(entries: list[dict]) -> dict:
+    _verify_chain(entries, "L", LEDGER_FILENAME)
+    tasks: dict[int, dict] = {}
+    by_id: dict[str, dict] = {}
+    for entry in entries:
+        where = f"{LEDGER_FILENAME} entry {entry.get('entry_id', '?')}"
+        task_id = entry.get("task_id")
+        if (not isinstance(task_id, int) or isinstance(task_id, bool)
+                or not 1 <= task_id <= TOTAL_TASKS):
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: task_id must be int "
+                           f"1..{TOTAL_TASKS}")
+        event = entry.get("event")
+        if event not in _EVENTS:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: event must be one of "
+                           f"{sorted(_EVENTS)}")
+        _check_date(entry.get("date_ist") or entry.get("date"),
+                    LEDGER_FILENAME, where)
+        category = entry.get("category")
+        if category is not None and category not in CATEGORY_BUDGETS:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: category is not in the locked decomposition")
+        # Low 17 alignment with tools/ledger.py _validate_fields.
+        _scan_entry_text(entry, LEDGER_FILENAME, where)
+        if entry.get("boss") != "Muse":
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: boss must be Muse")
+        for field_name in ("wave", "attempt"):
+            v = entry.get(field_name)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: {field_name} must be int >= 1")
+        if event in ("REWORK", "REJECT", "BLOCKED", "CORRECTION") and \
+                not str(entry.get("reason") or "").strip():
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: {event} requires a reason")
+        if event == "ASSIGNED":
+            for req in ("role", "brief", "category"):
+                if not str(entry.get(req) or "").strip():
+                    raise _corrupt(LEDGER_FILENAME,
+                                   f"{where}: ASSIGNED requires {req}")
+        if entry.get("brief") is not None and \
+                len(str(entry["brief"])) > 280:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: brief must be <= 280 chars")
+        if event in ("DELIVERED", "PASS") and not entry.get("artifact"):
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: {event} requires artifact")
+        task = tasks.setdefault(task_id, {
+            "state": "RUNNING", "category": None, "assigned": False,
+            "first_verdict": None, "first_verdict_attempt": None})
+        if category and task["category"] is None:
+            task["category"] = category
+        if category and task["category"] != category:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: task {task_id}: category changed "
+                           "— budget integrity (audit2 M11)")
+        legacy_seed = (
+            event == "PASS"
+            and entry.get("seq", 10**9) <= _LEGACY_SEED_MAX_SEQ
+            and task_id <= _LEGACY_SEED_MAX_SEQ
+            and _LEGACY_SEED_MARKER in str(entry.get("source_check") or ""))
+        if event in ("DELIVERED", "BLOCKED") or event in _VERDICTS:
+            if not task["assigned"] and not legacy_seed:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: {event} "
+                               "without a prior ASSIGNED entry "
+                               "(audit2 M11)")
+            if task["state"] == "PASS" and event != "PASS":
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: {event} after "
+                               "PASS — only CORRECTION may revise it")
+        attempt = entry.get("attempt")
+        if event in ("ASSIGNED", "DELIVERED"):
+            if task["state"] == "PASS":
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: {event} after "
+                               "PASS — a passed task is closed")
+            if event == "ASSIGNED":
+                task["assigned"] = True
+            task["state"] = "RUNNING"
+        elif event in _VERDICTS or event == "BLOCKED":
+            if event == "PASS" and task["state"] == "PASS":
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: task {task_id}: second PASS "
+                               "while already PASS — a task counts "
+                               "exactly once")
+            if event in _VERDICTS and task["first_verdict"] is None:
+                task["first_verdict"] = event
+                task["first_verdict_attempt"] = attempt
+            task["state"] = event
+        elif event == "CORRECTION":
+            target = by_id.get(str(entry.get("corrects")))
+            if target is None:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: corrects "
+                               f"{entry.get('corrects')} which does not "
+                               "exist (or does not come before it)")
+            if target.get("task_id") != task_id:
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: correction task_id mismatch")
+            revised = entry.get("revised_verdict")
+            if revised == "PASS":
+                raise _corrupt(LEDGER_FILENAME,
+                               f"{where}: CORRECTION cannot create a "
+                               "PASS (audit2 M11)")
+            if revised is not None:
+                if target.get("event") not in _VERDICTS | {"BLOCKED"}:
+                    raise _corrupt(LEDGER_FILENAME,
+                                   f"{where}: revised_verdict on a "
+                                   "non-verdict entry")
+                if revised not in _VERDICTS | {"BLOCKED"}:
+                    raise _corrupt(LEDGER_FILENAME,
+                                   f"{where}: revised_verdict invalid")
+                task["state"] = revised  # count can move down. The point.
+        by_id[entry["entry_id"]] = entry
+
+    by_state = {"PASS": 0, "RUNNING": 0, "REWORK": 0, "REJECT": 0,
+                "BLOCKED": 0}
+    category_passed = {c: 0 for c in CATEGORY_BUDGETS}
+    uncategorised_passed = 0
+    first_verdicts = first_attempt_passes = 0
+    for task in tasks.values():
+        by_state[task["state"]] += 1
+        if task["state"] == "PASS" and task["category"] in category_passed:
+            category_passed[task["category"]] += 1
+        elif task["state"] == "PASS":
+            # Pre-tooling seed entries (Wave 1) recorded before categories
+            # were assigned: shown openly, never silently allocated.
+            uncategorised_passed += 1
+        if task["first_verdict"] is not None:
+            first_verdicts += 1
+            if (task["first_verdict"] == "PASS"
+                    and task["first_verdict_attempt"] == 1):
+                first_attempt_passes += 1
+    for category, budget in CATEGORY_BUDGETS.items():
+        if category_passed[category] > budget:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"category {category!r} has "
+                           f"{category_passed[category]} standing PASS "
+                           f"over its budget {budget} (audit2 M11)")
+    return {
+        "passed": by_state["PASS"],
+        "running": by_state["RUNNING"],
+        "rework": by_state["REWORK"],
+        "rejected": by_state["REJECT"],
+        "blocked": by_state["BLOCKED"],
+        "tasks_seen": len(tasks),
+        "first_attempt_pass_rate": (
+            first_attempt_passes / first_verdicts if first_verdicts else None),
+        "category_passed": category_passed,
+        "uncategorised_passed": uncategorised_passed,
+    }
+
+
+# --------------------------------------------------------------------------
+# Open books folding (Task 32 semantics; users/revenue/cost derived only)
+# --------------------------------------------------------------------------
+
+def _fold_books(entries: list[dict]) -> dict:
+    _verify_chain(entries, "B", BOOKS_FILENAME)
+    if not entries:
+        raise _corrupt(
+            BOOKS_FILENAME,
+            f"{BOOKS_FILENAME} is empty — the opening ₹0/₹0 entry is "
+            "required so the books are never blank or ambiguous; an "
+            "empty file is corrupt, not a zero state")
+    by_id: dict[str, dict] = {}
+    seen_users: set[str] = set()
+    effective: dict[str, int] = {}
+    revenue = cost = 0
+    for entry in entries:
+        where = f"{BOOKS_FILENAME} entry {entry.get('entry_id', '?')}"
+        _check_date(entry.get("date"), BOOKS_FILENAME, where)
+        _scan_entry_text(entry, BOOKS_FILENAME, where)
+        allowed = {"date", "type", "amount_paise", "category",
+                   "counterparty", "note", "corrects", "approved_by",
+                   "seq", "entry_id", "prev_hash", "hash"}
+        if set(entry) - allowed:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: unknown field(s) present")
+        note = entry.get("note")
+        if not isinstance(note, str) or not note.strip() or \
+                "\n" in note or len(note) > 280:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: note required, one line, <=280")
+        typ = entry.get("type")
+        if typ not in _BOOK_TYPES:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: type must be one of "
+                           f"{sorted(_BOOK_TYPES)}")
+        amount = entry.get("amount_paise")
+        if not isinstance(amount, int) or isinstance(amount, bool):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: amount_paise must be an integer "
+                           f"number of paise")
+        if entry.get("category") not in _BOOK_CATEGORIES[typ]:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: category is not allowed for this type")
+        counterparty = entry.get("counterparty")
+        if not isinstance(counterparty, str) or not counterparty.strip():
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: counterparty is required (anonymised)")
+        if typ == "opening" and counterparty != "none":
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: opening counterparty must be 'none'")
+        if typ == "user" and not _USER_RE.match(counterparty):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: user counterparty must be "
+                           "anonymised as 'User #N'")
+        if typ == "revenue" and not _ANON_RE.match(counterparty):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: revenue counterparty must be "
+                           "anonymised as 'Customer #N' or 'Donor #N'")
+        if typ == "cost" and not _COMPANY_RE.match(counterparty):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: cost counterparty must be a "
+                           "service/company name only")
+        corrects = entry.get("corrects")
+        if typ in ("opening", "user") and amount != 0:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: {typ} entries carry amount_paise 0, "
+                           f"got {amount}")
+        if typ != "cost" and entry.get("approved_by") is not None:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: approved_by is only for cost")
+        if corrects is not None and not (
+                isinstance(corrects, str)
+                and re.fullmatch(r"B-\d{6}", corrects)):
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: corrects must be an entry_id")
+        if typ in ("revenue", "cost"):
+            if corrects is None and amount <= 0:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: {typ} amount_paise must be > 0, "
+                               f"got {amount} (a zero/negative movement "
+                               "is a correction: set corrects)")
+            if corrects is not None and amount == 0:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: a correction must move the total")
+            if corrects is not None and amount > 0:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: a correction may only reduce/"
+                               "reverse, never inflate (audit2 M12)")
+            if typ == "cost" and entry.get("approved_by") != "Kunal":
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: every cost entry requires "
+                               "approved_by='Kunal' (₹0-budget rule)")
+        if corrects is not None:
+            target = by_id.get(str(corrects))
+            if target is None:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: corrects does not exist "
+                               "(or does not come before it)")
+            if target.get("type") != typ:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: correction type does not match "
+                               "the corrected entry's type")
+            if target.get("corrects") is not None:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: corrects a correction — "
+                               "correct the original (audit2 M12)")
+            if typ in ("revenue", "cost"):
+                effective[str(corrects)] = effective.get(
+                    str(corrects), target["amount_paise"]) + amount
+                if effective[str(corrects)] < 0:
+                    raise _corrupt(BOOKS_FILENAME,
+                                   f"{where}: cumulative corrections "
+                                   "exceed the corrected entry")
+        if typ == "user":
+            canon = f"User #{int(counterparty.split('#')[1])}"
+            if canon in seen_users:
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: user already counted "
+                               "— one entry per evidenced user")
+            seen_users.add(canon)
+        if typ == "revenue":
+            revenue += amount
+        elif typ == "cost":
+            cost += amount
+        if revenue < 0 or cost < 0:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: cumulative revenue/cost went "
+                           "negative — a correction cannot exceed what "
+                           "was recorded")
+        by_id[entry["entry_id"]] = entry
+    if entries[0].get("type") != "opening":
+        raise _corrupt(BOOKS_FILENAME,
+                       f"{BOOKS_FILENAME}: first entry must be the "
+                       "opening ₹0/₹0 entry")
+    if sum(1 for e in entries if e.get("type") == "opening") != 1:
+        raise _corrupt(BOOKS_FILENAME,
+                       f"{BOOKS_FILENAME}: exactly one opening entry "
+                       "is allowed")
+    return {
+        "revenue_paise": revenue,
+        "cost_paise": cost,
+        "net_paise": revenue - cost,
+        "users": len(seen_users),
+    }
+
+
+def format_inr(paise: int) -> str:
+    """Integer paise -> '₹0', '₹2,999', '₹1,499.50', '-₹500'."""
+    sign = "-" if paise < 0 else ""
+    rupees, rem = divmod(abs(paise), 100)
+    if rem:
+        return f"{sign}₹{rupees:,}.{rem:02d}"
+    return f"{sign}₹{rupees:,}"
+
+
+# --------------------------------------------------------------------------
+# The board itself
+# --------------------------------------------------------------------------
+
+def _check_anchor(base: Path, ledger_entries: list[dict],
+                  book_entries: list[dict]) -> None:
+    """HEAD-ANCHORS.json mismatch = unavailable (audit2 M10).
+
+    Missing anchor is not an error (temp/partial dirs), but then tail
+    truncation is undetectable — the module docstring says so plainly
+    instead of claiming detection it cannot do."""
+    path = base / ANCHOR_FILENAME
+    if not path.is_file():
+        return
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
+        raise _corrupt(ANCHOR_FILENAME,
+                       f"{ANCHOR_FILENAME} cannot be parsed ({exc})")
+    for name, entries in (("ledger", ledger_entries),
+                          ("open-books", book_entries)):
+        want = {"entries": len(entries),
+                "head": entries[-1]["hash"] if entries else GENESIS_HASH}
+        if not isinstance(doc, dict) or doc.get(name) != want:
+            raise _corrupt(
+                ANCHOR_FILENAME,
+                f"{ANCHOR_FILENAME}: {name} anchor does not match the "
+                "current chain head/count — truncated, rewritten, or "
+                "appended without regenerating anchors")
+
+
+def _unavailable(exc: BoardSourceError) -> dict:
+    """Honest failure shape: status + reason, every number null.
+
+    ``tasks_total`` is null too: even the denominator is not dressed up
+    as data when the sources cannot be verified.
+    """
+    return {
+        "status": "unavailable",
+        "generated": False,
+        "source": "unavailable",
+        "error": {"code": exc.code, "file": exc.filename,
+                  "detail": exc.detail},
+        "tasks_passed": None,
+        "tasks_total": None,
+        "tasks_running": None,
+        "tasks_rework": None,
+        "tasks_rejected": None,
+        "tasks_blocked": None,
+        "first_attempt_pass_rate": None,
+        "categories": None,
+        "uncategorised_passed": None,
+        "users": None,
+        "revenue_paise": None,
+        "cost_paise": None,
+        "net_paise": None,
+        "revenue_inr": None,
+        "cost_inr": None,
+        "ledger_entries": None,
+        "ledger_head": None,
+        "books_entries": None,
+        "books_head": None,
+        "updated": None,
+        "note_hi": ("बोर्ड के आंकड़े अभी नहीं बन पाए — स्रोत फ़ाइल "
+                    "गायब या खराब है। झूठा नंबर दिखाने से अच्छा है "
+                    "कोई नंबर न दिखाना।"),
+        "note_hinglish": ("Board ke aankde abhi nahi ban paye — source "
+                          "file gayab ya kharab hai. Jhootha number "
+                          "dikhane se achha hai koi number na dikhana."),
+        "note_en": ("Board figures could not be generated — a source "
+                    "file is missing or corrupt. No numbers are shown "
+                    "rather than invented ones."),
+    }
+
+
+def build_board(public_dir: str | Path | None = None) -> dict:
+    """Fold ``public/ledger.jsonl`` + ``public/open-books.jsonl`` now.
+
+    Never raises for missing/corrupt sources: returns the unavailable
+    shape above so the API and dashboard can say so honestly.
+    """
+    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    try:
+        ledger_entries = _read_entries(base / LEDGER_FILENAME,
+                                       LEDGER_FILENAME)
+        counts = _fold_ledger(ledger_entries)
+        book_entries = _read_entries(base / BOOKS_FILENAME, BOOKS_FILENAME)
+        books = _fold_books(book_entries)
+        _check_anchor(base, ledger_entries, book_entries)
+    except BoardSourceError as exc:
+        return _unavailable(exc)
+
+    updated = max(
+        [str(e.get("date_ist") or e.get("date") or "")
+         for e in ledger_entries]
+        + [str(e.get("date") or "") for e in book_entries],
+        default="") or None
+    return {
+        "status": "ok",
+        "generated": True,
+        "source": "ledger+open-books",
+        "error": None,
+        "tasks_passed": counts["passed"],
+        "tasks_total": TOTAL_TASKS,
+        "tasks_running": counts["running"],
+        "tasks_rework": counts["rework"],
+        "tasks_rejected": counts["rejected"],
+        "tasks_blocked": counts["blocked"],
+        "first_attempt_pass_rate": counts["first_attempt_pass_rate"],
+        "categories": [
+            {"category": category,
+             "passed": counts["category_passed"][category],
+             "budget": budget}
+            for category, budget in CATEGORY_BUDGETS.items()
+        ],
+        "uncategorised_passed": counts["uncategorised_passed"],
+        "users": books["users"],
+        "revenue_paise": books["revenue_paise"],
+        "cost_paise": books["cost_paise"],
+        "net_paise": books["net_paise"],
+        # Rupees derived from paise (dashboard convenience); paise above
+        # is the exact figure. Integer when whole rupees.
+        "revenue_inr": (books["revenue_paise"] // 100
+                        if books["revenue_paise"] % 100 == 0
+                        else books["revenue_paise"] / 100),
+        "cost_inr": (books["cost_paise"] // 100
+                     if books["cost_paise"] % 100 == 0
+                     else books["cost_paise"] / 100),
+        "ledger_entries": len(ledger_entries),
+        "ledger_head": (ledger_entries[-1]["hash"][:12]
+                        if ledger_entries else None),
+        "books_entries": len(book_entries),
+        "books_head": book_entries[-1]["hash"][:12],
+        "updated": updated,
+        "note_hi": ("ये आंकड़े public/ledger.jsonl और "
+                    "public/open-books.jsonl से अभी-अभी बने हैं — "
+                    "हाथ से लिखे नहीं हैं। शून्य मतलब शून्य।"),
+        "note_hinglish": ("Ye aankde public/ledger.jsonl aur "
+                          "public/open-books.jsonl se abhi-abhi bane "
+                          "hain — haath se likhe nahi hain. Zero matlab "
+                          "zero."),
+        "note_en": ("Generated just now from public/ledger.jsonl + "
+                    "public/open-books.jsonl — never hand-typed. "
+                    "Zero means zero."),
+    }
+
+
+def render_board_md(board: dict) -> str:
+    """BOARD.md text for an ``ok`` board (same numbers as the API).
+
+    Refuses an unavailable board: a corrupt source generates nothing.
+    """
+    if board.get("status") != "ok":
+        detail = (board.get("error") or {}).get("detail", "unavailable")
+        raise BoardSourceError(
+            (board.get("error") or {}).get("code", "board_source_corrupt"),
+            (board.get("error") or {}).get("file", LEDGER_FILENAME),
+            f"refusing to render BOARD.md: {detail}")
+    passed, total = board["tasks_passed"], board["tasks_total"]
+    pct = passed / total * 100 if total else 0.0
+    pct_str = ("%.4f" % pct).rstrip("0").rstrip(".") + "%"
+    rate = board["first_attempt_pass_rate"]
+    rate_str = "— (no verdicts yet)" if rate is None else f"{rate * 100:.1f}%"
+    lines = [
+        "# Honest Board — 10,000 Agents, Ek Cloud (GharBase)",
+        "",
+        f"**{passed:,} / {total:,} tasks passed ({pct_str}) · "
+        f"{board['users']} users · "
+        f"Revenue {format_inr(board['revenue_paise'])} · "
+        f"Cost {format_inr(board['cost_paise'])}**",
+        "",
+        f"Running now: {board['tasks_running']} · "
+        f"Rework: {board['tasks_rework']} · "
+        f"Rejected: {board['tasks_rejected']} · "
+        f"Blocked: {board['tasks_blocked']}",
+        f"First-attempt pass rate: {rate_str}",
+        f"Money: revenue {format_inr(board['revenue_paise'])} · "
+        f"cost {format_inr(board['cost_paise'])} · net "
+        f"{format_inr(board['net_paise'])} · users {board['users']} "
+        "(all derived from `open-books.jsonl`, never typed)",
+        f"Updated: {board['updated']} (IST) · Sources: `ledger.jsonl` "
+        f"({board['ledger_entries']} entries, head "
+        f"`{board['ledger_head'] or 'none'}`) + `open-books.jsonl` "
+        f"({board['books_entries']} entries, head `{board['books_head']}`)",
+        "",
+        "10,000 = total specialist agent-tasks in a public ledger, run in "
+        "waves under Muse as boss — not 10,000 agents at once. A task "
+        "counts only after boss verification (PASS). REWORK, REJECT and "
+        "BLOCKED stay visible; corrections are new entries and can move "
+        "the count down. Users are evidenced real external users only "
+        "(one anonymised `User #N` open-books entry each); customers are "
+        "not counted as users. Zeros are shown as zeros. No income is "
+        "promised.",
+        "",
+        "## Category progress",
+        "",
+        "| Category | Passed | Budget |",
+        "|---|---:|---:|",
+    ]
+    for row in board["categories"]:
+        lines.append(f"| {row['category']} | {row['passed']} "
+                     f"| {row['budget']:,} |")
+    if board["uncategorised_passed"]:
+        lines.append("| Uncategorised (pre-tooling seed entries) | "
+                     f"{board['uncategorised_passed']} | — |")
+    lines += [
+        "",
+        "_Generated from `ledger.jsonl` + `open-books.jsonl` by "
+        "`gharbase/board.py` (the same code behind `GET /api/v1/board`) "
+        "— do not hand-edit. Every number above is folded from those "
+        "two hash-chained files; there is no input for a typed number._",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def load_books_totals(path: str | Path) -> dict:
+    """Validate an open-books file and return derived totals.
+
+    Raises BoardSourceError if missing/corrupt. Used by
+    tools/build_public.py so BOARD.md/LEDGER.md money figures come
+    from the same folding as GET /api/v1/board.
+    """
+    entries = _read_entries(Path(path), BOOKS_FILENAME)
+    totals = _fold_books(entries)
+    totals["entries"] = len(entries)
+    totals["head"] = entries[-1]["hash"][:12]
+    return totals

@@ -1,0 +1,99 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real student, teacher, or school. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली विद्यार्थी, शिक्षक या स्कूल नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "attendance_register": [
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher 1 (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "present",
+        "student_id": 1
+      },
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher 1 (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "absent",
+        "student_id": 2
+      },
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher 2 (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "late",
+        "student_id": 3
+      },
+      {
+        "attendance_date": "2026-12-26T08:00:00+05:30",
+        "marked_by": "Demo Teacher 2 (nakli)",
+        "note": "Demo entry — nakli",
+        "status": "half_day",
+        "student_id": 4
+      }
+    ],
+    "class_groups": [
+      {
+        "class_code": "DEMO-5A",
+        "class_name": "Class 5 (Demo)",
+        "class_teacher": "Demo Teacher 1 (nakli)",
+        "is_active": true,
+        "section": "A"
+      },
+      {
+        "class_code": "DEMO-8B",
+        "class_name": "Class 8 (Demo)",
+        "class_teacher": "Demo Teacher 2 (nakli)",
+        "is_active": true,
+        "section": "B"
+      }
+    ],
+    "leave_requests": [
+      {
+        "decided_by": "Demo Admin (nakli)",
+        "from_date": "2026-12-26T00:00:00+05:30",
+        "guardian_phone": "9000000021",
+        "reason_category": "sick",
+        "status": "approved",
+        "student_id": 2,
+        "to_date": "2026-12-27T00:00:00+05:30"
+      },
+      {
+        "from_date": "2027-01-02T00:00:00+05:30",
+        "guardian_phone": "9000000022",
+        "reason_category": "family",
+        "status": "pending",
+        "student_id": 4,
+        "to_date": "2027-01-03T00:00:00+05:30"
+      }
+    ],
+    "students": [
+      {
+        "admission_no": "DEMO-2026-001",
+        "class_group_id": 1,
+        "full_name": "Aarav Sharma (Demo)",
+        "is_active": true
+      },
+      {
+        "admission_no": "DEMO-2026-002",
+        "class_group_id": 1,
+        "full_name": "Priya Verma (Demo)",
+        "is_active": true
+      },
+      {
+        "admission_no": "DEMO-2026-003",
+        "class_group_id": 2,
+        "full_name": "Kabir Singh (Demo)",
+        "is_active": true
+      },
+      {
+        "admission_no": "DEMO-2026-004",
+        "class_group_id": 2,
+        "full_name": "Meera Gupta (Demo)",
+        "is_active": true
+      }
+    ]
+  },
+  "template": "school-attendance"
+}

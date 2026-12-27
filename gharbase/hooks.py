@@ -1,0 +1,425 @@
+"""GharBase hooks: admin-registered row-event functions (Task 109).
+
+A hook is a Python function the *operator* registers in code, in the
+same trust class as a registered job (jobs.py). When a row is created,
+updated or deleted through the app, matching hooks are called with a
+copy of the event AFTER the write has committed and after realtime
+subscribers were notified.
+
+Security rules (the whole point of this module):
+- Registration is code-only. There is no HTTP route, no dashboard
+  field, no database row and no config value that can name or supply
+  hook code. No eval/exec, no shell, no user code upload, no import
+  by string name. If it is not a callable handed in by the operator's
+  own Python process, it does not run.
+- Hooks run after-commit and cannot veto, roll back or mutate the
+  write. The return value is ignored. A hook that needs to change
+  data must do it through the normal TableAPI with its own actor, so
+  permissions, owner rules and audit still apply.
+- Each hook gets its own deep copy of the event; mutating it affects
+  nobody. Oversized rows are replaced by a minimal ``{"id": ...}``
+  receipt with ``row_truncated`` set, never copied unbounded.
+- Failure isolation: an exception, a timeout or a busy pool in one
+  hook never fails the request, never blocks the other hooks, and
+  never undoes the row write. dispatch() itself never raises.
+- Per-hook order: events for one hook run serially in dispatch
+  order (one FIFO worker per hook; different hooks run in
+  parallel up to ``max_concurrent``). A timed-out hook is the one
+  exception -- its zombie thread cannot be killed, so the next
+  event may start while the zombie still runs.
+- Timeout is a wall-time cap enforced by joining a daemon thread.
+  A Python thread cannot be forcibly killed (same honest limit as
+  jobs): a timed-out hook may keep running and may still produce
+  side effects. Timed-out threads are tracked as zombies and counted
+  in stats(); at most ``max_concurrent`` hooks run at once and extra
+  dispatches are recorded as ``skipped_busy`` instead of queueing
+  unbounded work behind a stuck hook.
+- Recursion guard (Audit3 H-2): dispatch carries a depth token --
+  in the event payload (``depth``), in a contextvar the hook thread
+  runs under, and as an explicit ``dispatch(..., depth=...)``
+  argument. A dispatch at depth >= 1 (a hook writing a row, which
+  would dispatch again) is recorded ``skipped_recursion`` and no
+  hook runs. A hook that spawns its own thread must carry the token
+  across (``contextvars.copy_context().run(...)`` or pass
+  ``depth=event["depth"] + 1``); a plain new thread, another process,
+  or a loop back through HTTP/TableAPI from outside the hook's
+  context is NOT stopped by construction -- operator code is trusted
+  and can always write rows. What bounds those paths is the global
+  in-flight budget: at most ``max_concurrent`` dispatches may be in
+  flight at once registry-wide, extras are ``skipped_busy`` instead
+  of queueing, so simultaneous nesting cannot grow without bound.
+- Actor + writer-view payload (Audit3 H-3): ``dispatch(...,
+  actor=...)`` puts the triggering actor id in the event, the result
+  and the audit record. The row is the *writer's* view: a member
+  write carries no hidden columns, but an ADMIN write includes
+  hidden columns and ``owner_id``, and every subscribed hook sees
+  them. Hooks are operator-trusted, so this is not escalation, but
+  never forward event rows to members/public tables. A drop-box
+  (write-without-read) insert returns only a minimal
+  ``{id, owner_id}`` receipt, so hooks on such tables get no row
+  data beyond that receipt.
+- Not persisted (Audit3 H-4): registration is code-only and the
+  registry is in-memory, empty by default. Backups contain no hook
+  definitions, so a restore cannot resurrect a poisoned hook -- and
+  hooks silently vanish on restart/restore unless the embedding
+  process re-registers them. After a restart or restore, check
+  ``hooks_registered`` in the admin health answer; 0 means none are
+  running, whatever ran before.
+- Audit: every dispatch result is handed to ``audit_fn`` as
+  name/event/table/row_id/actor/depth/status/duration/error-type
+  only. Row contents are never audited, logged or kept in recent
+  results.
+
+What a hook must NEVER do (operator contract, also in the Hindi
+guide docs/hi/21-hooks.md):
+- Never treat event row values as code, SQL, shell commands, file
+  paths or URLs to fetch without validation: row data is untrusted
+  member input even though the hook itself is trusted code.
+- Never log, email or publish secrets/PII from rows; never widen
+  access (e.g. copying a hidden column into a public table).
+- Never block forever, spawn unbounded threads/processes, or assume
+  exactly-once delivery: hooks are best-effort after-commit
+  notifications, not transactions. Make side effects idempotent.
+- Never register a hook you did not write and review: it runs with
+  the full privileges of the GharBase process.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import copy
+import json
+import logging
+import queue
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, Callable, Optional, Sequence
+
+log = logging.getLogger("gharbase.hooks")
+
+EVENTS = ("row.created", "row.updated", "row.deleted")
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
+_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+MAX_HOOKS = 64
+DEFAULT_TIMEOUT_SECONDS = 5.0
+MIN_TIMEOUT_SECONDS = 0.1
+MAX_TIMEOUT_SECONDS = 30.0
+DEFAULT_MAX_CONCURRENT = 4
+MAX_EVENT_BYTES = 64 * 1024
+RECENT_RESULTS_CAP = 100
+QUEUE_CAP = 256  # Audit3 H-1: bounded; full queue drops with audit
+
+HookFunc = Callable[[dict], Any]
+
+
+class HookError(ValueError):
+    """Bad hook registration (operator programming error, loud)."""
+
+
+@dataclass(frozen=True)
+class _Hook:
+    name: str
+    fn: HookFunc
+    events: frozenset
+    tables: Optional[frozenset]  # None = all tables
+    timeout: float
+
+
+class HookRegistry:
+    """Registry + dispatcher. One per app; register in code only."""
+
+    def __init__(self, audit_fn: Optional[Callable[[dict], None]] = None,
+                 max_concurrent: int = DEFAULT_MAX_CONCURRENT):
+        if not isinstance(max_concurrent, int) or isinstance(
+                max_concurrent, bool) or not 1 <= max_concurrent <= 32:
+            raise HookError("max_concurrent must be an int in 1..32")
+        self._audit_fn = audit_fn
+        self._hooks: dict[str, _Hook] = {}
+        self._lock = threading.Lock()
+        self._max_concurrent = max_concurrent
+        self._slots = threading.BoundedSemaphore(max_concurrent)
+        self._local = threading.local()
+        # Audit3 H-2: depth token (contextvar, so copy_context()
+        # carries it into operator-spawned threads) + global
+        # in-flight dispatch budget.
+        self._depth_var: contextvars.ContextVar = contextvars.ContextVar(
+            f"gharbase_hook_depth_{id(self)}", default=0)
+        self._inflight_dispatches = 0
+        self._recent: deque = deque(maxlen=RECENT_RESULTS_CAP)
+        self._counts = {"ok": 0, "error": 0, "timeout": 0,
+                        "skipped_busy": 0, "skipped_recursion": 0,
+                        "queued": 0}
+        self._zombies: set[threading.Thread] = set()
+        self._max_concurrent = max_concurrent
+        # Merge v15: one FIFO queue + worker per hook, so a hook
+        # sees its events in dispatch order (created before
+        # updated) while different hooks still run in parallel.
+        # QUEUE_CAP bounds queued events registry-wide.
+        self._hook_queues: dict[str, queue.Queue] = {}
+        self._queued_total = 0
+        self._unfinished = 0
+        self._flush_cond = threading.Condition()
+
+    # -- registration (operator code only) ------------------------------
+    def register(self, name: str, fn: HookFunc, *,
+                 events: Sequence[str] = EVENTS,
+                 tables: Optional[Sequence[str]] = None,
+                 timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+        if not isinstance(name, str) or not _NAME_RE.match(name):
+            raise HookError(f"bad hook name: {name!r}")
+        if not callable(fn):
+            raise HookError(
+                "hook must be a callable registered in code; "
+                "code strings/paths are never accepted")
+        if isinstance(events, str) or not events:
+            raise HookError("events must be a non-empty sequence")
+        ev = frozenset(events)
+        if not ev <= set(EVENTS):
+            raise HookError(f"unknown events: {sorted(ev - set(EVENTS))}")
+        tbl = None
+        if tables is not None:
+            if isinstance(tables, str) or not tables:
+                raise HookError("tables must be None or non-empty sequence")
+            for t in tables:
+                if not isinstance(t, str) or not _TABLE_RE.match(t):
+                    raise HookError(f"bad table name: {t!r}")
+            tbl = frozenset(tables)
+        if (isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or not MIN_TIMEOUT_SECONDS <= float(timeout)
+                <= MAX_TIMEOUT_SECONDS):
+            raise HookError(
+                f"timeout must be {MIN_TIMEOUT_SECONDS}.."
+                f"{MAX_TIMEOUT_SECONDS} seconds")
+        with self._lock:
+            if name in self._hooks:
+                raise HookError(f"hook already registered: {name}")
+            if len(self._hooks) >= MAX_HOOKS:
+                raise HookError(f"at most {MAX_HOOKS} hooks")
+            self._hooks[name] = _Hook(name, fn, ev, tbl, float(timeout))
+
+    def unregister(self, name: str) -> bool:
+        with self._lock:
+            return self._hooks.pop(name, None) is not None
+
+    def registered_names(self) -> list[str]:
+        with self._lock:
+            return sorted(self._hooks)
+
+    def describe(self) -> list[dict]:
+        """Names/events/tables/timeout only — never code or row data."""
+        with self._lock:
+            return [{"name": h.name, "events": sorted(h.events),
+                     "tables": (sorted(h.tables)
+                                if h.tables is not None else None),
+                     "timeout_seconds": h.timeout}
+                    for h in sorted(self._hooks.values(),
+                                    key=lambda h: h.name)]
+
+    # -- dispatch ---------------------------------------------------------
+    def dispatch(self, table: str, event: str, row: dict,
+                 actor: str = "", depth: Optional[int] = None
+                 ) -> list[dict]:
+        """Call matching hooks; never raises, never blocks the write.
+
+        ``actor`` is the triggering actor id (Audit3 H-3); callers
+        that know it must pass it, else the audit record cannot say
+        who triggered the hook. ``depth`` is the recursion token
+        (Audit3 H-2): pass ``event["depth"] + 1`` when re-dispatching
+        from operator-spawned threads/processes; the contextvar depth
+        is honoured too, whichever is larger. Depth >= 1 never runs
+        hooks (``skipped_recursion``).
+
+        Returns one result dict per matching hook (status/duration/
+        error type/actor/depth; no row contents)."""
+        if event not in EVENTS or not isinstance(row, dict):
+            return []
+        try:
+            explicit = int(depth) if depth is not None else 0
+        except (TypeError, ValueError):
+            explicit = 1  # unparseable token: fail closed, do not run
+        if isinstance(depth, bool):
+            explicit = 1
+        effective_depth = max(self._depth_var.get(), explicit, 0)
+        with self._lock:
+            matching = [h for h in self._hooks.values()
+                        if event in h.events
+                        and (h.tables is None or table in h.tables)]
+        if not matching:
+            return []
+        base = self._event_payload(table, event, row, actor,
+                                   effective_depth)
+        if effective_depth >= 1:
+            return [self._finish(
+                self._result(hook, base, "skipped_recursion"),
+                time.monotonic()) for hook in matching]
+        # Audit3 H-1: never join hooks in the caller (request) thread.
+        # Bounded queue + worker pool; full queue drops audited.
+        # Global in-flight budget (H-2) bounds dispatch storms.
+        # Merge v13 union: Audit3 H-1 async queue is the bound
+        # (QUEUE_CAP, audited skipped_busy on overflow); the H-2
+        # in-flight counter tracks queued+running hooks for stats.
+        # Depth token above is what stops nesting.
+        results = []
+        for hook in matching:
+            with self._lock:
+                if self._queued_total >= QUEUE_CAP:
+                    accepted = False
+                else:
+                    accepted = True
+                    self._queued_total += 1
+                    self._unfinished += 1
+                    self._counts["queued"] += 1
+                    self._inflight_dispatches += 1
+                    hook_queue = self._hook_queues.get(hook.name)
+                    if hook_queue is None:
+                        hook_queue = queue.Queue()
+                        self._hook_queues[hook.name] = hook_queue
+                        threading.Thread(
+                            target=self._worker, args=(hook_queue,),
+                            daemon=True,
+                            name=f"gharbase-hook-worker-{hook.name}"
+                        ).start()
+                    hook_queue.put_nowait((hook, base))
+            if not accepted:
+                results.append(self._finish(
+                    self._result(hook, base, "skipped_busy"),
+                    time.monotonic()))
+            else:
+                queued = self._result(hook, base, "queued")
+                queued["duration_ms"] = 0
+                results.append(queued)
+        return results
+
+    @staticmethod
+    def _result(hook: _Hook, base: dict, status: str) -> dict:
+        return {"hook": hook.name, "event": base["event"],
+                "table": base["table"],
+                "row_id": base["row"].get("id"),
+                "actor": base["actor"], "depth": base["depth"],
+                "status": status, "error_type": None}
+
+    def _worker(self, hook_queue: queue.Queue) -> None:
+        while True:
+            hook, base = hook_queue.get()
+            with self._lock:
+                self._queued_total -= 1
+            try:
+                self._run_one(hook, base)
+            finally:
+                with self._lock:
+                    self._inflight_dispatches -= 1
+                with self._flush_cond:
+                    self._unfinished -= 1
+                    self._flush_cond.notify_all()
+                hook_queue.task_done()
+
+    def flush(self, timeout: float = 10.0) -> bool:
+        """Wait until queued hooks finish (tests/shutdown). True if
+        drained within timeout. Never called on the request path."""
+        deadline = time.monotonic() + timeout
+        with self._flush_cond:
+            while self._unfinished > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._flush_cond.wait(remaining)
+            return True
+
+    @staticmethod
+    def _event_payload(table: str, event: str, row: dict,
+                       actor: str, depth: int = 0) -> dict:
+        payload_row, truncated = row, False
+        try:
+            size = len(json.dumps(row, ensure_ascii=False,
+                                  default=str).encode("utf-8"))
+        except (TypeError, ValueError):
+            size = MAX_EVENT_BYTES + 1
+        if size > MAX_EVENT_BYTES:
+            payload_row = {"id": row.get("id")}
+            truncated = True
+        return {"event": event, "table": table, "row": payload_row,
+                "row_truncated": truncated,
+                "actor": str(actor or "")[:128],
+                "depth": depth,
+                "ts": time.time()}
+
+    def _run_one(self, hook: _Hook, base: dict) -> dict:
+        started = time.monotonic()
+        result = self._result(hook, base, "ok")
+        if getattr(self._local, "depth", 0) >= 1:
+            result["status"] = "skipped_recursion"
+            return self._finish(result, started)
+        if not self._slots.acquire(blocking=False):
+            result["status"] = "skipped_busy"
+            return self._finish(result, started)
+        outcome: dict = {}
+
+        def _target():
+            self._local.depth = 1
+            # Depth token for anything this hook calls (H-2): a
+            # nested dispatch in this thread, or in a thread the
+            # hook spawns via copy_context().run, sees depth >= 1.
+            token = self._depth_var.set(base["depth"] + 1)
+            try:
+                hook.fn(copy.deepcopy(base))
+            except BaseException as exc:  # isolation: hook bug != app bug
+                outcome["error_type"] = type(exc).__name__
+            finally:
+                self._depth_var.reset(token)
+                self._local.depth = 0
+                self._slots.release()
+
+        # Run under a copy of the caller's context so contextvars
+        # the operator set (incl. an explicit depth) reach the hook.
+        ctx = contextvars.copy_context()
+        thread = threading.Thread(target=ctx.run, args=(_target,),
+                                  daemon=True,
+                                  name=f"gharbase-hook-{hook.name}")
+        thread.start()
+        thread.join(hook.timeout)
+        if thread.is_alive():
+            result["status"] = "timeout"
+            with self._lock:
+                self._zombies.add(thread)
+        elif "error_type" in outcome:
+            result["status"] = "error"
+            result["error_type"] = outcome["error_type"]
+        return self._finish(result, started)
+
+    def _finish(self, result: dict, started: float) -> dict:
+        result["duration_ms"] = round(
+            (time.monotonic() - started) * 1000, 3)
+        with self._lock:
+            self._counts[result["status"]] += 1
+            self._recent.append(dict(result))
+            self._zombies = {t for t in self._zombies if t.is_alive()}
+        if result["status"] not in ("ok",):
+            log.warning("hook %s %s table=%s status=%s error=%s",
+                        result["hook"], result["event"], result["table"],
+                        result["status"], result["error_type"])
+        if self._audit_fn is not None:
+            try:
+                self._audit_fn(dict(result))
+            except Exception:
+                log.exception("hook audit failed hook=%s", result["hook"])
+        return result
+
+    # -- visibility -------------------------------------------------------
+    def stats(self) -> dict:
+        with self._lock:
+            self._zombies = {t for t in self._zombies if t.is_alive()}
+            return {"registered": len(self._hooks),
+                    "counts": dict(self._counts),
+                    "zombie_threads": len(self._zombies),
+                    "queue_depth": self._queued_total,
+                    "inflight_dispatches": self._inflight_dispatches,
+                    "max_inflight_dispatches": self._max_concurrent}
+
+    def recent_results(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._recent]

@@ -1,0 +1,175 @@
+# Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
+
+Honest board: **139 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Updated: 2026-12-27
+
+Rules: a task counts only after boss verification. REWORK and REJECT stay
+visible. Corrections are new entries, never silent edits.
+
+Boss decision 2026-12-27: working name "NeenvCloud" REJECTED (exact-name and
+registered-mark conflicts in India, Task 6) → renamed **GharBase**.
+
+| Task | Role | Brief | Artifact | Boss verdict | Date |
+|---:|---|---|---|---|---|
+| 1 | Competitor analyst | Map Supabase/Appwrite/Firebase/PocketBase; find honest difference | wave1/task01-competitors.md | PASS | 2026-12-27 |
+| 2 | Architect | Architecture + MVP scope; runtime decision with evidence | wave1/task02-architecture.md | PASS | 2026-12-27 |
+| 3 | Planner | Verify/revise 10,000-task decomposition; anti-padding rules | wave1/task03-decomposition.md | PASS | 2026-12-27 |
+| 4 | Transparency designer | Public ledger/board/decision-log/weekly-report system | wave1/task04-transparency.md | PASS | 2026-12-27 |
+| 5 | Security engineer | Threat model; auth/crypto/upload/abuse design rules | wave1/task05-security.md | PASS | 2026-12-27 |
+| 6 | Name checker | NeenvCloud conflict search + alternatives; no registration | wave1/task06-name.md | PASS (name rejected → GharBase) | 2026-12-27 |
+| 7 | Money analyst | Honest earning route + $300/month math; no promises | wave1/task07-money.md | PASS | 2026-12-27 |
+| 8 | Quality lead | Boss quality gates + first-100-tasks roadmap | wave1/task08-quality-roadmap.md | PASS | 2026-12-27 |
+| 9 | Ledger engineer | Transparency ledger tooling (JSONL, hash chain, generator, scanner) | wave2/task09-ledger-tooling/ | PASS (boss re-ran 39/39 tests + verify + scanner) | 2026-12-27 |
+| 10 | Core engineer | Core server skeleton + Hindi dashboard shell | wave2/task10-core-server/ | PASS (boss re-ran 20/20 tests) | 2026-12-27 |
+| 11 | Auth engineer | Auth module (scrypt, hashed sessions, rate limit) | wave2/task11-auth/ | PASS (boss re-ran 25/25 tests) | 2026-12-27 |
+| 12 | Database engineer | Database/table-API module (deny-by-default, owner filter) | wave2/task12-db-api/ | PASS (boss re-ran 28/28 tests) | 2026-12-27 |
+| 13 | Storage engineer | Upload-jail module (magic bytes, quotas, traversal defence) | wave2/task13-storage/ | PASS (boss re-ran 38/38 tests) | 2026-12-27 |
+| 14 | Realtime engineer | SSE event bus + job queue + scheduler | wave2/task14-realtime-jobs/ | PASS (boss re-ran 12/12 tests) | 2026-12-27 |
+| 15 | Repo packager | Repo launch pack drafts (no push) | wave2/task15-repo-pack/ | PASS (boss verified 12 files, claims grep clean) | 2026-12-27 |
+| 16 | Backup engineer | Backup/export/restore with manifest hashes | wave2/task16-backup/ | PASS (boss re-ran 15/15 tests) | 2026-12-27 |
+| 17 | Integration engineer | Integration app: all modules wired, one command, e2e test | wave3/task17-integration/ | PASS (boss re-ran 16/16 e2e + audit-blocker tests) | 2026-12-27 |
+| 18 | Dashboard engineer | Dashboard pages (login, tables CRUD UI, Hindi-first) | wave3/task18-dashboard/ | PASS (boss re-ran 75/75 static checks; live API verify pending Task 17) | 2026-12-27 |
+| 19 | SDK engineer | JavaScript SDK (zero dependency) | wave3/task19-js-sdk/ | PASS (boss re-ran 32/32 tests) | 2026-12-27 |
+| 20 | SDK engineer | Python SDK (stdlib only) | wave3/task20-python-sdk/ | PASS (boss re-ran 19/19 tests) | 2026-12-27 |
+| 21 | Auth engineer | API keys module (hashed, scopes, rate limit) | wave3/task21-api-keys/ | PASS (boss re-ran 35/35 tests) | 2026-12-27 |
+| 22 | Template builder | Example templates: kirana, school, NGO | wave3/task22-templates/ | PASS (boss re-ran validator, live TableAPI probe) | 2026-12-27 |
+| 23 | Docs writer | Hindi docs: shuruaat, backup, suraksha, FAQ | wave3/task23-docs/ | PASS (boss re-ran claim check, 0 forbidden phrases) | 2026-12-27 |
+| 24 | Security auditor | Security audit of Wave 2 code | wave3/task24-security-audit/ | PASS (20 findings: 0 critical, 4 high — fix tasks in Wave 4) | 2026-12-27 |
+| 25 | Repo assembler | Canonical repo assembly (app+dashboard+docs+templates+SDKs), scan, no push | wave4/task25-canonical-repo/ | PASS (boss re-ran 16/16 app tests + ledger verify; launch gate NOT passed, no push) | 2026-12-27 |
+| 26 | Security engineer | Fix audit H3 scanner self-exemption + false positives | wave4/task26-scanner-fix/ | PASS (boss re-ran 61/61 tests; audit H3 fixed) | 2026-12-27 |
+| 27 | Security engineer | Rate limiting + session idle timeout | wave4/task27-rate-limit/ | PASS (boss re-ran 21/21 tests) | 2026-12-27 |
+| 28 | Platform engineer | Audit log module | wave4/task28-audit-log/ | PASS (boss re-ran 23/23 tests) | 2026-12-27 |
+| 29 | Platform engineer | Jobs/cron SQLite persistence | wave4/task29-jobs-persistence/ | PASS (boss re-ran 17/17 tests) | 2026-12-27 |
+| 30 | Storage engineer | Fix extract quota + storage lock scope (audit M2/M3) | wave4/task30-storage-fix/ | PASS (boss re-ran 56/56 tests; audit M2/M3 fixed) | 2026-12-27 |
+| 31 | Docs writer | HTTPS/reverse-proxy guide + Hindi security page | wave4/task31-https-guide/ | PASS (boss re-ran claim check; trusted-proxy fix owed Wave 5) | 2026-12-27 |
+| 32 | Transparency engineer | Weekly report generator + open-books module | wave4/task32-open-books/ | PASS (boss re-ran 39/39 tests + books verify) | 2026-12-27 |
+| 33 | Integration engineer | Wire API keys + rate limit + audit log + jobs persistence into canonical app | wave5/task33-wiring/ | PASS (boss re-ran 23/23 tests) | 2026-12-27 |
+| 34 | Security engineer | Trusted-proxy/allowed-host fix for reverse-proxy HTTPS | wave5/task34-trusted-proxy/ | PASS (boss re-ran 40/40 tests) | 2026-12-27 |
+| 35 | SDK engineer | SDK live conformance vs real server (JS + Python) | wave5/task35-sdk-conformance/ | PASS (boss re-ran live conformance: Python 50/50, JS 49/49) | 2026-12-27 |
+| 36 | Release engineer | Scanner-clean canonical repo + CI workflow | wave5/task36-ci-scanner/ | PASS (boss verified scanner clean incl. --no-exemptions; CI local-proven, GitHub run owed) | 2026-12-27 |
+| 37 | Dashboard engineer | Dashboard live QA + pagination/search | wave5/task37-dashboard-qa/ | PASS (boss re-ran QA 72/72 + static checks) | 2026-12-27 |
+| 38 | Platform engineer | Backup download route + restore UI + Hindi server errors | wave5/task38-backup-ui/ | PASS (boss re-ran 25/25 tests) | 2026-12-27 |
+| 39 | Name checker | GharBase deep availability check (GitHub/domain/trademark) | wave5/task39-name-deep-check/ | PASS (verdict: keep GharBase with tagline qualifier; never shorten to GBase) | 2026-12-27 |
+| 40 | Pilot lead | First-pilot readiness: installer/doctor, demo data, Hindi pilot checklist | wave5/task40-pilot-readiness/ | PASS (boss re-ran 11/11 tests; pilot not started, users 0) | 2026-12-27 |
+| 41 | Merge engineer | Merge Wave 5 branches into canonical repo v2, full suite green | wave6/task41-merge-v2/ | PASS (boss re-ran app tests + scanner --no-exemptions clean; canonical repo v2) | 2026-12-27 |
+| 42 | Platform engineer | Fix keep-alive poisoning server bug + regression test | wave6/task42-keepalive-fix/ | PASS (boss re-ran 25/25 tests) | 2026-12-27 |
+| 43 | Transparency engineer | App board generated from ledger + open-books (no placeholder) | wave6/task43-board-wiring/ | PASS (boss re-ran 29/29 tests + ledger verify 40 entries) | 2026-12-27 |
+| 44 | Release engineer | Clean-clone gate rehearsal: doctor, demo, CI steps, launch-gate update | wave6/task44-clean-clone/ | PASS (rehearsal done; gate 11/30 ticked, still NOT passed) | 2026-12-27 |
+| 45 | Community lead | Contact routes + security reporting pack (no invented address) | wave6/task45-contact-routes/ | PASS (pack ready; 2 owner decisions owed at launch) | 2026-12-27 |
+| 46 | Docs writer | Release notes, versioning, changelog, Hindi upgrade guide | wave6/task46-release-notes/ | PASS (boss re-ran claim check; first release v0.3.0 draft, not published) | 2026-12-27 |
+| 47 | Performance engineer | Load smoke: concurrency, big-table pagination, uploads measured | wave6/task47-load-smoke/ | PASS (measured locally; box overloaded, shape trusted not absolute numbers) | 2026-12-27 |
+| 48 | Transparency engineer | Weekly report #1 from real ledger/books + board sync to Task 40 | wave6/task48-weekly-report/ | PASS (boss re-ran verify/check/tests; Weekly Report #1 generated) | 2026-12-27 |
+| 49 | Merge engineer | Merge v3: keep-alive + board + weekly public set + contact/release/rehearsal fixes into canonical | wave7/task49-merge-v3/ | PASS (boss verified generate_public + scanner clean; canonical v3, board 48) | 2026-12-27 |
+| 50 | Auth engineer | Login-stall fix: scrypt outside lock, session validate without write-per-request | wave7/task50-login-stall/ | PASS (boss re-ran 14/14 new tests; rate limit exact) | 2026-12-27 |
+| 51 | Platform engineer | Table lock granularity: reads not blocked by writes, measured | wave7/task51-lock-split/ | PASS (boss re-ran 7/7 new tests; readers ~2x shape) | 2026-12-27 |
+| 52 | Database engineer | Indexes for search/sort + deep pagination fix, measured | wave7/task52-indexes/ | PASS (boss re-ran 12/12 new tests) | 2026-12-27 |
+| 53 | Storage engineer | Upload streaming, fast validation, clean over-cap 413 | wave7/task53-upload-stream/ | PASS (boss re-ran 9/9 new tests; full 218 worker-run) | 2026-12-27 |
+| 54 | Security engineer | Close remaining audit findings M4/M9/M10/L1-L5 | wave7/task54-audit-close/ | PASS (boss re-ran 12/12 new tests + scanner clean; audit M4/M9/M10/L1-L5 closed) | 2026-12-27 |
+| 55 | Release engineer | Privacy page, decisions generator sync, launch-gate burn-down | wave7/task55-gate-burndown/ | PASS (boss re-ran tools 109/109 + decisions check + scanner clean; gate 19/34) | 2026-12-27 |
+| 56 | Ops engineer | Old-laptop profile: startup, disk-full, resource limits, Hindi ops guide | wave7/task56-old-laptop/ | PASS (boss re-ran 14/14 new tests; disk-full honest 507) | 2026-12-27 |
+| 57 | Merge engineer | Merge v4: Wave 7 fixes into canonical v3, ledger to 56, full suite | wave8/task57-merge-v4/ | PASS (boss verified generate_public + scanner clean; canonical v4 board 56) | 2026-12-27 |
+| 58 | Release engineer | Boss clean-clone re-run pack on merged tree + launch decision draft | wave8/task58-clean-clone-v4/ | PASS (rehearsal on v3; gate 16/32 tickable, still NOT passed) | 2026-12-27 |
+| 59 | Auth engineer | Scrypt concurrency semaphore + memory guard | wave8/task59-scrypt-semaphore/ | PASS (boss re-ran 8/8 new tests) | 2026-12-27 |
+| 60 | Database engineer | Full-text search for contains queries, honest limits | wave8/task60-fts-search/ | PASS (boss re-ran 31/31 FTS+indexes tests) | 2026-12-27 |
+| 61 | Security engineer | Encrypted backup: vetted-dependency decision + implementation or honest gate | wave8/task61-encrypted-backup/ | PASS (boss re-ran 7/7 tests; libsodium AEAD opt-in, fail-closed) | 2026-12-27 |
+| 62 | Dashboard engineer | Dashboard API-keys + jobs UI, Hindi-first | wave8/task62-dashboard-ui/ | PASS (boss re-ran static checks + jobs unit 3/3; live QA 101/101 worker-run) | 2026-12-27 |
+| 63 | Docs writer | Complete Hindi docs set, claim-checked | wave8/task63-hindi-docs/ | PASS (boss re-ran claim check 0/65, 13 docs) | 2026-12-27 |
+| 64 | Pilot lead | Pilot outreach pack ready (no outreach): Hindi demo script, consent, feedback | wave8/task64-pilot-pack/ | PASS (boss re-ran claim check 0/65; no outreach) | 2026-12-27 |
+| 65 | Merge engineer | Merge v5: Wave 8 work into canonical v4, ledger to 64, full suite | wave9/task65-merge-v5/ | PASS (boss verified generate_public + scanner clean; canonical v5 board 64) | 2026-12-27 |
+| 66 | Dashboard engineer | Encrypted backup dashboard + CLI wiring, lost-password warning | wave9/task66-enc-backup-ui/ | PASS (boss re-ran 6/6 new tests) | 2026-12-27 |
+| 67 | Dashboard engineer | Dashboard multi-term search UI | wave9/task67-search-ui/ | PASS (boss re-ran static checks; live QA 83/83 worker-run) | 2026-12-27 |
+| 68 | Platform engineer | Backup rate.db exclusion + version sync fixes (rehearsal G3/G4) | wave9/task68-backup-fixes/ | PASS (boss re-ran 6/6 new tests) | 2026-12-27 |
+| 69 | Security engineer | Second security audit: red-team canonical v4 | wave9/task69-audit2/ | PASS (audit delivered: 0C/2H/17M/19L; fixes to Wave 10) | 2026-12-27 |
+| 70 | Accessibility engineer | Dashboard accessibility audit + fixes | wave9/task70-a11y/ | PASS (boss re-ran static checks; a11y fixes, screen-reader test still owed) | 2026-12-27 |
+| 71 | Templates engineer | Template expansion: school, NGO, clinic (fake data) | wave9/task71-templates2/ | PASS (boss re-ran validator + 6/6 demo-load tests) | 2026-12-27 |
+| 72 | Community lead | Contributor pack: dev setup Hindi+English, good-first-issues drafts | wave9/task72-contributor-pack/ | PASS (boss re-ran claim check 0/65) | 2026-12-27 |
+| 73 | Security engineer | Audit2 H1+M17: revocation means revocation (rotate/restore) | wave10/task73-revocation/ | PASS (boss re-ran 10/10 tests; Audit2 H1+M17 fixed) | 2026-12-27 |
+| 74 | Security engineer | Audit2 H2+M16: SSE hidden-column leak + auth recheck/cap | wave10/task74-sse-leak/ | PASS (boss re-ran 9/9 tests; Audit2 H2+M16 fixed) | 2026-12-27 |
+| 75 | Auth engineer | Audit2 M1+M2+M3: key caps, password change/logout-all, lockout honesty | wave10/task75-auth-hardening/ | PASS (boss re-ran 20/20 tests; Audit2 M1-M3 fixed) | 2026-12-27 |
+| 76 | Platform engineer | Audit2 M4+M14+M15: proxy bind refuse, HEAD body, board cache | wave10/task76-platform-fixes/ | PASS (boss re-ran 8/8 tests; Audit2 M4/M14/M15 fixed) | 2026-12-27 |
+| 77 | Platform engineer | Audit2 M5+M6+M7: permission combo, zombie duplicate, poisoned schedule | wave10/task77-jobs-permissions/ | PASS (boss re-ran 10/10 tests; Audit2 M5-M7 fixed) | 2026-12-27 |
+| 78 | Transparency engineer | Audit2 M8-M13: decision chain, truncation, ledger/books/scanner hardening | wave10/task78-transparency-hardening/ | PASS (boss re-ran tools 134/134 + generate verify; Audit2 M8-M13 fixed) | 2026-12-27 |
+| 79 | Merge engineer | Merge v6: Wave 9 work into canonical v5, ledger to 72, full suite | wave10/task79-merge-v6/ | PASS (boss verified generate_public + scanner clean; canonical v6 board 72) | 2026-12-27 |
+| 80 | Security engineer | Audit2 Low findings hardening bundle | wave10/task80-low-hardening/ | PASS (boss re-ran 21/21 tests; 17/19 Lows fixed, 2 partial documented) | 2026-12-27 |
+| 81 | Merge engineer | Merge v7: Audit2 fixes into canonical v6, ledger to 80, full suite | wave11/task81-merge-v7/ | PASS (boss verified board 80 + H1/H2 regression 19/19 in canonical v7) | 2026-12-27 |
+| 82 | Release engineer | Clean-clone re-run on v7 + launch-gate update | wave11/task82-clean-clone-v7/ | PASS (rehearsal on v6; gate 20/34, v6 must not launch, re-run on v7) | 2026-12-27 |
+| 83 | Release engineer | Version 0.3.0 bump + release notes sync | wave11/task83-version-030/ | PASS (boss verified 0.3.0 + 4/4 version tests) | 2026-12-27 |
+| 84 | Transparency engineer | Weekly report #2 + board sync | wave11/task84-weekly2/ | PASS (Weekly #2 draft generated, labelled draft; regenerate after v7) | 2026-12-27 |
+| 85 | QA engineer | Real-browser dashboard test pack, honest limits | wave11/task85-browser-test/ | PASS (real headless Chromium 13/13, 1 bug found F1 logout visible) | 2026-12-27 |
+| 86 | Docs writer | LAN/phone access Hindi guide + simulation test | wave11/task86-lan-guide/ | PASS (boss re-ran LAN simulation 10/10) | 2026-12-27 |
+| 87 | Dashboard engineer | Backup schedule + retention UI | wave11/task87-backup-schedule-ui/ | PASS (boss re-ran 9/9 tests) | 2026-12-27 |
+| 88 | Release engineer | Launch pack: Kunal one-sitting checklist | wave11/task88-launch-pack/ | PASS (boss re-ran claim check 0/65; one-sitting checklist ready) | 2026-12-27 |
+| 89 | Merge engineer | Merge v8: Wave 11 branches + F1 fix, ledger to 88 | wave12/task89-merge-v8/ | PASS (boss verified board 88 + version 0.3.0) | 2026-12-27 |
+| 90 | Release engineer | Boss clean-clone re-run on newest canonical | wave12/task90-clean-clone/ | PASS (v7 rehearsal, H1/H2 19/19 in-tree, gate 20/34) | 2026-12-27 |
+| 91 | Dashboard engineer | Password-change + logout-all UI | wave12/task91-password-ui/ | PASS (boss re-ran static checks) | 2026-12-27 |
+| 92 | Auth engineer | TOTP MFA build, stdlib only | wave12/task92-totp-mfa/ | PASS (boss re-ran 22/22 tests) | 2026-12-27 |
+| 93 | Platform engineer | Email/OTP local outbox abstraction | wave12/task93-email-outbox/ | PASS (boss re-ran 11/11 tests) | 2026-12-27 |
+| 94 | Storage engineer | Image preview metadata, honest limits | wave12/task94-file-preview/ | PASS (boss re-ran 11/11 tests) | 2026-12-27 |
+| 95 | Dashboard engineer | CSV import Hindi UI | wave12/task95-csv-import/ | PASS (boss re-ran 13/13 tests) | 2026-12-27 |
+| 96 | Auditor | Task-100 gate readiness audit | wave12/task96-gate-audit/ | PASS (gate audit: 10 PASS, 14 OPEN, Task 100 BLOCKED today) | 2026-12-27 |
+| 97 | Merge engineer | Merge v9: Wave 12 branches, ledger to 96 | wave13/task97-merge-v9/ | PASS (boss verified board 96) | 2026-12-27 |
+| 98 | Release engineer | Gate doc fixes + decision D-0010 draft | wave13/task98-gate-docs/ | PASS (gate docs fixed, D-0010 drafted not logged) | 2026-12-27 |
+| 99 | QA engineer | Final clean-clone + browser re-run | wave13/task99-final-qa/ | PASS (v8 final QA, browser 15/15, F1 fixed) | 2026-12-27 |
+| 100 | Boss gate | Task-100 public MVP demo gate verdict, honest | wave13/task100-demo-gate/ | BLOCKED (10 PASS / 14 OPEN criteria; owner sitting required) | 2026-12-27 |
+| 101 | Dashboard engineer | MFA dashboard UI | wave13/task101-mfa-ui/ | PASS (boss re-ran static checks) | 2026-12-27 |
+| 102 | SDK engineer | SDK MFA second step | wave13/task102-sdk-mfa/ | PASS (boss re-ran Python SDK 27/27) | 2026-12-27 |
+| 103 | Platform engineer | Formula-safe CSV export | wave13/task103-csv-export/ | PASS (boss re-ran 7/7 tests) | 2026-12-27 |
+| 104 | Transparency engineer | Weekly W53 final prep | wave13/task104-weekly-w53/ | PASS (W53 pack generated, draft labelled) | 2026-12-27 |
+| 105 | Merge engineer | Merge v10: Wave 13 branches + BLOCKED entry | wave14/task105-merge-v10/ | PASS (boss verified board 103 + Blocked 1) | 2026-12-27 |
+| 106 | QA engineer | Clean-clone newest canonical | wave14/task106-clean-clone/ | PASS (rehearsal found v9 501/502 board-test stale; fix owed in v10) | 2026-12-27 |
+| 107 | Transparency engineer | Decision D-0010 append after boss review | wave14/task107-d0010/ | PASS (D-0010 appended, chain verified) | 2026-12-27 |
+| 108 | Pilot engineer | Demo rehearsal pack refresh | wave14/task108-demo-rehearsal/ | PASS (boss re-ran rehearsal 8/8) | 2026-12-27 |
+| 109 | Platform engineer | Hooks/functions safe design + build | wave14/task109-hooks/ | PASS (boss re-ran 7/7 tests) | 2026-12-27 |
+| 110 | Database engineer | Relations/foreign keys | wave14/task110-relations/ | PASS (boss re-ran 13/13 tests) | 2026-12-27 |
+| 111 | Search engineer | Hindi search synonyms/stemming lite | wave14/task111-hindi-search/ | PASS (boss re-ran 13/13 tests) | 2026-12-27 |
+| 112 | Auditor | Audit3 scope + threat refresh | wave14/task112-audit3-scope/ | PASS (Audit3 scope, claim check 0/65) | 2026-12-27 |
+| 113 | Merge engineer | Merge v11: Wave 14 branches | wave15/task113-merge-v11/ | PASS (boss verified board 111 pre-decount; correction owed next merge) | 2026-12-27 |
+| 114 | Auditor | Audit3 run on newest canonical | wave15/task114-audit3/ | PASS (Audit3: 0C/1H/12M/27L; H1 OTP in CLI backup) | 2026-12-27 |
+| 115 | QA engineer | Clean-clone newest canonical | wave15/task115-clean-clone/ | PASS (rehearsal found v10 506/509 stale board test) | 2026-12-27 |
+| 116 | Dashboard engineer | Reference picker UI | wave15/task116-reference-picker/ | PASS (boss re-ran 20/20 tests) | 2026-12-27 |
+| 117 | Platform engineer | Webhook outbox, SSRF-safe | wave15/task117-webhooks/ | PASS (boss re-ran 18/18 tests) | 2026-12-27 |
+| 118 | Dashboard engineer | Scheduled Hindi reports | wave15/task118-scheduled-reports/ | PASS (boss re-ran 10/10 tests) | 2026-12-27 |
+| 119 | Ops engineer | Backup copy to second folder guide+tool | wave15/task119-backup-copy/ | PASS (boss re-ran 9/9 tests) | 2026-12-27 |
+| 120 | Auditor | Padding audit: first 111 tasks | wave15/task120-padding-audit/ | PASS (padding audit; 5 de-counted: 58,82,84,104,107) | 2026-12-27 |
+
+> Correction 2026-12-27 (Task 120 padding audit): Tasks 58, 82, 84, 104, 107 de-counted as repeat verification / generated-draft / micro-split meta work. PASS count corrected down; routine merges uncounted from Wave 16.
+| 121 | Merge engineer | Merge v12 + de-count corrections (UNCOUNTED routine merge) | wave16/task121-merge-v12/ | DONE-UNCOUNTED (canonical v12 board 114, de-counts in ledger) | 2026-12-27 |
+| 122 | Security engineer | Audit3 H1: OTP out of CLI backup | wave16/task122-audit3-h1/ | PASS (boss re-ran 3/3 regression; Audit3 H1 fixed in branch) | 2026-12-27 |
+| 123 | Auth engineer | Audit3 MFA restore/reset semantics | wave16/task123-audit3-mfa/ | PASS (boss re-ran 4/4 tests) | 2026-12-27 |
+| 124 | Platform engineer | Audit3 SMTP TLS + OTP lock | wave16/task124-audit3-smtp/ | PASS (boss re-ran 7/7 tests) | 2026-12-27 |
+| 125 | Platform engineer | Audit3 CSV jail + retention scope | wave16/task125-audit3-csv/ | PASS (boss re-ran 4/4 tests) | 2026-12-27 |
+| 126 | Security engineer | Audit3 branch Mediums hooks/relations/search | wave16/task126-audit3-branch/ | PASS (boss re-ran 8/8 tests) | 2026-12-27 |
+| 127 | Security engineer | Audit3 Low bundle | wave16/task127-audit3-low/ | PASS (boss re-ran 51/51 tests; 25/27 Lows fixed) | 2026-12-27 |
+| 128 | Auditor | Re-audit canonical after fixes | wave16/task128-reaudit/ | PASS (re-audit: Audit3 NOT closed, H1 open on v11; rerun after fixes) | 2026-12-27 |
+| 129 | Merge engineer | Merge v13 Audit3 fixes (UNCOUNTED) | wave17/task129-merge-v13/ | DONE-UNCOUNTED (canonical v13 board 121, Audit3 fixes merged) | 2026-12-27 |
+| 130 | Auditor | Re-audit v13 Audit3 closure | wave17/task130-reaudit-v13/ | PASS (re-audit v12: Audit3 open canonical, fixes merge-ready) | 2026-12-27 |
+| 131 | QA engineer | Clean-clone v13 (UNCOUNTED verification) | wave17/task131-clean-clone/ | DONE-UNCOUNTED (v12 rehearsal 19/19 green) | 2026-12-27 |
+| 132 | SDK engineer | SDK relations/search_hi/webhooks | wave17/task132-sdk-new/ | PASS (boss re-ran Python SDK 32/32) | 2026-12-27 |
+| 133 | Template engineer | Templates v2 with relations | wave17/task133-templates-v2/ | PASS (boss re-ran validator 6/6) | 2026-12-27 |
+| 134 | Docs writer | Hindi docs complete refresh | wave17/task134-hindi-docs/ | PASS (Hindi docs refresh, claims 0/90) | 2026-12-27 |
+| 135 | QA engineer | Fuzzing harness | wave17/task135-fuzzing/ | PASS (boss re-ran 5/5; fuzz found+fixed RecursionError 500) | 2026-12-27 |
+| 136 | QA engineer | Load test v2 | wave17/task136-load-v2/ | PASS (load v2; fd leak + search_hi collapse found) | 2026-12-27 |
+| 137 | Merge engineer | Merge v14 (UNCOUNTED) | wave18/task137-merge-v14/ | DONE-UNCOUNTED (canonical v14 board 127) | 2026-12-27 |
+| 138 | Auditor | Re-audit Audit3 closure on v13+ | wave18/task138-reaudit/ | PASS (Audit3 H1 FIXED canonical v13, 10M fixed 2 partial) | 2026-12-27 |
+| 139 | Platform engineer | Fresh-connection fd leak fix | wave18/task139-fd-leak/ | PASS (boss re-ran 5/5; fd +0 after fix) | 2026-12-27 |
+| 140 | Platform engineer | search_hi performance | wave18/task140-search-hi-perf/ | PASS (boss re-ran 13/13; search_hi indexed) | 2026-12-27 |
+| 141 | Platform engineer | Nagle floor fix + remeasure | wave18/task141-nagle/ | PASS (boss re-ran 3/3; 98ms floor gone) | 2026-12-27 |
+| 142 | Platform engineer | Webhook retry audit fix | wave18/task142-webhook-audit/ | PASS (boss re-ran 5/5 tests) | 2026-12-27 |
+| 143 | QA engineer | Clean-clone v14 (UNCOUNTED) | wave18/task143-clean-clone/ | DONE-UNCOUNTED (v13 rehearsal 39/39, H1 probe pass) | 2026-12-27 |
+| 144 | Docs writer | Pilot demo refresh v13 | wave18/task144-pilot-demo/ | PASS (boss re-ran rehearsal) | 2026-12-27 |
+| 145 | Merge engineer | Merge v15 (UNCOUNTED) | wave19/task145-merge-v15/ | DONE-UNCOUNTED (canonical v15 board 133) | 2026-12-27 |
+| 146 | QA engineer | Clean-clone v15 (UNCOUNTED) | wave19/task146-clean-clone/ | DONE-UNCOUNTED (v14 rehearsal 39/39 green) | 2026-12-27 |
+| 147 | QA engineer | Load test v3 | wave19/task147-load-v3/ | PASS (load v3 fix shapes proven; v15 rerun owed) | 2026-12-27 |
+| 148 | Security engineer | Restrict oracle M10 decision/fix | wave19/task148-restrict/ | PASS (boss re-ran 6/6; M10 minimised+documented) | 2026-12-27 |
+| 149 | Dashboard engineer | Webhook admin UI | wave19/task149-webhook-ui/ | PASS (boss re-ran 4/4 tests) | 2026-12-27 |
+| 150 | Dashboard engineer | Scheduled reports UI | wave19/task150-reports-ui/ | PASS (boss re-ran 7/7 tests) | 2026-12-27 |
+| 151 | SDK engineer | Dart SDK | wave19/task151-dart-sdk/ | PASS (boss re-ran conformance 102/102; Dart compile owed) | 2026-12-27 |
+| 152 | Template engineer | Coaching + salon templates | wave19/task152-templates-new/ | PASS (boss re-ran validator 8/8) | 2026-12-27 |
+| 153 | Merge engineer | Merge v16 (UNCOUNTED) | wave20/task153-merge-v16/ | RUNNING | 2026-12-27 |
+| 154 | QA engineer | Clean-clone v16 (UNCOUNTED) | wave20/task154-clean-clone/ | RUNNING | 2026-12-27 |
+| 155 | QA engineer | Load v4 merged tree | wave20/task155-load-v4/ | RUNNING | 2026-12-27 |
+| 156 | Dashboard engineer | Force-delete UI | wave20/task156-force-ui/ | RUNNING | 2026-12-27 |
+| 157 | SDK engineer | Go SDK | wave20/task157-go-sdk/ | RUNNING | 2026-12-27 |
+| 158 | Template engineer | Restaurant + tailor templates | wave20/task158-templates/ | RUNNING | 2026-12-27 |
+| 159 | Docs writer | Hindi demo video script pack | wave20/task159-demo-video/ | RUNNING | 2026-12-27 |
+| 160 | Transparency engineer | Weekly W53 final pack | wave20/task160-weekly/ | DONE-UNCOUNTED (W53 draft, final 2027-01-04) | 2026-12-27 |

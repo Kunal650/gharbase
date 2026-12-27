@@ -1,0 +1,213 @@
+/* GharBase dashboard (Task 18) — vanilla CSS, no external assets, offline, dark-aware.
+   Palette carried from Task 10 shell so the two look like one product. */
+:root {
+  --bg: #fff8ef; --card: #ffffff; --ink: #2b2118; --muted: #7a6a5a;
+  --accent: #c2410c; --accent-ink: #ffffff; --accent-soft: #ffedd5;
+  --border: #ead9c2; --border-strong: #96795a; --ok: #15803d; --bad: #b91c1c; --unknown: #a16207;
+  --danger: #b91c1c; --danger-soft: #fee2e2; --input-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1410; --card: #2a1f18; --ink: #f5ead9; --muted: #c4ae97;
+    --accent: #fb923c; --accent-ink: #2b1503; --accent-soft: #431407;
+    --border: #4a382a; --border-strong: #9c7d5c; --ok: #4ade80; --bad: #f87171; --unknown: #facc15;
+    --danger: #f87171; --danger-soft: #450a0a; --input-bg: #1c1410;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: system-ui, "Noto Sans Devanagari", sans-serif; line-height: 1.55;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.skip {
+  position: absolute; left: -9999px; top: 0; padding: .5rem 1rem;
+  background: var(--accent); color: var(--accent-ink); z-index: 10;
+}
+.skip:focus { left: 0; }
+a { color: var(--accent); text-underline-offset: .15em; }
+/* Task 70: plain in-text links get a >=24px tall target (WCAG 2.5.8). */
+.note a, .view > p > a { display: inline-block; padding: .35rem 0; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.topbar {
+  display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+  justify-content: space-between; padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; gap: .8rem; align-items: center; }
+.logo {
+  display: grid; place-items: center; width: 2.8rem; height: 2.8rem;
+  border-radius: .8rem; background: var(--accent); color: var(--accent-ink);
+  font-size: 1.5rem; font-weight: 700;
+}
+.brand h1 { margin: 0; font-size: 1.4rem; }
+.brand p { margin: 0; color: var(--muted); }
+.top-actions { display: grid; gap: .4rem; justify-items: end; }
+.lang { display: flex; gap: .4rem; flex-wrap: wrap; }
+.lang button {
+  font: inherit; cursor: pointer; padding: .35rem .8rem; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--card); color: var(--ink);
+  min-height: 2.75rem;
+}
+.lang button.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.user-line { margin: 0; color: var(--muted); display: flex; gap: .5rem; align-items: center; }
+
+.mainnav {
+  display: flex; gap: .4rem; flex-wrap: wrap; padding: .6rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.mainnav a {
+  padding: .45rem .9rem; border-radius: 999px; text-decoration: none;
+  color: var(--ink); border: 1px solid transparent; min-height: 2.75rem;
+  display: inline-flex; align-items: center;
+}
+.mainnav a[aria-current="page"] {
+  background: var(--accent-soft); border-color: var(--border); font-weight: 700;
+}
+
+main { max-width: 960px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 1.25rem; }
+.view { display: grid; gap: 1rem; align-content: start; }
+.view[hidden] { display: none; }
+h2 { margin: 0; font-size: 1.2rem; }
+h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 1rem; padding: 1rem 1.1rem;
+}
+.note { color: var(--muted); margin: 0; }
+.grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.status { display: flex; gap: .9rem; align-items: center; }
+.status h2, .status p { margin: 0; }
+.status p { color: var(--muted); }
+.dot { flex: none; width: 1rem; height: 1rem; border-radius: 50%; background: var(--unknown); }
+.dot.ok { background: var(--ok); }
+.dot.bad { background: var(--bad); }
+.stat-label { margin: 0; color: var(--muted); }
+.stat-value { margin: .2rem 0 0; font-size: 1.9rem; font-weight: 700; }
+.stat-total { font-size: 1rem; color: var(--muted); font-weight: 400; }
+
+.flash {
+  margin: 0; padding: .7rem 1rem; border-radius: .8rem;
+  background: var(--accent-soft); border: 1px solid var(--border);
+}
+.flash.error { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+
+.form { display: grid; gap: .55rem; max-width: 560px; }
+.form label { font-weight: 600; }
+.form label.check { font-weight: 400; display: flex; gap: .4rem; align-items: center; }
+input, select, textarea {
+  font: inherit; width: 100%; padding: .6rem .7rem; min-height: 2.75rem;
+  border: 1px solid var(--border-strong); border-radius: .6rem;
+  background: var(--input-bg); color: var(--ink);
+}
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; min-height: auto; flex: none; }
+.form label.check { min-height: 2.75rem; }
+.column-row {
+  border: 1px solid var(--border); border-radius: .8rem;
+  padding: .8rem; display: grid; gap: .45rem; margin: 0;
+}
+.column-row legend { font-weight: 600; padding: 0 .3rem; }
+
+.btn {
+  font: inherit; cursor: pointer; display: inline-flex; align-items: center;
+  justify-content: center; gap: .4rem; padding: .55rem 1.1rem;
+  min-height: 2.75rem; border-radius: 999px; text-decoration: none;
+  border: 1px solid var(--border-strong); background: var(--card); color: var(--ink);
+}
+/* Task 85 F1: .btn display must not override the hidden attribute
+   (logout/cancel buttons were visible while hidden). */
+.btn[hidden] { display: none; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.btn.ghost { background: transparent; }
+.btn.danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+.row-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); }
+table { border-collapse: collapse; width: 100%; min-width: 480px; }
+th, td { text-align: left; padding: .6rem .8rem; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+thead th { background: var(--accent-soft); }
+tbody tr:last-child td { border-bottom: none; }
+
+.file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.file-item {
+  display: flex; gap: 1rem; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; overflow-wrap: anywhere;
+}
+footer p { color: var(--muted); margin: 0; }
+
+@media (max-width: 560px) {
+  main { padding: 1rem; }
+  .top-actions { justify-items: start; }
+  .form { max-width: none; }
+  .btn { width: auto; }
+  .form .btn.primary { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+/* Task 70: Windows forced-colors — keep boundaries/focus visible when the
+   palette is replaced by the OS. */
+@media (forced-colors: active) {
+  .card, .btn, input, select, textarea, .lang button, .table-wrap {
+    border: 1px solid ButtonText;
+  }
+  .dot { border: 1px solid ButtonText; forced-color-adjust: none; }
+  :focus-visible { outline: 3px solid Highlight; }
+  .mainnav a[aria-current="page"] { outline: 2px solid Highlight; }
+}
+
+/* Task 37: rows search toolbar + pagination */
+.rows-toolbar {
+  display: flex; flex-wrap: wrap; gap: .7rem; align-items: end;
+}
+.rows-toolbar label { font-weight: 600; display: block; margin-bottom: .3rem; }
+.rows-toolbar select { width: auto; }
+.rows-search-box { flex: 1 1 200px; }
+.rows-toolbar[hidden] { display: none; }
+#rows-search-hint { flex: 1 1 100%; margin: 0; }
+.pagination {
+  display: flex; flex-wrap: wrap; gap: .7rem; align-items: center;
+}
+.pagination select { width: auto; }
+.pagination label { font-weight: 600; }
+#rows-page-info { margin: 0; }
+.btn:disabled { opacity: .6; cursor: not-allowed; }
+.mainnav a[hidden] { display: none; }
+
+/* Task 62: API keys + jobs */
+.mainnav a[hidden] { display: none; }
+.scope-list { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .4rem; }
+.scope-list li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
+#key-reveal { border-color: var(--danger); }
+#key-raw { font-family: ui-monospace, monospace; }
+.key-meta { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.badge { font-weight: 700; }
+.badge.bad { color: var(--danger); }
+.badge.ok { color: var(--ok); }
+
+/* Task 94: file preview */
+#file-preview { display: grid; gap: .7rem; }
+#file-preview[hidden] { display: none; }
+#file-preview img { max-width: 100%; height: auto; border-radius: .6rem; }
+#file-preview pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+  background: var(--accent-soft); border-radius: .6rem; padding: .8rem;
+  max-height: 24rem; overflow: auto; font: inherit;
+}
+/* Task 101: MFA account page. .form/.btn display rules must not defeat
+   the hidden attribute (same class of bug as F1 logout button). */
+.form[hidden], .btn[hidden], .card[hidden] { display: none; }
+#mfa-secret-reveal, #mfa-recovery-reveal { border-color: var(--danger); }
+#mfa-secret, #mfa-otpauth-uri, #mfa-recovery-codes {
+  font-family: ui-monospace, monospace; overflow-wrap: anywhere;
+}
+#mfa-status { margin: 0; }
+
+/* Task 116: reference picker (search + label list + clear) */
+.reference-picker { display: grid; gap: .45rem; }
+.reference-picker .reference-clear { justify-self: start; }
+.reference-status { margin: 0; color: var(--muted); overflow-wrap: anywhere; }

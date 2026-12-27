@@ -1,0 +1,11 @@
+Documentation licence — CC BY 4.0
+
+The documentation in this repository (docs/, guides, and other prose
+marked as docs) is licensed under the Creative Commons Attribution 4.0
+International licence (CC BY 4.0).
+
+Canonical licence text: https://creativecommons.org/licenses/by/4.0/legalcode
+Human-readable summary: https://creativecommons.org/licenses/by/4.0/
+
+Code is MIT — see LICENSE. If a file does not say otherwise, .py/.js/.css/
+.html source files are code (MIT) and .md prose is documentation (CC BY 4.0).

@@ -1,0 +1,85 @@
+# GharBase example templates (v2, relations)
+
+Task 22, upgraded in Task 133 (Wave 17). Six ready-to-load templates with
+fake, clearly-labelled seed data and Hindi guides. Nothing here is
+published; these are local files for boss verification.
+
+| Template | Tables | Who can see what |
+|---|---|---|
+| `kirana-dukaan/` | products, grahak, stock→products, udhaar_khata→grahak, orders→grahak | products public-read/admin-write; grahak + orders member + owner-only; stock + udhaar admin-only |
+| `school/` | school_classes, school_students→school_classes, school_student_sampark→school_students, attendance→school_students, fees→school_students | class/student directory member-read/admin-write; guardian contact + fees admin-only; attendance member + owner-only; **nothing public** |
+| `ngo/` | donors, donations→donors, volunteers | donors + donations admin-only; volunteers member + owner-only |
+| `school-attendance/` | class_groups, students→class_groups, attendance_register→students, leave_requests→students | class/student directory member-read/admin-write; attendance member + owner-only; leave admin-only; **nothing public** |
+| `ngo-donor-register/` | donor_register, donation_receipts→donor_register, donor_followups→donor_register | all admin-only (followups reference the private register); **nothing public** |
+| `clinic-appointment/` | clinic_services, doctor_sessions, patients, appointments→patients/services/sessions, followup_reminders→appointments | services public-read/admin-write; sessions member-read/admin-write; patients + appointments + reminders admin-only |
+
+Each template directory holds:
+
+- `schema.json` — tables with TableAPI column definitions, in load order
+  (master tables before the child tables that reference them). Column
+  objects carry **only** `Column` keys, so a loader can pass them straight
+  to `TableAPI.create_table(name, table["columns"], admin)` and then apply
+  `table["permissions"]` via `set_permissions(...)`. Types are
+  `text | int | real | bool | datetime | json | reference`; a reference
+  column adds `references` (target table) and `on_delete`
+  (`restrict` everywhere here — a referenced master row cannot be
+  deleted; no cascade). Rules are `admin | member | public`. Hindi labels (`labels_hi`), `allowed_values`
+  (advisory, for dashboard dropdowns later), `sensitivity`
+  (`public-catalogue | internal | sensitive`) and a Hindi
+  `permission_reason_hi` sit at table level.
+- `seed.json` — demo rows, `fake_data: true` with Hindi + English notices.
+  Names carry "(Demo)", phones are `90000000xx`, emails `@example.com`.
+  Delete before real use.
+- `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
+  privacy notes, honest limits.
+
+Design rules across all six:
+
+- **Deny-by-default.** Every table starts admin-only in Task 12; a template
+  only opens a table where there is a real reason, and says why in Hindi.
+- **No public-write anywhere.** No sensitive/internal table is public-read.
+  The only public tables are the kirana product catalogue and the
+  clinic service fee list (both admin-write, `owner_only: false`,
+  no cost price, no personal data).
+- **Owner-only where it fits:** customer orders, teacher attendance,
+  volunteer self-profile. Where owner-only cannot express the need
+  (customer viewing own udhaar, guardian viewing own fee receipt), the
+  table stays admin-only and the guide says so — opening it would leak
+  everyone else's rows.
+- **Money is integer paise** (`price_paise`), never float.
+- **Relations, permission-shaped:** child rows link by reference, never by
+  re-typed code/name/phone. Where a member must pick a master row, the
+  master is split: a minimal directory the member may read (student
+  name/class) or their own profile (`grahak`, owner-only), with contact
+  details in a separate admin-only table. Where no safe split exists
+  (clinic reminders, donor follow-ups), the child table is admin-only —
+  a reference must never become a way to read a private master list.
+- **Sensitive columns absent:** no Aadhaar/PAN, diagnosis/medicine,
+  bank/card, password/OTP, date-of-birth, home-address, blood or
+  insurance columns anywhere — the validator rejects them by name.
+  Operational phone/email stays only in sensitive admin/owner-only
+  tables.
+
+## Boss verification
+
+From the repo root (skip `cd templates` if already in this folder):
+
+```bash
+cd templates
+python3 validate_templates.py
+```
+
+The validator (stdlib only) checks JSON parsing, identifier/type rules,
+permission safety (incl. personal-data columns forcing `sensitive`),
+forbidden sensitive columns, reference targets/order/on_delete,
+seed-vs-schema matching (required, strict types, allowed values,
+uniqueness, fake labelling, seed references pointing at real seed rows),
+then **loads each template into the repo's real
+`gharbase.table_api.TableAPI`** (in-memory, schema order), inserts the
+seed as admin, and probes that anonymous actors are refused on
+non-public tables, can read the public catalogue, a member sees zero
+admin-owned rows on owner-only member tables, every reference picker
+resolves, a bogus reference is refused, and a referenced master row
+cannot be deleted. Self-tests confirm tampered templates (public
+read/write on a sensitive table, bogus reference target, dangling seed
+reference, forbidden column) are rejected. Exit code 0 = all valid.

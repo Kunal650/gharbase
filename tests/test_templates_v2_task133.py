@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Task 133: templates v2 relations, permission-shaped.
+
+Proves the three named relations (kirana orders->grahak, school
+attendance->student, clinic appointment->patient) plus the same pattern
+in the other templates, that member flows still work without leaking a
+private master list, and that highly sensitive columns are absent.
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from gharbase.table_api import (Actor, ConflictError, PermissionDenied,  # noqa: E402
+                                TableAPI, ValidationError)
+
+ADMIN = Actor("tpl-admin", "admin")
+MEMBER = Actor("tpl-member", "member")
+ANON = Actor()
+
+FORBIDDEN = ("aadhaar", "aadhar", "pan_", "_pan", "diagnosis", "disease",
+             "medicine", "bank", "card_number", "password", "otp",
+             "date_of_birth", "address", "blood", "insurance")
+
+EXPECTED_RELATIONS = {
+    "kirana-dukaan": {("stock", "product_id", "products"),
+                      ("udhaar_khata", "grahak_id", "grahak"),
+                      ("orders", "grahak_id", "grahak")},
+    "school": {("school_students", "class_group_id", "school_classes"),
+               ("school_student_sampark", "student_id", "school_students"),
+               ("attendance", "student_id", "school_students"),
+               ("fees", "student_id", "school_students")},
+    "school-attendance": {("students", "class_group_id", "class_groups"),
+                          ("attendance_register", "student_id", "students"),
+                          ("leave_requests", "student_id", "students")},
+    "clinic-appointment": {("appointments", "patient_id", "patients"),
+                           ("appointments", "service_id", "clinic_services"),
+                           ("appointments", "doctor_session_id",
+                            "doctor_sessions"),
+                           ("followup_reminders", "appointment_id",
+                            "appointments")},
+    "ngo": {("donations", "donor_id", "donors")},
+    "ngo-donor-register": {
+        ("donation_receipts", "donor_id", "donor_register"),
+        ("donor_followups", "donor_id", "donor_register")},
+}
+
+
+def load_all(api):
+    schemas = {}
+    for tpl in sorted((REPO / "templates").iterdir()):
+        if not (tpl / "schema.json").is_file():
+            continue
+        schema = json.loads((tpl / "schema.json").read_text("utf-8"))
+        seed = json.loads((tpl / "seed.json").read_text("utf-8"))
+        assert seed["fake_data"] is True
+        schemas[tpl.name] = schema
+        for table in schema["tables"]:  # master before child
+            api.create_table(table["name"], table["columns"], ADMIN)
+            p = table["permissions"]
+            api.set_permissions(table["name"], ADMIN,
+                                read_rule=p["read_rule"],
+                                write_rule=p["write_rule"],
+                                owner_only=p["owner_only"])
+            for row in seed["rows"][table["name"]]:
+                api.insert(table["name"], dict(row), ADMIN)
+    return schemas
+
+
+class TemplatesV2Test(unittest.TestCase):
+    def setUp(self):
+        self.api = TableAPI(":memory:")
+        self.schemas = load_all(self.api)
+
+    def tearDown(self):
+        self.api.close()
+
+    def test_version2_and_expected_relations(self):
+        for name, schema in self.schemas.items():
+            self.assertEqual(schema["version"], 2, name)
+            found = {(t["name"], c["name"], c["references"])
+                     for t in schema["tables"] for c in t["columns"]
+                     if c["type"] == "reference"}
+            self.assertEqual(found, EXPECTED_RELATIONS[name], name)
+            for t in schema["tables"]:
+                for c in t["columns"]:
+                    if c["type"] == "reference":
+                        self.assertEqual(c.get("on_delete"), "restrict")
+
+    def test_sensitive_columns_absent(self):
+        for name, schema in self.schemas.items():
+            for t in schema["tables"]:
+                for c in t["columns"]:
+                    for part in FORBIDDEN:
+                        self.assertNotIn(part, c["name"],
+                                         f"{name}.{t['name']}.{c['name']}")
+
+    def test_kirana_member_own_grahak_order_only(self):
+        # Admin-seeded grahak profiles are invisible to a member...
+        self.assertEqual(self.api.list_rows("grahak", MEMBER)["total"], 0)
+        opts = self.api.reference_options("orders", "grahak_id", MEMBER)
+        self.assertEqual(opts["options"], [])
+        # ...so a member cannot order against someone else's profile.
+        with self.assertRaises(ValidationError):
+            self.api.insert("orders", {
+                "grahak_id": 1, "fulfilment": "pickup", "items": [],
+                "total_paise": 100, "status": "naya",
+                "payment_method": "cash",
+                "ordered_on": "2026-12-27T10:00:00+05:30"}, MEMBER)
+        # Own profile first, then the order referencing it works.
+        mine = self.api.insert("grahak", {
+            "full_name": "Member Grahak (Demo)", "grahak_code": "DEMO-G900",
+            "phone": "9000000001", "is_active": True}, MEMBER)
+        order = self.api.insert("orders", {
+            "grahak_id": mine["id"], "fulfilment": "pickup", "items": [],
+            "total_paise": 100, "status": "naya", "payment_method": "cash",
+            "ordered_on": "2026-12-27T10:00:00+05:30"}, MEMBER)
+        self.assertEqual(order["grahak_id"], mine["id"])
+        opts = self.api.reference_options("orders", "grahak_id", MEMBER)
+        self.assertEqual([o["id"] for o in opts["options"]], [mine["id"]])
+
+    def test_school_teacher_attendance_without_contact_leak(self):
+        # Teacher can pick a student by name and mark attendance.
+        opts = self.api.reference_options("attendance", "student_id", MEMBER)
+        self.assertEqual(len(opts["options"]), 3)
+        self.assertIn("Aarav", opts["options"][0]["label"])
+        row = self.api.insert("attendance", {
+            "student_id": opts["options"][0]["id"],
+            "attendance_date": "2026-12-27T08:00:00+05:30",
+            "status": "present", "marked_by": "Demo Teacher (nakli)"}, MEMBER)
+        self.assertEqual(row["student_id"], opts["options"][0]["id"])
+        # Guardian contact and fees stay admin-only for the teacher.
+        for tname in ("school_student_sampark", "fees"):
+            with self.assertRaises(PermissionDenied, msg=tname):
+                self.api.list_rows(tname, MEMBER)
+        # Attendance-register template: same shape.
+        opts = self.api.reference_options(
+            "attendance_register", "student_id", MEMBER)
+        self.assertEqual(len(opts["options"]), 4)
+        with self.assertRaises(PermissionDenied):
+            self.api.list_rows("leave_requests", MEMBER)
+
+    def test_clinic_patient_relation_admin_only(self):
+        appt = self.api.list_rows("appointments", ADMIN)["rows"][0]
+        self.assertEqual(appt["patient_id"], 1)
+        self.assertEqual(appt["service_id"], 1)
+        self.assertEqual(appt["doctor_session_id"], 1)
+        for tname in ("patients", "appointments", "followup_reminders"):
+            with self.assertRaises(PermissionDenied, msg=tname):
+                self.api.list_rows(tname, MEMBER)
+            with self.assertRaises(PermissionDenied, msg=tname):
+                self.api.list_rows(tname, ANON)
+
+    def test_restrict_delete_and_bogus_reference(self):
+        # Referenced master rows cannot be deleted.
+        for target, row_id in (("grahak", 1), ("school_students", 1),
+                               ("students", 1), ("patients", 1),
+                               ("donors", 1), ("donor_register", 1),
+                               ("products", 1)):
+            with self.assertRaises(ConflictError, msg=target):
+                self.api.delete(target, row_id, ADMIN)
+        # Bogus references are refused, not stored.
+        with self.assertRaises(ValidationError):
+            self.api.insert("fees", {
+                "student_id": 999999, "receipt_no": "DEMO-BOGUS",
+                "amount_paise": 100, "fee_month": "2026-12",
+                "method": "cash", "status": "pending"}, ADMIN)
+
+
+if __name__ == "__main__":
+    unittest.main()

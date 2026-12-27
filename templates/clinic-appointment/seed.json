@@ -1,0 +1,107 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real patient, doctor, or clinic. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली मरीज़, डॉक्टर या क्लिनिक नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "appointments": [
+      {
+        "appointment_at": "2026-12-28T10:15:00+05:30",
+        "appointment_code": "DEMO-A001",
+        "doctor_session_id": 1,
+        "note": "Demo entry — nakli",
+        "patient_id": 1,
+        "service_id": 1,
+        "status": "confirmed"
+      },
+      {
+        "appointment_at": "2026-12-28T10:30:00+05:30",
+        "appointment_code": "DEMO-A002",
+        "doctor_session_id": 1,
+        "note": "Demo entry — nakli",
+        "patient_id": 2,
+        "service_id": 2,
+        "status": "booked"
+      },
+      {
+        "appointment_at": "2026-12-28T17:15:00+05:30",
+        "appointment_code": "DEMO-A003",
+        "doctor_session_id": 2,
+        "note": "Demo entry — nakli",
+        "patient_id": 3,
+        "service_id": 1,
+        "status": "booked"
+      }
+    ],
+    "clinic_services": [
+      {
+        "duration_minutes": 15,
+        "fee_paise": 30000,
+        "is_active": true,
+        "service_code": "DEMO-CONSULT",
+        "service_name": "General Consultation (Demo)"
+      },
+      {
+        "duration_minutes": 20,
+        "fee_paise": 20000,
+        "is_active": true,
+        "service_code": "DEMO-DRESSING",
+        "service_name": "Dressing (Demo)"
+      }
+    ],
+    "doctor_sessions": [
+      {
+        "doctor_name": "Dr Demo 1 (nakli)",
+        "is_open": true,
+        "max_patients": 20,
+        "session_end": "2026-12-28T13:00:00+05:30",
+        "session_start": "2026-12-28T10:00:00+05:30"
+      },
+      {
+        "doctor_name": "Dr Demo 2 (nakli)",
+        "is_open": true,
+        "max_patients": 15,
+        "session_end": "2026-12-28T20:00:00+05:30",
+        "session_start": "2026-12-28T17:00:00+05:30"
+      }
+    ],
+    "followup_reminders": [
+      {
+        "appointment_id": 1,
+        "channel": "call",
+        "handled_by": "Demo Staff (nakli)",
+        "note": "Demo entry — nakli",
+        "reminder_date": "2026-12-27T18:00:00+05:30",
+        "status": "pending"
+      },
+      {
+        "appointment_id": 3,
+        "channel": "whatsapp",
+        "handled_by": "Demo Staff (nakli)",
+        "note": "Demo entry — nakli",
+        "reminder_date": "2026-12-27T18:00:00+05:30",
+        "status": "sent"
+      }
+    ],
+    "patients": [
+      {
+        "full_name": "Demo Patient 1 (nakli)",
+        "is_active": true,
+        "patient_code": "DEMO-P001",
+        "phone": "9000000001"
+      },
+      {
+        "full_name": "Demo Patient 2 (nakli)",
+        "is_active": true,
+        "patient_code": "DEMO-P002",
+        "phone": "9000000002"
+      },
+      {
+        "full_name": "Demo Patient 3 (nakli)",
+        "is_active": true,
+        "patient_code": "DEMO-P003",
+        "phone": "9000000011"
+      }
+    ]
+  },
+  "template": "clinic-appointment"
+}

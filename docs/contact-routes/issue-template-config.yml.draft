@@ -1,0 +1,30 @@
+# DRAFT — DO NOT COMMIT AS-IS.
+# Task 45 contact-routes pack. This file activates only when:
+#   1. The real repository exists under Kunal650 (identity verified).
+#   2. Private Vulnerability Reporting is enabled on it.
+#   3. Every OWNER-DECISION placeholder below is replaced with the
+#      real repo URL / real paths, and this header is removed.
+# Then rename to: .github/ISSUE_TEMPLATE/config.yml
+# (takes effect on the default branch; validate YAML before push)
+#
+# Why blank issues stay enabled for now: with no issue-form
+# templates in the repo yet, blank_issues_enabled: false would
+# leave contributors with no way to open an issue at all. Flip it
+# to false in the same commit that adds real bug/feature templates.
+# Verify the advisories URL path on the live repo at activation
+# (menu labels/paths can change); if it differs, link SECURITY.md.
+# The contact_links below are the steering that matters today:
+# security and conduct reports are pointed at the private routes
+# before a public issue is opened.
+
+blank_issues_enabled: true
+contact_links:
+  - name: "Security problem? Report privately — do not open an issue"
+    url: "OWNER-DECISION: https://github.com/Kunal650/<real-repo-name>/security/advisories/new"
+    about: "Vulnerabilities go through the private Security tab form (or the email in SECURITY.md). Never post vulnerability details, passwords, OTPs, or real user data in a public issue."
+  - name: "Conduct concern? Email privately — do not open an issue"
+    url: "OWNER-DECISION: https://github.com/Kunal650/<real-repo-name>/blob/<default-branch>/CODE_OF_CONDUCT.md#reporting"
+    about: "Harassment or private-information concerns are reported by email (address in the Code of Conduct), in Hindi, Hinglish, or English. Do not post private details publicly."
+  - name: "How to report (Hindi + English guidance)"
+    url: "OWNER-DECISION: https://github.com/Kunal650/<real-repo-name>/blob/<default-branch>/docs/reporter-guidance.md"
+    about: "Kya bhejein, kya kabhi na bhejein — what to send and what to never send (passwords, OTPs, real data) in any report."

@@ -1,0 +1,220 @@
+# Launch Gate — boss checklist before any public push
+
+**Status: NOT PASSED. Canonical repo assembled locally at Task 25
+(2026-12-27); Task 41 merged Wave 4/5 into canonical v2; Task 49
+merged Wave 6 into v3; Task 57 (Wave 8) merged the Wave 7 fixes
+into canonical v4; Task 65 (Wave 9) merged the Wave 8 work
+(clean-clone fixes, scrypt semaphore, FTS search, encrypted
+backup, dashboard keys/jobs UI, Hindi docs, pilot pack) into this
+canonical v5 tree and synced ledger/board to 64/10,000;
+Task 79 (Wave 10) merged the Wave 9 work into canonical v6
+(72/10,000); Task 81 (Wave 11) merged the Wave 10 Audit2 fixes
+(both Highs, all Mediums, 17/19 Lows) into canonical v7
+(80/10,000); Task 89 (Wave 12) merged the Wave 11 branches
+(version 0.3.0, backup schedule, LAN guide, F1/F2 fixes) into this
+canonical v8 tree (88/10,000); Task 97 (Wave 13) merged the
+Wave 12 branches (account UI, TOTP MFA, email/OTP, file preview,
+CSV import) into canonical v9 (96/10,000); Task 105 (Wave 14)
+merged the Wave 13 branches (gate-doc fixes, MFA UI, SDK MFA, CSV
+export) into canonical v10 (103/10,000) with Task 100 recorded
+BLOCKED (10/24 gate criteria); Task 113 (Wave 15) merged the
+Wave 14 branches (decision D-0010, safe hooks, relations,
+Hindi-aware search) into canonical v11 (111/10,000); Task 121
+(Wave 16, uncounted routine merge) merged the Wave 15 branches
+(reference picker, webhooks, scheduled reports, backup copy) into
+canonical v12 tree (114/10,000); Task 129 (Wave 17, uncounted
+routine merge) merged the Wave 16 Audit3 fix branches into this
+canonical v13 tree, appended Wave 16 PASS 122–128 (Task 121
+uncounted, no PASS entry), and synced ledger/board to
+121/10,000 with Blocked: 1; Task 137 (Wave 18, uncounted routine
+merge) merged the Wave 17 branches (SDK, templates v2, Hindi docs,
+fuzzing) into this canonical v14 tree, appended Wave 17 PASS
+130, 132-136 (Tasks 129 and 131 uncounted, no PASS entries), and
+synced ledger/board to 127/10,000 with Blocked: 1; Task 145
+(Wave 19, uncounted routine merge) merged the Wave 18 branches
+(fd-leak pool, indexed `search_hi`, Nagle fix, webhook retry
+audit, pilot demo) into this canonical v15 tree, appended Wave 18
+PASS 138-142, 144 (Tasks 137 and 143 uncounted, no PASS entries),
+and synced ledger/board to 133/10,000 with Blocked: 1. Audit3
+closure re-audit (Task 138) proved the High fixed in canonical
+v13 (10 Medium fixed, 2 partial); launch still gates on the owner
+sitting and items below — decisions in `MERGE-NOTES.md`, suites
+re-run locally. Still no GitHub repo created, nothing pushed,
+nothing published, ₹0 spent. Ticks below are only what was verified
+in this tree, with the task that verified it.**
+
+Until every box below passes: local only. No push, no post, no spend.
+Source design: Wave 1 Task 4 (transparency system, §9). Claims check
+source: Wave 1 Task 1 (12 never-make claims — check the pack against
+that list directly; the claims are deliberately not re-quoted here so
+this pack never contains them).
+
+## Identity
+
+- [ ] Repo created under GitHub **Kunal650**, verified in the live
+      session before push (namesake check — a past GitHub credit
+      incident makes this mandatory, not optional)
+- [ ] Repo name chosen and checked available under Kunal650; issue-template
+      contact links (`config.yml`) added only then, with the real URL —
+      no guessed URL ships in this draft pack
+- [ ] Commit author name/email = owner's approved public identity; no
+      other person's identity on any commit
+- [ ] Copyright holder line in `LICENSE` confirmed by owner (draft says
+      "Kunal650"; owner may prefer a fuller legal name)
+- [x] Docs licence: `LICENSE-DOCS` added with canonical CC BY 4.0
+      link (Task 25). Copyright holder line still owner-confirmation
+      item above.
+- [ ] "GharBase" name availability verified: trademark registry (India),
+      domain, GitHub — deep check at Task 39 says keep GharBase with a
+      tagline qualifier, never shorten to "GBase"; the official IP
+      India registry search is still owed (OTP-gated) and nothing is
+      registered. If a conflict appears, rename via a new decision-log
+      entry before push, exactly as NeenvCloud → GharBase was handled
+      (D-0007)
+
+## Contact routes (pack prepared Task 45, activation still a blocker)
+
+- [ ] Private security reporting route live: GitHub private
+      vulnerability reporting enabled, or a designated security contact
+      written into `SECURITY.md`; remove its launch note. Preparation
+      done (Task 45 pack in `docs/contact-routes/`: PVR + dedicated
+      email recommendation, paste-ready sections with OWNER-DECISION
+      placeholders, Hindi/English reporter guidance); activation needs
+      the real repo + owner's email decision.
+- [ ] Code-of-conduct reporting route designated by owner and written
+      into `CODE_OF_CONDUCT.md`; remove its launch note (same Task 45
+      pack; CoC route = the dedicated email, never PVR)
+- [x] No contact address invented anywhere (Task 55 grep: the only
+      email-shaped strings in docs are `example.in`/`example.com`/
+      `example.invalid` fixtures; SECURITY.md/CODE_OF_CONDUCT.md still
+      carry launch notes, no address). Re-verify at push once the two
+      routes above are designated — every published address must be one
+      the owner explicitly designated as public.
+
+## Secret & privacy scan
+
+- [x] Secret/PII scanner (`tools/scanner.py`) clean on this tree
+      (Task 36; re-verified at every merge through this v8 tree at
+      Task 89, incl. `--no-exemptions` — no allowlist widening).
+      `python3 tools/scanner.py .` and `--no-exemptions` both exit 0.
+      Re-scan at push time.
+- [ ] Git-history scan once a repo exists (no history exists yet)
+- [x] No `.env`, keys, tokens, personal files, or other-project files in
+      the tree (Task 55 find: no `.env*`/`.key`/`.pem`/`.db`/`.sqlite*`/
+      image/zip files in the shipped tree; `.gitignore` covers secrets, runtime data,
+      uploads, backups, and databases). Boss re-checks against the
+      actual tree being pushed.
+- [x] Demo data fake and labelled fake; screenshots checked (all 6
+      template seeds carry `fake_data: true`, pilot loader refuses
+      unlabelled seed; shipped tree contains zero images/screenshots;
+      Task 85 browser screenshots stayed in the task folder, raw key
+      masked, demo data deleted).
+      Any screenshot added later needs the frame-by-frame check before
+      push.
+- [x] Ledger / decisions / open-books contain no personal data,
+      credentials, or user data (Task 55: scanner clean incl.
+      `--no-exemptions` over the whole tree; decisions entries now
+      scanner-validated by `tools/decisions.py`; open-books
+      counterparties anonymised, PII shapes blocked from entering).
+
+## Honest README
+
+- [x] Board block matches the ledger+books (133/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 145; Task 100
+      BLOCKED visible); `public/BOARD.md` +
+      `public/LEDGER.md` generated from `public/ledger.jsonl` +
+      `public/open-books.jsonl` (`build_public.py --check` green), and
+      the running app folds the same files at `GET /api/v1/board`
+      (missing/corrupt source = unavailable, never invented numbers).
+      Re-check at push time.
+- [x] "Waves, not all at once" stated plainly (README + board)
+- [x] What works / what is being built / what is not built yet — three
+      explicit lists, synced at Task 98 for the v8 tree (Audit2 fixes
+      merged in v7, encrypted backup wired, six templates, real-browser
+      test done with phone/screen-reader still owed, plain backup not
+      encrypted, files-total gap, load-smoke caveats all stated).
+      Re-verify at push time.
+- [x] Forbidden-claims check green on the whole tree
+      (`docs/hi/check_claims.py .`, 65 patterns, 0 hits; doc count in
+      MERGE-NOTES.md for this tree). Re-run at push time — later
+      edits not covered.
+- [x] No income promise, no invented users/testimonials/screenshots, no
+      unsourced competitor claims (Task 25 check)
+- [x] Every dependency listed with licence; "crypto never hand-rolled"
+      stated (zero required runtime dependencies: Python stdlib +
+      vanilla JS; one declared opt-in exception — system libsodium for
+      encrypted backup, fail-closed)
+- [x] "How to verify us" commands in README all run green in this
+      v8 tree at Task 89 (app tests, dashboard static + live QA, tools,
+      pilot, templates, whole-tree claims, JS + Python SDK unit, SDK
+      live conformance vs this server, generate/ledger/books/decisions
+      verify+check, scanner incl. `--no-exemptions`; exact counts in
+      `MERGE-NOTES.md`). Boss clean-clone re-run of the final merged
+      tree still owed before push (rehearsals ran on v3/v6/v7).
+- [x] Privacy line and correction policy published (Task 55:
+      standalone `PRIVACY.md`, English + Hindi — data map under `--data`,
+      no-telemetry claim verified in code, correction policy).
+
+## Transparency plumbing
+
+- [x] `public/ledger.jsonl` through Task 88 (Tasks 1–40 seeded PASS
+      events only, no invented history; ASSIGNED+PASS appended per
+      wave from boss verdicts, latest Wave 11 at Task 89), hash chain
+      verifies, `LEDGER.md`/`BOARD.md` generated, `--check` green,
+      head anchors match. Zero REWORK/REJECT entries exist so far;
+      the seeding caveat stays in README.
+- [x] `public/DECISIONS.md` generated/synced by tooling (Task 55:
+      `tools/decisions.py` renders it from `public/decisions.jsonl`,
+      which now carries the full text the hand-maintained .md had grown;
+      sequential-id/date/schema validation + per-field scanner with
+      exemptions disabled; `--verify`/`--check` wired into README verify
+      block and CI). D-0001…D-0009 incl. NeenvCloud → GharBase rename.
+- [ ] Assembly decision entry (D-0010) logged by the boss (canonical
+      assembly + merge decisions); workers never log boss decisions.
+      A tooling-validated draft was prepared at Task 98 for the boss
+      to review and append; the box stays open until the boss logs it.
+- [x] Open-books tooling in tree (Task 32, merged Task 41):
+      `public/open-books.jsonl` opening entry (Revenue ₹0, Cost ₹0,
+      Users 0), hash chain verifies, `public/OPEN-BOOKS.md` generated
+      from it, PII shapes scanner-blocked from entering.
+- [x] Weekly-report schedule + missing-week rule stated (Task 55:
+      `public/reports/README.md` — ISO week Mon–Sun IST, published the
+      following Monday even if nothing ran; a missing week is generated
+      late under its own label, never merged away or backdated).
+- [ ] First weekly report published (Weekly Report #1 generated in
+      tree at `public/reports/2026-W52.md`, regenerated through
+      Wave 11 at Task 89; publication happens with the repo push).
+- [x] CI workflow in tree (`.github/workflows/ci.yml`, Task 36,
+      extended Tasks 41+49+55 with pilot tests, SDK live conformance,
+      dashboard live QA, generate verify/check, whole-tree claims,
+      scanner `--no-exemptions`): every step command run locally, all
+      exit 0. First real GitHub Actions run still owed (no repo
+      exists yet) — re-verify green there before relying on it.
+- [x] Waves merged into one canonical tree through v8 (Task 89:
+      Wave 11 branches on v7, which carried the Wave 10 Audit2 fixes);
+      no branch-only fix left behind without a stated reason, merge
+      decisions + suite counts in `MERGE-NOTES.md`.
+
+## Boss sign-off
+
+- [ ] Muse re-ran generator + scanner + tests from a clean clone;
+      results recorded as a ledger/decision entry. (Worker evidence
+      ready for the boss: Task 44 rehearsal on the Wave 4 tree; Task 55
+      fresh-copy run — decisions verify/check, ledger verify/check,
+      open-books verify, Hindi claims, tools tests 109/109, scanner
+      clean incl. `--no-exemptions`, claim-check 0 hits over 32 md
+      files; Task 58 rehearsed the v3 tree from a fresh copy:
+      quickstart, doctor, demo, Hindi commands, README verify block
+      17/17 and every CI step locally green — evidence in the Task 58
+      rehearsal report. Task 82 rehearsed v6 and Task 90 rehearsed v7
+      (H1/H2 regression 19/19 in-tree); Task 85 ran a real-browser
+      click-through 13/13. Boss re-run on the final merged tree +
+      recording still owed; a worker cannot tick this box, so it
+      stays open.)
+- [ ] Owner's only step, if any, is the unavoidable identity/login
+      approval — one step, plainly stated
+- [ ] Launch decision logged as a new D-#### entry with date and board
+      numbers at launch
+- [ ] Decision taken on this file itself: publish `LAUNCH-GATE.md` with
+      all boxes ticked (transparency) or keep it local — either way,
+      recorded in the decision log

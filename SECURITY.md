@@ -1,0 +1,96 @@
+# Security Policy
+
+## Honest status
+
+GharBase is a new codebase with no release yet. Three internal
+security audits have been performed: Wave 3 Task 24 (20 findings,
+0 critical; Wave 7 Task 54 closed or documented the remaining
+findings), Wave 9 Task 69 Audit2 (38 findings: 0 Critical, 2 High,
+17 Medium, 19 Low; both Highs and all Mediums fixed and merged in
+canonical v7, 17 of 19 Lows fixed, 2 partial and documented — full
+report in `docs/audits/AUDIT2.md`), and Wave 15 Task 114 Audit3
+(40 findings: 0 Critical, 1 High, 12 Medium, 27 Low; the High — a
+live OTP inside the documented CLI backup, resurrectable on restore
+— is NOT yet fixed and gates launch/pilot). None is an external
+audit, and no real
+browser/LAN/TLS or external review has happened yet. No version is
+currently supported for real-world deployment. Do not run it with
+real users or real data until
+a release is announced on the honest board in `README.md` with its
+security gate results.
+
+Supported versions will be listed here when a first release exists.
+Until then, only the latest commit on the default branch receives fixes.
+
+## Reporting a vulnerability
+
+Please report security issues **privately**, not in a public issue:
+
+- Preferred: GitHub private vulnerability reporting on this repository
+  (Security tab → "Report a vulnerability"), if enabled.
+- If that is unavailable, contact the maintainer (GitHub: Kunal650)
+  through the contact route listed on the repository profile, with
+  "GharBase security" in the subject.
+
+> Launch note (remove before first push once resolved): before the repo
+> goes public, the owner must enable private vulnerability reporting or
+> designate a security contact address, and that route must be written
+> here. No contact address is invented in this draft — see
+> `LAUNCH-GATE.md`. The prepared pack (recommendation, paste-ready
+> sections, reporter guidance) is in `docs/contact-routes/` (Task 45).
+
+Please include, as far as you can:
+
+- What the issue is and which component it affects
+- Steps to reproduce, ideally with fake demo data only
+- What an attacker could do with it (impact)
+- Any suggested fix
+
+Do not include real user data, real credentials, or other people's
+personal information in a report.
+
+## What to expect
+
+- Acknowledgement of your report, and a fix or a clear explanation of
+  the plan.
+- The fix lands before public detail. After the fix, a write-up is
+  published and the ledger records the security task; before the fix,
+  the ledger notes only "security fix, detail after patch".
+- Credit in the write-up if you want it; anonymity if you prefer.
+
+There is no bug bounty programme and no payment is promised. Reports
+are still genuinely welcome.
+
+## Security rules this project builds by
+
+- Cryptography is never hand-rolled: standard-library / battle-tested
+  primitives only (for example `hashlib.scrypt` for passwords,
+  `secrets` for tokens, hashed session tokens at rest).
+- No default credentials; the server binds to `127.0.0.1` by default,
+  and public binding with a weak admin password is refused by design.
+- Wildcard bind (`0.0.0.0`/`::`) cannot pin one Host name, so the
+  DNS-rebinding Host defence does not apply there (Audit2 Low 14):
+  use it only on a trusted LAN, or serve through `--trusted-proxy`
+  with `--allowed-host` so the allowlist check applies.
+- Deny-by-default table permissions; there is no public signup
+  route at all (first admin via a one-time setup token, further
+  users created by an admin — no signup toggle exists).
+- Uploads are jailed to a storage directory with content checks;
+  path traversal is treated as a security bug.
+- Rate limits and abuse controls are designed before any public demo.
+- No secrets in the repository; `.gitignore` covers env/key/data files,
+  and a secret/PII scan must pass before any public push.
+- Every dependency is listed publicly with its licence. The core uses
+  the Python standard library with zero required runtime dependencies.
+  One declared, opt-in exception: encrypted backup uses the system
+  libsodium library where present (AEAD, fail-closed — no library
+  means a plain refusal, never silent plaintext), because the standard
+  library has no AEAD. Signed updates still do not ship: they need a
+  declared, vetted Ed25519 dependency or they stay unbuilt.
+
+## If a secret ever leaks
+
+Remove it from HEAD, rotate the credential immediately (assume it is
+compromised), and log the incident class and date in the decision log
+without repeating the secret. History rewrite is allowed only for
+credential/personal-data removal, and that rewrite is itself logged.

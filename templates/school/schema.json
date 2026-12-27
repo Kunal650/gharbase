@@ -1,0 +1,261 @@
+{
+  "description_en": "For a small school: students, attendance, fees. Student data is highly sensitive — no table here is public.",
+  "description_hi": "छोटे स्कूल के लिए: विद्यार्थी, हाज़िरी और फ़ीस। विद्यार्थियों की जानकारी सबसे संवेदनशील है — कोई भी टेबल public नहीं है।",
+  "money_note": "All money columns are integer paise (amount_paise 50000 = Rs 500.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "class_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "class_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "section",
+          "type": "text"
+        },
+        {
+          "name": "class_teacher",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Class groups",
+      "label_hi": "कक्षा सूची",
+      "labels_hi": {
+        "class_code": "कक्षा कोड",
+        "class_name": "कक्षा का नाम",
+        "class_teacher": "कक्षा शिक्षक",
+        "is_active": "अभी चल रही है?",
+        "section": "सेक्शन"
+      },
+      "name": "school_classes",
+      "permission_reason_hi": "कक्षा की सूची में किसी बच्चे की निजी जानकारी नहीं है, इसलिए शिक्षक (member) इसे देख सकते हैं; बनाना-बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "class_group_id",
+          "on_delete": "restrict",
+          "references": "school_classes",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "admission_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Students",
+      "label_hi": "विद्यार्थी",
+      "labels_hi": {
+        "admission_no": "प्रवेश नंबर",
+        "class_group_id": "कक्षा (class_groups से चुनें)",
+        "full_name": "विद्यार्थी का नाम",
+        "is_active": "अभी पढ़ रहा है?"
+      },
+      "name": "school_students",
+      "permission_reason_hi": "इस टेबल में सिर्फ़ विद्यार्थी का नाम, प्रवेश नंबर और कक्षा है ताकि शिक्षक हाज़िरी के लिए सही विद्यार्थी चुन सकें। अभिभावक का फ़ोन अलग admin-only school_student_sampark टेबल में है; जन्मतिथि, पता और आधार इसमें जानबूझकर नहीं हैं। बनाना-बदलना सिर्फ़ admin करेगा, public कभी मत कीजिए।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "school_students",
+          "required": true,
+          "type": "reference",
+          "unique": true
+        },
+        {
+          "name": "guardian_name",
+          "type": "text"
+        },
+        {
+          "name": "guardian_phone",
+          "type": "text"
+        }
+      ],
+      "label_en": "Student contact (private)",
+      "label_hi": "विद्यार्थी संपर्क (गुप्त)",
+      "labels_hi": {
+        "guardian_name": "अभिभावक का नाम",
+        "guardian_phone": "अभिभावक का फ़ोन",
+        "student_id": "विद्यार्थी (students से चुनें)"
+      },
+      "name": "school_student_sampark",
+      "permission_reason_hi": "अभिभावक का नाम और फ़ोन बच्चों से जुड़ी निजी जानकारी है — सिर्फ़ स्कूल प्रशासन (admin)। शिक्षक को हाज़िरी के लिए इसकी ज़रूरत नहीं है, इसलिए यह students सूची से अलग रखा गया है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "present",
+          "absent",
+          "late",
+          "leave"
+        ]
+      },
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "school_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "attendance_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "marked_by",
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Attendance",
+      "label_hi": "हाज़िरी",
+      "labels_hi": {
+        "attendance_date": "तारीख़",
+        "marked_by": "किस शिक्षक ने लगाई",
+        "note": "नोट",
+        "status": "हाज़िर / ग़ैरहाज़िर",
+        "student_id": "विद्यार्थी (students से चुनें)"
+      },
+      "name": "attendance",
+      "permission_reason_hi": "शिक्षक (member) अपनी लगाई हाज़िरी डाल और देख सकता है; owner_only की वजह से एक शिक्षक दूसरे की लगाई हाज़िरी नहीं बदलेगा। admin को सब दिखेगा। हाज़िरी कभी public नहीं — इससे पता चलता है बच्चा किस दिन स्कूल नहीं आया।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "member",
+        "write_rule": "member"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "bank"
+        ],
+        "status": [
+          "paid",
+          "pending",
+          "waived"
+        ]
+      },
+      "columns": [
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "school_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "receipt_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "fee_month",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "paid_on",
+          "type": "datetime"
+        },
+        {
+          "default": "cash",
+          "name": "method",
+          "type": "text"
+        },
+        {
+          "default": "paid",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "label_en": "Fees",
+      "label_hi": "फ़ीस",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "fee_month": "किस महीने की फ़ीस (जैसे 2026-12)",
+        "method": "कैसे दी",
+        "paid_on": "कब दी",
+        "receipt_no": "रसीद नंबर",
+        "status": "हालत",
+        "student_id": "विद्यार्थी (students से चुनें)"
+      },
+      "name": "fees",
+      "permission_reason_hi": "किसने फ़ीस दी, किसकी बाकी है — यह परिवार की निजी आर्थिक जानकारी है। सिर्फ़ admin (फ़ीस काउंटर/प्रशासन)। अभिभावक को अपनी रसीद दिखानी हो तो वह अलग सुविधा बाद में आएगी; इस टेबल को member/public करके मत खोलिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "school",
+  "title_en": "School",
+  "title_hi": "स्कूल",
+  "version": 2
+}

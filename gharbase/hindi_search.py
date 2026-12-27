@@ -1,0 +1,286 @@
+"""Hindi-aware search expansion (Wave 14, Task 111 of 10,000).
+
+This module powers the opt-in ``search_hi`` filter operator. The exact
+operators (``contains`` / ``search``) are untouched: nukta and matra
+distinctions stay exact there, so "किला" still does not match "क़िला".
+
+``search_hi`` is the forgiving mode a dukaan/school/NGO user expects:
+
+- **Synonym pairs** for common words: किताब = पुस्तक, दुकान = shop,
+  पानी = जल, स्कूल = विद्यालय, उधार = udhaar, ...
+- **Nukta-aware optional fold**: क़िला / किला / क़िला (precomposed) all
+  fold to one form, so any spelling finds any spelling. The fold also
+  unifies chandrabindu/anusvara (गाँव = गांव), Devanagari digits
+  (१०० = 100), zero-width joiners, and Latin case.
+- **Hinglish transliteration lite**: common words typed in Roman
+  (kitab, dukaan, mohalla, grahak) match the Devanagari form and
+  vice versa. This is a fixed dictionary of common words, NOT a
+  general transliterator -- an unknown Roman word only matches itself.
+- **Stemming lite**: a trailing ा/े/ी/ो/ों (or Roman a/e/i) also tries
+  the stem, so लड़का finds लड़के/लड़की and bachcha finds bachche.
+  This can over-match (सीता also tries सीत, so सीताफल can match);
+  that is why it only happens in this opt-in mode, never in exact
+  search.
+- **Short Latin forms match whole words only** (Audit3 S-2): a
+  folded Latin needle of <= 4 letters (``bus``, ``tel``, ``shop``)
+  must appear as a whole word, so searching बस does not match
+  "business centre" via the ``bus`` synonym. Longer needles and
+  Devanagari needles still match as substrings (stemming above);
+  use exact ``contains`` when a substring is really wanted.
+
+Honest limits: the dictionary is small and hand-written; there is no
+ranking, no fuzzy/typo tolerance beyond the folds above, and no
+general transliteration. On searchable columns ``search_hi`` runs on
+a folded shadow + FTS5 trigram index maintained by table_api
+(Task 140) and verifies exactly on the stored folded text; hidden /
+searchable=False columns keep a folded scan over the rows the actor
+may already see. Owner clause unchanged either way.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from typing import Optional
+
+__all__ = ["fold_text", "expand_term", "MAX_VARIANTS_PER_TERM",
+           "SYNONYM_GROUPS", "is_short_latin_needle",
+           "SHORT_LATIN_MAX_LEN"]
+
+# Audit3 S-2: folded Latin needles up to this length need a word
+# boundary; as substrings they over-match unrelated English words
+# (bus in business, tel in hotel, car in card).
+SHORT_LATIN_MAX_LEN = 4
+
+MAX_VARIANTS_PER_TERM = 24
+
+# Precomposed nukta letters -> base letter (U+0958..U+095F).
+_NUKTA_PRECOMPOSED = {
+    0x0958: "क", 0x0959: "ख", 0x095A: "ग", 0x095B: "ज",
+    0x095C: "ड", 0x095D: "ढ", 0x095E: "फ", 0x095F: "य",
+}
+_NUKTA = "़"          # U+093C combining nukta
+_CHANDRABINDU = "ँ"   # U+0901
+_ANUSVARA = "ं"       # U+0902
+_DEVANAGARI_DIGITS = {0x0966 + i: str(i) for i in range(10)}
+_ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
+
+
+def fold_text(value):
+    """Fold text for forgiving comparison. None stays None (SQL NULL).
+
+    Nukta removed (क़ -> क, precomposed क़ -> क), chandrabindu ->
+    anusvara, Devanagari digits -> ASCII, zero-width characters
+    dropped, Latin lower-cased. Matras are NOT folded: कि != की,
+    and किला vs क़िला only meet because the nukta is dropped here --
+    exact search never calls this.
+    """
+    if value is None:
+        return None
+    text = unicodedata.normalize("NFC", str(value))
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if code in _NUKTA_PRECOMPOSED:
+            out.append(_NUKTA_PRECOMPOSED[code])
+        elif ch == _NUKTA or ch in _ZERO_WIDTH:
+            continue
+        elif ch == _CHANDRABINDU:
+            out.append(_ANUSVARA)
+        elif code in _DEVANAGARI_DIGITS:
+            out.append(_DEVANAGARI_DIGITS[code])
+        else:
+            out.append(ch)
+    return "".join(out).lower()
+
+
+# Hand-written common-word groups: Devanagari + Hinglish + the English
+# word a user might type. Small on purpose; every group is a claim we
+# can defend. Lookup is by folded form, so nukta spellings need not be
+# listed twice (बाज़ार/बाजार fold to the same key).
+SYNONYM_GROUPS = (
+    ("किताब", "पुस्तक", "kitab", "kitaab", "pustak", "book"),
+    ("दुकान", "dukaan", "dukan", "shop"),
+    ("घर", "मकान", "ghar", "makaan", "makan", "home", "house"),
+    ("पानी", "जल", "paani", "pani", "jal", "water"),
+    ("स्कूल", "विद्यालय", "school", "vidyalaya", "vidyalay"),
+    ("अस्पताल", "दवाखाना", "hospital", "aspatal", "dawakhana"),
+    ("दवाई", "दवा", "dawai", "dava", "medicine"),
+    ("पैसा", "रुपया", "रुपये", "paisa", "paise", "rupya", "rupaye",
+     "money"),
+    ("ग्राहक", "grahak", "customer"),
+    ("उधार", "udhaar", "udhar"),
+    ("बाजार", "bazaar", "bazar", "market"),
+    ("गाँव", "gaon", "gaanv", "village"),
+    ("शहर", "shahar", "sheher", "city"),
+    ("खाना", "भोजन", "khana", "bhojan", "food"),
+    ("चाय", "chai", "chaay", "tea"),
+    ("दूध", "doodh", "dudh", "milk"),
+    ("बच्चा", "बच्चे", "बच्ची", "bachcha", "bachche", "baccha", "child",
+     "children"),
+    ("लड़का", "लड़के", "ladka", "ladke", "boy"),
+    ("लड़की", "ladki", "girl"),
+    ("नाम", "naam", "name"),
+    ("मोहल्ला", "mohalla", "mohallah"),
+    ("किला", "kila", "qila", "fort"),
+    ("फोन", "phone", "fon"),
+    ("मोबाइल", "mobile"),
+    ("फाइल", "file"),
+    ("हिंदी", "हिन्दी", "hindi"),
+    ("धन्यवाद", "शुक्रिया", "dhanyavaad", "shukriya", "thanks"),
+    ("सुबह", "subah", "morning"),
+    ("शाम", "shaam", "sham", "evening"),
+    ("रात", "raat", "night"),
+    ("आज", "aaj", "today"),
+    ("कल", "kal"),
+    ("नया", "नई", "नए", "naya", "nayi", "naye", "new"),
+    ("पुराना", "पुरानी", "पुराने", "purana", "purani", "old"),
+    ("बड़ा", "बड़ी", "बड़े", "bada", "badi", "big"),
+    ("छोटा", "छोटी", "छोटे", "chhota", "chhoti", "small"),
+    ("अच्छा", "अच्छी", "accha", "achha", "good"),
+    ("मदद", "सहायता", "madad", "sahayata", "help"),
+    ("कीमत", "दाम", "keemat", "daam", "price"),
+    ("सामान", "samaan", "saman", "goods"),
+    ("किराना", "kirana", "grocery"),
+    ("आटा", "aata", "atta", "flour"),
+    ("चावल", "chawal", "rice"),
+    ("चीनी", "cheeni", "sugar"),
+    ("नमक", "namak", "salt"),
+    ("तेल", "tel", "oil"),
+    ("कपड़ा", "कपड़े", "kapda", "kapde", "clothes"),
+    ("जूता", "जूते", "joota", "joote", "shoes"),
+    ("दरवाजा", "darwaza", "door"),
+    ("खिड़की", "khidki", "window"),
+    ("रास्ता", "सड़क", "rasta", "sadak", "road"),
+    ("गाड़ी", "gaadi", "gadi", "vehicle", "car"),
+    ("बस", "bus"),
+    ("ट्रेन", "train"),
+    ("माँ", "माता", "maa", "mata", "mother"),
+    ("पिता", "बाप", "pita", "baap", "father"),
+    ("भाई", "bhai", "brother"),
+    ("बहन", "behen", "bahan", "sister"),
+    ("दोस्त", "मित्र", "dost", "mitra", "friend"),
+    ("शिक्षक", "अध्यापक", "shikshak", "adhyapak", "teacher"),
+    ("छात्र", "विद्यार्थी", "chhatra", "vidyarthi", "student"),
+    ("डॉक्टर", "doctor"),
+    ("मरीज", "mareez", "patient"),
+    ("दर्द", "dard", "pain"),
+    ("बुखार", "bukhar", "fever"),
+    ("कहानी", "kahani", "story"),
+    ("गाना", "gaana", "gana", "song"),
+    ("फिल्म", "film", "movie"),
+    ("काम", "कार्य", "kaam", "karya", "work"),
+    ("कुर्सी", "kursi", "chair"),
+    ("मेज", "mez", "table"),
+    ("कमरा", "kamra", "room"),
+    ("रसोई", "rasoi", "kitchen"),
+    ("बिजली", "bijli", "electricity"),
+    ("बारिश", "baarish", "barish", "rain"),
+    ("धूप", "dhoop", "sunlight"),
+    ("हवा", "hawa", "air", "wind"),
+    ("आग", "aag", "fire"),
+    ("जमीन", "zameen", "jameen", "land"),
+    ("खेत", "khet", "farm", "field"),
+    ("फसल", "fasal", "crop"),
+    ("बीज", "beej", "seed"),
+    ("खाद", "khaad", "fertilizer"),
+    ("किसान", "kisan", "farmer"),
+    ("मजदूर", "mazdoor", "majdoor", "worker", "labour"),
+    ("मालिक", "maalik", "malik", "owner"),
+    ("कर्मचारी", "karmchari", "employee", "staff"),
+    ("हिसाब", "hisaab", "hisab", "account"),
+    ("बिल", "bill"),
+    ("रसीद", "raseed", "receipt"),
+    ("नकद", "nakad", "cash"),
+    ("बैंक", "bank"),
+    ("खाता", "khaata", "khata"),
+    ("जमा", "jama", "deposit"),
+    ("खर्च", "kharch", "expense"),
+    ("बचत", "bachat", "saving", "savings"),
+    ("कर्ज", "karz", "loan", "debt"),
+    ("ब्याज", "byaaj", "interest"),
+    ("तारीख", "taareekh", "tarikh", "date"),
+    ("समय", "samay", "time"),
+    ("हफ्ता", "hafta", "week"),
+    ("महीना", "maheena", "mahina", "month"),
+    ("साल", "saal", "year"),
+    ("जन्मदिन", "janmdin", "birthday"),
+    ("शादी", "shaadi", "shadi", "wedding", "marriage"),
+    ("त्योहार", "tyohar", "festival"),
+    ("मंदिर", "mandir", "temple"),
+    ("मस्जिद", "masjid", "mosque"),
+    ("गिरजाघर", "चर्च", "church"),
+    ("पढ़ाई", "padhai", "study"),
+    ("परीक्षा", "pareeksha", "pariksha", "exam"),
+    ("नंबर", "number"),
+    ("पता", "pata", "address"),
+    ("सूची", "soochi", "list"),
+    ("कागज", "kaagaz", "kagaz", "paper"),
+    ("कलम", "kalam", "pen"),
+    ("थैला", "बैग", "thaila", "bag"),
+    ("चाबी", "chaabi", "chabi", "key"),
+    ("ताला", "taala", "tala", "lock"),
+    ("मैदान", "maidan", "ground"),
+    ("गली", "gali", "lane"),
+    ("चौक", "chowk", "chauk"),
+    ("पुल", "pul", "bridge"),
+    ("नदी", "nadi", "river"),
+    ("तालाब", "talaab", "talab", "pond"),
+    ("छत", "chhat", "roof"),
+    ("आँगन", "aangan", "courtyard"),
+    ("दुकानदार", "dukandaar", "dukandar", "shopkeeper"),
+)
+
+# folded form -> group (first group wins; groups are disjoint by design)
+_GROUP_INDEX: dict[str, tuple] = {}
+for _group in SYNONYM_GROUPS:
+    for _word in _group:
+        _GROUP_INDEX.setdefault(fold_text(_word), _group)
+
+
+def _stem_variants(word: str) -> list[str]:
+    """Stemming lite: drop a final vowel ending, keep a usable stem."""
+    out = []
+    if len(word) >= 4 and word[-1] in "ाेी":
+        out.append(word[:-1])
+    if len(word) >= 5 and word.endswith("ों"):
+        out.append(word[:-2])
+    if len(word) >= 5 and word.isascii() and word[-1] in "aei":
+        out.append(word[:-1])
+    return out
+
+
+def is_short_latin_needle(needle: str) -> bool:
+    """True for a folded needle that must match as a whole word.
+
+    ASCII letters only, length <= SHORT_LATIN_MAX_LEN. Digits and
+    longer words keep substring matching (100 in 1000 is the
+    forgiving behaviour users expect from search_hi)."""
+    return (0 < len(needle) <= SHORT_LATIN_MAX_LEN
+            and needle.isascii() and needle.isalpha())
+
+
+def expand_term(term: str) -> list[str]:
+    """All folded needles one search_hi term should try, capped.
+
+    The original term (folded) always comes first, then its synonym
+    group, then stemming-lite variants. Every needle is already
+    folded, ready to LIKE against ``gb_hi_fold(column)``.
+    """
+    folded = fold_text(term.strip())
+    if not folded:
+        return []
+    seen: dict[str, None] = {}
+
+    def add(word: Optional[str]) -> None:
+        if word:
+            seen.setdefault(fold_text(word), None)
+
+    add(folded)
+    group = _GROUP_INDEX.get(folded)
+    if group:
+        for word in group:
+            add(word)
+    for word in list(seen):
+        for stem in _stem_variants(word):
+            add(stem)
+    return list(seen)[:MAX_VARIANTS_PER_TERM]
