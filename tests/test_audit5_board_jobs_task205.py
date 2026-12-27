@@ -148,6 +148,9 @@ class TestPublicDocsByteCompare(unittest.TestCase):
                  reason=None),
             dict(base, task_id=1, event="REWORK", role=None, brief=None,
                  artifact="x/", reason="not done yet"),
+            dict(base, task_id=1, event="ASSIGNED", attempt=2,
+                 role="Fixer & co", brief="fix again", artifact=None,
+                 reason=None),
             dict(base, task_id=1, event="PASS", attempt=2, role=None,
                  brief=None, artifact="x/final/", reason=None),
             dict(base, task_id=2, event="ASSIGNED", role="Checker",
@@ -156,7 +159,7 @@ class TestPublicDocsByteCompare(unittest.TestCase):
                  artifact="y/", reason=None),
             dict(base, task_id=2, event="CORRECTION", role=None,
                  brief=None, artifact=None, reason="pass was wrong",
-                 corrects="L-000005", revised_verdict="REJECT"),
+                 corrects="L-000006", revised_verdict="REJECT"),
         ]
         books = [
             {"date": "2026-12-27", "type": "opening", "amount_paise": 0,
