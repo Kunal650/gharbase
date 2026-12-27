@@ -47,7 +47,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v16, generated board): 139 / 10,000 tasks passed
+This tree (canonical v17, generated board): 144 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 10/24 gate criteria; Audit3 High proved
 fixed in canonical v13 at Task 138, 2 Medium partial)
 (refresh from the generated board at release)

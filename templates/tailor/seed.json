@@ -1,0 +1,118 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real customer or tailor shop. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली ग्राहक या दर्ज़ी दुकान नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "tailor_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Customer 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "customer_code": "DEMO-C002",
+        "full_name": "Demo Customer 2 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      },
+      {
+        "customer_code": "DEMO-C003",
+        "full_name": "Demo Customer 3 (nakli)",
+        "is_active": true,
+        "phone": "9000000011"
+      }
+    ],
+    "tailor_measurements": [
+      {
+        "chest": "38",
+        "customer_id": 1,
+        "garment_length": "28",
+        "measured_on": "2026-12-28T11:00:00+05:30",
+        "measurement_code": "DEMO-M001",
+        "note": "Demo entry — nakli",
+        "shoulder": "17",
+        "sleeve_length": "24",
+        "waist": "32"
+      },
+      {
+        "customer_id": 2,
+        "garment_length": "40",
+        "hip": "38",
+        "measured_on": "2026-12-28T12:00:00+05:30",
+        "measurement_code": "DEMO-M002",
+        "note": "Demo entry — nakli",
+        "waist": "34"
+      },
+      {
+        "chest": "40",
+        "customer_id": 3,
+        "garment_length": "42",
+        "measured_on": "2026-12-28T13:00:00+05:30",
+        "measurement_code": "DEMO-M003",
+        "note": "Demo entry — nakli",
+        "shoulder": "18",
+        "sleeve_length": "25",
+        "waist": "36"
+      }
+    ],
+    "tailor_orders": [
+      {
+        "advance_paise": 20000,
+        "cloth_note": "Demo neela kapda — nakli",
+        "customer_id": 1,
+        "delivery_date": "2027-01-04T18:00:00+05:30",
+        "order_code": "DEMO-O001",
+        "service_id": 1,
+        "status": "stitching",
+        "total_paise": 40000,
+        "trial_date": "2027-01-02T11:00:00+05:30"
+      },
+      {
+        "advance_paise": 0,
+        "cloth_note": "Demo kala kapda — nakli",
+        "customer_id": 2,
+        "delivery_date": "2027-01-05T18:00:00+05:30",
+        "order_code": "DEMO-O002",
+        "service_id": 2,
+        "status": "booked",
+        "total_paise": 50000
+      },
+      {
+        "advance_paise": 45000,
+        "cloth_note": "Demo safed kapda — nakli",
+        "customer_id": 3,
+        "delivery_date": "2027-01-02T18:00:00+05:30",
+        "order_code": "DEMO-O003",
+        "service_id": 3,
+        "status": "ready",
+        "total_paise": 45000,
+        "trial_date": "2027-01-01T12:00:00+05:30"
+      }
+    ],
+    "tailor_services": [
+      {
+        "delivery_days": 7,
+        "is_active": true,
+        "price_paise": 40000,
+        "service_code": "DEMO-SHIRT",
+        "service_name": "Shirt Stitching (Demo)"
+      },
+      {
+        "delivery_days": 7,
+        "is_active": true,
+        "price_paise": 50000,
+        "service_code": "DEMO-PANT",
+        "service_name": "Pant Stitching (Demo)"
+      },
+      {
+        "delivery_days": 5,
+        "is_active": true,
+        "price_paise": 45000,
+        "service_code": "DEMO-KURTA",
+        "service_name": "Kurta Stitching (Demo)"
+      }
+    ]
+  },
+  "template": "tailor"
+}

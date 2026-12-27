@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **144 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **150 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -173,11 +173,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 158 | Template engineer | Restaurant + tailor templates | wave20/task158-templates/ | PASS (validator 10/10 templates) | 2026-12-27 |
 | 159 | Docs writer | Hindi demo video script pack | wave20/task159-demo-video/ | PASS (Hindi demo video pack, claims 0) | 2026-12-27 |
 | 160 | Transparency engineer | Weekly W53 final pack | wave20/task160-weekly/ | DONE-UNCOUNTED (W53 draft, final 2027-01-04) | 2026-12-27 |
-| 161 | Merge engineer | Merge v17 (UNCOUNTED) | wave21/task161-merge-v17/ | RUNNING | 2026-12-27 |
-| 162 | QA engineer | Clean-clone v17 (UNCOUNTED) | wave21/task162-clean-clone/ | RUNNING | 2026-12-27 |
-| 163 | Platform engineer | CI flaky-test hardening | wave21/task163-ci-flaky/ | RUNNING | 2026-12-27 |
-| 164 | Docs writer | Repo-live docs sync | wave21/task164-repo-docs/ | RUNNING | 2026-12-27 |
-| 165 | SDK engineer | PHP SDK | wave21/task165-php-sdk/ | RUNNING | 2026-12-27 |
-| 166 | Template engineer | Pharmacy-safe + gym templates | wave21/task166-templates/ | RUNNING | 2026-12-27 |
-| 167 | Dashboard engineer | Board page polish | wave21/task167-board-ui/ | RUNNING | 2026-12-27 |
-| 168 | QA engineer | Browser click-through v16 | wave21/task168-browser-qa/ | RUNNING | 2026-12-27 |
+| 161 | Merge engineer | Merge v17 (UNCOUNTED) | wave21/task161-merge-v17/ | DONE-UNCOUNTED (canonical v17 board 144) | 2026-12-27 |
+| 162 | QA engineer | Clean-clone v17 (UNCOUNTED) | wave21/task162-clean-clone/ | DONE-UNCOUNTED (v16 rehearsal 39/39, GitHub clone compared) | 2026-12-27 |
+| 163 | Platform engineer | CI flaky-test hardening | wave21/task163-ci-flaky/ | PASS (CI flaky hardening, test-only) | 2026-12-27 |
+| 164 | Docs writer | Repo-live docs sync | wave21/task164-repo-docs/ | PASS (repo-live docs, claims 0/98) | 2026-12-27 |
+| 165 | SDK engineer | PHP SDK | wave21/task165-php-sdk/ | PASS (PHP SDK conformance 106/106; compile owed) | 2026-12-27 |
+| 166 | Template engineer | Pharmacy-safe + gym templates | wave21/task166-templates/ | PASS (validator 12/12 templates) | 2026-12-27 |
+| 167 | Dashboard engineer | Board page polish | wave21/task167-board-ui/ | PASS (boss re-ran 8/8 tests) | 2026-12-27 |
+| 168 | QA engineer | Browser click-through v16 | wave21/task168-browser-qa/ | PASS (browser click-through 35/35) | 2026-12-27 |
+| 169 | Merge engineer | Merge v18 (UNCOUNTED) | wave22/task169-merge-v18/ | RUNNING | 2026-12-27 |
+| 170 | QA engineer | Clean-clone v18 (UNCOUNTED) | wave22/task170-clean-clone/ | RUNNING | 2026-12-27 |
+| 171 | Auditor | Audit4 scope + run | wave22/task171-audit4/ | RUNNING | 2026-12-27 |
+| 172 | SDK engineer | Ruby SDK | wave22/task172-ruby-sdk/ | RUNNING | 2026-12-27 |
+| 173 | Template engineer | Library + tuition templates | wave22/task173-templates/ | RUNNING | 2026-12-27 |
+| 174 | Dashboard engineer | MFA/files/backup browser QA fixes | wave22/task174-browser2/ | RUNNING | 2026-12-27 |
+| 175 | Docs writer | Contributor onboarding v2 | wave22/task175-contrib/ | RUNNING | 2026-12-27 |
+| 176 | Platform engineer | Release v0.3.0 pack final | wave22/task176-release/ | RUNNING | 2026-12-27 |

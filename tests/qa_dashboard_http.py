@@ -128,6 +128,11 @@ def main():
               all(x in js for x in ("rowsSearchMode", '"contains" ? "contains"',
                                     '"search_hi" ? "search_hi" : "search"',
                                     "search_hint", "search_placeholder")))
+        check("app.js force-delete wiring (Task 156)",
+              all(x in js for x in ("forceDeleteRow", "force_delete_warn",
+                                    "force_delete_confirm2",
+                                    "force_delete_offer", "?force=1",
+                                    "references_nullified")))
         check("app.js file download link + flash-keep + busy guard",
               all(x in js for x in ("download", "keepFlash", "function busy(")))
         s, h, _, _ = c.req("GET", "/static/app.css", cookie=False)
@@ -1055,6 +1060,33 @@ def main():
         check("picker selected pins current label",
               s == 200 and p["data"]["options"]
               and p["data"]["options"][0]["id"] == ids[0], (s, p))
+
+        # ---- force-delete UI (Task 156) ----
+        s, _, p, _ = c.req("POST", "/api/v1/tables/grahak/rows",
+                           {"naam": "Force Wala"})
+        force_gid = p["data"]["row"]["id"]
+        s, _, p, _ = c.req("POST", "/api/v1/tables/udhaar/rows",
+                           {"grahak_id": force_gid, "rakam": 10})
+        force_uid = p["data"]["row"]["id"]
+        check("force setup rows", s == 201, (s, p))
+        s, _, p, _ = c.req(
+            "DELETE", f"/api/v1/tables/grahak/rows/{force_gid}")
+        check("plain delete referenced 409 Hindi",
+              s == 409 and "जुड़ी है" in p["error"]["message_hi"], (s, p))
+        s, _, p, _ = c.req(
+            "DELETE", f"/api/v1/tables/grahak/rows/{force_gid}?force=1")
+        check("force required refusal Hindi + counts",
+              s == 409 and "ज़रूरी संबंध" in p["error"]["message_hi"]
+              and "udhaar: 1" in p["error"]["message_hi"], (s, p))
+        s, _, p, _ = c.req(
+            "DELETE", f"/api/v1/tables/udhaar/rows/{force_uid}")
+        check("delete required child", s == 200, (s, p))
+        s, _, p, _ = c.req(
+            "DELETE", f"/api/v1/tables/grahak/rows/{force_gid}?force=1")
+        check("force delete audit facts in response",
+              s == 200 and p["data"]["force"] is True
+              and p["data"]["references_nullified"] == 0
+              and p["data"]["tables"] == [], (s, p))
 
         # ---- logout / login ----
         s, _, p, _ = c.req("POST", "/api/v1/auth/logout", {})

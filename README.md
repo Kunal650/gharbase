@@ -8,14 +8,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 139 / 10,000 (1.39%)
+Tasks passed: 144 / 10,000 (1.44%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 152, Wave 19, including 5 padding-audit
+entries through Task 159, Wave 20, including 5 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -165,10 +165,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 153 canonical merge v16 (Wave 20, uncounted
-routine merge): Wave 19 branches (load v3, restrict M10 fix,
-webhook/reports dashboard UIs, Dart SDK, coaching/salon templates)
-merged into the Task 145 merge v15, which merged the Wave 18
+This tree is the Task 161 canonical merge v17 (Wave 21, uncounted
+routine merge): Wave 20 branches (load v4, force-delete UI, Go SDK,
+restaurant/tailor templates, Hindi demo pack) merged into the
+Task 153 merge v16, which merged the Wave 19 branches into the
+Task 145 merge v15, which merged the Wave 18
 branches into the Task 137 merge v14, which merged the
 Wave 17 branches into the Task 129 merge v13, which
 merged the Wave 16 Audit3 fix branches into the Task 121 merge v12, which merged the Wave 15 branches into
@@ -184,14 +185,20 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(139/10,000 after the Task 120 padding-audit de-counts, with
+(144/10,000 after the Task 120 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140), and launch stays
 gated until the owner sitting and remaining gate items pass. Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v15 notes kept alongside). This repository was published on 2026-12-27 by the owner's decision ("everything push in github"): https://github.com/Kunal650/gharbase . The launch gate (`LAUNCH-GATE.md`) has still **not** fully passed: official IP India name check, dedicated contact email, and real phone/screen-reader tests are still owed, and Task 100 remains BLOCKED. Treat this as an early public experiment: do not expose it to the internet and do not store real users' data yet. Wave reports and the boss ledger are in `docs/project-history/`.
+recorded in `MERGE-NOTES.md` (v2–v16 notes kept alongside).
+**Repo is LIVE: https://github.com/Kunal650/gharbase** (owner
+instruction 2026-12-27, "everything push in github"). The launch
+gate (`LAUNCH-GATE.md`) has still **not** fully passed: IP India
+name check, contact email and phone/screen-reader tests are owed,
+and no release is published. Do not expose it to the internet and
+do not store real users' data yet.
 
 ## What is not built yet
 

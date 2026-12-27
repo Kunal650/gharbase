@@ -1,0 +1,139 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real customer or dhaba. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली ग्राहक या ढाबा नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "dhaba_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Customer 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "customer_code": "DEMO-C002",
+        "full_name": "Demo Customer 2 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      },
+      {
+        "customer_code": "DEMO-C003",
+        "full_name": "Demo Customer 3 (nakli)",
+        "is_active": true,
+        "phone": "9000000011"
+      }
+    ],
+    "dhaba_menu": [
+      {
+        "category": "dal",
+        "dish_code": "DEMO-DAL",
+        "dish_name": "Dal Tadka (Demo)",
+        "is_active": true,
+        "is_veg": true,
+        "price_paise": 18000
+      },
+      {
+        "category": "roti",
+        "dish_code": "DEMO-ROTI",
+        "dish_name": "Tawa Roti (Demo)",
+        "is_active": true,
+        "is_veg": true,
+        "price_paise": 1500
+      },
+      {
+        "category": "sabzi",
+        "dish_code": "DEMO-CHICKEN",
+        "dish_name": "Chicken Curry (Demo)",
+        "is_active": true,
+        "is_veg": false,
+        "price_paise": 32000
+      },
+      {
+        "category": "thali",
+        "dish_code": "DEMO-THALI",
+        "dish_name": "Veg Thali (Demo)",
+        "is_active": true,
+        "is_veg": true,
+        "price_paise": 25000
+      }
+    ],
+    "dhaba_order_items": [
+      {
+        "dish_id": 1,
+        "order_id": 1,
+        "price_paise": 18000,
+        "qty": 1
+      },
+      {
+        "dish_id": 2,
+        "order_id": 1,
+        "price_paise": 1500,
+        "qty": 4
+      },
+      {
+        "dish_id": 3,
+        "order_id": 2,
+        "price_paise": 32000,
+        "qty": 1
+      },
+      {
+        "dish_id": 2,
+        "order_id": 2,
+        "price_paise": 1500,
+        "qty": 2
+      },
+      {
+        "dish_id": 4,
+        "order_id": 3,
+        "price_paise": 25000,
+        "qty": 2
+      }
+    ],
+    "dhaba_orders": [
+      {
+        "customer_id": 1,
+        "note": "Demo entry — nakli",
+        "order_code": "DEMO-O001",
+        "ordered_at": "2026-12-28T13:00:00+05:30",
+        "status": "paid",
+        "table_id": 1,
+        "total_paise": 24000
+      },
+      {
+        "customer_id": 2,
+        "note": "Demo entry — nakli",
+        "order_code": "DEMO-O002",
+        "ordered_at": "2026-12-28T13:30:00+05:30",
+        "status": "preparing",
+        "table_id": 2,
+        "total_paise": 35000
+      },
+      {
+        "customer_id": 3,
+        "note": "Demo parcel order — nakli",
+        "order_code": "DEMO-O003",
+        "ordered_at": "2026-12-28T20:00:00+05:30",
+        "status": "placed",
+        "total_paise": 50000
+      }
+    ],
+    "dhaba_tables": [
+      {
+        "capacity": 4,
+        "is_active": true,
+        "table_no": "DEMO-T1"
+      },
+      {
+        "capacity": 2,
+        "is_active": true,
+        "table_no": "DEMO-T2"
+      },
+      {
+        "capacity": 6,
+        "is_active": true,
+        "table_no": "DEMO-T3"
+      }
+    ]
+  },
+  "template": "restaurant-dhaba"
+}

@@ -3203,7 +3203,29 @@ def _make_handler(app: GharBaseApp):
             except (NotFound, StorageNotFound) as exc:
                 self._fail(_err(404, "not_found", str(exc)), started)
             except ConflictError as exc:
-                self._fail(_err(409, "conflict", str(exc)), started)
+                # Task 156: Hindi-first for the two delete refusals
+                # the dashboard surfaces; other conflicts keep the
+                # server message as before.
+                msg = str(exc)
+                if "required references still point here" in msg:
+                    detail = msg[msg.find("("):] if "(" in msg else ""
+                    self._fail(_err(
+                        409, "conflict", msg,
+                        hinglish="Zaroori sambandh abhi bhi jude hain "
+                                 + detail + " — pehle un rows ko "
+                                 "badlo ya mitao, kuch nahi badla gaya.",
+                        hi="ज़रूरी संबंध अभी भी जुड़े हैं " + detail +
+                           " — पहले उन rows को बदलो या मिटाओ, "
+                           "कुछ नहीं बदला गया।"), started)
+                elif "still referenced by other rows" in msg:
+                    self._fail(_err(
+                        409, "conflict", msg,
+                        hinglish="Ye row dusri rows se judi hai; pehle "
+                                 "vo sambandh hatao.",
+                        hi="ये row दूसरी rows से जुड़ी है; पहले वह "
+                           "संबंध हटाओ।"), started)
+                else:
+                    self._fail(_err(409, "conflict", msg), started)
             except QuotaExceededError as exc:
                 self._fail(_err(413, "quota_exceeded", str(exc)), started)
             except (TableValidation, StorageValidation) as exc:
@@ -3769,8 +3791,18 @@ def _make_handler(app: GharBaseApp):
                                              {e["table"]
                                               for e in nulled})})
 
-                        return self._ok(200, {"deleted": True,
-                                              "id": row_id}, started)
+                        result = {"deleted": True, "id": row_id}
+                        if force:
+                            # Task 156: dashboard shows the audit
+                            # facts (same numbers audit-logged).
+                            forced = [e for e in effects
+                                      if e.get("action") ==
+                                      "force_nullified"]
+                            result["force"] = True
+                            result["references_nullified"] = len(forced)
+                            result["tables"] = sorted(
+                                {e["table"] for e in forced})
+                        return self._ok(200, result, started)
             raise _err(404, "not_found", "Route not found.")
 
         def _files_route(self, rest, method, query, started):

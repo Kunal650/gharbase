@@ -57,13 +57,14 @@ class DemoLoadTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.api.close()
 
-    def test_all_six_templates_coexist(self):
-        # Task 152 added coaching-institute + salon (eight total).
+    def test_all_ten_templates_coexist(self):
+        # Task 152 added coaching-institute + salon (eight total);
+        # Task 158 added restaurant-dhaba + tailor (ten total).
         self.assertEqual(
             sorted(self.loaded),
             ["clinic-appointment", "coaching-institute", "kirana-dukaan",
-             "ngo", "ngo-donor-register", "salon", "school",
-             "school-attendance"])
+             "ngo", "ngo-donor-register", "restaurant-dhaba", "salon",
+             "school", "school-attendance", "tailor"])
 
     def test_seed_counts_visible_to_admin(self):
         for name, (schema, seed) in self.loaded.items():
@@ -75,7 +76,8 @@ class DemoLoadTest(unittest.TestCase):
 
     def test_anonymous_refused_except_public_catalogues(self):
         public = {"products", "clinic_services", "coaching_courses",
-                  "salon_services"}  # + Task 152 catalogues
+                  "salon_services",  # + Task 152 catalogues
+                  "dhaba_menu", "tailor_services"}  # + Task 158
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

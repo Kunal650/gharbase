@@ -1,0 +1,155 @@
+# GharBase Go SDK — Ek laptop, pura cloud
+
+Go se apne GharBase server se baat karo: login/MFA, tables,
+Hindi khoj (`search_hi`), files, CSV, webhooks aur realtime.
+Sirf Go standard library — **zero dependencies**, koi `go get`
+nahi chahiye. Go 1.21+.
+
+> **Imaandaar seema (Task 157):** ye SDK us machine par likha gaya
+> jahan Go toolchain maujood nahi tha, isliye `go vet`/`go test`
+> yahan chalakar prove **nahi** hua. Wire shapes (cookie + CSRF,
+> filter encoding, raw upload, SSE, MFA dusra kadam, `search_hi`)
+> Python conformance harness se asli canonical server par prove
+> hain: `python3 sdk/go/conformance_check.py`. Go wali machine par
+> pehla kadam: `cd sdk/go && go vet ./... && go test ./...`.
+> Kuch publish nahi hua hai; module path `gharbase/sdk/go` local
+> hai, public repo banne par badlega.
+
+## Shuruaat / Quick start
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	gharbase "gharbase/sdk/go"
+)
+
+func main() {
+	ctx := context.Background()
+	gb, err := gharbase.NewClient("http://127.0.0.1:8765")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := gb.Login(ctx, "ram@example.com", "mera-lamba-password", nil); err != nil {
+		log.Fatal(err)
+	}
+	page, err := gb.ListRows(ctx, "grahak", &gharbase.ListOptions{
+		Filters: []gharbase.Filter{
+			{Column: "balance", Op: gharbase.OpGTE, Value: 100},
+		},
+		Sort:  "-balance",
+		Limit: 50,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range page.Rows {
+		fmt.Println(row["name"], row["balance"]) // balance json.Number hai
+	}
+}
+```
+
+Local use ke liye apne `go.mod` mein:
+
+```
+require gharbase/sdk/go v0.0.0
+replace gharbase/sdk/go => ./sdk/go
+```
+
+## Login aur MFA
+
+Password sahi hone par bhi MFA wale account ka session turant
+nahi banta. Bina code ke `Login` `*MFARequiredError` deta hai
+(challenge token ke saath); phir:
+
+```go
+user, err := gb.Login(ctx, email, password, nil)
+var mfaErr *gharbase.MFARequiredError
+if errors.As(err, &mfaErr) {
+	user, err = gb.CompleteMFALogin(ctx, mfaErr.ChallengeToken, code)
+}
+```
+
+Ya ek hi call mein: `&gharbase.LoginOptions{MFACode: "123456"}`
+ya `MFACodeProvider` function jo challenge lekar code de.
+Challenge token ko password jaisa rakho — log kabhi mat karo.
+Koi bypass nahi hai: session tabhi banta hai jab server dusra
+kadam maan le.
+
+Session resume: `gharbase.WithSessionToken(token)` — CSRF token
+pehli mutation se pehle `/auth/me` se khud aa jayega.
+API key: `gharbase.WithAPIKey(key)` — key sirf table routes par
+jaati hai, baaki routes par server 403 deta hai isliye SDK wahan
+bhejta hi nahi.
+
+## Tables, filters, Hindi khoj
+
+- `ListRows`, `IterRows` (callback, cursor paging khud), `GetRow`,
+  `InsertRow`, `UpdateRow`, `DeleteRow`
+- `ListTables`, `CreateTable`, `DescribeTable`,
+  `SetTablePermissions` (admin; table deny-by-default hoti hai)
+- Filter operators: `eq ne gt gte lt lte contains search
+  search_hi in is_null` — value JSON bankar jaati hai, isliye
+  number number rehta hai aur Hindi text Hindi.
+- `SearchHi(ctx, table, column, "kitab", nil)` — किताब से
+  पुस्तक/kitab/book bhi milega, क़िला/किला ek ho jayenge.
+  Sirf isi mode mein; exact `search`/`contains` nukta ka farq
+  rakhta hai.
+- `ReferenceOptions` — reference column ka picker; sirf wahi
+  rows jo tumhe dikhne ki ijaazat hai, chhipe column kabhi nahi.
+
+Dusre ki row `*NotFoundError` deti hai, missing row jaisi hi —
+ye jaan-bujhkar hai (IDOR bandish).
+
+## Files, CSV, webhooks, realtime
+
+- `UploadFile(ctx, "note.txt", bytes)` — raw body, multipart
+  nahi. Extension allowlist client par bhi check hoti hai
+  (png/jpg/gif/webp/pdf/txt/csv/md/zip/docx/xlsx); server magic
+  bytes aur quota phir check karta hai.
+- `ListFiles`, `DownloadFile`, `DownloadTo`, `DeleteFile`
+- `PreviewCSVImport` (dry-run, kuch likha nahi jata),
+  `ImportCSV`, `ImportCSVBytes`, `ExportCSV` — export formula-safe
+  hai aur truncation `Truncated` mein dikhta hai, chhupa nahi.
+- Webhooks (admin session): `ListWebhooks`, `CreateWebhook`,
+  `GetWebhook`, `UpdateWebhook`, `DeleteWebhook`,
+  `RotateWebhookSecret`, `TestWebhook`. Signing secret ek hi
+  baar dikhta hai. URL public HTTPS hona chahiye; private/local
+  pata server Hindi error ke saath rok deta hai.
+- `Subscribe(ctx, "kitabein")` — SSE channel; `row.created /
+  row.updated / row.deleted` events. Context cancel karne se
+  connection band aur channel band. Table ka naam zaroori hai;
+  all-tables stream server par hai hi nahi.
+
+## Errors
+
+Sab error `*gharbase.Error` se bante hain; `errors.As` se typed
+wrapper pakdo: `*ValidationError`, `*AuthError`,
+`*MFARequiredError`, `*PermissionDeniedError`, `*NotFoundError`,
+`*ConflictError`, `*PayloadTooLargeError`, `*RateLimitError`
+(`RetryAfter` seconds ke saath), `*ServerError`,
+`*NetworkError`, `*ProtocolError`.
+
+`err.Error()` Hindi-first hai (`message_hi`, phir Hinglish, phir
+English) kyunki padhne wala dukaan wala hai; `MessageEn` logs ke
+liye alag rakha hai.
+
+## English summary
+
+Standard-library-only Go client for a self-hosted GharBase
+server: cookie+CSRF auth with TOTP MFA second step, table CRUD
+with typed filters and cursor paging, Hindi-aware `search_hi`,
+reference picker options, jailed raw-body file upload, CSV
+import/export, SSRF-guarded webhook admin, and SSE realtime.
+Numbers decode as `json.Number`. Known limit, stated plainly:
+written on a machine without a Go toolchain, so compilation is
+not yet proven there — run `go vet ./... && go test ./...` first
+on a Go machine; wire shapes are proven against the real server
+by `conformance_check.py`. Nothing is published; the module path
+is local until the public repo exists.
+
+Licence: MIT (see repo `LICENSE`).

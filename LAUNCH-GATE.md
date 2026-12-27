@@ -40,16 +40,23 @@ and synced ledger/board to 133/10,000 with Blocked: 1; Task 153
 (load v3, restrict M10, webhook/reports UIs, Dart SDK,
 coaching/salon templates) into this canonical v16 tree, appended
 Wave 19 PASS 147-152 (Tasks 145 and 146 uncounted, no PASS
-entries), and synced ledger/board to 139/10,000 with Blocked: 1.
+entries), and synced ledger/board to 139/10,000 with Blocked: 1;
+Task 161 (Wave 21, uncounted routine merge) merged the Wave 20
+branches (load v4, force-delete UI, Go SDK, restaurant/tailor
+templates, Hindi demo pack) into this canonical v17 tree, appended
+Wave 20 PASS 155-159 (Tasks 153, 154 and 160 uncounted, no PASS
+entries), and synced ledger/board to 144/10,000 with Blocked: 1.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial); launch still gates on the owner
 sitting and items below — decisions in `MERGE-NOTES.md`, suites
-re-run locally. Still no GitHub repo created, nothing pushed,
-nothing published, ₹0 spent. Ticks below are only what was verified
+re-run locally. **Repo is LIVE at
+https://github.com/Kunal650/gharbase** (owner instruction
+2026-12-27); no release published, ₹0 spent. IP India check,
+contact email, phone/screen-reader still owed. Ticks below are only what was verified
 in this tree, with the task that verified it.**
 
-Until every box below passes: local only. No push, no post, no spend.
+Repo pushed on owner instruction; remaining boxes gate release/pilot. No spend.
 Source design: Wave 1 Task 4 (transparency system, §9). Claims check
 source: Wave 1 Task 1 (12 never-make claims — check the pack against
 that list directly; the claims are deliberately not re-quoted here so

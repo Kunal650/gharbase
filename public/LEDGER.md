@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **139 / 10,000 tasks passed (1.39%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **144 / 10,000 tasks passed (1.44%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -152,6 +152,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 150 | Dashboard engineer | Scheduled reports UI | wave19/task150-reports-ui/ | PASS | 2026-12-27 |
 | 151 | SDK engineer | Dart SDK | wave19/task151-dart-sdk/ | PASS | 2026-12-27 |
 | 152 | Template engineer | Coaching + salon templates | wave19/task152-templates-new/ | PASS | 2026-12-27 |
+| 155 | QA engineer | Load v4 merged tree | wave20/task155-load-v4/ | PASS | 2026-12-27 |
+| 156 | Dashboard engineer | Force-delete UI | wave20/task156-force-ui/ | PASS | 2026-12-27 |
+| 157 | SDK engineer | Go SDK | wave20/task157-go-sdk/ | PASS | 2026-12-27 |
+| 158 | Template engineer | Restaurant + tailor templates | wave20/task158-templates/ | PASS | 2026-12-27 |
+| 159 | Docs writer | Hindi demo video pack | wave20/task159-demo-video/ | PASS | 2026-12-27 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -684,6 +689,31 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 
 - `L-000254` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000255` 2026-12-27 · attempt 1 · PASS
+
+### Task 155 — standing state: PASS
+
+- `L-000256` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000257` 2026-12-27 · attempt 1 · PASS
+
+### Task 156 — standing state: PASS
+
+- `L-000258` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000259` 2026-12-27 · attempt 1 · PASS
+
+### Task 157 — standing state: PASS
+
+- `L-000260` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000261` 2026-12-27 · attempt 1 · PASS
+
+### Task 158 — standing state: PASS
+
+- `L-000262` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000263` 2026-12-27 · attempt 1 · PASS
+
+### Task 159 — standing state: PASS
+
+- `L-000264` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000265` 2026-12-27 · attempt 1 · PASS
 
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 

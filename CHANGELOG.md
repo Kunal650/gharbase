@@ -12,14 +12,35 @@ Honesty notes that apply to every entry below:
   before recording each PASS. The public ledger
   (`public/LEDGER.md`) is the source of truth; this file summarises
   it and must never contradict it.
-- **No version below has been released.** Nothing has been
-  published or pushed; there is no public repo yet. Users: 0.
+- **No version below has been released.** The repo is LIVE at
+  https://github.com/Kunal650/gharbase (owner instruction
+  2026-12-27); no release/tag/package published. Users: 0.
   Revenue: ₹0. Cost: ₹0.
 - Version labels `0.1.0` / `0.2.0` are the labels found in the code
   at those milestones (see `VERSIONING.md`). The `0.3.0` label was
   applied in Wave 11 Task 83 as the first public-release label;
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
+
+## Wave 20 — load v4, force UI, Go SDK, templates, demo pack (Tasks 153–160, 2026-12-27)
+
+Ledger after Wave 20: 144/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 153 (merge v16), 154 (clean-clone) and 160 (weekly draft)
+uncounted. Repo LIVE: https://github.com/Kunal650/gharbase.
+Branches merged into canonical v17 at Task 161 (Wave 21, uncounted).
+
+### Added
+
+- Load v4 (Task 155): merged fix interactions proven, zero 5xx shape
+  (`tools/load-v4/`).
+- Force-delete UI (Task 156): admin-only Hindi-first button, two
+  confirmations, audit facts in response/flash.
+- Go SDK (Task 157): stdlib-only client, conformance 104/104;
+  compile/`go test` owed (no Go toolchain on build machine).
+- Restaurant-dhaba + tailor templates (Task 158): 10 templates total,
+  validator 10/10, sensitive columns absent.
+- Hindi demo video pack (Task 159): scripts/shot list/captions in
+  `docs/demo-video/`, honest claims only, nothing uploaded.
 
 ## Wave 19 — load v3, restrict M10, dashboard UIs, Dart SDK, templates (Tasks 145–152, 2026-12-27)
 

@@ -1,0 +1,250 @@
+{
+  "description_en": "Stitching price list, customers, orders and body measurements for a small tailor shop. Customer name/phone, orders and measurements are admin-only; body measurements are sensitive. No Aadhaar, address or card details by design.",
+  "description_hi": "छोटी दर्ज़ी दुकान के लिए सिलाई मूल्य सूची, ग्राहक, ऑर्डर और शरीर के नाप। ग्राहक का नाम-फ़ोन, ऑर्डर और नाप सिर्फ़ admin के लिए है; शरीर के नाप संवेदनशील जानकारी है। आधार, पता या कार्ड विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 25000 = Rs 250.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "name": "delivery_days",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Stitching services",
+      "label_hi": "सिलाई सेवाएँ",
+      "labels_hi": {
+        "delivery_days": "कितने दिन लगेंगे",
+        "is_active": "अभी उपलब्ध है?",
+        "price_paise": "दाम (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सिलाई का नाम"
+      },
+      "name": "tailor_services",
+      "permission_reason_hi": "सिलाई का नाम, दाम और समय दुकान की सार्वजनिक मूल्य सूची है (जैसे दीवार पर लगी सूची) — इसमें किसी ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "tailor_customers",
+      "permission_reason_hi": "ग्राहक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/काउंटर)। आधार या पता इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "cutting",
+          "stitching",
+          "trial_ready",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "order_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "tailor_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "tailor_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "cloth_note",
+          "type": "text"
+        },
+        {
+          "name": "trial_date",
+          "type": "datetime"
+        },
+        {
+          "name": "delivery_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        },
+        {
+          "name": "advance_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Orders",
+      "label_hi": "ऑर्डर",
+      "labels_hi": {
+        "advance_paise": "पेशगी / advance (पैसे में)",
+        "cloth_note": "कपड़े का नोट (रंग/किस्म)",
+        "customer_id": "ग्राहक (tailor_customers से चुनें)",
+        "delivery_date": "डिलीवरी तारीख़",
+        "order_code": "ऑर्डर कोड",
+        "service_id": "सिलाई सेवा (tailor_services से चुनें)",
+        "status": "हालत",
+        "total_paise": "कुल रकम (पैसे में)",
+        "trial_date": "ट्रायल तारीख़"
+      },
+      "name": "tailor_orders",
+      "permission_reason_hi": "ऑर्डर ग्राहक और सिलाई सेवा से जुड़ा है — ग़लत ग्राहक/सेवा पर ऑर्डर नहीं होगा और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। कपड़े का नोट, ट्रायल/डिलीवरी तारीख़ और रकम निजी जानकारी है: सिर्फ़ admin।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "measurement_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "tailor_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "chest",
+          "type": "text"
+        },
+        {
+          "name": "waist",
+          "type": "text"
+        },
+        {
+          "name": "hip",
+          "type": "text"
+        },
+        {
+          "name": "shoulder",
+          "type": "text"
+        },
+        {
+          "name": "sleeve_length",
+          "type": "text"
+        },
+        {
+          "name": "garment_length",
+          "type": "text"
+        },
+        {
+          "name": "measured_on",
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Body measurements (private)",
+      "label_hi": "शरीर के नाप (गुप्त)",
+      "labels_hi": {
+        "chest": "छाती का नाप",
+        "customer_id": "ग्राहक (tailor_customers से चुनें)",
+        "garment_length": "कपड़े की लंबाई",
+        "hip": "कूल्हे का नाप",
+        "measured_on": "नाप लेने की तारीख़",
+        "measurement_code": "नाप कोड",
+        "note": "नोट (सिर्फ़ सिलाई की बात)",
+        "shoulder": "कंधे का नाप",
+        "sleeve_length": "आस्तीन की लंबाई",
+        "waist": "कमर का नाप"
+      },
+      "name": "tailor_measurements",
+      "permission_reason_hi": "शरीर के नाप संवेदनशील निजी जानकारी है — सिर्फ़ admin, कभी member/public नहीं। नाप ग्राहक से जुड़ा है ताकि ग़लत ग्राहक का नाप इस्तेमाल न हो और जुड़ी पंक्ति मिटे भी नहीं (restrict)। नाप सिर्फ़ सिलाई के लिए है; किसी और काम या प्रचार में इस्तेमाल मत कीजिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "tailor",
+  "title_en": "Tailor",
+  "title_hi": "दर्ज़ी",
+  "version": 1
+}

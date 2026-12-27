@@ -43,6 +43,12 @@ var STRINGS = {
     "save_row": "Row सहेजो", "cancel_edit": "बदलाव रद्द करो",
     "edit": "बदलो", "delete": "मिटाओ", "actions": "काम",
     "confirm_delete_row": "ये row हमेशा के लिए मिट जाएगी। पक्का?",
+    "force_delete": "ज़बरदस्ती मिटाओ",
+    "force_delete_warn": "चेतावनी: ये row दूसरी rows से जुड़ी हो सकती है। ज़बरदस्ती मिटाने पर जुड़ी rows का ये संबंध खाली (null) हो जाएगा — वे rows मिटेंगी नहीं। ज़रूरी (required) संबंध होगा तो server मना कर देगा। ये काम audit log में दर्ज होगा। आगे बढ़ें?",
+    "force_delete_confirm2": "आख़िरी पुष्टि: row हमेशा के लिए मिटेगी और जुड़े संबंध खाली हो जाएँगे। पक्का ज़बरदस्ती मिटाएँ?",
+    "force_delete_offer": "ये row जुड़ी हुई है, इसलिए सामान्य मिटाना रुका। admin के रूप में ज़बरदस्ती मिटाने का विकल्प देखना है?",
+    "force_deleted": "ज़बरदस्ती मिटा दिया गया। {count} जुड़े संबंध खाली हुए ({tables})। Audit log में दर्ज है।",
+    "force_deleted_none": "ज़बरदस्ती मिटा दिया गया। कोई जुड़ा संबंध खाली नहीं हुआ। Audit log में दर्ज है।",
     "confirm_delete_file": "ये फ़ाइल हमेशा के लिए मिट जाएगी। पक्का?",
     "files_title": "फ़ाइलें (Files)",
     "files_note": "फ़ोटो और दस्तावेज़ सुरक्षित जगह पर। खतरनाक फ़ाइलें server रोक देता है।",
@@ -455,6 +461,12 @@ var STRINGS = {
     "save_row": "Row save karo", "cancel_edit": "Badlav radd karo",
     "edit": "Badlo", "delete": "Mitao", "actions": "Kaam",
     "confirm_delete_row": "Ye row hamesha ke liye mit jayegi. Pakka?",
+    "force_delete": "Zabardasti mitao",
+    "force_delete_warn": "Chetavni: ye row dusri rows se judi ho sakti hai. Zabardasti mitane par judi rows ka ye sambandh khaali (null) ho jayega — ve rows mitengi nahi. Zaroori (required) sambandh hoga to server mana kar dega. Ye kaam audit log me darj hoga. Aage badhen?",
+    "force_delete_confirm2": "Aakhiri pushti: row hamesha ke liye mitegi aur jude sambandh khaali ho jayenge. Pakka zabardasti mitayen?",
+    "force_delete_offer": "Ye row judi hui hai, isliye aam mitana ruka. Admin ke roop me zabardasti mitane ka vikalp dekhna hai?",
+    "force_deleted": "Zabardasti mita diya gaya. {count} jude sambandh khaali hue ({tables}). Audit log me darj hai.",
+    "force_deleted_none": "Zabardasti mita diya gaya. Koi juda sambandh khaali nahi hua. Audit log me darj hai.",
     "confirm_delete_file": "Ye file hamesha ke liye mit jayegi. Pakka?",
     "files_title": "Files",
     "files_note": "Photo aur documents surakshit jagah par. Khatarnak files server rok deta hai.",
@@ -867,6 +879,12 @@ var STRINGS = {
     "save_row": "Save row", "cancel_edit": "Cancel edit",
     "edit": "Edit", "delete": "Delete", "actions": "Actions",
     "confirm_delete_row": "This row will be deleted forever. Sure?",
+    "force_delete": "Force delete",
+    "force_delete_warn": "Warning: other rows may reference this row. Force-deleting clears (nulls) those references — the other rows are not deleted. Required references will make the server refuse. This action is written to the audit log. Continue?",
+    "force_delete_confirm2": "Final confirmation: the row will be deleted forever and referencing links will be cleared. Force-delete for sure?",
+    "force_delete_offer": "This row is referenced, so normal delete was refused. As admin, see the force-delete option?",
+    "force_deleted": "Force-deleted. {count} referencing link(s) cleared ({tables}). Recorded in the audit log.",
+    "force_deleted_none": "Force-deleted. No referencing links were cleared. Recorded in the audit log.",
     "confirm_delete_file": "This file will be deleted forever. Sure?",
     "files_title": "Files",
     "files_note": "Photos and documents in a safe place. The server blocks dangerous files.",
@@ -1859,19 +1877,66 @@ function renderRows(rows) {
     delBtn.setAttribute("aria-label", t("delete") + " row " + cellText(row.id));
     delBtn.addEventListener("click", function () {
       if (!window.confirm(t("confirm_delete_row"))) return;
-      api("DELETE", "/api/v1/tables/" + encodeURIComponent(table.name) +
+      busy(delBtn, api("DELETE", "/api/v1/tables/" + encodeURIComponent(table.name) +
           "/rows/" + encodeURIComponent(row.id))
         .then(function () {
           flash("deleted");
           if (state.lastRows.length === 1 && state.rowsPage > 1) state.rowsPage -= 1;
           return loadRows().then(function () { el("rows-title").focus(); });
         })
-        .catch(function (e) { handleErr(e, true); });
+        .catch(function (e) {
+          /* Task 156: referenced row (409) + admin -> offer the
+             force path with its own warnings; members just see
+             the generic refusal (no oracle detail). */
+          if (e && e.status === 409 && isAdmin() &&
+              window.confirm(t("force_delete_offer"))) {
+            forceDeleteRow(table, row, delBtn);
+          } else { handleErr(e, true); }
+        }));
     });
     actions.appendChild(editBtn); actions.appendChild(delBtn);
+    if (isAdmin()) {
+      var forceBtn = make("button", "btn danger", t("force_delete"));
+      forceBtn.type = "button";
+      forceBtn.setAttribute("aria-label",
+        t("force_delete") + " row " + cellText(row.id));
+      forceBtn.addEventListener("click", function () {
+        forceDeleteRow(table, row, forceBtn);
+      });
+      actions.appendChild(forceBtn);
+    }
     tr.appendChild(actions);
     body.appendChild(tr);
   });
+}
+/* Task 156: admin force-delete (Audit3 M10). Two confirmations:
+   the warning names exactly what happens (references nulled, other
+   rows kept, required references refuse, audit-logged), then a
+   final confirmation. The result flash reports the audit facts
+   the server returns: how many links were cleared and in which
+   tables. Server enforces admin-session-only; the button is
+   simply not rendered for members. */
+function forceDeleteRow(table, row, button) {
+  if (!window.confirm(t("force_delete_warn"))) return;
+  if (!window.confirm(t("force_delete_confirm2"))) return;
+  busy(button, api("DELETE", "/api/v1/tables/" +
+      encodeURIComponent(table.name) + "/rows/" +
+      encodeURIComponent(row.id) + "?force=1")
+    .then(function (data) {
+      var count = data && typeof data.references_nullified === "number"
+        ? data.references_nullified : 0;
+      var tables = data && Array.isArray(data.tables) && data.tables.length
+        ? data.tables.join(", ") : "—";
+      flashText(count > 0
+        ? t("force_deleted").replace("{count}", count)
+            .replace("{tables}", tables)
+        : t("force_deleted_none"));
+      if (state.lastRows.length === 1 && state.rowsPage > 1) {
+        state.rowsPage -= 1;
+      }
+      return loadRows().then(function () { el("rows-title").focus(); });
+    })
+    .catch(function (e) { handleErr(e, true); }));
 }
 function loadRows() {
   var table = state.currentTable;

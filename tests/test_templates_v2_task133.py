@@ -60,6 +60,16 @@ EXPECTED_RELATIONS = {
         ("salon_appointments", "service_id", "salon_services"),
         ("salon_appointments", "staff_id", "salon_staff"),
         ("salon_bills", "appointment_id", "salon_appointments")},
+    # Task 158 additions (version 1 there; relations still restrict).
+    "restaurant-dhaba": {
+        ("dhaba_orders", "customer_id", "dhaba_customers"),
+        ("dhaba_orders", "table_id", "dhaba_tables"),
+        ("dhaba_order_items", "order_id", "dhaba_orders"),
+        ("dhaba_order_items", "dish_id", "dhaba_menu")},
+    "tailor": {
+        ("tailor_orders", "customer_id", "tailor_customers"),
+        ("tailor_orders", "service_id", "tailor_services"),
+        ("tailor_measurements", "customer_id", "tailor_customers")},
 }
 
 

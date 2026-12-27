@@ -32,12 +32,11 @@ Please report security issues **privately**, not in a public issue:
   through the contact route listed on the repository profile, with
   "GharBase security" in the subject.
 
-> Launch note (remove before first push once resolved): before the repo
-> goes public, the owner must enable private vulnerability reporting or
-> designate a security contact address, and that route must be written
-> here. No contact address is invented in this draft — see
-> `LAUNCH-GATE.md`. The prepared pack (recommendation, paste-ready
-> sections, reporter guidance) is in `docs/contact-routes/` (Task 45).
+> Repo is live at https://github.com/Kunal650/gharbase. The owner
+> still must enable private vulnerability reporting or designate a
+> security contact address, and that route must be written here.
+> No contact address is invented — see `LAUNCH-GATE.md` and
+> `docs/contact-routes/` (Task 45).
 
 Please include, as far as you can:
 

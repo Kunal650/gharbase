@@ -1,0 +1,263 @@
+{
+  "description_en": "Menu price list, tables, customers, orders and order items for a small restaurant/dhaba. Customer name/phone and orders are admin-only. No allergy/health record, Aadhaar, address or card details by design.",
+  "description_hi": "छोटे रेस्टोरेंट/ढाबे के लिए मेनू मूल्य सूची, मेज़, ग्राहक, ऑर्डर और ऑर्डर की चीज़ें। ग्राहक का नाम-फ़ोन और ऑर्डर सिर्फ़ admin के लिए है। एलर्जी/स्वास्थ्य रिकॉर्ड, आधार, पता या कार्ड विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 25000 = Rs 250.00). Never store money as real/float.",
+  "tables": [
+    {
+      "allowed_values": {
+        "category": [
+          "roti",
+          "sabzi",
+          "dal",
+          "rice",
+          "thali",
+          "starter",
+          "sweet",
+          "drink",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "dish_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "dish_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category",
+          "type": "text"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_veg",
+          "type": "bool"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Menu",
+      "label_hi": "मेनू",
+      "labels_hi": {
+        "category": "श्रेणी (category)",
+        "dish_code": "खाना कोड",
+        "dish_name": "खाने का नाम",
+        "is_active": "अभी मिल रहा है?",
+        "is_veg": "शाकाहारी है?",
+        "price_paise": "दाम (पैसे में)"
+      },
+      "name": "dhaba_menu",
+      "permission_reason_hi": "खाने का नाम और दाम ढाबे की सार्वजनिक मेनू सूची है (जैसे दीवार/मेज़ पर रखा मेनू कार्ड) — इसमें किसी ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "table_no",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "capacity",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Tables",
+      "label_hi": "मेज़",
+      "labels_hi": {
+        "capacity": "कितने लोग बैठ सकते हैं",
+        "is_active": "अभी इस्तेमाल में है?",
+        "table_no": "मेज़ नंबर"
+      },
+      "name": "dhaba_tables",
+      "permission_reason_hi": "कौन-सी मेज़ पर कितने लोग बैठ सकते हैं — यह दुकान के काम की जानकारी है, किसी ग्राहक की निजी जानकारी नहीं। कर्मचारी (member) देख सकते हैं ताकि ऑर्डर सही मेज़ से जुड़े। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "dhaba_customers",
+      "permission_reason_hi": "ग्राहक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/काउंटर)। आधार, पता या एलर्जी/स्वास्थ्य जानकारी इसमें जानबूझकर नहीं है और जोड़नी भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "placed",
+          "preparing",
+          "served",
+          "billed",
+          "paid",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "order_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "dhaba_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "table_id",
+          "on_delete": "restrict",
+          "references": "dhaba_tables",
+          "type": "reference"
+        },
+        {
+          "name": "ordered_at",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "placed",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Orders",
+      "label_hi": "ऑर्डर",
+      "labels_hi": {
+        "customer_id": "ग्राहक (dhaba_customers से चुनें)",
+        "note": "नोट (एलर्जी/स्वास्थ्य बात मत लिखिए)",
+        "order_code": "ऑर्डर कोड",
+        "ordered_at": "ऑर्डर का समय",
+        "status": "हालत",
+        "table_id": "मेज़ (dhaba_tables से चुनें; पार्सल हो तो खाली छोड़ें)",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "dhaba_orders",
+      "permission_reason_hi": "ऑर्डर ग्राहक और मेज़ से जुड़ा है — ग़लत ग्राहक/मेज़ पर ऑर्डर नहीं होगा और जुड़ी पंक्ति मिटेगी भी नहीं (restrict)। फिर भी यह निजी जानकारी है: सिर्फ़ admin। एलर्जी या स्वास्थ्य बात नोट में मत लिखिए। मेज़ खाली छोड़ना सिर्फ़ पार्सल/ले-जाने वाले ऑर्डर के लिए है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "order_id",
+          "on_delete": "restrict",
+          "references": "dhaba_orders",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "dish_id",
+          "on_delete": "restrict",
+          "references": "dhaba_menu",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "qty",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Order items",
+      "label_hi": "ऑर्डर की चीज़ें",
+      "labels_hi": {
+        "dish_id": "खाना (dhaba_menu से चुनें)",
+        "order_id": "ऑर्डर (dhaba_orders से चुनें)",
+        "price_paise": "एक का दाम (पैसे में, ऑर्डर के समय का)",
+        "qty": "मात्रा (कितने)"
+      },
+      "name": "dhaba_order_items",
+      "permission_reason_hi": "ऑर्डर में क्या-क्या और कितनी मात्रा में गया — यह ग्राहक के ऑर्डर की निजी जानकारी है, सिर्फ़ admin। दाम ऑर्डर के समय का लिखा जाता है ताकि बाद में मेनू दाम बदलने से पुराना बिल न बदले।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "restaurant-dhaba",
+  "title_en": "Restaurant / Dhaba",
+  "title_hi": "रेस्टोरेंट / ढाबा",
+  "version": 1
+}
