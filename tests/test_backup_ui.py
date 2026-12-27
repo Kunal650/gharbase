@@ -157,12 +157,14 @@ class BackupUiTest(unittest.TestCase):
         self.assertFalse(backup["encrypted"])
         self.assertRegex(backup["warning_hi"], DEVANAGARI)
         status, headers, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{backup['filename']}/download")
+            "GET", f"/api/v1/backup/{backup['filename']}/download",
+            headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 200)
         return backup["filename"], headers, payload
 
     def upload(self, client, path, payload, confirm=None, use_csrf=True):
-        headers = {"Content-Type": "application/zip"}
+        headers = {"Content-Type": "application/zip",
+                   "X-Admin-Password": ADMIN_PASSWORD}
         if confirm is not None:
             headers["X-Confirm-Restore"] = confirm
         return client.request("POST", path, payload, headers=headers,
@@ -209,7 +211,8 @@ class BackupUiTest(unittest.TestCase):
             "/download",  # well-formed name, does not exist
         ]
         for path in attempts:
-            status, _, parsed, payload = admin.request("GET", path)
+            status, _, parsed, payload = admin.request(
+                "GET", path, headers={"X-Admin-Password": ADMIN_PASSWORD})
             # Audit2 Low 16: %2f / // shapes refused 400 at dispatch.
             expected = 400 if ("%2f" in path.lower()
                                or "//" in path) else 404
@@ -221,7 +224,7 @@ class BackupUiTest(unittest.TestCase):
                 / "gharbase-backup-20000101T000001.000000Z.zip")
         link.symlink_to(self.data_dir / "config.json")
         status, _, parsed, payload = admin.request(
-            "GET", f"/api/v1/backup/{link.name}/download")
+            "GET", f"/api/v1/backup/{link.name}/download", headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 404)
         self.assertNotIn(secret.encode(), payload)
 

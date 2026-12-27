@@ -164,7 +164,8 @@ class TestWebhookUiLive(unittest.TestCase):
             status, _, parsed = c.request(
                 "POST", "/api/v1/webhooks",
                 {"name": "bad", "url": url, "events": ["row.created"],
-                 "tables": [], "fields": [], "enabled": True})
+                 "tables": [], "fields": [], "enabled": True,
+                 "admin_password": "Neela-" + "Baadal-77-Khargosh"})
             self.assertEqual(status, 400, (url, parsed))
             self.assertEqual(parsed["error"]["code"], code)
             self.assertTrue(parsed["error"]["message_hi"])
@@ -177,7 +178,7 @@ class TestWebhookUiLive(unittest.TestCase):
              "url": "https://hooks.example.com/gb?token=gupt-hissa",
              "events": ["row.created", "row.updated"],
              "tables": ["grahak"], "fields": ["naam"],
-             "enabled": True})
+             "enabled": True, "admin_password": "Neela-" + "Baadal-77-Khargosh"})
         self.assertEqual(status, 201, parsed)
         secret = parsed["data"]["signing_secret"]
         self.assertTrue(secret.startswith("whsec_"))
@@ -199,7 +200,7 @@ class TestWebhookUiLive(unittest.TestCase):
             {"name": "dukaan-suchna-2",
              "events": ["row.created"],
              "tables": [], "fields": ["naam", "kul"],
-             "enabled": True})
+             "enabled": True, "admin_password": "Neela-" + "Baadal-77-Khargosh"})
         self.assertEqual(status, 200, parsed)
         self.assertEqual(parsed["data"]["webhook"]["name"],
                          "dukaan-suchna-2")
@@ -220,7 +221,8 @@ class TestWebhookUiLive(unittest.TestCase):
         # Enable, then test: delivered via fake transport, signed
         # with the once-shown secret, original query preserved.
         status, _, _ = c.request(
-            "PATCH", f"/api/v1/webhooks/{wid}", {"enabled": True})
+            "PATCH", f"/api/v1/webhooks/{wid}",
+            {"enabled": True, "admin_password": "Neela-" + "Baadal-77-Khargosh"})
         self.assertEqual(status, 200)
         status, _, parsed = c.request(
             "POST", f"/api/v1/webhooks/{wid}/test", {})

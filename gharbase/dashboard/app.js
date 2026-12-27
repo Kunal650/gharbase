@@ -3739,8 +3739,13 @@ function downloadBackup(name) {
   var confirmKey = name.slice(-6) === ".gbenc"
     ? "enc_download_confirm" : "backup_download_confirm";
   if (!window.confirm(t(confirmKey))) return;
-  fetch("/api/v1/backup/" + encodeURIComponent(name) + "/download",
-        { method: "GET", credentials: "same-origin" })
+  /* Audit8 M1: download needs the admin's own password again
+     (masked dialog; sent as a header, never stored). */
+  askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+    if (!pw) return;
+    fetch("/api/v1/backup/" + encodeURIComponent(name) + "/download",
+        { method: "GET", credentials: "same-origin",
+          headers: { "X-Admin-Password": pw } })
     .then(function (response) {
       if (!response.ok) {
         return response.json().catch(function () { return null; })
@@ -3755,6 +3760,7 @@ function downloadBackup(name) {
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     })
     .catch(function (e) { handleErr(e, true); });
+  });
 }
 /* Restore-from-upload: verify first (server checks hashes, nothing
    changes), then a typed RESTORE confirmation, then the same file is
@@ -3762,12 +3768,15 @@ function downloadBackup(name) {
 function restoreFileKey(file) {
   return file ? file.name + ":" + file.size + ":" + file.lastModified : null;
 }
-function restoreApi(path, file, confirmRestore) {
+function restoreApi(path, file, confirmRestore, adminPassword) {
   var headers = { "Accept": "application/json",
                   "Content-Type": "application/octet-stream" };
   var token = state.csrf;
   if (token) headers["X-CSRF-Token"] = token;
   if (confirmRestore) headers["X-Confirm-Restore"] = "RESTORE";
+  /* Audit8 M1: the actual restore (not verify) also needs the
+     admin's own password, as a header like X-Backup-Password. */
+  if (adminPassword) headers["X-Admin-Password"] = adminPassword;
   /* Encrypted (.gbenc) restore: password in a header, never in the
      URL, never stored. Plain .zip ignores it server-side. */
   var restorePassword = el("restore-password").value;
@@ -3824,7 +3833,9 @@ el("restore-btn").addEventListener("click", function () {
   if (el("restore-confirm").value.trim() !== "RESTORE") {
     showError(t("restore_need_confirm")); markInvalid(el("restore-confirm")); return;
   }
-  restoreApi("/api/v1/backup/restore", picked, true)
+  askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+    if (!pw) return;
+    restoreApi("/api/v1/backup/restore", picked, true, pw)
     .then(function () {
       state.restoreVerifiedKey = null; state.user = null; state.csrf = "";
       input.value = ""; el("restore-confirm").value = "";
@@ -3833,6 +3844,7 @@ el("restore-btn").addEventListener("click", function () {
       renderUser(); flash("restore_done"); location.hash = "#/login";
     })
     .catch(function (e) { handleErr(e, true); });
+  });
 });
 el("backup-create-btn").addEventListener("click", function () {
   el("backup-status").textContent = t("backup_making");
@@ -4700,12 +4712,20 @@ function renderWebhooks(data) {
       "btn ghost", hook, function (btn) {
         if (hook.enabled &&
             !window.confirm(t("webhook_confirm_disable"))) return;
-        busy(btn, api("PATCH", base, { enabled: !hook.enabled }))
+        /* Audit8 M1: switching an endpoint back ON needs the
+           admin password again; disabling never does. */
+        var send = function (payload) {
+          return busy(btn, api("PATCH", base, payload))
           .then(function () {
             flash(hook.enabled
               ? "webhook_disabled_done" : "webhook_enabled_done");
             return loadWebhooks();
           }).catch(function (e) { handleErr(e, true); });
+        };
+        if (hook.enabled) { send({ enabled: false }); return; }
+        askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+          if (pw) send({ enabled: true, admin_password: pw });
+        });
       }));
     item.appendChild(webhookButton("webhook_test", "btn ghost", hook,
       function (btn) {
@@ -4785,18 +4805,24 @@ el("webhook-form").addEventListener("submit", function (event) {
   /* Empty address while editing = keep the stored one (it may carry
      a masked query token the list never shows). */
   if (url) payload.url = url;
-  var request = editing
-    ? api("PATCH",
-        "/api/v1/webhooks/" + encodeURIComponent(editing), payload)
-    : api("POST", "/api/v1/webhooks", payload);
-  /* Audit4 L3: enabled rides in the create payload and is honoured
-     at insert -- no create-then-disable window. */
-  busy(el("webhook-submit"), request).then(function (data) {
-    resetWebhookForm();
-    if (editing) flash("webhook_saved");
-    else { flash("webhook_created"); revealWebhookSecret(data); }
-    return loadWebhooks();
-  }).catch(function (e) { handleErr(e, true); });
+  /* Audit8 M1: create, and any edit that changes where/what
+     data leaves (this form always sends events/tables/fields),
+     needs the admin password again. Audit4 L3: enabled rides in
+     the create payload and is honoured at insert. */
+  askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+    if (!pw) return;
+    payload.admin_password = pw;
+    var request = editing
+      ? api("PATCH",
+          "/api/v1/webhooks/" + encodeURIComponent(editing), payload)
+      : api("POST", "/api/v1/webhooks", payload);
+    busy(el("webhook-submit"), request).then(function (data) {
+      resetWebhookForm();
+      if (editing) flash("webhook_saved");
+      else { flash("webhook_created"); revealWebhookSecret(data); }
+      return loadWebhooks();
+    }).catch(function (e) { handleErr(e, true); });
+  });
 });
 
 /* ---------------- routing ---------------- */

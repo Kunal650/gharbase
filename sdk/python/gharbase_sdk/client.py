@@ -885,12 +885,17 @@ class GharBaseClient:
         return data.get("table", data) if isinstance(data, dict) else data
 
     def set_table_permissions(self, name: str, *, read_rule=None,
-                              write_rule=None, owner_only=None) -> dict:
-        """Admin: open/close a table. Rules: "admin"/"member"/"public"."""
+                              write_rule=None, owner_only=None,
+                              admin_password=None) -> dict:
+        """Admin: open/close a table. Rules: "admin"/"member"/"public".
+        WIDENING (more permissive rule, owner_only True->False)
+        needs ``admin_password`` (Audit8 M1 step-up); narrowing
+        does not."""
         _check_table(name)
         body = {k: v for k, v in (("read_rule", read_rule),
                                   ("write_rule", write_rule),
-                                  ("owner_only", owner_only))
+                                  ("owner_only", owner_only),
+                                  ("admin_password", admin_password))
                 if v is not None}
         data = self._request_json(
             "PATCH", f"/api/v1/tables/{name}/permissions", body=body)
@@ -1163,16 +1168,19 @@ class GharBaseClient:
     def create_webhook(self, name: str, url: str, *,
                        events: Optional[list] = None,
                        tables: Optional[list] = None,
-                       fields: Optional[list] = None) -> dict:
+                       fields: Optional[list] = None,
+                       admin_password: Optional[str] = None) -> dict:
         """Create a webhook endpoint (admin). ``url`` must be public
         HTTPS (SSRF rules server-side). Returns ``{"webhook",
         "signing_secret", "warning_*"}`` — the secret is shown
         exactly once; copy it now, never log it. Payloads carry
         only ``id`` + configured ``fields``; hidden columns never
         leave, even if configured."""
+        # Audit8 M1: creating an exfil endpoint needs step-up.
         body: Dict[str, Any] = {"name": name, "url": url}
         for key, value in (("events", events), ("tables", tables),
-                           ("fields", fields)):
+                           ("fields", fields),
+                           ("admin_password", admin_password)):
             if value is not None:
                 body[key] = value
         return self._request_json("POST", "/api/v1/webhooks", body=body)
@@ -1185,7 +1193,9 @@ class GharBaseClient:
     def update_webhook(self, webhook_id, **changes) -> dict:
         """Patch name/url/events/tables/fields/enabled (admin).
         Unknown keys are refused client-side. Returns the endpoint."""
-        allowed = {"name", "url", "events", "tables", "fields", "enabled"}
+        # admin_password: Audit8 M1 step-up for url/scope/enable.
+        allowed = {"name", "url", "events", "tables", "fields",
+                   "enabled", "admin_password"}
         unknown = set(changes) - allowed
         if unknown or not changes:
             raise ValidationError(

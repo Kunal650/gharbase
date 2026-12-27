@@ -50,12 +50,15 @@ module). Stdlib only, offline.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
 import re
 import stat as _stat
 import threading
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -203,6 +206,14 @@ _SECRET_SHAPES = [
     re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"),
     re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b"),
+    # Audit8 M7: mirror scanner's added shapes.
+    re.compile(r"\brzp_(?:live|test)_[A-Za-z0-9]{14,}\b"),
+    re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b"),
+    re.compile(r"\bpypi-[A-Za-z0-9_\-]{50,}\b"),
+    re.compile(r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b"),
+    re.compile(r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bSK[0-9a-f]{32}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                r"\.[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
@@ -215,10 +226,10 @@ _SECRET_SHAPES = [
                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"),
     re.compile(r"\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:[^/\s:@]{4,}@"),
-    re.compile(r"\b[A-Za-z]{5}\s?[0-9]{4}\s?[A-Za-z]\b"),
+    re.compile(r"\b[A-Za-z]{5}[\s\-]?[0-9]{4}[\s\-]?[A-Za-z]\b"),
     re.compile(r"(?<!\d)[2-9][0-9]{3}[ \-]?[0-9]{4}[ \-]?[0-9]{4}(?!\d)"),
-    re.compile(r"(?<!\d)(?:\+91[\s\-]?)?(?:[6-9][0-9]{9}"
-               r"|[6-9][0-9][\s\-][0-9]{4}[\s\-][0-9]{4}"
+    re.compile(r"(?<!\d)(?:\+91[\s\-]?|0)?(?:[6-9][0-9]{9}"
+               r"|[6-9][0-9][\s\-\.][0-9]{4}[\s\-\.][0-9]{4}"
                r"|[6-9][0-9]{4}[\s\-][0-9]{5}"
                r"|[6-9][0-9]{3}[\s\-][0-9]{3}[\s\-][0-9]{3})(?!\d)"),
     re.compile(r"(?<![A-Za-z0-9._\-/])[A-Za-z0-9.\-_]{2,}@[A-Za-z]{2,}\b"
@@ -227,12 +238,79 @@ _SECRET_SHAPES = [
     re.compile(r"(?<!\d)\d{11,}(?!\d)"),
 ]
 # Demo fixture phones the tooling allowlists exactly (templates seed).
-_FIXTURE_PHONES = {"9000000002", "9000000011", "9000000012",
+_FIXTURE_PHONES = {"9000000001", "9000000002", "9000000011", "9000000012",
                    "9000000013", "9000000021", "9000000022",
                    "9000000031", "9000000032", "9876543210"}
 
 
 _MAX_ENTRY_DEPTH = 32
+
+
+_BOARD_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff"
+    "\u00ad\u034f\u061c\u180e]")
+_BOARD_COMBINING_RE = re.compile(
+    "[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff"
+    "\u20d0-\u20ff\ufe20-\ufe2f]")
+_BOARD_ESCAPE_RE = re.compile(
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2}))")
+
+
+def _board_normalize(text: str) -> str:
+    """Audit8 M7: same decoding the scanner applies -- string
+    escapes, soft-hyphen/combining inserts, NFKC -- so a shape
+    the scanner blocks cannot enter via the board fold."""
+    out = text
+    for _ in range(3):
+        def repl(m):
+            code = int(next(g for g in m.groups() if g), 16)
+            return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+        decoded = _BOARD_ESCAPE_RE.sub(repl, out)
+        if decoded == out:
+            break
+        out = decoded
+    out = unicodedata.normalize("NFD", out)
+    out = _BOARD_COMBINING_RE.sub("", out)
+    out = unicodedata.normalize("NFKC", out)
+    return _BOARD_INVISIBLE_RE.sub("", out)
+
+
+def _scan_shapes(text: str, filename: str, where: str) -> None:
+    for shape in _SECRET_SHAPES:
+        for m in shape.finditer(text):
+            digits = re.sub(r"\D", "", m.group(0))
+            if len(digits) == 12 and digits.startswith("91"):
+                digits = digits[2:]
+            if len(digits) == 11 and digits.startswith("0"):
+                digits = digits[1:]
+            if digits in _FIXTURE_PHONES:
+                continue
+            if m.group(0).rsplit("@", 1)[-1].lower() in (
+                    "example.com", "example.org", "example.net",
+                    "example.in", "example.invalid"):
+                continue
+            raise _corrupt(
+                filename,
+                f"{where}: entry text matches a secret/PII "
+                "shape the tooling scanner blocks")
+    # Base64 of a key shape, one level (Audit8 M7).
+    for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", text):
+        token = m.group(0)
+        if len(token) % 4 == 1:
+            continue
+        try:
+            plain = base64.b64decode(
+                token + "=" * (-len(token) % 4),
+                validate=True).decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            continue
+        if plain.isprintable() and plain != text:
+            for shape in _SECRET_SHAPES:
+                if shape.search(plain):
+                    raise _corrupt(
+                        filename,
+                        f"{where}: entry text matches a secret/PII "
+                        "shape the tooling scanner blocks")
 
 
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
@@ -257,6 +335,7 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
                              if isinstance(k, str))
             elif isinstance(item, list):
                 stack.extend((v, depth + 1) for v in item)
+    all_texts: list[str] = []
     for key, value in entry.items():
         # Audit4 board L2: scan KEYS too -- a secret-shaped key name
         # is published surface exactly like a value. (The allowlist
@@ -272,19 +351,23 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
                 raise _corrupt(
                     filename,
                     f"{where}: entry text field exceeds 1024 chars")
-            for shape in _SECRET_SHAPES:
-                for m in shape.finditer(text):
-                    digits = re.sub(r"\D", "", m.group(0))
-                    if digits in _FIXTURE_PHONES:
-                        continue
-                    if m.group(0).rsplit("@", 1)[-1].lower() in (
-                            "example.com", "example.org", "example.net",
-                            "example.in", "example.invalid"):
-                        continue
-                    raise _corrupt(
-                        filename,
-                        f"{where}: entry text matches a secret/PII "
-                        "shape the tooling scanner blocks")
+            all_texts.append(text)
+            _scan_shapes(_board_normalize(text), filename, where)
+    # Audit8 M7: secret split across fields (brief ends sk-AAAA,
+    # reason starts BBBB) -- scan concatenations in entry order
+    # and sorted-key order.
+    _scan_shapes(_board_normalize("".join(all_texts)),
+                 filename, where)
+    _scan_shapes(_board_normalize("".join(
+        t for k, v in entry.items()
+        if k not in ("hash", "prev_hash", "artifact_sha256")
+        for t in walk(v))), filename, where)
+    by_key = []
+    for key in sorted(entry, key=str):
+        if key in ("hash", "prev_hash", "artifact_sha256"):
+            continue
+        by_key.extend(walk(entry[key]))
+    _scan_shapes(_board_normalize("".join(by_key)), filename, where)
 
 
 def _entry_hash(entry: dict) -> str:

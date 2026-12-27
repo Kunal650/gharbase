@@ -134,6 +134,7 @@ class TestM11LedgerStateMachine(TmpCase):
                           corrects=rework["entry_id"],
                           revised_verdict="PASS", reason="trust me"))
         # Re-pass is a new PASS event, judged as itself.
+        ledger.append_entry(p, fields(task_id=1, attempt=2))
         ledger.append_entry(p, fields(task_id=1, event="PASS", attempt=2))
         self.assertEqual(
             ledger.counts(ledger.fold(ledger.read_entries(p)))["passed"], 1)
@@ -231,7 +232,7 @@ class TestM13ScannerShapes(unittest.TestCase):
                 self.assertIn(expected, self.patterns(text))
 
     def test_encoded_and_split_keys(self):
-        key = "sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx"
+        key = "".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx"))
         self.assertIn("openai-style-key",
                       self.patterns("&#115;k-" + key[3:]))
         self.assertIn("openai-style-key",

@@ -207,7 +207,7 @@ class RevocationHttpTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "PATCH", "/api/v1/tables/notes/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": False})
+             "owner_only": False, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
 
     def make_key(self, client, name="k"):
@@ -267,7 +267,7 @@ class RevocationHttpTest(unittest.TestCase):
         self.assertEqual(status, 201, parsed)
         filename = parsed["data"]["backup"]["filename"]
         status, _, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{filename}/download")
+            "GET", f"/api/v1/backup/{filename}/download", headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 200)
 
         # ...then the key leaks and is revoked...
@@ -290,7 +290,8 @@ class RevocationHttpTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/backup/restore", payload,
             headers={"Content-Type": "application/zip",
-                     "X-Confirm-Restore": "RESTORE"}, raw=True)
+                     "X-Confirm-Restore": "RESTORE",
+                     "X-Admin-Password": ADMIN_PASSWORD}, raw=True)
         self.assertEqual(status, 200, parsed)
         restore = parsed["data"]["restore"]
         self.assertGreaterEqual(restore["api_keys_revoked"], 1)
@@ -319,7 +320,8 @@ class RevocationHttpTest(unittest.TestCase):
         filename = parsed["data"]["backup"]["filename"]
 
         status, _, parsed, _ = admin.request(
-            "POST", f"/api/v1/backup/{filename}/restore", {})
+            "POST", f"/api/v1/backup/{filename}/restore",
+            {"admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         restore = parsed["data"]["restore"]
         self.assertGreaterEqual(restore["api_keys_revoked"], 1)

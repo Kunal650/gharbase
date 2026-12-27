@@ -388,7 +388,7 @@ class TestHttpRoutes(unittest.TestCase):
         status, _, parsed = self.admin.request(
             "POST", "/api/v1/webhooks",
             {"name": "hook", "url": "https://hooks.example.com/gb",
-             "fields": ["title"]})
+             "fields": ["title"], "admin_password": "Neela-Baadal-77-Khargosh"})
         self.assertEqual(status, 201, parsed)
         secret = parsed["data"]["signing_secret"]
         self.assertTrue(secret.startswith("whsec_"))
@@ -400,7 +400,8 @@ class TestHttpRoutes(unittest.TestCase):
         # SSRF URL refused at create with Hindi envelope.
         status, _, parsed = self.admin.request(
             "POST", "/api/v1/webhooks",
-            {"name": "bad", "url": "https://169.254.169.254/"})
+            {"name": "bad", "url": "https://169.254.169.254/",
+             "admin_password": "Neela-Baadal-77-Khargosh"})
         self.assertEqual(status, 400)
         self.assertEqual(parsed["error"]["code"],
                          "webhook_blocked_address")

@@ -189,6 +189,18 @@ _SPOOF_CHARS = frozenset(
 _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
     "2001:db8::/32", "3fff::/20"))
+# Audit8 M4: special-purpose ranges ipaddress calls global but
+# which are never public unicast webhook targets: deprecated
+# site-local fec0::/10 (still routed as internal by some stacks),
+# ORCHIDv2 2001:20::/28 + deprecated ORCHID 2001:10::/28
+# (non-routable identifiers), deprecated 6to4 relay anycast
+# 192.88.99.0/24, SRv6 SIDs 5f00::/16, discard-only 100::/64,
+# benchmarking 198.18.0.0/15 + 2001:2::/48. Globally-reachable
+# anycast (AS112/AMT/direct-delegation) stays allowed.
+_SPECIAL_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "fec0::/10", "2001:20::/28", "2001:10::/28",
+    "192.88.99.0/24", "5f00::/16", "100::/64",
+    "198.18.0.0/15", "2001:2::/48"))
 
 
 
@@ -303,7 +315,7 @@ def is_public_ip(value: str) -> bool:
     if embedded is not None:
         ip = embedded
     if any(ip.version == net.version and ip in net
-           for net in _DOC_NETWORKS):
+           for net in _DOC_NETWORKS + _SPECIAL_NETWORKS):
         return False
     return bool(ip.is_global and not ip.is_multicast
                 and not ip.is_reserved and not ip.is_loopback
@@ -853,6 +865,7 @@ class WebhookService:
                     event TEXT NOT NULL,
                     table_name TEXT NOT NULL DEFAULT '',
                     payload_json TEXT NOT NULL,
+                    payload_bytes INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'pending',
                     attempts INTEGER NOT NULL DEFAULT 0,
                     next_attempt_at REAL NOT NULL,
@@ -867,6 +880,45 @@ class WebhookService:
                     ON webhook_deliveries(status, next_attempt_at);
                 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_ep
                     ON webhook_deliveries(endpoint_id, status);
+                """)
+            # Audit8 M6: payload_bytes column (migration for
+            # existing DBs, backfilled once here) so outbox byte
+            # accounting never scans payload bodies per write.
+            cols = {r[1] for r in self._conn.execute(
+                "PRAGMA table_info(webhook_deliveries)")}
+            if "payload_bytes" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE webhook_deliveries ADD COLUMN "
+                    "payload_bytes INTEGER NOT NULL DEFAULT 0")
+                self._conn.execute(
+                    "UPDATE webhook_deliveries SET payload_bytes="
+                    "LENGTH(CAST(payload_json AS BLOB))")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS "
+                "idx_webhook_deliveries_status_bytes "
+                "ON webhook_deliveries(status, payload_bytes)")
+            # Keep payload_bytes honest even for direct-SQL writes
+            # (restored/poisoned rows): triggers correct it in the
+            # same transaction, accounting can never drift.
+            self._conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS trg_wh_bytes_ins
+                AFTER INSERT ON webhook_deliveries
+                WHEN NEW.payload_bytes <>
+                     LENGTH(CAST(NEW.payload_json AS BLOB))
+                BEGIN
+                  UPDATE webhook_deliveries SET payload_bytes=
+                    LENGTH(CAST(NEW.payload_json AS BLOB))
+                  WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_wh_bytes_upd
+                AFTER UPDATE OF payload_json ON webhook_deliveries
+                WHEN NEW.payload_bytes <>
+                     LENGTH(CAST(NEW.payload_json AS BLOB))
+                BEGIN
+                  UPDATE webhook_deliveries SET payload_bytes=
+                    LENGTH(CAST(NEW.payload_json AS BLOB))
+                  WHERE id=NEW.id;
+                END;
                 """)
             self._conn.commit()
         chmod_sqlite_files(self.db_path)
@@ -1169,35 +1221,44 @@ class WebhookService:
 
     # -- enqueue --------------------------------------------------------------
     def _outbox_bytes(self) -> int:
+        # Audit8 M6: sum the stored per-row byte count via the
+        # covering index; payload bodies are never scanned here.
         return int(self._conn.execute(
-            "SELECT COALESCE(SUM(LENGTH(CAST(payload_json AS BLOB))),"
-            "0) FROM webhook_deliveries").fetchone()[0])
+            "SELECT COALESCE(SUM(payload_bytes),0) "
+            "FROM webhook_deliveries").fetchone()[0])
 
     def _prune_history_locked(self, *, byte_target: Optional[int] = None,
                               row_target: Optional[int] = None) -> int:
         """Delete oldest delivered/dead history until byte/row
         targets hold (Audit4 M3). Caller holds the lock; pending
-        and sending rows are never touched."""
+        and sending rows are never touched. Audit8 M6: totals are
+        read once and decremented by the rows actually deleted --
+        no full rescan per batch."""
+        total_bytes = self._outbox_bytes() \
+            if byte_target is not None else 0
+        history = self._conn.execute(
+            "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+            "status IN ('delivered','dead','dropped')"
+        ).fetchone()[0] if row_target is not None else 0
         pruned = 0
-        while True:
-            over_bytes = (byte_target is not None
-                          and self._outbox_bytes() > byte_target)
-            history = self._conn.execute(
-                "SELECT COUNT(*) FROM webhook_deliveries WHERE "
-                "status IN ('delivered','dead','dropped')"
-            ).fetchone()[0]
-            over_rows = (row_target is not None
-                         and history > row_target)
-            if not over_bytes and not over_rows:
-                return pruned
+        while (byte_target is not None and total_bytes > byte_target) \
+                or (row_target is not None and history > row_target):
+            rows = self._conn.execute(
+                "SELECT id,payload_bytes FROM webhook_deliveries "
+                "WHERE status IN ('delivered','dead','dropped') "
+                "ORDER BY updated_at LIMIT 100").fetchall()
+            if not rows:
+                break
+            ids = [r[0] for r in rows]
             cur = self._conn.execute(
-                "DELETE FROM webhook_deliveries WHERE id IN "
-                "(SELECT id FROM webhook_deliveries WHERE status IN "
-                "('delivered','dead','dropped') "
-                "ORDER BY updated_at LIMIT 100)")
+                "DELETE FROM webhook_deliveries WHERE id IN (%s)"
+                % ",".join("?" * len(ids)), ids)
             if cur.rowcount == 0:
-                return pruned
+                break
             pruned += cur.rowcount
+            history -= cur.rowcount
+            total_bytes -= sum(int(r[1] or 0) for r in rows)
+        return pruned
 
     def _enqueue(self, row: sqlite3.Row, *, event_id: str, event: str,
                  table: str, data: dict, now: float,
@@ -1241,11 +1302,11 @@ class WebhookService:
             return None
         self._conn.execute(
             "INSERT INTO webhook_deliveries (id,event_id,endpoint_id,"
-            "event,table_name,payload_json,status,attempts,"
-            "next_attempt_at,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,'pending',0,?,?,?)",
+            "event,table_name,payload_json,payload_bytes,status,"
+            "attempts,next_attempt_at,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,'pending',0,?,?,?)",
             (delivery_id, event_id, row["id"], event, table,
-             blob.decode("utf-8"), now, now, now))
+             blob.decode("utf-8"), len(blob), now, now, now))
         return delivery_id
 
     def enqueue_event(self, table: str, event: str, row_data: dict,
@@ -1855,6 +1916,16 @@ class WebhookService:
             "delivered_at": (_iso(r["delivered_at"])
                              if r["delivered_at"] else None),
         } for r in rows]
+
+    def has_enabled_endpoints(self) -> bool:
+        """Cheap publish-path check (Audit8 M6): counts() scans
+        delivery statuses and must not run on every row write."""
+        if not self.enabled:
+            return False
+        with self._lock:
+            return self._conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM webhook_endpoints "
+                "WHERE enabled=1)").fetchone()[0] == 1
 
     def counts(self) -> dict:
         with self._lock:

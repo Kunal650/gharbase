@@ -222,7 +222,7 @@ class BackupScheduleTest(unittest.TestCase):
         # The scheduled file is downloadable through the jail.
         name = status["last_backup"]["filename"]
         status_code, headers, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{name}/download")
+            "GET", f"/api/v1/backup/{name}/download", headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status_code, 200)
         self.assertEqual(headers["x-gharbase-backup-encrypted"], ["false"])
         self.assertTrue(payload.startswith(b"PK"))

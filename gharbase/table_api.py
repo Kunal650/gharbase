@@ -181,7 +181,7 @@ MAX_FTS_CANDIDATES = 250
 # of individual children is reported/published, plus one summary
 # entry for the rest.
 EFFECTS_SAMPLE_PER_GROUP = 20
-MAX_CURSOR_LEN = 4096
+MAX_CURSOR_LEN = 262144  # Audit8 data-M5: wide sort values
 # Audit6 L1: SQLite binds signed int64 only; ids beyond it raised raw
 # OverflowError (500 shape) instead of a client error.
 MAX_ROW_ID = 2 ** 63 - 1
@@ -231,6 +231,11 @@ SEARCHABLE_INDEXED_BYTE_FACTOR = 16
 SEARCHABLE_BYTE_FACTOR = 12
 INDEXED_BYTE_FACTOR = 4
 ROW_OVERHEAD_BYTES = 128
+# Audit8 data-M3: fixed per-value entry cost for indexed/searchable
+# columns (B-tree + FTS posting entries exist even for 1-char values).
+SEARCHABLE_INDEXED_FIXED_BYTES = 96
+SEARCHABLE_FIXED_BYTES = 64
+INDEXED_FIXED_BYTES = 48
 
 
 # --------------------------------------------------------------------------
@@ -1273,13 +1278,17 @@ class TableAPI:
         if isinstance(value, str):
             size = len(value.encode("utf-8", "surrogatepass"))
             if col.type == "text" and col.searchable and col.indexed:
-                size *= SEARCHABLE_INDEXED_BYTE_FACTOR
-            elif col.type == "text" and col.searchable:
-                size *= SEARCHABLE_BYTE_FACTOR
-            elif col.indexed:
-                size *= INDEXED_BYTE_FACTOR
+                return size * SEARCHABLE_INDEXED_BYTE_FACTOR \
+                    + SEARCHABLE_INDEXED_FIXED_BYTES
+            if col.type == "text" and col.searchable:
+                return size * SEARCHABLE_BYTE_FACTOR \
+                    + SEARCHABLE_FIXED_BYTES
+            if col.indexed:
+                return size * INDEXED_BYTE_FACTOR + INDEXED_FIXED_BYTES
             return size
-        return 16  # int / real / bool scalar
+        # int / real / bool scalar; indexed scalars also pay the
+        # B-tree entry cost (Audit8 data-M3).
+        return 16 + (INDEXED_FIXED_BYTES if col.indexed else 0)
 
     @staticmethod
     def _raw_value_bytes(value: Any) -> int:
@@ -1289,7 +1298,11 @@ class TableAPI:
         if value is None:
             return 4
         if isinstance(value, str):
-            return len(value.encode("utf-8", "surrogatepass")) + 2
+            # Audit8 data-M6: charge real JSON escaping (control
+            # chars expand 6x as \u00XX), measured by the C encoder.
+            return len(json.dumps(
+                value, ensure_ascii=False).encode(
+                    "utf-8", "surrogatepass"))
         if isinstance(value, (dict, list)):
             try:
                 return len(json.dumps(
@@ -1327,16 +1340,25 @@ class TableAPI:
                 'CREATE TABLE IF NOT EXISTS "gb_charge" ('
                 '"table_name" TEXT NOT NULL, "row_id" INTEGER NOT NULL, '
                 '"contributor" TEXT NOT NULL, "bytes" INTEGER NOT NULL, '
+                '"seq" INTEGER NOT NULL DEFAULT 0, '
                 'PRIMARY KEY ("table_name", "row_id", "contributor"))')
+            # Audit8 data-M7: migration for pre-seq charge tables.
+            cols = [r[1] for r in self._conn.execute(
+                'PRAGMA table_info("gb_charge")')]
+            if "seq" not in cols:
+                self._conn.execute(
+                    'ALTER TABLE "gb_charge" ADD COLUMN '
+                    '"seq" INTEGER NOT NULL DEFAULT 0')
             existing: dict[tuple, dict[str, int]] = {}
             try:
-                for tname, rid, who, size in self._conn.execute(
+                for tname, rid, who, size, seq in self._conn.execute(
                         'SELECT "table_name", "row_id", "contributor", '
-                        '"bytes" FROM "gb_charge"'):
+                        '"bytes", "seq" FROM "gb_charge"'):
                     if isinstance(who, str) and who and len(who) <= 128 \
                             and isinstance(size, int) and size > 0 \
                             and isinstance(rid, int):
-                        existing.setdefault((tname, rid), {})[who] = size
+                        existing.setdefault((tname, rid), {})[who] = (
+                            size, seq if isinstance(seq, int) else 0)
             except sqlite3.Error:
                 existing = {}
             self._conn.execute('DELETE FROM "gb_usage"')
@@ -1354,12 +1376,14 @@ class TableAPI:
                             meta, {c.name: row[c.name]
                                    for c in meta["columns"]})
                         split = existing.get((name, row["id"]))
-                        if not split or sum(split.values()) != row_bytes:
-                            split = {row["owner_id"]: row_bytes}
+                        if not split or sum(
+                                v[0] for v in split.values()) != row_bytes:
+                            split = {row["owner_id"]: (row_bytes, 0)}
                         totals.setdefault(row["owner_id"], [0, 0])[0] += 1
-                        for who, size in split.items():
+                        for who, (size, seq) in split.items():
                             totals.setdefault(who, [0, 0])[1] += size
-                            charges.append((name, row["id"], who, size))
+                            charges.append(
+                                (name, row["id"], who, size, seq))
                 except (sqlite3.Error, ValidationError, NotFound,
                         KeyError, IndexError):
                     continue  # corrupt registry handled elsewhere
@@ -1369,7 +1393,7 @@ class TableAPI:
                             'INSERT INTO "gb_usage" VALUES (?, ?, ?, ?)',
                             (owner, name, rows, size))
                 self._conn.executemany(
-                    'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?)', charges)
+                    'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?, ?)', charges)
 
     def _record_charge(self, table: str, row_id: int, contributor: str,
                        delta: int) -> None:
@@ -1378,9 +1402,12 @@ class TableAPI:
         if not delta:
             return
         self._conn.execute(
-            'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?) '
+            'INSERT INTO "gb_charge" VALUES (?, ?, ?, ?, '
+            '(SELECT COALESCE(MAX("seq"), 0) + 1 FROM "gb_charge")) '
             'ON CONFLICT ("table_name", "row_id", "contributor") '
-            'DO UPDATE SET "bytes" = "bytes" + excluded."bytes"',
+            'DO UPDATE SET "bytes" = "bytes" + excluded."bytes", '
+            '"seq" = CASE WHEN excluded."bytes" > 0 '
+            'THEN excluded."seq" ELSE "gb_charge"."seq" END',
             (table, row_id, contributor, delta))
         self._conn.execute(
             'DELETE FROM "gb_charge" WHERE "table_name" = ? '
@@ -1389,17 +1416,21 @@ class TableAPI:
     def _credit_charge(self, table: str, row_id: int, amount: int,
                        prefer: Sequence[str]) -> list[tuple[str, int]]:
         """Credit ``amount`` bytes back to a row's contributors,
-        preferred contributors first (the actor who shrank the row,
-        then the row owner). Returns [(contributor, credited)]."""
+        most recent grower first. Returns [(contributor, credited)]."""
         rows = self._conn.execute(
-            'SELECT "contributor", "bytes" FROM "gb_charge" '
+            'SELECT "contributor", "bytes", "seq" FROM "gb_charge" '
             'WHERE "table_name" = ? AND "row_id" = ?',
             (table, row_id)).fetchall()
+        # Audit8 data-M7: credit the most recent grower first --
+        # shrinking undoes the latest growth, it must not free the
+        # row owner while the grower stays charged. ``prefer`` only
+        # breaks seq ties (legacy rows all seq=0).
         order = {who: i for i, who in enumerate(prefer)}
-        rows.sort(key=lambda r: (order.get(r[0], len(order)), r[0]))
+        rows.sort(key=lambda r: (-(r[2] or 0),
+                                 order.get(r[0], len(order)), r[0]))
         credited: list[tuple[str, int]] = []
         left = amount
-        for who, size in rows:
+        for who, size, _seq in rows:
             if left <= 0:
                 break
             take = min(size, left)
@@ -1794,34 +1825,64 @@ class TableAPI:
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write")
-            prepared = [self._validate_payload(meta, data, partial=False)
-                        for data in rows]
-            for values in prepared:
-                self._validate_references(meta, values, actor)
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
-            per_row_bytes = [self._row_bytes(meta, v) for v in prepared]
-            batch_bytes = sum(per_row_bytes)
-            # Audit6 M2: whole batch checked up front, still atomic.
-            self._check_quota(owner, name, len(prepared), batch_bytes)
             ids: list[int] = []
+            # Audit8 data-M2: prepare+insert in bounded chunks inside
+            # the one transaction, quota-checked cumulatively BEFORE
+            # preparing more rows -- a huge column default can no
+            # longer materialise the whole batch (302 MB peak)
+            # before the quota refusal. Any error rolls back all.
             try:
                 with self._conn:  # one transaction for the batch
-                    for values in prepared:
-                        now = _now_iso()
-                        names = (["owner_id"] + list(values)
-                                 + ["created_at", "updated_at"])
-                        params = ([owner] + list(values.values())
-                                  + [now, now])
-                        sql = (f"INSERT INTO {_quote(name)} "
-                               f"({', '.join(_quote(n) for n in names)}) "
-                               f"VALUES "
-                               f"({', '.join('?' for _ in names)})")
-                        cur = self._conn.execute(sql, params)
-                        ids.append(cur.lastrowid)
-                    self._apply_usage(owner, name, len(prepared),
-                                      batch_bytes)
-                    for row_id, size in zip(ids, per_row_bytes):
-                        self._record_charge(name, row_id, owner, size)
+                    chunk: list[dict] = []
+                    chunk_bytes: list[int] = []
+                    done_rows = 0
+                    done_bytes = 0
+
+                    def flush() -> None:
+                        nonlocal done_rows, done_bytes
+                        if not chunk:
+                            return
+                        # Usage already includes flushed chunks.
+                        self._check_quota(
+                            owner, name, len(chunk), sum(chunk_bytes))
+                        for values in chunk:
+                            now = _now_iso()
+                            names = (["owner_id"] + list(values)
+                                     + ["created_at", "updated_at"])
+                            params = ([owner] + list(values.values())
+                                      + [now, now])
+                            sql = (f"INSERT INTO {_quote(name)} "
+                                   f"({', '.join(_quote(n) for n in names)}) "
+                                   f"VALUES "
+                                   f"({', '.join('?' for _ in names)})")
+                            cur = self._conn.execute(sql, params)
+                            ids.append(cur.lastrowid)
+                        self._apply_usage(owner, name, len(chunk),
+                                          sum(chunk_bytes))
+                        for row_id, size in zip(
+                                ids[-len(chunk):], chunk_bytes):
+                            self._record_charge(name, row_id, owner, size)
+                        done_rows += len(chunk)
+                        done_bytes += sum(chunk_bytes)
+                        chunk.clear()
+                        chunk_bytes.clear()
+
+                    for data in rows:
+                        values = self._validate_payload(
+                            meta, data, partial=False)
+                        self._validate_references(meta, values, actor)
+                        size = self._row_bytes(meta, values)
+                        # Refuse before preparing further rows once
+                        # the cumulative batch crosses a cap.
+                        self._check_quota(
+                            owner, name, len(chunk) + 1,
+                            sum(chunk_bytes) + size)
+                        chunk.append(values)
+                        chunk_bytes.append(size)
+                        if len(chunk) >= 100 or sum(chunk_bytes) >= 1 << 20:
+                            flush()
+                    flush()
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "a unique column value already exists") from None
@@ -2957,13 +3018,14 @@ class TableAPI:
         likes = []
         params: list[Any] = []
         for needle in terms:
-            escaped = (needle.replace("\\", "\\\\").replace("%", "\\%")
-                       .replace("_", "\\_"))
-            # Unary + : LIKE '%x%' cannot seek a B-tree index; stop the
-            # planner picking the (owner, col) index and doing a random
-            # table lookup per row (measured 4x slower, Task 52).
-            likes.append(f"+{_quote(col_name)} LIKE ? ESCAPE '\\'")
-            params.append(f"%{escaped}%")
+            # Audit8 data-M1: LIKE '%needle%' is quadratic in needle
+            # length (18.7s at 500 rows). instr(lower(col),
+            # lower(needle)) keeps exact semantics -- SQLite lower()
+            # folds ASCII only, like LIKE; %/_ are literal in instr --
+            # with a linear memmem-style scan.
+            likes.append(
+                f"instr(lower(+{_quote(col_name)}), lower(?)) > 0")
+            params.append(needle)
         like_sql = " AND ".join(likes)
         col = meta["by_name"].get(col_name)
         eligible = [t for t in terms if len(t) >= 3]

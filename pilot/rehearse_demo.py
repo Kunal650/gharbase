@@ -178,7 +178,8 @@ def main() -> int:
         def s_webhook():
             s, _, p = c.req("POST", "/api/v1/webhooks",
                             {"name": "bad",
-                             "url": "https://169.254.169.254/"})
+                             "url": "https://169.254.169.254/",
+                             "admin_password": PASSWORD})
             assert s == 400, (s, p)
             assert "private" in p["error"]["message_hi"], p
             return "private pata Hindi mein refused, koi call nahi gayi"

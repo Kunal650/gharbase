@@ -845,12 +845,15 @@ class GharBaseClient {
     String? readRule,
     String? writeRule,
     bool? ownerOnly,
+    String? adminPassword,
   }) async {
     _checkTable(name);
     final body = <String, Object?>{
       if (readRule != null) 'read_rule': readRule,
       if (writeRule != null) 'write_rule': writeRule,
       if (ownerOnly != null) 'owner_only': ownerOnly,
+      // Audit8 M1: widening needs the admin password (step-up).
+      if (adminPassword != null) 'admin_password': adminPassword,
     };
     final data = await _requestJson(
         'PATCH', '/api/v1/tables/$name/permissions',
@@ -1140,6 +1143,7 @@ class GharBaseClient {
     List<String>? events,
     List<String>? tables,
     List<String>? fields,
+    String? adminPassword,
   }) async {
     return _asMap(await _requestJson('POST', '/api/v1/webhooks', body: {
       'name': name,
@@ -1147,6 +1151,8 @@ class GharBaseClient {
       if (events != null) 'events': events,
       if (tables != null) 'tables': tables,
       if (fields != null) 'fields': fields,
+      // Audit8 M1: creating an exfil endpoint needs step-up.
+      if (adminPassword != null) 'admin_password': adminPassword,
     }));
   }
 
@@ -1158,7 +1164,10 @@ class GharBaseClient {
   /// client par hi ruk jati hai.
   Future<Map<String, Object?>> updateWebhook(
       Object webhookId, Map<String, Object?> changes) async {
-    const allowed = {'name', 'url', 'events', 'tables', 'fields', 'enabled'};
+    const allowed = {
+      'name', 'url', 'events', 'tables', 'fields', 'enabled',
+      'admin_password'
+    };
     final unknown = changes.keys.where((k) => !allowed.contains(k)).toList();
     if (unknown.isNotEmpty || changes.isEmpty) {
       throw ValidationError(

@@ -66,13 +66,14 @@ class DemoLoadTest(unittest.TestCase):
         # 220 pet-shop-safe+florist, 238 stationery+furniture+toy+shoe,
         # 244 clothing+sports+gift+electronics-safe,
         # 262 cycle+book+utensils+paint,
-        # 268 bag+watch+bedding+pooja-samagri.
+        # 268 bag+watch+bedding+pooja-samagri,
+        # 279 curtain+carpet+helmet-safe+musical-safe.
         self.assertEqual(
             sorted(self.loaded),
-            ["bag-shop", "bakery", "bedding-shop", "book-shop", "car-wash", "clinic-appointment", "clothing-store", "coaching-institute",
-             "courier-safe", "cycle-shop", "electronics-safe", "florist", "furniture-shop", "gift-shop", "gym",
-             "hardware-store", "jewellery-safe",
-             "kirana-dukaan", "laundry", "library", "mobile-recharge-shop", "ngo",
+            ["bag-shop", "bakery", "bedding-shop", "book-shop", "car-wash", "carpet-shop", "clinic-appointment", "clothing-store", "coaching-institute",
+             "courier-safe", "curtain-shop", "cycle-shop", "electronics-safe", "florist", "furniture-shop", "gift-shop", "gym",
+             "hardware-store", "helmet-shop-safe", "jewellery-safe",
+             "kirana-dukaan", "laundry", "library", "mobile-recharge-shop", "musical-shop-safe", "ngo",
              "ngo-donor-register", "optical-safe", "paint-shop",
              "pet-shop-safe", "pharmacy-safe", "pooja-samagri-shop", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "school",
@@ -98,7 +99,8 @@ class DemoLoadTest(unittest.TestCase):
                   "stat_items", "furn_items", "toy_items", "shoe_items",
                   "cloth_items", "sport_items", "gift_items", "elec_items",
                   "cycle_items", "bkshop_items", "utensil_items", "paint_items",
-                  "bag_items", "watch_items", "bedshop_items", "pooja_items"}
+                  "bag_items", "watch_items", "bedshop_items", "pooja_items",
+                  "curt_items", "carpet_items", "helmet_items", "music_items"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

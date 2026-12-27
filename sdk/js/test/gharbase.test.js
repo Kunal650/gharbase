@@ -622,6 +622,25 @@ test("subscribe validates target and callback", () => {
   assert.throws(() => client.subscribe("grahak", null), ValidationError);
 });
 
+test("subscribe: accept-then-close exhausts maxReconnects (Audit8 M5)", async () => {
+  const { client, calls } = clientWith(() => sseResponse([]),
+    { token: "tok-rt" });
+  const sub = client.subscribe("grahak", () => {},
+    { reconnectDelayMs: 0, maxReconnects: 3 });
+  await assert.rejects(sub.done, NetworkError);
+  assert.equal(calls.length, 4); // first try + 3 reconnects, then stop
+});
+
+test("subscribe: maxReconnects validated (Audit8 M5)", () => {
+  const { client } = clientWith(() => ok({}));
+  for (const bad of [NaN, Infinity, -1, 1.5, "3"]) {
+    assert.throws(
+      () => client.subscribe("grahak", () => {},
+        { maxReconnects: bad }),
+      ValidationError);
+  }
+});
+
 // ------------------------------------------------- Task 132 new surfaces
 
 test("referenceOptions + searchHi shapes", async () => {

@@ -23,7 +23,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import chain
 import scanner
@@ -191,15 +191,32 @@ def _validate_fields(entry: dict) -> None:
     if not isinstance(date_ist, str) or not _DATE_RE.match(date_ist):
         raise LedgerError(f"date_ist must be YYYY-MM-DD, got {date_ist!r}")
     try:
-        date.fromisoformat(date_ist)
+        parsed_date = date.fromisoformat(date_ist)
     except ValueError:
         raise LedgerError(f"date_ist is not a real date: {date_ist!r}") from None
+    # Audit8 M3: mirror the runtime board's caps exactly -- an
+    # append the board fold rejects bricks the public board
+    # forever (append-only chain, no repair entry exists).
+    if parsed_date > datetime.now(timezone.utc).date() \
+            + timedelta(days=31):
+        raise LedgerError(
+            "date_ist is more than 31 days in the future — the "
+            "board refuses future-dated entries, so append does too")
     wave = entry.get("wave")
-    if not isinstance(wave, int) or isinstance(wave, bool) or wave < 1:
-        raise LedgerError(f"wave must be an int >= 1, got {wave!r}")
+    if not isinstance(wave, int) or isinstance(wave, bool) \
+            or not 1 <= wave <= 10_000:
+        raise LedgerError(f"wave must be an int 1..10000, got {wave!r}")
     attempt = entry.get("attempt")
-    if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt < 1:
-        raise LedgerError(f"attempt must be an int >= 1, got {attempt!r}")
+    if not isinstance(attempt, int) or isinstance(attempt, bool) \
+            or not 1 <= attempt <= 1_000:
+        raise LedgerError(
+            f"attempt must be an int 1..1000, got {attempt!r}")
+    for opt, cap in (("role", 64), ("artifact", 512),
+                     ("source_check", 1024), ("tests", 512),
+                     ("reason", 1024)):
+        if entry.get(opt) is not None and len(entry[opt]) > cap:
+            raise LedgerError(f"{opt} must be <= {cap} chars "
+                              "(board field cap, Audit8 M3)")
     if entry.get("boss") != "Muse":
         raise LedgerError('boss must be "Muse" — accountability is named, '
                           "workers never pass themselves")
@@ -278,6 +295,21 @@ def _scan_entry(entry: dict) -> None:
             findings.extend(scanner.scan_text(
                 text, source=f"ledger-entry:{field_path}",
                 allow_exemptions=False))
+    # Audit8 M7: a secret split across two fields (brief ends
+    # sk-AAAA, reason starts BBBB) evades per-field scanning.
+    # Scan the concatenated field texts too, in both key orders.
+    texts = []
+    for key in sorted(entry):
+        if key in _HASH_FIELDS:
+            continue
+        texts.extend(t for _p, t in _field_texts(key, entry[key]))
+    for joined in ("".join(texts),):
+        findings.extend(
+            f for f in scanner.scan_text(
+                joined, source="ledger-entry:joined-fields",
+                allow_exemptions=False)
+            if f.pattern in scanner.KEY_SHAPE_PATTERN_NAMES
+            or f.pattern.startswith("base64-"))
     if findings:
         raise SecretBlocked(
             "entry blocked by secret/PII scanner: "
@@ -473,6 +505,32 @@ def append_entry(path: str, fields: dict) -> dict:
         return _append_entry_locked(path, fields)
 
 
+def _board_fold_check(entries: list[dict]) -> None:
+    """Audit8 M3: run the runtime board fold over the would-be
+    chain before writing. Any divergence between append tooling
+    and gharbase/board.py then refuses the append instead of
+    bricking the public board permanently."""
+    import os as _os
+    import sys as _sys
+    root = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    if root not in _sys.path:
+        _sys.path.insert(0, root)
+    try:
+        from gharbase import board as _runtime_board
+    except Exception as exc:  # fail closed: no board, no append
+        raise LedgerError(
+            f"cannot import runtime board for append check: {exc}"
+        ) from exc
+    try:
+        _runtime_board._fold_ledger(entries)
+    except _runtime_board.BoardSourceError as exc:
+        raise LedgerError(
+            "append refused: the runtime board would reject this "
+            f"entry ({exc.detail}) — appending it would brick "
+            "the public board") from exc
+
+
 def _append_entry_locked(path: str, fields: dict) -> dict:
     entries = read_entries(path)
     verify_chain(entries)  # never extend a broken chain
@@ -487,6 +545,7 @@ def _append_entry_locked(path: str, fields: dict) -> dict:
     _scan_entry(entry)
     fold(entries + [entry])  # new entry must keep semantics valid (no double PASS…)
     entry["hash"] = entry_hash(entry)
+    _board_fold_check(entries + [entry])  # Audit8 M3
 
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)

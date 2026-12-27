@@ -43,6 +43,8 @@ Exemptions (Task 26, audit H3 + M1 — narrowed, fail-closed):
 
 from __future__ import annotations
 
+import base64
+import binascii
 import html
 import math
 import os
@@ -121,6 +123,18 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b")),
     ("stripe-live-key", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b")),
+    # Audit8 M7: shapes this project plausibly meets (Razorpay
+    # for dukaan payments, registry tokens for SDK publishing,
+    # GitLab/SendGrid/Telegram/Twilio).
+    ("razorpay-key", re.compile(r"\brzp_(?:live|test)_[A-Za-z0-9]{14,}\b")),
+    ("gitlab-token", re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}\b")),
+    ("npm-token", re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b")),
+    ("pypi-token", re.compile(r"\bpypi-[A-Za-z0-9_\-]{50,}\b")),
+    ("sendgrid-key", re.compile(
+        r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b")),
+    ("telegram-bot-token", re.compile(
+        r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{32,}\b")),
+    ("twilio-api-key", re.compile(r"\bSK[0-9a-f]{32}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                        r"\.[A-Za-z0-9_\-]{10,}\b")),
     ("bearer-token",
@@ -144,15 +158,15 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
      re.compile(r"\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:[^/\s:@]{4,}@")),
     # Indian PII shapes (privacy line, wave1/task04-transparency.md §8)
     # PAN: lowercase and group-spaced forms are still PANs (audit2 M13).
-    ("india-pan", re.compile(r"\b[A-Za-z]{5}\s?[0-9]{4}\s?[A-Za-z]\b")),
+    ("india-pan", re.compile(r"\b[A-Za-z]{5}[\s\-]?[0-9]{4}[\s\-]?[A-Za-z]\b")),
     # Aadhaar: spaced, dashed, or bare 12 digits (bare run inside a long
     # hex hash is exempted by _inside_hex_token, like mobiles/cards).
     ("india-aadhaar", re.compile(
         r"(?<!\d)[2-9][0-9]{3}[ \-]?[0-9]{4}[ \-]?[0-9]{4}(?!\d)")),
     # Mobile: bare, +91, and grouped (98 7654 3210 / 98765 43210 / …).
     ("india-mobile", re.compile(
-        r"(?<!\d)(?:\+91[\s\-]?)?(?:[6-9][0-9]{9}"
-        r"|[6-9][0-9][\s\-][0-9]{4}[\s\-][0-9]{4}"
+        r"(?<!\d)(?:\+91[\s\-]?|0)?(?:[6-9][0-9]{9}"
+        r"|[6-9][0-9][\s\-\.][0-9]{4}[\s\-\.][0-9]{4}"
         r"|[6-9][0-9]{4}[\s\-][0-9]{5}"
         r"|[6-9][0-9]{3}[\s\-][0-9]{3}[\s\-][0-9]{3})(?!\d)")),
     # UPI: any name-at-word handle with no dot-TLD, not only known bank
@@ -232,6 +246,8 @@ def _is_allowlisted(pattern: str, matched: str) -> bool:
         digits = re.sub(r"\D", "", matched)
         if len(digits) == 12 and digits.startswith("91"):
             digits = digits[2:]
+        if len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
         return digits in allowed
     if pattern == "credential-assignment":
         m = re.search(r"['\"]([^'\"]*)['\"]\s*$", matched)
@@ -255,8 +271,18 @@ def _exemption_for_line(line: str) -> tuple[str, int] | None:
 
 _DIGIT_SHAPE_PATTERNS = {"india-mobile", "india-aadhaar"}
 
+# Named key/token shapes (not generic entropy/card/email): the
+# cross-field joined scan in ledger/open-books filters to these,
+# because joining fields manufactures entropy/card false hits.
+KEY_SHAPE_PATTERN_NAMES = frozenset(
+    name for name, _rx in _PATTERNS
+    if name not in _DIGIT_SHAPE_PATTERNS and name not in (
+        "upi-id", "credential-assignment", "labelled-hex-secret",
+        "connection-string-password"))
+
 
 def _inside_hex_token(line: str, start: int, end: int) -> bool:
+
     """True if the match is a bare digit run inside a long pure-hex token.
 
     SHA-256 hashes (64 hex chars) routinely contain mobile-shaped and
@@ -279,7 +305,29 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
 
 
 _INVISIBLE_RE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff"
+    "\u00ad\u034f\u061c\u180e]")
+# Audit8 M7: combining-mark inserts (s\u0301k-...) split a shape
+# past the patterns; strip combining diacriticals for scanning.
+_COMBINING_RE = re.compile("[\u0300-\u036f\u1ab0-\u1aff"
+                           "\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
+_ESCAPE_RE = re.compile(
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2}))")
+
+
+def _decode_escapes(text: str) -> str:
+    """Audit8 M7: "\u0073k-..." / "\x73k-..." decode to the real
+    key at runtime. Decode printable-ASCII escapes for scanning;
+    leave anything else untouched."""
+    def repl(m):
+        code = int(next(g for g in m.groups() if g), 16)
+        return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+    for _ in range(3):
+        decoded = _ESCAPE_RE.sub(repl, text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
@@ -295,6 +343,11 @@ def _normalize(line: str) -> str:
         if decoded == out:
             break
         out = decoded
+    out = _decode_escapes(out)
+    # Decompose first: NFKC would compose s+combining-acute into
+    # one letter and hide the insert (Audit8 M7).
+    out = unicodedata.normalize("NFD", out)
+    out = _COMBINING_RE.sub("", out)
     out = unicodedata.normalize("NFKC", out)
     return _INVISIBLE_RE.sub("", out).translate(_DEVANAGARI_DIGITS)
 
@@ -371,15 +424,28 @@ def scan_text(text: str, source: str = "<text>", *,
     # Audit7 M4: this runs in the default (docs) scan too -- an
     # exemption suppresses only its own single-line match (tracked
     # above), it never disables the whole cross-line pass.
-    if "\n" in text:
-        joined = _normalize(text).replace("\r", "").replace("\n", "")
-        seen = {(f.pattern, f.redacted) for f in findings} \
-            | exempted_matches
-        for name, rx in _PATTERNS:
-            if name in _DIGIT_SHAPE_PATTERNS or name in (
-                    "india-pan", "upi-id", "credential-assignment",
-                    "labelled-hex-secret", "connection-string-password"):
-                continue
+    # Audit8 M7: split shapes -- bare newline, indented
+    # continuation, adjacent/concatenated quoted strings -- plus
+    # base64 of a key. Re-scan joined variants for key shapes.
+    normalized = _normalize(text)
+    variants = [normalized.replace("\r", "").replace("\n", "")]
+    if "\n" in text or '"' in text or "'" in text:
+        squashed = re.sub(r"\n[ \t]*", "", normalized)
+        squashed = re.sub(r"""(["'`])\s*\+\s*\1""", "", squashed)
+        squashed = re.sub(r"""(["'`])\s+\1""", "", squashed)
+        squashed = re.sub(
+            r"(?<=[A-Za-z0-9_\-])[\"\'`]{1,2}(?=[A-Za-z0-9_\-])",
+            "", squashed)
+        variants.append(squashed.replace("\n", ""))
+    seen = {(f.pattern, f.redacted) for f in findings} \
+        | exempted_matches
+    key_patterns = [(name, rx) for name, rx in _PATTERNS
+                    if name not in _DIGIT_SHAPE_PATTERNS and name not in (
+                        "india-pan", "upi-id", "credential-assignment",
+                        "labelled-hex-secret",
+                        "connection-string-password")]
+    for joined in variants:
+        for name, rx in key_patterns:
             for m in rx.finditer(joined):
                 if allow_fixtures and _is_allowlisted(name, m.group(0)):
                     continue
@@ -387,6 +453,27 @@ def scan_text(text: str, source: str = "<text>", *,
                 if key not in seen:
                     seen.add(key)
                     findings.append(Finding(name, source, 1, key[1]))
+    # Base64 of a key shape: decode candidate tokens one level
+    # and scan the printable result for key shapes only.
+    for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized):
+        token = m.group(0)
+        if len(token) % 4 == 1:
+            continue
+        try:
+            decoded = base64.b64decode(
+                token + "=" * (-len(token) % 4), validate=True)
+            plain = decoded.decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            continue
+        if not plain.isprintable():
+            continue
+        for name, rx in key_patterns:
+            for hit in rx.finditer(plain):
+                key = (name, _redact(hit.group(0)))
+                if key not in seen:
+                    seen.add(key)
+                    findings.append(Finding(
+                        "base64-" + name, source, 1, key[1]))
     return findings
 
 

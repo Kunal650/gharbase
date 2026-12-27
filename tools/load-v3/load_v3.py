@@ -334,7 +334,8 @@ def main():
         if "webhooks" in PHASES:
             st, _, parsed, _ = c.json_req("POST", "/api/v1/webhooks", {
                 "name": "load-hook", "url": "https://hooks.example.com/gb",
-                "fields": ["name", "n"]})
+                "fields": ["name", "n"],
+                "admin_password": ADMIN_PASSWORD})
             assert st == 201, (st, parsed)
             phases["webhook_counts_before"] = app.webhooks.counts()
             phases["writers_25_webhook_enqueue"] = run_concurrent(25, 10, write_fn, "writers x25 + webhook enqueue")

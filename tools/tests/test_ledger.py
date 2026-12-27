@@ -72,8 +72,9 @@ class TestHashChain(LedgerTestCase):
     def test_tamper_deleting_a_line_breaks_chain(self):
         self.append(task_id=1)
         self.append(task_id=1, event="REWORK")
+        self.append(task_id=1, attempt=2)
         self.append(task_id=1, event="PASS", attempt=2)
-        self.rewrite_lines(lambda lines: [lines[0], lines[2]])  # hide REWORK
+        self.rewrite_lines(lambda lines: [lines[0], lines[3]])  # hide REWORK
         with self.assertRaises(ledger.LedgerError):
             ledger.verify_chain(ledger.read_entries(self.path))
 
@@ -169,6 +170,7 @@ class TestCountsAndCorrections(LedgerTestCase):
         c = self.counts()
         self.assertEqual(c["passed"], 0)   # count moved DOWN, in public
         self.assertEqual(c["rework"], 1)
+        self.append(task_id=1, attempt=2)
         self.append(task_id=1, event="PASS", attempt=2)
         self.assertEqual(self.counts()["passed"], 1)
 
@@ -192,11 +194,12 @@ class TestCountsAndCorrections(LedgerTestCase):
     def test_rework_then_pass_counts_once_with_history(self):
         self.append(task_id=1)
         self.append(task_id=1, event="REWORK")
+        self.append(task_id=1, attempt=2)
         self.append(task_id=1, event="DELIVERED", attempt=2)
         self.append(task_id=1, event="PASS", attempt=2)
         tasks = ledger.fold(ledger.read_entries(self.path))
         self.assertEqual(tasks[1].state, "PASS")
-        self.assertEqual(len(tasks[1].history), 4)
+        self.assertEqual(len(tasks[1].history), 5)
         self.assertEqual(self.counts()["passed"], 1)
         self.assertEqual(self.counts()["first_attempt_pass_rate"], 0.0)
 

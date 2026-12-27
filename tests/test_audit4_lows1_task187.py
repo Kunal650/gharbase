@@ -287,7 +287,7 @@ class HttpLowsTest(unittest.TestCase):
         # admin SSRF URL create (query token must not reach audit)
         status, _, _ = self.admin.request(
             "POST", "/api/v1/webhooks",
-            {"name": "x",
+            {"name": "x", "admin_password": ADMIN_PASSWORD,
              "url": "https://127.0.0.1/gb?token=SECRETQ"})
         self.assertEqual(status, 400)
         webhook_denied = self.denied("webhook.access")
@@ -303,7 +303,7 @@ class HttpLowsTest(unittest.TestCase):
         status, _, parsed = self.admin.request(
             "POST", "/api/v1/webhooks",
             {"name": "off", "url": "https://hooks.example.com/gb",
-             "enabled": False})
+             "enabled": False, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         self.assertFalse(parsed["data"]["webhook"]["enabled"])
 

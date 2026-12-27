@@ -170,7 +170,8 @@ await expect("get deleted row -> NotFound", NotFoundError,
 // Table permission rules still apply under a key's scope ceiling, and a
 // fresh table is private: open it to members first (admin session).
 await gb.setTablePermissions("grahak",
-  { readRule: "member", writeRule: "member", ownerOnly: false });
+  { readRule: "member", writeRule: "member", ownerOnly: false,
+    adminPassword: PASSWORD }); // Audit8 M1 widening
 const keyData = await gb._request("POST", "/api/v1/api-keys",
   { body: { name: "conf-writer", scopes: ["write:grahak"] } });
 check("api key created (raw shown once)", !!keyData.raw_key);
@@ -236,7 +237,8 @@ check("csv export body+headers",
 // Webhook admin: disable at once; no row writes while enabled, so
 // no delivery is ever attempted to the example URL.
 const wh = await gb.createWebhook("conf-hook", "https://example.com/hook",
-  { events: ["row.created"], tables: ["grahak"], fields: ["name"] });
+  { events: ["row.created"], tables: ["grahak"], fields: ["name"],
+    adminPassword: PASSWORD });
 const whId = wh.webhook.id;
 check("webhook create secret once", !!wh.signing_secret);
 check("webhook list+counts",
@@ -250,7 +252,8 @@ check("webhook rotate secret changes",
   !!rot.signing_secret && rot.signing_secret !== wh.signing_secret);
 check("webhook delete", (await gb.deleteWebhook(whId)).deleted === true);
 await expect("webhook private url refused", Error,
-  () => gb.createWebhook("bura", "https://127.0.0.1/hook"));
+  () => gb.createWebhook("bura", "https://127.0.0.1/hook",
+    { adminPassword: PASSWORD }));
 
 // -- MFA second step (Task 92 server + Task 102 SDK) ----------------------
 // Enrol via raw routes (SDK deliberately has no enrol helper: secret

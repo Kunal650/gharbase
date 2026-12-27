@@ -127,7 +127,7 @@ class IntegrationTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "PATCH", "/api/v1/tables/notes/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": True})
+             "owner_only": True, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
 
     def make_member(self, admin):

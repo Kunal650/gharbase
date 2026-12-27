@@ -473,7 +473,8 @@ def main():
         # exactly as an admin would before handing a key to an app.
         s, _, p, _ = c.req("PATCH", "/api/v1/tables/grahak/permissions",
                            {"read_rule": "member", "write_rule": "member",
-                            "owner_only": False})
+                            "owner_only": False,
+                            "admin_password": PASSWORD})
         check("open table to members for key use", s == 200, (s, p))
         auth = {"Authorization": f"Bearer {raw_key}"}
         s, _, p, _ = c.req("GET", "/api/v1/tables/grahak/rows?limit=2",
@@ -640,7 +641,8 @@ def main():
                            {"name": "bad",
                             "url": "https://127.0.0.1/hook",
                             "events": ["row.created"], "tables": [],
-                            "fields": [], "enabled": True})
+                            "fields": [], "enabled": True,
+                            "admin_password": PASSWORD})
         check("webhook SSRF refused with Hindi",
               s == 400 and p["error"]["code"] == "webhook_blocked_address"
               and bool(p["error"]["message_hi"]), (s, p))
@@ -649,7 +651,8 @@ def main():
                             "url": "https://hooks.example.com/gb?token=gupt",
                             "events": ["row.created"],
                             "tables": [], "fields": ["naam"],
-                            "enabled": True})
+                            "enabled": True,
+                            "admin_password": PASSWORD})
         check("webhook create 201 + secret once + Hindi warning",
               s == 201 and p["data"]["signing_secret"].startswith("whsec_")
               and bool(p["data"]["warning_hi"]), (s, p))
@@ -665,7 +668,8 @@ def main():
                            {"name": "qa-hook-2",
                             "events": ["row.created", "row.deleted"],
                             "tables": [], "fields": [],
-                            "enabled": False})
+                            "enabled": False,
+                            "admin_password": PASSWORD})
         check("webhook edit+disable without address keeps stored URL",
               s == 200 and p["data"]["webhook"]["enabled"] is False
               and p["data"]["webhook"]["url"].endswith("?…"), (s, p))
@@ -724,7 +728,8 @@ def main():
                   p["data"]["encrypted_backups"] == [enc["filename"]], p)
             s, h, _, payload = c.req(
                 "GET", "/api/v1/backup/"
-                + urllib.parse.quote(enc["filename"]) + "/download")
+                + urllib.parse.quote(enc["filename"]) + "/download",
+                headers={"X-Admin-Password": PASSWORD})
             check("enc download headers + magic",
                   s == 200
                   and h.get("x-gharbase-backup-encrypted") == ["true"]

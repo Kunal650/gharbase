@@ -1087,7 +1087,8 @@ class GharBaseClient
     {
         self::checkTable($name);
         $body = [];
-        foreach (['read_rule', 'write_rule', 'owner_only'] as $key) {
+        foreach (['read_rule', 'write_rule', 'owner_only',
+            'admin_password'] as $key) {
             if (array_key_exists($key, $options) && $options[$key] !== null) {
                 $body[$key] = $options[$key];
             }
@@ -1534,7 +1535,8 @@ class GharBaseClient
         array $options = []
     ): array {
         $body = ['name' => $name, 'url' => $url];
-        foreach (['events', 'tables', 'fields'] as $key) {
+        foreach (['events', 'tables', 'fields', 'admin_password']
+            as $key) {
             if (array_key_exists($key, $options)
                 && $options[$key] !== null
             ) {
@@ -1562,7 +1564,8 @@ class GharBaseClient
      */
     public function updateWebhook($webhookId, array $changes): array
     {
-        $allowed = ['name', 'url', 'events', 'tables', 'fields', 'enabled'];
+        $allowed = ['name', 'url', 'events', 'tables', 'fields',
+            'enabled', 'admin_password'];
         $unknown = array_diff(array_keys($changes), $allowed);
         if ($unknown !== [] || $changes === []) {
             throw new ValidationError(

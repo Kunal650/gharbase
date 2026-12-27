@@ -130,7 +130,7 @@ class SseLeakTest(unittest.TestCase):
         status, _, parsed = self.admin.request(
             "PATCH", f"/api/v1/tables/{name}/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": owner_only})
+             "owner_only": owner_only, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
 
     def open_sse(self, client, table="notes", expect=200):
@@ -234,7 +234,7 @@ class SseLeakTest(unittest.TestCase):
         status, _, parsed = self.admin.request(
             "PATCH", "/api/v1/tables/shared/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": True})
+             "owner_only": True, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         _, closed = self.read_to_eof(member_sse)
         self.assertTrue(closed)

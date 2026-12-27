@@ -85,7 +85,17 @@ _GROUPED_INT_RE = re.compile(
     rf"^[+-]?(?:{_WESTERN_GROUPED}|{_INDIAN_GROUPED})$")
 _GROUPED_REAL_RE = re.compile(
     rf"^[+-]?(?:{_WESTERN_GROUPED}|{_INDIAN_GROUPED})(?:\.\d+)?$")
-_REAL_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+# Audit8 H1: the old ``\d+\.?\d*`` partition backtracked
+# quadratically on a long digit run + non-digit (50k digits = 65 s
+# in the storage scan; a legal 10 MiB upload extrapolated to
+# hours). One digit run + optional fraction is linear.
+_REAL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+                      r"(?:[eE][+-]?\d+)?$")
+# Audit8 H1: a signed token longer than this is not a plain number
+# a spreadsheet needs preserved unquoted; cell_is_formula treats
+# it as a formula (quoted on export, refused on upload) instead of
+# running any numeric test over megabytes of digits.
+MAX_PLAIN_NUMBER_CHARS = 64
 # Datetime whitelist (Audit3 L3): bare ``datetime.fromisoformat`` also
 # accepts ISO week dates (2026-W01-1) and basic format (20261227),
 # which are undocumented guesses here. Only these shapes coerce:
@@ -785,8 +795,11 @@ def cell_is_formula(text: Any) -> bool:
         return False
     if stripped[0] in ("=", "@", "|"):
         return True
-    return stripped[0] in ("+", "-") and not _REAL_RE.match(
-        _ascii_digits(stripped))
+    if stripped[0] not in ("+", "-"):
+        return False
+    if len(stripped) > MAX_PLAIN_NUMBER_CHARS:
+        return True  # Audit8 H1: never scan a huge digit run
+    return not _REAL_RE.match(_ascii_digits(stripped))
 
 
 def formula_safe_cell(value: Any) -> str:

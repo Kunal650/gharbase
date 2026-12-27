@@ -238,6 +238,27 @@ EXPECTED_RELATIONS = {
         ("pooja_stock", "item_id", "pooja_items"),
         ("pooja_stock", "supplier_id", "pooja_suppliers"),
         ("pooja_jobs", "item_id", "pooja_items")},
+    # Task 279 additions.
+    "curtain-shop": {
+        ("curt_items", "category_id", "curt_categories"),
+        ("curt_stock", "item_id", "curt_items"),
+        ("curt_stock", "supplier_id", "curt_suppliers"),
+        ("curt_jobs", "item_id", "curt_items")},
+    "carpet-shop": {
+        ("carpet_items", "category_id", "carpet_categories"),
+        ("carpet_stock", "item_id", "carpet_items"),
+        ("carpet_stock", "supplier_id", "carpet_suppliers"),
+        ("carpet_jobs", "item_id", "carpet_items")},
+    "helmet-shop-safe": {
+        ("helmet_items", "category_id", "helmet_categories"),
+        ("helmet_stock", "item_id", "helmet_items"),
+        ("helmet_stock", "supplier_id", "helmet_suppliers"),
+        ("helmet_jobs", "item_id", "helmet_items")},
+    "musical-shop-safe": {
+        ("music_items", "category_id", "music_categories"),
+        ("music_stock", "item_id", "music_items"),
+        ("music_stock", "supplier_id", "music_suppliers"),
+        ("music_jobs", "item_id", "music_items")},
 }
 
 

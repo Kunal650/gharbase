@@ -95,12 +95,14 @@ class MergeRestoreWiringTest(unittest.TestCase):
         self.assertEqual(status, 201, parsed)
         backup = parsed["data"]["backup"]
         status, headers, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{backup['filename']}/download")
+            "GET", f"/api/v1/backup/{backup['filename']}/download",
+            headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 200)
         return backup["filename"], headers, payload
 
     def upload(self, client, path, payload, confirm=None, use_csrf=True):
-        headers = {"Content-Type": "application/zip"}
+        headers = {"Content-Type": "application/zip",
+                   "X-Admin-Password": ADMIN_PASSWORD}
         if confirm is not None:
             headers["X-Confirm-Restore"] = confirm
         return client.request("POST", path, payload, headers=headers,
@@ -127,7 +129,7 @@ class MergeRestoreWiringTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "PATCH", "/api/v1/tables/notes/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": False})
+             "owner_only": False, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         key_before = self.make_key(admin, "before-backup")
         self.assertEqual(self.key_status(key_before)[0], 200)

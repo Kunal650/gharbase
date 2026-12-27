@@ -161,6 +161,14 @@ class CDP:
         (SHOTS / name).write_bytes(base64.b64decode(r["data"]))
         print("shot", name, flush=True)
 
+def step_up(cdp):
+    """Task 275: webhook create asks acting admin password (masked)."""
+    if not cdp.wait("!!document.querySelector('dialog input[type=password]')"):
+        return False
+    cdp.fill("dialog input", PASSWORD)
+    cdp.ev("document.querySelector('dialog button[type=submit]').click()")
+    return cdp.wait("!document.querySelector('dialog')")
+
 def main():
     SHOTS.mkdir(exist_ok=True)
     if DATA.exists():
@@ -316,6 +324,7 @@ def main():
         cdp.fill("#webhook-name", "qa-hook")
         cdp.fill("#webhook-url", "https://127.0.0.1/hook")
         cdp.click("#webhook-submit")
+        step_up(cdp)
         check("private webhook URL refused in UI", cdp.wait(
             "!document.getElementById('error-box').hidden && "
             "document.getElementById('error-box').textContent.length > 3"))
@@ -325,6 +334,7 @@ def main():
         cdp.fill("#webhook-url", "https://hooks.example.com/gharbase")
         cdp.ev("document.getElementById('webhook-enabled').checked = false")
         cdp.click("#webhook-submit")
+        step_up(cdp)
         check("webhook created + secret revealed once", cdp.wait(
             "!document.getElementById('webhook-secret-reveal').hidden && "
             "document.getElementById('webhook-secret-raw').value.length > 10"))

@@ -131,7 +131,7 @@ from .auth import (AuthConfig, AuthError, AuthService, InvalidCredentials,
                    PasswordPolicyError, RateLimited, ServerBusy,
                    SetupAlreadyComplete, UserAlreadyExists)
 from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
-                     is_runtime_restore_path,
+                     is_runtime_restore_path, fold_restore_path,
                      restore_backup, verify_backup)
 from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
                                EncryptedBackupError,
@@ -170,7 +170,8 @@ from .scheduler import Scheduler, SchedulerError
 from .storage import (NotFoundError as StorageNotFound,
                       QuotaExceededError, StorageError, UploadJail)
 from .storage import ValidationError as StorageValidation
-from .table_api import (Actor, ConflictError, NotFound, PermissionDenied,
+from .table_api import (RULES as TABLE_RULES, Actor, ConflictError,
+                        NotFound, PermissionDenied,
                         QuotaExceededError as TableQuotaExceeded,
                         TableAPI, ValidationError as TableValidation)
 from .webhooks import WebhookError, WebhookNotFound, WebhookService
@@ -1742,7 +1743,9 @@ class GharBaseApp:
             # archive instead of refusing a restorable backup.
             if is_runtime_restore_path(rel):
                 continue
-            top = rel.split("/", 1)[0]
+            # Audit8 M2: CONFIG.JSON / Backups/x are the preserved
+            # paths on case-insensitive filesystems.
+            top = fold_restore_path(rel).split("/", 1)[0]
             if top in RESTORE_PRESERVED:
                 raise _err(400, "backup_invalid",
                            f"Backup contains a path restore must never "
@@ -1897,11 +1900,17 @@ class GharBaseApp:
             try:
                 self._close_services()
                 for entry in sorted(self.data_dir.iterdir()):
-                    if entry.name in RESTORE_PRESERVED:
+                    if fold_restore_path(entry.name) \
+                            in RESTORE_PRESERVED:
                         continue
                     os.replace(entry, trash / entry.name)
                     moved_old.append(entry.name)
                 for entry in sorted(staging.iterdir()):
+                    if fold_restore_path(entry.name) \
+                            in RESTORE_PRESERVED:
+                        raise RuntimeError(
+                            "staged restore entry collides with a "
+                            "preserved path")
                     os.replace(entry, self.data_dir / entry.name)
                     moved_new.append(entry.name)
                 staging.rmdir()
@@ -2096,7 +2105,7 @@ class GharBaseApp:
         # webhook failure must never fail the row write itself.
         result = {"enqueued": 0, "dropped": 0}
         try:
-            if self.webhooks.counts()["endpoints"]:
+            if self.webhooks.has_enabled_endpoints():
                 hidden = self._hidden_fields(table)
                 result = self.webhooks.enqueue_event(
                     table, event_type, row, hidden_fields=hidden)
@@ -2193,7 +2202,12 @@ class GharBaseApp:
                     return None
             # "truncated" is the Audit7 data-M5 oversize stub flag;
             # it carries no row contents, only "refetch this id".
-            allowed = {"id", "created_at", "updated_at", "truncated"}
+            # Audit8 data-M4: honour it ONLY on a real stub shape --
+            # a hidden user column named "truncated" must not leak.
+            allowed = {"id", "created_at", "updated_at"}
+            if row.get("truncated") is True and set(row) <= {
+                    "id", "owner_id", "truncated"}:
+                allowed.add("truncated")
             allowed.update(col["name"] for col in desc["columns"])
             if actor.is_admin or (owner is not None
                                   and str(owner) == actor.user_id):
@@ -2768,25 +2782,36 @@ def _make_handler(app: GharBaseApp):
 
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
-                             details: dict | None = None) -> None:
-            """Audit7 M1: one shared password step-up for every
-            credential act a stolen admin session could use to
-            persist or lock responders out (user creation any role,
-            cross-owner / admin-scoped / never-expiring key mint or
-            rotate, cross-owner key revoke, admin deactivate /
-            activate). Session + CSRF alone never suffices; the
+                             details: dict | None = None,
+                             supplied: str | None = None) -> None:
+            """Audit7 M1 + Audit8 M1: one shared password step-up
+            for every act a stolen admin session could use to
+            persist, lock responders out, destroy or exfiltrate
+            (user creation any role, cross-owner / admin-scoped /
+            never-expiring key mint or rotate, cross-owner key
+            revoke, admin deactivate / activate, backup restore
+            upload/file, backup download, webhook create /
+            url-or-scope change / re-enable, table-permission
+            widening). Session + CSRF alone never suffices; the
             acting admin's own current password is required and a
-            failed attempt is audited as denied."""
+            failed attempt is audited as denied (capped, Audit8
+            L2). ``supplied`` carries the password from the
+            X-Admin-Password header on routes with no JSON body
+            (backup download GET, restore-from-upload binary)."""
             # Only admin_password: on user-create, "password" is the
             # NEW user's password and must never double as step-up.
-            supplied = body.get("admin_password", "")
+            if supplied is None:
+                supplied = body.get("admin_password", "")
             try:
                 app.auth.verify_user_password(user["id"], supplied)
             except Exception:
-                app.audit_event(
+                # Audit8 L2: through the denied-audit cap, like
+                # every other denied append (Audit7 M2).
+                self._audit_denied_capped(
                     user["email"], action, "denied", target=target,
                     details={**(details or {}),
-                             "reason": "step_up_failed"})
+                             "reason": "step_up_failed"},
+                    user_id=user["id"])
                 raise
 
         def _audit_denied(self, action: str, reason: str,
@@ -3907,6 +3932,36 @@ def _make_handler(app: GharBaseApp):
                                               key_action="admin",
                                               key_table=name)
                     body = self._read_json()
+                    # Audit8 M1: WIDENING (read/write rule more
+                    # permissive, or owner_only True -> False)
+                    # opens private data to more actors -- a stolen
+                    # admin session (or admin key) must not do it
+                    # alone; the acting admin's own password is
+                    # required. Narrowing / no-op stays session-only
+                    # so closing a table is never blocked. Invalid
+                    # rule values fall through to set_permissions'
+                    # own validation error, not a step-up prompt.
+                    _cur = app.tables.describe_table(name, actor)
+                    def _wider(new_rule, cur_rule):
+                        return (isinstance(new_rule, str)
+                                and new_rule in TABLE_RULES
+                                and cur_rule in TABLE_RULES
+                                and TABLE_RULES.index(new_rule)
+                                > TABLE_RULES.index(cur_rule))
+                    _widening = (
+                        _wider(body.get("read_rule"), _cur["read_rule"])
+                        or _wider(body.get("write_rule"),
+                                  _cur["write_rule"])
+                        or (body.get("owner_only") is False
+                            and _cur["owner_only"]))
+                    if _widening and actor.role == "admin":
+                        # Non-admin actors fall through to
+                        # set_permissions' 403, never a step-up
+                        # prompt their password cannot satisfy.
+                        self._require_step_up(
+                            user, body, "permission.change",
+                            target=f"table:{name}",
+                            details={"widening": True})
                     with app._write_lock:
                         desc = app.tables.set_permissions(
                             name, actor,
@@ -4811,6 +4866,16 @@ def _make_handler(app: GharBaseApp):
                     raise _err(409, "confirmation_required",
                                "Restore needs header X-Confirm-Restore: "
                                "RESTORE. Nothing was changed.")
+                # Audit8 M1: restore replaces ALL data with an
+                # attacker-chosen DB whose admin password the
+                # attacker knows -- persistence past session/key
+                # revocation. The acting admin's own password
+                # (X-Admin-Password header; binary body, like
+                # X-Backup-Password) is required, checked BEFORE
+                # the possibly huge upload is read.
+                self._require_step_up(
+                    user, {}, "backup.restore",
+                    supplied=self.headers.get("X-Admin-Password", ""))
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
@@ -4841,12 +4906,29 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
+                # Audit8 M1: step-up (admin_password; the body's
+                # "password" is the encrypted-backup password and
+                # must never double as step-up).
+                self._require_step_up(user, body, "backup.restore",
+                                      target=rest[1])
                 return self._ok(201, {"restore": app.restore_backup_file(
                     rest[1], actor=user["email"],
                     password=body.get("password"))}, started)
             if len(rest) == 3 and rest[2] == "download" and method == "GET":
                 self._check_origin()  # Audit2 Low 12
                 user, actor = self._actor(mutating=False, admin=True)
+                # Audit8 M1+L1: a plain backup is the whole DB --
+                # download needs the acting admin's own password
+                # (X-Admin-Password header; GET has no body) and
+                # spends the backup_manage bucket. A cross-site
+                # top-level navigation (SameSite=Lax cookie) can
+                # set neither, so it can no longer force repeated
+                # full-backup downloads.
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])
+                self._require_step_up(
+                    user, {}, "backup.download", target=rest[1],
+                    supplied=self.headers.get("X-Admin-Password", ""))
                 # _backup_path is the jail: strict name pattern, resolved
                 # parent must be backups/ itself (symlink escape denied).
                 path = app._backup_path(rest[1])
@@ -5125,6 +5207,10 @@ def _make_handler(app: GharBaseApp):
                 body = self._read_json()
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit8 M1: a webhook is a future-data exfil
+                # endpoint -- creating one needs the acting
+                # admin's own password, not a stolen session.
+                self._require_step_up(user, body, "webhook.create")
                 endpoint, secret = app.webhooks.create_endpoint(
                     body.get("name", ""), body.get("url", ""),
                     events=body.get("events"),
@@ -5162,6 +5248,17 @@ def _make_handler(app: GharBaseApp):
                 allowed = {k: body[k] for k in
                            ("name", "url", "events", "tables",
                             "fields", "enabled") if k in body}
+                # Audit8 M1: changing where data goes (url), what
+                # leaves (events/tables/fields), or switching an
+                # endpoint back on needs step-up. Rename-only and
+                # disable stay session-only (closing the tap is
+                # never blocked).
+                if (any(k in allowed for k in
+                        ("url", "events", "tables", "fields"))
+                        or allowed.get("enabled") is True):
+                    self._require_step_up(
+                        user, body, "webhook.update",
+                        target=f"webhook:{rest[1]}")
                 return self._ok(200, {
                     "webhook": app.webhooks.update_endpoint(
                         rest[1], actor=user["email"], **allowed)},

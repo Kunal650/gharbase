@@ -339,12 +339,14 @@ module GharBase
     # Admin: open/close a table. Rules: "admin"/"member"/"public".
     # Tables are deny-by-default until explicitly opened.
     def set_table_permissions(name, read_rule: nil, write_rule: nil,
-                              owner_only: nil)
+                              owner_only: nil, admin_password: nil)
       check_table(name)
       body = {}
       body["read_rule"] = read_rule unless read_rule.nil?
       body["write_rule"] = write_rule unless write_rule.nil?
       body["owner_only"] = owner_only unless owner_only.nil?
+      # Audit8 M1: widening needs the admin password (step-up).
+      body["admin_password"] = admin_password unless admin_password.nil?
       data = request_json("PATCH", "/api/v1/tables/#{name}/permissions",
                           body: body)
       data.is_a?(Hash) ? (data["table"] || data) : data
@@ -600,11 +602,14 @@ module GharBase
     # exactly once; copy it now, never log it. Payloads carry only
     # id + configured fields; hidden columns never leave, even if
     # configured.
-    def create_webhook(name, url, events: nil, tables: nil, fields: nil)
+    def create_webhook(name, url, events: nil, tables: nil, fields: nil,
+                       admin_password: nil)
       body = { "name" => name, "url" => url }
       body["events"] = events unless events.nil?
       body["tables"] = tables unless tables.nil?
       body["fields"] = fields unless fields.nil?
+      # Audit8 M1: creating an exfil endpoint needs step-up.
+      body["admin_password"] = admin_password unless admin_password.nil?
       request_json("POST", "/api/v1/webhooks", body: body)
     end
 
@@ -616,7 +621,7 @@ module GharBase
     # Patch name/url/events/tables/fields/enabled (admin). Unknown
     # keys are refused client-side. Returns the endpoint.
     def update_webhook(webhook_id, changes)
-      allowed = %w[name url events tables fields enabled]
+      allowed = %w[name url events tables fields enabled admin_password]
       keys = changes.is_a?(Hash) ? changes.keys.map(&:to_s) : []
       unknown = keys - allowed
       if !changes.is_a?(Hash) || changes.empty? || !unknown.empty?

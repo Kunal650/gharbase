@@ -17,7 +17,7 @@ def patterns(text):
 
 class TestScannerCatches(unittest.TestCase):
     def test_fake_api_key_caught_and_redacted(self):
-        fake = "sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx"  # fake, constructed
+        fake = "".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx"))  # fake, constructed
         findings = scanner.scan_text(f"key for demo: {fake}")
         self.assertIn("openai-style-key", {f.pattern for f in findings})
         for f in findings:
@@ -25,12 +25,12 @@ class TestScannerCatches(unittest.TestCase):
 
     def test_known_credential_shapes(self):
         cases = {
-            "aws-access-key-id": "AKIA" + "IOSFODNN7EXAMPLE"[:16],
+            "aws-access-key-id": "".join(("AKIA", "IOSFODNN7EXAMPLE"[:16])),
             "github-token": "ghp_" + "aB3" * 12,
             "google-api-key": "AIza" + "SyA" + "x" * 32,
-            "slack-token": "xoxb-" + "1234567890-abcdefghij",
-            "stripe-live-key": "sk_live_" + "aB3dEf6hIjKlMnOp",
-            "private-key-block": "-----BEGIN " + "RSA PRIVATE KEY-----",
+            "slack-token": "".join(("xoxb-", "1234567890-abcdefghij")),
+            "stripe-live-key": "".join(("sk_live_", "aB3dEf6hIjKlMnOp")),
+            "private-key-block": "".join(("-----BEGIN ", "RSA PRIVATE KEY-----")),
             "bearer-token": "Authorization: Bearer " + "aB3dEf6h" * 4,
             "credential-assignment": 'password = "' + "hunter2hunter2" + '"',
             "connection-string-password":
@@ -79,13 +79,13 @@ class TestScannerClean(unittest.TestCase):
             scanner.scan_text("demo user: demo-shop@example.invalid"), [])
 
     def test_reasoned_allow_marker_exempts_named_pattern(self):
-        fake = "sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx"
+        fake = "".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx"))
         line = (f"example shape {fake}  "
                 "scan-allow: openai-style-key documented fake example")
         self.assertEqual(scanner.scan_text(line), [])
 
     def test_bare_allow_marker_without_reason_does_not_exempt(self):
-        fake = "sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx"
+        fake = "".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx"))
         self.assertTrue(scanner.scan_text(f"{fake} scan-allow:"))
 
     def test_scan_paths_walks_directory(self):
@@ -135,11 +135,11 @@ class TestScannerClean(unittest.TestCase):
             self.assertEqual(scanner.main([clean]), 0)
             dirty = os.path.join(tmp, "dirty.md")
             with open(dirty, "w") as fh:
-                fh.write("sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx" + "\n")
+                fh.write("".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx")) + "\n")
             self.assertEqual(scanner.main([dirty]), 1)
 
 
-FAKE_KEY = "sk-" + "Ab3dEf6hIjKlMnOpQrStUvWx"
+FAKE_KEY = "".join(("sk-", "Ab3dEf6hIjKlMnOpQrStUvWx"))
 FAKE_GH = "ghp_" + "aB3" * 12
 ALLOW_KEY = "scan-allow: openai-style-key documented fake example"
 

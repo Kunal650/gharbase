@@ -133,7 +133,13 @@ Hindi guides 37-40, load v7, step-up masked dialog QA, weekly
 W53 draft) into this canonical v31 tree, appended Wave 34 PASS
 267-272 (Tasks 265 and 266 uncounted, no PASS entries), and
 synced ledger/board to 224/10,000 with Blocked: 1. Audit8
-findings are open here (Wave 35 fixes).
+findings were open there. Task 281 (Wave 36, uncounted routine
+merge) merged the Wave 35 branches (Audit8 High+Mediums fixed
+Tasks 275-277, Audit8 re-audit, 4-template batch to 46 templates,
+browser QA6) into this canonical v32 tree, appended Wave 35 PASS
+275-280 (Tasks 273 and 274 uncounted, no PASS entries), and synced
+ledger/board to 230/10,000 with Blocked: 1. Audit8 High and
+Mediums are fixed here; the 19 Lows are open (Wave 36 fixes).
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -222,8 +228,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (224/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 273; Task 100
+- [x] Board block matches the ledger+books (230/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 281; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

@@ -126,7 +126,8 @@ class EncBackupUiTest(unittest.TestCase):
         return parsed["data"]["backup"]
 
     def upload(self, client, path, payload, confirm=None, password=None):
-        headers = {"Content-Type": "application/octet-stream"}
+        headers = {"Content-Type": "application/octet-stream",
+                   "X-Admin-Password": ADMIN_PASSWORD}
         if confirm is not None:
             headers["X-Confirm-Restore"] = confirm
         if password is not None:
@@ -159,7 +160,8 @@ class EncBackupUiTest(unittest.TestCase):
         self.assertRegex(parsed["data"]["warning_hi"], DEVANAGARI)
 
         status, headers, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{backup['filename']}/download")
+            "GET", f"/api/v1/backup/{backup['filename']}/download",
+            headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 200)
         self.assertEqual(headers["x-gharbase-backup-encrypted"], ["true"])
         self.assertIn("lost password", headers["x-gharbase-warning"][0])
@@ -290,7 +292,8 @@ class EncBackupUiTest(unittest.TestCase):
         self.assertFalse(backup["encrypted"])
         self.assertRegex(backup["warning_hi"], DEVANAGARI)
         status, headers, _, payload = admin.request(
-            "GET", f"/api/v1/backup/{backup['filename']}/download")
+            "GET", f"/api/v1/backup/{backup['filename']}/download",
+            headers={"X-Admin-Password": ADMIN_PASSWORD})
         self.assertEqual(status, 200)
         self.assertEqual(headers["x-gharbase-backup-encrypted"], ["false"])
         self.assertTrue(zipfile.is_zipfile(io.BytesIO(payload)))

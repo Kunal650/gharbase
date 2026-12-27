@@ -202,7 +202,8 @@ expect("get deleted row -> NotFound", NotFoundError,
 # Table permission rules still apply under a key's scope ceiling, and a
 # fresh table is private: open it to members first (admin session).
 gb.set_table_permissions("grahak", read_rule="member",
-                         write_rule="member", owner_only=False)
+                         write_rule="member", owner_only=False,
+                         admin_password=PASSWORD)  # Audit8 M1 widening
 key_data = gb._request_json("POST", "/api/v1/api-keys",
                             body={"name": "conf-writer",
                                   "scopes": ["write:grahak"]})
@@ -271,7 +272,7 @@ check("csv export body+headers",
 # enabled, so no delivery is ever attempted to the example URL).
 wh = gb.create_webhook("conf-hook", "https://example.com/hook",
                        events=["row.created"], tables=["grahak"],
-                       fields=["name"])
+                       fields=["name"], admin_password=PASSWORD)
 wh_id = wh["webhook"]["id"]
 check("webhook create secret once", bool(wh["signing_secret"]))
 check("webhook list+counts",
@@ -285,7 +286,8 @@ check("webhook rotate secret changes",
       and rot["signing_secret"] != wh["signing_secret"])
 check("webhook delete", gb.delete_webhook(wh_id)["deleted"] is True)
 expect("webhook private url refused", Exception,
-       lambda: gb.create_webhook("bura", "https://127.0.0.1/hook"))
+       lambda: gb.create_webhook("bura", "https://127.0.0.1/hook",
+                                 admin_password=PASSWORD))
 
 # -- MFA second step (Task 92 server + Task 102 SDK) ----------------------
 # Enrol via raw routes (SDK deliberately has no enrol helper: secret

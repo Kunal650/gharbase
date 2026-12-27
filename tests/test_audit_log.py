@@ -144,7 +144,7 @@ class RedactionTests(unittest.TestCase):
         # Fake secret shapes assembled at runtime so this file never
         # contains a literal the repo scanner must flag (Task 41 merge:
         # tree scans clean even with --no-exemptions).
-        jwt = "eyJh" + "bGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart"
+        jwt = "".join(("eyJh", "bGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart"))
         email = "kunal.example" + "@" + "gmail.com"
         pan = "ABCDE" + "1234" + "F"
         aadhaar = "1234" + " 5678 " + "9012"

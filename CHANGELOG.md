@@ -22,6 +22,112 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 35 — Audit8 High + auth Medium (Task 275, 2026-12-28)
+
+### Security
+- **Audit8 High (data) fixed:** quadratic regex `_REAL_RE` — one
+  crafted CSV cell (`+111…z`) hung upload/export/import (50k
+  digits = 65 s storage scan). Single-digit-run regex (linear)
+  plus `cell_is_formula` never runs a numeric test over a
+  >64-char signed token (quoted on export, refused on upload).
+- **Audit8 auth M1 fixed:** step-up (acting admin's own password)
+  now also covers backup restore-from-upload
+  (`X-Admin-Password` header, checked before the upload body is
+  read), backup restore-by-name, backup download
+  (`X-Admin-Password` header + `backup_manage` bucket; closes
+  auth L1 Lax top-level trigger), webhook create and
+  url/scope-change or re-enable, and table-permission
+  **widening**. Narrowing, rename-only and disable stay
+  session-only. Dashboard prompts via the masked dialog;
+  all six SDKs accept `admin_password`/`adminPassword` on
+  set-table-permissions and webhook create/update.
+- Auth L2: step-up failure audit appends go through the
+  denied-audit cap.
+
+### Breaking
+- API callers must send `admin_password` (JSON body) for webhook
+  create, webhook url/scope/enable PATCH, permission widening
+  and restore-by-name, and the `X-Admin-Password` header for
+  backup download and restore-from-upload.
+
+## Wave 35 — Audit8 data Mediums (Task 276, 2026-12-28)
+
+### Security
+- Data M1-M7 fixed: contains/search uses linear instr(lower())
+  instead of quadratic LIKE; insert_many prepares/inserts in
+  bounded chunks with cumulative quota checks; quota charges a
+  fixed indexed/searchable entry cost (small values no longer
+  understate physical DB); hidden column named "truncated" no
+  longer leaks via SSE (stub shape only); wide-sort cursors are
+  usable (cap 256 KiB); page byte budget charges real JSON
+  escaping; shrink credits the most recent grower first
+  (gb_charge seq).
+
+## Wave 35 — Audit8 platform Mediums (Task 277, 2026-12-28)
+
+### Security
+- M1: backup verify directory/file collision check is a trie walk
+  (linear), not dirs x files quadratic inside the stated caps.
+- M2: case/Windows-variant secret and runtime paths
+  (CONFIG.JSON, Email.db, OUTBOX/, Backups/, trailing dot/space,
+  ADS colon, CON/NUL/COM1 reserved names, NFC/NFD and casefold
+  collisions) are excluded, ignored, or refused consistently in
+  create, verify, restore, and the app restore-preserved check.
+- M3: ledger/open-books append tooling mirrors board caps and
+  runs the runtime board fold before writing; an entry the board
+  would reject is refused instead of bricking the public board.
+- M4: webhook is_public_ip refuses fec0::/10 site-local,
+  ORCHID/ORCHIDv2, deprecated 6to4 relay, SRv6, discard and
+  benchmarking ranges ipaddress called global.
+- M5: JS SDK SSE reconnect budget resets only on a stable
+  connection (first event or 5s open), never on header
+  acceptance; maxReconnects is validated as a count.
+- M6: webhook outbox byte accounting uses a stored per-row
+  payload_bytes column (migrated, trigger-maintained, indexed);
+  publish path uses a cheap enabled-endpoint check, not counts().
+- M7: scanner and board mirror add Razorpay/GitLab/npm/PyPI/
+  SendGrid/Telegram/Twilio shapes, dotted/leading-zero mobiles,
+  hyphenated PAN; string escapes, soft-hyphen/combining inserts,
+  indented/quoted splits, base64 of a key, and cross-field
+  splits are scanned. Audit8 auth/data Mediums and Lows are
+  other tasks, not claimed here.
+
+## Wave 35 — Audit8 re-audit (Task 278, 2026-12-28)
+
+### Security
+- Audit8 re-audit on canonical v30 (`docs/audits/
+  AUDIT8-REAUDIT.md`): 0 Critical / 1 High / 15 Medium /
+  19 Low all open in v30, 0 fixed there (v30 merged Wave 33,
+  no Audit8 fix); fix branches 275-277 were a moving target
+  at snapshot, 0/16 High+Medium verified then. Those fixes
+  merge in canonical v32; the 19 Lows stay open (Wave 36
+  Tasks 283-284). Gate unchanged: Task 100 BLOCKED (17/24).
+
+## Wave 35 — templates batch of four (Task 279, 2026-12-28)
+
+### Added
+
+- Curtain-shop, carpet-shop, helmet-shop-safe and
+  musical-shop-safe templates (Task 279), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — forty-six templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, home-layout/measurement, head
+  measurement, health, vehicle-number or instrument
+  serial-number record by design); supplier phone, stock and
+  orders stay admin-only, and none sends reminders.
+
+## Wave 35 — Browser QA6 (Task 280, 2026-12-28)
+
+### Changed
+- Browser QA6 on canonical v30 (`tools/browser-qa/
+  qa_browser6.py`): all six masked `askSecret` step-up sites
+  driven through real UI clicks/typing in headless Chromium,
+  34/34, no product bug, no native `window.prompt`. Known UX
+  kept honest: a wrong step-up password bounces the dashboard
+  to `#/login` while the session is alive (Task 271 finding).
+  Real phone/screen-reader still owed.
+
 ## Wave 34 — Audit8 (Task 267, 2026-12-28)
 
 ### Security
@@ -31,8 +137,9 @@ Honesty notes that apply to every entry below:
   (probes stay in the task folder). Audit7 Mediums verified fixed
   in v29 and not re-reported; Audit7 Lows were branch fixes then,
   merged at v30. The High is a quadratic regex on crafted CSV
-  cells (upload/export/import hang). Audit8 findings are **open**
-  in this tree; fixes are Wave 35 Tasks 275-277. Gate unchanged:
+  cells (upload/export/import hang). Audit8 findings were **open**
+  in canonical v31; High+Medium fixes are Wave 35 Tasks 275-277
+  (merged v32), Lows Wave 36. Gate unchanged:
   Task 100 BLOCKED (17/24 at Task 264).
 
 ## Wave 34 — templates batch of four (Task 268, 2026-12-28)

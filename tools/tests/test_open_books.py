@@ -266,7 +266,7 @@ class TestWeeklyReport(BooksCase):
                        category="Core platform"),
         ])
         self.append(date="2026-12-23")  # in week: revenue ₹2,999
-        self.append(date="2026-12-14", counterparty="Customer #0",
+        self.append(date="2026-12-14", counterparty="Customer #2",
                     amount_paise=100000, note="Earlier week sale")
         self.append(date="2026-12-24", type="cost", amount_paise=49900,
                     category="hosting", counterparty="Example Hosting Co",

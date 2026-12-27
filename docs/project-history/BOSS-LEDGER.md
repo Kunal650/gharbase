@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **230 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **236 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -293,11 +293,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | PASS (Audit8 re-audit) | 2026-12-28 |
 | 279 | Template engineer | 4 templates batch5 | wave35/task279-templates/ | PASS (validator 46/46 templates) | 2026-12-28 |
 | 280 | QA engineer | Browser QA6 | wave35/task280-browser6/ | PASS (browser QA6 34/34) | 2026-12-28 |
-| 281 | Merge engineer | Merge v32 (UNCOUNTED) | wave36/task281-merge-v32/ | RUNNING | 2026-12-28 |
-| 282 | QA engineer | Clean-clone v32 (UNCOUNTED) | wave36/task282-clean-clone/ | RUNNING | 2026-12-28 |
-| 283 | Security engineer | Audit8 Lows batch1 | wave36/task283-lows1/ | RUNNING | 2026-12-28 |
-| 284 | Security engineer | Audit8 Lows batch2 | wave36/task284-lows2/ | RUNNING | 2026-12-28 |
-| 285 | Auditor | Audit8 final re-audit | wave36/task285-final/ | RUNNING | 2026-12-28 |
-| 286 | Template engineer | 4 templates batch6 | wave36/task286-templates/ | RUNNING | 2026-12-28 |
-| 287 | Docs writer | Hindi guide 41-44 | wave36/task287-docs/ | RUNNING | 2026-12-28 |
-| 288 | QA engineer | Load v8 | wave36/task288-load8/ | RUNNING | 2026-12-28 |
+| 281 | Merge engineer | Merge v32 (UNCOUNTED) | wave36/task281-merge-v32/ | DONE-UNCOUNTED (canonical v32 board 230) | 2026-12-28 |
+| 282 | QA engineer | Clean-clone v32 (UNCOUNTED) | wave36/task282-clean-clone/ | DONE-UNCOUNTED (v31 39/39, verify 19/19) | 2026-12-28 |
+| 283 | Security engineer | Audit8 Lows batch1 | wave36/task283-lows1/ | PASS (Audit8 Lows batch1) | 2026-12-28 |
+| 284 | Security engineer | Audit8 Lows batch2 | wave36/task284-lows2/ | PASS (Audit8 Lows batch2) | 2026-12-28 |
+| 285 | Auditor | Audit8 final re-audit | wave36/task285-final/ | PASS (Audit8 final re-audit) | 2026-12-28 |
+| 286 | Template engineer | 4 templates batch6 | wave36/task286-templates/ | PASS (validator 50/50 templates) | 2026-12-28 |
+| 287 | Docs writer | Hindi guide 41-44 | wave36/task287-docs/ | PASS (Hindi guides 41-44) | 2026-12-28 |
+| 288 | QA engineer | Load v8 | wave36/task288-load8/ | PASS (load v8, zero 5xx) | 2026-12-28 |
+| 289 | Merge engineer | Merge v33 (UNCOUNTED) | wave37/task289-merge-v33/ | RUNNING | 2026-12-28 |
+| 290 | QA engineer | Clean-clone v33 (UNCOUNTED) | wave37/task290-clean-clone/ | RUNNING | 2026-12-28 |
+| 291 | Auditor | Audit9 scope + run | wave37/task291-audit9/ | RUNNING | 2026-12-28 |
+| 292 | Template engineer | 4 templates batch7 | wave37/task292-templates/ | RUNNING | 2026-12-28 |
+| 293 | Dashboard engineer | Login-bounce UX fix | wave37/task293-login-bounce/ | RUNNING | 2026-12-28 |
+| 294 | QA engineer | Fuzzing round 4 | wave37/task294-fuzz4/ | RUNNING | 2026-12-28 |
+| 295 | QA engineer | Gate re-check 4 | wave37/task295-gate4/ | RUNNING | 2026-12-28 |
+| 296 | QA engineer | Browser QA7 | wave37/task296-browser7/ | RUNNING | 2026-12-28 |

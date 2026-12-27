@@ -1152,6 +1152,8 @@ type TablePermissions struct {
 	ReadRule  string
 	WriteRule string
 	OwnerOnly *bool
+	// AdminPassword: Audit8 M1 step-up, required when widening.
+	AdminPassword string
 }
 
 // SetTablePermissions opens/closes a table (admin).
@@ -1169,6 +1171,9 @@ func (c *Client) SetTablePermissions(ctx context.Context, name string,
 	}
 	if perms.OwnerOnly != nil {
 		body["owner_only"] = *perms.OwnerOnly
+	}
+	if perms.AdminPassword != "" {
+		body["admin_password"] = perms.AdminPassword
 	}
 	var data struct {
 		Table map[string]any `json:"table"`
@@ -1574,6 +1579,8 @@ type WebhookSpec struct {
 	Events []string
 	Tables []string
 	Fields []string
+	// AdminPassword: Audit8 M1 step-up, required to create.
+	AdminPassword string
 }
 
 // CreateWebhook creates an endpoint (admin) and returns
@@ -1589,6 +1596,9 @@ func (c *Client) CreateWebhook(ctx context.Context, spec WebhookSpec) (map[strin
 	}
 	if spec.Fields != nil {
 		body["fields"] = spec.Fields
+	}
+	if spec.AdminPassword != "" {
+		body["admin_password"] = spec.AdminPassword
 	}
 	var out map[string]any
 	err := c.requestJSON(ctx, http.MethodPost, "/api/v1/webhooks", nil, body, &out)
@@ -1614,6 +1624,7 @@ func (c *Client) UpdateWebhook(ctx context.Context, webhookID any,
 	allowed := map[string]bool{
 		"name": true, "url": true, "events": true,
 		"tables": true, "fields": true, "enabled": true,
+		"admin_password": true,
 	}
 	if len(changes) == 0 {
 		return nil, validationErrorf("changes khali nahi ho sakta")

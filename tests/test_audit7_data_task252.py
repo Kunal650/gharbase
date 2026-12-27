@@ -50,7 +50,7 @@ class QuotaFactorsM2(unittest.TestCase):
         try:
             api.insert("samaan", {"name": "x" * 100}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "samaan")
-            self.assertEqual(used, 100 * 16 + 128)
+            self.assertEqual(used, 100 * 16 + 96 + 128)
         finally:
             api.close()
 
@@ -67,7 +67,7 @@ class QuotaFactorsM2(unittest.TestCase):
             api.insert("t", {"idx": "a" * 10, "srch": "b" * 10,
                              "plain": "c" * 10}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "t")
-            self.assertEqual(used, 10 * 4 + 10 * 12 + 10 + 128)
+            self.assertEqual(used, 10 * 4 + 48 + 10 * 12 + 64 + 10 + 128)
         finally:
             api.close()
 
@@ -133,7 +133,7 @@ class SharedTableChargeM4(unittest.TestCase):
             api.update("samaan", row["id"], {"name": "y" * 200}, SITA)
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
-            self.assertEqual(ram_used, 100 * 16 + 128)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128)
             self.assertEqual(sita_used, 1600)
             # Ram can still insert within his own quota; Sita's
             # growth did not exhaust him.
@@ -143,7 +143,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, table_bytes = api._usage_totals(
                 "3", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(table_bytes, 50 * 16 + 128)
+            self.assertEqual(table_bytes, 50 * 16 + 96 + 128)
         finally:
             api.close()
 
@@ -160,7 +160,7 @@ class SharedTableChargeM4(unittest.TestCase):
         finally:
             api.close()
 
-    def test_shrink_credits_actor_first(self):
+    def test_shrink_credits_grower_first(self):
         api = make_api()
         try:
             row = api.insert("samaan", {"name": "x" * 100}, RAM)
@@ -169,7 +169,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(ram_used, 100 * 16 + 128)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128)
         finally:
             api.close()
 
@@ -189,7 +189,7 @@ class SharedTableChargeM4(unittest.TestCase):
                 _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
                 _r, sita_used, _tr, _tb = api._usage_totals(
                     "3", "samaan")
-                self.assertEqual(ram_used, 100 * 16 + 128)
+                self.assertEqual(ram_used, 100 * 16 + 96 + 128)
                 self.assertEqual(sita_used, 1600)
             finally:
                 api.close()
@@ -307,8 +307,8 @@ class HttpImportQuotaM1AndSseM5(unittest.TestCase):
              "columns": [{"name": "naam", "type": "text",
                           "required": True}]})
         self.assertEqual(status, 201, parsed)
-        # Each row: 4 chars * 16 + 128 = 192 accounted bytes.
-        self.app.tables.max_owner_bytes = 600
+        # Each row: 4 chars * 16 + 96 + 128 = 288 accounted bytes.
+        self.app.tables.max_owner_bytes = 900
         sub = self.app.bus.subscribe("table.grahak")
         self.addCleanup(sub.close)
         csv_text = "Naam\n" + "".join(f"row{i}\n" for i in range(10))

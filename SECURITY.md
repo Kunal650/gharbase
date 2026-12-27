@@ -27,8 +27,8 @@ fixed in canonical v26, Tasks 227-229; Lows fixed in canonical v27, Tasks 235-23
 fixed in canonical v29, Tasks 251-253; Lows fixed in canonical
 v30, Tasks 259-260 —
 `docs/audits/AUDIT7.md`), and Wave 34 Task 267 Audit8
-(35 findings: 0 Critical, 1 High, 15 Medium, 19 Low; findings
-open in canonical v31, fixes Wave 35 Tasks 275-277 —
+(35 findings: 0 Critical, 1 High, 15 Medium, 19 Low; High and
+Mediums fixed in canonical v32, Tasks 275-277; 19 Lows open —
 `docs/audits/AUDIT8.md`). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

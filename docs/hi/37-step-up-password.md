@@ -13,10 +13,15 @@ Login हो जाना ही हर काम के लिए काफ़�
   नाम की हो, admin अधिकार वाली हो, या कभी ख़त्म न होने वाली हो।
 - **किसी और की API key बंद करना (revoke)**।
 - **दूसरे admin को बंद या चालू करना** (deactivate/activate)।
+- **Backup restore करना या download करना** (Audit8 के बाद)।
+- **Webhook बनाना**, या उसका पता/दायरा बदलना या फिर चालू करना।
+- **Table की अनुमति बढ़ाना** (permission widening) — अनुमति
+  घटाना या webhook का सिर्फ़ नाम बदलना/बंद करना session से होता है।
 
 Dashboard में इन कामों पर password पूछा जाएगा। API से काम
 करने वालों को `admin_password` नाम के खाने में अपना password
-भेजना होगा। ध्यान दें: नया user बनाते समय `password` नए user
+भेजना होगा; backup download और upload से restore पर यह
+`X-Admin-Password` header में जाता है। ध्यान दें: नया user बनाते समय `password` नए user
 का password है — वह step-up नहीं बनता, दोनों अलग खाने हैं।
 
 ## किन कामों पर नहीं लगेगा
@@ -39,5 +44,6 @@ Dashboard में इन कामों पर password पूछा जा�
   Password किसी को न दें, कहीं लिखकर न रखें।
 - Dashboard में password छिपे हुए (masked) खाने में पूछा जाता
   है, और logout पर भरे हुए गुप्त खाने साफ़ हो जाते हैं।
-- यह नियम Audit7 की एक कमी (M1) ठीक करने से आया है —
-  guide 40 में पूरी कहानी है।
+- यह नियम Audit7 की एक कमी (M1) ठीक करने से आया है और
+  Audit8 (M1) के बाद backup/webhook/अनुमति-बढ़ाने तक बढ़ा है —
+  guide 40 में Audit7 की कहानी है।

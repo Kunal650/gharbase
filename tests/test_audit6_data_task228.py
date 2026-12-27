@@ -114,7 +114,7 @@ class TableQuotaM2(unittest.TestCase):
             api.close()
 
     def test_update_growth_refused_shrink_allowed(self):
-        api = make_api(max_owner_bytes=2000)
+        api = make_api(max_owner_bytes=2200)
         try:
             row = api.insert("samaan", {"name": "x" * 100}, RAM)
             with self.assertRaises(QuotaExceededError):

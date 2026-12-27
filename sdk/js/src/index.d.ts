@@ -130,6 +130,8 @@ export interface WebhookConfig {
   events?: string[];
   tables?: string[];
   fields?: string[];
+  /** Audit8 M1 step-up: required to create a webhook. */
+  adminPassword?: string;
 }
 export interface TableClient {
   name: string;
@@ -235,7 +237,8 @@ export class GharBaseClient {
                 opts?: RequestOptions): Promise<Record<string, unknown>>;
   setTablePermissions(
     name: string,
-    perms: { readRule?: string; writeRule?: string; ownerOnly?: boolean },
+    perms: { readRule?: string; writeRule?: string; ownerOnly?: boolean;
+             adminPassword?: string },
     opts?: RequestOptions): Promise<Record<string, unknown>>;
   tables: {
     list: GharBaseClient["listTables"];
@@ -296,7 +299,8 @@ export class GharBaseClient {
                 opts?: RequestOptions): Promise<unknown>;
   getWebhook(id: string, opts?: RequestOptions): Promise<unknown>;
   updateWebhook(id: string,
-    changes: Partial<WebhookConfig> & { name?: string; url?: string; enabled?: boolean },
+    changes: Partial<WebhookConfig> & { name?: string; url?: string;
+             enabled?: boolean; admin_password?: string },
     opts?: RequestOptions): Promise<unknown>;
   deleteWebhook(id: string, opts?: RequestOptions): Promise<unknown>;
   rotateWebhookSecret(id: string, opts?: RequestOptions): Promise<unknown>;

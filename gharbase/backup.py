@@ -51,6 +51,7 @@ import stat
 import sys
 import tempfile
 import time
+import unicodedata
 import zipfile
 import zlib
 from datetime import datetime, timezone
@@ -67,6 +68,7 @@ __all__ = [
     "restore_backup",
     "is_runtime_restore_path",
     "is_secret_restore_path",
+    "fold_restore_path",
     "MANIFEST_NAME",
     "FORMAT_VERSION",
     "MODULE_VERSION",
@@ -132,6 +134,25 @@ DEFAULT_RUNTIME_EXCLUDES = (
 SHARED_BACKUP_EXCLUDES = DEFAULT_RUNTIME_EXCLUDES + DEFAULT_SECRET_EXCLUDES
 
 
+def fold_restore_path(restore_rel: str) -> str:
+    """Audit8 M2: comparison key for restore/exclude paths.
+
+    Case-insensitive filesystems (Windows/macOS) treat CONFIG.JSON
+    and config.json as one file, and NFC/NFD spellings collide too.
+    Trailing dots/spaces and ADS colons are Windows aliases for the
+    same file, so they fold away for comparison (verify refuses
+    those spellings outright; this is defence in depth).
+    """
+    parts = []
+    for part in str(restore_rel).split("/"):
+        if part in ("", "."):
+            continue
+        part = unicodedata.normalize("NFC", part)
+        part = part.split(":", 1)[0].rstrip(". ")
+        parts.append(part.casefold())
+    return "/".join(parts)
+
+
 def is_runtime_restore_path(restore_rel: str) -> bool:
     """True for archive entries restore must ignore, never write.
 
@@ -150,8 +171,7 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
     """
     if not isinstance(restore_rel, str):
         return False
-    restore_rel = "/".join(
-        part for part in restore_rel.split("/") if part not in ("", "."))
+    restore_rel = fold_restore_path(restore_rel)
     if restore_rel in ("rate.db", "email.db", "webhooks.db"):
         return True
     if restore_rel.split("/", 1)[0] in (
@@ -175,8 +195,7 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     """
     if not isinstance(restore_rel, str):
         return False
-    restore_rel = "/".join(
-        part for part in restore_rel.split("/") if part not in ("", "."))
+    restore_rel = fold_restore_path(restore_rel)
     if restore_rel in ("config.json", "config.json.tmp"):
         return True
     parts = restore_rel.split("/")
@@ -213,6 +232,10 @@ class TamperedBackupError(BackupError):
     """Archive contents do not match the manifest (hash/size/count/rows)."""
 
 
+_WINDOWS_RESERVED = frozenset(
+    {"con", "prn", "aux", "nul", "clock$", "conin$", "conout$"})
+
+
 class UnsafePathError(BackupError):
     """An archive or manifest path would escape the restore directory."""
 
@@ -245,6 +268,26 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
         raise UnsafePathError(
             f"{what} is not a canonical relative path "
             f"(empty, '.' or '..' segment): {path!r}")
+    # Audit8 M2: Windows aliases must never verify as distinct
+    # files -- trailing dot/space segments and ADS colons name the
+    # same file as the plain spelling on Windows, and reserved
+    # device basenames (CON, NUL.txt, COM1, ...) are not files.
+    for part in path.split("/"):
+        if ":" in part:
+            raise UnsafePathError(
+                f"{what} contains a colon (Windows ADS/drive alias): "
+                f"{path!r}")
+        if part != part.rstrip(". "):
+            raise UnsafePathError(
+                f"{what} has a trailing dot/space segment "
+                f"(Windows alias): {path!r}")
+        stem = unicodedata.normalize("NFC", part).split(".", 1)[0]
+        stem = stem.rstrip(". ").casefold()
+        if stem in _WINDOWS_RESERVED or (
+                len(stem) == 4 and stem[:3] in ("com", "lpt")
+                and stem[3] in "123456789\u00b9\u00b2\u00b3"):
+            raise UnsafePathError(
+                f"{what} uses a Windows reserved name: {path!r}")
     return path
 
 
@@ -485,14 +528,18 @@ def create_backup(
             if full.is_symlink():
                 raise BackupError(f"refusing to back up symlink directory: {full}")
             rel = full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
+            if any(fnmatch.fnmatchcase(fold_restore_path(rel),
+                               fold_restore_path(pat))
+                   for pat in exclude):
                 dirnames.remove(dirname)
                 continue
             directories.append(rel)
         for filename in sorted(filenames):
             full = root_path / filename
             rel = full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatch(rel, pat) for pat in exclude):
+            if any(fnmatch.fnmatchcase(fold_restore_path(rel),
+                               fold_restore_path(pat))
+                   for pat in exclude):
                 continue
             # Audit5 M8: lstat, never open, non-regular files. A FIFO
             # (or device/socket) opened for hashing blocks forever,
@@ -793,6 +840,7 @@ def verify_backup(
         # Zip-slip / symlink check on the raw entries first, before the
         # manifest is even trusted.
         seen: set[str] = set()
+        seen_folded: set[str] = set()
         for info in infos:
             name = info.filename
             if name.endswith("/"):
@@ -803,7 +851,12 @@ def verify_backup(
                 raise UnsafePathError(f"archive entry is a symlink: {name!r}")
             if name in seen:
                 raise TamperedBackupError(f"duplicate archive entry: {name!r}")
+            if fold_restore_path(name) in seen_folded:
+                raise TamperedBackupError(
+                    "archive entries collide case-insensitively: "
+                    f"{name!r}")
             seen.add(name)
+            seen_folded.add(fold_restore_path(name))
 
         manifest = _load_manifest(zf)
 
@@ -822,6 +875,12 @@ def verify_backup(
                 f"{max_entries} cap")
         if len(set(map(str, directories))) != len(directories):
             raise TamperedBackupError("manifest directories repeat")
+        # Audit8 M2: casefold/NFC directory spellings collide on
+        # case-insensitive filesystems even when distinct here.
+        if len({fold_restore_path(str(d)) for d in directories}) \
+                != len(directories):
+            raise TamperedBackupError(
+                "manifest directories collide case-insensitively")
         for directory in directories:
             _check_safe_relpath(directory, "manifest directory")
         skipped = manifest.get("skipped_non_regular", [])
@@ -833,6 +892,8 @@ def verify_backup(
 
         expected: dict[str, dict] = {}
         restore_paths: set[str] = set()
+        folded_restore_paths: set[str] = set()
+        folded_arcnames: set[str] = set()
         for entry in files:
             if not isinstance(entry, dict):
                 raise TamperedBackupError(f"manifest file entry is not an object: {entry!r}")
@@ -848,6 +909,18 @@ def verify_backup(
                 raise TamperedBackupError(
                     f"manifest restore path used twice: {restore_rel!r}"
                 )
+            # Audit8 M2: File.txt + file.txt (or NFC + NFD) are one
+            # file on Windows/macOS -- refuse, never overwrite.
+            if fold_restore_path(restore_rel) in folded_restore_paths:
+                raise TamperedBackupError(
+                    "manifest restore paths collide "
+                    f"case-insensitively: {restore_rel!r}")
+            if fold_restore_path(arcname) in folded_arcnames:
+                raise TamperedBackupError(
+                    "manifest archive paths collide "
+                    f"case-insensitively: {arcname!r}")
+            folded_restore_paths.add(fold_restore_path(restore_rel))
+            folded_arcnames.add(fold_restore_path(arcname))
             if entry.get("kind") not in ("file", "database"):
                 raise TamperedBackupError(f"bad kind in manifest for {arcname!r}")
             if isinstance(entry.get("size"), bool) \
@@ -868,13 +941,28 @@ def verify_backup(
         # file restore path (equal, or nested under a file) -- that
         # verified OK then died raw mid-restore. A file UNDER a
         # manifest directory is the normal shape.
+        # Audit8 M1: trie of folded restore paths, O(total
+        # segments) -- the old dirs x files loop was quadratic
+        # inside the stated caps (crafted archive CPU DoS), and
+        # ancestor-string building would be quadratic on one deep
+        # path. A directory collides iff walking its segments
+        # reaches a terminal (file) node at or before its end.
+        trie: dict = {}
+        for restore_rel in restore_paths:
+            node = trie
+            for part in fold_restore_path(restore_rel).split("/"):
+                node = node.setdefault(part, {})
+            node[None] = True
         for directory in directories:
-            for restore_rel in restore_paths:
-                if directory == restore_rel or directory.startswith(
-                        restore_rel + "/"):
+            node = trie
+            for part in fold_restore_path(directory).split("/"):
+                node = node.get(part)
+                if node is None:
+                    break
+                if node.get(None):
                     raise TamperedBackupError(
                         f"manifest directory {directory!r} collides "
-                        f"with file restore path {restore_rel!r}")
+                        "with a file restore path")
         # Audit6 L9: bool is an int subclass -- True must not pass
         # as file_count/total_bytes/size/row_counts.
         if isinstance(manifest.get("file_count"), bool) \

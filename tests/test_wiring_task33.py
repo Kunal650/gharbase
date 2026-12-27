@@ -131,7 +131,7 @@ class WiringTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "PATCH", f"/api/v1/tables/{name}/permissions",
             {"read_rule": "member", "write_rule": "member",
-             "owner_only": False})
+             "owner_only": False, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
 
     def make_key(self, client, name, scopes, **extra):
@@ -364,7 +364,8 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(status, 201, parsed)
         backup_name = parsed["data"]["backup"]["filename"]
         status, _, parsed, _ = admin.request(
-            "POST", f"/api/v1/backup/{backup_name}/restore", {})
+            "POST", f"/api/v1/backup/{backup_name}/restore",
+            {"admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 201, parsed)
         self.assertTrue(parsed["data"]["restore"]["restored_to"]
                         .startswith("restored/"))

@@ -59,7 +59,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import chain
 import scanner as scanner_mod
@@ -81,7 +81,7 @@ RESERVED_FIELDS = {"seq", "entry_id", "prev_hash", "hash"}
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ENTRY_ID_RE = re.compile(r"^B-\d{6}$")
 # Anonymised counterparty shapes (allowlist, not blocklist).
-_ANON_RE = re.compile(r"^(Customer|Donor|User) #\d+( \([A-Za-z0-9 ,\-]{1,40}\))?$")
+_ANON_RE = re.compile(r"^(Customer|Donor|User) #[1-9]\d{0,8}( \([A-Za-z0-9 ,\-]{1,40}\))?$")
 # Service/company name for costs: words, digits, dots, &, -, — no @, no
 # long digit runs (scanner also checks), must start with a letter.
 _COMPANY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&\-]{1,59}$")
@@ -183,6 +183,16 @@ def canonical_counterparty(counterparty: str) -> str:
 def _scan_entry(entry: dict) -> None:
     visible = {k: v for k, v in entry.items() if k not in RESERVED_FIELDS}
     findings = scan_text(chain.canonical(visible))
+    # Audit8 M7: secret split across fields (note/counterparty).
+    joined = "".join(str(visible[k]) for k in sorted(visible)
+                     if isinstance(visible[k], str))
+    findings += [
+        f"[{f.pattern}] {f.redacted}" for f in
+        scanner_mod.scan_text(joined, source="open-books",
+                              allow_exemptions=False,
+                              allow_fixtures=False)
+        if f.pattern in scanner_mod.KEY_SHAPE_PATTERN_NAMES
+        or f.pattern.startswith("base64-")]
     if findings:
         raise PIIBlocked(
             "entry blocked by secret/PII scanner: " + "; ".join(findings)
@@ -205,13 +215,25 @@ def _validate_fields(entry: dict) -> None:
     if not isinstance(d, str) or not _DATE_RE.match(d):
         raise BooksError(f"date must be YYYY-MM-DD, got {d!r}")
     try:
-        date.fromisoformat(d)
+        parsed_date = date.fromisoformat(d)
     except ValueError:
         raise BooksError(f"date is not a real date: {d!r}") from None
+    # Audit8 M3: mirror the runtime board (future horizon, amount
+    # cap, anon shapes) -- an append the board rejects bricks it.
+    if parsed_date > datetime.now(timezone.utc).date() \
+            + timedelta(days=31):
+        raise BooksError(
+            "date is more than 31 days in the future — the board "
+            "refuses future-dated entries, so append does too")
     typ = entry.get("type")
     if typ not in TYPES:
         raise BooksError(f"type must be one of {sorted(TYPES)}, got {typ!r}")
     amount = entry.get("amount_paise")
+    if isinstance(amount, int) and not isinstance(amount, bool) \
+            and abs(amount) > 10 ** 14:
+        raise BooksError(
+            "amount_paise exceeds the 100000000000000-paise "
+            "sanity cap (board cap, Audit8 M3)")
     if not isinstance(amount, int) or isinstance(amount, bool):
         raise BooksError(
             f"amount_paise must be an integer number of paise, got "
@@ -251,7 +273,7 @@ def _validate_fields(entry: dict) -> None:
         raise BooksError("counterparty must be one line, <= 60 chars")
     if typ == "opening" and counterparty != "none":
         raise BooksError("opening counterparty must be 'none'")
-    if typ == "user" and not re.match(r"^User #[1-9]\d*$", counterparty):
+    if typ == "user" and not re.match(r"^User #[1-9]\d{0,8}$", counterparty):
         raise BooksError(
             "user counterparty must be anonymised as 'User #N' — never a "
             "name, email, or handle")
@@ -347,6 +369,10 @@ def validate_books(entries: list[dict]) -> dict:
             raise BooksError(
                 f"{entry['entry_id']}: cumulative revenue/cost went "
                 "negative — a correction cannot exceed what was recorded")
+        if revenue > 10 ** 14 or cost > 10 ** 14:
+            raise BooksError(
+                f"{entry['entry_id']}: cumulative revenue/cost "
+                "exceeds the board sanity cap (Audit8 M3)")
         by_id[entry["entry_id"]] = entry
     return totals(entries)
 
@@ -418,6 +444,29 @@ def append_entry(path: str, fields: dict) -> dict:
         return _append_entry_locked(path, fields)
 
 
+def _board_fold_check(entries: list[dict]) -> None:
+    """Audit8 M3: runtime board fold over the would-be chain
+    before writing; divergence refuses instead of bricking."""
+    import os as _os
+    import sys as _sys
+    root = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    if root not in _sys.path:
+        _sys.path.insert(0, root)
+    try:
+        from gharbase import board as _runtime_board
+    except Exception as exc:
+        raise BooksError(
+            f"cannot import runtime board for append check: {exc}"
+        ) from exc
+    try:
+        _runtime_board._fold_books(entries)
+    except _runtime_board.BoardSourceError as exc:
+        raise BooksError(
+            "append refused: the runtime board would reject this "
+            f"entry ({exc.detail})") from exc
+
+
 def _append_entry_locked(path: str, fields: dict) -> dict:
     """Validate, hash-chain, and append one entry. Returns stored entry.
 
@@ -439,6 +488,7 @@ def _append_entry_locked(path: str, fields: dict) -> dict:
     _validate_fields(entry)
     _scan_entry(entry)
     validate_books(entries + [entry])  # semantics stay valid (no double user…)
+    _board_fold_check(entries + [entry])  # Audit8 M3
     chain.append_line(path, entry)
     return entry
 

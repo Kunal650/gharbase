@@ -1040,13 +1040,15 @@ export class GharBaseClient {
     return data?.table ?? data;
   }
 
-  async setTablePermissions(name, { readRule, writeRule, ownerOnly } = {},
-                            opts = {}) {
+  async setTablePermissions(name,
+      { readRule, writeRule, ownerOnly, adminPassword } = {}, opts = {}) {
     checkTableName(name);
     const body = {};
     if (readRule !== undefined) body.read_rule = readRule;
     if (writeRule !== undefined) body.write_rule = writeRule;
     if (ownerOnly !== undefined) body.owner_only = ownerOnly;
+    // Audit8 M1: widening needs the admin password (step-up).
+    if (adminPassword !== undefined) body.admin_password = adminPassword;
     const data = await this._request("PATCH",
       `/api/v1/tables/${name}/permissions`, { ...pickRequestOpts(opts), body });
     return data?.table ?? data;
@@ -1286,11 +1288,14 @@ export class GharBaseClient {
    * log it. Payloads carry only id + configured fields; hidden
    * columns never leave, even if configured.
    */
-  async createWebhook(name, url, { events, tables, fields } = {}, opts = {}) {
+  async createWebhook(name, url,
+      { events, tables, fields, adminPassword } = {}, opts = {}) {
     const body = { name, url };
     if (events !== undefined) body.events = events;
     if (tables !== undefined) body.tables = tables;
     if (fields !== undefined) body.fields = fields;
+    // Audit8 M1: creating an exfil endpoint needs step-up.
+    if (adminPassword !== undefined) body.admin_password = adminPassword;
     return this._request("POST", "/api/v1/webhooks", { ...pickRequestOpts(opts), body });
   }
 
@@ -1301,7 +1306,8 @@ export class GharBaseClient {
 
   /** Patch name/url/events/tables/fields/enabled (admin). */
   async updateWebhook(id, changes = {}, opts = {}) {
-    const allowed = new Set(["name", "url", "events", "tables", "fields", "enabled"]);
+    const allowed = new Set(["name", "url", "events", "tables",
+      "fields", "enabled", "admin_password"]);
     const keys = Object.keys(changes);
     if (!keys.length || keys.some((k) => !allowed.has(k))) {
       throw new ValidationError(
@@ -1448,6 +1454,19 @@ export class GharBaseClient {
       onError = null, onOpen = null, signal: outerSignal = null,
       timeoutMs = undefined, maxSseEventBytes = undefined,
     } = options;
+    // Audit8 M5: NaN/Infinity/negative/fractional budgets behaved
+    // as unbounded. A reconnect budget is a count: validate it.
+    if (!Number.isInteger(maxReconnects) || maxReconnects < 0
+        || maxReconnects > 10000) {
+      throw new ValidationError(
+        "maxReconnects 0 ya positive poora number ho / maxReconnects must be a non-negative integer",
+        { code: "invalid_subscribe" });
+    }
+    if (typeof reconnect !== "boolean") {
+      throw new ValidationError(
+        "reconnect true/false ho / reconnect must be a boolean",
+        { code: "invalid_subscribe" });
+    }
     if (typeof reconnectDelayMs !== "number"
         || !Number.isFinite(reconnectDelayMs) || reconnectDelayMs < 0) {
       throw new ValidationError(
@@ -1473,8 +1492,15 @@ export class GharBaseClient {
     const run = async () => {
       let attempt = 0;
       let delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
+      // Audit8 M5: the budget resets only on a STABLE connection
+      // (first event, or open at least this long) -- never merely
+      // because headers were accepted, or an accept-then-close
+      // server reconnects forever and maxReconnects never fires.
+      const stableMs = Math.max(5000, reconnectDelayMs);
       for (;;) {
         let handle = null;
+        let openedAt = null;
+        let gotEvent = false;
         try {
           const headers = { Accept: "text/event-stream" };
           if (lastEventId !== null) headers["Last-Event-ID"] = lastEventId;
@@ -1491,8 +1517,7 @@ export class GharBaseClient {
           // Headers accepted: timeout stops here, stream is
           // long-lived; close()/outer signal still abort it (M5).
           handle.headersDone();
-          attempt = 0;
-          delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
+          openedAt = Date.now();
           onOpen?.();
           const parser = new SSEParser({ maxEventBytes: sseCap });
           const decoder = new TextDecoder();
@@ -1502,12 +1527,14 @@ export class GharBaseClient {
               ? chunk : decoder.decode(chunk, { stream: true });
             if (firstChunk) { text = text.replace(/^\uFEFF/, ""); firstChunk = false; }
             for (const ev of parser.push(text)) {
+              gotEvent = true;
               if (ev.id !== null) lastEventId = ev.id;
               if (ev.retry !== null) delay = clampSseRetry(ev.retry);
               onEvent(ev);
             }
           }
           for (const ev of parser.end()) {
+            gotEvent = true;
             if (ev.id !== null) lastEventId = ev.id;
             if (ev.retry !== null) delay = clampSseRetry(ev.retry);
             onEvent(ev);
@@ -1521,6 +1548,11 @@ export class GharBaseClient {
             || err instanceof NotFoundError || err instanceof ValidationError
             || err instanceof ProtocolError
             || err?.code === "redirect_refused"; // Audit4 H1: dobara try nahi
+          if (gotEvent || (openedAt !== null
+              && Date.now() - openedAt >= stableMs)) {
+            attempt = 0;
+            delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
+          }
           if (fatal || !reconnect || attempt >= maxReconnects) throw err;
           attempt += 1;
           onError?.(err, attempt);
