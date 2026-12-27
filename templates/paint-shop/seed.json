@@ -1,0 +1,70 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "paint_categories": [
+      {
+        "category_code": "DEMO-C001",
+        "category_name": "Demo Shreni (nakli)",
+        "is_active": true
+      }
+    ],
+    "paint_counter_sales": [
+      {
+        "job_count": 12,
+        "sale_code": "DEMO-CS001",
+        "sale_date": "2026-12-30T10:00:00+05:30",
+        "total_paise": 94800
+      }
+    ],
+    "paint_items": [
+      {
+        "category_id": 1,
+        "is_active": true,
+        "item_code": "DEMO-I001",
+        "item_name": "Demo Wall Paint 1L (nakli)",
+        "price_paise": 54900
+      },
+      {
+        "category_id": 1,
+        "is_active": true,
+        "item_code": "DEMO-I002",
+        "item_name": "Demo Primer 1L (nakli)",
+        "price_paise": 39900
+      }
+    ],
+    "paint_jobs": [
+      {
+        "charge_paise": 54900,
+        "item_id": 1,
+        "job_code": "DEMO-J001",
+        "needed_on": "2026-12-30T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "quantity": 1,
+        "received_on": "2026-12-30T10:00:00+05:30",
+        "status": "received"
+      }
+    ],
+    "paint_stock": [
+      {
+        "item_id": 1,
+        "purchase_paise": 32940,
+        "quantity": 10,
+        "received_on": "2026-12-30T10:00:00+05:30",
+        "stock_code": "DEMO-ST001",
+        "supplier_id": 1,
+        "updated_on": "2026-12-30T10:00:00+05:30"
+      }
+    ],
+    "paint_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-SUP001",
+        "supplier_name": "Demo Supplier 1 (nakli)"
+      }
+    ]
+  },
+  "template": "paint-shop"
+}

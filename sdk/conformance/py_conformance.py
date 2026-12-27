@@ -320,13 +320,16 @@ check("mfa challenge carried, hindi message, no session token",
 expect("me during pending mfa -> AuthError 401", AuthError, gb.me,
        status=401, code="unauthenticated")
 challenge = e.challenge_token if e else ""
-next_code = totp_code(secret, offset_periods=1)  # confirm used current
-wrong_code = ("0" if next_code[0] != "0" else "1") + next_code[1:]
+# Confirm used the current counter (replay-protected) and Audit7
+# L5 refuses future-window codes, so wait for the next period and
+# use its code in its own window (never a future code).
+wrong_code = ("0" if totp_code(secret)[0] != "0" else "1") + totp_code(secret)[1:]
 expect("mfa wrong code -> AuthError mfa_invalid", AuthError,
        lambda: gb.complete_mfa_login(challenge, wrong_code),
        status=401, code="mfa_invalid")
 check("still no session after wrong code", gb.session_token is None)
-user = gb.complete_mfa_login(challenge, next_code)
+time.sleep(30 - (time.time() % 30) + 0.3)
+user = gb.complete_mfa_login(challenge, totp_code(secret))
 check("mfa complete -> user + session", user["email"] == EMAIL
       and bool(gb.session_token))
 check("me after mfa", gb.me()["email"] == EMAIL)

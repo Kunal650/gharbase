@@ -12,8 +12,10 @@ pet-shop-safe + florist in Task 220 (Wave 28),
 stationery-shop + furniture-shop + toy-shop-safe + shoe-store
 in Task 238 (Wave 30),
 clothing-store + sports-shop + gift-shop + electronics-safe
-in Task 244 (Wave 31).
-Thirty-four ready-to-load templates with
+in Task 244 (Wave 31),
+cycle-shop + book-shop + utensils-shop + paint-shop
+in Task 262 (Wave 33).
+Thirty-eight ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -53,6 +55,10 @@ published; these are local files for boss verification.
 | `sports-shop/` | sport_categories, sport_items→categories, sport_suppliers, sport_stock→items/suppliers, sport_jobs→items, sport_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/child name/age/phone/address/school/health record by design** |
 | `gift-shop/` | gift_categories, gift_items→categories, gift_suppliers, gift_stock→items/suppliers, gift_jobs→items, gift_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/recipient name/phone/address/message-card record by design** |
 | `electronics-safe/` | elec_categories, elec_items→categories, elec_suppliers, elec_stock→items/suppliers, elec_jobs→items, elec_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or device IMEI/serial/account record by design** |
+| `cycle-shop/` | cycle_categories, cycle_items→categories, cycle_suppliers, cycle_stock→items/suppliers, cycle_jobs→items, cycle_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or cycle frame-number record by design** |
+| `book-shop/` | bkshop_categories, bkshop_items→categories, bkshop_suppliers, bkshop_stock→items/suppliers, bkshop_jobs→items, bkshop_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/child name/age/phone/address/school record by design** |
+| `utensils-shop/` | utensil_categories, utensil_items→categories, utensil_suppliers, utensil_stock→items/suppliers, utensil_jobs→items, utensil_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address record by design** |
+| `paint-shop/` | paint_categories, paint_items→categories, paint_suppliers, paint_stock→items/suppliers, paint_jobs→items, paint_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout record by design** |
 
 Each template directory holds:
 
@@ -74,7 +80,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all thirty-four:
+Design rules across all thirty-eight:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -89,7 +95,7 @@ courier service list, the
 optical frame list, the printing service list, the
 laundry service list, the car-wash service list, the
 pet-supply product list, the florist item list, the
-stationery, furniture, toy, shoe, clothing, sports, gift and electronics item lists (all admin-write,
+stationery, furniture, toy, shoe, clothing, sports, gift, electronics, cycle, book, utensils and paint item lists (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

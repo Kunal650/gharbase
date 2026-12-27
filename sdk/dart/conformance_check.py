@@ -343,10 +343,13 @@ try:
     challenge = d.get("challenge_token", "")
     status, parsed, _, _ = req("POST", "/api/v1/auth/login/mfa", body={
         "challenge_token": challenge, "code": "000000"
-        if totp(secret, 1) != "000000" else "111111"})
+        if totp(secret) != "000000" else "111111"})
     check("live mfa wrong code 401", status == 401)
+    # Confirm used the current counter; Audit7 L5 refuses
+    # future-window codes, so wait for the next period.
+    time.sleep(30 - (time.time() % 30) + 0.3)
     status, parsed, _, _ = req("POST", "/api/v1/auth/login/mfa", body={
-        "challenge_token": challenge, "code": totp(secret, 1)})
+        "challenge_token": challenge, "code": totp(secret)})
     check("live mfa complete + session",
           status == 200 and bool(cookies) and bool(csrf),
           f"status={status}")

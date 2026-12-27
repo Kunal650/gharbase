@@ -1436,13 +1436,16 @@ class TableAPI:
              f"({o_bytes + add_bytes} bytes, "
              f"max {self.max_owner_bytes}); purane rows mitao "
              "ya admin se bolo"),
+            # Audit7 data L1: per-table totals are all-owner
+            # aggregates -- never embed them in a member-facing
+            # error (exact other-owner volume leak). Cap itself
+            # is public config, totals are not.
             (self.max_table_rows, t_rows + add_rows,
              "per-table row quota reached "
-             f"({t_rows + add_rows} rows, max {self.max_table_rows})"),
+             f"(max {self.max_table_rows}); admin se bolo"),
             (self.max_table_bytes, t_bytes + add_bytes,
              "per-table data quota reached "
-             f"({t_bytes + add_bytes} bytes, "
-             f"max {self.max_table_bytes})"),
+             f"(max {self.max_table_bytes} bytes); admin se bolo"),
         )
         for cap, projected, message in checks:
             if cap is not None and projected > cap:
@@ -2269,6 +2272,10 @@ class TableAPI:
                 f'WHERE "id" = ? AND {where}', [rid] + params).fetchone()
             try:
                 with self._conn:
+                    # Audit7 data L6 + data-M2 merge: references carry
+                    # no scalar charge (covered by row overhead), so
+                    # nullifying them credits nothing — a 16 B credit
+                    # here would drift usage below physical.
                     # Audit4 M2: one bulk UPDATE per referencing
                     # column, however many children point here.
                     for group in force_groups:

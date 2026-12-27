@@ -41,6 +41,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -98,6 +99,7 @@ KNOWN_ACTIONS = frozenset({
     "data.export",
     "backup.create",
     "backup.restore",
+    "backup.download",    # Audit7 L12: data leaving the machine
     "job.create",
     "job.delete",
     "system.update",
@@ -119,7 +121,8 @@ SECURITY_ACTIONS = frozenset({
     "auth.mfa_recovery_used", "auth.mfa_admin_reset",
     "permission.change",
     "api_key.create", "api_key.revoke", "data.export",
-    "backup.restore", "password.reset", "password.change",
+    "backup.restore", "backup.download",
+    "password.reset", "password.change",
     "cli.recovery", "session.revoke_all", "system.update",
     "audit.export", "audit.prune", "user.delete", "table.delete",
 })
@@ -190,30 +193,63 @@ def _redact_string(value: str) -> str:
     return out
 
 
-def redact(value: Any, _depth: int = 0) -> Any:
+# Audit7 L1: key names that mark a numeric value as a code/PII even
+# when the value itself is an int ({"code": 123456}).
+_NUMERIC_SENSITIVE_KEY_RE = re.compile(
+    r"(otp|pin|cvv|code|phone|mobile|aadhaar|pan|card|account)",
+    re.IGNORECASE)
+
+
+def _redact_number(value: int | float, key_hint: str = "") -> Any:
+    """Audit7 L1: ints bypassed every PII shape (shapes are string
+    regexes), so a phone/OTP passed as a number was stored verbatim.
+    Non-finite floats are redacted too -- NaN/Infinity are not JSON
+    and must never reach details_json."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else REDACTED
+    digits = str(abs(value))
+    if _NUMERIC_SENSITIVE_KEY_RE.search(key_hint) and len(digits) >= 4:
+        return REDACTED
+    # Shape checks mirror the string patterns: Indian mobile,
+    # Aadhaar-length, card-length digit runs.
+    if re.fullmatch(r"[6-9]\d{9}", digits) \
+            or re.fullmatch(r"[2-9]\d{11}", digits) \
+            or 13 <= len(digits) <= 19:
+        return REDACTED
+    return value
+
+
+def redact(value: Any, _depth: int = 0, _key_hint: str = "") -> Any:
     """Return a copy of ``value`` with secrets/PII removed.
 
-    Dict keys that look sensitive have their whole value replaced.
-    Strings are scrubbed for token/PII shapes. Depth, list length and
-    string length are capped so a caller cannot stuff the log.
+    Dict keys that look sensitive have their whole value replaced,
+    and keys themselves are scrubbed for token/PII shapes (Audit7
+    L1: a secret used as a dict key was stored verbatim). Strings
+    are scrubbed for token/PII shapes; numbers are shape-checked
+    too. Depth, list length and string length are capped so a
+    caller cannot stuff the log.
     """
     if _depth > MAX_DETAILS_DEPTH:
         return REDACTED
     if isinstance(value, dict):
         out = {}
         for key, item in list(value.items())[:50]:
-            key_str = str(key)[:64]
-            if _SENSITIVE_KEY_RE.search(key_str):
+            raw_key = str(key)[:64]
+            key_str = _redact_string(raw_key)
+            if _SENSITIVE_KEY_RE.search(raw_key):
                 out[key_str] = REDACTED
             else:
-                out[key_str] = redact(item, _depth + 1)
+                out[key_str] = redact(item, _depth + 1, raw_key)
         return out
     if isinstance(value, (list, tuple)):
-        return [redact(item, _depth + 1) for item in value[:MAX_LIST_LEN]]
+        return [redact(item, _depth + 1, _key_hint)
+                for item in value[:MAX_LIST_LEN]]
     if isinstance(value, str):
         return _redact_string(value)
-    if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
+    if isinstance(value, bool) or value is None:
         return value
+    if isinstance(value, (int, float)):
+        return _redact_number(value, _key_hint)
     # Anything else: stringify, then scrub like free text.
     return _redact_string(str(value))
 
@@ -388,7 +424,11 @@ class AuditLog:
         """
         if not isinstance(actor, str) or not actor.strip():
             raise ValueError("actor is required")
+        # Audit7 M2/L7: control chars in actor/target forge log lines;
+        # _flatten_controls (Task 253) covers both, empty actor refused.
         actor = _flatten_controls(actor).strip()[:MAX_ACTOR_LEN]
+        if not actor:
+            raise ValueError("actor is required")
         if not isinstance(action, str) or not _ACTION_RE.fullmatch(action):
             raise ValueError(f"bad action: {action!r} "
                              "(expected dotted lowercase, e.g. 'admin.login')")
@@ -409,7 +449,7 @@ class AuditLog:
             _redact_string(str(target or "")))[:MAX_TARGET_LEN]
         clean_details = redact(details or {})
         details_json = json.dumps(clean_details, sort_keys=True,
-                                  ensure_ascii=False)
+                                  ensure_ascii=False, allow_nan=False)
         if len(details_json.encode("utf-8")) > MAX_DETAILS_BYTES:
             details_json = json.dumps(
                 {"_truncated": True,
@@ -484,8 +524,14 @@ class AuditLog:
         _require_admin(caller_role)
         if order not in ("asc", "desc"):
             raise ValueError("order must be 'asc' or 'desc'")
-        limit = max(1, min(int(limit), MAX_QUERY_LIMIT))
-        offset = max(0, int(offset))
+        # Audit7 L2 family: int(NaN) raised a raw ValueError with a
+        # confusing message; name the actual problem.
+        if isinstance(limit, bool) or not isinstance(limit, int) \
+                or isinstance(offset, bool) \
+                or not isinstance(offset, int):
+            raise ValueError("limit/offset must be ints")
+        limit = max(1, min(limit, MAX_QUERY_LIMIT))
+        offset = max(0, offset)
         where, params = [], []
         for column, value in (("actor", actor), ("action", action),
                               ("result", result), ("ip", ip),
@@ -611,10 +657,19 @@ class AuditLog:
         _require_admin(caller_role)
         if retain_days is None and keep_last_n is None:
             raise ValueError("prune needs retain_days and/or keep_last_n")
-        if retain_days is not None and retain_days < 0:
-            raise ValueError("retain_days must be >= 0")
-        if keep_last_n is not None and keep_last_n < 0:
-            raise ValueError("keep_last_n must be >= 0")
+        # Audit7 L2: retain_days=NaN made every comparison False, so
+        # the prefix check never broke and prune deleted EVERYTHING.
+        # Type/finiteness first, range second -- for both knobs.
+        if retain_days is not None and (
+                isinstance(retain_days, bool)
+                or not isinstance(retain_days, (int, float))
+                or not math.isfinite(retain_days) or retain_days < 0):
+            raise ValueError("retain_days must be a finite number >= 0")
+        if keep_last_n is not None and (
+                isinstance(keep_last_n, bool)
+                or not isinstance(keep_last_n, int)
+                or keep_last_n < 0):
+            raise ValueError("keep_last_n must be an int >= 0")
         cutoff_epoch = (self._clock() - retain_days * 86400
                         if retain_days is not None else None)
 
@@ -723,6 +778,7 @@ class AuditLog:
         "data.export": "Data export hua",
         "backup.create": "Backup bana",
         "backup.restore": "Backup restore hua",
+        "backup.download": "Backup download hua",
         "job.create": "Naya job bana",
         "job.delete": "Job hataya gaya",
         "system.update": "System update hua",
@@ -752,7 +808,9 @@ class AuditLog:
         wrong (task05 section 3.13). Details payloads are never printed.
         The export itself is audit-logged."""
         _require_admin(caller_role)
-        limit = max(1, min(int(limit), 200))
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValueError("limit must be an int")
+        limit = max(1, min(limit, 200))
         self.append(actor=actor, action="audit.export", result="success",
                     details={"format": "hindi_incident_card", "limit": limit})
         # Pull a generous window, then keep security events only.

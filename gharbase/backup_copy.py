@@ -21,10 +21,11 @@ import os
 import re
 import shutil
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _COPY_NAME_RE = re.compile(
-    r"^gharbase-backup-(scheduled-)?[0-9TZ.\-]+\.(zip|gbenc)$")
+    r"^gharbase-backup-(scheduled-)?([0-9TZ.\-]+)\.(zip|gbenc)\Z")
 _ALLOWED_SUFFIXES = (".zip", ".gbenc")
 
 
@@ -196,21 +197,51 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
     }
 
 
+def _name_stamp(name: str) -> str:
+    """Timestamp portion of a backup-copy name ('' if unparseable).
+    Generated stamps (%Y%m%dT%H%M%S.%fZ) sort lexicographically."""
+    m = _COPY_NAME_RE.match(name)
+    return m.group(2) if m else ""
+
+
+def _is_future_dated(entry: Path) -> bool:
+    """Audit7 L10: a planted future-mtime/future-named copy must not
+    displace legit copies from retention. Anything dated more than
+    two days ahead (name stamp or mtime -- clock skew grace) is
+    left completely alone: not counted toward ``keep``, never
+    pruned by us."""
+    horizon = datetime.now(timezone.utc) + timedelta(days=2)
+    stamp = _name_stamp(entry.name)
+    if stamp[:8].isdigit() and stamp[:8] > horizon.strftime("%Y%m%d"):
+        return True
+    try:
+        return entry.stat().st_mtime > horizon.timestamp()
+    except OSError:
+        return False
+
+
 def _apply_retention(dest: Path, keep: int, protect: Path) -> list[str]:
     """Keep newest `keep` gharbase-backup-* copies; delete older ones.
 
     Only regular files matching the backup naming pattern are ever
     deleted — never symlinks, never other files, never the copy just
     made. Deletion failures are reported, not hidden.
-    """
+
+    Audit7 L10: ordering is by the NAME timestamp, not mtime (mtime
+    is whatever a shared/USB destination says it is), and
+    future-dated files neither count toward ``keep`` nor get
+    pruned, so planted 2099 files cannot push the legit newest
+    copy out."""
     candidates = []
     for entry in dest.iterdir():
         if entry.is_symlink() or not entry.is_file():
             continue
         if not _COPY_NAME_RE.match(entry.name):
             continue
+        if entry != protect and _is_future_dated(entry):
+            continue
         candidates.append(entry)
-    candidates.sort(key=lambda p: (p.stat().st_mtime, p.name),
+    candidates.sort(key=lambda p: (_name_stamp(p.name), p.name),
                     reverse=True)
     # Audit5 L10: the protected (just-copied) file counts WITHIN
     # ``keep``. The old loop kept the newest ``keep`` PLUS protect,

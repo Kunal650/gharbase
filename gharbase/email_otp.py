@@ -609,7 +609,15 @@ class EmailOtpService:
         # should pass the real client ip, or every no-IP issue
         # competes for the same small budget.
         local, _, domain = email.partition("@")
-        folded = f"{local.split('+', 1)[0]}@{domain}"
+        local = local.split('+', 1)[0]
+        # Audit7 L2: Gmail ignores dots in the local part and
+        # googlemail.com is the same inbox as gmail.com -- fold
+        # both into one bucket or the per-email cap is bypassable
+        # by dot placement. Code stays bound to the full address.
+        if domain in ("gmail.com", "googlemail.com"):
+            local = local.replace(".", "")
+            domain = "gmail.com"
+        folded = f"{local}@{domain}"
         # Audit6 L11: canonical IP, one issue bucket per client.
         ip_key = (canonical_ip(ip)[:64]
                   if isinstance(ip, str) and ip.strip() else "unknown")

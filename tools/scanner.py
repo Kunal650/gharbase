@@ -47,8 +47,11 @@ import html
 import math
 import os
 import re
+import stat as _stat
 import sys
+import unicodedata
 from dataclasses import dataclass
+from urllib.parse import unquote as _unquote
 
 # Emails on these exact domains are project test/demo fixtures and always
 # allowed. example.in is the fixture domain used across wave2 tests (audit
@@ -282,15 +285,17 @@ _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789
 
 def _normalize(line: str) -> str:
     """Decode shapes attackers use to split a secret past the patterns
-    (audit2 M13): HTML entities (&#115;k-…), zero-width/bidi inserts,
-    Devanagari digits. Scanning runs on the normalized line; findings
-    stay redacted."""
+    (audit2 M13 + Audit7 L5): HTML entities (&#115;k-…), percent
+    encoding (sk%2D…), zero-width/bidi inserts, Devanagari and
+    fullwidth digits/letters (NFKC). Scanning runs on the normalized
+    line; findings stay redacted."""
     out = line
-    for _ in range(3):  # double-encoded entities
-        decoded = html.unescape(out)
+    for _ in range(3):  # double-encoded entities / percent escapes
+        decoded = _unquote(html.unescape(out))
         if decoded == out:
             break
         out = decoded
+    out = unicodedata.normalize("NFKC", out)
     return _INVISIBLE_RE.sub("", out).translate(_DEVANAGARI_DIGITS)
 
 
@@ -388,9 +393,23 @@ def scan_text(text: str, source: str = "<text>", *,
 # Audit2 Low 18: .git is scanned too (config/hooks/refs are text and
 # can carry a credential); only the compressed object store and the
 # binary index are skipped -- history scanning is a separate gate.
+# Audit7 L5: __pycache__/node_modules/.venv were skipped WHOLESALE,
+# so a key in __pycache__/x.txt scanned clean. Text files inside
+# them are now scanned like anywhere else; binary artefacts (.pyc,
+# .so, ...) are skipped with a recorded warning instead of silence.
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv"}
 _GIT_SKIP = {"objects"}
 _GIT_SKIP_FILES = {"index"}
+_TEXT_SUFFIXES_IN_SKIPPED = {
+    ".txt", ".md", ".markdown", ".rst", ".py", ".js", ".ts", ".mjs",
+    ".cjs", ".json", ".jsonl", ".yml", ".yaml", ".toml", ".ini",
+    ".cfg", ".env", ".sh", ".html", ".css", ".xml", ".csv", ".log",
+    ".key", ".pem",
+}
+# Warnings from the most recent scan_paths call (skipped non-regular
+# files, unscanned binaries in skipped dirs). main() prints them;
+# library callers may pass their own list via ``warnings=``.
+LAST_SCAN_WARNINGS: list[str] = []
 
 
 _EXEMPTION_SUFFIXES = {".md", ".markdown", ".txt", ".rst"}
@@ -408,39 +427,76 @@ def _exemptions_allowed_for_path(path: str) -> bool:
     return os.path.splitext(name)[1] in _EXEMPTION_SUFFIXES
 
 
+def _scan_one_file(path: str, allow_exemptions: bool) -> list[Finding]:
+    # Low 18: extension/NUL no longer skip a file -- a secret
+    # pasted into x.png or after a NUL byte still blocks.
+    # Bytes decode lossily; pattern shapes are ASCII.
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    # Control bytes become separators so a secret glued to
+    # binary bytes still sits on a word boundary.
+    text = re.sub(r"[^\x09\x0a\x20-\x7e\u0080-\uffff]",
+                  "\n", raw.decode("utf-8", errors="replace"))
+    return scan_text(
+        text, path,
+        allow_exemptions=allow_exemptions
+        and _exemptions_allowed_for_path(path))
+
+
 def scan_paths(paths: list[str], *,
-               allow_exemptions: bool = True) -> list[Finding]:
+               allow_exemptions: bool = True,
+               warnings: list[str] | None = None) -> list[Finding]:
+    """Scan files/dirs. A nonexistent path is an error (exit 2 in
+    main); a FIFO/socket/device/broken symlink inside a scanned
+    tree is skipped with a warning (Audit7 L5: one FIFO used to
+    abort the whole scan with a raw FileNotFoundError, and opening
+    it would have hung)."""
+    if warnings is None:
+        warnings = LAST_SCAN_WARNINGS
+        warnings.clear()
     findings: list[Finding] = []
     for path in paths:
-        if os.path.isdir(path):
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            raise FileNotFoundError(path) from exc
+        if _stat.S_ISDIR(st.st_mode):
+            warned_binary_dirs: set[str] = set()
             for root, dirs, files in os.walk(path):
-                in_git = ".git" in root.replace(os.sep, "/").split("/")
-                dirs[:] = [d for d in dirs if d not in _SKIP_DIRS
-                           and not (in_git and d in _GIT_SKIP)
+                parts = root.replace(os.sep, "/").split("/")
+                in_git = ".git" in parts
+                in_skipped = any(part in _SKIP_DIRS for part in parts)
+                dirs[:] = [d for d in dirs
+                           if not (in_git and d in _GIT_SKIP)
                            and not (d == "objects"
                                     and os.path.basename(root) == ".git")]
                 for name in sorted(files):
                     if in_git and name in _GIT_SKIP_FILES:
                         continue
+                    full = os.path.join(root, name)
+                    if in_skipped:
+                        suffix = os.path.splitext(name)[1].lower()
+                        if suffix not in _TEXT_SUFFIXES_IN_SKIPPED \
+                                and name != ".env":
+                            if root not in warned_binary_dirs:
+                                warned_binary_dirs.add(root)
+                                warnings.append(
+                                    f"{root}: binary files in skipped "
+                                    "dir not scanned (text files were)")
+                            continue
                     findings.extend(scan_paths(
-                        [os.path.join(root, name)],
-                        allow_exemptions=allow_exemptions))
-        elif os.path.isfile(path):
-            # Low 18: extension/NUL no longer skip a file -- a secret
-            # pasted into x.png or after a NUL byte still blocks.
-            # Bytes decode lossily; pattern shapes are ASCII.
-            with open(path, "rb") as fh:
-                raw = fh.read()
-            # Control bytes become separators so a secret glued to
-            # binary bytes still sits on a word boundary.
-            text = re.sub(r"[^\x09\x0a\x20-\x7e\u0080-\uffff]",
-                          "\n", raw.decode("utf-8", errors="replace"))
-            findings.extend(scan_text(
-                text, path,
-                allow_exemptions=allow_exemptions
-                and _exemptions_allowed_for_path(path)))
+                        [full], allow_exemptions=allow_exemptions,
+                        warnings=warnings))
+        elif _stat.S_ISREG(st.st_mode) or (
+                _stat.S_ISLNK(st.st_mode) and os.path.isfile(path)):
+            findings.extend(_scan_one_file(path, allow_exemptions))
+        elif _stat.S_ISLNK(st.st_mode):
+            warnings.append(f"{path}: broken/dir symlink skipped")
         else:
-            raise FileNotFoundError(path)
+            warnings.append(
+                f"{path}: non-regular file skipped (FIFO/socket/device)")
     return findings
 
 
@@ -459,11 +515,15 @@ def main(argv: list[str]) -> int:
         print("usage: python3 scanner.py [--no-exemptions] <file-or-dir> [...]",
               file=sys.stderr)
         return 2
+    warnings: list[str] = []
     try:
-        findings = scan_paths(paths, allow_exemptions=allow_exemptions)
+        findings = scan_paths(paths, allow_exemptions=allow_exemptions,
+                              warnings=warnings)
     except OSError as exc:
         print(f"scanner error: {exc}", file=sys.stderr)
         return 2
+    for warning in warnings:
+        print(f"scanner warning: {warning}", file=sys.stderr)
     for f in findings:
         print(f"BLOCKED {f}")
     if findings:

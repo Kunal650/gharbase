@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
-Task 223) — stdlib only.
+Task 223; round 3 Wave 33 Task 263) — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
 
@@ -308,6 +308,106 @@ SEEDS: dict[str, list[bytes]] = {
         "किताब **उधार** [दुकान](https://example.com)".encode(),
         b"<https://example.com> <mailto:a@example.com>",
         b"snake_case_name and a_b_c",
+        b"",
+    ],
+    # -- Round 3 (Wave 33, Task 263): surfaces built since v25 --
+    # board search (Task 232), quota UI/accounting (Task 248),
+    # jobs payload, rate rules, strict email shape, deep upload
+    # validation (OOXML/PDF/zip inner entries).
+    "board_search": [
+        b"kitab",
+        b"100 blocked",
+        b"BLOCKED audit",
+        "१९४".encode(),
+        b"kitab " * 500,
+        b"kitab " * 5000,
+        b" ".join(b"word%d" % i for i in range(200)),
+        b"constructor __proto__ prototype",
+        b"k" * 5000,
+        "क़िला किताब".encode(),
+        b"  spaces\tand\nlines  ",
+        b"",
+        b"\xf0\x9f\x93\x9a book",
+    ],
+    "quota_usage": [
+        b'{"title":"kitab","qty":2,"price":100.5}',
+        b'{"title":"chai","qty":"3","price":"20"}',
+        b'{"title":123,"qty":true,"price":null}',
+        b'{"title":"x","qty":1e999,"price":NaN}',
+        b'{"title":"x","qty":-5,"price":-0.0}',
+        b'{"title":"' + b"a" * 5000 + b'","qty":1,"price":1}',
+        '{"title":"किताब","qty":१०,"price":९९.५}'.encode(),
+        b'{"title":"x","qty":9223372036854775808,"price":1e308}',
+        b'{"title":"\\ud800 lone","qty":1,"price":1}',
+        b'{"qty":1}',
+        b'{"title":"x","qty":1.5,"price":"abc"}',
+        b'not json',
+        b'',
+    ],
+    "jobs_payload": [
+        b'{"table":"notes","row_id":1}',
+        b'{"nested":{"a":[1,2,{"b":"kitab"}]}}',
+        b'{"big":"' + b"a" * 5000 + b'"}',
+        b'{"n":1e999}',
+        b'{"n":NaN}',
+        b'{"deep":' + b'{"a":' * 150 + b'1' + b'}' * 150 + b'}',
+        b'[1,2,3]',
+        b'"just a string"',
+        b'{"dup":1,"dup":2}',
+        '{"title":"किताब"}'.encode(),
+        b'',
+        b'\xff\xfe binary',
+    ],
+    "rate_rules": [
+        b'10,600',
+        b'1,1',
+        b'0,60',
+        b'-5,60',
+        b'10,0',
+        b'10,-1',
+        b'10,inf',
+        b'10,nan',
+        b'999999999,0.001',
+        b'10,' + b'9' * 400,
+        b'9' * 400 + b',60',
+        b'true,60',
+        b'10,true',
+        b'abc,xyz',
+        b'',
+        b'5',
+    ],
+    "email_shape": [
+        b"a@example.com",
+        b"First.Last@Example.COM",
+        b"a..b@example.com",
+        b".a@example.com",
+        b"a.@example.com",
+        b"a@example.c",
+        b"a@-example.com",
+        b"a@example-.com",
+        b"a@[127.0.0.1]",
+        "किताब@example.com".encode(),
+        b"a" * 65 + b"@example.com",
+        b"a@" + b"b" * 64 + b".com",
+        b"a@example",
+        b"a@@example.com",
+        b" a@example.com ",
+        b"",
+    ],
+    "upload_deep": [
+        # inner-name \0 inner-content; target wraps in zip/docx
+        b"word/document.xml\x00<w:document>kitab</w:document>",
+        b"word/vbaProject.bin\x00MZ junk",
+        b"word/embeddings/oleObject1.bin\x00ole",
+        b"word/_rels/document.xml.rels\x00"
+        b'<Relationship TargetMode="External" '
+        b'Target="https://example.com/x"/>',
+        b"../evil.txt\x00hello",
+        b"inner.csv\x00a,b\n=cmd,2\n",
+        b"inner.txt\x00=cmd\n",
+        b"inner.pdf\x00%PDF-1.4 /JavaScript (app.alert()) %%EOF",
+        b"a/b/c/d/e.txt\x00x",
+        b"inner.docx\x00PK\x03\x04junk",
         b"",
     ],
 
@@ -849,6 +949,264 @@ rl.on("line", (line) => {
             else "parsed"
 
 
+# ----------------------------------------------------------------------
+# Round 3 targets (Wave 33, Task 263): board search, quota
+# accounting, jobs payload, rate rules, strict email shape, deep
+# upload validation.
+# ----------------------------------------------------------------------
+
+class _BoardSearchTarget:
+    """mdFilterBlocks in a persistent Node process over a synthetic
+    2000-row ledger table. Invariants: matched <= total, dedupe
+    equivalence (repeating a term changes nothing), and the
+    harness slow-case guard catches many-term blowups."""
+
+    _JS = r"""
+const fs = require("fs");
+const readline = require("readline");
+const app = fs.readFileSync(process.argv[1], "utf8");
+const sec = app.split("/* Task192 markdown start */")[1]
+               .split("/* Task192 markdown end */")[0];
+eval(sec);
+let rows = ["# Ledger", "", "## Tasks", "",
+            "| Task | Title | Verdict |", "|---|---|---|"];
+for (let i = 0; i < 2000; i++)
+  rows.push("| " + i + " | kitab dukaan audit | " +
+            (i % 7 === 0 ? "BLOCKED" : "PASS") + " |");
+rows.push("", "- constructor proto note", "- kuch aur");
+const doc = mdParse(rows.join("\n"));
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  let result;
+  try {
+    const query = Buffer.from(line, "base64").toString("utf8");
+    const found = mdFilterBlocks(doc.blocks, query);
+    if (found.matchedUnits > found.totalUnits)
+      throw new Error("matched over total");
+    if (found.searching && found.matchedUnits < 0)
+      throw new Error("negative matched");
+    /* Dedupe equivalence: every term twice == once. */
+    const terms = mdNormalizeSearch(
+      query.slice(0, MD_MAX_SEARCH_QUERY_CHARS))
+      .split(" ").filter(Boolean);
+    const once = mdFilterBlocks(doc.blocks, terms.join(" "));
+    const twice = mdFilterBlocks(
+      doc.blocks, terms.concat(terms).join(" "));
+    if (once.matchedUnits !== twice.matchedUnits)
+      throw new Error("dedupe changed result: " +
+        once.matchedUnits + " vs " + twice.matchedUnits);
+    result = { ok: true, matched: found.matchedUnits,
+               searching: found.searching };
+  } catch (err) {
+    result = { ok: false, error: String(err && err.message || err) };
+  }
+  process.stdout.write(JSON.stringify(result) + "\n");
+});
+"""
+
+    def __init__(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            raise RuntimeError("node not available for board_search")
+        self.proc = subprocess.Popen(
+            [node, "-e", self._JS,
+             str(REPO / "gharbase" / "dashboard" / "app.js")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True, encoding="utf-8")
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=5)
+            self.proc.stdout.close()
+        except Exception:
+            self.proc.kill()
+
+    def __call__(self, data: bytes) -> str:
+        self.proc.stdin.write(
+            base64.b64encode(data).decode("ascii") + "\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        if not line:
+            raise Crash("board_search node process died")
+        result = json.loads(line)
+        if not result.get("ok"):
+            raise Crash("board_search: "
+                        + str(result.get("error"))[:200])
+        return "searched" if result.get("searching") else "empty-query"
+
+
+def _target_quota(data: bytes, api, member) -> str:
+    from gharbase.table_api import GharBaseError
+    try:
+        spec = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        spec = {"title": data.decode("utf-8", errors="replace")[:200],
+                "qty": data[0] if data else 0, "price": 1}
+    if not isinstance(spec, dict):
+        spec = {"title": "x", "qty": 1, "price": 1}
+    row = {k: spec.get(k) for k in ("title", "qty", "price")
+           if k in spec}
+    before = api.usage_summary(member)
+    try:
+        inserted = api.insert("quota_notes", row, member)
+    except GharBaseError:
+        after = api.usage_summary(member)
+        if after["own"] != before["own"]:
+            raise Crash("refused insert changed quota accounting")
+        return "refused"
+    during = api.usage_summary(member)
+    json.dumps(during)
+    if during["own"]["rows"] != before["own"]["rows"] + 1:
+        raise Crash("insert did not charge exactly one row")
+    if during["own"]["bytes"] < before["own"]["bytes"]:
+        raise Crash("insert shrank accounted bytes")
+    for cap in during["caps"].values():
+        if cap is not None and (not isinstance(cap, int) or cap < 0):
+            raise Crash(f"cap out of contract: {cap!r}")
+    api.delete("quota_notes", inserted["id"], member)
+    after = api.usage_summary(member)
+    if after["own"]["rows"] != before["own"]["rows"]:
+        raise Crash("delete did not credit the row back")
+    return "inserted-deleted"
+
+
+def _target_jobs_payload(data: bytes, queue) -> str:
+    from gharbase.jobs import JobError
+    try:
+        spec = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        spec = {"raw": data.decode("utf-8", errors="replace")[:200]}
+    payload = spec if isinstance(spec, dict) else {"value": spec}
+    delay = (data[0] % 5) if data else 0
+    retries = (data[1] % 4) if len(data) > 1 else None
+    try:
+        job_id = queue.enqueue("fuzz_noop", payload,
+                               delay_seconds=delay,
+                               max_retries=retries)
+    except JobError:
+        return "refused"
+    snap = queue.get(job_id, include_payload=True)
+    if snap is None or snap.get("payload_invalid"):
+        raise Crash("enqueued payload reads back invalid")
+    if snap["payload"] != json.loads(json.dumps(payload)):
+        raise Crash("payload roundtrip changed value")
+    return "enqueued"
+
+
+def _target_rate_rules(data: bytes, limiter) -> str:
+    from gharbase.rate_limit import Rule
+    text = data.decode("utf-8", errors="replace").strip()
+    parts = text.split(",")
+    def parse(raw):
+        raw = raw.strip()
+        if raw.lower() in ("inf", "infinity"):
+            return float("inf")
+        if raw.lower() == "nan":
+            return float("nan")
+        if raw.lower() in ("true", "false"):
+            return raw.lower() == "true"
+        try:
+            return int(raw)
+        except ValueError:
+            try:
+                return float(raw)
+            except ValueError:
+                return raw
+    limit = parse(parts[0]) if parts and parts[0] else 1
+    window = parse(parts[1]) if len(parts) > 1 else 60
+    if isinstance(limit, str) or isinstance(window, str):
+        # Structured fallback: derive a rule from the mutated bytes
+        # so the limiter itself is exercised, not just the parser.
+        limit = (data[0] % 20) + 1 if data else 1
+        window = float((data[1] % 600) + 1) if len(data) > 1 else 60.0
+    try:
+        rule = Rule(limit=limit, window_seconds=window)
+    except ValueError:
+        return "rule-refused"
+    key = "fuzz:" + text[:100]
+    try:
+        decision = limiter.hit(key, rule)
+    except ValueError:
+        return "key-refused"
+    if decision.remaining < 0 or decision.limit != rule.limit:
+        raise Crash(f"decision out of contract: {decision}")
+    headers = decision.headers()
+    if not all(isinstance(v, str) for v in headers.values()):
+        raise Crash("rate headers not strings")
+    if not decision.allowed and decision.retry_after_seconds < 0:
+        raise Crash("negative retry-after")
+    return "allowed" if decision.allowed else "denied"
+
+
+def _target_email_shape(data: bytes) -> str:
+    from gharbase.auth import AuthError, _normalize_email
+    text = data.decode("utf-8", errors="replace")
+    outcomes = []
+    for strict in (True, False):
+        try:
+            normalised = _normalize_email(text, strict=strict)
+        except AuthError:
+            outcomes.append("refused")
+            continue
+        if len(normalised) > 254 or normalised.count("@") != 1:
+            raise Crash(f"accepted email out of contract: "
+                        f"{normalised!r}")
+        if normalised != normalised.lower() \
+                or normalised != normalised.strip():
+            raise Crash("accepted email not normalised")
+        if _normalize_email(normalised, strict=strict) != normalised:
+            raise Crash("email normalisation not idempotent")
+        if strict:
+            local, _, domain = normalised.partition("@")
+            labels = domain.split(".")
+            if len(local) > 64 or len(labels) < 2 \
+                    or len(labels[-1]) < 2 \
+                    or not labels[-1].isalpha():
+                raise Crash(f"strict email shape leaked: "
+                            f"{normalised!r}")
+        outcomes.append("accepted")
+    return "/".join(outcomes)
+
+
+def _target_upload_deep(data: bytes, jail) -> str:
+    import io
+    import zipfile
+    from gharbase.storage import StorageError
+    name_raw, _, content = data.partition(b"\x00")
+    inner_name = name_raw.decode("utf-8", errors="replace").strip()
+    if not inner_name:
+        inner_name = "inner.txt"
+    outcomes = []
+    for outer_name in ("archive.zip", "doc.docx"):
+        buf = io.BytesIO()
+        try:
+            with zipfile.ZipFile(buf, "w") as zf:
+                zf.writestr(inner_name[:200], content[:8192])
+                if outer_name.endswith(".docx"):
+                    zf.writestr("[Content_Types].xml",
+                                "<Types/>")
+        except (ValueError, OSError):
+            outcomes.append("unbuildable")
+            continue
+        try:
+            record = jail.store("7", outer_name, buf.getvalue())
+        except StorageError:
+            outcomes.append("refused")
+            continue
+        stored = list(Path(jail.jail_dir).rglob("*"))
+        outside = [p for p in stored
+                   if jail.jail_dir not in p.resolve().parents
+                   and p.resolve() != Path(jail.jail_dir).resolve()]
+        if outside:
+            raise Crash(f"deep upload escaped jail: {outside}")
+        jail.delete("7", record.id)
+        outcomes.append("stored")
+    return "/".join(outcomes)
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -919,6 +1277,53 @@ def _build_targets(names):
         md_target = _MarkdownTarget()
         closers.append(md_target.close)
         targets["markdown_render"] = (md_target, ())
+
+    if "board_search" in names:
+        bs_target = _BoardSearchTarget()
+        closers.append(bs_target.close)
+        targets["board_search"] = (bs_target, ())
+    if "quota_usage" in names:
+        from gharbase.table_api import Actor, TableAPI
+        api = TableAPI(":memory:")
+        closers.append(api.close)
+        admin = Actor(1, "admin")
+        member = Actor(7, "member")
+        api.create_table("quota_notes", [
+            {"name": "title", "type": "text", "required": True,
+             "searchable": True},
+            {"name": "qty", "type": "int"},
+            {"name": "price", "type": "real"},
+        ], admin)
+        api.set_permissions("quota_notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        targets["quota_usage"] = (
+            lambda data: _target_quota(data, api, member), ())
+    if "jobs_payload" in names:
+        from gharbase.jobs import PersistentJobQueue
+        queue = PersistentJobQueue(":memory:", max_queue=100000)
+        closers.append(queue.close)
+        queue.register("fuzz_noop", lambda payload: None,
+                       max_retries=3)
+        targets["jobs_payload"] = (
+            lambda data: _target_jobs_payload(data, queue), ())
+    if "rate_rules" in names:
+        from gharbase.rate_limit import RateLimiter
+        limiter = RateLimiter(":memory:")
+        targets["rate_rules"] = (
+            lambda data: _target_rate_rules(data, limiter), ())
+    if "email_shape" in names:
+        targets["email_shape"] = (_target_email_shape, ())
+    if "upload_deep" in names:
+        from gharbase.storage import UploadJail
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-deep-")
+        closers.append(tmp.cleanup)
+        jail = UploadJail(Path(tmp.name) / "jail",
+                          max_file_bytes=65536,
+                          max_owner_bytes=4 * 1024 * 1024,
+                          max_owner_files=10000)
+        closers.append(jail.close)
+        targets["upload_deep"] = (
+            lambda data: _target_upload_deep(data, jail), ())
     return targets, closers
 
 

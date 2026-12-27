@@ -110,8 +110,8 @@ from typing import Any, Callable, Optional, Sequence
 log = logging.getLogger("gharbase.hooks")
 
 EVENTS = ("row.created", "row.updated", "row.deleted")
-_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
-_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}\Z")
+_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
 
 MAX_HOOKS = 64
 DEFAULT_TIMEOUT_SECONDS = 5.0

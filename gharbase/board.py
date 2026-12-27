@@ -55,6 +55,7 @@ import json
 import os
 import re
 import stat as _stat
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -92,7 +93,7 @@ DEFAULT_PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
 _EVENTS = {"ASSIGNED", "DELIVERED", "PASS", "REWORK", "REJECT",
            "BLOCKED", "CORRECTION"}
 _VERDICTS = {"PASS", "REWORK", "REJECT"}
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 _BOOK_TYPES = {"opening", "revenue", "cost", "user"}
 _BOOK_CATEGORIES = {
@@ -102,9 +103,9 @@ _BOOK_CATEGORIES = {
     "user": {"users"},
 }
 _ANON_RE = re.compile(
-    r"^(Customer|Donor|User) #[1-9]\d{0,8}( \([A-Za-z0-9 ,\-]{1,40}\))?$")
-_COMPANY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&\-]{1,59}$")
-_USER_RE = re.compile(r"^User #[1-9]\d{0,8}$")
+    r"^(Customer|Donor|User) #[1-9]\d{0,8}( \([A-Za-z0-9 ,\-]{1,40}\))?\Z")
+_COMPANY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&\-]{1,59}\Z")
+_USER_RE = re.compile(r"^User #[1-9]\d{0,8}\Z")
 
 # Audit4 board L2: field allowlists mirroring tools/ledger.py +
 # tools/open_books.py. The runtime fold must refuse what the
@@ -231,16 +232,31 @@ _FIXTURE_PHONES = {"9000000002", "9000000011", "9000000012",
                    "9000000031", "9000000032", "9876543210"}
 
 
+_MAX_ENTRY_DEPTH = 32
+
+
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
-    def walk(value):
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, dict):
-            for v in value.values():
-                yield from walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                yield from walk(v)
+    def walk(value, filename=filename, where=where):
+        # Audit7 L6: recursive walk let a 5000-deep nested value
+        # raise raw RecursionError out of the "never raises" board
+        # path (500 instead of unavailable/503). Iterative stack +
+        # depth cap: too-deep is corrupt, like any other bad shape.
+        stack = [(value, 0)]
+        while stack:
+            item, depth = stack.pop()
+            if depth > _MAX_ENTRY_DEPTH:
+                raise _corrupt(
+                    filename,
+                    f"{where}: entry value nested too deeply")
+            if isinstance(item, str):
+                yield item
+            elif isinstance(item, dict):
+                stack.extend((v, depth + 1) for v in item.values())
+                # Keys are published surface too (Audit4 board L2).
+                stack.extend((k, depth + 1) for k in item.keys()
+                             if isinstance(k, str))
+            elif isinstance(item, list):
+                stack.extend((v, depth + 1) for v in item)
     for key, value in entry.items():
         # Audit4 board L2: scan KEYS too -- a secret-shaped key name
         # is published surface exactly like a value. (The allowlist
@@ -964,6 +980,11 @@ def build_board(public_dir: str | Path | None = None) -> dict:
         _check_anchor(base, ledger_entries, book_entries)
     except BoardSourceError as exc:
         return _unavailable(exc)
+    except RecursionError:
+        # Audit7 L6: never-raises means never -- a deeply nested
+        # source is unavailable, not a 500.
+        return _unavailable(_corrupt(
+            LEDGER_FILENAME, "source nested too deeply"))
 
     updated = max(
         [str(e.get("date_ist") or e.get("date") or "")
@@ -1418,6 +1439,61 @@ def _read_public_doc_file(path: Path) -> bytes | None:
         os.close(fd)
 
 
+# Audit7 L11: regeneration (fold + render all three docs) ran on
+# every unauthenticated public-doc request, uncached. Cache the
+# verified bytes on a CONTENT key (SHA-256 of ledger + books +
+# anchors + the doc file itself), size-gated before hashing so a
+# bloated source is never hashed whole. Any byte change anywhere
+# changes the key and forces fresh regeneration + comparison --
+# the byte-identical guarantee is unchanged.
+_VERIFIED_DOC_CACHE: dict = {}
+_VERIFIED_DOC_CACHE_LOCK = threading.Lock()
+_ANCHOR_MAX_BYTES = 1024 * 1024
+
+
+def _content_key(base: Path, filename: str):
+    """Content hash key for the verified-doc cache, or None when a
+    source is missing/oversized/symlinked (caller then runs the
+    uncached path, which refuses honestly)."""
+    parts = []
+    for name, cap in ((LEDGER_FILENAME, _MAX_SOURCE_BYTES),
+                      (BOOKS_FILENAME, _MAX_SOURCE_BYTES),
+                      (ANCHOR_FILENAME, _ANCHOR_MAX_BYTES),
+                      (filename, _PUBLIC_DOC_MAX_BYTES)):
+        path = base / name
+        try:
+            st = os.lstat(path)
+        except OSError:
+            if name == ANCHOR_FILENAME:
+                parts.append((name, None))
+                continue
+            return None
+        if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode) \
+                or st.st_size > cap:
+            return None
+        digest = hashlib.sha256()
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                         | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                while True:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            finally:
+                os.close(fd)
+        except OSError:
+            return None
+        parts.append((name, digest.hexdigest()))
+    return (str(base), filename, tuple(parts))
+
+
+def _clear_verified_doc_cache() -> None:
+    with _VERIFIED_DOC_CACHE_LOCK:
+        _VERIFIED_DOC_CACHE.clear()
+
+
 def verified_public_doc(public_dir: str | Path | None,
                         filename: str) -> bytes | None:
     """Doc bytes to serve, or None to refuse (Audit5 M2).
@@ -1431,16 +1507,34 @@ def verified_public_doc(public_dir: str | Path | None,
     oversized file all return None — the HTTP layer turns that into
     its existing 503 ``public_doc_unavailable``. Marker substrings
     appearing in the file prove nothing and are not consulted.
-    Never raises for missing/corrupt/tampered inputs."""
+    Never raises for missing/corrupt/tampered inputs.
+
+    Audit7 L11: verified bytes are cached on the content key above;
+    Audit7 L6: RecursionError from a deeply nested source is a
+    refusal, not a 500."""
     if filename not in PUBLIC_DOC_FILENAMES:
         return None
     base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    key = _content_key(base, filename)
+    if key is not None:
+        with _VERIFIED_DOC_CACHE_LOCK:
+            cached = _VERIFIED_DOC_CACHE.get(key)
+        if cached is not None:
+            return cached
     try:
         expected = regenerate_public_docs(base)[filename]
     except (BoardSourceError, OSError, KeyError, TypeError,
-            ValueError):
+            ValueError, RecursionError):
         return None
     data = _read_public_doc_file(base / filename)
     if data is None or data != expected:
         return None
+    if key is not None:
+        with _VERIFIED_DOC_CACHE_LOCK:
+            # One entry per (dir, doc): a changed source replaces
+            # the old verified bytes, never accumulates.
+            for old in [k for k in _VERIFIED_DOC_CACHE
+                        if k[0] == key[0] and k[1] == key[1]]:
+                del _VERIFIED_DOC_CACHE[old]
+            _VERIFIED_DOC_CACHE[key] = data
     return data

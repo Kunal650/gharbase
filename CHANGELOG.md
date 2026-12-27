@@ -22,6 +22,89 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 33 — Audit7 Lows batch 1 (Task 259, 2026-12-28)
+
+### Security
+- Auth L1-L7 fixed: admin MFA reset revokes target API keys; Gmail
+  dot/googlemail OTP bucket folding; masked step-up dialog +
+  clearAllSecrets on every logout path; revoked-key prune (30d) +
+  list pagination; future-window TOTP refused (not burned);
+  pre-lock throttle cleared at account creation; audit actor/target
+  control chars flattened.
+- Data L1-L7 fixed: per-table quota errors carry no all-owner
+  totals; unsupported zip compression / overlong paths refused at
+  upload + typed extract errors; huge CSV cell message honest
+  (already in v28, pinned by test); stale tmp/ orphans swept at
+  startup; SSE filter describes once per event+role; set_null /
+  force-nullify quota handling (reference scalar charge removed
+  by data-M2 at merge, so no credit/drift); PDF preview head+tail window
+  + file_preview rate preset.
+- Platform Lows (14) are batch 2 (Task 260), not claimed here.
+
+## Wave 33 — Audit7 platform Lows (Task 260, 2026-12-28)
+
+### Security
+- Audit7 platform Lows L1–L14 fixed: audit redaction now scrubs dict keys and numeric PII;
+  NaN/inf/type traps refused in audit prune, webhook prune/verify,
+  jobs caps/delay/prune; config limits validated, weak server
+  secrets regenerated, config save uses an unpredictable temp name
+  (planted-symlink safe); report cadence cannot traverse; scanner
+  reads text files inside previously skipped directories, skips
+  FIFOs with a warning, and normalises fullwidth digits and
+  percent-encoding; board deep-nesting is a refusal, not a crash;
+  trailing-newline name/date regexes anchored at the true end;
+  backup-copy and scheduled-backup retention order by name
+  timestamp and leave future-dated files alone; public board/docs
+  size-gated before hashing and verified docs content-cached;
+  backup download opens once (no-follow, fstat size, exact bytes)
+  and writes a hash-chained `backup.download` audit entry;
+  encrypted-backup passwords refuse spaces-only/repeated/common
+  and encrypted restore clears MFA recovery codes like every
+  other restore path; webhook NaN payloads become JSON null.
+  Audit7 is now fully fixed in canonical (14 Mediums + 28 Lows).
+  Nothing here is released; gate unchanged: Task 100 BLOCKED
+  (17/24 at Task 264). Users 0, revenue ₹0, cost ₹0.
+
+## Wave 33 — templates batch of four (Task 262, 2026-12-28)
+
+### Added
+
+- Cycle-shop, book-shop, utensils-shop and paint-shop
+  templates (Task 262), 6 tables each with real `restrict`
+  relations, fake labelled seed data and Hindi guides — thirty-eight
+  templates total. None has a customer table: orders are
+  identified by code only (no customer/child name, age, phone,
+  address, school, cycle frame-number or home-layout record by
+  design); supplier phone, stock and orders
+  stay admin-only, and none sends reminders.
+
+## Wave 33 — fuzzing round 3 (Task 263, 2026-12-28)
+
+### Fixed
+- Board search checked every repeated term against every row
+  ("kitab " × 5000 took ~1.2s on a 2000-row table). Search terms
+  are now deduplicated, capped at 64 unique terms, and the raw
+  query is length-capped before folding; ordinary AND search is
+  unchanged (guide 33 states the limit).
+- Rate `Rule` accepted absurd values: a huge int window raised
+  `OverflowError` instead of a clean `ValueError`. Limit and
+  window are now range-capped at construction, far above every
+  preset.
+- Fuzz harness round 3: six new seeded targets (board search,
+  quota accounting, jobs payload, rate rules, strict email
+  shape, deep upload validation) with invariants.
+
+## Wave 33 — Audit7 final re-audit + gate re-check 3 (Tasks 261/264, 2026-12-28)
+
+### Security
+- Audit7 final re-audit (`docs/audits/AUDIT7-FINAL-REAUDIT.md`):
+  snapshot on canonical v28 (14M/28L open there), Medium fix
+  branches 251-253 re-run 8/8 + 14/14 + 10/10; Lows then in
+  flight, since fixed by Tasks 259-260 and merged here.
+- Gate re-check 3 (`docs/audits/GATE-RECHECK3-task264.md`):
+  Task 100 criteria 17 PASS / 7 OPEN (best yet; HEAD CI green,
+  21/21 commit history scanned clean). Still BLOCKED, no tag.
+
 ## Wave 32 — Audit7 auth Mediums (Task 251, 2026-12-28)
 
 ### Security

@@ -125,11 +125,22 @@ _HI_WRONG = (
 )
 _HI_WEAK = (
     f"Backup password kam se kam {MIN_PASSWORD_CHARS} akshar ka rakho "
-    "aur kahin surakshit likh kar rakho -- password kho gaya to backup "
-    "hamesha ke liye gaya, koi recovery nahi hai. (Use at least "
-    f"{MIN_PASSWORD_CHARS} characters; a lost password means a lost "
-    "backup, there is no recovery.)"
+    "-- sirf khaali jagah, ek hi akshar baar-baar, ya aam password "
+    "nahi chalega -- aur kahin surakshit likh kar rakho; password "
+    "kho gaya to backup hamesha ke liye gaya, koi recovery nahi "
+    f"hai. (Use at least {MIN_PASSWORD_CHARS} characters, not only "
+    "spaces, one repeated character, or a common password; a lost "
+    "password means a lost backup, there is no recovery.)"
 )
+# Audit7 L13: length-only accepted 12 spaces. A tiny common-password
+# deny-list plus whitespace/repetition checks; this is a floor, not
+# a strength meter -- a long passphrase remains the advice.
+_COMMON_PASSWORDS = frozenset({
+    "password123", "password1234", "password12345", "123456789012",
+    "1234567890", "qwerty123456", "qwertyuiop12", "letmein12345",
+    "admin1234567", "gharbase1234", "iloveyou1234", "welcome12345",
+    "changeme1234", "secret123456",
+})
 
 
 # --------------------------------------------------------------------------
@@ -228,7 +239,10 @@ def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
 
 
 def _check_password_strength(password: str) -> None:
-    if not isinstance(password, str) or len(password) < MIN_PASSWORD_CHARS:
+    if not isinstance(password, str) \
+            or len(password.strip()) < MIN_PASSWORD_CHARS \
+            or len(set(password.strip())) < 4 \
+            or password.strip().lower() in _COMMON_PASSWORDS:
         raise EncryptedBackupError(_HI_WEAK)
 
 
@@ -520,12 +534,16 @@ _RESTORED_SECRET_ENTRIES = (
     "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
     "outbox", "restored", "restore-tmp", "backups",
 )
-# Live-credential tables cleared from the restored DB. MFA
-# ENROLMENT (TOTP secret, recovery codes) is not in this list: it
-# rolls back to backup time, which the restore docs state plainly.
+# Live-credential tables cleared from the restored DB. Audit7 L13:
+# mfa_recovery_codes belongs here -- the CLI plain restore and the
+# app restore both clear it (a spent code must not revive), but
+# this encrypted path omitted it, so used recovery codes
+# resurrected via encrypted restore. Active TOTP enrolment rolls
+# back to backup time (docs state it); pending enrolments die and
+# the counter advances past now, same as the other paths.
 _RESTORED_SECRET_TABLES = (
     "sessions", "setup_tokens", "mfa_challenges",
-    "otp_codes", "otp_issues",
+    "mfa_recovery_codes", "otp_codes", "otp_issues",
 )
 
 
@@ -571,6 +589,7 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
     removed = _scrub_restored_secrets(dest_dir)
     db_file = Path(report["database_path"]) if report.get("database_path") else None
     keys_revoked = 0
+    mfa_codes_revoked = 0
     if db_file is not None and db_file.is_file():
         conn = sqlite3.connect(str(db_file))
         try:
@@ -579,13 +598,30 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
                     "SELECT 1 FROM sqlite_master WHERE type = 'table'"
                     " AND name = ?", (table,)).fetchone()
                 if exists:
-                    conn.execute(f'DELETE FROM "{table}"')
+                    cur = conn.execute(f'DELETE FROM "{table}"')
+                    if table == "mfa_recovery_codes":
+                        mfa_codes_revoked = cur.rowcount
+            # Align with CLI/app restore: pending TOTP enrolments
+            # die, active counter advances past now so a code
+            # accepted after the backup cannot replay. Schema-
+            # variant safe: only touch columns that exist.
+            totp_cols = {r[1] for r in conn.execute(
+                "PRAGMA table_info(mfa_totp)")}
+            if {"status", "last_counter"} <= totp_cols:
+                import time as _time
+                conn.execute(
+                    "DELETE FROM mfa_totp WHERE status != 'active'")
+                conn.execute(
+                    "UPDATE mfa_totp SET last_counter = "
+                    "MAX(last_counter, ?) WHERE status = 'active'",
+                    (int(_time.time()) // 30,))
             conn.commit()
         finally:
             conn.close()
         keys_revoked = revoke_all_api_keys_in_db(db_file)
     report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
     report["mfa_challenges_cleared"] = report["sessions_revoked"]
+    report["mfa_recovery_codes_revoked"] = mfa_codes_revoked
     report["secret_entries_removed"] = removed
     report["api_keys_revoked"] = keys_revoked
     return report

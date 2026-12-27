@@ -971,6 +971,15 @@ class AuthService:
             )
         except sqlite3.IntegrityError:
             raise UserAlreadyExists("Is email se account pehle se hai.") from None
+        # Audit7 L6: failures against a not-yet-created email record
+        # throttle rows (enumeration resistance); creating the
+        # account must clear the account-scoped lock or an attacker
+        # pre-locks a known incoming email. Pure-IP rows stay.
+        acct_hash = hashlib.sha256(
+            f"acct:{email}".encode("utf-8")).hexdigest()
+        self._conn.execute(
+            "DELETE FROM login_throttle WHERE key_hash = ?",
+            (acct_hash,))
         row = self._conn.execute(
             "SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)
         ).fetchone()
@@ -1584,6 +1593,13 @@ class AuthService:
             secret = None
         if secret is not None:
             counter = match_totp_counter(secret, code, now)
+            # Audit7 L5: refuse future-window counters outright.
+            # Accepting one stored it as last_counter and burned
+            # the code in its own period; clamping would allow
+            # replay. A fast-clock user waits one period and the
+            # same code works then. Past-window skew still works.
+            if counter is not None and counter > int(now // 30):
+                counter = None
             if counter is not None and counter > row["last_counter"]:
                 # Audit5 M3: CAS so a second instance that already
                 # spent this counter cannot also succeed (replay).

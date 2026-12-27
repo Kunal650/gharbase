@@ -123,7 +123,7 @@ def _zombie_registry_for(db_path: str) -> dict[int, threading.Thread]:
     with _PROCESS_ZOMBIES_LOCK:
         return _PROCESS_ZOMBIES.setdefault(key, {})
 
-_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}\Z")
 
 DEFAULT_MAX_QUEUE = 1000
 DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024
@@ -133,6 +133,11 @@ DEFAULT_MAX_RETRIES = 3
 MAX_RETRIES_CAP = 10
 DEFAULT_BACKOFF_BASE_SECONDS = 5.0
 DEFAULT_BACKOFF_CAP_SECONDS = 900.0
+# Audit7 L8: a one-off delay beyond a year is a parked-forever trap
+# (delay_seconds=1.79e308), not a schedule -- recurring work belongs
+# to the scheduler. Payload cap ceiling likewise.
+MAX_DELAY_SECONDS = 366 * 86400.0
+MAX_PAYLOAD_BYTES_LIMIT = 16 * 1024 * 1024
 
 SCHEMA_VERSION = 1
 
@@ -245,12 +250,28 @@ class PersistentJobQueue:
         max_done_rows: int = 1000,
         clock=time.time,
     ) -> None:
-        if max_queue < 1:
-            raise JobError("max_queue must be >= 1")
-        if backoff_base_seconds < 0 or backoff_cap_seconds < backoff_base_seconds:
+        # Audit7 L8: constructor numerics were compared bare, so
+        # max_payload_bytes=NaN disabled the payload cap (every
+        # comparison False) and text/bool shapes slipped through.
+        for _name, _value in (("max_queue", max_queue),
+                              ("max_payload_bytes", max_payload_bytes),
+                              ("max_zombie_threads", max_zombie_threads),
+                              ("max_done_rows", max_done_rows)):
+            if isinstance(_value, bool) or not isinstance(_value, int) \
+                    or _value < 1:
+                raise JobError(f"{_name} must be an int >= 1")
+        if max_payload_bytes > MAX_PAYLOAD_BYTES_LIMIT:
+            raise JobError(
+                f"max_payload_bytes must be <= {MAX_PAYLOAD_BYTES_LIMIT}")
+        for _name, _value in (
+                ("backoff_base_seconds", backoff_base_seconds),
+                ("backoff_cap_seconds", backoff_cap_seconds)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value) or _value < 0:
+                raise JobError(f"{_name} must be a finite number >= 0")
+        if backoff_cap_seconds < backoff_base_seconds:
             raise JobError("invalid backoff settings")
-        if max_zombie_threads < 1 or max_done_rows < 1:
-            raise JobError("max_zombie_threads/max_done_rows must be >= 1")
         self._max_zombie_threads = max_zombie_threads
         self._max_done_rows = max_done_rows
         # Audit5 L11: resolve symlink aliases once, up front, so the
@@ -389,10 +410,15 @@ class PersistentJobQueue:
             raise JobError(f"invalid job name {name!r}")
         if not callable(func):
             raise JobError("job func must be callable")
-        if not (0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
+        if isinstance(timeout_seconds, bool) \
+                or not isinstance(timeout_seconds, (int, float)) \
+                or not math.isfinite(timeout_seconds) \
+                or not (0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
             raise JobError(f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}]")
-        if not (0 <= max_retries <= MAX_RETRIES_CAP):
-            raise JobError(f"max_retries must be in [0, {MAX_RETRIES_CAP}]")
+        if isinstance(max_retries, bool) \
+                or not isinstance(max_retries, int) \
+                or not (0 <= max_retries <= MAX_RETRIES_CAP):
+            raise JobError(f"max_retries must be an int in [0, {MAX_RETRIES_CAP}]")
         with self._lock:
             if name in self._registry:
                 raise JobError(f"job {name!r} already registered")
@@ -466,8 +492,12 @@ class PersistentJobQueue:
         # to surface as a raw sqlite IntegrityError.
         if isinstance(delay_seconds, bool) or \
                 not isinstance(delay_seconds, (int, float)) or \
-                not math.isfinite(delay_seconds) or delay_seconds < 0:
-            raise JobError("delay_seconds must be a finite number >= 0")
+                not math.isfinite(delay_seconds) or delay_seconds < 0 \
+                or delay_seconds > MAX_DELAY_SECONDS:
+            raise JobError(
+                "delay_seconds must be a finite number in "
+                f"[0, {MAX_DELAY_SECONDS}] (recurring work belongs "
+                "to the scheduler)")
         # Audit6 L12: unhashable name raised raw TypeError.
         if not isinstance(name, str):
             raise JobError(f"unknown job {name!r}: not admin-registered")
@@ -619,10 +649,21 @@ class PersistentJobQueue:
                 out.append(snap)
             return out
 
+    @staticmethod
+    def _validate_before_ts(before_ts: float) -> float:
+        # Audit7 L8: prune_done("x") deleted done rows via SQLite
+        # REAL < TEXT type ordering; NaN/inf/text refuse now.
+        if isinstance(before_ts, bool) \
+                or not isinstance(before_ts, (int, float)) \
+                or not math.isfinite(before_ts):
+            raise JobError("before_ts must be a finite number")
+        return float(before_ts)
+
     def prune_done(self, before_ts: float) -> int:
         """Delete ``done`` rows finished before ``before_ts`` (epoch
         seconds, queue clock) so the table cannot grow forever.
         Dead-letter rows are never pruned here. Returns rows deleted."""
+        before_ts = self._validate_before_ts(before_ts)
         with self._lock:
             self._ensure_open()
             cur = self._conn.execute(
@@ -635,6 +676,7 @@ class PersistentJobQueue:
         ``before_ts`` (audit M4 retention). Never automatic: dead rows
         stay visible until an admin prunes them. Returns rows deleted.
         Rows with a live zombie thread are kept."""
+        before_ts = self._validate_before_ts(before_ts)
         with self._lock:
             self._ensure_open()
             rows = self._conn.execute(

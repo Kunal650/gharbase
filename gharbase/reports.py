@@ -41,7 +41,7 @@ from .table_api import IDENTIFIER_RE
 CADENCES = ("daily", "weekly")
 PERIOD_HOURS = {"daily": 24, "weekly": 24 * 7}
 REPORT_NAME_RE = re.compile(
-    r"^gharbase-report-(daily|weekly)-[0-9TZ.\-]+\.(json|txt)$")
+    r"^gharbase-report-(daily|weekly)-[0-9TZ.\-]+\.(json|txt)\Z")
 MAX_TABLES_IN_REPORT = 200
 MAX_REPORT_BYTES = 1024 * 1024  # Audit4 L9: stored-report read cap
 REPORT_OUTBOX_MARKER = "X-GharBase-Report"
@@ -332,6 +332,14 @@ def write_report(reports_dir: Path, report: dict, *,
     """Write .json + .txt (0600), prune oldest beyond retention.
     Only own-pattern regular files are ever pruned."""
     _validate_retention(retention)
+    # Audit7 L4: cadence is interpolated into the filename; the app
+    # validates it via build_report but the library did not, so a
+    # crafted cadence ("x/../../evil") wrote outside reports_dir.
+    if not isinstance(report, dict) \
+            or report.get("cadence") not in CADENCES:
+        raise ValueError(f"cadence must be one of {CADENCES}")
+    if not isinstance(report.get("text_hi"), str):
+        raise ValueError("report text_hi must be a string")
     # Audit6 L7: never follow a symlinked reports dir (write would
     # chmod + fill the target). prune_report_outbox already refused.
     if reports_dir.is_symlink():

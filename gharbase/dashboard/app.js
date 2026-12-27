@@ -1672,6 +1672,12 @@ function loadBoard() {
 var MD_MAX_CHARS = 2000000;
 var MD_MAX_BLOCKS = 20000;
 var MD_PAGE_UNITS = 50; /* Task 196: rendered units per page */
+/* Task 263: board-search query bounds. Repeated terms used to be
+   checked once per repeat against every row (5000 repeats of one
+   word took ~1.2s on a 2000-row table); terms are deduplicated
+   and capped, and the raw query is length-capped before folding. */
+var MD_MAX_SEARCH_QUERY_CHARS = 2048;
+var MD_MAX_SEARCH_TERMS = 64;
 
 function mdDecodeEntities(text) {
   /* The generator escapes & < > in some cells (e.g. "Auth &amp;
@@ -2012,7 +2018,15 @@ function mdFilterBlocks(blocks, query) {
      Table rows and list items filter individually; the nearest
      heading above a match is kept for context. Empty query keeps
      everything. Pure function -- no DOM, no HTML. */
-  var terms = mdNormalizeSearch(query).split(" ").filter(Boolean);
+  var rawQuery = String(query === null || query === undefined
+    ? "" : query).slice(0, MD_MAX_SEARCH_QUERY_CHARS);
+  var seenTerms = Object.create(null), terms = [];
+  mdNormalizeSearch(rawQuery).split(" ").forEach(function (term) {
+    if (term && !seenTerms[term] &&
+        terms.length < MD_MAX_SEARCH_TERMS) {
+      seenTerms[term] = true; terms.push(term);
+    }
+  });
   var totalUnits = 0;
   blocks.forEach(function (b) { totalUnits += mdBlockUnits(b); });
   if (!terms.length) {
@@ -2380,15 +2394,21 @@ el("setup-form").addEventListener("submit", function (event) {
     markInvalid(firstEmpty(["setup-email", "setup-password", "setup-token"])); return; }
   busy(el("setup-submit"), api("POST", "/api/v1/setup",
       { email: email, password: password, setup_token: token }))
-    .then(afterAuth).catch(function (e) { handleErr(e, false); });
+    .then(function (data) {
+      el("setup-password").value = ""; el("setup-token").value = "";
+      afterAuth(data);
+    }).catch(function (e) {
+      el("setup-password").value = ""; el("setup-token").value = "";
+      handleErr(e, false);
+    });
 });
 el("logout-btn").addEventListener("click", function () {
   api("POST", "/api/v1/auth/logout", {}).then(function () {
-    state.user = null; state.csrf = ""; clearMfaSecrets(); renderUser();
+    state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
     flash("logged_out"); location.hash = "#/board";
   }).catch(function (e) {
     if (e && e.status === 401) { /* session already gone: log out locally */
-      state.user = null; state.csrf = ""; clearMfaSecrets(); renderUser();
+      state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
       flash("logged_out"); location.hash = "#/board"; return;
     }
     handleErr(e, false);
@@ -3923,7 +3943,7 @@ function renderKeys(keys) {
       var rotateBtn = make("button", "btn ghost", t("key_rotate"));
       rotateBtn.type = "button";
       rotateBtn.setAttribute("aria-label", t("key_rotate") + ": " + (key.name || ""));
-      rotateBtn.addEventListener("click", function () {
+      rotateBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_rotate_key"))) return;
         var payload = {};
         var crossOwner = state.user &&
@@ -3932,7 +3952,7 @@ function renderKeys(keys) {
           return String(sc).indexOf("admin:") === 0; });
         if (crossOwner || adminScoped || !key.expires_at) {
           /* Audit7 M1 step-up. */
-          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          var pw = await askSecret(t("mfa_admin_password_prompt"));
           if (!pw) return;
           payload.admin_password = pw;
         }
@@ -3946,12 +3966,12 @@ function renderKeys(keys) {
       var revokeBtn = make("button", "btn danger", t("key_revoke"));
       revokeBtn.type = "button";
       revokeBtn.setAttribute("aria-label", t("key_revoke") + ": " + (key.name || ""));
-      revokeBtn.addEventListener("click", function () {
+      revokeBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_revoke_key"))) return;
         var payload = null;
         if (state.user &&
             String(key.owner_id) !== String(state.user.id)) {
-          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          var pw = await askSecret(t("mfa_admin_password_prompt"));
           if (!pw) return;
           payload = { admin_password: pw };
         }
@@ -3988,7 +4008,7 @@ function loadKeys() {
     renderKeys(Array.isArray(data) ? data : (data.api_keys || []));
   }).catch(function (e) { handleErr(e, true); });
 }
-el("create-key-form").addEventListener("submit", function (event) {
+el("create-key-form").addEventListener("submit", async function (event) {
   event.preventDefault();
   var name = el("key-name").value.trim();
   if (!name) { showError(t("fill_required")); return; }
@@ -4005,7 +4025,7 @@ el("create-key-form").addEventListener("submit", function (event) {
     return String(sc).indexOf("admin:") === 0; });
   if (adminScoped || ttl === "never") {
     /* Audit7 M1 step-up for persistence credentials. */
-    var pw = window.prompt(t("mfa_admin_password_prompt"));
+    var pw = await askSecret(t("mfa_admin_password_prompt"));
     if (!pw) return;
     payload.admin_password = pw;
   }
@@ -4141,7 +4161,7 @@ el("change-password-form").addEventListener("submit", function (event) {
     .then(function (data) {
       clearPasswordFields();
       if (data && data.login_required) {
-        state.user = null; state.csrf = ""; renderUser();
+        state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
         flash("password_changed_login"); location.hash = "#/login"; return;
       }
       flashText(t("password_changed_done").replace(
@@ -4153,14 +4173,14 @@ el("logout-all-btn").addEventListener("click", function () {
   if (!window.confirm(t("confirm_logout_all"))) return;
   busy(el("logout-all-btn"), api("POST", "/api/v1/auth/logout-all", {}))
     .then(function (data) {
-      state.user = null; state.csrf = ""; renderUser();
+      state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
       flashText(t("logged_out_all").replace(
         "{n}", data && data.sessions_revoked !== undefined
           ? data.sessions_revoked : 0));
       location.hash = "#/login";
     }).catch(function (e) {
       if (e && e.status === 401) { /* session already gone */
-        state.user = null; state.csrf = ""; renderUser();
+        state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
         flash("logged_out"); location.hash = "#/login"; return;
       }
       handleErr(e, false);
@@ -4192,13 +4212,13 @@ function renderUsers(users) {
       offBtn.type = "button";
       offBtn.setAttribute("aria-label",
         t("user_deactivate") + ": " + (user.email || ""));
-      offBtn.addEventListener("click", function () {
+      offBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_deactivate_user").replace(
               "{email}", user.email || ""))) return;
         var payload = {};
         if (user.role === "admin") {
           /* Audit7 M1 step-up for admin targets. */
-          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          var pw = await askSecret(t("mfa_admin_password_prompt"));
           if (!pw) return;
           payload.admin_password = pw;
         }
@@ -4219,12 +4239,12 @@ function renderUsers(users) {
       onBtn.type = "button";
       onBtn.setAttribute("aria-label",
         t("user_activate") + ": " + (user.email || ""));
-      onBtn.addEventListener("click", function () {
+      onBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_activate_user").replace(
               "{email}", user.email || ""))) return;
         var payload = {};
         if (user.role === "admin") {
-          var pw = window.prompt(t("mfa_admin_password_prompt"));
+          var pw = await askSecret(t("mfa_admin_password_prompt"));
           if (!pw) return;
           payload.admin_password = pw;
         }
@@ -4265,6 +4285,58 @@ function clearMfaSecrets() {
   el("mfa-recovery-reveal").hidden = true;
   el("mfa-login-form").hidden = true;
   el("login-form").hidden = false;
+}
+/* Audit7 auth L3: one clear for EVERY secret surface, called on
+   every logout / logout-all / session-gone path. Revealed API key
+   and webhook secret must not survive into the next user's DOM. */
+function clearAllSecrets() {
+  clearMfaSecrets();
+  ["key-raw", "webhook-secret-raw", "setup-password", "setup-token",
+   "login-password", "current-password", "new-password",
+   "new-password-again", "enc-backup-password",
+   "enc-backup-password2"].forEach(function (id) {
+    var node = el(id); if (node) node.value = "";
+  });
+  el("key-reveal").hidden = true;
+  el("webhook-secret-reveal").hidden = true;
+}
+/* Audit7 auth L3: masked step-up prompt (window.prompt shows the
+   admin password in plaintext). Small dialog with type=password;
+   resolves null on cancel/Escape. */
+function askSecret(label) {
+  return new Promise(function (resolve) {
+    var dlg = document.createElement("dialog");
+    var form = document.createElement("form");
+    form.method = "dialog";
+    var text = document.createElement("p"); text.textContent = label;
+    var input = document.createElement("input");
+    input.type = "password"; input.autocomplete = "current-password";
+    input.setAttribute("aria-label", label);
+    var ok = document.createElement("button");
+    ok.type = "submit"; ok.className = "btn primary";
+    ok.textContent = "OK";
+    var cancel = document.createElement("button");
+    cancel.type = "button"; cancel.className = "btn";
+    cancel.textContent = t("cancel_edit");
+    form.appendChild(text); form.appendChild(input);
+    form.appendChild(ok); form.appendChild(cancel);
+    dlg.appendChild(form); document.body.appendChild(dlg);
+    var done = false;
+    function finish(value) {
+      if (done) return; done = true;
+      input.value = "";
+      if (dlg.open) dlg.close();
+      dlg.remove(); resolve(value);
+    }
+    form.addEventListener("submit", function (event) {
+      event.preventDefault(); finish(input.value || null);
+    });
+    cancel.addEventListener("click", function () { finish(null); });
+    dlg.addEventListener("cancel", function () { finish(null); });
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    else dlg.setAttribute("open", "");
+    input.focus();
+  });
 }
 function copyFromInput(id) {
   var input = el(id);
@@ -4311,27 +4383,30 @@ function renderMfaUsers() {
       if (!window.confirm(t("mfa_admin_confirm")
           .replace("{email}", String(user.email || "")))) return;
       var isSelf = !!(state.user && user.id === state.user.id);
-      /* Audit3 M2 step-up: admin password always, own code for self. */
-      var adminPassword = window.prompt(t("mfa_admin_password_prompt"));
-      if (!adminPassword) return;
+      /* Audit3 M2 step-up: admin password always, own code for
+         self. Audit7 L3: masked dialog, never window.prompt. */
+      askSecret(t("mfa_admin_password_prompt")).then(function (adminPassword) {
+      if (!adminPassword) return null;
       var payload = { password: adminPassword };
-      if (isSelf) {
-        var ownCode = window.prompt(t("mfa_admin_code_prompt"));
-        if (!ownCode) return;
-        payload.code = ownCode;
-      }
-      busy(resetBtn, api("POST",
+      var codeStep = isSelf
+        ? askSecret(t("mfa_admin_code_prompt")) : Promise.resolve(null);
+      return codeStep.then(function (ownCode) {
+      if (isSelf && !ownCode) return null;
+      if (isSelf) payload.code = ownCode;
+      return busy(resetBtn, api("POST",
         "/api/v1/auth/users/" + encodeURIComponent(user.id) + "/reset-mfa",
         payload))
         .then(function () {
           if (isSelf) {
             /* Reset revokes every session, including this one. */
-            state.user = null; state.csrf = ""; clearMfaSecrets();
+            state.user = null; state.csrf = ""; clearAllSecrets();
             renderUser(); flash("mfa_admin_self_done");
             location.hash = "#/login"; return;
           }
           flash("mfa_admin_done"); return loadAccount();
         }).catch(function (e) { handleErr(e, true); });
+      });
+      });
     });
     item.appendChild(resetBtn);
     list.appendChild(item);

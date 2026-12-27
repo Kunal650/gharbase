@@ -197,6 +197,26 @@ EXPECTED_RELATIONS = {
         ("elec_stock", "item_id", "elec_items"),
         ("elec_stock", "supplier_id", "elec_suppliers"),
         ("elec_jobs", "item_id", "elec_items")},
+    "cycle-shop": {
+        ("cycle_items", "category_id", "cycle_categories"),
+        ("cycle_stock", "item_id", "cycle_items"),
+        ("cycle_stock", "supplier_id", "cycle_suppliers"),
+        ("cycle_jobs", "item_id", "cycle_items")},
+    "book-shop": {
+        ("bkshop_items", "category_id", "bkshop_categories"),
+        ("bkshop_stock", "item_id", "bkshop_items"),
+        ("bkshop_stock", "supplier_id", "bkshop_suppliers"),
+        ("bkshop_jobs", "item_id", "bkshop_items")},
+    "utensils-shop": {
+        ("utensil_items", "category_id", "utensil_categories"),
+        ("utensil_stock", "item_id", "utensil_items"),
+        ("utensil_stock", "supplier_id", "utensil_suppliers"),
+        ("utensil_jobs", "item_id", "utensil_items")},
+    "paint-shop": {
+        ("paint_items", "category_id", "paint_categories"),
+        ("paint_stock", "item_id", "paint_items"),
+        ("paint_stock", "supplier_id", "paint_suppliers"),
+        ("paint_jobs", "item_id", "paint_items")},
 }
 
 

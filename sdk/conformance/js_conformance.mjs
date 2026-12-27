@@ -293,13 +293,17 @@ check("mfa challenge carried, hindi message, no session token",
     && gb.token === null && gb.user === null);
 await expect("me during pending mfa -> AuthError 401", AuthError,
   () => gb.me(), { status: 401, code: "unauthenticated" });
-const nextCode = totpCode(secret, 1); // confirm used current counter
-const wrongCode = (nextCode[0] === "0" ? "1" : "0") + nextCode.slice(1);
+// Confirm used the current counter (replay-protected) and Audit7
+// L5 refuses future-window codes, so wait for the next period and
+// use its code in its own window (never a future code).
+const curCode = totpCode(secret);
+const wrongCode = (curCode[0] === "0" ? "1" : "0") + curCode.slice(1);
 await expect("mfa wrong code -> AuthError mfa_invalid", AuthError,
   () => gb.completeMfaLogin(eMfa.challengeToken, wrongCode),
   { status: 401, code: "mfa_invalid" });
 check("still no session after wrong code", gb.token === null);
-const mfaData = await gb.completeMfaLogin(eMfa.challengeToken, nextCode);
+await new Promise((r) => setTimeout(r, 30000 - (Date.now() % 30000) + 300));
+const mfaData = await gb.completeMfaLogin(eMfa.challengeToken, totpCode(secret));
 check("mfa complete -> user + session",
   mfaData.user.email === EMAIL && !!gb.token);
 check("me after mfa", (await gb.me()).email === EMAIL);

@@ -151,7 +151,7 @@ class DhabaTailorTemplatesTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 34)  # +184 pharmacy-safe/bakery  # +166 gym/repair, +173 library/tuition
+        self.assertEqual(len(names), 38)  # +184 pharmacy-safe/bakery  # +166 gym/repair, +173 library/tuition
         api.close()
 
 

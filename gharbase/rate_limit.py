@@ -53,6 +53,8 @@ except ImportError:  # standalone module use (copied out of the package)
 
 __all__ = [
     "Rule",
+    "MAX_RULE_LIMIT",
+    "MAX_RULE_WINDOW_SECONDS",
     "Decision",
     "RateLimiter",
     "PRESETS",
@@ -74,6 +76,14 @@ Clock = Callable[[], float]
 # Rate limiting
 # ---------------------------------------------------------------------------
 
+# Task 263 (fuzz round 3): absurd rule values are refused at
+# construction. A huge int window raised OverflowError from
+# math.isfinite / the SQLite rate_meta insert instead of a clean
+# ValueError; caps are far above every preset and custom use.
+MAX_RULE_LIMIT = 10 ** 9
+MAX_RULE_WINDOW_SECONDS = 10 * 366 * 86400  # ~10 years
+
+
 @dataclass(frozen=True)
 class Rule:
     """``limit`` events allowed per sliding ``window_seconds``."""
@@ -83,16 +93,22 @@ class Rule:
 
     def __post_init__(self) -> None:
         if isinstance(self.limit, bool) \
-                or not isinstance(self.limit, int) or self.limit < 1:
-            raise ValueError("limit must be a positive int")
+                or not isinstance(self.limit, int) \
+                or not (1 <= self.limit <= MAX_RULE_LIMIT):
+            raise ValueError(
+                f"limit must be an int in [1, {MAX_RULE_LIMIT}]")
         # Audit6 L9 (adjacent config gap): an infinite/NaN window
         # crashed Decision.headers(); refuse it at construction.
+        # The range check comes before isfinite so a huge int is a
+        # clean ValueError, not an OverflowError (Task 263).
         if isinstance(self.window_seconds, bool) \
                 or not isinstance(self.window_seconds, (int, float)) \
-                or not math.isfinite(self.window_seconds) \
-                or not (self.window_seconds > 0):
+                or not (0 < self.window_seconds
+                        <= MAX_RULE_WINDOW_SECONDS) \
+                or not math.isfinite(self.window_seconds):
             raise ValueError(
-                "window_seconds must be finite and positive")
+                "window_seconds must be finite, positive and "
+                f"<= {MAX_RULE_WINDOW_SECONDS}")
 
 
 # Defaults from wave1/task05-security.md section 3.7. Operator-tunable at
@@ -137,6 +153,7 @@ PRESETS: dict[str, Rule] = {
     # unauthenticated junk cannot grow the hash-chained audit log
     # one row per request. First denials still record.
     "denied_audit": Rule(limit=5, window_seconds=10 * 60),
+    "file_preview": Rule(limit=60, window_seconds=60),  # Audit7 data L7: PDF scan CPU, per user + IP
 }
 
 

@@ -283,19 +283,19 @@ SESSION_COOKIE_SECURE = "__Host-gb_session"
 # (config, email.db/outbox OTP state, rate.db, locks, staging trees).
 BACKUP_EXCLUDES = SHARED_BACKUP_EXCLUDES
 _BACKUP_NAME_RE = re.compile(
-    r"^gharbase-backup-(scheduled-|safety-)?[0-9TZ.\-]+\.zip$")
+    r"^gharbase-backup-(scheduled-|safety-)?[0-9TZ.\-]+\.zip\Z")
 # Task 66: encrypted backups sit beside plain ones in backups/.
-_ENC_BACKUP_NAME_RE = re.compile(r"^gharbase-backup-[0-9TZ.\-]+\.gbenc$")
+_ENC_BACKUP_NAME_RE = re.compile(r"^gharbase-backup-[0-9TZ.\-]+\.gbenc\Z")
 # Task 87: scheduled backups are plain (a stored password would defeat
 # the encryption) and carry a distinct prefix so retention pruning can
 # only ever touch scheduled files -- never manual, safety, pre-restore
 # or encrypted backups.
 _SCHEDULED_BACKUP_NAME_RE = re.compile(
-    r"^gharbase-backup-scheduled-[0-9TZ.\-]+\.zip$")
+    r"^gharbase-backup-scheduled-[0-9TZ.\-]+\.zip\Z")
 # Audit3: safety (pre-restore) backups carry their own prefix so no
 # retention path can mistake them for manual backups.
 _SAFETY_BACKUP_NAME_RE = re.compile(
-    r"^gharbase-backup-safety-[0-9TZ.\-]+\.zip$")
+    r"^gharbase-backup-safety-[0-9TZ.\-]+\.zip\Z")
 BACKUP_SCHEDULE_NAME = "backup-scheduled"
 BACKUP_SCHEDULE_JOB = "backup.scheduled"
 BACKUP_RETENTION_DEFAULT = 7
@@ -305,7 +305,7 @@ REPORT_SCHEDULE_NAME = "report-scheduled"
 REPORT_SCHEDULE_JOB = "report.scheduled"
 REPORT_RETENTION_DEFAULT = 30
 REPORT_RETENTION_MAX = 100
-_DAILY_AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_DAILY_AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)\Z")
 # Per-request audit context (ip + request id), set by the handler.
 _AUDIT_CTX: contextvars.ContextVar = contextvars.ContextVar(
     "gharbase_audit_ctx", default={})
@@ -380,10 +380,13 @@ ERROR_MESSAGES = {
                        "Backup file sahi nahi hai ya usme chhedchhad hui "
                        "hai. Restore nahi hua, kuch nahi badla."),
     "backup_password_weak": (
-        "Backup password कम से कम 12 अक्षर का रखो। Password खो गया तो "
-        "backup हमेशा के लिए गया — कोई recovery नहीं है।",
-        "Backup password kam se kam 12 akshar ka rakho. Password kho "
-        "gaya to backup hamesha ke liye gaya — koi recovery nahi hai."),
+        "Backup password कम से कम 12 अक्षर का रखो — सिर्फ़ खाली जगह, "
+        "एक ही अक्षर बार-बार, या आम password नहीं चलेगा। Password "
+        "खो गया तो backup हमेशा के लिए गया — कोई recovery नहीं है।",
+        "Backup password kam se kam 12 akshar ka rakho — sirf khaali "
+        "jagah, ek hi akshar baar-baar, ya aam password nahi chalega. "
+        "Password kho gaya to backup hamesha ke liye gaya — koi "
+        "recovery nahi hai."),
     "backup_password_wrong": (
         "Password गलत है या backup फ़ाइल खराब/बदली हुई है। कुछ भी "
         "restore नहीं हुआ, कुछ नहीं बदला।",
@@ -785,6 +788,15 @@ class GharBaseApp:
                 if path.is_symlink() or not path.is_file():
                     key.append(("absent-or-symlink", name))
                     continue
+                # Audit7 L11: stat-size gate BEFORE hashing -- a
+                # bloated source was SHA-256ed whole on every
+                # unauthenticated request before board.py's 64 MiB
+                # cap ever applied. Oversized keys on size only;
+                # build_board then refuses it honestly.
+                size = path.stat().st_size
+                if size > 64 * 1024 * 1024:
+                    key.append(("oversized", name, size))
+                    continue
                 digest = hashlib.sha256()
                 with open(path, "rb") as fh:
                     for chunk in iter(lambda: fh.read(65536), b""):
@@ -1128,10 +1140,23 @@ class GharBaseApp:
         Only ``gharbase-backup-scheduled-*.zip`` files are candidates:
         manual, safety, pre-restore and encrypted backups are never
         pruned. Returns (pruned_names, error_names)."""
-        files = [p for p in self.backups_dir.glob("*.zip")
-                 if _SCHEDULED_BACKUP_NAME_RE.match(p.name)
-                 and p.is_file() and not p.is_symlink()]
-        files.sort(key=lambda p: (p.stat().st_mtime, p.name))
+        # Audit7 L10 shape: order by the name timestamp, not mtime,
+        # and leave future-dated files (planted/clock-skewed) out of
+        # retention entirely so they cannot displace legit copies.
+        horizon = datetime.now(timezone.utc) + timedelta(days=2)
+        horizon_stamp = horizon.strftime("%Y%m%d")
+        files = []
+        for p in self.backups_dir.glob("*.zip"):
+            if not _SCHEDULED_BACKUP_NAME_RE.match(p.name) \
+                    or not p.is_file() or p.is_symlink():
+                continue
+            stamp = p.name[len("gharbase-backup-scheduled-"):]
+            if p.name != keep_name and (
+                    stamp[:8] > horizon_stamp
+                    or p.stat().st_mtime > horizon.timestamp()):
+                continue
+            files.append(p)
+        files.sort(key=lambda p: p.name)
         if keep_name:  # clock skew must never delete the just-made file
             files.sort(key=lambda p: p.name == keep_name)
         excess = files[:-retention] if len(files) > retention else []
@@ -1568,9 +1593,10 @@ class GharBaseApp:
         """
         if not isinstance(password, str) or len(password) < 12:
             raise _err(400, "backup_password_weak",
-                       "Backup password must be at least 12 characters. "
-                       "A lost password means a lost backup; there is "
-                       "no recovery.")
+                       "Backup password must be at least 12 characters "
+                       "(not only spaces, one repeated character, or "
+                       "a common password). A lost password means a "
+                       "lost backup; there is no recovery.")
         try:
             with self._write_lock:
                 self._checkpoint_all()
@@ -2138,10 +2164,29 @@ class GharBaseApp:
             if user is None or not user["is_active"]:
                 return None
             actor = self.actor_for_user(user)
-            try:
-                desc = self.tables.describe_table(table, actor)
-            except Exception:
-                return None  # read permission gone / table gone
+            # Audit7 data L5: describe_table (snapshot + queries)
+            # ran per subscriber per event in the writer thread.
+            # Memoise per event object + actor class (admin/member
+            # descriptions differ; owner_only filtering below is
+            # still per subscriber). Holding the event ref prevents
+            # id() reuse; a new event replaces the memo, so
+            # permission changes apply from the next event.
+            memo = getattr(self, "_sse_desc_memo", None)
+            if memo is None or memo[0] is not event:
+                memo = (event, {})
+                self._sse_desc_memo = memo
+            cache_key = (table, actor.role)
+            if cache_key in memo[1]:
+                desc = memo[1][cache_key]
+                if desc is None:
+                    return None
+            else:
+                try:
+                    desc = self.tables.describe_table(table, actor)
+                except Exception:
+                    memo[1][cache_key] = None
+                    return None  # read permission gone / table gone
+                memo[1][cache_key] = desc
             owner = row.get("owner_id")
             if desc["owner_only"] and not actor.is_admin:
                 if owner is None or str(owner) != actor.user_id:
@@ -2291,7 +2336,7 @@ class _BoundedBodyReader:
         return chunk
 
 
-_CONTENT_LENGTH_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_CONTENT_LENGTH_RE = re.compile(r"^(0|[1-9][0-9]*)\Z")
 
 
 def _strict_content_length(raw):
@@ -3152,9 +3197,12 @@ def _make_handler(app: GharBaseApp):
                     self._check_origin()
                     body = self._read_json()
                     email = body.get("email", "")
-                    actor_label = (email.strip().lower()[:128]
-                                   if isinstance(email, str) and email.strip()
-                                   else "anonymous")
+                    actor_label = ("".join(
+                        ch if ord(ch) >= 0x20
+                        and not (0x7f <= ord(ch) <= 0x9f) else " "
+                        for ch in email.strip().lower())[:128].strip()
+                        if isinstance(email, str) and email.strip()
+                        else "anonymous") or "anonymous"
                     # Task 27: rate limit BEFORE authenticate() runs the
                     # scrypt verify. Audit2 M3: IP bucket only here --
                     # a per-account HTTP bucket let any attacker lock
@@ -3464,15 +3512,28 @@ def _make_handler(app: GharBaseApp):
                             user["email"], "auth.mfa_admin_reset",
                             "failure", target=f"user:{target_id}")
                         raise
+                    # Audit7 L1: MFA reset is a credential-eviction
+                    # act -- target API keys die too, like password
+                    # change / deactivation.
+                    with app._write_lock:
+                        keys_revoked = \
+                            app.api_keys.revoke_all_for_owner(
+                                str(target_id),
+                                actor=KeyActor(
+                                    user_id=str(user["id"]),
+                                    is_admin=True))
                     app.audit_event(
                         user["email"], "auth.mfa_admin_reset", "success",
                         target=f"user:{target_id}",
                         details={"had_mfa": existed,
                                  "sessions_revoked": True,
+                                 "api_keys_revoked": keys_revoked,
                                  "note": "password unchanged; user "
                                          "re-enrols MFA after login"})
                     return self._ok(200, {"mfa_reset": True,
-                                          "had_mfa": existed}, started)
+                                          "had_mfa": existed,
+                                          "api_keys_revoked": keys_revoked},
+                                    started)
                 if rest == ["auth", "users"] and method == "GET":
                     user, token = self._require_admin()
                     app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
@@ -4517,6 +4578,8 @@ def _make_handler(app: GharBaseApp):
                 # only like every file route. Nothing is decoded.
                 self._check_origin()
                 user, actor = self._actor(mutating=False)
+                app.rate_check("file_preview", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 data L7
                 record, handle = app.storage.open_stream(
                     str(user["id"]), rest[1])
                 with handle:
@@ -4791,7 +4854,28 @@ def _make_handler(app: GharBaseApp):
             raise _err(404, "not_found", "Route not found.")
 
         def _send_backup_download(self, path, user, started):
-            size = path.stat().st_size
+            # Audit7 L12: open ONCE with O_NOFOLLOW and fstat the fd.
+            # The old stat-then-open-by-path let a local swap to a
+            # symlink between jail check and open serve the target,
+            # and a size change mid-send broke Content-Length.
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                             | getattr(os, "O_NOFOLLOW", 0))
+            except OSError:
+                raise _err(404, "not_found", "Backup not found.") \
+                    from None
+            try:
+                fst = os.fstat(fd)
+                if not _stat.S_ISREG(fst.st_mode):
+                    raise _err(404, "not_found", "Backup not found.")
+                size = fst.st_size
+                self._stream_backup_download(fd, path, user, started,
+                                             size)
+            finally:
+                os.close(fd)
+
+        def _stream_backup_download(self, fd, path, user, started,
+                                    size):
             self.send_response(200)
             for name, value in SECURITY_HEADERS.items():
                 self.send_header(name, value)
@@ -4813,11 +4897,37 @@ def _make_handler(app: GharBaseApp):
                 "NOT encrypted: whoever has this file has the whole data")
             self.send_header("X-Request-Id", self._rid)
             self.end_headers()
-            with open(path, "rb") as fh:
-                shutil.copyfileobj(fh, self.wfile, 1024 * 1024)
-            # Audit-friendly: who downloaded which backup, never contents.
-            log.info("backup download admin_id=%s filename=%s bytes=%s "
-                     "rid=%s", user["id"], path.name, size, self._rid)
+            # Stream exactly the fstat size from the already-open fd:
+            # growth after open is not sent, shrink ends the body
+            # short and closes the connection honestly.
+            sent = 0
+            result = "success"
+            try:
+                remaining = size
+                while remaining > 0:
+                    chunk = os.read(fd, min(1024 * 1024, remaining))
+                    if not chunk:
+                        self.close_connection = True
+                        result = "error"
+                        break
+                    self.wfile.write(chunk)
+                    sent += len(chunk)
+                    remaining -= len(chunk)
+            except OSError:
+                result = "error"
+                raise
+            finally:
+                # Audit7 L12: a backup download is data leaving the
+                # machine -- it belongs in the hash-chained audit
+                # log (who/which/how many bytes), not only log.info.
+                app.audit_event(
+                    user["email"], "backup.download", result,
+                    target=path.name,
+                    details={"bytes": sent, "size": size,
+                             "encrypted": path.name.endswith(".gbenc")})
+                log.info("backup download admin_id=%s filename=%s "
+                         "bytes=%s rid=%s", user["id"], path.name,
+                         sent, self._rid)
             self._log(200, started)
 
         def _jobs_route(self, rest, method, started):

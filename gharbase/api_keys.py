@@ -716,10 +716,40 @@ class ApiKeyService:
         with self._lock:
             return self._row_to_info(self._visible_row(actor, key_id))
 
+    # Audit7 L4: revoked rows are pruned after this retention so
+    # create+revoke churn cannot grow rows/list payloads forever.
+    REVOKED_RETENTION_SECONDS = 30 * 24 * 60 * 60
+    LIST_MAX_LIMIT = 500
+
+    def prune_revoked_keys(self, now: Optional[float] = None) -> int:
+        """Delete revoked keys older than retention (+rate events)."""
+        cutoff = (self._now() if now is None else now) \
+            - self.REVOKED_RETENTION_SECONDS
+        with self._lock:
+            ids = [r[0] for r in self._conn.execute(
+                "SELECT id FROM api_keys WHERE revoked_at IS NOT NULL"
+                " AND revoked_at < ?", (cutoff,))]
+            for key_id in ids:
+                self._conn.execute(
+                    "DELETE FROM api_key_rate_events WHERE key_id = ?",
+                    (key_id,))
+                self._conn.execute(
+                    "DELETE FROM api_keys WHERE id = ?", (key_id,))
+            if ids:
+                self._conn.commit()
+            return len(ids)
+
     def list_keys(self, actor: Actor,
-                  owner_id: Optional[str] = None) -> list:
+                  owner_id: Optional[str] = None,
+                  limit: int = 500, offset: int = 0) -> list:
         """Own keys for a normal actor; admins may list any owner's, or
-        all keys when ``owner_id`` is None."""
+        all keys when ``owner_id`` is None. Audit7 L4: paginated
+        (limit capped) and stale revoked rows pruned on list."""
+        if isinstance(limit, bool) or not isinstance(limit, int) \
+                or isinstance(offset, bool) \
+                or not isinstance(offset, int) or offset < 0:
+            raise ValidationError("limit/offset sahi nahi hai")
+        limit = max(1, min(limit, self.LIST_MAX_LIMIT))
         if owner_id is not None:
             try:
                 owner_id = canonical_owner_id(owner_id)
@@ -729,15 +759,17 @@ class ApiKeyService:
         if owner_id is not None and owner_id != actor.user_id \
                 and not actor.is_admin:
             raise PermissionDenied("you can only list your own keys")
+        self.prune_revoked_keys()
         with self._lock:
             if actor.is_admin and owner_id is None:
                 rows = self._conn.execute(
-                    "SELECT * FROM api_keys ORDER BY created_at, rowid").fetchall()
+                    "SELECT * FROM api_keys ORDER BY created_at, rowid"
+                    " LIMIT ? OFFSET ?", (limit, offset)).fetchall()
             else:
                 rows = self._conn.execute(
                     "SELECT * FROM api_keys WHERE owner_id = ?"
-                    " ORDER BY created_at, rowid",
-                    (owner_id or actor.user_id,)).fetchall()
+                    " ORDER BY created_at, rowid LIMIT ? OFFSET ?",
+                    (owner_id or actor.user_id, limit, offset)).fetchall()
         return [self._row_to_info(r) for r in rows]
 
     def revoke_key(self, actor: Actor, key_id: str) -> ApiKeyInfo:

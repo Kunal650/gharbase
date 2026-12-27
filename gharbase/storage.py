@@ -422,6 +422,23 @@ class UploadJail:
             except OSError:
                 pass  # best effort (e.g. non-POSIX filesystems)
 
+        # Audit7 data L4: sweep stale upload-staging orphans. A
+        # crash/kill mid-upload left tmp/*.tmp uncharged forever.
+        # Single-process assumption (documented): at startup no
+        # upload is in flight in THIS process; grace period keeps
+        # a just-started sibling's fresh staging safe-ish.
+        try:
+            _cutoff = time.time() - 3600
+            for _orphan in self._tmp_dir.iterdir():
+                try:
+                    if _orphan.is_file() and not _orphan.is_symlink() \
+                            and _orphan.stat().st_mtime < _cutoff:
+                        _orphan.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
         # One lock guards the DB connection and all quota accounting
         # (committed rows + in-flight reservations). It is only ever
         # held briefly -- never across streaming, content validation,
@@ -1192,6 +1209,20 @@ class UploadJail:
                         )
                 if entry.flag_bits & 0x1:
                     raise UnsafeArchiveError("encrypted entries not allowed")
+                # Audit7 data L2: refuse archives we can never
+                # extract -- unsupported compression method or a
+                # total path too long for the filesystem -- at
+                # upload, not as a raw NotImplementedError/500 at
+                # extract time.
+                if entry.compress_type not in (
+                        zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                        zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+                    raise UnsafeArchiveError(
+                        f"unsupported compression method in archive: "
+                        f"{name!r}")
+                if len(name.encode("utf-8")) > 1024:
+                    raise UnsafeArchiveError(
+                        f"entry path too long: {name!r}")
                 total_uncompressed += entry.file_size
                 total_compressed += entry.compress_size
                 if entry.file_size > self.max_zip_uncompressed_bytes:
@@ -1974,6 +2005,10 @@ class UploadJail:
                 raise StorageError(
                     "archive extract nahi ho paya / extract failed"
                 ) from None
+            if isinstance(exc, (NotImplementedError, RuntimeError)):
+                # Audit7 data L2: belt-and-braces typed mapping.
+                raise UnsafeArchiveError(
+                    "archive entry cannot be extracted") from None
             if isinstance(exc, zipfile.BadZipFile):
                 # e.g. headers lying about uncompressed size: zipfile
                 # CRC-checks actual bytes, so this fails closed with

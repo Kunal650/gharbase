@@ -18,7 +18,9 @@ from __future__ import annotations
 import errno
 import ipaddress
 import json
+import math
 import os
+import tempfile
 import secrets
 import stat
 from dataclasses import dataclass, field
@@ -30,6 +32,12 @@ DEFAULT_PORT = 8765
 DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB skeleton cap; uploads raise this later
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 15.0
 DEFAULT_MAX_HEADER_BYTES = 32 * 1024
+# Audit7 L3: sane ranges for hand-edited limits. Generous ceilings --
+# the point is refusing negative/NaN/inf/absurd values that silently
+# disable a cap, not second-guessing a deliberate operator choice.
+MAX_BODY_BYTES_LIMIT = 256 * 1024 * 1024
+MAX_HEADER_BYTES_LIMIT = 1024 * 1024
+MAX_REQUEST_TIMEOUT_SECONDS = 3600.0
 
 class ConfigError(Exception):
     """Config is missing/corrupt/invalid. Message never contains secrets."""
@@ -111,17 +119,25 @@ def save_config(config: Config) -> None:
         os.chmod(config.data_dir, 0o700)
     except OSError:
         pass
-    tmp = config.config_path.with_suffix(".json.tmp")
+    # Audit7 L3: the temp name was predictable (config.json.tmp) and
+    # opened O_TRUNC without O_NOFOLLOW, so a planted symlink there
+    # made save_config overwrite the link target with config JSON.
+    # mkstemp creates an unpredictable O_EXCL file in the data dir.
+    tmp = None
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".config-", suffix=".tmp", dir=str(config.data_dir))
+        tmp = Path(tmp_name)
         try:
+            os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(config.to_dict(), fh, indent=2)
                 fh.write("\n")
                 fh.flush()
                 os.fsync(fh.fileno())  # Task 56: bijli-cut safe
         except BaseException:
-            tmp.unlink(missing_ok=True)
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
             raise
         os.replace(tmp, config.config_path)
     except OSError as exc:
@@ -145,6 +161,13 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
     silent overwrite. The secret is never returned in any message/log."""
     data_dir = Path(data_dir)
     path = data_dir / CONFIG_FILENAME
+    if path.is_symlink():
+        # Audit7 L3: never read the server secret through a link a
+        # local plant could point anywhere; the operator replaces it
+        # with the real file deliberately.
+        raise ConfigError(
+            "Config file ek link (symlink) hai — asli file rakho. "
+            "/ config.json is a symlink; refusing to read it.")
     if path.exists():
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -176,6 +199,17 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
             raise ConfigError("Config file kharab hai / corrupt: host")
         if "secret" in raw and not isinstance(raw["secret"], str):
             raise ConfigError("Config file kharab hai / corrupt: secret")
+        # Audit7 L3: timeout was float()-coerced, so "inf" loaded as
+        # infinity (cap disabled) and "abc" raised a raw ValueError
+        # instead of ConfigError. Numbers only, finite only.
+        if "request_timeout_seconds" in raw and (
+                isinstance(raw["request_timeout_seconds"], bool)
+                or not isinstance(raw["request_timeout_seconds"],
+                                  (int, float))
+                or not math.isfinite(raw["request_timeout_seconds"])):
+            raise ConfigError(
+                "Config file kharab hai / corrupt: "
+                "request_timeout_seconds")
         config = Config(
             data_dir=data_dir,
             host=raw.get("host", DEFAULT_HOST),
@@ -187,7 +221,10 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
                 raw.get("request_timeout_seconds", DEFAULT_REQUEST_TIMEOUT_SECONDS)),
             max_header_bytes=raw.get("max_header_bytes", DEFAULT_MAX_HEADER_BYTES),
         )
-        if len(config.secret) < 32:  # missing/weak secret -> regenerate once
+        if _secret_is_weak(config.secret):
+            # Missing/weak secret -> regenerate once (Audit7 L3:
+            # length alone accepted "a"*32; a repeated-character or
+            # whitespace secret is not a secret).
             config.secret = secrets.token_urlsafe(32)
             save_config(config)
     else:
@@ -197,8 +234,45 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
         config.host = host
     if port is not None:
         config.port = port
-    if not (0 <= config.port <= 65535):
-        raise ConfigError(f"Port galat hai / invalid port: {config.port}")
-    if config.max_body_bytes <= 0 or config.request_timeout_seconds <= 0:
-        raise ConfigError("Limits galat hain / invalid size/time limits in config")
+    _validate_config_values(config)
     return config
+
+
+def _secret_is_weak(secret: str) -> bool:
+    """Audit7 L3: length-only accepted "a"*32 / 32 spaces."""
+    return (len(secret) < 32 or not secret.strip()
+            or len(set(secret)) < 8)
+
+
+def _validate_config_values(config: Config) -> None:
+    """Audit7 L3: every field range/type-checked, ConfigError only.
+
+    Applies to file values AND host/port overrides alike, so a bad
+    override cannot smuggle what a bad file cannot."""
+    if not isinstance(config.host, str) or not config.host.strip() \
+            or any(c.isspace() or ord(c) < 32 or c in "/\\"
+                   for c in config.host):
+        raise ConfigError(f"Host galat hai / invalid host: {config.host!r}")
+    if isinstance(config.port, bool) or not isinstance(config.port, int) \
+            or not (0 <= config.port <= 65535):
+        raise ConfigError(f"Port galat hai / invalid port: {config.port!r}")
+    if isinstance(config.max_body_bytes, bool) \
+            or not isinstance(config.max_body_bytes, int) \
+            or not (1 <= config.max_body_bytes <= MAX_BODY_BYTES_LIMIT):
+        raise ConfigError(
+            "Limits galat hain / invalid max_body_bytes in config")
+    if isinstance(config.max_header_bytes, bool) \
+            or not isinstance(config.max_header_bytes, int) \
+            or not (1 <= config.max_header_bytes
+                    <= MAX_HEADER_BYTES_LIMIT):
+        raise ConfigError(
+            "Limits galat hain / invalid max_header_bytes in config")
+    timeout = config.request_timeout_seconds
+    if isinstance(timeout, bool) \
+            or not isinstance(timeout, (int, float)) \
+            or not math.isfinite(timeout) \
+            or not (0 < timeout <= MAX_REQUEST_TIMEOUT_SECONDS):
+        raise ConfigError(
+            "Limits galat hain / invalid request_timeout_seconds "
+            "in config")
+    config.request_timeout_seconds = float(timeout)

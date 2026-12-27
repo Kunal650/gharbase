@@ -100,6 +100,7 @@ import http.client
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -167,12 +168,12 @@ MAX_ATTEMPT_THREADS = 8
 MIN_SECRET_BYTES = 16
 USER_AGENT = "GharBase-Webhooks/1"
 
-_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
-_FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
+_FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".lan", ".home", ".corp", ".invalid", ".test",
                      ".example", ".onion")
-_NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
+_NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)\Z", re.IGNORECASE)
 # Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
 # host like "foo.localhost\u3002" used to slip past the trailing-dot
 # and blocked-suffix checks. Reject them outright in a host.
@@ -449,9 +450,9 @@ def _secret_display(raw: bytes) -> str:
         .rstrip("=")
 
 
-_SECRET_BODY_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
-_SIGNATURE_V1_RE = re.compile(r"^[0-9a-f]{64}$")
-_SIGNATURE_T_RE = re.compile(r"^[0-9]{1,20}$")
+_SECRET_BODY_RE = re.compile(r"^[A-Za-z0-9_\-]+\Z")
+_SIGNATURE_V1_RE = re.compile(r"^[0-9a-f]{64}\Z")
+_SIGNATURE_T_RE = re.compile(r"^[0-9]{1,20}\Z")
 
 
 def _secret_bytes_from_display(display: str) -> Optional[bytes]:
@@ -484,6 +485,25 @@ def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
     return f"t={int(timestamp)},v1={digest}"
 
 
+
+def _json_safe(value, _depth: int = 0):
+    """Audit7 L14: non-finite floats (NaN/Infinity) in a row value
+    were stored and delivered as literal ``NaN`` -- invalid JSON for
+    strict receivers. Replace them with None (honest null) at any
+    nesting depth; depth-capped so a poisoned payload cannot make
+    the sanitizer recurse forever."""
+    if _depth > 32:
+        return None
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, _depth + 1)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v, _depth + 1) for v in value]
+    return value
+
+
 def verify_signature(secret_display: str, body: bytes, header: str,
                      *, now: Optional[float] = None,
                      tolerance_seconds: int = 300) -> bool:
@@ -492,6 +512,19 @@ def verify_signature(secret_display: str, body: bytes, header: str,
     raw = _secret_bytes_from_display(secret_display)
     if raw is None or not isinstance(header, str) \
             or not isinstance(body, (bytes, bytearray)):
+        return False
+    # Audit7 L7: tolerance_seconds=NaN made the freshness comparison
+    # always False, accepting an ancient signature (replay window
+    # silently disabled). Non-finite/negative tolerance or now
+    # fails verification, never passes it.
+    if isinstance(tolerance_seconds, bool) \
+            or not isinstance(tolerance_seconds, (int, float)) \
+            or not math.isfinite(tolerance_seconds) \
+            or tolerance_seconds < 0:
+        return False
+    if now is not None and (isinstance(now, bool)
+                            or not isinstance(now, (int, float))
+                            or not math.isfinite(now)):
         return False
     fields = {}
     for part in header.split(","):
@@ -1172,14 +1205,15 @@ class WebhookService:
         delivery_id = uuid.uuid4().hex
         payload = {"id": delivery_id, "event_id": event_id,
                    "event": event, "table": table,
-                   "created_at": _iso(now), "data": data}
-        blob = json.dumps(payload, ensure_ascii=False,
+                   "created_at": _iso(now), "data": _json_safe(data)}
+        blob = json.dumps(payload, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
         if len(blob) > MAX_PAYLOAD_BYTES:
             # Never send a silently cut row: id + honest truncated flag.
-            payload["data"] = {"id": data.get("id")}
+            payload["data"] = {"id": _json_safe(data.get("id"))}
             payload["truncated"] = True
             blob = json.dumps(payload, ensure_ascii=False,
+                              allow_nan=False,
                               separators=(",", ":")).encode("utf-8")
         pending = self._conn.execute(
             "SELECT COUNT(*) FROM webhook_deliveries WHERE "
@@ -1539,6 +1573,7 @@ class WebhookService:
             base["data"] = {"message": "GharBase webhook test — "
                                        "sab theek hai."}
             return json.dumps(base, ensure_ascii=False,
+                              allow_nan=False,
                               separators=(",", ":")).encode("utf-8")
         events = _stored_str_list(row["ep_events"], cap=16,
                                   allowed=EVENTS)
@@ -1569,10 +1604,12 @@ class WebhookService:
                 continue
             if field_name in data:
                 kept[field_name] = data[field_name]
-        base["data"] = kept
+        # Audit7 L14: a stored payload may carry literal NaN
+        # (json.loads accepts it); never re-emit it.
+        base["data"] = _json_safe(kept)
         if payload.get("truncated") is True:
             base["truncated"] = True
-        return json.dumps(base, ensure_ascii=False,
+        return json.dumps(base, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
 
     def _attempt(self, row, *,
@@ -1806,7 +1843,7 @@ class WebhookService:
                 "next_attempt_at,last_status_code,last_error,"
                 "created_at,delivered_at FROM webhook_deliveries "
                 "WHERE endpoint_id=? ORDER BY created_at DESC LIMIT ?",
-                (endpoint_id, max(1, min(int(limit), 100)))).fetchall()
+                (endpoint_id, max(1, min(limit, 100)))).fetchall()
         return [{
             "id": r["id"], "event_id": r["event_id"],
             "event": r["event"], "table": r["table_name"],
@@ -1837,6 +1874,15 @@ class WebhookService:
         """Drop old delivered/dead history; pending is never pruned.
         Audit4 M3: history is also capped by row count and by the
         shared outbox byte budget, not only by age."""
+        # Audit7 L7: keep_delivered_days=-1 put the cutoff in the
+        # future and deleted ALL history; NaN/text shapes likewise
+        # must refuse, not prune.
+        if isinstance(keep_delivered_days, bool) \
+                or not isinstance(keep_delivered_days, (int, float)) \
+                or not math.isfinite(keep_delivered_days) \
+                or keep_delivered_days < 0:
+            raise WebhookError(
+                "keep_delivered_days must be a finite number >= 0")
         cutoff = self._clock() - keep_delivered_days * 86400
         with self._lock:
             cur = self._conn.execute(

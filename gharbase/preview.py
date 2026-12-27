@@ -30,7 +30,7 @@ TEXT_READ_BYTES = 64 * 1024
 CSV_PREVIEW_ROWS = 20
 CSV_PREVIEW_COLS = 12
 CSV_CELL_CHARS = 120
-PDF_SCAN_CAP = 16 * 1024 * 1024  # uploads are capped at 10 MiB anyway
+PDF_SCAN_CAP = 512 * 1024  # Audit7 data L7: head+tail windows only
 MAX_DIMENSION = 100_000
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
@@ -266,10 +266,18 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
     match = re.match(rb"%PDF-(\d+\.\d+)", head)
     if match:
         version = match.group(1).decode("ascii")
-    # Bounded whole-file scan (uploads cap at 10 MiB). Compressed
-    # object streams hide page objects: then counts stay None.
+    # Audit7 data L7: scan bounded head+tail windows only (facts
+    # are header/trailer data), not the whole 10 MiB per request.
+    # Compressed object streams hide page objects: counts stay None.
+    window = min(size, PDF_SCAN_CAP)
     handle.seek(0)
-    data = handle.read(min(size, PDF_SCAN_CAP))
+    if size <= window:
+        data = handle.read(size)
+    else:
+        half = window // 2
+        head_part = handle.read(half)
+        handle.seek(size - half)
+        data = head_part + b"\n" + handle.read(half)
     page_objects = len(_PDF_PAGE_RE.findall(data))
     declared = None
     count_match = _PDF_COUNT_RE.search(data)

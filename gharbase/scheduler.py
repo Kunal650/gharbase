@@ -52,8 +52,8 @@ try:  # package import (integration app) or bare import (task dir)
 except ImportError:
     from jobs import JobError, PersistentJobQueue
 
-_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
-_DAILY_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}\Z")
+_DAILY_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)\Z")
 
 MIN_INTERVAL_SECONDS = 10          # no sub-10s cron hammering an old laptop
 MAX_INTERVAL_SECONDS = 366 * 24 * 3600
@@ -80,6 +80,10 @@ class PersistentScheduler:
 
     def __init__(self, queue: PersistentJobQueue, *,
                  max_schedules: int = DEFAULT_MAX_SCHEDULES) -> None:
+        if isinstance(max_schedules, bool) \
+                or not isinstance(max_schedules, int) \
+                or max_schedules < 1:
+            raise SchedulerError("max_schedules must be an int >= 1")
         self._queue = queue
         self._max = max_schedules
         self._thread: Optional[threading.Thread] = None
