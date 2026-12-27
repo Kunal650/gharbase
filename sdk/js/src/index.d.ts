@@ -55,9 +55,19 @@ export type Filters =
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Bounds connect + headers + whole body (SSE: connect/headers
+   *  only). 0 = none. Timeout != not-committed: check before
+   *  retrying writes; there is no idempotency key. */
   timeoutMs?: number;
+  /** Cap for this response body in bytes (default 16 MiB). */
+  maxResponseBytes?: number;
   headers?: Record<string, string>;
 }
+export declare const DEFAULT_MAX_RESPONSE_BYTES: number;
+export declare const DEFAULT_MAX_SSE_EVENT_BYTES: number;
+export declare const SSE_RETRY_MIN_MS: number;
+export declare const SSE_RETRY_MAX_MS: number;
+export declare function clampSseRetry(ms: number): number;
 export interface ListOptions extends RequestOptions {
   filters?: Filters;
   sort?: string;
@@ -144,21 +154,32 @@ export interface TableClient {
 }
 
 export class SSEParser {
+  constructor(options?: { maxEventBytes?: number });
   push(chunk: string): SSEEvent[];
   end(): SSEEvent[];
 }
-export function parseSSE(text: string): SSEEvent[];
+export function parseSSE(
+  text: string, options?: { maxEventBytes?: number }): SSEEvent[];
 export function encodeFilters(filters?: Filters | null): string[];
 
 export interface GharBaseOptions {
+  /** "" = same origin, else an http(s) origin: no userinfo/query/
+   *  fragment/path; plain http is loopback-only. */
   baseUrl?: string;
-  /** Session token to resume (sent as gb_session cookie). */
+  /** Session token to resume (sent as gb_session cookie).
+   *  Must not contain ";" or whitespace. */
   token?: string | null;
-  /** Sent as Authorization: Bearer on table routes only (Task 33). */
+  /** Sent as Authorization: Bearer on table routes only (Task 33).
+   *  Cleared by logout() and MFA-required login; setApiKey()
+   *  re-enables it. */
   apiKey?: string | null;
   fetch?: typeof fetch;
   credentials?: RequestCredentials;
   timeoutMs?: number;
+  /** Cap for one buffered response body (default 16 MiB). */
+  maxResponseBytes?: number;
+  /** Cap for one buffered SSE line/event (default 1 MiB). */
+  maxSseEventBytes?: number;
   headers?: Record<string, string>;
 }
 
@@ -168,6 +189,11 @@ export class GharBaseClient {
   user: Record<string, unknown> | null;
   readonly token: string | null;
   setToken(token: string | null): void;
+  /** Set/replace the API key; null/"" clears it. */
+  setApiKey(apiKey: string | null): void;
+  /** Drop the API key (also done by logout()/MFA-required login). */
+  clearApiKey(): void;
+  readonly hasApiKey: boolean;
   health(opts?: RequestOptions): Promise<Record<string, unknown>>;
   setupStatus(opts?: RequestOptions): Promise<{ needs_setup: boolean }>;
   setup(email: string, password: string, setupToken: string,
@@ -221,7 +247,11 @@ export class GharBaseClient {
     options?: {
       reconnect?: boolean;
       maxReconnects?: number;
+      /** Server retry: hints are clamped to 250..30000 ms. */
       reconnectDelayMs?: number;
+      /** Connect/headers timeout only; stream is long-lived. */
+      timeoutMs?: number;
+      maxSseEventBytes?: number;
       onError?: (error: Error, attempt: number) => void;
       onOpen?: () => void;
       signal?: AbortSignal;

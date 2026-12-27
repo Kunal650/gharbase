@@ -46,6 +46,16 @@
  * CSRF is then fetched lazily via /auth/me). `apiKey` is sent as
  * Authorization: Bearer <redacted> on table routes only (Task 33 server
  * contract; other routes answer 403 api_key_not_allowed_here).
+ * logout() and an MFA-required login response clear the API key too
+ * (Audit4 M1) — call setApiKey() again to re-enable key access.
+ * baseUrl must be "" (same origin) or an http(s) origin with no
+ * userinfo/query/fragment/path; plain http is loopback-only (M3).
+ * timeoutMs bounds connect + headers + the whole non-SSE body;
+ * for SSE it bounds connect/headers only, then the stream is
+ * long-lived (M5). A timeout does NOT mean a write was not
+ * committed — check before retrying; there is no idempotency key.
+ * Response bodies are capped (default 16 MiB, maxResponseBytes)
+ * and one SSE line/event at 1 MiB (maxSseEventBytes) (M6).
  */
 
 // ---------------------------------------------------------------- errors
@@ -243,6 +253,140 @@ export function encodeFilters(filters) {
   });
 }
 
+// ------------------------------------------- limits / base URL / cookies
+
+/** Default cap for one buffered response body (Audit4 M6). */
+export const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** Default cap for one buffered SSE line/event (Audit4 M6). */
+export const DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024;
+/** Server SSE `retry:` hints are clamped into this range (M4). */
+export const SSE_RETRY_MIN_MS = 250;
+export const SSE_RETRY_MAX_MS = 30_000;
+
+export function clampSseRetry(ms) {
+  if (!Number.isFinite(ms)) return SSE_RETRY_MAX_MS;
+  return Math.min(SSE_RETRY_MAX_MS, Math.max(SSE_RETRY_MIN_MS, ms));
+}
+
+function checkCap(value, name) {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new ValidationError(
+      `${name} positive poora ank (bytes) ho / ${name} must be a positive integer byte cap`,
+      { code: "invalid_option" });
+  }
+  return value;
+}
+
+function checkTimeoutMs(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new ValidationError(
+      "timeoutMs 0 (koi timeout nahi) ya positive number ho / timeoutMs must be 0 (none) or a positive finite number",
+      { code: "invalid_option" });
+  }
+  return value;
+}
+
+function utf8ByteLength(text) {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff
+        && i + 1 < text.length
+        && text.charCodeAt(i + 1) >= 0xdc00
+        && text.charCodeAt(i + 1) <= 0xdfff) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+/** Loopback per Audit4 M3: localhost, 127.0.0.0/8, ::1. */
+function isLoopbackHost(hostname) {
+  const host = String(hostname).toLowerCase()
+    .replace(/^\[/, "").replace(/\]$/, "").replace(/\.$/, "");
+  if (host === "localhost" || host === "::1") return true;
+  const parts = host.split(".");
+  return parts.length === 4 && parts[0] === "127"
+    && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
+/**
+ * Validate baseUrl (Audit4 M3). "" = same origin (browser) stays
+ * supported; anything else must be an http(s) ORIGIN: host present,
+ * no userinfo, no query, no fragment, path empty or "/" only.
+ * Plain http is refused for non-loopback hosts (password, session,
+ * CSRF and API key would travel cleartext). Error messages never
+ * echo the raw value, so userinfo can never leak into logs.
+ */
+function parseBaseUrl(baseUrl) {
+  if (baseUrl === "") return { baseUrl: "", scheme: null, host: null };
+  const bad = (why) => new ValidationError(
+    `baseUrl sahi nahi hai (${why}) / baseUrl must be "" (same origin) ` +
+    `or an http(s) origin like "https://example.com" or ` +
+    `"http://127.0.0.1:8765" — no userinfo, query, fragment or path`,
+    { code: "invalid_base_url" });
+  if (typeof baseUrl !== "string") throw bad("string chahiye");
+  // Whitespace/control/backslash: URL parsers silently strip or
+  // reinterpret these, which can smuggle a different host.
+  if (/[\s\\\u0000-\u001f\u007f]/.test(baseUrl)) throw bad("whitespace/control");
+  if (baseUrl.includes("?") || baseUrl.includes("#")) {
+    throw bad("query/fragment nahi chalega");
+  }
+  let url;
+  try { url = new URL(baseUrl); } catch { throw bad("URL parse nahi hua"); }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw bad("sirf http/https chalega");
+  }
+  if (!url.hostname) throw bad("host khali hai");
+  const authority = baseUrl.slice(baseUrl.indexOf("://") + 3).split("/")[0];
+  if (url.username || url.password || authority.includes("@")) {
+    throw bad("userinfo (user:password@) nahi chalega");
+  }
+  if (!/^\/*$/.test(url.pathname)) {
+    throw bad("path nahi chalega");
+  }
+  const scheme = url.protocol.slice(0, -1);
+  if (scheme === "http" && !isLoopbackHost(url.hostname)) {
+    throw new ValidationError(
+      `baseUrl http://${url.host} loopback nahi hai — password/session/` +
+      `API key cleartext jayenge. https use karo, ya server isi machine ` +
+      `par hai to http://127.0.0.1 / http://localhost / http://[::1] ` +
+      `use karo / plain http is loopback-only; use https for ${url.host}`,
+      { code: "insecure_base_url" });
+  }
+  return { baseUrl: `${scheme}://${url.host}`, scheme, host: url.hostname };
+}
+
+/**
+ * Session-token / API-key option values must not be able to inject
+ * extra cookies or headers (Audit4 M2): no ";", whitespace or
+ * control characters. Returns the value unchanged.
+ */
+function checkSecretValue(value, what) {
+  if (typeof value !== "string" || value === ""
+      || /[;\s\u0000-\u001f\u007f]/.test(value)) {
+    throw new ValidationError(
+      `${what} khali nahi ho sakta aur usme ; ya whitespace nahi chalega / ` +
+      `${what} must be a non-empty string without ";" or whitespace`,
+      { code: "invalid_option" });
+  }
+  return value;
+}
+
+const SESSION_COOKIE = "gb_session";
+const HOST_SESSION_COOKIE = "__Host-gb_session";
+
+/** RFC 6265 path-match: /admin matches /admin and /admin/x, not /administrator. */
+function cookiePathMatches(cookiePath, requestPath) {
+  if (!cookiePath || cookiePath === "/") return true;
+  if (requestPath === cookiePath) return true;
+  return requestPath.startsWith(cookiePath)
+    && (cookiePath.endsWith("/") || requestPath[cookiePath.length] === "/");
+}
+
 // -------------------------------------------------------------- SSE parse
 
 /**
@@ -250,27 +394,87 @@ export function encodeFilters(filters) {
  * Feed it string chunks of any size; it returns complete events:
  *   { id, event, data, retry }  — data is JSON-parsed when possible,
  *   otherwise the raw string. Heartbeat/comment lines (": ...") are skipped.
+ * Server `retry:` hints are clamped to 250..30000 ms (Audit4 M4).
+ * One buffered line/event is capped (default 1 MiB, Audit4 M6):
+ * past the cap push()/end() throw ProtocolError
+ * (code "sse_event_too_large") and the caller drops the connection.
+ * Only the newest chunk is scanned for line breaks — buffered
+ * partial lines are kept as parts, never rescanned (no O(n^2)).
  */
 export class SSEParser {
-  #buffer = "";
+  #maxEventBytes;
+  #lineParts = [];
+  #lineBytes = 0;
+  #skipLf = false;      // previous chunk ended on \r; swallow one \n
   #dataLines = [];
+  #dataBytes = 0;
   #event = null;
   #id = null;
   #retry = null;
 
+  constructor({ maxEventBytes = DEFAULT_MAX_SSE_EVENT_BYTES } = {}) {
+    this.#maxEventBytes = checkCap(maxEventBytes, "maxSseEventBytes");
+  }
+
+  #tooLarge() {
+    return new ProtocolError(
+      `Realtime event bahut bada hai (>${this.#maxEventBytes} bytes) / ` +
+      `SSE line/event exceeds the ${this.#maxEventBytes}-byte cap`,
+      { code: "sse_event_too_large" });
+  }
+
+  #appendLinePart(part) {
+    if (!part) return;
+    this.#lineBytes += utf8ByteLength(part);
+    if (this.#lineBytes + this.#dataBytes > this.#maxEventBytes) {
+      throw this.#tooLarge();
+    }
+    this.#lineParts.push(part);
+  }
+
+  #takeLine() {
+    const line = this.#lineParts.join("");
+    this.#lineParts = [];
+    this.#lineBytes = 0;
+    return line;
+  }
+
   push(chunk) {
-    this.#buffer += chunk;
+    const text = String(chunk);
     const events = [];
-    let idx;
-    // Lines end with \n, \r\n or a lone \r. Only consume a trailing \r
-    // once we know the next char (it might be half of \r\n split in two).
-    while ((idx = this.#buffer.search(/\r\n|\n|\r/)) !== -1) {
-      const sepLen = this.#buffer.startsWith("\r\n", idx) ? 2 : 1;
-      if (this.#buffer[idx] === "\r" && idx + 1 === this.#buffer.length) break;
-      const line = this.#buffer.slice(0, idx);
-      this.#buffer = this.#buffer.slice(idx + sepLen);
-      const ev = this.#line(line);
+    let start = 0;
+    if (this.#skipLf) {
+      if (text.startsWith("\n")) start = 1;
+      this.#skipLf = false;
+    }
+    // Cache the next \r / \n positions so a chunk with many lines
+    // of one kind never rescans the rest for the other (no O(n^2)).
+    let nextLf = text.indexOf("\n", start);
+    let nextCr = text.indexOf("\r", start);
+    while (start < text.length) {
+      if (nextLf !== -1 && nextLf < start) nextLf = text.indexOf("\n", start);
+      if (nextCr !== -1 && nextCr < start) nextCr = text.indexOf("\r", start);
+      let idx;
+      if (nextLf === -1) idx = nextCr;
+      else if (nextCr === -1) idx = nextLf;
+      else idx = Math.min(nextLf, nextCr);
+      if (idx === -1) {
+        this.#appendLinePart(text.slice(start));
+        break;
+      }
+      this.#appendLinePart(text.slice(start, idx));
+      const ev = this.#line(this.#takeLine());
       if (ev) events.push(ev);
+      if (text[idx] === "\r") {
+        if (idx + 1 < text.length) {
+          start = idx + (text[idx + 1] === "\n" ? 2 : 1);
+        } else {
+          this.#skipLf = true; // \r at chunk end; a following \n is the same break
+          start = idx + 1;
+        }
+      } else {
+        start = idx + 1;
+      }
     }
     return events;
   }
@@ -278,10 +482,10 @@ export class SSEParser {
   /** Flush at end of stream: dispatch a final event without trailing blank line. */
   end() {
     const events = [];
-    if (this.#buffer) {
-      const ev = this.#line(this.#buffer.replace(/\r$/, ""));
+    this.#skipLf = false;
+    if (this.#lineParts.length) {
+      const ev = this.#line(this.#takeLine());
       if (ev) events.push(ev);
-      this.#buffer = "";
     }
     const ev = this.#dispatch();
     if (ev) events.push(ev);
@@ -296,12 +500,20 @@ export class SSEParser {
     let value = colon === -1 ? "" : line.slice(colon + 1);
     if (value.startsWith(" ")) value = value.slice(1);  // one leading space stripped
     switch (field) {
-      case "data": this.#dataLines.push(value); break;
+      case "data": {
+        this.#dataBytes += utf8ByteLength(value) + 1;
+        if (this.#dataBytes > this.#maxEventBytes) throw this.#tooLarge();
+        this.#dataLines.push(value);
+        break;
+      }
       case "event": this.#event = value; break;
       case "id": if (!value.includes("\0")) this.#id = value; break;
       case "retry": {
-        const n = Number.parseInt(value, 10);
-        if (Number.isInteger(n) && n >= 0) this.#retry = n;
+        // Spec: digits only. Clamp so a hostile/buggy hint can
+        // neither tight-loop nor overflow setTimeout (Audit4 M4).
+        if (/^\d+$/.test(value)) {
+          this.#retry = clampSseRetry(Number(value));
+        }
         break;
       }
       default: break; // unknown fields ignored, per SSE spec
@@ -312,6 +524,7 @@ export class SSEParser {
   #dispatch() {
     if (this.#dataLines.length === 0 && this.#event === null) {
       this.#retry = null;
+      this.#dataBytes = 0;
       return null;
     }
     const raw = this.#dataLines.join("\n");
@@ -326,6 +539,7 @@ export class SSEParser {
       retry: this.#retry,
     };
     this.#dataLines = [];
+    this.#dataBytes = 0;
     this.#event = null;
     this.#retry = null;
     // #id persists across events (Last-Event-ID semantics).
@@ -334,8 +548,8 @@ export class SSEParser {
 }
 
 /** Parse a complete SSE text block into events (convenience over SSEParser). */
-export function parseSSE(text) {
-  const parser = new SSEParser();
+export function parseSSE(text, options = {}) {
+  const parser = new SSEParser(options);
   return [...parser.push(String(text).replace(/^\uFEFF/, "")), ...parser.end()];
 }
 
@@ -344,15 +558,26 @@ export function parseSSE(text) {
 export class GharBaseClient {
   /**
    * @param {object} [options]
-   * @param {string} [options.baseUrl=""]  e.g. "http://127.0.0.1:8765".
-   *   Empty = same origin (browser). Node needs an absolute URL.
+   * @param {string} [options.baseUrl=""]  e.g. "http://127.0.0.1:8765"
+   *   or "https://example.com". Empty = same origin (browser); Node
+   *   needs an absolute URL. Origin only: no userinfo/query/fragment/
+   *   path, and plain http is loopback-only (Audit4 M3).
    * @param {string} [options.token]   Session token to resume (sent as
    *   the gb_session cookie; CSRF fetched lazily via /auth/me).
+   *   Must not contain ";" or whitespace.
    * @param {string} [options.apiKey]  Sent as Authorization: Bearer
    *   on table routes only; scopes enforced server-side (Task 33).
+   *   Cleared by logout() and by an MFA-required login (M1);
+   *   re-enable with setApiKey().
    * @param {Function} [options.fetch] Custom fetch (tests, proxies).
    * @param {string} [options.credentials="include"] fetch credentials mode.
-   * @param {number} [options.timeoutMs=30000] Per-request timeout; 0 = none.
+   * @param {number} [options.timeoutMs=30000] Per-request timeout
+   *   bounding connect + headers + whole non-SSE body (SSE:
+   *   connect/headers only); 0 = none. Timeout != not-committed.
+   * @param {number} [options.maxResponseBytes=16777216] Cap for one
+   *   buffered response body (JSON, error, file download, CSV export).
+   * @param {number} [options.maxSseEventBytes=1048576] Cap for one
+   *   buffered SSE line/event.
    * @param {object} [options.headers] Extra headers on every request.
    */
   constructor(options = {}) {
@@ -360,25 +585,34 @@ export class GharBaseClient {
       baseUrl = "", token = null, apiKey = null,
       fetch: fetchImpl = globalThis.fetch,
       credentials = "include", timeoutMs = 30_000, headers = {},
+      maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+      maxSseEventBytes = DEFAULT_MAX_SSE_EVENT_BYTES,
     } = options;
     if (typeof fetchImpl !== "function") {
       throw new ValidationError(
         "fetch nahi mila — browser ya Node 18+ chahiye / fetch is required (browser or Node 18+)",
         { code: "fetch_missing" });
     }
-    this.baseUrl = String(baseUrl).replace(/\/+$/, "");
+    const parsedBase = parseBaseUrl(baseUrl);
+    this.baseUrl = parsedBase.baseUrl;
+    this._baseScheme = parsedBase.scheme;   // null = same origin
+    this._baseHost = parsedBase.host;
     this._fetch = fetchImpl;
     this._credentials = credentials;
-    this._timeoutMs = timeoutMs;
+    this._timeoutMs = checkTimeoutMs(timeoutMs);
+    this._maxResponseBytes = checkCap(maxResponseBytes, "maxResponseBytes");
+    this._maxSseEventBytes = checkCap(maxSseEventBytes, "maxSseEventBytes");
     this._extraHeaders = { ...headers };
-    this._token = token;
-    this._apiKey = apiKey;
-    this._cookies = new Map();      // Node cookie jar (browser: HttpOnly)
-    if (token) this._cookies.set("gb_session", token);
+    this._apiKey = apiKey === null || apiKey === undefined || apiKey === ""
+      ? null : checkSecretValue(apiKey, "apiKey");
+    // Node cookie jar (browser: HttpOnly). Only the session cookie
+    // names are ever stored, with Path/Secure/Expires honoured (M2):
+    // name -> {value, path, secure, domain, expiresAt}
+    this._cookies = new Map();
+    if (token !== null && token !== undefined) this.setToken(token);
     this._csrfToken = null;
     /** Current user object after login()/me(), else null. */
     this.user = null;
-
     this.auth = {
       setup: (email, password, setupToken, opts) =>
         this.setup(email, password, setupToken, opts),
@@ -418,12 +652,67 @@ export class GharBaseClient {
     };
   }
 
-  /** In-memory session token, if any (never persisted by the SDK). */
-  get token() { return this._token; }
+  /**
+   * In-memory session token, if any (never persisted by the SDK).
+   * Canonical name wins (Audit4 M2): on https the __Host- cookie,
+   * on http only the plain cookie.
+   */
+  get token() {
+    this._pruneCookies();
+    if (this._effectiveScheme() === "https") {
+      return this._cookies.get(HOST_SESSION_COOKIE)?.value
+        ?? this._cookies.get(SESSION_COOKIE)?.value ?? null;
+    }
+    return this._cookies.get(SESSION_COOKIE)?.value ?? null;
+  }
+
+  /** Resume/replace the session token (plain cookie, Path=/).
+   *  null/"" clears both session cookie names. Values containing
+   *  ";" or whitespace are rejected (cookie injection, M2). */
   setToken(token) {
-    this._token = token || null;
-    if (token) this._cookies.set("gb_session", token);
-    else this._cookies.delete("gb_session");
+    if (token === null || token === undefined || token === "") {
+      this._cookies.delete(SESSION_COOKIE);
+      this._cookies.delete(HOST_SESSION_COOKIE);
+      return;
+    }
+    checkSecretValue(token, "token");
+    this._cookies.delete(HOST_SESSION_COOKIE);
+    this._cookies.set(SESSION_COOKIE, {
+      value: token, path: "/", secure: false, domain: null, expiresAt: null,
+    });
+  }
+
+  /** Set/replace the table-route API key; null/"" clears it. */
+  setApiKey(apiKey) {
+    this._apiKey = apiKey === null || apiKey === undefined || apiKey === ""
+      ? null : checkSecretValue(apiKey, "apiKey");
+  }
+
+  /** Drop the API key: table requests send no Authorization after
+   *  this (also done by logout() and MFA-required login, M1). */
+  clearApiKey() {
+    this._apiKey = null;
+  }
+
+  /** True while an API key is configured (value never exposed). */
+  get hasApiKey() { return this._apiKey !== null; }
+
+  _effectiveScheme() {
+    if (this._baseScheme) return this._baseScheme;
+    // Same origin: the page's scheme in a browser, else unknown.
+    const protocol = globalThis.location?.protocol;
+    if (protocol === "https:" || protocol === "http:") {
+      return protocol.slice(0, -1);
+    }
+    return null;
+  }
+
+  _pruneCookies(now = Date.now()) {
+    for (const [name, entry] of this._cookies) {
+      if (entry.expiresAt !== null && entry.expiresAt <= now) {
+        this._cookies.delete(name);
+      }
+    }
   }
 
   // ---------------------------------------------------------- auth
@@ -449,11 +738,13 @@ export class GharBaseClient {
     return this.user;
   }
 
-  _clearAuthState() {
-    this._token = null;
+  _clearAuthState({ clearApiKey = false } = {}) {
     this._cookies.clear();
     this._csrfToken = null;
     this.user = null;
+    // Audit4 M1: logout / MFA-pending must not leave the scoped
+    // API key working behind a "logged out" client.
+    if (clearApiKey) this.clearApiKey();
   }
 
   static _checkMfaCode(code) {
@@ -471,8 +762,10 @@ export class GharBaseClient {
    * Log in. Returns the login data ({user, csrf_token}).
    * MFA accounts (Task 92): the password step alone mints NO
    * session. Without a code this throws MfaRequiredError
-   * (.challengeToken, .expiresAt; local auth state is cleared so
-   * no stale session can be mistaken for this login) and the
+   * (.challengeToken, .expiresAt; local auth state AND any API
+   * key are cleared so no stale session/key can be mistaken for
+   * this login — setApiKey() again after MFA if key access is
+   * still wanted) and the
    * caller finishes with completeMfaLogin(). Or pass
    * { mfaCode } (TOTP/recovery code, used only if the server
    * asks) or { mfaCodeProvider } — (async) callable receiving
@@ -516,8 +809,9 @@ export class GharBaseClient {
           { code: "bad_envelope", status: 200 });
       }
       // No session was minted; drop stale local auth (Node jar /
-      // token / user) so it cannot pose as this pending login.
-      this._clearAuthState();
+      // token / user) AND the API key (Audit4 M1) so neither can
+      // pose as this pending login.
+      this._clearAuthState({ clearApiKey: true });
       const required = new MfaRequiredError(
         data.message_hi || data.message_hinglish
           || "Password sahi hai. Ab authenticator app ka code dalo.",
@@ -573,16 +867,14 @@ export class GharBaseClient {
     return this.completeMfaLogin(challengeToken, code, opts);
   }
 
+  /** Log out; local session/CSRF/user AND the API key are cleared
+   *  even if the server call fails (Audit4 M1). The server error
+   *  still propagates. setApiKey() re-enables key access. */
   async logout(opts = {}) {
     try {
       return await this._request("POST", "/api/v1/auth/logout", { ...opts });
     } finally {
-      // Local state is cleared even if the server call fails; the error
-      // still propagates so the caller knows the server session may live.
-      this._token = null;
-      this._cookies.clear();
-      this._csrfToken = null;
-      this.user = null;
+      this._clearAuthState({ clearApiKey: true });
     }
   }
 
@@ -597,7 +889,15 @@ export class GharBaseClient {
       if (data.csrf_token) this._csrfToken = data.csrf_token;
       if (data.user) this.user = data.user;
       const token = data.token ?? data.session_token ?? null;
-      if (token) this.setToken(token);
+      if (token) {
+        // A server token with ";" / whitespace would inject extra
+        // cookies into the jar; refuse it as a protocol violation.
+        try { this.setToken(token); } catch {
+          throw new ProtocolError(
+            "Server ka session token sahi shape me nahi hai / malformed session token in response",
+            { code: "bad_envelope", status: 200 });
+        }
+      }
     }
   }
 
@@ -819,21 +1119,27 @@ export class GharBaseClient {
    * Formula-safe CSV export (Task 103). Returns {blob, text,
    * filename, exportedRows, totalRows, truncated} — truncation
    * (10,000-row / 16 MiB caps) is reported, never silent.
-   * Hidden columns never exported to members.
+   * Hidden columns never exported to members. The body is held
+   * in memory under the maxResponseBytes cap (default 16 MiB,
+   * Audit4 M6); past it ProtocolError is thrown. There is no
+   * streaming-to-disk API in the JS SDK.
    */
   async exportCsv(table, opts = {}) {
     checkTableName(table);
-    const res = await this._rawFetch("GET",
+    const handle = await this._performFetch("GET",
       `/api/v1/tables/${table}/export.csv`, opts);
-    if (!res.ok) throw await this._errorFromResponse(res);
-    const blob = await res.blob();
+    const res = handle.res;
+    if (!res.ok) throw await this._errorFromResponse(handle);
+    const bytes = await handle.bytes();
+    const blob = new Blob([bytes],
+      { type: res.headers.get("content-type") ?? "text/csv" });
     const intHeader = (name) => {
       const v = Number.parseInt(res.headers.get(name), 10);
       return Number.isInteger(v) ? v : null;
     };
     return {
       blob,
-      text: (await blob.text()).replace(/^\uFEFF/, ""),
+      text: new TextDecoder().decode(bytes).replace(/^\uFEFF/, ""),
       filename: filenameFromDisposition(
         res.headers.get("content-disposition")) ?? `${table}.csv`,
       exportedRows: intHeader("x-gharbase-exported-rows"),
@@ -956,13 +1262,18 @@ export class GharBaseClient {
   /**
    * Download a file. Returns { blob, contentType, filename, size }.
    * In the browser: URL.createObjectURL(blob). In Node:
-   * Buffer.from(await blob.arrayBuffer()).
+   * Buffer.from(await blob.arrayBuffer()). Held in memory under
+   * the maxResponseBytes cap (default 16 MiB, Audit4 M6); past
+   * it ProtocolError is thrown. No streaming-to-disk API here.
    */
   async _downloadFile(id, opts = {}) {
-    const res = await this._rawFetch("GET",
+    const handle = await this._performFetch("GET",
       `/api/v1/files/${checkRowId(id)}`, opts);
-    if (!res.ok) throw await this._errorFromResponse(res);
-    const blob = await res.blob();
+    const res = handle.res;
+    if (!res.ok) throw await this._errorFromResponse(handle);
+    const bytes = await handle.bytes();
+    const blob = new Blob([bytes],
+      { type: res.headers.get("content-type") ?? "" });
     return {
       blob,
       contentType: res.headers.get("content-type"),
@@ -989,8 +1300,12 @@ export class GharBaseClient {
    *
    * Options: reconnect (default true), maxReconnects (default 10),
    * reconnectDelayMs (default 1000, doubles up to 30s; server `retry:`
-   * hint honoured), onError, onOpen. Auth/permission errors (401/403)
-   * are never retried — they end the subscription and reject `done`.
+   * hint honoured but clamped to 250..30000 ms, Audit4 M4),
+   * timeoutMs (connect/headers only — the stream itself is
+   * long-lived, M5; default the client timeoutMs),
+   * maxSseEventBytes (one line/event cap, M6), onError, onOpen.
+   * Auth/permission/protocol errors are never retried — they end
+   * the subscription and reject `done`.
    */
   subscribe(target, onEvent, options = {}) {
     if (typeof onEvent !== "function") {
@@ -1006,7 +1321,19 @@ export class GharBaseClient {
     const {
       reconnect = true, maxReconnects = 10, reconnectDelayMs = 1000,
       onError = null, onOpen = null, signal: outerSignal = null,
+      timeoutMs = undefined, maxSseEventBytes = undefined,
     } = options;
+    if (typeof reconnectDelayMs !== "number"
+        || !Number.isFinite(reconnectDelayMs) || reconnectDelayMs < 0) {
+      throw new ValidationError(
+        "reconnectDelayMs 0 ya positive number ho / reconnectDelayMs must be a non-negative finite number",
+        { code: "invalid_subscribe" });
+    }
+    const connectTimeoutMs = timeoutMs === undefined
+      ? this._timeoutMs : checkTimeoutMs(timeoutMs);
+    const sseCap = maxSseEventBytes === undefined
+      ? this._maxSseEventBytes
+      : checkCap(maxSseEventBytes, "maxSseEventBytes");
 
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort(outerSignal?.reason);
@@ -1020,22 +1347,29 @@ export class GharBaseClient {
 
     const run = async () => {
       let attempt = 0;
-      let delay = reconnectDelayMs;
+      let delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
       for (;;) {
+        let handle = null;
         try {
           const headers = { Accept: "text/event-stream" };
           if (lastEventId !== null) headers["Last-Event-ID"] = lastEventId;
-          const res = await this._rawFetch("GET", "/api/v1/events",
-            { query, headers, signal: controller.signal, timeoutMs: 0 });
-          if (!res.ok) throw await this._errorFromResponse(res);
+          handle = await this._performFetch("GET", "/api/v1/events",
+            { query, headers, signal: controller.signal,
+              timeoutMs: connectTimeoutMs });
+          const res = handle.res;
+          if (!res.ok) throw await this._errorFromResponse(handle);
           if (!res.body) {
+            handle.finish();
             throw new ProtocolError("Realtime stream khali hai / empty realtime stream",
               { code: "empty_stream", status: res.status });
           }
+          // Headers accepted: timeout stops here, stream is
+          // long-lived; close()/outer signal still abort it (M5).
+          handle.headersDone();
           attempt = 0;
-          delay = reconnectDelayMs;
+          delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
           onOpen?.();
-          const parser = new SSEParser();
+          const parser = new SSEParser({ maxEventBytes: sseCap });
           const decoder = new TextDecoder();
           let firstChunk = true;
           for await (const chunk of res.body) {
@@ -1044,12 +1378,13 @@ export class GharBaseClient {
             if (firstChunk) { text = text.replace(/^\uFEFF/, ""); firstChunk = false; }
             for (const ev of parser.push(text)) {
               if (ev.id !== null) lastEventId = ev.id;
-              if (ev.retry !== null) delay = ev.retry;
+              if (ev.retry !== null) delay = clampSseRetry(ev.retry);
               onEvent(ev);
             }
           }
           for (const ev of parser.end()) {
             if (ev.id !== null) lastEventId = ev.id;
+            if (ev.retry !== null) delay = clampSseRetry(ev.retry);
             onEvent(ev);
           }
           if (closed || controller.signal.aborted) return;
@@ -1058,16 +1393,19 @@ export class GharBaseClient {
         } catch (err) {
           if (closed || controller.signal.aborted) return;
           const fatal = err instanceof AuthError || err instanceof PermissionError
-            || err instanceof NotFoundError || err instanceof ValidationError;
+            || err instanceof NotFoundError || err instanceof ValidationError
+            || err instanceof ProtocolError
+            || err?.code === "redirect_refused"; // Audit4 H1: dobara try nahi
           if (fatal || !reconnect || attempt >= maxReconnects) throw err;
           attempt += 1;
           onError?.(err, attempt);
           await sleep(delay, controller.signal);
-          delay = Math.min(delay * 2, 30_000);
+          delay = Math.min(delay * 2, SSE_RETRY_MAX_MS);
+        } finally {
+          handle?.finish();
         }
       }
     };
-
     const done = run().finally(() => {
       if (outerSignal) outerSignal.removeEventListener("abort", onOuterAbort);
     });
@@ -1085,14 +1423,18 @@ export class GharBaseClient {
 
   // ---------------------------------------------------------- plumbing
 
-  async _request(method, path, { body, rawBody, query, headers, signal, timeoutMs } = {}) {
+  async _request(method, path,
+                 { body, rawBody, query, headers, signal, timeoutMs,
+                   maxResponseBytes } = {}) {
     const mutating = ["POST", "PATCH", "PUT", "DELETE"].includes(method)
       && path !== "/api/v1/auth/login"
       && path !== "/api/v1/auth/login/mfa" && path !== "/api/v1/setup";
     if (mutating) await this._ensureCsrf();
-    const res = await this._rawFetch(method, path,
-      { body, rawBody, query, headers, signal, timeoutMs });
-    const text = await res.text();
+    const handle = await this._performFetch(method, path,
+      { body, rawBody, query, headers, signal, timeoutMs, maxResponseBytes });
+    const res = handle.res;
+    // Body read stays under the timeout and the size cap (M5/M6).
+    const text = await handle.text();
     let payload = null;
     if (text) {
       try { payload = JSON.parse(text); } catch {
@@ -1117,36 +1459,151 @@ export class GharBaseClient {
         requestId: res.headers.get("x-request-id") });
   }
 
-  _storeCookies(headers) {
+  /**
+   * Cookie jar (Audit4 M2). Only gb_session / __Host-gb_session are
+   * stored, and only from 2xx responses (never 3xx or >=400).
+   * Expires (past = delete) and Max-Age (<=0 = delete, wins over
+   * Expires) are honoured; empty value deletes. __Host- is refused
+   * unless https + Secure + Path=/ + no Domain. Path and Secure
+   * are honoured when sending (see _cookieHeader).
+   */
+  _storeCookies(headers, status) {
+    if (!(status >= 200 && status < 300)) return;
+    const scheme = this._effectiveScheme();
+    const host = this._baseHost
+      ?? globalThis.location?.hostname ?? null;
+    const now = Date.now();
     for (const raw of parseSetCookies(headers)) {
-      const [first, ...attrs] = String(raw).split(";");
+      const [first, ...attrParts] = String(raw).split(";");
       const eq = first.indexOf("=");
       if (eq === -1) continue;
       const name = first.slice(0, eq).trim();
-      const value = first.slice(eq + 1).trim();
-      const expired = !value || attrs.some(
-        (a) => a.trim().toLowerCase().replace(/\s/g, "") === "max-age=0");
-      if (!name) continue;
-      if (expired) this._cookies.delete(name);
-      else this._cookies.set(name, value);
-      if (name === "gb_session" || name === "__Host-gb_session") {
-        this._token = expired ? null : value;
+      if (name !== SESSION_COOKIE && name !== HOST_SESSION_COOKIE) continue;
+      let value = first.slice(eq + 1).trim();
+      if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+        value = value.slice(1, -1);
       }
+      const attrs = new Map();
+      for (const part of attrParts) {
+        const aeq = part.indexOf("=");
+        const key = (aeq === -1 ? part : part.slice(0, aeq)).trim().toLowerCase();
+        if (key && !attrs.has(key)) {
+          attrs.set(key, aeq === -1 ? true : part.slice(aeq + 1).trim());
+        }
+      }
+      let expiresAt = null;
+      let deleteCookie = value === "";
+      const maxAgeRaw = attrs.get("max-age");
+      if (typeof maxAgeRaw === "string" && /^-?\d+$/.test(maxAgeRaw)) {
+        const maxAge = Number(maxAgeRaw);
+        if (maxAge <= 0) deleteCookie = true;
+        else expiresAt = Math.min(now + maxAge * 1000, 8.64e15);
+      } else if (typeof attrs.get("expires") === "string") {
+        const when = Date.parse(attrs.get("expires"));
+        if (!Number.isNaN(when)) {
+          if (when <= now) deleteCookie = true;
+          else expiresAt = when;
+        }
+      }
+      if (deleteCookie) {
+        this._cookies.delete(name);
+        continue;
+      }
+      // Malformed values never enter the jar (injection guard).
+      if (/[;\s\u0000-\u001f\u007f]/.test(value)) continue;
+      const pathAttr = attrs.get("path");
+      const path = typeof pathAttr === "string" && pathAttr.startsWith("/")
+        ? pathAttr : "/";
+      const secure = attrs.has("secure");
+      let domain = null;
+      const domainAttr = attrs.get("domain");
+      if (typeof domainAttr === "string" && domainAttr) {
+        domain = domainAttr.toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+        if (name === HOST_SESSION_COOKIE) continue; // __Host- forbids Domain
+        if (host) {
+          const h = String(host).toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+          const ipLike = /^[\d.]+$/.test(h) || h.includes(":");
+          if (ipLike ? h !== domain
+                     : !(h === domain || h.endsWith(`.${domain}`))) {
+            continue; // Domain does not cover this host: refuse
+          }
+        }
+      }
+      if (name === HOST_SESSION_COOKIE
+          && (scheme !== "https" || !secure || path !== "/")) {
+        continue; // __Host- over http / without Secure / Path!=/ : refuse
+      }
+      this._cookies.set(name, { value, path, secure, domain, expiresAt });
     }
   }
 
-  async _errorFromResponse(res) {
-    let payload = null;
-    try { payload = JSON.parse(await res.text()); } catch { /* not JSON */ }
-    return errorFromEnvelope(res.status, payload?.error ?? null, res.headers);
+  /**
+   * Cookie header for one request path, or null. At most one
+   * session cookie is sent (canonical, Audit4 M2): on https only
+   * __Host- when eligible, on http only the plain name. Secure
+   * plain cookies go over https, plus http loopback (browser
+   * secure-context behaviour); __Host- never goes over http.
+   */
+  _cookieHeader(requestPath) {
+    this._pruneCookies();
+    if (!this._cookies.size) return null;
+    const scheme = this._effectiveScheme();
+    const host = this._baseHost
+      ?? globalThis.location?.hostname ?? null;
+    const eligible = (name) => {
+      const entry = this._cookies.get(name);
+      if (!entry) return null;
+      if (!cookiePathMatches(entry.path, requestPath)) return null;
+      if (entry.domain && host) {
+        const h = String(host).toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+        if (!(h === entry.domain || h.endsWith(`.${entry.domain}`))) return null;
+      }
+      if (name === HOST_SESSION_COOKIE) {
+        return scheme === "https" ? entry : null;
+      }
+      if (entry.secure && scheme !== "https"
+          && !(scheme === "http" && host && isLoopbackHost(host))) {
+        return null;
+      }
+      return entry;
+    };
+    if (scheme === "https") {
+      const hostEntry = eligible(HOST_SESSION_COOKIE);
+      if (hostEntry) return `${HOST_SESSION_COOKIE}=${hostEntry.value}`;
+    }
+    const plain = eligible(SESSION_COOKIE);
+    return plain ? `${SESSION_COOKIE}=${plain.value}` : null;
   }
 
-  async _rawFetch(method, path, { body, rawBody, query, headers = {}, signal, timeoutMs } = {}) {
+  async _errorFromResponse(handle) {
+    // Error bodies are capped + timeout-bound like any body (M5/M6);
+    // an over-cap error body surfaces as ProtocolError.
+    const text = await handle.text();
+    let payload = null;
+    try { payload = JSON.parse(text); } catch { /* not JSON */ }
+    return errorFromEnvelope(handle.res.status,
+      payload?.error ?? null, handle.res.headers);
+  }
+
+  /**
+   * One HTTP exchange. Returns a handle whose text()/bytes() read
+   * the body under the SAME timeout that bounded connect/headers
+   * (Audit4 M5) and under the response-size cap (M6). For SSE the
+   * caller instead calls headersDone() once headers are accepted
+   * (timeout stops; the stream is long-lived) and finish() when
+   * the stream ends. Caller aborts pass through untouched;
+   * our timeout becomes TimeoutError. A timeout does not prove a
+   * write was not committed — check before retrying (no
+   * idempotency key exists).
+   */
+  async _performFetch(method, path,
+                      { body, rawBody, query, headers = {}, signal,
+                        timeoutMs, maxResponseBytes } = {}) {
     const url = this.baseUrl + path + buildQuery(query);
     const finalHeaders = { Accept: "application/json", ...this._extraHeaders, ...headers };
-    if (this._cookies.size && !hasHeader(finalHeaders, "cookie")) {
-      finalHeaders.Cookie = [...this._cookies.entries()]
-        .map(([k, v]) => `${k}=${v}`).join("; ");
+    const cookie = this._cookieHeader(path);
+    if (cookie && !hasHeader(finalHeaders, "cookie")) {
+      finalHeaders.Cookie = cookie;
     }
     // Task 41 merge: server accepts keys ONLY as Authorization: Bearer
     // and ONLY on table routes (else 403 api_key_not_allowed_here).
@@ -1171,50 +1628,171 @@ export class GharBaseClient {
       payload = JSON.stringify(body);
     }
 
-    const limit = timeoutMs ?? this._timeoutMs;
-    let timer = null;
+    const limit = checkTimeoutMs(timeoutMs ?? this._timeoutMs);
+    const defaultCap = maxResponseBytes === undefined
+      ? this._maxResponseBytes
+      : checkCap(maxResponseBytes, "maxResponseBytes");
+    const controller = new AbortController();
     let timedOut = false;
-    let effectiveSignal = signal;
-    if (limit > 0) {
-      const controller = new AbortController();
-      const onAbort = () => controller.abort(signal?.reason);
-      if (signal) {
-        if (signal.aborted) controller.abort(signal.reason);
-        else signal.addEventListener("abort", onAbort, { once: true });
-      }
-      timer = setTimeout(() => { timedOut = true; controller.abort(); }, limit);
-      effectiveSignal = controller.signal;
-      effectiveSignal.addEventListener("abort",
-        () => signal?.removeEventListener("abort", onAbort), { once: true });
+    let timer = null;
+    const onAbort = () => controller.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) controller.abort(signal.reason);
+      else signal.addEventListener("abort", onAbort, { once: true });
     }
+    if (limit > 0) {
+      timer = setTimeout(() => { timedOut = true; controller.abort(); }, limit);
+    }
+    const abortPromise = new Promise((_, reject) => {
+      if (controller.signal.aborted) reject(controller.signal.reason);
+      else controller.signal.addEventListener(
+        "abort", () => reject(controller.signal.reason), { once: true });
+    });
+    abortPromise.catch(() => {}); // race() still observes the rejection
+    const race = (promise) => Promise.race([promise, abortPromise]);
+    const mapError = (err) => {
+      if (timedOut) {
+        return new TimeoutError(
+          `Server ne ${limit}ms me jawab nahi diya / request timed out after ${limit}ms`,
+          { code: "timeout", cause: err });
+      }
+      if (signal?.aborted) return err; // caller's own abort: untouched
+      if (err?.name === "AbortError") return err;
+      if (err instanceof GharBaseError) return err;
+      return new NetworkError(
+        "Server se sampark nahi ho paya / could not reach the GharBase server",
+        { code: "network_error", cause: err });
+    };
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      signal?.removeEventListener?.("abort", onAbort);
+    };
+    const headersDone = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
 
+    let res;
     try {
-      const res = await this._fetch(url, {
+      res = await race(this._fetch(url, {
         method,
         headers: finalHeaders,
         body: payload,
         credentials: this._credentials,
-        signal: effectiveSignal,
-      });
-      this._storeCookies(res.headers);
-      return res;
+        // Audit4 H1: kabhi redirect follow mat karo — 307/308 body
+        // (login password samet) aur cookie/CSRF dusre origin ko
+        // bhej deta hai. Server API ka koi sahi redirect nahi hai.
+        redirect: "manual",
+        signal: controller.signal,
+      }));
     } catch (err) {
-      if (timedOut) {
-        throw new TimeoutError(
-          `Server ne ${limit}ms me jawab nahi diya / request timed out after ${limit}ms`,
-          { code: "timeout", cause: err });
-      }
-      if (signal?.aborted) throw err; // caller's own abort: pass through untouched
-      if (err?.name === "AbortError") throw err;
-      throw new NetworkError(
-        "Server se sampark nahi ho paya / could not reach the GharBase server",
-        { code: "network_error", cause: err });
-    } finally {
-      if (timer) clearTimeout(timer);
+      finish();
+      throw mapError(err);
     }
+    if (res.type === "opaqueredirect"
+        || (res.status >= 300 && res.status < 400)) {
+      // 3xx cookies kabhi store nahi (H1+M2): _storeCookies se pehle roko.
+      try { await res.body?.cancel(); } catch { /* ignore */ }
+      finish();
+      throw new ProtocolError(
+        "Server ne redirect bheja; suraksha ke liye roka gaya / "
+        + "server sent a redirect; refused for safety",
+        { code: "redirect_refused", status: res.status,
+          requestId: res.headers?.get?.("x-request-id") });
+    }
+    this._storeCookies(res.headers, res.status);
+
+    const tooLarge = (cap) => new ProtocolError(
+      `Server ka jawab bahut bada hai (>${cap} bytes) / response body ` +
+      `exceeds the ${cap}-byte cap (maxResponseBytes)`,
+      { code: "response_too_large", status: res.status,
+        requestId: res.headers?.get?.("x-request-id") ?? null });
+
+    const readBytes = async (capOverride) => {
+      const cap = capOverride === undefined
+        ? defaultCap : checkCap(capOverride, "maxResponseBytes");
+      try {
+        const declared = Number.parseInt(
+          res.headers?.get?.("content-length"), 10);
+        if (Number.isInteger(declared) && declared > cap) {
+          try { await res.body?.cancel?.(); } catch { /* best effort */ }
+          throw tooLarge(cap);
+        }
+        const chunks = [];
+        let total = 0;
+        const take = (chunk) => {
+          const bytes = chunk instanceof Uint8Array ? chunk
+            : typeof chunk === "string" ? new TextEncoder().encode(chunk)
+            : chunk instanceof ArrayBuffer ? new Uint8Array(chunk)
+            : ArrayBuffer.isView(chunk)
+              ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+              : new Uint8Array(chunk ?? []);
+          total += bytes.byteLength;
+          if (total > cap) throw tooLarge(cap);
+          chunks.push(bytes);
+        };
+        if (res.body && typeof res.body.getReader === "function") {
+          const reader = res.body.getReader();
+          try {
+            for (;;) {
+              const { done, value } = await race(reader.read());
+              if (done) break;
+              if (value !== undefined) take(value);
+            }
+          } catch (err) {
+            try { await reader.cancel(); } catch { /* best effort */ }
+            throw err;
+          } finally {
+            try { reader.releaseLock(); } catch { /* already released */ }
+          }
+        } else if (res.body && typeof res.body[Symbol.asyncIterator] === "function") {
+          const iterator = res.body[Symbol.asyncIterator]();
+          for (;;) {
+            const { done, value } = await race(iterator.next());
+            if (done) break;
+            if (value !== undefined) take(value);
+          }
+        } else if (typeof res.arrayBuffer === "function") {
+          take(await race(res.arrayBuffer()));
+        } else if (typeof res.text === "function") {
+          take(await race(res.text()));
+        } else if (typeof res.blob === "function") {
+          take(await race((await race(res.blob())).arrayBuffer()));
+        }
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          out.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        return out;
+      } catch (err) {
+        throw mapError(err);
+      } finally {
+        finish();
+      }
+    };
+
+    return {
+      res,
+      status: res.status,
+      ok: res.ok,
+      headers: res.headers,
+      bytes: readBytes,
+      async text(capOverride) {
+        return new TextDecoder().decode(await readBytes(capOverride));
+      },
+      headersDone,
+      finish,
+      mapError,
+      race,
+    };
   }
 }
-
 // Node cookie jar: capture Set-Cookie (browser hides it; there the
 // HttpOnly cookie rides via credentials:"include" instead).
 function parseSetCookies(headers) {

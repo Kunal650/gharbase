@@ -16,13 +16,19 @@ column:op:JSON-value filters). Server contract is the source of truth.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
+import math
 import os
 import re
+import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 from .errors import (
@@ -36,6 +42,127 @@ _TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _FILTER_OPS = {"eq", "ne", "gt", "gte", "lt", "lte", "contains", "search",
                "search_hi", "in", "is_null"}
 _MAX_LIMIT = 100  # Task 12 hard clamp
+
+#: Default cap for one buffered response body (Audit4 M6).
+DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+#: Default cap for one buffered SSE line/event (Audit4 M6).
+DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024
+#: Server SSE ``retry:`` hints are clamped into this range (M4).
+SSE_RETRY_MIN_MS = 250
+SSE_RETRY_MAX_MS = 30_000
+
+
+def clamp_sse_retry(ms) -> int:
+    """Clamp a server SSE retry hint to 250..30000 ms (Audit4 M4)."""
+    return max(SSE_RETRY_MIN_MS, min(SSE_RETRY_MAX_MS, int(ms)))
+
+
+def _check_cap(value, name) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValidationError(
+            f"{name} positive int (bytes) hona chahiye / "
+            f"{name} must be a positive integer byte cap")
+    return value
+
+
+def _check_timeout(value, name="timeout") -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value <= 0:
+        raise ValidationError(
+            f"{name} positive number hona chahiye / "
+            f"{name} must be a positive finite number of seconds")
+    return float(value)
+
+
+def _is_loopback_host(hostname) -> bool:
+    """Loopback per Audit4 M3: localhost, 127.0.0.0/8, ::1."""
+    host = str(hostname).strip().lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _parse_base_url(base_url):
+    """Validate base_url (Audit4 M3); return (origin, scheme, host).
+
+    Must be an http(s) ORIGIN: host present, no userinfo, no query,
+    no fragment, path empty or "/" only. Plain http is refused for
+    non-loopback hosts. Errors never echo the raw value, so
+    userinfo can never leak into logs/repr.
+    """
+    def bad(why):
+        return ValidationError(
+            f"base_url sahi nahi hai ({why}) / base_url must be an "
+            f"http(s) origin like 'https://example.com' or "
+            f"'http://127.0.0.1:8765' — no userinfo, query, "
+            f"fragment or path")
+    if not isinstance(base_url, str) or not base_url:
+        raise bad("string chahiye")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+           for ch in base_url) or "\\" in base_url:
+        raise bad("whitespace/control/backslash")
+    if "?" in base_url or "#" in base_url:
+        raise bad("query/fragment nahi chalega")
+    parsed = urllib.parse.urlsplit(base_url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise bad("sirf http/https chalega")
+    if "@" in parsed.netloc or parsed.username or parsed.password:
+        raise bad("userinfo (user:password@) nahi chalega")
+    try:
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise bad("host/port sahi nahi hai") from None
+    if not host:
+        raise bad("host khali hai")
+    if "%" in host:
+        raise bad("host sahi nahi hai")
+    if parsed.path.strip("/"):
+        raise bad("path nahi chalega")
+    if scheme == "http" and not _is_loopback_host(host):
+        raise ValidationError(
+            f"base_url http://{host} loopback nahi hai — password/"
+            f"session/API key cleartext jayenge. https use karo, ya "
+            f"server isi machine par hai to http://127.0.0.1 / "
+            f"http://localhost / http://[::1] use karo / plain http "
+            f"is loopback-only; use https for {host}")
+    host_display = f"[{host}]" if ":" in host else host
+    origin = f"{scheme}://{host_display}"
+    if port is not None:
+        origin += f":{port}"
+    return origin, scheme, host
+
+
+def _check_secret_value(value, what) -> str:
+    """Token/API-key values must not inject cookies/headers (M2):
+    no ';', whitespace or control characters."""
+    if not isinstance(value, str) or not value or any(
+            ch == ";" or ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+            for ch in value):
+        raise ValidationError(
+            f"{what} khali nahi ho sakta aur usme ';' ya whitespace "
+            f"nahi chalega / {what} must be a non-empty string "
+            f"without ';' or whitespace")
+    return value
+
+
+_COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+
+
+def _cookie_path_matches(cookie_path, request_path) -> bool:
+    """RFC 6265 path-match: /admin matches /admin/x, not /administrator."""
+    if not cookie_path or cookie_path == "/":
+        return True
+    if request_path == cookie_path:
+        return True
+    return request_path.startswith(cookie_path) and (
+        cookie_path.endswith("/")
+        or request_path[len(cookie_path)] == "/")
+
 
 
 @dataclass
@@ -72,6 +199,20 @@ def _check_pagination(limit, offset):
         raise ValidationError(f"offset must be a non-negative int, got {offset!r}")
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Audit4 H1: redirects kabhi follow mat karo.
+
+    urllib ka default handler 301/302/303 par Cookie, Bearer API
+    key aur X-CSRF-Token dusre origin ko bhej deta tha. None
+    return karne se urllib HTTPError uthata hai, jise _open
+    typed ProtocolError (redirect_refused) mein badalta hai.
+    Server API ka koi sahi redirect nahi hai.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class GharBaseClient:
     """Client for one GharBase server (single origin).
 
@@ -88,30 +229,129 @@ class GharBaseClient:
     ``/auth/me`` before the first mutation). ``api_key=`` is sent as
     ``Authorization: Bearer <key>`` on table routes only (Task 33
     server contract; scopes enforced, other routes answer 403).
+    ``logout()`` and an MFA-required login clear the API key too
+    (Audit4 M1) — call ``set_api_key()`` to re-enable it.
+    ``base_url`` must be an http(s) origin (no userinfo/query/
+    fragment/path); plain http is loopback-only (M3). ``timeout``
+    is an overall deadline for connect + headers + the whole
+    non-SSE body (M5); a timeout does NOT mean a write was not
+    committed — check before retrying, there is no idempotency
+    key. Bodies are capped (``max_response_bytes``, default
+    16 MiB) and one SSE line/event at ``max_sse_event_bytes``
+    (default 1 MiB) (M6).
     """
 
     def __init__(self, base_url: str, *, timeout: float = 15.0,
                  session_token: Optional[str] = None,
                  session_cookie: str = "gb_session",
                  api_key: Optional[str] = None,
-                 language: str = "hi"):
-        parsed = urllib.parse.urlsplit(base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                 language: str = "hi",
+                 max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+                 max_sse_event_bytes: int = DEFAULT_MAX_SSE_EVENT_BYTES):
+        # Audit4 M3: origin only, http loopback-only, no userinfo
+        # ever stored (so repr/errors cannot leak it).
+        self.base_url, self._scheme, self._host = _parse_base_url(base_url)
+        self.timeout = _check_timeout(timeout)
+        self.max_response_bytes = _check_cap(
+            max_response_bytes, "max_response_bytes")
+        self.max_sse_event_bytes = _check_cap(
+            max_sse_event_bytes, "max_sse_event_bytes")
+        if not isinstance(session_cookie, str) \
+                or not _COOKIE_NAME_RE.match(session_cookie):
             raise ValidationError(
-                f"base_url must be http(s)://host[:port], got {base_url!r}")
-        self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
-        self.session_cookie = session_cookie
-        self.api_key = api_key
+                "session_cookie sahi cookie naam hona chahiye / "
+                "session_cookie must be a valid cookie name")
+        # Accept either the plain name or its __Host- variant; the
+        # jar only ever stores these two names (Audit4 M2).
+        plain = session_cookie[len("__Host-"):] \
+            if session_cookie.startswith("__Host-") else session_cookie
+        self.session_cookie = plain
+        self._host_session_cookie = "__Host-" + plain
+        self.api_key = None if not api_key else _check_secret_value(
+            api_key, "api_key")
+        if not isinstance(language, str) or any(
+                ord(ch) < 0x20 or ord(ch) == 0x7f for ch in language):
+            raise ValidationError("language sahi nahi hai")
         self.language = language
-        self._cookies: Dict[str, str] = {}
+        # name -> {value, path, secure, domain, expires_at}
+        self._cookies: Dict[str, dict] = {}
         self._csrf_token: Optional[str] = None
         self.user: Optional[dict] = None
-        if session_token:
-            self._cookies[session_cookie] = session_token
-        self._opener = urllib.request.build_opener()
+        if session_token is not None:
+            self.set_session_token(session_token)
+        self._opener = urllib.request.build_opener(
+            _NoRedirectHandler())
+
+    # -- credential setters (Audit4 M1/M2) -----------------------------
+
+    def set_api_key(self, api_key: Optional[str]) -> None:
+        """Set/replace the table-route API key; None/"" clears it."""
+        self.api_key = None if not api_key else _check_secret_value(
+            api_key, "api_key")
+
+    def clear_api_key(self) -> None:
+        """Drop the API key: table requests send no Authorization
+        after this (also done by logout()/MFA-required login)."""
+        self.api_key = None
+
+    def set_session_token(self, token: Optional[str]) -> None:
+        """Resume/replace the session token (plain cookie, Path=/).
+        None/"" clears both session cookie names. Values with ';'
+        or whitespace are rejected (cookie injection, M2)."""
+        if not token:
+            self._cookies.pop(self.session_cookie, None)
+            self._cookies.pop(self._host_session_cookie, None)
+            return
+        _check_secret_value(token, "session_token")
+        self._cookies.pop(self._host_session_cookie, None)
+        self._cookies[self.session_cookie] = {
+            "value": token, "path": "/", "secure": False,
+            "domain": None, "expires_at": None}
 
     # -- plumbing ------------------------------------------------------
+
+    def _prune_cookies(self):
+        now = time.time()
+        for name in [n for n, e in self._cookies.items()
+                     if e["expires_at"] is not None
+                     and e["expires_at"] <= now]:
+            del self._cookies[name]
+
+    def _cookie_header(self, request_path):
+        """At most one session cookie (canonical, Audit4 M2): on
+        https only __Host- when eligible, on http only the plain
+        name. Path/Secure/Domain/Expires honoured; Secure plain
+        cookies also go over http loopback, __Host- never http."""
+        self._prune_cookies()
+        if not self._cookies:
+            return None
+
+        def eligible(name):
+            entry = self._cookies.get(name)
+            if entry is None:
+                return None
+            if not _cookie_path_matches(entry["path"], request_path):
+                return None
+            domain = entry["domain"]
+            if domain and not (self._host == domain
+                               or self._host.endswith("." + domain)):
+                return None
+            if name == self._host_session_cookie:
+                return entry if self._scheme == "https" else None
+            if entry["secure"] and self._scheme != "https" \
+                    and not (self._scheme == "http"
+                             and _is_loopback_host(self._host)):
+                return None
+            return entry
+
+        if self._scheme == "https":
+            entry = eligible(self._host_session_cookie)
+            if entry is not None:
+                return f"{self._host_session_cookie}={entry['value']}"
+        entry = eligible(self.session_cookie)
+        if entry is not None:
+            return f"{self.session_cookie}={entry['value']}"
+        return None
 
     def _headers(self, extra=None, path=""):
         headers = {
@@ -119,13 +359,16 @@ class GharBaseClient:
             "Accept-Language": self.language,
             "User-Agent": f"GharBase-Python-SDK/{__version__}",
         }
-        if self._cookies:
-            headers["Cookie"] = "; ".join(
-                f"{k}={v}" for k, v in self._cookies.items())
+        cookie = self._cookie_header(path or "/")
+        if cookie:
+            headers["Cookie"] = cookie
         # Task 41 merge: the wired server (Task 33) accepts keys ONLY as
-        # Authorization: Bearer <redacted> and ONLY on table routes -- sending
+        # Authorization: Bearer and ONLY on table routes -- sending
         # it elsewhere earns 403 api_key_not_allowed_here, so scope it.
         if self.api_key and path.startswith("/api/v1/tables"):
+            # Re-validate: api_key is a public attribute and may
+            # have been assigned directly after construction.
+            _check_secret_value(self.api_key, "api_key")
             headers["Authorization"] = f"Bearer {self.api_key}"
         if self._csrf_token:
             headers["X-CSRF-Token"] = self._csrf_token
@@ -133,32 +376,218 @@ class GharBaseClient:
             headers.update(extra)
         return headers
 
-    def _store_cookies(self, headers):
+    def _store_cookies(self, headers, status):
+        """Cookie jar (Audit4 M2): only the session cookie name and
+        its __Host- variant, only from 2xx responses (never 3xx or
+        >=400). Expires/Max-Age honoured (past/<=0/empty deletes);
+        __Host- refused unless https + Secure + Path=/ + no Domain;
+        Path/Secure honoured when sending."""
+        if not (200 <= status < 300):
+            return
+        now = time.time()
         for raw in headers.get_all("Set-Cookie") or []:
-            first, _, attrs = raw.partition(";")
+            first, _, attr_text = raw.partition(";")
             name, _, value = first.partition("=")
             name, value = name.strip(), value.strip()
-            if not name:
+            if name not in (self.session_cookie,
+                            self._host_session_cookie):
                 continue
-            expired = not value or "max-age=0" in attrs.lower().replace(" ", "")
-            if expired:
+            if len(value) >= 2 and value.startswith('"') \
+                    and value.endswith('"'):
+                value = value[1:-1]
+            attrs = {}
+            for part in attr_text.split(";"):
+                key, _, attr_value = part.partition("=")
+                key = key.strip().lower()
+                if key and key not in attrs:
+                    attrs[key] = attr_value.strip() if _ else True
+            expires_at = None
+            delete = value == ""
+            max_age = attrs.get("max-age")
+            if isinstance(max_age, str) \
+                    and re.fullmatch(r"-?\d+", max_age):
+                if max_age.startswith("-") or max_age.strip("0") == "":
+                    delete = True
+                elif len(max_age) > 12:
+                    expires_at = now + 10 ** 12  # effectively permanent
+                else:
+                    expires_at = now + int(max_age)
+            elif isinstance(attrs.get("expires"), str):
+                try:
+                    when = parsedate_to_datetime(attrs["expires"])
+                    stamp = when.replace(
+                        tzinfo=when.tzinfo or timezone.utc).timestamp() \
+                        if when is not None else None
+                except (TypeError, ValueError, OverflowError, OSError):
+                    stamp = None
+                if stamp is not None:
+                    if stamp <= now:
+                        delete = True
+                    else:
+                        expires_at = stamp
+            if delete:
                 self._cookies.pop(name, None)
-            else:
-                self._cookies[name] = value
+                continue
+            try:
+                _check_secret_value(value, "session cookie")
+            except ValidationError:
+                continue  # malformed value never enters the jar
+            path_attr = attrs.get("path")
+            path = path_attr if isinstance(path_attr, str) \
+                and path_attr.startswith("/") else "/"
+            secure = "secure" in attrs
+            domain = None
+            domain_attr = attrs.get("domain")
+            if isinstance(domain_attr, str) and domain_attr:
+                domain = domain_attr.lower().lstrip(".").rstrip(".")
+                if name == self._host_session_cookie:
+                    continue  # __Host- forbids Domain
+                try:
+                    ipaddress.ip_address(self._host)
+                    ip_like = True
+                except ValueError:
+                    ip_like = False
+                if ip_like:
+                    if self._host != domain:
+                        continue
+                elif not (self._host == domain
+                          or self._host.endswith("." + domain)):
+                    continue  # Domain does not cover this host
+            if name == self._host_session_cookie and (
+                    self._scheme != "https" or not secure
+                    or path != "/"):
+                continue  # __Host- over http / no Secure / Path!=/
+            self._cookies[name] = {
+                "value": value, "path": path, "secure": secure,
+                "domain": domain, "expires_at": expires_at}
+
+    @staticmethod
+    def _set_socket_timeout(response, seconds):
+        """Best-effort: reach the socket under urllib's wrappers."""
+        candidates = [response, getattr(response, "fp", None),
+                      getattr(getattr(response, "fp", None), "raw", None)]
+        for obj in candidates:
+            sock = getattr(obj, "_sock", None) if obj is not None else None
+            if sock is not None and hasattr(sock, "settimeout"):
+                try:
+                    sock.settimeout(seconds)
+                    return True
+                except OSError:
+                    return False
+        return False
 
     def _open(self, request, timeout=None):
+        """Open one request; return (response, deadline).
+
+        ``timeout`` (default: client timeout) is the overall
+        budget for connect + headers + body (Audit4 M5); the
+        deadline is handed to _read_capped for the body phase.
+        Cookies are stored only from 2xx responses (M2) — an
+        HTTPError (>=400) stores nothing. Redirects are never
+        followed (Audit4 H1): any 3xx raises ProtocolError
+        (code="redirect_refused") and its cookies are not stored.
+        """
+        budget = self.timeout if timeout is None \
+            else _check_timeout(timeout)
+        deadline = time.monotonic() + budget
         try:
-            response = self._opener.open(
-                request, timeout=self.timeout if timeout is None else timeout)
+            response = self._opener.open(request, timeout=budget)
         except urllib.error.HTTPError as exc:
-            self._store_cookies(exc.headers)
-            return exc  # HTTPError is also a readable response
+            if 300 <= exc.code < 400:
+                exc.close()
+                raise ProtocolError(
+                    "Server ne redirect bheja; suraksha ke liye roka "
+                    "gaya / server sent a redirect; refused for safety",
+                    code="redirect_refused", status=exc.code) from exc
+            self._store_cookies(exc.headers, exc.code)
+            return exc, deadline  # HTTPError is also a readable response
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise NetworkError(
                 f"GharBase server tak nahi pahunch paye / cannot reach "
-                f"{self.base_url}: {exc}") from exc
-        self._store_cookies(response.headers)
-        return response
+                f"{self.base_url}: {exc}",
+                code="timeout" if time.monotonic() >= deadline
+                else "network_error") from exc
+        if 300 <= response.getcode() < 400:
+            response.close()
+            raise ProtocolError(
+                "Server ne redirect bheja; suraksha ke liye roka gaya "
+                "/ server sent a redirect; refused for safety",
+                code="redirect_refused", status=response.getcode())
+        self._store_cookies(response.headers, response.getcode())
+        if time.monotonic() >= deadline:
+            response.close()
+            raise NetworkError(
+                f"Server ne {budget}s me jawab nahi diya / request "
+                f"timed out after {budget}s", code="timeout")
+        return response, deadline
+
+    def _read_capped(self, response, deadline, cap=None):
+        """Read a whole non-SSE body under the overall deadline
+        (drip-feed cannot exceed it, M5) and the size cap (M6).
+        Over-cap raises ProtocolError; deadline raises
+        NetworkError(code="timeout"). Closes the response."""
+        cap = self.max_response_bytes if cap is None \
+            else _check_cap(cap, "max_response_bytes")
+        status = response.getcode()
+        try:
+            declared = response.headers.get("Content-Length")
+            try:
+                declared = int(declared) if declared is not None else None
+            except (TypeError, ValueError):
+                declared = None
+            if declared is not None and declared > cap:
+                raise ProtocolError(
+                    f"Server ka jawab bahut bada hai (>{cap} bytes) / "
+                    f"response body exceeds the {cap}-byte cap "
+                    f"(max_response_bytes)",
+                    code="response_too_large", status=status)
+            chunks, total = [], 0
+            read_chunk = getattr(response, "read1", None) or response.read
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise NetworkError(
+                        "Server ne samay par jawab pura nahi diya / "
+                        "response body did not finish within the "
+                        "timeout", code="timeout", status=status)
+                # Per-read socket timeout = time left, so a silent
+                # drip cannot stretch past the deadline either.
+                self._set_socket_timeout(response, remaining)
+                try:
+                    chunk = read_chunk(65536)
+                except (TimeoutError, OSError) as exc:
+                    raise NetworkError(
+                        "Server ne samay par jawab pura nahi diya / "
+                        "response body did not finish within the "
+                        "timeout" if time.monotonic() >= deadline
+                        else "Server se sampark toot gaya / "
+                        "connection lost while reading the response",
+                        code="timeout"
+                        if time.monotonic() >= deadline
+                        else "network_error",
+                        status=status) from exc
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cap:
+                    raise ProtocolError(
+                        f"Server ka jawab bahut bada hai (>{cap} "
+                        f"bytes) / response body exceeds the "
+                        f"{cap}-byte cap (max_response_bytes)",
+                        code="response_too_large", status=status)
+                chunks.append(chunk)
+            return b"".join(chunks)
+        finally:
+            response.close()
+
+    def _error_from_body(self, raw, status, headers):
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+            error = payload.get("error") if isinstance(payload, dict) else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            error = {}
+        return error_from_envelope(
+            status, error, retry_after=self._retry_after(headers))
 
     @staticmethod
     def _retry_after(headers):
@@ -204,10 +633,10 @@ class GharBaseClient:
             headers["Content-Type"] = "application/json; charset=utf-8"
         request = urllib.request.Request(url, data=data, headers=headers,
                                          method=method)
-        response = self._open(request)
+        response, deadline = self._open(request)
         status = response.getcode()
-        raw = response.read()
-        response.close()
+        # Overall deadline + size cap cover the body (M5/M6).
+        raw = self._read_capped(response, deadline)
         if not raw:
             if 200 <= status < 300:
                 return None
@@ -255,10 +684,14 @@ class GharBaseClient:
                   "setup_token": setup_token})
         return data.get("user", data) if isinstance(data, dict) else data
 
-    def _clear_auth_state(self):
+    def _clear_auth_state(self, *, clear_api_key=False):
         self._cookies.clear()
         self._csrf_token = None
         self.user = None
+        # Audit4 M1: logout / MFA-pending must not leave the scoped
+        # API key working behind a "logged out" client.
+        if clear_api_key:
+            self.clear_api_key()
 
     @staticmethod
     def _check_mfa_code(code) -> str:
@@ -276,8 +709,10 @@ class GharBaseClient:
 
         MFA accounts (Task 92): the password step alone mints NO
         session. Without a code this raises ``MfaRequiredError``
-        (``.challenge_token``, ``.expires_at``; local auth state is
-        cleared so no stale session can be mistaken for this login)
+        (``.challenge_token``, ``.expires_at``; local auth state
+        AND any API key are cleared so no stale session/key can be
+        mistaken for this login — ``set_api_key()`` again after
+        MFA if key access is still wanted)
         and the caller finishes with ``complete_mfa_login()``.
         Or pass ``mfa_code=`` (TOTP/recovery code, used only if the
         server asks) or ``mfa_code_provider=`` — a callable receiving
@@ -307,9 +742,10 @@ class GharBaseClient:
                 raise ProtocolError(
                     "Server ne mfa_required bheja par challenge_token nahi",
                     status=200)
-            # No session was minted; drop any stale local auth so it
-            # cannot be mistaken for this pending login.
-            self._clear_auth_state()
+            # No session was minted; drop any stale local auth AND
+            # the API key (Audit4 M1) so neither can be mistaken
+            # for this pending login.
+            self._clear_auth_state(clear_api_key=True)
             required = MfaRequiredError(
                 data.get("message_hi") or data.get("message_hinglish")
                 or "Password sahi hai. Ab authenticator app ka code dalo.",
@@ -359,13 +795,13 @@ class GharBaseClient:
     login_mfa = complete_mfa_login
 
     def logout(self) -> None:
-        """Log out server-side and drop local cookies/CSRF (always)."""
+        """Log out server-side and drop local cookies/CSRF/user AND
+        the API key (always, even if the server call fails;
+        Audit4 M1). ``set_api_key()`` re-enables key access."""
         try:
             self._request_json("POST", "/api/v1/auth/logout", body={})
         finally:
-            self._cookies.clear()
-            self._csrf_token = None
-            self.user = None
+            self._clear_auth_state(clear_api_key=True)
 
     def me(self) -> dict:
         """Current logged-in user dict; raises AuthError if not logged
@@ -611,24 +1047,19 @@ class GharBaseClient:
         ``{"body": bytes, "text": str, "filename", "exported_rows",
         "total_rows", "truncated"}`` — truncation (10,000-row /
         16 MiB caps) is reported, never silent. Hidden columns are
-        never exported to members; owner-only rules apply."""
+        never exported to members; owner-only rules apply. The
+        body is held in memory under ``max_response_bytes``
+        (default 16 MiB, Audit4 M6); past it ProtocolError."""
         _check_table(table)
         path = f"/api/v1/tables/{table}/export.csv"
         request = urllib.request.Request(
             self.base_url + path, headers=self._headers(path=path),
             method="GET")
-        response = self._open(request)
-        status, raw = response.getcode(), response.read()
-        headers = response.headers
-        response.close()
+        response, deadline = self._open(request)
+        status, headers = response.getcode(), response.headers
+        raw = self._read_capped(response, deadline)
         if status >= 400:
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-                error = payload.get("error") if isinstance(payload, dict) else {}
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                error = {}
-            raise error_from_envelope(
-                status, error, retry_after=self._retry_after(headers))
+            raise self._error_from_body(raw, status, headers)
         def _int_header(name):
             try:
                 return int(headers.get(name))
@@ -754,12 +1185,13 @@ class GharBaseClient:
         url = self.base_url + "/api/v1/files?" + urllib.parse.urlencode(
             {"filename": safe_name})
         headers = self._headers(
-            {"Content-Type": "application/octet-stream"})
+            {"Content-Type": "application/octet-stream"},
+            path="/api/v1/files")
         request = urllib.request.Request(
             url, data=content, headers=headers, method="POST")
-        response = self._open(request)
-        status, raw = response.getcode(), response.read()
-        response.close()
+        response, deadline = self._open(request)
+        status = response.getcode()
+        raw = self._read_capped(response, deadline)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -792,31 +1224,99 @@ class GharBaseClient:
             data.setdefault("total", None)
         return data
 
-    def download_file(self, file_id) -> bytes:
-        """Raw bytes of one file (not an envelope response)."""
+    def _open_download(self, file_id):
         path = f"/api/v1/files/{_check_id(file_id, 'file id')}"
         request = urllib.request.Request(
-            self.base_url + path, headers=self._headers(), method="GET")
-        response = self._open(request)
-        status = response.getcode()
-        raw = response.read()
-        response.close()
+            self.base_url + path, headers=self._headers(path=path),
+            method="GET")
+        response, deadline = self._open(request)
+        status, headers = response.getcode(), response.headers
         if status >= 400:
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-                error = payload.get("error") if isinstance(payload, dict) else {}
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                error = {}
-            raise error_from_envelope(
-                status, error, retry_after=self._retry_after(response.headers))
-        return raw
+            raw = self._read_capped(response, deadline)
+            raise self._error_from_body(raw, status, headers)
+        return response, deadline
+
+    def download_file(self, file_id) -> bytes:
+        """Raw bytes of one file (not an envelope response), held
+        in memory under ``max_response_bytes`` (default 16 MiB,
+        Audit4 M6); past it ProtocolError. ``download_to`` streams
+        to disk under the same cap/deadline."""
+        response, deadline = self._open_download(file_id)
+        return self._read_capped(response, deadline)
 
     def download_to(self, file_id, dest: Union[str, os.PathLike]) -> str:
-        """Download into ``dest`` path; returns the path written."""
-        content = self.download_file(file_id)
-        with open(dest, "wb") as handle:
-            handle.write(content)
-        return os.fspath(dest)
+        """Stream a download into ``dest``; returns the path written.
+
+        Chunks go to a temp file in the destination directory and
+        are renamed into place only on success, so a cap/timeout/
+        network failure leaves no partial file at ``dest``. The
+        ``max_response_bytes`` cap and overall ``timeout`` deadline
+        still apply (Audit4 M5/M6)."""
+        dest_path = os.fspath(dest)
+        response, deadline = self._open_download(file_id)
+        status = response.getcode()
+        cap = self.max_response_bytes
+        dest_dir = os.path.dirname(os.path.abspath(dest_path))
+        tmp_path = None
+        try:
+            declared = response.headers.get("Content-Length")
+            try:
+                declared = int(declared) if declared is not None else None
+            except (TypeError, ValueError):
+                declared = None
+            if declared is not None and declared > cap:
+                raise ProtocolError(
+                    f"Server ka jawab bahut bada hai (>{cap} bytes) / "
+                    f"response body exceeds the {cap}-byte cap "
+                    f"(max_response_bytes)",
+                    code="response_too_large", status=status)
+            fd, tmp_path = tempfile.mkstemp(
+                dir=dest_dir, prefix=".gharbase-download-")
+            total = 0
+            read_chunk = getattr(response, "read1", None) or response.read
+            with os.fdopen(fd, "wb") as handle:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise NetworkError(
+                            "Server ne samay par jawab pura nahi diya / "
+                            "response body did not finish within the "
+                            "timeout", code="timeout", status=status)
+                    self._set_socket_timeout(response, remaining)
+                    try:
+                        chunk = read_chunk(65536)
+                    except (TimeoutError, OSError) as exc:
+                        raise NetworkError(
+                            "Server ne samay par jawab pura nahi diya / "
+                            "response body did not finish within the "
+                            "timeout"
+                            if time.monotonic() >= deadline else
+                            "Server se sampark toot gaya / connection "
+                            "lost while reading the response",
+                            code="timeout"
+                            if time.monotonic() >= deadline
+                            else "network_error",
+                            status=status) from exc
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > cap:
+                        raise ProtocolError(
+                            f"Server ka jawab bahut bada hai (>{cap} "
+                            f"bytes) / response body exceeds the "
+                            f"{cap}-byte cap (max_response_bytes)",
+                            code="response_too_large", status=status)
+                    handle.write(chunk)
+            os.replace(tmp_path, dest_path)
+            tmp_path = None
+            return dest_path
+        finally:
+            response.close()
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def delete_file(self, file_id) -> dict:
         """Delete one of my files; returns ``{"deleted": True, "id"}``."""
@@ -834,50 +1334,118 @@ class GharBaseClient:
         Events are ``row.created`` / ``row.updated`` / ``row.deleted``
         with ``data = {"table": ..., "row": {...}}``. Heartbeat comment
         frames are skipped. Closing the generator (``break`` +
-        ``gen.close()``) closes the connection. Default
-        ``timeout=None``: the stream is long-lived.
+        ``gen.close()``) closes the connection.
+
+        Connect/headers are bounded by ``timeout`` (default: the
+        client timeout); the stream itself is then long-lived
+        (Audit4 M5). An explicit ``timeout=`` also acts as the
+        idle socket timeout while streaming. Server ``retry:``
+        hints are clamped to 250..30000 ms (M4; this SDK does not
+        auto-reconnect — wrap in your own loop). One SSE line/event
+        is capped at ``max_sse_event_bytes`` (default 1 MiB, M6);
+        past it ProtocolError is raised and the connection dropped.
         """
         if table is None:
             raise ValidationError(
                 "subscribe ko table ka naam chahiye / table is required")
         _check_table(table)
-        url = self.base_url + "/api/v1/events?" + urllib.parse.urlencode(
+        path = "/api/v1/events"
+        url = self.base_url + path + "?" + urllib.parse.urlencode(
             {"table": table})
-        headers = self._headers({"Accept": "text/event-stream"})
+        headers = self._headers({"Accept": "text/event-stream"},
+                                path=path)
         request = urllib.request.Request(url, headers=headers, method="GET")
-        response = self._open(request, timeout=timeout)
+        budget = self.timeout if timeout is None \
+            else _check_timeout(timeout)
+        response, deadline = self._open(request, timeout=budget)
         status = response.getcode()
         if status >= 400:
-            raw = response.read()
-            response.close()
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-                error = payload.get("error") if isinstance(payload, dict) else {}
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                error = {}
-            raise error_from_envelope(
-                status, error, retry_after=self._retry_after(response.headers))
+            raw = self._read_capped(response, deadline)
+            raise self._error_from_body(raw, status, response.headers)
+        # Headers accepted: stream is long-lived. Only an explicit
+        # timeout stays as the idle socket timeout.
+        self._set_socket_timeout(response, timeout)
         try:
-            yield from _parse_sse(response)
+            yield from _parse_sse(
+                _bounded_lines(response, self.max_sse_event_bytes),
+                max_event_bytes=self.max_sse_event_bytes)
+        except (TimeoutError, OSError) as exc:
+            raise NetworkError(
+                "Realtime connection toot gaya / realtime stream "
+                "connection lost", code="network_error") from exc
         finally:
             response.close()
 
     @property
     def session_token(self) -> Optional[str]:
         """Current session token (for resume via ``session_token=``),
-        or None when logged out. Treat it like a password."""
-        return self._cookies.get(self.session_cookie) or \
-            self._cookies.get("__Host-" + self.session_cookie)
+        or None when logged out. Canonical name wins (Audit4 M2):
+        on https the __Host- cookie, on http only the plain one.
+        Treat it like a password."""
+        self._prune_cookies()
+        if self._scheme == "https":
+            entry = self._cookies.get(self._host_session_cookie) \
+                or self._cookies.get(self.session_cookie)
+        else:
+            entry = self._cookies.get(self.session_cookie)
+        return entry["value"] if entry else None
 
     def __repr__(self):
+        # base_url is a validated origin — never userinfo (M3).
         return f"GharBaseClient({self.base_url!r})"
 
 
-def _parse_sse(lines: Iterable[bytes]) -> Iterator[Event]:
+def _bounded_lines(response, max_bytes: int) -> Iterator[bytes]:
+    """Yield ``\\n``-terminated lines from a stream without ever
+    buffering more than ``max_bytes`` for one line (Audit4 M6).
+    Scans only newly arrived bytes (no O(n^2) rescan)."""
+    buffer = bytearray()
+    start = 0  # scan offset inside buffer
+    read_chunk = getattr(response, "read1", None) or response.read
+    while True:
+        newline = buffer.find(b"\n", start)
+        if newline != -1:
+            line = bytes(buffer[:newline + 1])
+            del buffer[:newline + 1]
+            start = 0
+            yield line
+            continue
+        start = len(buffer)
+        if len(buffer) > max_bytes:
+            raise ProtocolError(
+                f"Realtime event bahut bada hai (>{max_bytes} bytes) / "
+                f"SSE line/event exceeds the {max_bytes}-byte cap",
+                code="sse_event_too_large")
+        chunk = read_chunk(65536)
+        if not chunk:
+            break
+        buffer.extend(chunk)
+    if buffer:
+        if len(buffer) > max_bytes:
+            raise ProtocolError(
+                f"Realtime event bahut bada hai (>{max_bytes} bytes) / "
+                f"SSE line/event exceeds the {max_bytes}-byte cap",
+                code="sse_event_too_large")
+        yield bytes(buffer)
+
+
+def _parse_sse(lines: Iterable[bytes], *,
+               max_event_bytes: int = DEFAULT_MAX_SSE_EVENT_BYTES
+               ) -> Iterator[Event]:
     """Parse an SSE byte-line stream (spec: fields, comments, multi-line
-    ``data:``, blank line dispatches)."""
+    ``data:``, blank line dispatches). ``retry:`` hints are clamped
+    to 250..30000 ms (Audit4 M4); one line/event past
+    ``max_event_bytes`` raises ProtocolError (M6)."""
+    max_event_bytes = _check_cap(max_event_bytes, "max_sse_event_bytes")
     event_name, data_lines, event_id, retry = "message", [], None, None
+    data_bytes = 0
     for raw in lines:
+        if len(raw) > max_event_bytes:
+            raise ProtocolError(
+                f"Realtime event bahut bada hai (>{max_event_bytes} "
+                f"bytes) / SSE line/event exceeds the "
+                f"{max_event_bytes}-byte cap",
+                code="sse_event_too_large")
         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
         if line == "":
             if data_lines or event_name != "message":
@@ -889,6 +1457,7 @@ def _parse_sse(lines: Iterable[bytes]) -> Iterator[Event]:
                 yield Event(event=event_name, data=data,
                             id=event_id, retry=retry)
             event_name, data_lines, retry = "message", [], None
+            data_bytes = 0
             continue
         if line.startswith(":"):
             continue  # heartbeat comment
@@ -896,14 +1465,25 @@ def _parse_sse(lines: Iterable[bytes]) -> Iterator[Event]:
         if value.startswith(" "):
             value = value[1:]
         if field == "data":
+            data_bytes += len(value.encode("utf-8")) + 1
+            if data_bytes > max_event_bytes:
+                raise ProtocolError(
+                    f"Realtime event bahut bada hai "
+                    f"(>{max_event_bytes} bytes) / SSE line/event "
+                    f"exceeds the {max_event_bytes}-byte cap",
+                    code="sse_event_too_large")
             data_lines.append(value)
         elif field == "event":
             event_name = value or "message"
         elif field == "id" and "\x00" not in value:
             event_id = value
-        elif field == "retry" and value.isdigit():
-            retry = int(value)
+        elif field == "retry" and value.isascii() and value.isdigit():
+            # Clamp (M4); length guard avoids huge-int conversion.
+            retry = SSE_RETRY_MAX_MS if len(value) > 10 \
+                else clamp_sse_retry(int(value))
     # Trailing event without final blank line is dropped per SSE spec.
 
 
-__all__ = ["GharBaseClient", "Event", "__version__", "GharBaseError"]
+__all__ = ["GharBaseClient", "Event", "__version__", "GharBaseError",
+           "DEFAULT_MAX_RESPONSE_BYTES", "DEFAULT_MAX_SSE_EVENT_BYTES",
+           "SSE_RETRY_MIN_MS", "SSE_RETRY_MAX_MS", "clamp_sse_retry"]

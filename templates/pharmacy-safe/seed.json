@@ -1,0 +1,87 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real shop, product, supplier, or sale. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दुकान, सामान, supplier या बिक्री नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "pharm_batches": [
+      {
+        "batch_code": "DEMO-B001",
+        "expiry_on": "2027-06-30T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "product_id": 1,
+        "quantity_received": 20,
+        "received_on": "2026-12-28T10:00:00+05:30",
+        "supplier_id": 1
+      },
+      {
+        "batch_code": "DEMO-B002",
+        "expiry_on": "2027-03-31T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "product_id": 2,
+        "quantity_received": 10,
+        "received_on": "2026-12-28T10:00:00+05:30",
+        "supplier_id": 1
+      }
+    ],
+    "pharm_categories": [
+      {
+        "category_code": "DEMO-CAT1",
+        "category_name": "General Care (Demo)",
+        "is_active": true
+      },
+      {
+        "category_code": "DEMO-CAT2",
+        "category_name": "Personal Care (Demo)",
+        "is_active": true
+      }
+    ],
+    "pharm_counter_sales": [
+      {
+        "method": "mixed",
+        "note": "Demo entry — nakli",
+        "sale_code": "DEMO-D001",
+        "sold_on": "2026-12-29T21:00:00+05:30",
+        "total_paise": 125000
+      }
+    ],
+    "pharm_products": [
+      {
+        "category_id": 1,
+        "is_active": true,
+        "pack_size": "Demo pack",
+        "price_paise": 15000,
+        "product_code": "DEMO-P001",
+        "product_name": "Demo Product A (nakli)",
+        "reorder_level": 5
+      },
+      {
+        "category_id": 2,
+        "is_active": true,
+        "pack_size": "Demo pack",
+        "price_paise": 9900,
+        "product_code": "DEMO-P002",
+        "product_name": "Demo Product B (nakli)",
+        "reorder_level": 3
+      }
+    ],
+    "pharm_stock_moves": [
+      {
+        "batch_id": 1,
+        "move_code": "DEMO-M001",
+        "moved_on": "2026-12-29T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "quantity_delta": -2,
+        "reason": "sold"
+      }
+    ],
+    "pharm_suppliers": [
+      {
+        "is_active": true,
+        "phone": "9000000001",
+        "supplier_code": "DEMO-S001",
+        "supplier_name": "Demo Supplier (nakli)"
+      }
+    ]
+  },
+  "template": "pharmacy-safe"
+}

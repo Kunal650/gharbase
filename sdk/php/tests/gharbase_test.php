@@ -108,5 +108,117 @@ $e = new MfaRequiredError('code dalo', 'challenge-1', 1234567890);
 check('mfa required shape', $e instanceof AuthError
     && $e->challengeToken === 'challenge-1' && $e->status === 200);
 
+// Audit4 H1: redirect kabhi follow nahi hota.
+$src = file_get_contents(__DIR__ . '/../src/GharBaseClient.php');
+check('redirect follow_location band hai',
+    strpos($src, "'follow_location' => 1") === false
+    && substr_count($src, "'follow_location' => 0") >= 2);
+check('redirect typed error hai',
+    strpos($src, "'redirect_refused'") !== false);
+if (function_exists('pcntl_fork')) {
+    $attacker = stream_socket_server('tcp://127.0.0.1:0');
+    $aName = stream_socket_get_name($attacker, false);
+    $origin = stream_socket_server('tcp://127.0.0.1:0');
+    $oName = stream_socket_get_name($origin, false);
+    $pid = pcntl_fork();
+    if ($pid === 0) {
+        $conn = @stream_socket_accept($origin, 5);
+        if ($conn) {
+            $req = '';
+            while (strpos($req, "\r\n\r\n") === false) {
+                $chunk = fread($conn, 4096);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                $req .= $chunk;
+            }
+            fwrite($conn, "HTTP/1.1 307 Redirect\r\n"
+                . "Location: http://$aName/steal\r\n"
+                . "Set-Cookie: gb_session=planted\r\n"
+                . "Content-Length: 0\r\nConnection: close\r\n\r\n");
+            fclose($conn);
+        }
+        exit(0);
+    }
+    $redir = new GharBaseClient('http://' . $oName, [
+        'session_token' => 'sess-' . 'raaz', 'api_key' => 'key-' . 'raaz',
+    ]);
+    try {
+        $redir->login('a@example.com', 'raaz-' . 'password');
+        check('redirect live refused', false);
+    } catch (Throwable $e) {
+        check('redirect live refused',
+            $e instanceof \GharBase\ProtocolError
+            && $e->errorCode === 'redirect_refused'
+            && $e->status === 307);
+    }
+    check('redirect planted cookie nahi',
+        $redir->sessionToken() !== 'planted');
+    pcntl_waitpid($pid, $st);
+    stream_set_blocking($attacker, false);
+    check('attacker ko kuch nahi mila',
+        @stream_socket_accept($attacker, 0) === false);
+    fclose($attacker);
+    fclose($origin);
+}
+
+// Audit4 M3: base URL sakht, userinfo error mein nahi.
+foreach ([
+    'http://user:' . 'FAKEPW' . '@127.0.0.1:8765',
+    'http://127.0.0.1:8765/path',
+    'http://127.0.0.1:8765/?x=1',
+    'http://127.0.0.1:8765/#frag',
+    'http://example.com:8765',
+    'https://user@example.com',
+    'javascript:alert(1)',
+    '//127.0.0.1:8765',
+] as $i => $badUrl) {
+    throws("bad base url $i", ValidationError::class, function () use ($badUrl) {
+        new GharBaseClient($badUrl);
+    });
+}
+try {
+    new GharBaseClient('http://user:' . 'FAKEPW' . '@127.0.0.1:8765');
+    check('userinfo error mein pw nahi', false);
+} catch (ValidationError $e) {
+    check('userinfo error mein pw nahi',
+        strpos($e->getMessage(), 'FAKEPW') === false);
+}
+foreach ([
+    'http://localhost:8765',
+    'http://127.0.0.2:8765',
+    'http://[::1]:8765',
+    'https://example.com',
+] as $goodUrl) {
+    $c = new GharBaseClient($goodUrl);
+    check("good base url $goodUrl", $c->sessionToken() === null);
+}
+// Audit4 M1/M2: API key clear/set, bura token refuse.
+$keyClient = new GharBaseClient('http://127.0.0.1:8765', [
+    'api_key' => 'fake-key',
+]);
+$apiKeyProp = new ReflectionProperty(GharBaseClient::class, 'apiKey');
+$apiKeyProp->setAccessible(true);
+check('api key set hai', $apiKeyProp->getValue($keyClient) === 'fake-key');
+$keyClient->clearApiKey();
+check('api key clear', $apiKeyProp->getValue($keyClient) === null);
+$keyClient->setApiKey('fake-key-2');
+check('api key phir set',
+    $apiKeyProp->getValue($keyClient) === 'fake-key-2');
+throws('api key whitespace', ValidationError::class, function () use ($keyClient) {
+    $keyClient->setApiKey('a b');
+});
+throws('session token injection', ValidationError::class, function () {
+    new GharBaseClient('http://127.0.0.1:8765', [
+        'session_token' => 'tok; evil=1',
+    ]);
+});
+throws('host cookie http par nahi', ValidationError::class, function () {
+    new GharBaseClient('http://127.0.0.1:8765', [
+        'session_cookie' => '__Host-gb_session',
+        'session_token' => 'fake-tok',
+    ]);
+});
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

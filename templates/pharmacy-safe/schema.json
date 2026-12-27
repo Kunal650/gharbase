@@ -1,0 +1,325 @@
+{
+  "description_en": "Stock, batch expiry, suppliers, stock moves and daily counter totals for a small pharmacy shop. Operations only: no customer, no prescription, no medical record, no dosage or health data by design. This is not a medical or regulatory record system.",
+  "description_hi": "छोटी दवाई दुकान के लिए स्टॉक, बैच expiry, supplier, स्टॉक आना-जाना और रोज़ का counter हिसाब। सिर्फ़ दुकान संचालन: ग्राहक, पर्चा (prescription), चिकित्सा रिकॉर्ड, खुराक या स्वास्थ्य जानकारी इसमें जानबूझकर नहीं है। यह चिकित्सा या सरकारी/licence रिकॉर्ड प्रणाली नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "category_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "category_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Categories",
+      "label_hi": "श्रेणियाँ",
+      "labels_hi": {
+        "category_code": "श्रेणी कोड",
+        "category_name": "श्रेणी का नाम",
+        "is_active": "अभी उपयोग में है?"
+      },
+      "name": "pharm_categories",
+      "permission_reason_hi": "श्रेणी का नाम दुकान के काम की जानकारी है, किसी ग्राहक की निजी जानकारी नहीं। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "product_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "product_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category_id",
+          "on_delete": "restrict",
+          "references": "pharm_categories",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "pack_size",
+          "type": "text"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "name": "reorder_level",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Products (stock list)",
+      "label_hi": "सामान सूची (स्टॉक)",
+      "labels_hi": {
+        "category_id": "श्रेणी (pharm_categories से चुनें)",
+        "is_active": "अभी उपलब्ध है?",
+        "pack_size": "पैक आकार",
+        "price_paise": "दाम (पैसे में)",
+        "product_code": "सामान कोड",
+        "product_name": "सामान का नाम (खुराक/उपयोग मत लिखिए)",
+        "reorder_level": "फिर मँगाने का स्तर"
+      },
+      "name": "pharm_products",
+      "permission_reason_hi": "स्टॉक सूची दुकान कर्मचारी (member) देख सकते हैं ताकि सामान खोज सकें; बदलना सिर्फ़ admin करेगा। यह सूची public नहीं है। इसमें उपयोग, खुराक या बीमारी की जानकारी जानबूझकर नहीं है और जोड़नी भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "supplier_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "supplier_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Suppliers (private)",
+      "label_hi": "Supplier सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Supplier का फ़ोन",
+        "supplier_code": "Supplier कोड",
+        "supplier_name": "Supplier का नाम"
+      },
+      "name": "pharm_suppliers",
+      "permission_reason_hi": "Supplier का फ़ोन व्यापारिक निजी जानकारी है — सिर्फ़ admin (मालिक)। बैंक/कार्ड विवरण इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "batch_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "product_id",
+          "on_delete": "restrict",
+          "references": "pharm_products",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "supplier_id",
+          "on_delete": "restrict",
+          "references": "pharm_suppliers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "expiry_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "quantity_received",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Batches and expiry",
+      "label_hi": "बैच और expiry",
+      "labels_hi": {
+        "batch_code": "बैच कोड",
+        "expiry_on": "Expiry तारीख़",
+        "note": "नोट (ग्राहक/पर्चा बात मत लिखिए)",
+        "product_id": "सामान (pharm_products से चुनें)",
+        "quantity_received": "कितना आया",
+        "received_on": "आने की तारीख़",
+        "supplier_id": "Supplier (pharm_suppliers से चुनें)"
+      },
+      "name": "pharm_batches",
+      "permission_reason_hi": "बैच, expiry और supplier से आया सामान दुकान का निजी हिसाब है — सिर्फ़ admin। Expiry बीतने पर सिस्टम खुद सूचना नहीं देगा; तारीख़ खुद देखनी होगी और expiry वाला सामान अलग रखना होगा।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "reason": [
+          "received",
+          "sold",
+          "expired",
+          "damaged",
+          "returned",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "move_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "batch_id",
+          "on_delete": "restrict",
+          "references": "pharm_batches",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity_delta",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "moved_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Stock moves",
+      "label_hi": "स्टॉक आना-जाना",
+      "labels_hi": {
+        "batch_id": "बैच (pharm_batches से चुनें)",
+        "move_code": "रिकॉर्ड कोड",
+        "moved_on": "तारीख़",
+        "note": "नोट (ग्राहक/पर्चा बात मत लिखिए)",
+        "quantity_delta": "मात्रा बदलाव (+ आया / − गया)",
+        "reason": "कारण"
+      },
+      "name": "pharm_stock_moves",
+      "permission_reason_hi": "स्टॉक क्यों घटा-बढ़ा, यह दुकान का निजी हिसाब है — सिर्फ़ admin। इसमें ग्राहक का नाम, पर्चा या बीमारी कभी मत लिखिए; सिर्फ़ कारण चुनिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "card",
+          "mixed",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sold_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "total_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Daily counter totals",
+      "label_hi": "रोज़ का counter हिसाब",
+      "labels_hi": {
+        "method": "मुख्य तरीका",
+        "note": "नोट (ग्राहक बात मत लिखिए)",
+        "sale_code": "हिसाब कोड",
+        "sold_on": "तारीख़",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "pharm_counter_sales",
+      "permission_reason_hi": "रोज़ का कुल counter हिसाब आर्थिक जानकारी है — सिर्फ़ admin। इसमें ग्राहक, पर्चा या खरीदा सामान जानबूझकर नहीं है; सिर्फ़ दिन का कुल है। कार्ड/बैंक विवरण कभी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "pharmacy-safe",
+  "title_en": "Pharmacy shop operations (safe)",
+  "title_hi": "दवाई दुकान संचालन (सुरक्षित)",
+  "version": 1
+}

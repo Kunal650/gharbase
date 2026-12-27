@@ -679,8 +679,15 @@ module GharBase
                     "Accept" => "text/event-stream")
       begin
         http_for(uri, timeout: timeout).request(request) do |response|
-          store_cookies(response)
           status = response.code.to_i
+          if status >= 300 && status < 400
+            raise ProtocolError.new(
+              "server sent a redirect; refused for safety",
+              code: "redirect_refused", status: status,
+              message_hinglish:
+                "Server ne redirect bheja; suraksha ke liye roka gaya.")
+          end
+          store_cookies(response)
           if status >= 400
             raw = response.read_body.to_s
             raise envelope_error(status, raw, response)
@@ -905,12 +912,22 @@ module GharBase
       rescue StandardError => e
         raise network_error(e)
       end
+      status = response.code.to_i
+      if status >= 300 && status < 400
+        # Audit4 H1: Net::HTTP redirect follow nahi karta; 3xx ko
+        # typed error banao aur cookie store mat karo.
+        raise ProtocolError.new(
+          "server sent a redirect; refused for safety",
+          code: "redirect_refused", status: status,
+          message_hinglish:
+            "Server ne redirect bheja; suraksha ke liye roka gaya.")
+      end
       store_cookies(response)
       headers = {}
       response.each_header do |name, value|
         headers[name.downcase] = value unless headers.key?(name.downcase)
       end
-      [response.code.to_i, response.body.to_s, headers]
+      [status, response.body.to_s, headers]
     end
 
     def parse_envelope(raw, status)

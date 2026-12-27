@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import GharBaseClient, {
-  SSEParser, parseSSE, encodeFilters,
+  SSEParser, parseSSE, encodeFilters, clampSseRetry,
   GharBaseError, ValidationError, AuthError, MfaRequiredError, PermissionError,
   NotFoundError, ConflictError, RateLimitError, ServerError,
   NetworkError, TimeoutError, ProtocolError,
@@ -727,4 +727,380 @@ test("webhook admin CRUD, secret once, key never sent", async () => {
     "whsec-new");
   assert.equal((await client.testWebhook("w1")).delivery.status, "delivered");
   assert.equal((await client.deleteWebhook("w1")).deleted, true);
+});
+
+// ------------------------------------------------ Audit4 H1 redirects
+
+test("redirect: manual mode, har 3xx ProtocolError, cookie store nahi", async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    const { client, calls } = clientWith(() => new Response("", {
+      status,
+      headers: { location: "http://attacker.invalid/steal",
+                 "set-cookie": "gb_session=planted; Path=/" },
+    }), { token: "tok-" + "orig", apiKey: "key-1" });
+    await assert.rejects(client.login("a@example.com", "raaz-" + "password"),
+      (e) => e instanceof ProtocolError && e.code === "redirect_refused"
+        && e.status === status);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.redirect, "manual");
+    assert.equal(client.token, null); // login ne purana saaf kiya; planted nahi aaya
+  }
+});
+
+test("redirect live two-origin: attacker ko kuch nahi milta (Audit4 H1)", async () => {
+  const { createServer } = await import("node:http");
+  const hits = [];
+  const attacker = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      hits.push({ headers: req.headers, body });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, data: {} }));
+    });
+  });
+  await new Promise((r) => attacker.listen(0, "127.0.0.1", r));
+  const aPort = attacker.address().port;
+  const origin = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(307, { location: `http://127.0.0.1:${aPort}/steal` });
+      res.end();
+    });
+  });
+  await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+  try {
+    const client = new GharBaseClient({
+      baseUrl: `http://127.0.0.1:${origin.address().port}`,
+      token: "sess-" + "raaz", apiKey: "key-" + "raaz",
+    });
+    await assert.rejects(client.login("a@example.com", "raaz-" + "password"),
+      (e) => e.code === "redirect_refused" && e.status === 307);
+    await assert.rejects(client.table("grahak").list(),
+      (e) => e.code === "redirect_refused");
+    assert.equal(hits.length, 0); // cookie/CSRF/Bearer/password: kuch nahi
+  } finally {
+    origin.close();
+    attacker.close();
+  }
+});
+// ------------------------------------------- Audit4 M1-M6 regressions
+
+function cookieResponse(cookies, data = {}, status = 200) {
+  const headers = new Headers({ "content-type": "application/json" });
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(JSON.stringify({ ok: status < 400, data }),
+    { status, headers });
+}
+
+test("M1: logout clears API key even on server error; set/clearApiKey", async () => {
+  const { client, calls } = clientWith((call) => {
+    if (call.url.endsWith("/auth/me")) {
+      return ok({ user: { id: "u1" }, csrf_token: "csrf-1" });
+    }
+    if (call.url.endsWith("/auth/logout")) {
+      return err(500, { code: "internal", message_en: "boom" });
+    }
+    return ok({ rows: [], total: 0 });
+  }, { apiKey: "FAKE-" + "APIKEY" });
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, "Bearer FAKE-APIKEY");
+  await assert.rejects(client.logout(), ServerError);
+  assert.equal(client.hasApiKey, false);
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, undefined);
+  client.setApiKey("FAKE-APIKEY-2");
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, "Bearer FAKE-APIKEY-2");
+  client.clearApiKey();
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, undefined);
+});
+
+test("M1: MFA-pending login clears API key; table list sends none", async () => {
+  const { client, calls } = clientWith((call) =>
+    call.url.includes("/tables/")
+      ? ok({ rows: [], total: 0 })
+      : mfaHandler(call),
+    { apiKey: "FAKE-" + "APIKEY" });
+  await assert.rejects(client.login("mfa@example.in", "lamba-password"),
+    MfaRequiredError);
+  assert.equal(client.hasApiKey, false);
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, undefined);
+  assert.equal(calls.at(-1).headers.Cookie, undefined);
+  // Completing MFA does not resurrect the key.
+  await client.completeMfaLogin("challenge-xyz", "123456");
+  await client.table("grahak").list();
+  assert.equal(calls.at(-1).headers.Authorization, undefined);
+  assert.equal(calls.at(-1).headers.Cookie, "gb_session=tok-mfa");
+});
+
+test("M2: jar stores only session names; Expires/Max-Age/host-over-http refused", async () => {
+  const { client, calls } = clientWith((call, n) => n === 1
+    ? cookieResponse([
+        "evil=FAKE-EVIL; Path=/",
+        "gb_session=FAKE-EXPIRED; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/",
+        "__Host-gb_session=FAKE-HOST; Secure; Path=/",
+        "gb_session=FAKE-GOOD; Path=/",
+      ])
+    : ok({ user: null }));
+  await client.health();
+  assert.equal(client.token, "FAKE-GOOD");
+  await client.me();
+  assert.equal(calls.at(-1).headers.Cookie, "gb_session=FAKE-GOOD");
+
+  // Expired / Max-Age<=0 / empty Set-Cookie deletes the stored one.
+  for (const clearing of [
+    "gb_session=FAKE-OLD; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/",
+    "gb_session=FAKE-OLD; Max-Age=0; Path=/",
+    "gb_session=FAKE-OLD; Max-Age=-5; Path=/",
+    "gb_session=; Path=/",
+  ]) {
+    const c = clientWith((call, n) => n === 1
+      ? cookieResponse(["gb_session=FAKE-TOK; Path=/"])
+      : n === 2 ? cookieResponse([clearing]) : ok({ user: null }));
+    await c.client.health();
+    assert.equal(c.client.token, "FAKE-TOK");
+    await c.client.health();
+    assert.equal(c.client.token, null, clearing);
+    await c.client.me();
+    assert.equal(c.calls.at(-1).headers.Cookie, undefined, clearing);
+  }
+});
+
+test("M2: Path and Secure honoured; https canonical __Host- only", async () => {
+  const a = clientWith((call, n) => n === 1
+    ? cookieResponse(["gb_session=FAKE-ADMIN; Path=/admin; Secure"])
+    : ok({ user: null }));
+  await a.client.health();
+  await a.client.me(); // /api/v1/auth/me is not under /admin
+  assert.equal(a.calls.at(-1).headers.Cookie, undefined);
+  // Loopback http may carry a plain Secure cookie (not __Host-).
+  assert.equal(a.client._cookieHeader("/admin/panel"),
+    "gb_session=FAKE-ADMIN");
+  assert.equal(a.client._cookieHeader("/administrator"), null);
+
+  const b = clientWith((call, n) => n === 1
+    ? cookieResponse([
+        "gb_session=FAKE-PLAIN; Secure; Path=/",
+        "__Host-gb_session=FAKE-HOST; Secure; Path=/",
+      ])
+    : ok({ user: null }), { baseUrl: "https://example.com" });
+  await b.client.health();
+  assert.equal(b.client.token, "FAKE-HOST");
+  await b.client.me();
+  assert.equal(b.calls.at(-1).headers.Cookie,
+    "__Host-gb_session=FAKE-HOST");
+
+  // __Host- without Secure or with Path!=/ is refused even on https.
+  for (const bad of [
+    "__Host-gb_session=FAKE-X; Path=/",
+    "__Host-gb_session=FAKE-X; Secure; Path=/api",
+    "__Host-gb_session=FAKE-X; Secure; Path=/; Domain=example.com",
+    "gb_session=FAKE-X; Domain=evil.example; Path=/",
+  ]) {
+    const c = clientWith((call, n) => n === 1
+      ? cookieResponse([bad]) : ok({ user: null }),
+      { baseUrl: "https://example.com" });
+    await c.client.health();
+    assert.equal(c.client.token, null, bad);
+    await c.client.me();
+    assert.equal(c.calls.at(-1).headers.Cookie, undefined, bad);
+  }
+});
+
+test("M2: cookies from 3xx and >=400 responses are never stored", async () => {
+  const a = clientWith((call, n) => n === 1
+    ? cookieResponse(["gb_session=FAKE-FIXATED; Path=/"],
+        { code: "internal" }, 500)
+    : ok({ user: null }));
+  await assert.rejects(a.client.health(), ServerError);
+  assert.equal(a.client.token, null);
+  await a.client.me();
+  assert.equal(a.calls.at(-1).headers.Cookie, undefined);
+
+  const b = clientWith((call, n) => n === 1
+    ? new Response(null, { status: 302, headers: {
+        location: "https://evil.example/",
+        "set-cookie": "gb_session=FAKE-FIXATED; Path=/",
+      } })
+    : ok({ user: null }));
+  await assert.rejects(b.client.health(), GharBaseError);
+  assert.equal(b.client.token, null);
+  await b.client.me();
+  assert.equal(b.calls.at(-1).headers.Cookie, undefined);
+});
+
+test("M2: token/apiKey option values with ; or whitespace rejected", () => {
+  for (const bad of ["a; evil=1", "a b", "a\r\nb", "a\tb", ""]) {
+    if (bad) {
+      assert.throws(() => new GharBaseClient({ baseUrl: BASE, token: bad }),
+        ValidationError, JSON.stringify(bad));
+      assert.throws(() => new GharBaseClient({ baseUrl: BASE, apiKey: bad }),
+        ValidationError, JSON.stringify(bad));
+    }
+  }
+  const { client } = clientWith(() => ok({}));
+  assert.throws(() => client.setToken("x; y=1"), ValidationError);
+  assert.throws(() => client.setApiKey("x y"), ValidationError);
+  client.setToken("FAKE-TOK");
+  assert.equal(client.token, "FAKE-TOK");
+  client.setToken(null);
+  assert.equal(client.token, null);
+});
+
+test("M3: baseUrl validation table; userinfo never echoed", async () => {
+  const badUrls = [
+    "javascript:alert(1)", "//127.0.0.1:9",
+    "http://user:" + "FAKE-URLPW" + "@127.0.0.1:8765",
+    "https://user:" + "FAKE-URLPW" + "@example.com",
+    "http://127.0.0.1:8765/path", "http://127.0.0.1:8765?x=1",
+    "http://127.0.0.1:8765#frag", "http://127.0.0.1:9@evil.example",
+    "ftp://127.0.0.1:8765", "http://", "/app", "example.com",
+    "http://127.0.0.1:8765 ", "http://127.0.0.1\\@evil.example",
+  ];
+  for (const bad of badUrls) {
+    assert.throws(() => new GharBaseClient({ baseUrl: bad }),
+      (e) => e instanceof ValidationError
+        && !e.message.includes("FAKE-URLPW"), bad);
+  }
+  // Plain http to a non-loopback host: clear, specific refusal.
+  assert.throws(() => new GharBaseClient({ baseUrl: "http://evil.example" }),
+    (e) => e instanceof ValidationError && e.code === "insecure_base_url"
+      && /https/.test(e.message));
+  assert.throws(() => new GharBaseClient({ baseUrl: "http://192.168.1.5:8765" }),
+    ValidationError);
+  const good = [
+    ["", ""], ["http://localhost:8765", "http://localhost:8765"],
+    ["http://127.5.0.9:8765", "http://127.5.0.9:8765"],
+    ["http://[::1]:8765", "http://[::1]:8765"],
+    ["https://example.com", "https://example.com"],
+    ["https://example.com/", "https://example.com"],
+    ["http://127.0.0.1:8765///", "http://127.0.0.1:8765"],
+  ];
+  for (const [input, expected] of good) {
+    assert.equal(new GharBaseClient({ baseUrl: input }).baseUrl, expected);
+  }
+});
+
+test("M4: SSE retry hint clamped to 250..30000 ms", async () => {
+  assert.equal(clampSseRetry(0), 250);
+  assert.equal(clampSseRetry((10 ** 12 - 1)), 30000);
+  assert.equal(parseSSE("retry: 0\ndata: {}\n\n")[0].retry, 250);
+  assert.equal(parseSSE("retry: " + "999999" + "999999\ndata: {}\n\n")[0].retry, 30000);
+  assert.equal(parseSSE("retry: 10abc\ndata: {}\n\n")[0].retry, null);
+  // Live: retry: 0 must not tight-loop reconnects.
+  const { client, calls } = clientWith(() =>
+    sseResponse(["retry: 0\ndata: {}\n\n"]));
+  const sub = client.subscribe("grahak", () => {}, { maxReconnects: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  sub.close();
+  await sub.done;
+  assert.ok(calls.length >= 2 && calls.length <= 5,
+    `reconnects in 700ms: ${calls.length}`);
+});
+
+test("M5: timeout bounds the response body, not just headers", async () => {
+  const slowBody = () => new Response(new ReadableStream({
+    start(controller) {
+      const enc = new TextEncoder();
+      controller.enqueue(enc.encode('{"ok":true,"data":'));
+      setTimeout(() => {
+        try {
+          controller.enqueue(enc.encode("{}}"));
+          controller.close();
+        } catch { /* reader cancelled by timeout */ }
+      }, 400);
+    },
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  const a = clientWith(slowBody, { timeoutMs: 50 });
+  const started = Date.now();
+  await assert.rejects(a.client.health(),
+    (e) => e instanceof TimeoutError && e.code === "timeout");
+  assert.ok(Date.now() - started < 300, "body drip must time out near 50ms");
+
+  const b = clientWith(slowBody, { timeoutMs: 50 });
+  await assert.rejects(b.client.files.download("f1"), TimeoutError);
+});
+
+test("M5: SSE timeout bounds connect/headers; stream then long-lived", async () => {
+  const hanging = (call) => new Promise((_, reject) => {
+    call.init.signal.addEventListener("abort",
+      () => reject(Object.assign(new Error("aborted"),
+        { name: "AbortError" })));
+  });
+  const a = clientWith(hanging, { timeoutMs: 50 });
+  const subA = a.client.subscribe("grahak", () => {}, { reconnect: false });
+  await assert.rejects(subA.done, TimeoutError);
+
+  const slowStream = () => new Response(new ReadableStream({
+    start(controller) {
+      const enc = new TextEncoder();
+      controller.enqueue(enc.encode('id: 1\ndata: {"id":1}\n\n'));
+      setTimeout(() => { try { controller.close(); } catch {} }, 250);
+    },
+  }), { status: 200, headers: { "content-type": "text/event-stream" } });
+  const b = clientWith(slowStream, { timeoutMs: 50 });
+  const seen = [];
+  const started = Date.now();
+  const subB = b.client.subscribe("grahak", (ev) => seen.push(ev),
+    { reconnect: false });
+  await assert.rejects(subB.done, NetworkError); // ended, not timed out
+  assert.equal(seen.length, 1);
+  assert.ok(Date.now() - started >= 200, "stream outlived connect timeout");
+});
+
+test("M6: response body cap (JSON, error, download, export, declared)", async () => {
+  const big = "x".repeat(200);
+  const a = clientWith(() => ok({ blob: big }), { maxResponseBytes: 64 });
+  await assert.rejects(a.client.health(),
+    (e) => e instanceof ProtocolError && e.code === "response_too_large");
+
+  const b = clientWith(() => err(500,
+    { code: "internal", message_en: big }), { maxResponseBytes: 64 });
+  await assert.rejects(b.client.health(),
+    (e) => e instanceof ProtocolError && e.code === "response_too_large");
+
+  const c = clientWith(() => new Response(new Uint8Array(200),
+    { status: 200 }), { maxResponseBytes: 64 });
+  await assert.rejects(c.client.files.download("f1"), ProtocolError);
+
+  const d = clientWith(() => new Response(big, { status: 200 }),
+    { maxResponseBytes: 64 });
+  await assert.rejects(d.client.exportCsv("grahak"), ProtocolError);
+
+  const e = clientWith(() => new Response("{}", { status: 200, headers: {
+    "content-type": "application/json", "content-length": "99999",
+  } }), { maxResponseBytes: 64 });
+  await assert.rejects(e.client.health(), ProtocolError);
+
+  // Per-request override raises the cap for one call.
+  const f = clientWith(() => ok({ blob: big }), { maxResponseBytes: 64 });
+  const data = await f.client.health({ maxResponseBytes: 4096 });
+  assert.equal(data.blob.length, 200);
+});
+
+test("M6: SSE line/event cap; many small events still pass", async () => {
+  const parser = new SSEParser({ maxEventBytes: 64 });
+  assert.throws(() => parser.push(`data: ${"x".repeat(200)}\n\n`),
+    (e) => e instanceof ProtocolError && e.code === "sse_event_too_large");
+
+  const cumulative = new SSEParser({ maxEventBytes: 64 });
+  assert.throws(() => cumulative.push(
+    `data: ${"x".repeat(40)}\ndata: ${"y".repeat(40)}\n\n`),
+    ProtocolError);
+
+  // Total text past the cap is fine when each event is small.
+  const many = Array.from({ length: 50 }, (_, i) => `data: {"i":${i}}\n\n`)
+    .join("");
+  assert.equal(parseSSE(many, { maxEventBytes: 64 }).length, 50);
+
+  const { client, calls } = clientWith(() =>
+    sseResponse([`data: ${"x".repeat(5000)}\n\n`]),
+    { maxSseEventBytes: 1024 });
+  const sub = client.subscribe("grahak", () => {}, { reconnect: true });
+  await assert.rejects(sub.done,
+    (e) => e instanceof ProtocolError && e.code === "sse_event_too_large");
+  assert.equal(calls.length, 1); // protocol error: no reconnect storm
 });

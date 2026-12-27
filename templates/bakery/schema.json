@@ -1,0 +1,325 @@
+{
+  "description_en": "Items, customers, orders, order items, production batches and ingredients for a small bakery. Customer name/phone and orders are admin-only. No home address, card, or health/allergy record by design.",
+  "description_hi": "छोटी बेकरी के लिए सामान, ग्राहक, ऑर्डर, ऑर्डर सामान, बनाना (production) और कच्चा सामान। ग्राहक का नाम-फ़ोन और ऑर्डर सिर्फ़ admin के लिए है। घर का पता, कार्ड या स्वास्थ्य/allergy रिकॉर्ड इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (price_paise 100000 = Rs 1000.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "item_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "item_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category",
+          "type": "text"
+        },
+        {
+          "name": "unit",
+          "type": "text"
+        },
+        {
+          "name": "price_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Items",
+      "label_hi": "सामान सूची",
+      "labels_hi": {
+        "category": "श्रेणी",
+        "is_active": "अभी उपलब्ध है?",
+        "item_code": "सामान कोड",
+        "item_name": "सामान का नाम",
+        "price_paise": "दाम (पैसे में)",
+        "unit": "इकाई (piece/kg आदि)"
+      },
+      "name": "bakery_items",
+      "permission_reason_hi": "सामान का नाम और दाम बेकरी की सार्वजनिक मूल्य सूची है (जैसे काउंटर पर लगी सूची) — इसमें किसी ग्राहक की जानकारी नहीं है। दाम सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "customer_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Customers (private)",
+      "label_hi": "ग्राहक सूची (गुप्त)",
+      "labels_hi": {
+        "customer_code": "ग्राहक कोड",
+        "full_name": "ग्राहक का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "ग्राहक का फ़ोन"
+      },
+      "name": "bakery_customers",
+      "permission_reason_hi": "ग्राहक का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (मालिक/काउंटर)। घर का पता, जन्मतिथि या कार्ड विवरण इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "making",
+          "ready",
+          "delivered",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "order_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "customer_id",
+          "on_delete": "restrict",
+          "references": "bakery_customers",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "needed_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        },
+        {
+          "name": "advance_paise",
+          "type": "int"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Orders",
+      "label_hi": "ऑर्डर",
+      "labels_hi": {
+        "advance_paise": "अग्रिम रकम (पैसे में)",
+        "customer_id": "ग्राहक (bakery_customers से चुनें)",
+        "needed_on": "चाहिए तारीख़/समय",
+        "note": "नोट (पता/health बात मत लिखिए)",
+        "order_code": "ऑर्डर कोड",
+        "status": "हालत",
+        "total_paise": "कुल रकम (पैसे में)"
+      },
+      "name": "bakery_orders",
+      "permission_reason_hi": "ऑर्डर ग्राहक से जुड़ा है और इसमें रकम है — सिर्फ़ admin। घर का पता या स्वास्थ्य/allergy बात नोट में मत लिखिए; ज़रूरी बात ग्राहक से उसी समय साफ़ करिए, रिकॉर्ड मत बनाइए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "order_id",
+          "on_delete": "restrict",
+          "references": "bakery_orders",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "item_id",
+          "on_delete": "restrict",
+          "references": "bakery_items",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "unit_price_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Order items",
+      "label_hi": "ऑर्डर सामान",
+      "labels_hi": {
+        "item_id": "सामान (bakery_items से चुनें)",
+        "order_id": "ऑर्डर (bakery_orders से चुनें)",
+        "quantity": "मात्रा",
+        "unit_price_paise": "प्रति इकाई दाम (पैसे में)"
+      },
+      "name": "bakery_order_items",
+      "permission_reason_hi": "किस ऑर्डर में क्या है, यह ग्राहक के ऑर्डर का हिस्सा है — सिर्फ़ admin। सामान सूची public है, पर किसी का ऑर्डर public नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "planned",
+          "making",
+          "done",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "batch_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "item_id",
+          "on_delete": "restrict",
+          "references": "bakery_items",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "planned_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "quantity_planned",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "quantity_made",
+          "type": "int"
+        },
+        {
+          "default": "planned",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "label_en": "Production batches",
+      "label_hi": "बनाना (production)",
+      "labels_hi": {
+        "batch_code": "बैच कोड",
+        "item_id": "सामान (bakery_items से चुनें)",
+        "planned_on": "बनाने की तारीख़",
+        "quantity_made": "कितना बना",
+        "quantity_planned": "कितना बनाना है",
+        "status": "हालत"
+      },
+      "name": "bakery_production",
+      "permission_reason_hi": "आज क्या कितना बनाना है — यह बेकरी कर्मचारी (member) के काम की जानकारी है, किसी ग्राहक की निजी जानकारी नहीं। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "ingredient_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "ingredient_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "unit",
+          "type": "text"
+        },
+        {
+          "name": "stock_quantity",
+          "type": "real"
+        },
+        {
+          "name": "reorder_level",
+          "type": "real"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Ingredients",
+      "label_hi": "कच्चा सामान",
+      "labels_hi": {
+        "ingredient_code": "कोड",
+        "ingredient_name": "कच्चे सामान का नाम",
+        "is_active": "अभी उपयोग में है?",
+        "reorder_level": "फिर मँगाने का स्तर",
+        "stock_quantity": "अभी कितना है",
+        "unit": "इकाई (kg/litre आदि)"
+      },
+      "name": "bakery_ingredients",
+      "permission_reason_hi": "कच्चा सामान कितना बचा है — यह कर्मचारी (member) के काम की जानकारी है। Supplier का फ़ोन या दाम इसमें जानबूझकर नहीं है। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    }
+  ],
+  "template": "bakery",
+  "title_en": "Bakery",
+  "title_hi": "बेकरी",
+  "version": 1
+}

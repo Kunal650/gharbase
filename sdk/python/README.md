@@ -128,7 +128,7 @@ the API/dashboard flow (`docs/hi/17-mfa.md`).
 | `create_table(name, columns)` / `list_tables()` / `describe_table(name)` | `/api/v1/tables` | table desc / names |
 | `login(email, password, mfa_code=, mfa_code_provider=)` | `POST /api/v1/auth/login` (+ `/login/mfa`) | user dict; stores session cookie. MFA account par bina code `MfaRequiredError` (challenge, session nahi) |
 | `complete_mfa_login(challenge_token, code)` / `login_mfa(...)` | `POST /api/v1/auth/login/mfa` | user dict; dusra charan pura, session cookie |
-| `logout()` | `POST /api/v1/auth/logout` | `None`; clears cookies |
+| `logout()` | `POST /api/v1/auth/logout` | `None`; clears cookies + API key (server error par bhi) |
 | `me()` | `GET /api/v1/auth/me` | user dict |
 | `list_rows(table, filters, sort, limit, offset)` | `GET /api/v1/tables/{table}/rows` | `{rows, limit, offset, total}` |
 | `iter_rows(table, page_size, ...)` | repeated `list_rows` | yields every row |
@@ -138,10 +138,14 @@ the API/dashboard flow (`docs/hi/17-mfa.md`).
 | `download_file(id)` / `download_to(id, dest)` | `GET /api/v1/files/{id}` | bytes / path |
 | `subscribe(table)` | `GET /api/v1/events?table=...` (SSE; table zaroori) | iterator of `Event` |
 
-Constructor options: `timeout=15.0`, `session_token=` (resume a session),
-`api_key=<key>` (table routes par `Authorization: Bearer <key>`, Task 33),
-`language="hi"`
-(`Accept-Language`).
+Constructor options: `timeout=15.0` (overall deadline: connect +
+headers + poori body), `session_token=` (resume a session;
+`set_session_token()` bhi hai), `session_cookie="gb_session"`,
+`api_key=<key>` (table routes par `Authorization: Bearer <key>`, Task 33;
+`set_api_key()` / `clear_api_key()` bhi hain — `logout()` aur
+MFA-required login key clear kar dete hain), `language="hi"`
+(`Accept-Language`), `max_response_bytes=` (default 16 MiB),
+`max_sse_event_bytes=` (default 1 MiB).
 
 Filters: list of `(column, operator, value)`, operators
 `eq ne gt gte lt lte contains search in is_null` (`search` = every whitespace-separated term must appear, Task 60). Each filter is sent
@@ -175,10 +179,38 @@ is written against this contract, built from Wave 2 pieces:
 - Table rules, filter operators, pagination caps from Task 12; upload
   jail checks from Task 13 (server never trusts client Content-Type).
 
+## Suraksha seemaen / Security limits (Audit4 M1–M6)
+
+- `base_url` http(s) **origin** hi chalega — userinfo/query/fragment/
+  path nahi. Plain `http://` sirf loopback (`127.0.0.1`, `localhost`,
+  `[::1]`) ke liye hai; baaki host ke liye `https://` zaroori hai.
+  Galat URL error/`repr` me kabhi echo nahi hota.
+- Cookie jar sirf session cookie (`gb_session` ya
+  `session_cookie=` wala naam) aur uska `__Host-` variant rakhta
+  hai, sirf 2xx jawab se; `Expires`/`Max-Age`/`Path`/`Secure`/`Domain`
+  maane jate hain, `__Host-` http par kabhi nahi jata, aur dono
+  hon to https par sirf `__Host-`, http par sirf plain jata hai.
+  `session_token`/`api_key` me `;` ya whitespace ho to reject.
+- `timeout` (default 15s) connect + headers + **poori body** ki
+  overall deadline hai (drip-feed bhi nahi badha sakta); SSE me
+  connect/headers bandhe hain, stream uske baad long-lived hai
+  (explicit `subscribe(timeout=)` idle socket timeout bhi hai).
+  **Timeout ka matlab "write nahi hua" nahi hai** — dobara bhejne
+  se pehle check karo; koi idempotency key nahi hai.
+- Jawab ki body cap `max_response_bytes` (default 16 MiB; JSON,
+  error, `download_file`, CSV export sab par) — zyada badi body
+  par `ProtocolError` (`response_too_large`). `download_to()`
+  disk par stream karta hai (temp file, safal hone par rename;
+  cap/deadline wahi), baaki jawab memory me aate hain.
+- SSE: server ka `retry:` hint 250ms–30s me clamp hota hai
+  (`Event.retry`); ek line/event cap `max_sse_event_bytes`
+  (default 1 MiB) — zyada bada event `ProtocolError`
+  (`sse_event_too_large`) dekar connection band kar deta hai.
+
 ## Honest limits
 
 - Cookie jar is single-origin by design (one client = one server);
-  cookie domain/path scoping is not modelled.
+  only the session cookie names are stored (see limits above).
 - Uploads are read fully into memory before sending (server cap is
   10 MiB by default, Task 13); streaming upload is a later task.
 - No automatic retries (unsafe for writes) and no auto-reconnect for
@@ -196,7 +228,7 @@ cd sdk/python
 python3 -m unittest discover -s tests -v
 ```
 
-32 tests, stdlib mock HTTP server on an ephemeral loopback port:
+44 tests, stdlib mock HTTP server on an ephemeral loopback port:
 request shapes (method/path/JSON body/filter encoding), cookie
 store/send/clear, session-token + API-key headers, typed error mapping
 (status + code, Hindi messages, `Retry-After`, protocol/network
@@ -235,3 +267,17 @@ Webhooks are admin-session only (API keys cannot manage them);
 the signing secret is shown exactly once on create/rotate — copy
 it then, never log it. Payloads carry only `id` + configured
 fields; hidden columns never leave.
+
+## Redirect suraksha (Audit4 H1, Task 179)
+
+Ye SDK HTTP redirect **kabhi follow nahi karta**. Server API ka
+koi sahi redirect nahi hai; 301/302/303/307/308 jawab typed
+`ProtocolError` (code `redirect_refused`) deta hai aur us jawab
+ki cookie store nahi hoti. Isse session cookie, CSRF token, API
+key aur request body (login password samet) kisi dusre origin
+ko nahi ja sakte. Agar tumhara server http se https redirect
+karta hai to base URL seedha `https://...` do.
+
+English: redirects are never followed; any 3xx raises a typed
+`ProtocolError` (`redirect_refused`). Point the base URL
+directly at the final origin (use `https://` directly).

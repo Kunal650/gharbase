@@ -123,6 +123,31 @@ check("static tls verify on",
       and "verify_peer' => false" not in client_src)
 check("static api key table-routes only",
       "strpos($path, '/api/v1/tables') === 0" in client_src)
+check("static redirect never followed (Audit4 H1)",
+      "'follow_location' => 1" not in client_src
+      and client_src.count("'follow_location' => 0") >= 2
+      and "'redirect_refused'" in client_src)
+
+# Audit4 M1-M6 static checks (behaviour tests PHP test file mein).
+readme_src = (HERE / "README.md").read_text(encoding="utf-8")
+test_src = (HERE / "tests/gharbase_test.php").read_text(encoding="utf-8")
+for name, needle in [
+    ("M1 clearApiKey", "function clearApiKey()"),
+    ("M2 host cookie", "__Host-"),
+    ("M2 no cookie from 3xx/error",
+     "$status >= 300 && $status < 400) || $status >= 400"),
+    ("M2 redirect off", "'follow_location' => 0"),
+    ("M3 base url validator", "validateBaseUrl"),
+    ("M3 loopback only http", "isLoopbackHost"),
+    ("M4 retry clamp", "clampRetry"),
+    ("M5 overall deadline", "stream_set_timeout($stream, $sec, $usec)"),
+    ("M6 body cap 16MiB", "MAX_BODY_BYTES = 16 * 1024 * 1024"),
+    ("M6 sse cap 1MiB", "MAX_SSE_BYTES = 1024 * 1024"),
+]:
+    check(f"static audit4 {name}", needle in client_src)
+check("static audit4 readme timeout-not-committed",
+      "Timeout does not" in readme_src and "not-committed" in readme_src)
+check("static audit4 tests present", "Audit4 M1/M2" in test_src)
 
 # ------------------------------------------------------------------ live
 # PHP client ke exact shapes: UA, Accept-Language hi, cookie jar,

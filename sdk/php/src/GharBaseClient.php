@@ -103,6 +103,10 @@ class GharBaseClient
         'search_hi', 'in', 'is_null',
     ];
     private const MAX_LIMIT = 100; // Task 12 hard clamp
+    private const MAX_BODY_BYTES = 16 * 1024 * 1024; // JSON/error/download cap
+    private const MAX_SSE_BYTES = 1024 * 1024; // ek SSE line/event cap
+    private const MIN_RETRY_MS = 250;
+    private const MAX_RETRY_MS = 30000;
     // Server extension allowlist (storage.py); client par bhi check
     // taaki error bytes bhejne se pehle saaf mile.
     private const ALLOWED_EXTS = [
@@ -111,11 +115,13 @@ class GharBaseClient
     ];
 
     private string $baseUrl;
+    private string $scheme;
+    private string $host;
     private float $timeout;
     private string $sessionCookie;
     private ?string $apiKey;
     private string $language;
-    /** @var array<string,string> */
+    /** @var array<string,array{value:string,path:string,secure:bool,expires:?int}> */
     private array $cookies = [];
     private ?string $csrfToken = null;
     /** @var array<string,mixed>|null */
@@ -124,28 +130,180 @@ class GharBaseClient
     /** @param array<string,mixed> $options */
     public function __construct(string $baseUrl, array $options = [])
     {
-        $parts = parse_url($baseUrl);
-        if ($parts === false
-            || !isset($parts['scheme'], $parts['host'])
-            || !in_array($parts['scheme'], ['http', 'https'], true)
-        ) {
-            throw new ValidationError(
-                "base_url http(s)://host[:port] hona chahiye, mila: $baseUrl"
-            );
-        }
-        $this->baseUrl = rtrim($baseUrl, '/');
+        [$normalized, $scheme, $host] = self::validateBaseUrl($baseUrl);
+        $this->baseUrl = $normalized;
+        $this->scheme = $scheme;
+        $this->host = $host;
         $this->timeout = isset($options['timeout'])
             ? (float) $options['timeout'] : 15.0;
         $this->sessionCookie = isset($options['session_cookie'])
             ? (string) $options['session_cookie'] : 'gb_session';
+        if (preg_match('/^[!#$%&\'*+\-.^_`|~0-9A-Za-z]+$/', $this->sessionCookie) !== 1) {
+            throw new ValidationError('session_cookie naam galat hai');
+        }
         $this->apiKey = isset($options['api_key'])
             ? (string) $options['api_key'] : null;
+        if ($this->apiKey === '') {
+            $this->apiKey = null;
+        }
+        if ($this->apiKey !== null && self::isBadToken($this->apiKey)) {
+            throw new ValidationError(
+                'api_key mein whitespace/;/control nahi ho sakta'
+            );
+        }
         $this->language = isset($options['language'])
             ? (string) $options['language'] : 'hi';
-        if (!empty($options['session_token'])) {
-            $this->cookies[$this->sessionCookie] =
-                (string) $options['session_token'];
+        if (strpos($this->language, "\r") !== false
+            || strpos($this->language, "\n") !== false
+        ) {
+            throw new ValidationError('language mein CR/LF nahi ho sakta');
         }
+        if (!empty($options['session_token'])) {
+            $token = (string) $options['session_token'];
+            if (self::isBadToken($token)) {
+                throw new ValidationError(
+                    'session_token mein whitespace/;/control nahi ho sakta'
+                );
+            }
+            if (strpos($this->sessionCookie, '__Host-') === 0
+                && $this->scheme !== 'https'
+            ) {
+                throw new ValidationError(
+                    '__Host- cookie http par nahi chalegi'
+                );
+            }
+            $this->cookies[$this->sessionCookie] = [
+                'value' => $token,
+                'path' => '/',
+                'secure' => strpos($this->sessionCookie, '__Host-') === 0,
+                'expires' => null,
+            ];
+        }
+    }
+
+    /**
+     * Base URL sakht validate + normalize. Raw URL error mein
+     * kabhi nahi jata (userinfo password leak na ho).
+     *
+     * @return array{0:string,1:string,2:string} [baseUrl, scheme, host]
+     */
+    private static function validateBaseUrl(string $raw): array
+    {
+        $bad = static function (): ValidationError {
+            return new ValidationError(
+                'base_url http(s)://host[:port] hona chahiye, bina '
+                . 'userinfo, path, query ya fragment ke'
+            );
+        };
+        if ($raw === ''
+            || strpos($raw, '?') !== false
+            || strpos($raw, '#') !== false
+            || preg_match('/[\x00-\x20\x7F]/', $raw) === 1
+        ) {
+            throw $bad();
+        }
+        $parts = parse_url($raw);
+        if ($parts === false
+            || !isset($parts['scheme'], $parts['host'])
+            || isset($parts['user']) || isset($parts['pass'])
+            || isset($parts['query']) || isset($parts['fragment'])
+            || (isset($parts['path'])
+                && $parts['path'] !== '' && $parts['path'] !== '/')
+        ) {
+            throw $bad();
+        }
+        $scheme = strtolower($parts['scheme']);
+        if (!in_array($scheme, ['http', 'https'], true)
+            || $parts['host'] === ''
+        ) {
+            throw $bad();
+        }
+        $port = $parts['port'] ?? null;
+        if ($port !== null && ($port < 1 || $port > 65535)) {
+            throw $bad();
+        }
+        $host = trim($parts['host'], '[]');
+        if ($scheme === 'http' && !self::isLoopbackHost($host)) {
+            throw new ValidationError(
+                'http:// sirf loopback (localhost/127.x/::1) par '
+                . 'chalega; dusre host ke liye https:// use karo'
+            );
+        }
+        $hostForUrl = strpos($host, ':') !== false
+            ? '[' . strtolower($host) . ']'
+            : strtolower($host);
+        $normalized = $scheme . '://' . $hostForUrl
+            . ($port !== null ? ':' . $port : '');
+        return [$normalized, $scheme, $host];
+    }
+
+    private static function isLoopbackHost(string $host): bool
+    {
+        $h = strtolower(rtrim($host, '.'));
+        if ($h === 'localhost' || $h === '::1') {
+            return true;
+        }
+        if (preg_match('/^127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/', $h) === 1) {
+            foreach (explode('.', $h) as $octet) {
+                if ((int) $octet > 255) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return $h === '0:0:0:0:0:0:0:1';
+    }
+
+    /** Token mein ;/whitespace/control = header/cookie injection. */
+    private static function isBadToken(string $value): bool
+    {
+        return preg_match('/[\x00-\x20\x7F;]/', $value) === 1
+            || strpos($value, "\xC2\xA0") !== false;
+    }
+
+    /** SSE retry: hint 250ms..30s mein bandho. */
+    private static function clampRetry(string $value): ?int
+    {
+        if (preg_match('/^-?[0-9]+$/', $value) !== 1) {
+            return null;
+        }
+        $n = (int) $value; // bahut badi sankhya PHP_INT_MAX par rukti hai
+        if ($n < self::MIN_RETRY_MS) {
+            return self::MIN_RETRY_MS;
+        }
+        if ($n > self::MAX_RETRY_MS) {
+            return self::MAX_RETRY_MS;
+        }
+        return $n;
+    }
+
+    private function plainCookie(): string
+    {
+        return strpos($this->sessionCookie, '__Host-') === 0
+            ? substr($this->sessionCookie, 7)
+            : $this->sessionCookie;
+    }
+
+    private function hostCookie(): string
+    {
+        return '__Host-' . $this->plainCookie();
+    }
+
+    /** API key turant band karo (logout/MFA par khud bhi hota hai). */
+    public function clearApiKey(): void
+    {
+        $this->apiKey = null;
+    }
+
+    /** Nayi API key lagao; null/khali = band. */
+    public function setApiKey(?string $key): void
+    {
+        if ($key !== null && $key !== '' && self::isBadToken($key)) {
+            throw new ValidationError(
+                'api_key mein whitespace/;/control nahi ho sakta'
+            );
+        }
+        $this->apiKey = ($key === null || $key === '') ? null : $key;
     }
 
     // ------------------------------------------------------------ plumbing
@@ -198,12 +356,9 @@ class GharBaseClient
             'Accept-Language' => $this->language,
             'User-Agent' => 'GharBase-PHP-SDK/' . self::VERSION,
         ];
-        if ($this->cookies !== []) {
-            $pairs = [];
-            foreach ($this->cookies as $k => $v) {
-                $pairs[] = $k . '=' . $v;
-            }
-            $headers['Cookie'] = implode('; ', $pairs);
+        $cookieHeader = $this->cookieHeaderFor($path);
+        if ($cookieHeader !== null) {
+            $headers['Cookie'] = $cookieHeader;
         }
         // Task 33: key sirf Authorization: Bearer aur sirf table
         // routes par; kahin aur bhejne par 403 api_key_not_allowed_here.
@@ -225,33 +380,123 @@ class GharBaseClient
         return $lines;
     }
 
-    /** @param array<int,string> $responseHeaders raw header lines */
-    private function storeCookies(array $responseHeaders): void
+    /**
+     * Sirf ek canonical session cookie jati hai (__Host- https
+     * par pehle, plain http par pehle); Path/Secure/Expires ka
+     * samman hota hai.
+     */
+    private function cookieHeaderFor(string $path): ?string
     {
+        $names = $this->scheme === 'https'
+            ? [$this->hostCookie(), $this->plainCookie()]
+            : [$this->plainCookie(), $this->hostCookie()];
+        foreach ($names as $name) {
+            if (!isset($this->cookies[$name])) {
+                continue;
+            }
+            $cookie = $this->cookies[$name];
+            if ($cookie['expires'] !== null
+                && $cookie['expires'] <= time()
+            ) {
+                unset($this->cookies[$name]);
+                continue;
+            }
+            if ($cookie['secure'] && $this->scheme !== 'https') {
+                continue;
+            }
+            $cookiePath = $cookie['path'];
+            $pathOk = $path === $cookiePath
+                || (strpos($path, $cookiePath) === 0
+                    && (substr($cookiePath, -1) === '/'
+                        || (strlen($path) > strlen($cookiePath)
+                            && $path[strlen($cookiePath)] === '/')));
+            if (!$pathOk) {
+                continue;
+            }
+            return $name . '=' . $cookie['value'];
+        }
+        return null;
+    }
+
+    /** @param array<int,string> $responseHeaders raw header lines */
+    private function storeCookies(array $responseHeaders, int $status): void
+    {
+        // Redirect/error jawab se cookie kabhi mat rakho.
+        if (($status >= 300 && $status < 400) || $status >= 400) {
+            return;
+        }
         foreach ($responseHeaders as $line) {
             if (stripos($line, 'Set-Cookie:') !== 0) {
                 continue;
             }
             $raw = trim(substr($line, strlen('Set-Cookie:')));
-            $semi = strpos($raw, ';');
-            $first = $semi === false ? $raw : substr($raw, 0, $semi);
-            $attrs = $semi === false ? '' : substr($raw, $semi);
+            $parts = explode(';', $raw);
+            $first = $parts[0];
             $eq = strpos($first, '=');
             if ($eq === false) {
                 continue;
             }
             $name = trim(substr($first, 0, $eq));
-            $value = trim(substr($first, $eq + 1));
-            if ($name === '') {
+            // Sirf session cookie (plain ya __Host- variant).
+            if ($name !== $this->plainCookie()
+                && $name !== $this->hostCookie()
+            ) {
                 continue;
             }
-            $expired = $value === ''
-                || strpos(str_replace(' ', '', strtolower($attrs)), 'max-age=0') !== false;
-            if ($expired) {
-                unset($this->cookies[$name]);
-            } else {
-                $this->cookies[$name] = $value;
+            $value = trim(substr($first, $eq + 1));
+            $attrs = [];
+            foreach (array_slice($parts, 1) as $part) {
+                $attrEq = strpos($part, '=');
+                if ($attrEq === false) {
+                    $attrs[strtolower(trim($part))] = '';
+                } else {
+                    $attrs[strtolower(trim(substr($part, 0, $attrEq)))]
+                        = trim(substr($part, $attrEq + 1));
+                }
             }
+            $now = time();
+            $maxAge = isset($attrs['max-age'])
+                && preg_match('/^-?[0-9]+$/', $attrs['max-age']) === 1
+                ? (int) $attrs['max-age'] : null;
+            $expires = null;
+            if (isset($attrs['expires'])) {
+                $parsed = strtotime($attrs['expires']);
+                $expires = $parsed === false ? null : $parsed;
+            }
+            $delete = $value === ''
+                || ($maxAge !== null && $maxAge <= 0)
+                || ($maxAge === null && $expires !== null
+                    && $expires <= $now);
+            if ($delete) {
+                unset($this->cookies[$name]);
+                continue;
+            }
+            if (self::isBadToken($value)) {
+                continue;
+            }
+            if (isset($attrs['domain'])) {
+                $domain = strtolower(ltrim($attrs['domain'], '.'));
+                if ($domain !== strtolower($this->host)) {
+                    continue;
+                }
+            }
+            $cookiePath = isset($attrs['path'])
+                && strpos($attrs['path'], '/') === 0
+                ? $attrs['path'] : '/';
+            $secure = array_key_exists('secure', $attrs);
+            if ($name === $this->hostCookie()
+                && ($this->scheme !== 'https' || !$secure
+                    || $cookiePath !== '/')
+            ) {
+                continue; // __Host- sirf https + Secure + Path=/
+            }
+            $this->cookies[$name] = [
+                'value' => $value,
+                'path' => $cookiePath,
+                'secure' => $secure,
+                'expires' => ($maxAge !== null && $maxAge > 0)
+                    ? $now + $maxAge : $expires,
+            ];
         }
     }
 
@@ -269,15 +514,30 @@ class GharBaseClient
         ?string $body,
         ?float $timeout = null
     ): array {
+        // Overall deadline: wrapper timeout har read par lagta
+        // hai, isliye bachi hui deadline har fread se pehle phir
+        // set hoti hai aur kul samay deadline se bandha rehta hai
+        // (ek read ki granularity tak). Body 16 MiB cap par rukti
+        // hai. Redirect follow nahi hota (credentials dusri
+        // origin par na jayein); 3xx caller ko ProtocolError milta
+        // hai.
+        $deadline = microtime(true) + ($timeout ?? $this->timeout);
+        $remaining = max(0.001, $deadline - microtime(true));
         $context = stream_context_create([
             'http' => [
                 'method' => $method,
                 'header' => implode("\r\n", $headerLines),
                 'content' => $body ?? '',
                 'ignore_errors' => true,
-                'follow_location' => 1,
-                'max_redirects' => 5,
-                'timeout' => $timeout ?? $this->timeout,
+                // Audit4 H1: redirect kabhi follow mat karo — wrapper
+                // Cookie/Authorization/X-CSRF-Token aur body dusre
+                // origin ko bhej deta tha. 3xx neeche typed
+                // ProtocolError (redirect_refused) banta hai.
+                'follow_location' => 0,
+                'max_redirects' => 1,
+                // Task 182: wrapper timeout bachi hui overall
+                // deadline tak hi; body reads bhi usi se bandhe hain.
+                'timeout' => $remaining,
             ],
             'ssl' => [
                 // Certificate verification band NAHI karte — kabhi nahi.
@@ -287,23 +547,77 @@ class GharBaseClient
         ]);
         // $http_response_header PHP is scope mein bhar deta hai.
         $http_response_header = [];
-        $result = @file_get_contents($url, false, $context);
-        if ($result === false && $http_response_header === []) {
-            $err = error_get_last();
+        $stream = @fopen($url, 'rb', false, $context);
+        if ($stream === false) {
             throw new NetworkError(
                 'GharBase server tak nahi pahunch paye / cannot reach '
-                . $this->baseUrl . ': '
-                . (isset($err['message']) ? $err['message'] : 'network error')
+                . $this->baseUrl . ': network error'
             );
         }
         $status = 0;
         foreach ($http_response_header as $line) {
             if (preg_match('#^HTTP/\S+ (\d{3})#', $line, $m) === 1) {
-                $status = (int) $m[1]; // redirect ke baad aakhri status
+                $status = (int) $m[1];
             }
         }
-        $this->storeCookies($http_response_header);
-        return [$status, $result === false ? '' : $result, $http_response_header];
+        if ($status >= 300 && $status < 400) {
+            // Audit4 H1: 3xx par cookie store nahi hoti aur body
+            // padhi bhi nahi jati; stream band karke typed error.
+            fclose($stream);
+            throw new ProtocolError(
+                'Server ne redirect bheja; suraksha ke liye roka gaya'
+                . ' / server sent a redirect; refused for safety',
+                'redirect_refused',
+                $status
+            );
+        }
+        // Task 182 strict jar: storeCookies khud bhi 3xx/error
+        // jawab ki cookie refuse karta hai (dohari suraksha).
+        $this->storeCookies($http_response_header, $status);
+        $result = '';
+        try {
+            while (!feof($stream)) {
+                $left = $deadline - microtime(true);
+                if ($left <= 0) {
+                    throw new NetworkError(
+                        'GharBase server tak nahi pahunch paye / '
+                        . 'cannot reach ' . $this->baseUrl
+                        . ': timeout (body adhoora)'
+                    );
+                }
+                $sec = (int) floor($left);
+                $usec = (int) round(($left - $sec) * 1000000);
+                stream_set_timeout($stream, $sec, $usec);
+                $chunk = fread($stream, 8192);
+                if ($chunk === false || $chunk === '') {
+                    $meta = stream_get_meta_data($stream);
+                    if (!empty($meta['timed_out'])) {
+                        throw new NetworkError(
+                            'GharBase server tak nahi pahunch paye / '
+                            . 'cannot reach ' . $this->baseUrl
+                            . ': timeout (body adhoora)'
+                        );
+                    }
+                    if (feof($stream)) {
+                        break;
+                    }
+                    usleep(1000);
+                    continue;
+                }
+                $result .= $chunk;
+                if (strlen($result) > self::MAX_BODY_BYTES) {
+                    throw new PayloadTooLargeError(
+                        'Response body 16 MiB cap se bada hai / '
+                        . 'response too large',
+                        null,
+                        $status
+                    );
+                }
+            }
+        } finally {
+            fclose($stream);
+        }
+        return [$status, $result, $http_response_header];
     }
 
     /** @param array<int,string> $responseHeaders */
@@ -336,7 +650,9 @@ class GharBaseClient
         // Mutation ko X-CSRF-Token chahiye. session_token resume ke
         // baad woh na ho to /auth/me se aa jata hai. Logged-out par
         // no-op (server 401 dega).
-        if ($this->csrfToken !== null || $this->cookies === []) {
+        if ($this->csrfToken !== null
+            || $this->cookieHeaderFor('/api/v1/auth/me') === null
+        ) {
             return;
         }
         try {
@@ -395,6 +711,13 @@ class GharBaseClient
             $this->headerLines($extra, $path),
             $content
         );
+        if ($status >= 300 && $status < 400) {
+            throw new ProtocolError(
+                "Redirect follow nahi hota (HTTP $status)",
+                null,
+                $status
+            );
+        }
         if ($raw === '') {
             if ($status >= 200 && $status < 300) {
                 return null;
@@ -536,6 +859,7 @@ class GharBaseClient
                 );
             }
             $this->clearAuthState();
+            $this->clearApiKey(); // MFA-pending mein API key bhi band
             $required = new MfaRequiredError(
                 $data['message_hi'] ?? $data['message_hinglish']
                     ?? 'Password sahi hai. Ab authenticator app ka code dalo.',
@@ -592,13 +916,14 @@ class GharBaseClient
         return self::unwrap($data, 'user');
     }
 
-    /** Server-side logout + local cookies/CSRF hamesha saaf. */
+    /** Server logout + local cookies/CSRF/API key hamesha saaf. */
     public function logout(): void
     {
         try {
             $this->requestJson('POST', '/api/v1/auth/logout', new \stdClass());
         } finally {
             $this->clearAuthState();
+            $this->clearApiKey();
         }
     }
 
@@ -1017,6 +1342,13 @@ class GharBaseClient
             $this->headerLines([], $path),
             null
         );
+        if ($status >= 300 && $status < 400) {
+            throw new ProtocolError(
+                "Redirect follow nahi hota (HTTP $status)",
+                null,
+                $status
+            );
+        }
         if ($status >= 400) {
             $payload = json_decode($raw, true);
             throw errorFromEnvelope(
@@ -1209,6 +1541,13 @@ class GharBaseClient
             ),
             $bytes
         );
+        if ($status >= 300 && $status < 400) {
+            throw new ProtocolError(
+                "Redirect follow nahi hota (HTTP $status)",
+                null,
+                $status
+            );
+        }
         $payload = json_decode($raw, true);
         if (!is_array($payload) || !array_key_exists('ok', $payload)) {
             if ($status >= 400) {
@@ -1289,6 +1628,13 @@ class GharBaseClient
             $this->headerLines([], $path),
             null
         );
+        if ($status >= 300 && $status < 400) {
+            throw new ProtocolError(
+                "Redirect follow nahi hota (HTTP $status)",
+                null,
+                $status
+            );
+        }
         if ($status >= 400) {
             $payload = json_decode($raw, true);
             throw errorFromEnvelope(
@@ -1358,9 +1704,9 @@ class GharBaseClient
             'ignore_errors' => true,
             'follow_location' => 0,
         ];
-        if ($timeoutSeconds !== null) {
-            $httpOptions['timeout'] = $timeoutSeconds;
-        }
+        // Bina timeout ke bhi default_socket_timeout (60s) stream
+        // na kaate, isliye lamba wrapper timeout rakho.
+        $httpOptions['timeout'] = $timeoutSeconds ?? 86400.0;
         $context = stream_context_create([
             'http' => $httpOptions,
             'ssl' => [
@@ -1371,11 +1717,9 @@ class GharBaseClient
         $http_response_header = [];
         $stream = @fopen($url, 'rb', false, $context);
         if ($stream === false) {
-            $err = error_get_last();
             throw new NetworkError(
                 'GharBase server tak nahi pahunch paye / cannot reach '
-                . $this->baseUrl . ': '
-                . (isset($err['message']) ? $err['message'] : 'network error')
+                . $this->baseUrl . ': network error'
             );
         }
         $status = 0;
@@ -1384,10 +1728,35 @@ class GharBaseClient
                 $status = (int) $m[1];
             }
         }
-        $this->storeCookies($http_response_header);
-        if ($status >= 400) {
-            $raw = stream_get_contents($stream);
+        if ($status >= 300 && $status < 400) {
+            // Audit4 H1: SSE redirect bhi follow nahi hota; 3xx
+            // cookie store nahi hoti, typed redirect_refused.
             fclose($stream);
+            throw new ProtocolError(
+                'Server ne redirect bheja; suraksha ke liye roka gaya'
+                . ' / server sent a redirect; refused for safety',
+                'redirect_refused',
+                $status
+            );
+        }
+        // Task 182: strict jar (3xx/error cookie refuse) aur
+        // non-200 error body 16 MiB cap ke saath padhi jati hai.
+        $this->storeCookies($http_response_header, $status);
+        if ($status !== 200) {
+            $raw = stream_get_contents(
+                $stream,
+                self::MAX_BODY_BYTES + 1
+            );
+            fclose($stream);
+            if ($raw !== false && strlen($raw) > self::MAX_BODY_BYTES) {
+                throw new PayloadTooLargeError(
+                    'Response body 16 MiB cap se bada hai / '
+                    . 'response too large',
+                    null,
+                    $status
+                );
+            }
+            // 3xx upar hi redirect_refused se ruk chuka hai.
             $payload = json_decode($raw === false ? '' : $raw, true);
             throw errorFromEnvelope(
                 $status,
@@ -1399,6 +1768,8 @@ class GharBaseClient
             $sec = (int) floor($timeoutSeconds);
             $usec = (int) round(($timeoutSeconds - $sec) * 1000000);
             stream_set_timeout($stream, $sec, $usec);
+        } else {
+            stream_set_timeout($stream, 86400);
         }
         $count = 0;
         try {
@@ -1427,7 +1798,15 @@ class GharBaseClient
         $dataLines = [];
         $eventId = null;
         $retry = null;
-        while (($raw = fgets($stream)) !== false) {
+        $eventBytes = 0;
+        while (($raw = fgets($stream, self::MAX_SSE_BYTES + 2)) !== false) {
+            if (strlen($raw) > self::MAX_SSE_BYTES
+                && substr($raw, -1) !== "\n"
+            ) {
+                throw new ProtocolError(
+                    'SSE line 1 MiB cap se badi hai'
+                );
+            }
             $line = rtrim($raw, "\r\n");
             if ($line === '') {
                 if ($dataLines !== [] || $eventName !== 'message') {
@@ -1448,6 +1827,7 @@ class GharBaseClient
                 $eventName = 'message';
                 $dataLines = [];
                 $retry = null;
+                $eventBytes = 0;
                 continue;
             }
             if ($line[0] === ':') {
@@ -1464,14 +1844,20 @@ class GharBaseClient
                     $value = substr($value, 1);
                 }
             }
+            $eventBytes += strlen($value) + 1;
+            if ($eventBytes > self::MAX_SSE_BYTES) {
+                throw new ProtocolError(
+                    'SSE event 1 MiB cap se bada hai'
+                );
+            }
             if ($field === 'data') {
                 $dataLines[] = $value;
             } elseif ($field === 'event') {
                 $eventName = $value === '' ? 'message' : $value;
             } elseif ($field === 'id' && strpos($value, "\0") === false) {
                 $eventId = $value;
-            } elseif ($field === 'retry' && ctype_digit($value)) {
-                $retry = (int) $value;
+            } elseif ($field === 'retry') {
+                $retry = self::clampRetry($value);
             }
         }
         // Aakhri blank line bina wala event SSE spec se drop hota hai.
@@ -1483,8 +1869,22 @@ class GharBaseClient
      */
     public function sessionToken(): ?string
     {
-        return $this->cookies[$this->sessionCookie]
-            ?? $this->cookies['__Host-' . $this->sessionCookie]
-            ?? null;
+        $names = $this->scheme === 'https'
+            ? [$this->hostCookie(), $this->plainCookie()]
+            : [$this->plainCookie(), $this->hostCookie()];
+        foreach ($names as $name) {
+            if (!isset($this->cookies[$name])) {
+                continue;
+            }
+            $cookie = $this->cookies[$name];
+            if ($cookie['expires'] !== null
+                && $cookie['expires'] <= time()
+            ) {
+                unset($this->cookies[$name]);
+                continue;
+            }
+            return $cookie['value'];
+        }
+        return null;
     }
 }

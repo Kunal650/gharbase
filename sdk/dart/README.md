@@ -87,6 +87,29 @@ dependencies:
 - Webhook test-delivery asal external URL par is SDK se try nahi
   hui (koi external call nahi kiya gaya).
 
+## Suraksha notes (Audit4 M1-M6)
+
+- **API key:** `logout()` (server error par bhi) aur MFA-required
+  login par API key saaf ho jati hai. `clearApiKey()` /
+  `setApiKey(key)` se haath se bhi badlo; `apiKey` field ab
+  final nahi hai.
+- **Cookie:** sirf `gb_session` / `__Host-gb_session` rakhi jati
+  hai, ek canonical cookie jati hai (https par `__Host-`, http
+  par plain). `Expires`/`Max-Age<=0`/khali value delete karta
+  hai, `Path`/`Secure` ka samman hota hai, `__Host-` http par
+  refuse hoti hai, aur 3xx/error jawab se cookie nahi rakhi
+  jati. Redirect follow nahi hota (3xx = `ProtocolError`).
+- **Base URL:** sirf `http(s)://host[:port]` — userinfo, path,
+  query, fragment refuse. `http://` sirf loopback
+  (localhost/127.x/::1) par; dusre host ke liye https.
+- **Timeout/cap:** timeout headers + body dono ko bandhta hai.
+  JSON/error/download/export body cap 16 MiB
+  (`PayloadTooLargeError`), SSE line/event cap 1 MiB, SSE
+  `retry:` hint 250ms-30s mein bandha hai. **Timeout does not
+  mean not-committed:** likhne wali request timeout ho to pehle
+  check karo ki row/import ban gaya kya, phir hi dobara bhejo —
+  warna duplicate ban sakta hai.
+
 ## English summary
 
 Zero-dependency Dart client for GharBase (cookie session + CSRF,
@@ -96,3 +119,17 @@ import/export, webhook admin). Not published to pub.dev. Dart was
 not available on the build machine, so compilation is unproven;
 a Python conformance harness verifies the API surface, every route
 against the canonical server, and the exact wire shapes live.
+
+## Redirect suraksha (Audit4 H1, Task 179)
+
+Ye SDK HTTP redirect **kabhi follow nahi karta**. Server API ka
+koi sahi redirect nahi hai; 301/302/303/307/308 jawab typed
+`ProtocolError` (code `redirect_refused`) deta hai aur us jawab
+ki cookie store nahi hoti. Isse session cookie, CSRF token, API
+key aur request body (login password samet) kisi dusre origin
+ko nahi ja sakte. Agar tumhara server http se https redirect
+karta hai to base URL seedha `https://...` do.
+
+English: redirects are never followed; any 3xx raises a typed
+`ProtocolError` (`redirect_refused`). Point the base URL
+directly at the final origin (use `https://` directly).

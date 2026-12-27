@@ -57,6 +57,9 @@ capture karke har request me bhejta hai) aur har mutation me
 `gb_session` cookie ban ke jata hai; `apiKey` table routes par
 `Authorization: Bearer <key>` hai (Task 33; scopes server check karta
 hai, baaki routes par key nahi jati — wahan 403 milta hai).
+`logout()` aur MFA-required login API key bhi clear kar dete hain
+(server error aaye tab bhi) — key phir chahiye to `setApiKey(key)`
+dobara call karo; `clearApiKey()` / `hasApiKey` bhi hai.
 `localStorage` me kabhi nahi.
 
 ### MFA login — dusra charan (Task 92/102)
@@ -187,6 +190,33 @@ Classes: `ValidationError` (400/422), `AuthError` (401),
 Sab `GharBaseError` se bante hain. Apna `AbortSignal` do to abort
 bina lapete wapas milta hai; default timeout 30s (`timeoutMs` option).
 
+## Suraksha seemaen / Security limits (Audit4 M1–M6)
+
+- `baseUrl`: `""` (same origin) ya http(s) **origin** hi chalega —
+  userinfo/query/fragment/path nahi. Plain `http://` sirf loopback
+  (`127.0.0.1`, `localhost`, `[::1]`) ke liye hai; baaki host ke
+  liye `https://` zaroori hai, warna constructor `ValidationError`
+  deta hai. Galat URL error me kabhi echo nahi hota.
+- Cookie jar (Node) sirf `gb_session` / `__Host-gb_session` rakhta
+  hai, sirf 2xx jawab se; `Expires`/`Max-Age`/`Path`/`Secure`/`Domain`
+  maane jate hain, `__Host-` http par kabhi nahi jata, aur dono
+  hon to https par sirf `__Host-`, http par sirf plain jata hai.
+  `token`/`apiKey` me `;` ya whitespace ho to reject.
+- `timeoutMs` (default 30s) connect + headers + **poori body** ko
+  bandhta hai; SSE me sirf connect/headers ko, stream uske baad
+  long-lived hai. **Timeout ka matlab "write nahi hua" nahi hai** —
+  server par kaam ho chuka ho sakta hai; dobara bhejne se pehle
+  check karo. Koi idempotency key nahi hai, SDK khud write retry
+  bhi nahi karta.
+- Jawab ki body cap `maxResponseBytes` (default 16 MiB; JSON, error,
+  file download, CSV export sab par; per-request override bhi hai) —
+  zyada badi body par `ProtocolError` (`response_too_large`).
+  Download/export memory me aate hain; streaming-to-disk API nahi hai.
+- SSE: server ka `retry:` hint 250ms–30s me clamp hota hai; ek
+  line/event cap `maxSseEventBytes` (default 1 MiB) — zyada bada
+  event `ProtocolError` (`sse_event_too_large`) dekar connection
+  band kar deta hai, reconnect nahi hota.
+
 ## Server contract (Wave 3 HTTP layer ke liye)
 
 | Kaam | Request |
@@ -222,7 +252,7 @@ cd sdk/js
 node --test
 ```
 
-Expected: `tests 42, pass 42, fail 0` (Node 18+; yahan Node v24 par chala).
+Expected: `tests 54, pass 54, fail 0` (Node 18+; yahan Node v24 par chala).
 Coverage: request shapes, cookie jar + CSRF capture,
 error mapping + Hindi preservation, pagination/filter encoding,
 raw upload, binary download + Hindi filename, SSE frame parsing
@@ -272,3 +302,17 @@ Webhooks are admin-session only (API keys cannot manage them);
 the signing secret is shown exactly once on create/rotate — copy
 it then, never log it. Payloads carry only `id` + configured
 fields; hidden columns never leave.
+
+## Redirect suraksha (Audit4 H1, Task 179)
+
+Ye SDK HTTP redirect **kabhi follow nahi karta**. Server API ka
+koi sahi redirect nahi hai; 301/302/303/307/308 jawab typed
+`ProtocolError` (code `redirect_refused`) deta hai aur us jawab
+ki cookie store nahi hoti. Isse session cookie, CSRF token, API
+key aur request body (login password samet) kisi dusre origin
+ko nahi ja sakte. Agar tumhara server http se https redirect
+karta hai to base URL seedha `https://...` do.
+
+English: redirects are never followed; any 3xx raises a typed
+`ProtocolError` (`redirect_refused`). Point the base URL
+directly at the final origin (use `https://` directly).

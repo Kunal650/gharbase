@@ -116,6 +116,7 @@ import secrets
 import socket
 import sqlite3
 import ssl
+import stat as _stat
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -661,7 +662,9 @@ class GharBaseApp:
             transport=webhook_transport,
             resolver=webhook_resolver,
             enabled=os.environ.get(
-                "GHARBASE_WEBHOOKS_DISABLED", "") != "1")
+                "GHARBASE_WEBHOOKS_DISABLED", "") != "1",
+            # Audit4 M4: delivery-time hidden-column recheck.
+            hidden_fields_fn=lambda table: self._hidden_fields(table))
         self.scheduler = Scheduler(self.jobs)
         # Task 109: hooks. Operator-code registration only (app.hooks
         # .register in the embedding process); no route/dashboard/DB
@@ -684,31 +687,100 @@ class GharBaseApp:
         self._thread: threading.Thread | None = None
 
     def board(self) -> dict:
-        """Honest board, cached on source identity (Audit2 M15).
+        """Honest board, cached on source content (Audit2 M15, Audit4 M4/M6).
 
         Folding + hash-verifying the full ledger/books on every
         unauthenticated request is a CPU sink that grows toward
-        10,000 entries. The cache key is (mtime_ns, size) of both
-        source files, so any append/edit/truncate rebuilds and
-        re-verifies before a number is shown; a missing file keys as
-        None and rebuilds to the honest unavailable shape. Callers get
-        a deep copy so nobody can mutate the cached truth.
+        10,000 entries. The cache key is a content hash of ledger +
+        open-books + HEAD-ANCHORS (existence included), so anchor-only
+        tampering and same-size/same-mtime edits rebuild and
+        re-verify before a number is shown. The fold runs OUTSIDE the
+        cache lock so one rebuild never queues every reader behind it.
+        Callers get a deep copy so nobody can mutate the cached truth.
         """
         import copy as _copy
         key = []
-        for name in ("ledger.jsonl", "open-books.jsonl"):
+        for name in ("ledger.jsonl", "open-books.jsonl",
+                     "HEAD-ANCHORS.json"):
+            path = self.public_dir / name
             try:
-                st = (self.public_dir / name).stat()
-                key.append((st.st_mtime_ns, st.st_size))
+                if path.is_symlink() or not path.is_file():
+                    key.append(("absent-or-symlink", name))
+                    continue
+                digest = hashlib.sha256()
+                with open(path, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        digest.update(chunk)
+                key.append(digest.hexdigest())
             except OSError:
                 key.append(None)
         key = tuple(key)
         with self._board_cache_lock:
-            if self._board_cache_value is None \
-                    or key != self._board_cache_key:
-                self._board_cache_value = build_board(self.public_dir)
-                self._board_cache_key = key
-            return _copy.deepcopy(self._board_cache_value)
+            if self._board_cache_value is not None \
+                    and key == self._board_cache_key:
+                return _copy.deepcopy(self._board_cache_value)
+        value = build_board(self.public_dir)  # outside the lock (M6)
+        with self._board_cache_lock:
+            self._board_cache_value = value
+            self._board_cache_key = key
+            return _copy.deepcopy(value)
+
+    def public_doc(self, filename: str) -> bytes | None:
+        """Verified public doc bytes, or None (Audit4 M1-M3).
+
+        Served only when the live board fold is ok AND the document
+        carries the current ledger/books entry counts + heads, so a
+        stale/hand-edited .md is never served as proof. The file must
+        be a regular non-symlink file inside public_dir, opened
+        O_NONBLOCK|O_NOFOLLOW and size-capped, so a FIFO/oversized
+        doc cannot block a handler thread or blow up RAM.
+        """
+        board = self.board()
+        if board.get("status") != "ok":
+            return None
+        doc = self.public_dir / filename
+        try:
+            st = os.lstat(doc)
+        except OSError:
+            return None
+        if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode):
+            return None
+        if st.st_size > 8 * 1024 * 1024:
+            return None
+        try:
+            fd = os.open(doc, os.O_RDONLY | os.O_NONBLOCK
+                         | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            return None
+        try:
+            fst = os.fstat(fd)
+            if not _stat.S_ISREG(fst.st_mode) \
+                    or fst.st_size > 8 * 1024 * 1024:
+                return None
+            chunks, total = [], 0
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 8 * 1024 * 1024:
+                    return None
+                chunks.append(chunk)
+            data = b"".join(chunks)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+        text = data.decode("utf-8", errors="replace")
+        ledger_mark = (f"({board['ledger_entries']} entries, head "
+                       f"`{board['ledger_head'] or 'none'}`)")
+        books_mark = (f"({board['books_entries']} entries, head "
+                      f"`{board['books_head']}`)")
+        if filename == "OPEN-BOOKS.md":
+            ok = books_mark in text
+        else:  # BOARD.md / LEDGER.md carry both source markers
+            ok = ledger_mark in text and books_mark in text
+        return data if ok else None
 
     def disk_low(self, threshold_bytes: int = 200 * 1024 * 1024) -> bool:
         """True when the data disk has <200 MB free (doctor FAIL line).
@@ -843,7 +915,7 @@ class GharBaseApp:
         details = {k: event[k] for k in
                    ("host", "table", "delivery_event", "attempt",
                     "status_code", "error", "reason", "pending_dropped",
-                    "outcome", "next_attempt_at")
+                    "dropped", "outcome", "next_attempt_at")
                    if k in event}
         self.audit_event(event.get("actor") or "system:webhooks",
                          action, event.get("result", "success"),
@@ -1660,7 +1732,8 @@ class GharBaseApp:
             transport=self._webhook_transport,
             resolver=self._webhook_resolver,
             enabled=os.environ.get(
-                "GHARBASE_WEBHOOKS_DISABLED", "") != "1")
+                "GHARBASE_WEBHOOKS_DISABLED", "") != "1",
+            hidden_fields_fn=lambda table: self._hidden_fields(table))
         self.scheduler = Scheduler(self.jobs)
         self._register_jobs()
         # Re-arm the system schedules if the restored jobs.db predates
@@ -1891,7 +1964,8 @@ class GharBaseApp:
         return Actor(user_id=str(user["id"]), role=role)
 
     def publish_row_event(self, table: str, event_type: str, row: dict,
-                          actor: str = "") -> None:
+                          actor: str = "",
+                          defer_deliver_job: bool = False) -> dict:
         """Publish the writer's row view; each subscription's transform
         (see sse_event_filter) redacts it for that subscriber before
         delivery, so an admin-written row cannot leak hidden columns
@@ -1911,19 +1985,25 @@ class GharBaseApp:
         # Task 117: webhook outbox enqueue. Only configured fields
         # leave, hidden columns stripped even if configured; a
         # webhook failure must never fail the row write itself.
+        result = {"enqueued": 0, "dropped": 0}
         try:
             if self.webhooks.counts()["endpoints"]:
                 hidden = self._hidden_fields(table)
                 result = self.webhooks.enqueue_event(
                     table, event_type, row, hidden_fields=hidden)
-                if result["enqueued"]:
-                    try:
-                        self.jobs.enqueue("webhooks.deliver", {})
-                    except Exception:
-                        # Scheduler drain (30s) is the backstop.
-                        log.warning("webhook deliver job enqueue failed")
+                if result["enqueued"] and not defer_deliver_job:
+                    self.enqueue_webhook_deliver_job()
         except Exception:
             log.exception("webhook enqueue failed for table %s", table)
+        return result
+
+    def enqueue_webhook_deliver_job(self) -> None:
+        """One deliver job; the 30s scheduler drain is backstop.
+        Audit4 M2: bulk paths defer and call this once."""
+        try:
+            self.jobs.enqueue("webhooks.deliver", {})
+        except Exception:
+            log.warning("webhook deliver job enqueue failed")
 
     def _hidden_fields(self, table: str) -> set:
         """Hidden column names for webhook filtering. Fail closed:
@@ -2653,14 +2733,18 @@ def _make_handler(app: GharBaseApp):
                     return self._send(200, data, ctype, started,
                                       head_only=head_only)
                 if method in ("GET", "HEAD") and path in _PUBLIC_DOCS:
-                    doc = app.public_dir / _PUBLIC_DOCS[path]
-                    try:
-                        data = doc.read_bytes()
-                    except OSError:
-                        raise _err(404, "not_found",
-                                   "Public document not found.",
-                                   "Ye public kagaz nahi mila.",
-                                   "ये public काग़ज़ नहीं मिला।")
+                    data = app.public_doc(_PUBLIC_DOCS[path])
+                    if data is None:
+                        raise _err(503, "public_doc_unavailable",
+                                   "Public document is stale or "
+                                   "unavailable — numbers are not "
+                                   "shown rather than wrong ones.",
+                                   "Ye public kagaz purana ya uplabdh "
+                                   "nahi hai — galat number nahi "
+                                   "dikhaya jayega.",
+                                   "ये public काग़ज़ पुराना या उपलब्ध "
+                                   "नहीं है — ग़लत नंबर नहीं दिखाया "
+                                   "जाएगा।")
                     return self._send(
                         200, data, "text/markdown; charset=utf-8",
                         started, head_only=head_only)
@@ -3787,20 +3871,38 @@ def _make_handler(app: GharBaseApp):
                                     "success", target=f"table:{name}",
                                     details={
                                         "row_id": row_id,
-                                        "references_nullified":
-                                            len(forced),
+                                        "references_nullified": sum(
+                                            e.get("count", 1)
+                                            for e in forced),
                                         "tables": sorted(
                                             {e["table"]
                                              for e in forced})})
                         app.publish_row_event(name, "row.deleted", existing, actor=str(user["id"]))
-                        # Audit3 R-3: set_null children are visible:
-                        # SSE per affected table + audit count.
+                        # Audit3 R-3: set_null children are visible.
+                        # Audit4 M2: effects are bounded (sample +
+                        # one summary per group); publish with the
+                        # deliver job deferred so one delete
+                        # enqueues O(1) jobs, not one per child.
+                        webhook_enqueued = 0
                         for eff in effects:
-                            app.publish_row_event(
-                                eff["table"], "row.updated",
-                                {"id": eff["row_id"],
-                                 "owner_id": eff["owner_id"],
-                                 eff["column"]: None})
+                            if eff.get("row_id") is None:
+                                child_row = {
+                                    "id": None, "bulk": True,
+                                    "bulk_count": eff.get("count", 0),
+                                    eff["column"]: None}
+                            else:
+                                child_row = {
+                                    "id": eff["row_id"],
+                                    "owner_id": eff["owner_id"],
+                                    eff["column"]: None}
+                            published = app.publish_row_event(
+                                eff["table"], "row.updated", child_row,
+                                actor=str(user["id"]),
+                                defer_deliver_job=True)
+                            webhook_enqueued += published.get(
+                                "enqueued", 0)
+                        if webhook_enqueued:
+                            app.enqueue_webhook_deliver_job()
                         nulled = [e for e in effects
                                   if e.get("action", "set_null") ==
                                   "set_null"]
@@ -3809,12 +3911,21 @@ def _make_handler(app: GharBaseApp):
                                 user["email"], "row.set_null", "success",
                                 target=f"table:{name}",
                                 details={"row_id": row_id,
-                                         "children_nulled": len(nulled),
+                                         "children_nulled": sum(
+                                             e.get("count", 1)
+                                             for e in nulled),
                                          "tables": sorted(
                                              {e["table"]
                                               for e in nulled})})
 
-                        result = {"deleted": True, "id": row_id}
+                        result = {"deleted": True, "id": row_id,
+                                  "children_nullified": sum(
+                                      e.get("count", 1)
+                                      for e in effects),
+                                  "effects_published": len(effects),
+                                  "effects_truncated": any(
+                                      e.get("truncated")
+                                      for e in effects)}
                         if force:
                             # Task 156: dashboard shows the audit
                             # facts (same numbers audit-logged).
@@ -3822,7 +3933,8 @@ def _make_handler(app: GharBaseApp):
                                       if e.get("action") ==
                                       "force_nullified"]
                             result["force"] = True
-                            result["references_nullified"] = len(forced)
+                            result["references_nullified"] = sum(
+                                e.get("count", 1) for e in forced)
                             result["tables"] = sorted(
                                 {e["table"] for e in forced})
                         return self._ok(200, result, started)

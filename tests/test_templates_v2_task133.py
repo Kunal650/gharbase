@@ -92,6 +92,17 @@ EXPECTED_RELATIONS = {
         ("tuition_enrolments", "subject_id", "tuition_subjects"),
         ("tuition_fees", "enrolment_id", "tuition_enrolments"),
         ("tuition_attendance", "enrolment_id", "tuition_enrolments")},
+    # Task 184 additions (version 1 there; relations still restrict).
+    "pharmacy-safe": {
+        ("pharm_products", "category_id", "pharm_categories"),
+        ("pharm_batches", "product_id", "pharm_products"),
+        ("pharm_batches", "supplier_id", "pharm_suppliers"),
+        ("pharm_stock_moves", "batch_id", "pharm_batches")},
+    "bakery": {
+        ("bakery_orders", "customer_id", "bakery_customers"),
+        ("bakery_order_items", "order_id", "bakery_orders"),
+        ("bakery_order_items", "item_id", "bakery_items"),
+        ("bakery_production", "item_id", "bakery_items")},
 }
 
 

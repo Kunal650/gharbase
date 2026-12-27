@@ -147,7 +147,11 @@ def render_ledger(entries: list[dict], tasks: dict, totals: dict) -> str:
         lines.append("† corrected — see entry history above; the original "
                      "entries remain in `ledger.jsonl` unchanged.")
         lines.append("")
-    lines += ["", f"_{GENERATED_NOTE}_", ""]
+    lines += ["", f"_{GENERATED_NOTE}_",
+              f"Sources: `ledger.jsonl` ({len(entries)} entries, head "
+              f"`{entries[-1]['hash'][:12] if entries else 'none'}`) + "
+              f"`open-books.jsonl` ({totals['entries']} entries, head "
+              f"`{totals.get('head', 'none')}`)", ""]
     return "\n".join(lines)
 
 

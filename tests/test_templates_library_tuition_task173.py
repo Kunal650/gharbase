@@ -2,7 +2,7 @@
 """Task 173: library + tuition-home templates with relations.
 
 Proves both new templates load into the real TableAPI alongside the
-existing twelve (fourteen total, table names coexist), relations are
+existing twelve (sixteen total after Task 184, table names coexist), relations are
 restrict references, the public catalogues (book list, subject/fee
 list) are readable anonymously, the member-read table carries no
 personal data (book categories), and members/loans/fines plus all
@@ -139,14 +139,14 @@ class LibraryTuitionTemplateTest(unittest.TestCase):
                         self.assertEqual(col["type"], "int",
                                          f"{tpl}.{table['name']}")
 
-    def test_all_fourteen_templates_coexist(self):
+    def test_all_sixteen_templates_coexist(self):
         api = TableAPI(":memory:")
         names = []
         for tpl in sorted((REPO / "templates").iterdir()):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 16)  # +184 pharmacy-safe/bakery
         api.close()
 
 

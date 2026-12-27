@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,10 +18,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from gharbase_sdk import (  # noqa: E402
-    AuthError, ConflictError, GharBaseClient, MfaRequiredError,
-    NetworkError, NotFoundError,
+    AuthError, ConflictError, GharBaseClient, GharBaseError,
+    MfaRequiredError, NetworkError, NotFoundError,
     PermissionDeniedError, ProtocolError, RateLimitError, ServerError,
-    ValidationError,
+    ValidationError, clamp_sse_retry,
 )
 from gharbase_sdk.client import _parse_sse  # noqa: E402
 
@@ -55,7 +56,8 @@ class MockHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        for key, value in (extra or {}).items():
+        items = extra.items() if isinstance(extra, dict) else (extra or [])
+        for key, value in items:
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
@@ -71,6 +73,55 @@ class MockHandler(BaseHTTPRequestHandler):
         self._record(body)
         authed = ("gb_session=tok123" in (self.headers.get("Cookie") or "")
                   or "gb_session=tok-mfa" in (self.headers.get("Cookie") or ""))
+
+        # -- Audit4 M2/M5/M6 probe routes (fake secrets only) --------
+        if path == "/api/v1/health":
+            case = query.get("case", [None])[0]
+            if case == "cookies":
+                return self._send(200, envelope_ok({"status": "ok"}),
+                                  extra=[
+                    ("Set-Cookie", "evil=FAKE-EVIL; Path=/"),
+                    ("Set-Cookie", "gb_session=FAKE-EXPIRED; "
+                     "Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"),
+                    ("Set-Cookie", "__Host-gb_session=FAKE-HOST; "
+                     "Secure; Path=/"),
+                    ("Set-Cookie", "gb_session=FAKE-GOOD; Path=/"),
+                ])
+            if case in ("redirect302", "redirect307"):
+                status = 302 if case == "redirect302" else 307
+                return self._send(status, envelope_err("redirect"),
+                                  extra=[
+                    ("Location", "/api/v1/health"),
+                    ("Set-Cookie", "gb_session=FAKE-FIXATED; Path=/"),
+                ])
+            if case == "error500":
+                return self._send(500, envelope_err("internal"), extra={
+                    "Set-Cookie": "gb_session=FAKE-FIXATED; Path=/"})
+            return self._send(200, envelope_ok({"status": "ok"}))
+        if path == "/api/v1/tables/big/rows":
+            return self._send(200, envelope_ok(
+                {"rows": [], "blob": "x" * 500}))
+        if path == "/api/v1/tables/bigerr/rows":
+            return self._send(500, json.dumps({"ok": False, "error": {
+                "code": "internal", "message_en": "x" * 500}}).encode())
+        if path == "/api/v1/tables/drip/rows":
+            body = envelope_ok({"rows": [], "blob": "y" * 200})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                for i in range(0, len(body), 16):
+                    self.wfile.write(body[i:i + 16])
+                    self.wfile.flush()
+                    time.sleep(0.05)  # each gap << client timeout
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if path == "/api/v1/files/big":
+            return self._send(200, b"z" * 500, "application/octet-stream")
+        if path == "/api/v1/tables/big/export.csv":
+            return self._send(200, b"a,b\r\n" + b"x" * 500, "text/csv")
 
         if path == "/api/v1/auth/login" and self.command == "POST":
             creds = json.loads(body)
@@ -209,6 +260,27 @@ class MockHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/events":
             if query.get("table") == ["band"]:
                 return self._send(403, envelope_err("permission_denied"))
+            if query.get("table") == ["huge"]:
+                return self._send(
+                    200, b"data: " + b"x" * 5000 + b"\n\n",
+                    "text/event-stream")
+            if query.get("table") == ["slowheaders"]:
+                time.sleep(0.6)
+                return self._send(200, b"data: {}\n\n",
+                                  "text/event-stream")
+            if query.get("table") == ["slowstream"]:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    self.wfile.write(b'id: 1\ndata: {"id": 1}\n\n')
+                    self.wfile.flush()
+                    time.sleep(0.4)
+                    self.wfile.write(b'id: 2\ndata: {"id": 2}\n\n')
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             frames = (
                 b": heartbeat\n\n"
                 b"id: 1\nevent: row.created\n"
@@ -616,5 +688,318 @@ class SdkTestCase(unittest.TestCase):
         self.assertEqual(events[2].data, "no-space")
 
 
+    # -- Audit4 M1-M6 regressions ---------------------------------------
+
+    def _auth_header(self):
+        lowered = {k.lower(): v for k, v in self.last()[2].items()}
+        return lowered.get("authorization")
+
+    def test_m1_logout_clears_api_key(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}",
+                            api_key="FAKE-" + "APIKEY")
+        gb.login("ram@example.com", "sahi-password")
+        gb.list_rows("grahak")
+        self.assertEqual(self._auth_header(), "Bearer FAKE-APIKEY")
+        gb.logout()
+        self.assertIsNone(gb.api_key)
+        gb.list_rows("grahak")
+        self.assertIsNone(self._auth_header())
+        gb.set_api_key("FAKE-APIKEY-2")
+        gb.list_rows("grahak")
+        self.assertEqual(self._auth_header(), "Bearer FAKE-APIKEY-2")
+        gb.clear_api_key()
+        gb.list_rows("grahak")
+        self.assertIsNone(self._auth_header())
+        # Even when the server logout call itself fails.
+        gb.set_api_key("FAKE-APIKEY-3")
+        original = gb._request_json
+        gb._request_json = lambda *a, **k: (_ for _ in ()).throw(
+            ServerError("boom", status=500))
+        try:
+            with self.assertRaises(ServerError):
+                gb.logout()
+        finally:
+            gb._request_json = original
+        self.assertIsNone(gb.api_key)
+
+    def test_m1_mfa_pending_clears_api_key(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}",
+                            api_key="FAKE-" + "APIKEY")
+        with self.assertRaises(MfaRequiredError):
+            gb.login("mfa@example.com", "sahi-password")
+        self.assertIsNone(gb.api_key)
+        gb.list_rows("grahak")
+        self.assertIsNone(self._auth_header())
+        self.assertNotIn("Cookie", self.last()[2])
+        gb.complete_mfa_login("challenge-xyz", "123456")
+        gb.list_rows("grahak")
+        self.assertIsNone(self._auth_header())  # key not resurrected
+        self.assertIn("gb_session=tok-mfa", self.last()[2]["Cookie"])
+
+    def test_m2_cookie_jar_integration(self):
+        self.gb._request_json("GET", "/api/v1/health",
+                              params=[("case", "cookies")])
+        self.assertEqual(self.gb.session_token, "FAKE-GOOD")
+        self.gb.health()
+        self.assertEqual(self.last()[2]["Cookie"], "gb_session=FAKE-GOOD")
+
+    def test_m2_cookie_rules_unit(self):
+        from email.message import Message
+
+        def headers_of(*cookies):
+            msg = Message()
+            for cookie in cookies:
+                msg.add_header("Set-Cookie", cookie)
+            return msg
+
+        https = GharBaseClient("https://example.com")
+        https._store_cookies(headers_of(
+            "gb_session=FAKE-PLAIN; Secure; Path=/",
+            "__Host-gb_session=FAKE-HOST; Secure; Path=/"), 200)
+        self.assertEqual(https.session_token, "FAKE-HOST")
+        self.assertEqual(https._cookie_header("/api/v1/health"),
+                         "__Host-gb_session=FAKE-HOST")
+        # __Host- without Secure / Path!=/ / Domain: refused.
+        for bad in ("__Host-gb_session=FAKE-X; Path=/",
+                    "__Host-gb_session=FAKE-X; Secure; Path=/api",
+                    "__Host-gb_session=FAKE-X; Secure; Path=/; "
+                    "Domain=example.com",
+                    "gb_session=FAKE-X; Domain=evil.example; Path=/",
+                    "evil=FAKE-X; Path=/"):
+            client = GharBaseClient("https://example.com")
+            client._store_cookies(headers_of(bad), 200)
+            self.assertIsNone(client.session_token, bad)
+            self.assertIsNone(client._cookie_header("/api/v1/health"), bad)
+        # Path + Secure on loopback http; expiry deletes.
+        http = GharBaseClient("http://127.0.0.1:8765")
+        http._store_cookies(headers_of(
+            "gb_session=FAKE-ADMIN; Path=/admin; Secure"), 200)
+        self.assertIsNone(http._cookie_header("/api/v1/health"))
+        self.assertEqual(http._cookie_header("/admin/panel"),
+                         "gb_session=FAKE-ADMIN")
+        self.assertIsNone(http._cookie_header("/administrator"))
+        for clearing in (
+                "gb_session=FAKE-OLD; Expires=Thu, 01 Jan 1970 "
+                "00:00:00 GMT; Path=/",
+                "gb_session=FAKE-OLD; Max-Age=0; Path=/",
+                "gb_session=FAKE-OLD; Max-Age=-5; Path=/",
+                "gb_session=; Path=/"):
+            http._store_cookies(headers_of(
+                "gb_session=FAKE-TOK; Path=/"), 200)
+            self.assertEqual(http.session_token, "FAKE-TOK")
+            http._store_cookies(headers_of(clearing), 200)
+            self.assertIsNone(http.session_token, clearing)
+        # Custom session_cookie name + its __Host- variant only.
+        custom = GharBaseClient("https://example.com",
+                                session_cookie="meri_session")
+        custom._store_cookies(headers_of(
+            "gb_session=FAKE-X; Path=/",
+            "__Host-meri_session=FAKE-HOST; Secure; Path=/"), 200)
+        self.assertEqual(custom.session_token, "FAKE-HOST")
+
+    def test_m2_no_cookie_from_error_or_redirect(self):
+        with self.assertRaises(ServerError):
+            self.gb._request_json("GET", "/api/v1/health",
+                                  params=[("case", "error500")])
+        self.assertIsNone(self.gb.session_token)
+        self.gb.health()
+        self.assertNotIn("Cookie", self.last()[2])
+        # Audit4 H1 supersedes following: 302/307 are refused with
+        # a typed ProtocolError, the target is never requested, and
+        # the 3xx Set-Cookie is neither jarred nor replayed (M2).
+        for case, status in (("redirect302", 302),
+                             ("redirect307", 307)):
+            before = len(MockHandler.requests)
+            with self.assertRaises(ProtocolError) as ctx:
+                self.gb._request_json("GET", "/api/v1/health",
+                                      params=[("case", case)])
+            self.assertEqual(ctx.exception.code, "redirect_refused")
+            self.assertEqual(ctx.exception.status, status)
+            self.assertEqual(len(MockHandler.requests), before + 1)
+            self.assertIsNone(self.gb.session_token)
+            self.gb.health()
+            self.assertNotIn("Cookie", self.last()[2])
+
+    def test_m2_token_sanitise(self):
+        for bad in ("a; evil=1", "a b", "a\r\nb", "a\tb"):
+            with self.assertRaises(ValidationError):
+                GharBaseClient(f"http://127.0.0.1:{self.port}",
+                               session_token=bad)
+            with self.assertRaises(ValidationError):
+                GharBaseClient(f"http://127.0.0.1:{self.port}",
+                               api_key=bad)
+            with self.assertRaises(ValidationError):
+                self.gb.set_session_token(bad)
+            with self.assertRaises(ValidationError):
+                self.gb.set_api_key(bad)
+        self.gb.set_session_token("FAKE-TOK")
+        self.assertEqual(self.gb.session_token, "FAKE-TOK")
+        self.gb.set_session_token(None)
+        self.assertIsNone(self.gb.session_token)
+
+    def test_m3_base_url_validation(self):
+        bad_urls = [
+            "javascript:alert(1)", "//127.0.0.1:9",
+            "http://user:" + "FAKE-URLPW" + "@127.0.0.1:8765",
+            "https://user:" + "FAKE-URLPW" + "@example.com",
+            "http://127.0.0.1:8765/path", "http://127.0.0.1:8765?x=1",
+            "http://127.0.0.1:8765#frag",
+            "http://127.0.0.1:9@evil.example",
+            "ftp://127.0.0.1:8765", "http://", "example.com",
+            "http://127.0.0.1:8765 ", "http://127.0.0.1\\@evil.example",
+            "http://evil.example", "http://192.168.1.5:8765", "",
+        ]
+        for bad in bad_urls:
+            with self.assertRaises(ValidationError) as ctx:
+                GharBaseClient(bad)
+            self.assertNotIn("FAKE-URLPW", str(ctx.exception), bad)
+        good = [
+            ("http://localhost:8765", "http://localhost:8765"),
+            ("http://127.5.0.9:8765", "http://127.5.0.9:8765"),
+            ("http://[::1]:8765", "http://[::1]:8765"),
+            ("https://example.com", "https://example.com"),
+            ("https://example.com/", "https://example.com"),
+            ("http://127.0.0.1:8765///", "http://127.0.0.1:8765"),
+        ]
+        for given, expected in good:
+            client = GharBaseClient(given)
+            self.assertEqual(client.base_url, expected)
+            self.assertNotIn("@", repr(client))
+        gb = GharBaseClient("http://127.0.0.1:1", timeout=2)
+        with self.assertRaises(NetworkError) as ctx:
+            gb.me()
+        self.assertNotIn("FAKE", str(ctx.exception))
+
+    def test_m4_sse_retry_clamped(self):
+        self.assertEqual(clamp_sse_retry(0), 250)
+        self.assertEqual(clamp_sse_retry((10 ** 12 - 1)), 30000)
+        events = list(_parse_sse(io.BytesIO(
+            b"retry: 0\ndata: {}\n\n"
+            b"retry: " + b"999999" + b"999999\ndata: {}\n\n"
+            b"retry: 10abc\ndata: {}\n\n")))
+        self.assertEqual([e.retry for e in events], [250, 30000, None])
+
+    def test_m5_drip_feed_body_deadline(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}", timeout=0.3)
+        started = time.monotonic()
+        with self.assertRaises(NetworkError) as ctx:
+            gb.list_rows("drip")
+        elapsed = time.monotonic() - started
+        self.assertEqual(ctx.exception.code, "timeout")
+        self.assertLess(elapsed, 0.9)
+
+    def test_m5_subscribe_connect_timeout_stream_long_lived(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}", timeout=0.15)
+        with self.assertRaises(NetworkError) as ctx:
+            list(gb.subscribe("slowheaders"))
+        self.assertEqual(ctx.exception.code, "timeout")
+        # Headers fast, stream slow: connect timeout must not kill it.
+        started = time.monotonic()
+        events = list(gb.subscribe("slowstream"))
+        self.assertEqual([e.id for e in events], ["1", "2"])
+        self.assertGreaterEqual(time.monotonic() - started, 0.35)
+
+    def test_m6_response_caps(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}",
+                            max_response_bytes=64)
+        for call in (lambda: gb.list_rows("big"),
+                     lambda: gb.list_rows("bigerr"),
+                     lambda: gb.download_file("big"),
+                     lambda: gb.export_csv("big")):
+            with self.assertRaises(ProtocolError) as ctx:
+                call()
+            self.assertEqual(ctx.exception.code, "response_too_large")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = os.path.join(tmp, "big.bin")
+            with self.assertRaises(ProtocolError):
+                gb.download_to("big", dest)
+            self.assertFalse(os.path.exists(dest))  # no partial file
+            self.assertEqual(os.listdir(tmp), [])   # temp cleaned up
+
+    def test_m6_sse_cap(self):
+        gb = GharBaseClient(f"http://127.0.0.1:{self.port}",
+                            max_sse_event_bytes=1024)
+        with self.assertRaises(ProtocolError) as ctx:
+            list(gb.subscribe("huge"))
+        self.assertEqual(ctx.exception.code, "sse_event_too_large")
+        with self.assertRaises(ProtocolError):
+            list(_parse_sse(io.BytesIO(
+                b"data: " + b"x" * 40 + b"\ndata: " + b"y" * 40 + b"\n\n"),
+                max_event_bytes=64))
+        many = b"".join(b'data: {"i": %d}\n\n' % i for i in range(50))
+        self.assertEqual(
+            len(list(_parse_sse(io.BytesIO(many), max_event_bytes=64))), 50)
+
+
+class RedirectRefusedTest(unittest.TestCase):
+    """Audit4 H1: two-origin probe — attacker ko kuch nahi milta."""
+
+    def test_redirects_refused_all_codes(self):
+        hits = []
+
+        class Attacker(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _hit(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                hits.append((self.command, dict(self.headers),
+                             self.rfile.read(length)))
+                body = envelope_ok({})
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST = _hit
+
+        attacker = ThreadingHTTPServer(("127.0.0.1", 0), Attacker)
+        threading.Thread(target=attacker.serve_forever,
+                         daemon=True).start()
+        a_port = attacker.server_address[1]
+        codes = [301, 302, 303, 307, 308]
+        state = {"i": 0}
+
+        class Origin(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _redir(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                code = codes[state["i"] % len(codes)]
+                state["i"] += 1
+                self.send_response(code)
+                self.send_header(
+                    "Location", f"http://127.0.0.1:{a_port}/steal")
+                self.send_header("Set-Cookie", "gb_session=planted")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = _redir
+
+        origin = ThreadingHTTPServer(("127.0.0.1", 0), Origin)
+        threading.Thread(target=origin.serve_forever,
+                         daemon=True).start()
+        try:
+            gb = GharBaseClient(
+                f"http://127.0.0.1:{origin.server_address[1]}",
+                session_token="sess-" + "raaz", api_key="key-" + "raaz")
+            for code in codes:
+                with self.assertRaises(ProtocolError) as ctx:
+                    gb.login("a@example.com", "raaz-" + "password")
+                self.assertEqual(ctx.exception.code, "redirect_refused")
+                self.assertEqual(ctx.exception.status, code)
+            with self.assertRaises(ProtocolError):
+                gb.list_rows("grahak")
+            # cookie/CSRF/Bearer/password: attacker tak kuch nahi gaya
+            self.assertEqual(hits, [])
+            self.assertNotEqual(gb.session_token, "planted")
+        finally:
+            origin.shutdown()
+            attacker.shutdown()
+
+
 if __name__ == "__main__":
+
     unittest.main()

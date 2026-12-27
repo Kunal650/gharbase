@@ -116,6 +116,10 @@ check("static zero gem deps",
 check("static TLS verify peer",
       "OpenSSL::SSL::VERIFY_PEER" in client_src
       and "VERIFY_NONE" not in client_src)
+check("static redirect never followed (Audit4 H1)",
+      "redirect_refused" in client_src
+      and "test_redirect_refused_two_origin"
+      in (HERE / "test" / "gharbase_test.rb").read_text())
 check("static MFA no-bypass shape",
       "mfa_required" in client_src
       and "challenge_token" in client_src

@@ -152,6 +152,11 @@ MAX_SEARCH_LEN = 1000
 # the owner's rows (measured Task 60), so the query falls back to
 # LIKE. Correctness never depends on the choice (LIKE always verifies).
 MAX_FTS_CANDIDATES = 250
+# Audit4 M2: one delete must not amplify per child. Effects are
+# counted exactly per referencing column but only a bounded sample
+# of individual children is reported/published, plus one summary
+# entry for the rest.
+EFFECTS_SAMPLE_PER_GROUP = 20
 MAX_CURSOR_LEN = 4096
 ANONYMOUS_OWNER = "__anonymous__"
 # Reader pool cap (Task 139): each WAL reader holds ~2 fds (db + wal/shm)
@@ -1480,7 +1485,7 @@ class TableAPI:
                     "only an admin can force-delete a referenced row")
             rid = self._validate_row_id(row_id)
             where, params = self._write_owner_clause(meta, actor)
-            force_children = []
+            force_groups = []
             if force:
                 own = self._conn.execute(
                     f"SELECT 1 FROM {_quote(name)} "
@@ -1493,20 +1498,27 @@ class TableAPI:
                     if ref_col.on_delete != "restrict":
                         continue
                     try:
+                        total = self._conn.execute(
+                            f"SELECT COUNT(*) FROM {_quote(ref_table)} "
+                            f"WHERE {_quote(ref_col.name)} = ?",
+                            (rid,)).fetchone()[0]
                         kids = self._conn.execute(
                             f"SELECT \"id\", \"owner_id\" FROM "
                             f"{_quote(ref_table)} "
-                            f"WHERE {_quote(ref_col.name)} = ?",
-                            (rid,)).fetchall()
+                            f"WHERE {_quote(ref_col.name)} = ? LIMIT ?",
+                            (rid, EFFECTS_SAMPLE_PER_GROUP)).fetchall()
                     except sqlite3.Error:
                         raise ValidationError(
                             "corrupt table registry") from None
-                    if kids and ref_col.required:
+                    if total and ref_col.required:
                         required_counts[ref_table] = \
-                            required_counts.get(ref_table, 0) + len(kids)
-                    force_children.extend(
-                        (ref_table, ref_col.name, k["id"], k["owner_id"])
-                        for k in kids)
+                            required_counts.get(ref_table, 0) + total
+                    if total:
+                        force_groups.append({
+                            "table": ref_table, "column": ref_col.name,
+                            "action": "force_nullified", "count": total,
+                            "sample": [(k["id"], k["owner_id"])
+                                       for k in kids]})
                 if required_counts:
                     detail = ", ".join(
                         f"{t}: {n}" for t, n in
@@ -1549,27 +1561,47 @@ class TableAPI:
             # Audit3 R-3: collect set_null children BEFORE delete so
             # the caller can publish/audit their change; FK alone
             # mutated other owners' rows silently.
-            set_null_children = []
+            set_null_groups = []
             for ref_table, ref_col in self._referencing_columns(name):
                 if ref_col.on_delete != "set_null":
                     continue
                 try:
+                    total = self._conn.execute(
+                        f"SELECT COUNT(*) FROM {_quote(ref_table)} "
+                        f"WHERE {_quote(ref_col.name)} = ?",
+                        (rid,)).fetchone()[0]
                     kids = self._conn.execute(
-                        f"SELECT \"id\", \"owner_id\" FROM {_quote(ref_table)} "
-                        f"WHERE {_quote(ref_col.name)} = ?", (rid,)).fetchall()
+                        f"SELECT \"id\", \"owner_id\" FROM "
+                        f"{_quote(ref_table)} "
+                        f"WHERE {_quote(ref_col.name)} = ? LIMIT ?",
+                        (rid, EFFECTS_SAMPLE_PER_GROUP)).fetchall()
                 except sqlite3.Error:
-                    kids = []
-                set_null_children.extend(
-                    (ref_table, ref_col.name, k["id"], k["owner_id"])
-                    for k in kids)
+                    total, kids = 0, []
+                if total:
+                    set_null_groups.append({
+                        "table": ref_table, "column": ref_col.name,
+                        "action": "set_null", "count": total,
+                        "sample": [(k["id"], k["owner_id"])
+                                   for k in kids]})
             try:
                 with self._conn:
-                    for ref_table, col_name, kid, _o in force_children:
+                    # Audit4 M2: one bulk UPDATE per referencing
+                    # column, however many children point here.
+                    for group in force_groups:
                         self._conn.execute(
-                            f"UPDATE {_quote(ref_table)} SET "
-                            f"{_quote(col_name)} = NULL, "
-                            f"\"updated_at\" = ? WHERE \"id\" = ?",
-                            (_now_iso(), kid))
+                            f"UPDATE {_quote(group['table'])} SET "
+                            f"{_quote(group['column'])} = NULL, "
+                            f"\"updated_at\" = ? "
+                            f"WHERE {_quote(group['column'])} = ?",
+                            (_now_iso(), rid))
+                    for group in set_null_groups:
+                        # Touch updated_at in bulk before the FK
+                        # set_null fires on parent delete.
+                        self._conn.execute(
+                            f"UPDATE {_quote(group['table'])} SET "
+                            f"\"updated_at\" = ? "
+                            f"WHERE {_quote(group['column'])} = ?",
+                            (_now_iso(), rid))
                     cur = self._conn.execute(
                         f"DELETE FROM {_quote(name)} WHERE \"id\" = ? AND {where}",
                         [rid] + params)
@@ -1577,12 +1609,6 @@ class TableAPI:
                         # Roll back any force-nullify above: never
                         # mutate children for a row not deleted.
                         raise NotFound("row not found")
-                    if cur.rowcount:
-                        for ref_table, _c, kid, _o in set_null_children:
-                            self._conn.execute(
-                                f"UPDATE {_quote(ref_table)} SET "
-                                f"\"updated_at\" = ? WHERE \"id\" = ?",
-                                (_now_iso(), kid))
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "row is still referenced by other rows; "
@@ -1593,14 +1619,24 @@ class TableAPI:
             if cur.rowcount == 0:
                 raise NotFound("row not found")
             if effects_out is not None:
-                effects_out.extend(
-                    {"table": t, "column": c, "row_id": kid,
-                     "owner_id": owner, "action": "set_null"}
-                    for t, c, kid, owner in set_null_children)
-                effects_out.extend(
-                    {"table": t, "column": c, "row_id": kid,
-                     "owner_id": owner, "action": "force_nullified"}
-                    for t, c, kid, owner in force_children)
+                # Exact counts, bounded entries (Audit4 M2): sample
+                # children individually (count=1 each), the rest as
+                # one summary entry per group.
+                for group in set_null_groups + force_groups:
+                    for kid, owner in group["sample"]:
+                        effects_out.append({
+                            "table": group["table"],
+                            "column": group["column"], "row_id": kid,
+                            "owner_id": owner,
+                            "action": group["action"], "count": 1})
+                    rest = group["count"] - len(group["sample"])
+                    if rest > 0:
+                        effects_out.append({
+                            "table": group["table"],
+                            "column": group["column"], "row_id": None,
+                            "owner_id": None,
+                            "action": group["action"], "count": rest,
+                            "truncated": True})
             return True
 
     # -- internals ----------------------------------------------------------

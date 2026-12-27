@@ -148,7 +148,7 @@ class GymRepairTemplateTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 14)  # +173 library/tuition-home
+        self.assertEqual(len(names), 16)  # +184 pharmacy-safe/bakery  # +173 library/tuition-home
         api.close()
 
 

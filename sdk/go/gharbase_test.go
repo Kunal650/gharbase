@@ -254,3 +254,292 @@ func TestAPIKeyOnlyOnTableRoutes(t *testing.T) {
 		t.Fatalf("api key leaked to health route: %q", seen["/api/v1/health"])
 	}
 }
+
+// Audit4 H1: redirect kabhi follow nahi hota — attacker origin ko
+// cookie/CSRF/Bearer/body kuch nahi milta, typed ProtocolError aata hai.
+func TestRedirectRefusedTwoOrigin(t *testing.T) {
+	attackerHits := 0
+	attacker := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			attackerHits++
+			envelopeOK(w, map[string]any{})
+		}))
+	defer attacker.Close()
+	for _, code := range []int{301, 302, 303, 307, 308} {
+		origin := httptest.NewServer(http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				http.SetCookie(w, &http.Cookie{
+					Name: "gb_session", Value: "planted"})
+				w.Header().Set("Location", attacker.URL+"/steal")
+				w.WriteHeader(code)
+			}))
+		// Custom client bhi redirect follow nahi kar sakta.
+		gb, err := NewClient(origin.URL,
+			WithSessionToken("sess-"+"raaz"), WithAPIKey("key-"+"raaz"),
+			WithHTTPClient(&http.Client{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = gb.Login(context.Background(),
+			"a@example.com", "raaz-"+"password", nil)
+		var protoErr *ProtocolError
+		if !errors.As(err, &protoErr) {
+			t.Fatalf("code %d: err = %v, ProtocolError chahiye", code, err)
+		}
+		if protoErr.Code != "redirect_refused" ||
+			protoErr.Status != code {
+			t.Fatalf("code %d: protoErr = %+v", code, protoErr.Error)
+		}
+		if gb.SessionToken() == "planted" {
+			t.Fatalf("code %d: planted cookie store ho gaya", code)
+		}
+		origin.Close()
+	}
+	if attackerHits != 0 {
+		t.Fatalf("attacker ko %d request mili, 0 chahiye", attackerHits)
+	}
+}
+
+func TestBaseURLValidationAudit4(t *testing.T) {
+	bad := []string{
+		"http://user:" + "FAKEPW" + "@127.0.0.1:8765",
+		"http://127.0.0.1:8765/path",
+		"http://127.0.0.1:8765/?x=1",
+		"http://127.0.0.1:8765/#frag",
+		"http://example.com:8765",
+		"https://user@example.com",
+		"javascript:alert(1)",
+		"//127.0.0.1:8765",
+		"ftp://127.0.0.1",
+	}
+	for _, raw := range bad {
+		if _, err := NewClient(raw); err == nil {
+			t.Errorf("bad base URL accepted: %q", raw)
+		} else if strings.Contains(err.Error(), "FAKEPW") {
+			t.Errorf("userinfo leaked in error: %v", err)
+		}
+	}
+	for _, raw := range []string{
+		"http://localhost:8765", "http://127.0.0.2:8765",
+		"http://[::1]:8765", "https://example.com",
+	} {
+		gb, err := NewClient(raw)
+		if err != nil || gb.BaseURL() != raw {
+			t.Errorf("good base URL %q: %v %q", raw, err, gb.BaseURL())
+		}
+	}
+	if _, err := NewClient("http://127.0.0.1:8765",
+		WithSessionToken("tok; evil=1")); err == nil {
+		t.Fatal("session token injection accepted")
+	}
+}
+
+func TestLogoutAndMFAClearAPIKeyAudit4(t *testing.T) {
+	seenAuth := map[string]string{}
+	mode := "ok"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth[r.URL.Path] = r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			if mode == "mfa" {
+				envelopeOK(w, map[string]any{
+					"mfa_required": true, "challenge_token": "chal-1",
+				})
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "gb_session", Value: "tok1", Path: "/"})
+			envelopeOK(w, map[string]any{
+				"user": map[string]any{"email": "ram@example.com"},
+				"csrf_token": "csrf-1",
+			})
+		case "/api/v1/auth/logout":
+			w.WriteHeader(500)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": false,
+				"error": map[string]any{"code": "internal", "message_en": "boom"},
+			})
+		case "/api/v1/tables/grahak/rows":
+			envelopeOK(w, map[string]any{
+				"rows": []any{}, "limit": 50, "offset": 0, "total": 0,
+			})
+		}
+	}))
+	defer srv.Close()
+
+	gb, _ := NewClient(srv.URL, WithAPIKey("fake-key"))
+	if _, err := gb.Login(context.Background(), "ram@example.com", "pw", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := gb.Logout(context.Background()); err == nil {
+		t.Fatal("logout 500 should error")
+	}
+	if gb.SessionToken() != "" {
+		t.Fatal("session survived failed logout")
+	}
+	if _, err := gb.ListRows(context.Background(), "grahak", nil); err != nil {
+		t.Fatal(err)
+	}
+	if seenAuth["/api/v1/tables/grahak/rows"] != "" {
+		t.Fatalf("api key survived logout: %q", seenAuth["/api/v1/tables/grahak/rows"])
+	}
+	if err := gb.SetAPIKey("fake-key-2"); err != nil {
+		t.Fatal(err)
+	}
+	gb.ClearAPIKey()
+	if _, err := gb.ListRows(context.Background(), "grahak", nil); err != nil {
+		t.Fatal(err)
+	}
+	if seenAuth["/api/v1/tables/grahak/rows"] != "" {
+		t.Fatal("ClearAPIKey did not disable the key")
+	}
+
+	mode = "mfa"
+	mfaClient, _ := NewClient(srv.URL, WithAPIKey("fake-key"))
+	_, err := mfaClient.Login(context.Background(), "ram@example.com", "pw", nil)
+	var mfaErr *MFARequiredError
+	if !errors.As(err, &mfaErr) {
+		t.Fatalf("err = %v, want MFARequiredError", err)
+	}
+	if _, err := mfaClient.ListRows(context.Background(), "grahak", nil); err != nil {
+		t.Fatal(err)
+	}
+	if seenAuth["/api/v1/tables/grahak/rows"] != "" {
+		t.Fatal("api key survived MFA-required login")
+	}
+}
+
+func TestCookieJarRulesAudit4(t *testing.T) {
+	var lastCookie string
+	mode := "set"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/health":
+			switch mode {
+			case "set":
+				w.Header().Add("Set-Cookie", "evil=1; Path=/")
+				w.Header().Add("Set-Cookie", "__Host-gb_session=host-tok; Secure; Path=/")
+				w.Header().Add("Set-Cookie", "gb_session=good-tok; Path=/; Max-Age=3600")
+				envelopeOK(w, map[string]any{"status": "ok"})
+			case "path":
+				w.Header().Add("Set-Cookie", "gb_session=admin-tok; Path=/admin")
+				envelopeOK(w, map[string]any{"status": "ok"})
+			case "delete":
+				w.Header().Add("Set-Cookie", "gb_session=; Path=/; Max-Age=0")
+				envelopeOK(w, map[string]any{"status": "ok"})
+			case "expired":
+				w.Header().Add("Set-Cookie",
+					"gb_session=ghost; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+				envelopeOK(w, map[string]any{"status": "ok"})
+			case "redirect":
+				w.Header().Add("Set-Cookie", "gb_session=redir-tok; Path=/")
+				w.Header().Set("Location", "/api/v1/health")
+				w.WriteHeader(302)
+			case "error":
+				w.Header().Add("Set-Cookie", "gb_session=error-tok; Path=/")
+				w.WriteHeader(500)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"ok": false,
+					"error": map[string]any{"code": "internal", "message_en": "boom"},
+				})
+			}
+		case "/api/v1/tables/grahak/rows":
+			lastCookie = r.Header.Get("Cookie")
+			envelopeOK(w, map[string]any{
+				"rows": []any{}, "limit": 50, "offset": 0, "total": 0,
+			})
+		}
+	}))
+	defer srv.Close()
+	gb, _ := NewClient(srv.URL)
+	list := func() {
+		t.Helper()
+		if _, err := gb.ListRows(context.Background(), "grahak", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := gb.Health(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	list()
+	if lastCookie != "gb_session=good-tok" {
+		t.Fatalf("cookie = %q, want only canonical gb_session", lastCookie)
+	}
+	mode = "path"
+	_, _ = gb.Health(context.Background())
+	list()
+	if lastCookie != "" {
+		t.Fatalf("Path=/admin cookie sent to /api: %q", lastCookie)
+	}
+	mode = "delete"
+	_, _ = gb.Health(context.Background())
+	list()
+	if lastCookie != "" || gb.SessionToken() != "" {
+		t.Fatalf("Max-Age=0 did not delete: %q %q", lastCookie, gb.SessionToken())
+	}
+	mode = "expired"
+	_, _ = gb.Health(context.Background())
+	list()
+	if lastCookie != "" {
+		t.Fatalf("expired cookie resurrected: %q", lastCookie)
+	}
+	mode = "redirect"
+	if _, err := gb.Health(context.Background()); err == nil {
+		t.Fatal("302 should be a ProtocolError, not followed")
+	}
+	list()
+	if lastCookie != "" {
+		t.Fatalf("redirect cookie stored: %q", lastCookie)
+	}
+	mode = "error"
+	_, _ = gb.Health(context.Background())
+	list()
+	if lastCookie != "" {
+		t.Fatalf("error-response cookie stored: %q", lastCookie)
+	}
+}
+
+func TestBodyCapRetryClampAndTimeoutAudit4(t *testing.T) {
+	mode := "cap"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if mode == "slow" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"ok":true`)
+			w.(http.Flusher).Flush()
+			time.Sleep(600 * time.Millisecond)
+			fmt.Fprint(w, `,"data":{}}`)
+			return
+		}
+		fmt.Fprint(w, strings.Repeat("x", maxBodyBytes+1))
+	}))
+	defer srv.Close()
+	gb, _ := NewClient(srv.URL)
+	_, err := gb.Health(context.Background())
+	var tooLarge *PayloadTooLargeError
+	if !errors.As(err, &tooLarge) {
+		t.Fatalf("err = %T %v, want PayloadTooLargeError", err, err)
+	}
+
+	events := make(chan Event, 4)
+	parseSSE(context.Background(), strings.NewReader(
+		"retry: 0\ndata: {}\n\nretry: " + "999999" + "999999\ndata: {}\n\n"), events)
+	first, second := <-events, <-events
+	if first.Retry == nil || *first.Retry != 250 ||
+		second.Retry == nil || *second.Retry != 30000 {
+		t.Fatalf("retry clamp = %v %v", first.Retry, second.Retry)
+	}
+	mode = "slow"
+	slowClient, _ := NewClient(srv.URL, WithTimeout(200*time.Millisecond))
+	start := time.Now()
+	if _, err := slowClient.Health(context.Background()); err == nil {
+		t.Fatal("slow body should time out (http.Client.Timeout covers body)")
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("timeout took %v", time.Since(start))
+	}
+	oversize := make(chan Event, 4)
+	parseSSE(context.Background(), strings.NewReader(
+		"data: "+strings.Repeat("x", maxSseBytes+1)+"\n\n"), oversize)
+	if len(oversize) != 0 {
+		t.Fatal("oversize SSE event was dispatched")
+	}
+}

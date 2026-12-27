@@ -270,4 +270,50 @@ class GharBaseClientTest < Minitest::Test
       @gb.search_hi("kitabein", "title", "  ")
     end
   end
+  # Audit4 H1: redirect follow nahi hota, attacker ko kuch nahi.
+  def test_redirect_refused_two_origin
+    hits = []
+    attacker = TCPServer.new("127.0.0.1", 0)
+    a_thread = Thread.new do
+      loop do
+        c = attacker.accept
+        hits << c.gets
+        c.write "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+        c.close
+      end
+    rescue IOError
+      nil
+    end
+    [301, 302, 303, 307, 308].each do |code|
+      origin = TCPServer.new("127.0.0.1", 0)
+      o_thread = Thread.new do
+        c = origin.accept
+        while (line = c.gets) && line != "\r\n"
+          @len = line.split(":").last.to_i if line =~ /content-length/i
+        end
+        c.read(@len || 0)
+        c.write "HTTP/1.1 #{code} Redirect\r\n" \
+                "Location: http://127.0.0.1:#{attacker.addr[1]}/steal\r\n" \
+                "Set-Cookie: gb_session=planted\r\n" \
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+        c.close
+      end
+      gb = GharBase::Client.new("http://127.0.0.1:#{origin.addr[1]}",
+                                session_token: "sess-" "raaz",
+                                api_key: "key-" "raaz")
+      error = assert_raises(GharBase::ProtocolError) do
+        gb.login("a@example.com", "raaz-" "password")
+      end
+      assert_equal "redirect_refused", error.code
+      assert_equal code, error.status
+      refute_equal "planted", gb.session_token
+      o_thread.join(2)
+      origin.close
+    end
+    sleep 0.2
+    assert_empty hits
+  ensure
+    attacker&.close
+    a_thread&.kill
+  end
 end

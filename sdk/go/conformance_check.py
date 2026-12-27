@@ -126,6 +126,33 @@ check("static go test file present",
 check("static compile limit stated in README",
       "go vet" in (HERE / "README.md").read_text()
       and "prove" in (HERE / "README.md").read_text())
+check("static redirect never followed (Audit4 H1)",
+      "http.ErrUseLastResponse" in all_go
+      and '"redirect_refused"' in all_go
+      and "TestRedirectRefusedTwoOrigin"
+      in (HERE / "gharbase_test.go").read_text())
+
+# Audit4 M1-M6 static checks (behaviour tests Go test file mein).
+readme_src = (HERE / "README.md").read_text(encoding="utf-8")
+test_src = (HERE / "gharbase_test.go").read_text(encoding="utf-8")
+for name, needle in [
+    ("M1 ClearAPIKey", "func (c *Client) ClearAPIKey()"),
+    ("M2 host cookie", "__Host-"),
+    ("M2 no cookie from 3xx/error",
+     "resp.StatusCode >= 300 && resp.StatusCode < 400"),
+    ("M2 redirect off", "http.ErrUseLastResponse"),
+    ("M3 base url validator", "validateBaseURL"),
+    ("M3 loopback only http", "isLoopbackHost"),
+    ("M4 retry clamp", "clampRetry"),
+    ("M5 timeout covers body", "Timeout bounds the response"),
+    ("M6 body cap 16MiB", "maxBodyBytes = 16 * 1024 * 1024"),
+    ("M6 sse cap 1MiB", "maxSseBytes  = 1024 * 1024"),
+    ("M6 capped read", "readCapped"),
+]:
+    check(f"static audit4 {name}", needle in client_src)
+check("static audit4 readme timeout-not-committed",
+      "Timeout does not" in readme_src and "not-committed" in readme_src)
+check("static audit4 tests present", "Audit4" in test_src)
 
 # ------------------------------------------------------------------ live
 # Go client ke exact shapes: UA, Accept-Language hi, cookie jar,

@@ -138,6 +138,31 @@ wrapper pakdo: `*ValidationError`, `*AuthError`,
 English) kyunki padhne wala dukaan wala hai; `MessageEn` logs ke
 liye alag rakha hai.
 
+## Suraksha notes (Audit4 M1-M6)
+
+- **API key:** `Logout` (server error par bhi) aur MFA-required
+  login par API key saaf ho jati hai. `ClearAPIKey()` /
+  `SetAPIKey(key)` se haath se bhi badlo.
+- **Cookie:** sirf `gb_session` / `__Host-gb_session` rakhi jati
+  hai, ek canonical cookie jati hai (https par `__Host-`, http
+  par plain). `Expires`/`Max-Age<=0`/khali value delete karta
+  hai, `Path`/`Secure` ka samman hota hai, `__Host-` http par
+  refuse hoti hai, aur 3xx/error jawab se cookie nahi rakhi
+  jati. Redirect follow nahi hota (3xx = `ProtocolError`);
+  custom `http.Client` clone hota hai, mutate nahi.
+- **Base URL:** sirf `http(s)://host[:port]` — userinfo, path,
+  query, fragment refuse. `http://` sirf loopback
+  (localhost/127.x/::1) par; dusre host ke liye https.
+- **Timeout/cap:** `http.Client.Timeout` headers + body dono ko
+  bandhta hai (custom client mein `Timeout: 0` matlab context
+  ke siwa koi bound nahi). JSON/error/download/export body cap
+  16 MiB (`PayloadTooLargeError`), SSE line/event cap 1 MiB
+  (stream band ho jata hai), SSE `retry:` hint 250ms-30s mein
+  bandha hai. **Timeout does not mean not-committed:** likhne
+  wali request timeout ho to pehle check karo ki row/import ban
+  gaya kya, phir hi dobara bhejo — warna duplicate ban sakta
+  hai.
+
 ## English summary
 
 Standard-library-only Go client for a self-hosted GharBase
@@ -153,3 +178,17 @@ by `conformance_check.py`. Nothing is published; the module path
 is local until the public repo exists.
 
 Licence: MIT (see repo `LICENSE`).
+
+## Redirect suraksha (Audit4 H1, Task 179)
+
+Ye SDK HTTP redirect **kabhi follow nahi karta**. Server API ka
+koi sahi redirect nahi hai; 301/302/303/307/308 jawab typed
+`ProtocolError` (code `redirect_refused`) deta hai aur us jawab
+ki cookie store nahi hoti. Isse session cookie, CSRF token, API
+key aur request body (login password samet) kisi dusre origin
+ko nahi ja sakte. Agar tumhara server http se https redirect
+karta hai to base URL seedha `https://...` do.
+
+English: redirects are never followed; any 3xx raises a typed
+`ProtocolError` (`redirect_refused`). Point the base URL
+directly at the final origin (use `https://` directly).

@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,6 +50,112 @@ const Version = "0.1.0"
 var tableNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
 const maxLimit = 100 // server hard clamp (Task 12)
+
+const (
+	maxBodyBytes = 16 * 1024 * 1024 // JSON/error/download/export cap
+	maxSseBytes  = 1024 * 1024      // one SSE line/event cap
+	minRetryMs   = 250
+	maxRetryMs   = 30000
+)
+
+var cookieNameRe = regexp.MustCompile(`^[!#$%&'*+\-.^_` + "`" + `|~0-9A-Za-z]+$`)
+
+// isBadToken reports whether a session token / API key contains
+// ';', whitespace or control characters (header/cookie injection).
+func isBadToken(value string) bool {
+	for _, r := range value {
+		if r <= 0x20 || r == 0x7F || r == 0xA0 || r == ';' {
+			return true
+		}
+	}
+	return false
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// validateBaseURL strictly validates and normalizes the origin.
+// The raw URL is never put in an error (userinfo must not leak).
+func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
+	bad := func() (string, string, string, error) {
+		return "", "", "", validationErrorf(
+			"base_url http(s)://host[:port] hona chahiye, bina " +
+				"userinfo, path, query ya fragment ke")
+	}
+	if raw == "" || strings.ContainsAny(raw, "?#") {
+		return bad()
+	}
+	for _, r := range raw {
+		if r <= 0x20 || r == 0x7F {
+			return bad()
+		}
+	}
+	parsed, parseErr := url.Parse(raw)
+	if parseErr != nil {
+		return bad()
+	}
+	scheme = strings.ToLower(parsed.Scheme)
+	if (scheme != "http" && scheme != "https") || parsed.Host == "" ||
+		parsed.Hostname() == "" || parsed.User != nil ||
+		(parsed.Path != "" && parsed.Path != "/") {
+		return bad()
+	}
+	if port := parsed.Port(); port != "" {
+		n, convErr := strconv.Atoi(port)
+		if convErr != nil || n < 1 || n > 65535 {
+			return bad()
+		}
+	}
+	host = parsed.Hostname()
+	if scheme == "http" && !isLoopbackHost(host) {
+		return "", "", "", validationErrorf(
+			"http:// sirf loopback (localhost/127.x/::1) par chalega; " +
+				"dusre host ke liye https:// use karo")
+	}
+	return scheme + "://" + strings.ToLower(parsed.Host), scheme, host, nil
+}
+
+// clampRetry bounds an SSE retry: hint to 250ms..30s.
+func clampRetry(value string) *int {
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		digits := strings.TrimPrefix(value, "-")
+		if digits == "" {
+			return nil
+		}
+		for _, r := range digits {
+			if r < '0' || r > '9' {
+				return nil
+			}
+		}
+		if strings.HasPrefix(value, "-") {
+			n = minRetryMs
+		} else {
+			n = maxRetryMs
+		}
+		return &n
+	}
+	if n < minRetryMs {
+		n = minRetryMs
+	}
+	if n > maxRetryMs {
+		n = maxRetryMs
+	}
+	return &n
+}
+
+type storedCookie struct {
+	value   string
+	path    string
+	secure  bool
+	expires time.Time
+}
 
 // Filter operators accepted by ListRows.
 const (
@@ -146,13 +253,18 @@ type Event struct {
 // A Client is safe for concurrent use.
 type Client struct {
 	baseURL       string
+	scheme        string
+	host          string
 	httpClient    *http.Client
 	language      string
 	apiKey        string
 	sessionCookie string
+	pendingToken  string
+	timeoutOpt    time.Duration
+	hasTimeout    bool
 
 	mu        sync.Mutex
-	cookies   map[string]string
+	cookies   map[string]storedCookie
 	csrfToken string
 	user      map[string]any
 }
@@ -166,13 +278,10 @@ func WithAPIKey(key string) Option {
 }
 
 // WithSessionToken resumes an existing session. Treat the token
-// like a password.
+// like a password. It is applied after all options, so option
+// order does not matter.
 func WithSessionToken(token string) Option {
-	return func(c *Client) {
-		if token != "" {
-			c.cookies[c.sessionCookie] = token
-		}
-	}
+	return func(c *Client) { c.pendingToken = token }
 }
 
 // WithSessionCookie overrides the session cookie name (default
@@ -188,37 +297,131 @@ func WithLanguage(lang string) Option {
 }
 
 // WithHTTPClient supplies a custom http.Client (proxies, TLS,
-// tests). The default has a 15s timeout; Subscribe ignores it
+// tests). It is cloned, never mutated; the clone always refuses
+// redirects (ErrUseLastResponse), whatever CheckRedirect the
+// custom client set, so credentials
+// cannot be forwarded to another origin. The default client has
+// a 15s timeout, and http.Client.Timeout bounds the response
+// body as well as the headers. A custom client with Timeout 0
+// is unbounded except by context. Subscribe ignores the timeout
 // because the stream is long-lived — bound it with context.
+// Redirects are never followed (Audit4 H1): NewClient clones the
+// client and forces CheckRedirect to ErrUseLastResponse.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) { c.httpClient = hc }
 }
 
-// WithTimeout sets the per-request timeout of the default client.
+// WithTimeout sets the per-request timeout (headers + body).
 func WithTimeout(d time.Duration) Option {
-	return func(c *Client) { c.httpClient.Timeout = d }
+	return func(c *Client) { c.timeoutOpt, c.hasTimeout = d, true }
 }
 
 // NewClient creates a client for baseURL like
 // "http://127.0.0.1:8765".
 func NewClient(baseURL string, opts ...Option) (*Client, error) {
-	parsed, err := url.Parse(baseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.Host == "" {
-		return nil, validationErrorf(
-			"base_url http(s)://host[:port] hona chahiye, mila %q", baseURL)
+	normalized, scheme, host, err := validateBaseURL(baseURL)
+	if err != nil {
+		return nil, err
 	}
 	c := &Client{
-		baseURL:       strings.TrimRight(baseURL, "/"),
+		baseURL:       normalized,
+		scheme:        scheme,
+		host:          host,
 		httpClient:    &http.Client{Timeout: 15 * time.Second},
 		language:      "hi",
 		sessionCookie: "gb_session",
-		cookies:       map[string]string{},
+		cookies:       map[string]storedCookie{},
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
+	if !cookieNameRe.MatchString(c.sessionCookie) {
+		return nil, validationErrorf("session cookie naam galat hai")
+	}
+	if strings.ContainsAny(c.language, "\r\n") {
+		return nil, validationErrorf("language mein CR/LF nahi ho sakta")
+	}
+	if c.apiKey != "" && isBadToken(c.apiKey) {
+		return nil, validationErrorf(
+			"api key mein whitespace/;/control nahi ho sakta")
+	}
+	if c.pendingToken != "" {
+		if isBadToken(c.pendingToken) {
+			return nil, validationErrorf(
+				"session token mein whitespace/;/control nahi ho sakta")
+		}
+		if strings.HasPrefix(c.sessionCookie, "__Host-") &&
+			c.scheme != "https" {
+			return nil, validationErrorf(
+				"__Host- cookie http par nahi chalegi")
+		}
+		c.cookies[c.sessionCookie] = storedCookie{
+			value:  c.pendingToken,
+			path:   "/",
+			secure: strings.HasPrefix(c.sessionCookie, "__Host-"),
+		}
+		c.pendingToken = ""
+	}
+	if c.httpClient == nil {
+		c.httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	// Audit4 H1: redirects kabhi follow mat karo — default client
+	// 307/308 par body (login password samet) aur X-CSRF-Token
+	// dusre origin ko bhej deta tha. Caller ka client mutate nahi
+	// karte: clone par CheckRedirect hamesha ErrUseLastResponse,
+	// chahe custom client kuch bhi kahe. 3xx jawab do() mein
+	// typed ProtocolError (redirect_refused) banta hai.
+	clone := *c.httpClient
+	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	if c.hasTimeout {
+		clone.Timeout = c.timeoutOpt
+	}
+	c.httpClient = &clone
 	return c, nil
+}
+
+// ClearAPIKey disables the API key immediately. Logout and an
+// MFA-required login also clear it automatically.
+func (c *Client) ClearAPIKey() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.apiKey = ""
+}
+
+// SetAPIKey installs a new API key; "" disables it.
+func (c *Client) SetAPIKey(key string) error {
+	if key != "" && isBadToken(key) {
+		return validationErrorf(
+			"api key mein whitespace/;/control nahi ho sakta")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.apiKey = key
+	return nil
+}
+
+func (c *Client) plainCookie() string {
+	return strings.TrimPrefix(c.sessionCookie, "__Host-")
+}
+
+func (c *Client) hostCookie() string {
+	return "__Host-" + c.plainCookie()
+}
+
+// liveCookieLocked returns the cookie if present and unexpired.
+// Caller must hold c.mu.
+func (c *Client) liveCookieLocked(name string) (storedCookie, bool) {
+	cookie, ok := c.cookies[name]
+	if !ok {
+		return storedCookie{}, false
+	}
+	if !cookie.expires.IsZero() && !cookie.expires.After(time.Now()) {
+		delete(c.cookies, name)
+		return storedCookie{}, false
+	}
+	return cookie, true
 }
 
 // BaseURL returns the server origin this client talks to.
@@ -237,10 +440,16 @@ func (c *Client) User() map[string]any {
 func (c *Client) SessionToken() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if tok := c.cookies[c.sessionCookie]; tok != "" {
-		return tok
+	names := []string{c.plainCookie(), c.hostCookie()}
+	if c.scheme == "https" {
+		names = []string{c.hostCookie(), c.plainCookie()}
 	}
-	return c.cookies["__Host-"+c.sessionCookie]
+	for _, name := range names {
+		if cookie, ok := c.liveCookieLocked(name); ok {
+			return cookie.value
+		}
+	}
+	return ""
 }
 
 func checkTable(table string) error {
@@ -277,40 +486,143 @@ func (c *Client) newRequest(ctx context.Context, method, reqPath string,
 	req.Header.Set("User-Agent", "GharBase-Go-SDK/"+Version)
 
 	c.mu.Lock()
-	if len(c.cookies) > 0 {
-		pairs := make([]string, 0, len(c.cookies))
-		for name, value := range c.cookies {
-			pairs = append(pairs, name+"="+value)
-		}
-		req.Header.Set("Cookie", strings.Join(pairs, "; "))
+	if header := c.cookieHeaderLocked(reqPath); header != "" {
+		req.Header.Set("Cookie", header)
 	}
 	if c.csrfToken != "" {
 		req.Header.Set("X-CSRF-Token", c.csrfToken)
 	}
+	apiKey := c.apiKey
 	c.mu.Unlock()
 
 	// The wired server (Task 33) accepts keys ONLY as
 	// Authorization: Bearer and ONLY on table routes — sending it
 	// elsewhere earns 403 api_key_not_allowed_here, so scope it.
-	if c.apiKey != "" && strings.HasPrefix(reqPath, "/api/v1/tables") {
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if apiKey != "" && strings.HasPrefix(reqPath, "/api/v1/tables") {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	return req, nil
 }
 
-func (c *Client) storeCookies(resp *http.Response) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, cookie := range resp.Cookies() {
-		if cookie.Name == "" {
+// cookieHeaderLocked returns at most one canonical session
+// cookie (__Host- preferred on https, plain on http), honouring
+// Path, Secure and expiry. Caller must hold c.mu.
+func (c *Client) cookieHeaderLocked(reqPath string) string {
+	names := []string{c.plainCookie(), c.hostCookie()}
+	if c.scheme == "https" {
+		names = []string{c.hostCookie(), c.plainCookie()}
+	}
+	for _, name := range names {
+		cookie, ok := c.liveCookieLocked(name)
+		if !ok {
 			continue
 		}
-		if cookie.Value == "" || cookie.MaxAge < 0 {
+		if cookie.secure && c.scheme != "https" {
+			continue
+		}
+		pathOK := reqPath == cookie.path ||
+			(strings.HasPrefix(reqPath, cookie.path) &&
+				(strings.HasSuffix(cookie.path, "/") ||
+					(len(reqPath) > len(cookie.path) &&
+						reqPath[len(cookie.path)] == '/')))
+		if !pathOK {
+			continue
+		}
+		return name + "=" + cookie.value
+	}
+	return ""
+}
+
+func (c *Client) storeCookies(resp *http.Response) {
+	// Never store cookies from redirect or error responses.
+	if (resp.StatusCode >= 300 && resp.StatusCode < 400) ||
+		resp.StatusCode >= 400 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	for _, cookie := range resp.Cookies() {
+		// Only the session cookie (plain or __Host- variant).
+		if cookie.Name != c.plainCookie() &&
+			cookie.Name != c.hostCookie() {
+			continue
+		}
+		// Go parses Max-Age<=0 as MaxAge<0 (delete now).
+		if cookie.Value == "" || cookie.MaxAge < 0 ||
+			(cookie.MaxAge == 0 && !cookie.Expires.IsZero() &&
+				!cookie.Expires.After(now)) {
 			delete(c.cookies, cookie.Name)
-		} else {
-			c.cookies[cookie.Name] = cookie.Value
+			continue
+		}
+		if isBadToken(cookie.Value) {
+			continue
+		}
+		if cookie.Domain != "" {
+			domain := strings.ToLower(
+				strings.TrimPrefix(cookie.Domain, "."))
+			if domain != strings.ToLower(c.host) {
+				continue
+			}
+		}
+		path := cookie.Path
+		if !strings.HasPrefix(path, "/") {
+			path = "/"
+		}
+		if cookie.Name == c.hostCookie() &&
+			(c.scheme != "https" || !cookie.Secure || path != "/") {
+			continue // __Host- only on https + Secure + Path=/
+		}
+		expires := cookie.Expires
+		if cookie.MaxAge > 0 {
+			expires = now.Add(time.Duration(cookie.MaxAge) * time.Second)
+		}
+		c.cookies[cookie.Name] = storedCookie{
+			value: cookie.Value, path: path,
+			secure: cookie.Secure, expires: expires,
 		}
 	}
+}
+
+// readCapped reads a body up to the 16 MiB cap; larger answers
+// are a typed PayloadTooLargeError, never unbounded buffering.
+func readCapped(body io.Reader, status int) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, maxBodyBytes+1))
+	if err != nil {
+		return nil, &NetworkError{&Error{MessageEn: err.Error()}}
+	}
+	if len(raw) > maxBodyBytes {
+		return nil, &PayloadTooLargeError{&Error{
+			Status: status,
+			MessageEn: "Response body 16 MiB cap se bada hai / " +
+				"response too large",
+		}}
+	}
+	return raw, nil
+}
+
+func redirectError(status int) error {
+	return &ProtocolError{&Error{
+		Status:    status,
+		MessageEn: fmt.Sprintf("Redirect follow nahi hota (HTTP %d)", status),
+	}}
+}
+
+// redirectRefused Audit4 H1 ka typed error hai: 3xx par cookie
+// store nahi hoti aur body band karke ProtocolError milta hai.
+func redirectRefused(resp *http.Response) error {
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	return &ProtocolError{&Error{
+		Code:   "redirect_refused",
+		Status: resp.StatusCode,
+		MessageEn: fmt.Sprintf(
+			"Server ne redirect bheja (HTTP %d); suraksha ke liye "+
+				"roka gaya / server sent a redirect; refused for safety",
+			resp.StatusCode),
+		MessageHinglish: "Server ne redirect bheja; suraksha ke " +
+			"liye roka gaya.",
+	}}
 }
 
 func (c *Client) do(req *http.Request) (*http.Response, error) {
@@ -323,6 +635,9 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 			MessageHinglish: "GharBase server tak nahi pahunch paye. " +
 				"Server chal raha hai kya, ye check karo.",
 		}}
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, redirectRefused(resp)
 	}
 	c.storeCookies(resp)
 	return resp, nil
@@ -352,7 +667,9 @@ func (c *Client) captureAuth(data json.RawMessage) {
 // answer 401 for the real request).
 func (c *Client) ensureCSRF(ctx context.Context) {
 	c.mu.Lock()
-	known := c.csrfToken != "" || len(c.cookies) == 0
+	_, hasPlain := c.liveCookieLocked(c.plainCookie())
+	_, hasHost := c.liveCookieLocked(c.hostCookie())
+	known := c.csrfToken != "" || (!hasPlain && !hasHost)
 	c.mu.Unlock()
 	if known {
 		return
@@ -406,9 +723,12 @@ func (c *Client) requestJSON(ctx context.Context, method, reqPath string,
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readCapped(resp.Body, resp.StatusCode)
 	if err != nil {
-		return &NetworkError{&Error{MessageEn: err.Error()}}
+		return err
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return redirectError(resp.StatusCode)
 	}
 	retryAfter := resp.Header.Get("Retry-After")
 	if len(raw) == 0 {
@@ -470,9 +790,12 @@ func (c *Client) requestRaw(ctx context.Context, method, reqPath string,
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readCapped(resp.Body, resp.StatusCode)
 	if err != nil {
-		return nil, nil, &NetworkError{&Error{MessageEn: err.Error()}}
+		return nil, nil, err
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, nil, redirectError(resp.StatusCode)
 	}
 	if resp.StatusCode >= 400 {
 		var env envelope
@@ -486,7 +809,7 @@ func (c *Client) requestRaw(ctx context.Context, method, reqPath string,
 func (c *Client) clearAuthState() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.cookies = map[string]string{}
+	c.cookies = map[string]storedCookie{}
 	c.csrfToken = ""
 	c.user = nil
 }
@@ -605,8 +928,10 @@ func (c *Client) Login(ctx context.Context, email, password string,
 		}}
 	}
 	// No session was minted; drop any stale local auth so it
-	// cannot be mistaken for this pending login.
+	// cannot be mistaken for this pending login. The API key is
+	// disabled too: MFA-pending must not keep table access.
 	c.clearAuthState()
+	c.ClearAPIKey()
 	message := data.MessageHi
 	if message == "" {
 		message = data.MessageHinglish
@@ -674,12 +999,13 @@ func (c *Client) CompleteMFALogin(ctx context.Context,
 	return data.User, err
 }
 
-// Logout logs out server-side and drops local cookies/CSRF
-// (always, even if the request fails).
+// Logout logs out server-side and drops local cookies/CSRF and
+// the API key (always, even if the request fails).
 func (c *Client) Logout(ctx context.Context) error {
 	err := c.requestJSON(ctx, http.MethodPost, "/api/v1/auth/logout",
 		nil, map[string]any{}, nil)
 	c.clearAuthState()
+	c.ClearAPIKey()
 	return err
 }
 
@@ -1432,10 +1758,19 @@ func (c *Client) Subscribe(ctx context.Context, table string) (<-chan Event, err
 				"Server chal raha hai kya, ye check karo.",
 		}}
 	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, redirectRefused(resp)
+	}
 	c.storeCookies(resp)
-	if resp.StatusCode >= 400 {
-		raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		raw, readErr := readCapped(resp.Body, resp.StatusCode)
 		resp.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return nil, redirectError(resp.StatusCode)
+		}
 		var env envelope
 		_ = json.Unmarshal(raw, &env)
 		return nil, errorFromEnvelope(
@@ -1452,13 +1787,17 @@ func (c *Client) Subscribe(ctx context.Context, table string) (<-chan Event, err
 
 // parseSSE parses an SSE byte stream (spec: fields, comments,
 // multi-line data:, blank line dispatches; a trailing event
-// without a final blank line is dropped).
+// without a final blank line is dropped). A line or event over
+// the 1 MiB cap drops the stream (channel closes) instead of
+// buffering without bound. retry: hints are clamped to
+// 250ms..30s in Event.Retry.
 func parseSSE(ctx context.Context, body io.Reader, out chan<- Event) {
 	reader := bufio.NewReaderSize(body, 64*1024)
 	name := "message"
 	var dataLines []string
 	id := ""
 	var retry *int
+	eventBytes := 0
 	dispatch := func() bool {
 		if len(dataLines) == 0 && name == "message" {
 			return true
@@ -1480,19 +1819,26 @@ func parseSSE(ctx context.Context, body io.Reader, out chan<- Event) {
 		}
 	}
 	for {
-		line, err := reader.ReadString('\n')
-		line = strings.TrimRight(line, "\r\n")
+		rawLine, err := readLineCapped(reader)
+		if len(rawLine) > maxSseBytes {
+			return // oversize line: drop the stream
+		}
+		line := strings.TrimRight(rawLine, "\r\n")
 		switch {
 		case line == "":
 			if !dispatch() {
 				return
 			}
-			name, dataLines, retry = "message", nil, nil
+			name, dataLines, retry, eventBytes = "message", nil, nil, 0
 		case strings.HasPrefix(line, ":"):
 			// heartbeat comment
 		default:
 			field, value, _ := strings.Cut(line, ":")
 			value = strings.TrimPrefix(value, " ")
+			eventBytes += len(value) + 1
+			if eventBytes > maxSseBytes {
+				return // oversize event: drop the stream
+			}
 			switch field {
 			case "data":
 				dataLines = append(dataLines, value)
@@ -1507,13 +1853,28 @@ func parseSSE(ctx context.Context, body io.Reader, out chan<- Event) {
 					id = value
 				}
 			case "retry":
-				if secs, convErr := strconv.Atoi(value); convErr == nil {
-					retry = &secs
-				}
+				retry = clampRetry(value)
 			}
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// readLineCapped reads one line, stopping just past the SSE cap
+// so a never-ending line cannot grow memory without bound.
+func readLineCapped(reader *bufio.Reader) (string, error) {
+	var buf []byte
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		buf = append(buf, fragment...)
+		if len(buf) > maxSseBytes {
+			return string(buf), err
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return string(buf), err
 	}
 }

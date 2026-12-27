@@ -136,3 +136,17 @@ shapes are proven against the real server by
 gemspec is local only.
 
 Licence: MIT (see repo `LICENSE`).
+
+## Redirect suraksha (Audit4 H1, Task 179)
+
+Ye SDK HTTP redirect **kabhi follow nahi karta**. Server API ka
+koi sahi redirect nahi hai; 301/302/303/307/308 jawab typed
+`ProtocolError` (code `redirect_refused`) deta hai aur us jawab
+ki cookie store nahi hoti. Isse session cookie, CSRF token, API
+key aur request body (login password samet) kisi dusre origin
+ko nahi ja sakte. Agar tumhara server http se https redirect
+karta hai to base URL seedha `https://...` do.
+
+English: redirects are never followed; any 3xx raises a typed
+`ProtocolError` (`redirect_refused`). Point the base URL
+directly at the final origin (use `https://` directly).

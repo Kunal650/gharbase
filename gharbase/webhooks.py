@@ -50,8 +50,15 @@ internet, so the rules are narrow and fail closed:
   string, payload, row values, or secret.
 
 Honest limits: delivery is at-least-once (receivers must dedupe on
-the delivery id); a receiver that accepts the connection and then
-hangs costs one bounded timeout; DNS answers are validated at
+the delivery id); every attempt has a total wall-clock deadline
+(Audit4 M1: connect+TLS+trickling read+DNS together, and one
+``deliver_due`` run has its own budget so the job queue cannot be
+stalled by slow receivers); the outbox is byte-capped as well as
+count-capped (Audit4 M3); narrowing an endpoint's fields/tables/
+events or changing its URL drops its pending deliveries, and the
+payload is re-filtered against the current config + hidden columns
+at delivery time (Audit4 M4) -- an attempt already on the wire when
+the admin edits cannot be recalled. DNS answers are validated at
 delivery time, so a hostname that later turns private simply stops
 receiving (failures recorded, endpoint auto-disabled after repeated
 dead deliveries); the dashboard Webhooks page (admin only, Task 149)
@@ -106,6 +113,12 @@ MAX_TABLES = 50
 MAX_FIELDS = 50
 MAX_PAYLOAD_BYTES = 64 * 1024
 MAX_PENDING_PER_ENDPOINT = 1000
+# Audit4 M3: count cap alone allowed ~1.2GiB of pending payloads
+# (20 endpoints x 1000 x 64KiB). The whole outbox (pending +
+# history payload bytes) shares one budget; delivered/dead history
+# is pruned oldest-first to make room, then new enqueues drop.
+MAX_OUTBOX_BYTES = 32 * 1024 * 1024
+MAX_HISTORY_ROWS = 5000
 MAX_ATTEMPTS = 8
 # Delay before attempt 2..8 (seconds); attempt 1 is immediate.
 BACKOFF_SECONDS = (30, 120, 600, 1800, 7200, 21600, 43200)
@@ -113,6 +126,12 @@ AUTO_DISABLE_DEAD = 20
 CLAIM_STALE_SECONDS = 300
 CONNECT_TIMEOUT = 5.0
 READ_TIMEOUT = 10.0
+# Audit4 M1: total per-attempt deadline (DNS+connect+TLS+read,
+# across all IPs) and per-deliver_due-run budget. Both sit well
+# inside the 60s job timeout so a trickling receiver or hanging
+# DNS can never zombie the queue.
+ATTEMPT_DEADLINE_SECONDS = 15.0
+DELIVER_DUE_BUDGET_SECONDS = 25.0
 RESPONSE_READ_CAP = 4096
 USER_AGENT = "GharBase-Webhooks/1"
 
@@ -380,6 +399,8 @@ class WebhookRequest:
     headers: dict
     body: bytes
     timeout: float = READ_TIMEOUT
+    # Audit4 M1: monotonic total deadline for the whole attempt.
+    deadline_monotonic: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -390,50 +411,109 @@ class WebhookResponse:
 
 def default_transport(request: WebhookRequest) -> WebhookResponse:
     """Pinned-IP HTTPS POST. Redirects are returned, never followed;
-    the response body is read capped and discarded."""
+    the response body is read capped and discarded.
+
+    Audit4 M1: one total deadline covers every IP attempt. A
+    watchdog timer closes the active socket at the deadline, so a
+    receiver trickling 1 byte per socket-timeout window (which
+    resets the per-recv timeout forever) is still cut off."""
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
-    last_kind = "connect"
-    for ip in request.ips[:4]:
-        raw_sock = None
-        try:
-            raw_sock = socket.create_connection(
-                (ip, request.port), timeout=CONNECT_TIMEOUT)
-            raw_sock.settimeout(request.timeout)
-            # SNI + certificate verification use the original hostname,
-            # while the socket goes to the validated IP (anti-rebinding).
-            tls_sock = context.wrap_socket(
-                raw_sock, server_hostname=request.host)
-            raw_sock = None
-            conn = http.client.HTTPSConnection(
-                request.host, request.port, timeout=request.timeout,
-                context=context)
-            conn.sock = tls_sock
+    deadline = request.deadline_monotonic
+    if deadline is None:
+        deadline = time.monotonic() + max(0.1, request.timeout)
+    active: dict = {"sock": None}
+
+    def _watchdog() -> None:
+        sock = active.get("sock")
+        if sock is not None:
             try:
-                conn.request("POST", request.path_query,
-                             body=request.body, headers=request.headers)
-                resp = conn.getresponse()
-                resp.read(RESPONSE_READ_CAP + 1)
-                headers = {k.lower(): v for k, v in resp.getheaders()}
-                return WebhookResponse(status=int(resp.status),
-                                       headers=headers)
-            finally:
-                conn.close()
-        except ssl.SSLError:
-            # Certificate/TLS failure is a security signal: stop here,
-            # do not shop around other IPs for a laxer answer.
-            raise WebhookTransportError("tls") from None
-        except (socket.timeout, TimeoutError):
-            last_kind = "timeout"
-        except OSError:
-            last_kind = "connect"
-        finally:
-            if raw_sock is not None:
+                sock.close()
+            except OSError:
+                pass
+
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()),
+                            _watchdog)
+    timer.daemon = True
+    timer.start()
+    last_kind = "connect"
+    try:
+        for ip in request.ips[:4]:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WebhookTransportError("timeout")
+            raw_sock = None
+            try:
+                raw_sock = socket.create_connection(
+                    (ip, request.port),
+                    timeout=min(CONNECT_TIMEOUT, remaining))
+                active["sock"] = raw_sock
+                raw_sock.settimeout(
+                    max(0.05, deadline - time.monotonic()))
+                # SNI + certificate verification use the original
+                # hostname, while the socket goes to the validated
+                # IP (anti-rebinding).
+                tls_sock = context.wrap_socket(
+                    raw_sock, server_hostname=request.host)
+                raw_sock = None
+                active["sock"] = tls_sock
+                conn = http.client.HTTPSConnection(
+                    request.host, request.port,
+                    timeout=max(0.05, deadline - time.monotonic()),
+                    context=context)
+                conn.sock = tls_sock
                 try:
-                    raw_sock.close()
-                except OSError:
-                    pass
-    raise WebhookTransportError(last_kind)
+                    conn.request("POST", request.path_query,
+                                 body=request.body,
+                                 headers=request.headers)
+                    resp = conn.getresponse()
+                    # Read capped, re-arming the socket timeout to
+                    # the remaining budget before every chunk; the
+                    # watchdog enforces the total even if bytes
+                    # keep trickling in under the per-recv timeout.
+                    read_total = 0
+                    while read_total <= RESPONSE_READ_CAP:
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            raise WebhookTransportError("timeout")
+                        tls_sock.settimeout(max(0.05, left))
+                        chunk = resp.read1(
+                            min(8192, RESPONSE_READ_CAP + 1
+                                - read_total))
+                        if not chunk:
+                            break
+                        read_total += len(chunk)
+                    headers = {k.lower(): v
+                               for k, v in resp.getheaders()}
+                    return WebhookResponse(status=int(resp.status),
+                                           headers=headers)
+                finally:
+                    conn.close()
+                    active["sock"] = None
+            except WebhookTransportError:
+                raise
+            except ssl.SSLError:
+                # Certificate/TLS failure is a security signal:
+                # stop here, do not shop around other IPs.
+                if deadline - time.monotonic() <= 0:
+                    raise WebhookTransportError("timeout") from None
+                raise WebhookTransportError("tls") from None
+            except (socket.timeout, TimeoutError):
+                last_kind = "timeout"
+            except OSError:
+                last_kind = ("timeout"
+                             if deadline - time.monotonic() <= 0
+                             else "connect")
+            finally:
+                if raw_sock is not None:
+                    try:
+                        raw_sock.close()
+                    except OSError:
+                        pass
+                active["sock"] = None
+        raise WebhookTransportError(last_kind)
+    finally:
+        timer.cancel()
 
 
 # -- service -------------------------------------------------------------------
@@ -471,7 +551,14 @@ class WebhookService:
                  resolver: Optional[Callable[[str], Sequence[str]]] = None,
                  clock: Optional[Callable[[], float]] = None,
                  jitter: Optional[Callable[[float], float]] = None,
-                 enabled: bool = True):
+                 enabled: bool = True,
+                 attempt_deadline_seconds: float =
+                 ATTEMPT_DEADLINE_SECONDS,
+                 deliver_budget_seconds: float =
+                 DELIVER_DUE_BUDGET_SECONDS,
+                 outbox_byte_budget: int = MAX_OUTBOX_BYTES,
+                 hidden_fields_fn: Optional[
+                     Callable[[str], Sequence[str]]] = None):
         if not server_secret:
             raise WebhookError("Server secret ke bina webhook nahi chalega.")
         self.db_path = str(db_path)
@@ -485,12 +572,25 @@ class WebhookService:
             lambda delay: delay * (0.8 + 0.4 * secrets.randbelow(1000)
                                    / 1000.0))
         self.enabled = bool(enabled)
+        self._attempt_deadline = max(0.05,
+                                     float(attempt_deadline_seconds))
+        self._deliver_budget = max(0.05,
+                                   float(deliver_budget_seconds))
+        self._outbox_byte_budget = max(1024, int(outbox_byte_budget))
+        # Audit4 M4: current hidden columns per table, re-checked at
+        # delivery time. None = no table knowledge (unit use); the
+        # app always passes its fail-closed lookup.
+        self._hidden_fields_fn = hidden_fields_fn
         self._lock = threading.RLock()
         prepare_private_sqlite(self.db_path)
         self._conn = sqlite3.connect(self.db_path,
                                      check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
+            # Audit4 M3: let pruned history actually return pages.
+            # Only takes effect on a fresh DB; existing DBs keep
+            # their mode and simply reuse freed pages.
+            self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(
@@ -678,6 +778,21 @@ class WebhookService:
                 row["url"] if url is None else url)
             new_enabled = bool(row["enabled"]) if enabled is None \
                 else bool(enabled)
+            # Audit4 M4: pending payloads were frozen under the old
+            # config. If the admin narrows what may leave (field /
+            # table / event removed) or repoints the URL, pending
+            # deliveries are dropped, never sent under the new
+            # config with old data. Widening keeps them (payloads
+            # are re-filtered at delivery time regardless).
+            old_fields = set(json.loads(row["fields_json"]))
+            old_tables = set(json.loads(row["tables_json"]))
+            old_events = set(json.loads(row["events_json"]))
+            narrowing = (
+                bool(old_fields - set(new_fields))
+                or bool(old_events - set(new_events))
+                or (not old_tables and bool(new_tables))
+                or bool(old_tables - set(new_tables))
+                or parsed.url != row["url"])
             self._conn.execute(
                 "UPDATE webhook_endpoints SET name=?,url=?,host=?,"
                 "events_json=?,tables_json=?,fields_json=?,enabled=?,"
@@ -688,12 +803,22 @@ class WebhookService:
                  json.dumps(new_fields), int(new_enabled),
                  int(new_enabled and not row["enabled"]),
                  self._clock(), endpoint_id))
+            pending_dropped = 0
+            if narrowing:
+                cur = self._conn.execute(
+                    "DELETE FROM webhook_deliveries WHERE "
+                    "endpoint_id=? AND status='pending'",
+                    (endpoint_id,))
+                pending_dropped = cur.rowcount
             self._conn.commit()
             updated = self._get_row(endpoint_id)
         self._audit({"event": "webhook.update", "result": "success",
                      "endpoint_id": endpoint_id, "host": parsed.host,
-                     "actor": str(actor)})
-        return self._endpoint_dict(updated)
+                     "actor": str(actor),
+                     "pending_dropped": pending_dropped})
+        result = self._endpoint_dict(updated)
+        result["pending_dropped"] = pending_dropped
+        return result
 
     def delete_endpoint(self, endpoint_id: str,
                         actor: str = "") -> dict:
@@ -733,19 +858,40 @@ class WebhookService:
         return self._endpoint_dict(row), self._secret_for(row)
 
     # -- enqueue --------------------------------------------------------------
+    def _outbox_bytes(self) -> int:
+        return int(self._conn.execute(
+            "SELECT COALESCE(SUM(LENGTH(CAST(payload_json AS BLOB))),"
+            "0) FROM webhook_deliveries").fetchone()[0])
+
+    def _prune_history_locked(self, *, byte_target: Optional[int] = None,
+                              row_target: Optional[int] = None) -> int:
+        """Delete oldest delivered/dead history until byte/row
+        targets hold (Audit4 M3). Caller holds the lock; pending
+        and sending rows are never touched."""
+        pruned = 0
+        while True:
+            over_bytes = (byte_target is not None
+                          and self._outbox_bytes() > byte_target)
+            history = self._conn.execute(
+                "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+                "status IN ('delivered','dead','dropped')"
+            ).fetchone()[0]
+            over_rows = (row_target is not None
+                         and history > row_target)
+            if not over_bytes and not over_rows:
+                return pruned
+            cur = self._conn.execute(
+                "DELETE FROM webhook_deliveries WHERE id IN "
+                "(SELECT id FROM webhook_deliveries WHERE status IN "
+                "('delivered','dead','dropped') "
+                "ORDER BY updated_at LIMIT 100)")
+            if cur.rowcount == 0:
+                return pruned
+            pruned += cur.rowcount
+
     def _enqueue(self, row: sqlite3.Row, *, event_id: str, event: str,
-                 table: str, data: dict, now: float) -> Optional[str]:
-        pending = self._conn.execute(
-            "SELECT COUNT(*) FROM webhook_deliveries WHERE "
-            "endpoint_id=? AND status IN ('pending','sending')",
-            (row["id"],)).fetchone()[0]
-        if pending >= MAX_PENDING_PER_ENDPOINT:
-            self._audit({"event": "webhook.enqueue_dropped",
-                         "result": "denied", "outcome": "dropped",
-                         "endpoint_id": row["id"],
-                         "host": row["host"], "table": table,
-                         "reason": "pending_cap"})
-            return None
+                 table: str, data: dict, now: float,
+                 audit_drop: bool = True) -> Optional[str]:
         delivery_id = uuid.uuid4().hex
         payload = {"id": delivery_id, "event_id": event_id,
                    "event": event, "table": table,
@@ -758,6 +904,30 @@ class WebhookService:
             payload["truncated"] = True
             blob = json.dumps(payload, ensure_ascii=False,
                               separators=(",", ":")).encode("utf-8")
+        pending = self._conn.execute(
+            "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+            "endpoint_id=? AND status IN ('pending','sending')",
+            (row["id"],)).fetchone()[0]
+        reason = None
+        if pending >= MAX_PENDING_PER_ENDPOINT:
+            reason = "pending_cap"
+        elif self._outbox_bytes() + len(blob) \
+                > self._outbox_byte_budget:
+            # Audit4 M3: make room from history first; only drop
+            # when pending/sending alone fill the byte budget.
+            self._prune_history_locked(
+                byte_target=self._outbox_byte_budget - len(blob))
+            if self._outbox_bytes() + len(blob) \
+                    > self._outbox_byte_budget:
+                reason = "outbox_byte_cap"
+        if reason is not None:
+            if audit_drop:
+                self._audit({"event": "webhook.enqueue_dropped",
+                             "result": "denied", "outcome": "dropped",
+                             "endpoint_id": row["id"],
+                             "host": row["host"], "table": table,
+                             "reason": reason, "dropped": 1})
+            return None
         self._conn.execute(
             "INSERT INTO webhook_deliveries (id,event_id,endpoint_id,"
             "event,table_name,payload_json,status,attempts,"
@@ -780,6 +950,8 @@ class WebhookService:
         now = self._clock()
         event_id = uuid.uuid4().hex
         enqueued = dropped = 0
+        dropped_by_endpoint: dict = {}
+        dropped_host: dict = {}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM webhook_endpoints WHERE enabled=1"
@@ -799,12 +971,23 @@ class WebhookService:
                         data[field_name] = row_data[field_name]
                 delivery_id = self._enqueue(
                     row, event_id=event_id, event=event, table=table,
-                    data=data, now=now)
+                    data=data, now=now, audit_drop=False)
                 if delivery_id:
                     enqueued += 1
                 else:
                     dropped += 1
+                    # Audit4 M2: one aggregated audit per endpoint
+                    # per event, never one per dropped child row.
+                    dropped_by_endpoint[row["id"]] = (
+                        dropped_by_endpoint.get(row["id"], 0) + 1)
+                    dropped_host[row["id"]] = row["host"]
             self._conn.commit()
+        for ep_id, count in dropped_by_endpoint.items():
+            self._audit({"event": "webhook.enqueue_dropped",
+                         "result": "denied", "outcome": "dropped",
+                         "endpoint_id": ep_id,
+                         "host": dropped_host[ep_id], "table": table,
+                         "reason": "cap", "dropped": count})
         return {"enqueued": enqueued, "dropped": dropped,
                 "event_id": event_id}
 
@@ -841,7 +1024,10 @@ class WebhookService:
                     row = self._conn.execute(
                         "SELECT d.*, e.url AS ep_url, e.host AS ep_host,"
                         " e.enabled AS ep_enabled,"
-                        " e.secret_salt AS ep_salt"
+                        " e.secret_salt AS ep_salt,"
+                        " e.events_json AS ep_events,"
+                        " e.tables_json AS ep_tables,"
+                        " e.fields_json AS ep_fields"
                         " FROM webhook_deliveries d"
                         " JOIN webhook_endpoints e"
                         "   ON e.id=d.endpoint_id"
@@ -853,7 +1039,10 @@ class WebhookService:
                     row = self._conn.execute(
                         "SELECT d.*, e.url AS ep_url, e.host AS ep_host,"
                         " e.enabled AS ep_enabled,"
-                        " e.secret_salt AS ep_salt"
+                        " e.secret_salt AS ep_salt,"
+                        " e.events_json AS ep_events,"
+                        " e.tables_json AS ep_tables,"
+                        " e.fields_json AS ep_fields"
                         " FROM webhook_deliveries d"
                         " JOIN webhook_endpoints e"
                         "   ON e.id=d.endpoint_id"
@@ -871,26 +1060,39 @@ class WebhookService:
                     "claimed_at=?,updated_at=? WHERE id=?",
                     (now, now, row["id"]))
                 self._conn.execute("COMMIT")
-                return row
+                # Audit4 M1: carry our claim stamp so _finish can
+                # refuse to overwrite a later reclaim's state.
+                claimed = dict(row)
+                claimed["claimed_at"] = now
+                return claimed
             except Exception:
                 self._conn.execute("ROLLBACK")
                 raise
 
     def _finish(self, row: sqlite3.Row, *, status: str,
                 status_code: Optional[int], error: str,
-                next_attempt_at: Optional[float], now: float) -> None:
+                next_attempt_at: Optional[float], now: float,
+                count_attempt: bool = True) -> bool:
+        """Record an attempt outcome. Audit4 M1: conditional on
+        still owning the claim (status='sending' AND claimed_at
+        unchanged); a stale attempt whose claim was reclaimed
+        writes nothing and returns False."""
         with self._lock:
-            self._conn.execute(
+            cur = self._conn.execute(
                 "UPDATE webhook_deliveries SET status=?,attempts=?,"
                 "next_attempt_at=?,last_status_code=?,last_error=?,"
                 "delivered_at=?,claimed_at=NULL,updated_at=? "
-                "WHERE id=?",
-                (status, row["attempts"] + 1,
+                "WHERE id=? AND status='sending' AND claimed_at=?",
+                (status,
+                 row["attempts"] + (1 if count_attempt else 0),
                  next_attempt_at if next_attempt_at is not None
                  else row["next_attempt_at"],
                  status_code, error,
                  now if status == "delivered" else None,
-                 now, row["id"]))
+                 now, row["id"], row["claimed_at"]))
+            if cur.rowcount == 0:
+                self._conn.commit()
+                return False
             if status == "delivered":
                 self._conn.execute(
                     "UPDATE webhook_endpoints SET consecutive_dead=0 "
@@ -917,13 +1119,105 @@ class WebhookService:
                         "host": ep["host"],
                         "reason": "consecutive_dead"})
             self._conn.commit()
+            return True
 
-    def _attempt(self, row: sqlite3.Row) -> dict:
+    @staticmethod
+    def _call_with_deadline(fn, deadline: float):
+        """Run fn() in a daemon thread, waiting only until the
+        monotonic deadline (Audit4 M1). A hanging resolver or a
+        trickling transport cannot hold the caller past it; the
+        abandoned thread only computes a value -- all DB writes
+        happen in the caller, and the default transport's watchdog
+        closes its socket at the same deadline."""
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["value"] = fn()
+            except BaseException as exc:  # re-raised in caller
+                box["error"] = exc
+
+        worker = threading.Thread(target=run, daemon=True,
+                                  name="webhook-attempt")
+        worker.start()
+        worker.join(max(0.0, deadline - time.monotonic()))
+        if worker.is_alive():
+            raise WebhookTransportError("timeout")
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def _rebuild_body(self, row) -> Optional[bytes]:
+        """Audit4 M4: re-filter the frozen payload against the
+        endpoint's CURRENT events/tables/fields and the table's
+        current hidden columns. Returns None when the delivery no
+        longer matches the config at all (caller drops it)."""
+        try:
+            payload = json.loads(row["payload_json"])
+        except (ValueError, TypeError):
+            return None
+        if row["event"] == TEST_EVENT:
+            return row["payload_json"].encode("utf-8")
+        events = json.loads(row["ep_events"])
+        tables = json.loads(row["ep_tables"])
+        fields = json.loads(row["ep_fields"])
+        if row["event"] not in events:
+            return None
+        if tables and row["table_name"] not in tables:
+            return None
+        hidden: set = set()
+        if self._hidden_fields_fn is not None:
+            try:
+                hidden = set(self._hidden_fields_fn(
+                    row["table_name"]) or ())
+            except Exception:
+                hidden = {"*"}  # fail closed: id only
+        data = payload.get("data") or {}
+        kept = {"id": data.get("id")}
+        for field_name in fields:
+            if field_name == "id" or "*" in hidden \
+                    or field_name in hidden:
+                continue
+            if field_name in data:
+                kept[field_name] = data[field_name]
+        payload["data"] = kept
+        if payload.get("truncated"):
+            payload.pop("truncated", None)
+        return json.dumps(payload, ensure_ascii=False,
+                          separators=(",", ":")).encode("utf-8")
+
+    def _attempt(self, row, *,
+                 deadline_seconds: Optional[float] = None) -> dict:
         """One delivery attempt. SSRF checks run here, every time:
-        URL shape, then DNS, then all-public-IPs, then pinned send."""
+        URL shape, then DNS, then all-public-IPs, then pinned send.
+        Audit4 M1: the whole attempt shares one total deadline."""
         now = self._clock()
         attempt_no = row["attempts"] + 1
-        body = row["payload_json"].encode("utf-8")
+        budget = self._attempt_deadline
+        if deadline_seconds is not None:
+            budget = min(budget, max(0.05, float(deadline_seconds)))
+        deadline = time.monotonic() + budget
+        body = self._rebuild_body(row)
+        if body is None:
+            # Config narrowed past this delivery (or payload
+            # corrupt): drop it, send nothing, count no attempt.
+            finished = self._finish(
+                row, status="dropped", status_code=None,
+                error="revoked_by_config", next_attempt_at=None,
+                now=now, count_attempt=False)
+            if finished:
+                self._audit({
+                    "event": "webhook.delivery", "result": "denied",
+                    "outcome": "dropped",
+                    "endpoint_id": row["endpoint_id"],
+                    "host": row["ep_host"], "table": row["table_name"],
+                    "delivery_event": row["event"],
+                    "attempt": row["attempts"],
+                    "reason": "revoked_by_config"})
+            return {"delivery_id": row["id"],
+                    "status": "dropped" if finished else "stale",
+                    "attempt": row["attempts"], "status_code": None,
+                    "error": "revoked_by_config"}
         status_code: Optional[int] = None
         error = ""
         retry_after: Optional[float] = None
@@ -932,8 +1226,9 @@ class WebhookService:
             if parsed.is_ip_literal:
                 ips = [parsed.host]
             else:
-                ips = [str(ip) for ip in
-                       self._resolver(parsed.host)][:16]
+                ips = [str(ip) for ip in self._call_with_deadline(
+                    lambda: self._resolver(parsed.host),
+                    deadline)][:16]
             if not ips:
                 raise WebhookTransportError("dns")
             if not all(is_public_ip(ip) for ip in ips):
@@ -958,15 +1253,27 @@ class WebhookService:
                 "X-GharBase-Signature": sign_payload(
                     secret, body, timestamp),
             }
-            response = self._transport(WebhookRequest(
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WebhookTransportError("timeout")
+            request = WebhookRequest(
                 url=parsed.url, host=parsed.host, port=parsed.port,
                 path_query=parsed.path_query, ips=tuple(ips),
-                headers=headers, body=body))
+                headers=headers, body=body, timeout=remaining,
+                deadline_monotonic=deadline)
+            response = self._call_with_deadline(
+                lambda: self._transport(request), deadline)
             status_code = int(response.status)
             if 200 <= status_code < 300:
-                self._finish(row, status="delivered",
-                             status_code=status_code, error="",
-                             next_attempt_at=None, now=now)
+                finished = self._finish(
+                    row, status="delivered",
+                    status_code=status_code, error="",
+                    next_attempt_at=None, now=now)
+                if not finished:
+                    return {"delivery_id": row["id"],
+                            "status": "stale",
+                            "attempt": attempt_no,
+                            "status_code": status_code}
                 self._audit({
                     "event": "webhook.delivery", "result": "success",
                     "outcome": "delivered",
@@ -992,8 +1299,10 @@ class WebhookService:
         except Exception:
             error = "network"
         if attempt_no >= MAX_ATTEMPTS:
-            self._finish(row, status="dead", status_code=status_code,
-                         error=error, next_attempt_at=None, now=now)
+            finished = self._finish(row, status="dead",
+                                    status_code=status_code,
+                                    error=error,
+                                    next_attempt_at=None, now=now)
             result_status = "dead"
             next_at = None
         else:
@@ -1003,10 +1312,17 @@ class WebhookService:
             if retry_after is not None:
                 delay = max(delay, retry_after)
             next_at = now + delay
-            self._finish(row, status="pending",
-                         status_code=status_code, error=error,
-                         next_attempt_at=next_at, now=now)
+            finished = self._finish(row, status="pending",
+                                    status_code=status_code,
+                                    error=error,
+                                    next_attempt_at=next_at, now=now)
             result_status = "pending"
+        if not finished:
+            # Claim was reclaimed while we ran; the newer attempt
+            # owns the row. Write no audit outcome for this one.
+            return {"delivery_id": row["id"], "status": "stale",
+                    "attempt": attempt_no,
+                    "status_code": status_code, "error": error}
         self._audit({
             "event": "webhook.delivery",
             "result": "failure" if result_status == "dead" else "retry",
@@ -1033,7 +1349,9 @@ class WebhookService:
             with self._lock:
                 self._conn.execute(
                     "UPDATE webhook_deliveries SET status='pending',"
-                    "claimed_at=NULL WHERE id=?", (row["id"],))
+                    "claimed_at=NULL WHERE id=? AND status='sending' "
+                    "AND claimed_at=?",
+                    (row["id"], row["claimed_at"]))
                 self._conn.commit()
             self._audit({
                 "event": "webhook.delivery", "result": "denied",
@@ -1048,22 +1366,29 @@ class WebhookService:
         return self._attempt(row)
 
     def deliver_due(self, limit: int = 20) -> dict:
-        """Attempt due deliveries (jobs worker / scheduler entry)."""
+        """Attempt due deliveries (jobs worker / scheduler entry).
+
+        Audit4 M1: bounded by elapsed time as well as count, so
+        one run returns inside its budget however slow receivers
+        are; the 30s scheduler drain picks up the rest."""
         if not self.enabled:
             return {"attempted": 0, "delivered": 0, "retry": 0,
                     "dead": 0, "disabled": True}
         summary = {"attempted": 0, "delivered": 0, "retry": 0,
-                   "dead": 0}
+                   "dead": 0, "dropped": 0, "stale": 0}
+        run_deadline = time.monotonic() + self._deliver_budget
         for _ in range(max(1, min(int(limit), 100))):
+            remaining = run_deadline - time.monotonic()
+            if remaining <= 0:
+                break
             row = self._claim(None, self._clock())
             if row is None:
                 break
-            result = self._attempt(row)
+            result = self._attempt(row, deadline_seconds=remaining)
             summary["attempted"] += 1
-            if result["status"] == "delivered":
-                summary["delivered"] += 1
-            elif result["status"] == "dead":
-                summary["dead"] += 1
+            if result["status"] in ("delivered", "dead", "dropped",
+                                    "stale"):
+                summary[result["status"]] += 1
             else:
                 summary["retry"] += 1
         return summary
@@ -1100,16 +1425,30 @@ class WebhookService:
             by_status = dict(self._conn.execute(
                 "SELECT status,COUNT(*) FROM webhook_deliveries "
                 "GROUP BY status").fetchall())
+            outbox_bytes = self._outbox_bytes()
         return {"enabled": self.enabled, "endpoints": endpoints,
-                "deliveries": by_status}
+                "deliveries": by_status,
+                "outbox_bytes": outbox_bytes,
+                "outbox_byte_budget": self._outbox_byte_budget}
 
     def prune(self, *, keep_delivered_days: int = 30) -> dict:
-        """Drop old delivered/dead history; pending is never pruned."""
+        """Drop old delivered/dead history; pending is never pruned.
+        Audit4 M3: history is also capped by row count and by the
+        shared outbox byte budget, not only by age."""
         cutoff = self._clock() - keep_delivered_days * 86400
         with self._lock:
             cur = self._conn.execute(
                 "DELETE FROM webhook_deliveries WHERE "
-                "status IN ('delivered','dead') AND updated_at<?",
+                "status IN ('delivered','dead','dropped') "
+                "AND updated_at<?",
                 (cutoff,))
+            pruned = cur.rowcount
+            pruned += self._prune_history_locked(
+                byte_target=self._outbox_byte_budget,
+                row_target=MAX_HISTORY_ROWS)
             self._conn.commit()
-            return {"pruned": cur.rowcount}
+            try:
+                self._conn.execute("PRAGMA incremental_vacuum(256)")
+            except sqlite3.Error:
+                pass
+            return {"pruned": pruned}

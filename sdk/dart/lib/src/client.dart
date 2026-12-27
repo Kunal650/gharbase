@@ -41,6 +41,83 @@ const Set<String> _filterOps = {
   'search_hi', 'in', 'is_null',
 };
 const int _maxLimit = 100; // server hard clamp
+const int _maxBodyBytes = 16 * 1024 * 1024; // JSON/error/download cap
+const int _maxSseBytes = 1024 * 1024; // ek SSE line/event cap
+const int _minRetryMs = 250;
+const int _maxRetryMs = 30000;
+final RegExp _cookieNameRe =
+    RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+
+/// Token (session cookie / API key) mein `;`, whitespace ya control
+/// character ho to woh header/cookie injection ban sakta hai.
+bool _isBadToken(String value) => value.codeUnits
+    .any((c) => c <= 0x20 || c == 0x7F || c == 0xA0 || c == 0x3B);
+
+bool _isLoopbackHost(String host) {
+  var h = host.toLowerCase();
+  if (h.endsWith('.')) h = h.substring(0, h.length - 1);
+  if (h == 'localhost') return true;
+  final addr = InternetAddress.tryParse(h);
+  return addr != null && addr.isLoopback;
+}
+
+/// Base URL sakht validate + normalize karo. Raw URL error mein
+/// kabhi nahi jata (userinfo password leak na ho).
+String _validateBaseUrl(String raw) {
+  ValidationError bad() => ValidationError(
+      'baseUrl http(s)://host[:port] hona chahiye, bina userinfo, '
+      'path, query ya fragment ke');
+  if (raw.isEmpty ||
+      raw.contains('?') ||
+      raw.contains('#') ||
+      raw.codeUnits.any((c) => c <= 0x20 || c == 0x7F)) {
+    throw bad();
+  }
+  final parsed = Uri.tryParse(raw);
+  if (parsed == null ||
+      (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+      parsed.host.isEmpty ||
+      parsed.userInfo.isNotEmpty ||
+      (parsed.path.isNotEmpty && parsed.path != '/')) {
+    throw bad();
+  }
+  if (parsed.hasPort && (parsed.port < 1 || parsed.port > 65535)) {
+    throw bad();
+  }
+  if (parsed.scheme == 'http' && !_isLoopbackHost(parsed.host)) {
+    throw ValidationError(
+        'http:// sirf loopback (localhost/127.x/::1) par chalega; '
+        'dusre host ke liye https:// use karo');
+  }
+  final host = parsed.host.contains(':')
+      ? '[${parsed.host.toLowerCase()}]'
+      : parsed.host.toLowerCase();
+  final port = parsed.hasPort ? ':${parsed.port}' : '';
+  return '${parsed.scheme}://$host$port';
+}
+
+/// SSE `retry:` hint 250ms..30s mein bandho (reconnect storm na ho).
+int? _clampRetry(String value) {
+  final parsed = int.tryParse(value);
+  if (parsed == null) {
+    if (RegExp(r'^-?[0-9]+$').hasMatch(value)) {
+      return value.startsWith('-') ? _minRetryMs : _maxRetryMs;
+    }
+    return null;
+  }
+  if (parsed < _minRetryMs) return _minRetryMs;
+  if (parsed > _maxRetryMs) return _maxRetryMs;
+  return parsed;
+}
+
+class _StoredCookie {
+  const _StoredCookie(this.value, this.path, this.secure, this.expiresAt);
+
+  final String value;
+  final String path;
+  final bool secure;
+  final DateTime? expiresAt;
+}
 
 /// Ek table filter: column, operator, value.
 /// Operators: eq/ne/gt/gte/lt/lte/contains/search/search_hi/in/is_null.
@@ -131,36 +208,89 @@ class GharBaseClient {
     this.apiKey,
     this.language = 'hi',
     HttpClient? httpClient,
-  })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+  })  : baseUrl = _validateBaseUrl(baseUrl),
         _http = httpClient ?? HttpClient() {
-    final parsed = Uri.tryParse(this.baseUrl);
-    if (parsed == null ||
-        (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-        parsed.host.isEmpty) {
-      throw ValidationError(
-          'baseUrl must be http(s)://host[:port], got $baseUrl');
+    if (!_cookieNameRe.hasMatch(sessionCookie)) {
+      throw ValidationError('sessionCookie naam galat hai');
+    }
+    if (language.contains('\r') || language.contains('\n')) {
+      throw ValidationError('language mein CR/LF nahi ho sakta');
+    }
+    if (apiKey != null && apiKey!.isEmpty) apiKey = null;
+    if (apiKey != null && _isBadToken(apiKey!)) {
+      throw ValidationError('apiKey mein whitespace/;/control nahi ho sakta');
     }
     if (sessionToken != null) {
-      _cookies[sessionCookie] = sessionToken;
+      if (sessionToken.isEmpty || _isBadToken(sessionToken)) {
+        throw ValidationError(
+            'sessionToken mein whitespace/;/control nahi ho sakta');
+      }
+      if (sessionCookie.startsWith('__Host-') && !_isHttps) {
+        throw ValidationError('__Host- cookie http par nahi chalegi');
+      }
+      _cookies[sessionCookie] = _StoredCookie(sessionToken, '/',
+          sessionCookie.startsWith('__Host-'), null);
     }
   }
 
+  /// Normalized origin (userinfo/path/query/fragment kabhi nahi).
   final String baseUrl;
   final Duration timeout;
   final String sessionCookie;
-  final String? apiKey;
+
+  /// API key (sirf table routes). [logout] aur MFA-required login
+  /// par saaf ho jati hai; [clearApiKey]/[setApiKey] se badlo.
+  String? apiKey;
   final String language;
   final HttpClient _http;
-  final Map<String, String> _cookies = {};
+  final Map<String, _StoredCookie> _cookies = {};
   String? _csrfToken;
+
+  bool get _isHttps => baseUrl.startsWith('https://');
+  String get _host => Uri.parse(baseUrl).host;
+  String get _plainCookie => sessionCookie.startsWith('__Host-')
+      ? sessionCookie.substring(7)
+      : sessionCookie;
+  String get _hostCookie => '__Host-$_plainCookie';
+
+  /// API key turant band karo (logout/MFA par khud bhi hota hai).
+  void clearApiKey() {
+    apiKey = null;
+  }
+
+  /// Nayi API key lagao; null/khali = band.
+  void setApiKey(String? key) {
+    if (key != null && key.isNotEmpty && _isBadToken(key)) {
+      throw ValidationError('apiKey mein whitespace/;/control nahi ho sakta');
+    }
+    apiKey = (key == null || key.isEmpty) ? null : key;
+  }
 
   /// Login ke baad ka user (server se jaisa aaya), warna null.
   Map<String, Object?>? user;
 
   /// Current session token (resume ke liye), logout par null.
   /// Password jaisa rakho.
-  String? get sessionToken =>
-      _cookies[sessionCookie] ?? _cookies['__Host-$sessionCookie'];
+  String? get sessionToken {
+    final names =
+        _isHttps ? [_hostCookie, _plainCookie] : [_plainCookie, _hostCookie];
+    for (final name in names) {
+      final cookie = _liveCookie(name);
+      if (cookie != null) return cookie.value;
+    }
+    return null;
+  }
+
+  _StoredCookie? _liveCookie(String name) {
+    final cookie = _cookies[name];
+    if (cookie == null) return null;
+    final expiry = cookie.expiresAt;
+    if (expiry != null && !expiry.isAfter(DateTime.now())) {
+      _cookies.remove(name);
+      return null;
+    }
+    return cookie;
+  }
 
   /// HTTP client band karo. Kaam khatm par zaroor bulao.
   void close({bool force = false}) => _http.close(force: force);
@@ -170,20 +300,42 @@ class GharBaseClient {
 
   // -- plumbing --------------------------------------------------------
 
+  String? _cookieHeaderFor(String path) {
+    // Sirf ek canonical session cookie jati hai: https par
+    // __Host- pehle, http par plain pehle. Path/Secure/Expires
+    // ka samman hota hai.
+    final names =
+        _isHttps ? [_hostCookie, _plainCookie] : [_plainCookie, _hostCookie];
+    for (final name in names) {
+      final cookie = _liveCookie(name);
+      if (cookie == null) continue;
+      if (cookie.secure && !_isHttps) continue;
+      final cookiePath = cookie.path;
+      final pathOk = path == cookiePath ||
+          (path.startsWith(cookiePath) &&
+              (cookiePath.endsWith('/') ||
+                  (path.length > cookiePath.length &&
+                      path[cookiePath.length] == '/')));
+      if (!pathOk) continue;
+      return '$name=${cookie.value}';
+    }
+    return null;
+  }
+
   void _applyHeaders(HttpClientRequest request, String path,
       {Map<String, String>? extra}) {
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     request.headers.set(HttpHeaders.acceptLanguageHeader, language);
     request.headers.set(HttpHeaders.userAgentHeader,
         'GharBase-Dart-SDK/$gharbaseDartSdkVersion');
-    if (_cookies.isNotEmpty) {
-      request.headers.set(HttpHeaders.cookieHeader,
-          _cookies.entries.map((e) => '${e.key}=${e.value}').join('; '));
+    final cookieHeader = _cookieHeaderFor(path);
+    if (cookieHeader != null) {
+      request.headers.set(HttpHeaders.cookieHeader, cookieHeader);
     }
     // API key sirf table routes par (server contract, Task 33).
-    if (apiKey != null && path.startsWith('/api/v1/tables')) {
-      request.headers
-          .set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+    final key = apiKey;
+    if (key != null && path.startsWith('/api/v1/tables')) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
     }
     if (_csrfToken != null) {
       request.headers.set('X-CSRF-Token', _csrfToken!);
@@ -191,22 +343,69 @@ class GharBaseClient {
     extra?.forEach(request.headers.set);
   }
 
-  void _storeCookies(HttpHeaders headers) {
+  void _storeCookies(HttpHeaders headers, int status) {
+    // Redirect/error jawab se cookie kabhi mat rakho.
+    if ((status >= 300 && status < 400) || status >= 400) return;
     final raw = headers[HttpHeaders.setCookieHeader];
     if (raw == null) return;
     for (final line in raw) {
-      final first = line.split(';').first;
+      final parts = line.split(';');
+      final first = parts.first;
       final eq = first.indexOf('=');
       if (eq <= 0) continue;
       final name = first.substring(0, eq).trim();
+      // Sirf session cookie (plain ya __Host- variant) rakho.
+      if (name != _plainCookie && name != _hostCookie) continue;
       final value = first.substring(eq + 1).trim();
-      final expired = value.isEmpty ||
-          line.toLowerCase().replaceAll(' ', '').contains('max-age=0');
-      if (expired) {
-        _cookies.remove(name);
-      } else {
-        _cookies[name] = value;
+      final attrs = <String, String>{};
+      for (final part in parts.skip(1)) {
+        final attrEq = part.indexOf('=');
+        if (attrEq < 0) {
+          attrs[part.trim().toLowerCase()] = '';
+        } else {
+          attrs[part.substring(0, attrEq).trim().toLowerCase()] =
+              part.substring(attrEq + 1).trim();
+        }
       }
+      final now = DateTime.now();
+      int? maxAge;
+      final maxAgeRaw = attrs['max-age'];
+      if (maxAgeRaw != null) maxAge = int.tryParse(maxAgeRaw);
+      DateTime? expires;
+      final expiresRaw = attrs['expires'];
+      if (expiresRaw != null) {
+        try {
+          expires = HttpDate.parse(expiresRaw);
+        } on Object {
+          expires = null; // galat Expires ignore karo
+        }
+      }
+      final delete = value.isEmpty ||
+          (maxAge != null && maxAge <= 0) ||
+          (maxAge == null && expires != null && !expires.isAfter(now));
+      if (delete) {
+        _cookies.remove(name);
+        continue;
+      }
+      if (_isBadToken(value)) continue;
+      final domain = attrs['domain'];
+      if (domain != null) {
+        var d = domain.toLowerCase();
+        if (d.startsWith('.')) d = d.substring(1);
+        if (d != _host.toLowerCase()) continue;
+      }
+      final pathAttr = attrs['path'];
+      final cookiePath =
+          (pathAttr != null && pathAttr.startsWith('/')) ? pathAttr : '/';
+      final secure = attrs.containsKey('secure');
+      if (name == _hostCookie &&
+          (!_isHttps || !secure || cookiePath != '/')) {
+        continue; // __Host- sirf https + Secure + Path=/
+      }
+      final expiresAt = (maxAge != null && maxAge > 0)
+          ? now.add(Duration(seconds: maxAge))
+          : expires;
+      _cookies[name] = _StoredCookie(value, cookiePath, secure, expiresAt);
     }
   }
 
@@ -225,7 +424,7 @@ class GharBaseClient {
   }
 
   Future<void> _ensureCsrf() async {
-    if (_csrfToken != null || _cookies.isEmpty) return;
+    if (_csrfToken != null || sessionToken == null) return;
     try {
       await me();
     } on GharBaseError {
@@ -239,6 +438,72 @@ class GharBaseClient {
     return uri.replace(queryParameters: query);
   }
 
+  Duration _remaining(DateTime? deadline) {
+    if (deadline == null) return timeout;
+    final left = deadline.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      throw TimeoutException('GharBase request timeout');
+    }
+    return left;
+  }
+
+  /// Body cap + overall deadline ke saath padho. Timeout body ko
+  /// bhi bandhta hai (sirf headers ko nahi); cap se bada jawab
+  /// [PayloadTooLargeError] deta hai.
+  Future<Uint8List> _readBody(HttpClientResponse response,
+      {DateTime? deadline, int? status}) async {
+    final Duration limit;
+    try {
+      limit = _remaining(deadline);
+    } on TimeoutException {
+      final sub = response.listen((_) {});
+      await sub.cancel();
+      throw NetworkError(
+          'GharBase server tak nahi pahunch paye / cannot reach '
+          '$baseUrl: timeout');
+    }
+    final completer = Completer<Uint8List>();
+    final builder = BytesBuilder();
+    var total = 0;
+    late StreamSubscription<List<int>> sub;
+    Timer? timer;
+    void fail(Object error) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      sub.cancel();
+      completer.completeError(error);
+    }
+
+    sub = response.listen(
+      (chunk) {
+        total += chunk.length;
+        if (total > _maxBodyBytes) {
+          fail(PayloadTooLargeError(
+              'Response body 16 MiB cap se bada hai / response too large',
+              status: status));
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: (Object e) {
+        fail(NetworkError(
+            'GharBase server tak nahi pahunch paye / cannot reach '
+            '$baseUrl: $e'));
+      },
+      onDone: () {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        completer.complete(builder.takeBytes());
+      },
+    );
+    timer = Timer(limit, () {
+      fail(NetworkError(
+          'GharBase server tak nahi pahunch paye / cannot reach '
+          '$baseUrl: timeout (body adhoora)'));
+    });
+    return completer.future;
+  }
+
   Future<HttpClientResponse> _send(
     String method,
     String path, {
@@ -246,12 +511,11 @@ class GharBaseClient {
     List<int>? bodyBytes,
     String? contentType,
     Map<String, String>? extraHeaders,
-    Duration? requestTimeout,
+    DateTime? deadline,
   }) async {
     try {
-      final request = await _http
-          .openUrl(method, _uri(path, query))
-          .timeout(requestTimeout ?? timeout);
+      final request =
+          await _http.openUrl(method, _uri(path, query)).timeout(_remaining(deadline));
       // Redirect follow mat karo: session/CSRF dusri jagah nahi jana
       // chahiye, aur server ka jawab jaisa hai waisa dikhe.
       request.followRedirects = false;
@@ -264,8 +528,18 @@ class GharBaseClient {
         request.add(bodyBytes);
       }
       final response =
-          await request.close().timeout(requestTimeout ?? timeout);
-      _storeCookies(response.headers);
+          await request.close().timeout(_remaining(deadline));
+      // Audit4 H1: 3xx typed error hai, cookie store nahi hoti.
+      // Drain bhi deadline se bandha hai (timeout body ko bhi
+      // bandhta hai, Audit4 M5).
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        await response.drain<void>().timeout(_remaining(deadline));
+        throw ProtocolError(
+            'Server ne redirect bheja; suraksha ke liye roka gaya / '
+            'server sent a redirect; refused for safety',
+            code: 'redirect_refused', status: response.statusCode);
+      }
+      _storeCookies(response.headers, response.statusCode);
       return response;
     } on TimeoutException catch (e) {
       throw NetworkError(
@@ -295,6 +569,7 @@ class GharBaseClient {
             path != '/api/v1/auth/login/mfa' &&
             path != '/api/v1/setup');
     if (isMutating) await _ensureCsrf();
+    final deadline = DateTime.now().add(timeout);
     final response = await _send(
       method,
       path,
@@ -303,11 +578,15 @@ class GharBaseClient {
           body == null ? null : utf8.encode(jsonEncode(body)),
       contentType:
           body == null ? null : 'application/json; charset=utf-8',
+      deadline: deadline,
     );
     final status = response.statusCode;
-    final raw = await response.fold<BytesBuilder>(
-        BytesBuilder(), (b, chunk) => b..add(chunk));
-    final bytes = raw.takeBytes();
+    final bytes =
+        await _readBody(response, deadline: deadline, status: status);
+    if (status >= 300 && status < 400) {
+      throw ProtocolError(
+          'Redirect follow nahi hota (HTTP $status)', status: status);
+    }
     if (bytes.isEmpty) {
       if (status >= 200 && status < 300) return null;
       throw errorFromEnvelope(status, null,
@@ -423,6 +702,7 @@ class GharBaseClient {
             status: 200);
       }
       _clearAuthState();
+      clearApiKey(); // MFA-pending mein API key bhi band
       final required = MfaRequiredError(
         (map['message_hi'] as String?) ??
             (map['message_hinglish'] as String?) ??
@@ -467,12 +747,14 @@ class GharBaseClient {
     return _unwrap(data, 'user');
   }
 
-  /// Logout server par bhi, local cookie/CSRF bhi saaf (hamesha).
+  /// Logout server par bhi, local cookie/CSRF/API key bhi saaf
+  /// (hamesha, server error par bhi).
   Future<void> logout() async {
     try {
       await _requestJson('POST', '/api/v1/auth/logout', body: {});
     } finally {
       _clearAuthState();
+      clearApiKey();
     }
   }
 
@@ -735,11 +1017,15 @@ class GharBaseClient {
   Future<Map<String, Object?>> exportCsv(String table) async {
     _checkTable(table);
     final path = '/api/v1/tables/$table/export.csv';
-    final response = await _send('GET', path);
+    final deadline = DateTime.now().add(timeout);
+    final response = await _send('GET', path, deadline: deadline);
     final status = response.statusCode;
-    final builder = await response.fold<BytesBuilder>(
-        BytesBuilder(), (b, chunk) => b..add(chunk));
-    final bytes = builder.takeBytes();
+    final bytes =
+        await _readBody(response, deadline: deadline, status: status);
+    if (status >= 300 && status < 400) {
+      throw ProtocolError(
+          'Redirect follow nahi hota (HTTP $status)', status: status);
+    }
     if (status >= 400) {
       throw _errorFromRaw(status, bytes, response.headers);
     }
@@ -869,17 +1155,22 @@ class GharBaseClient {
           'nahi hai; chalega: $allowedExtensions');
     }
     await _ensureCsrf();
+    final deadline = DateTime.now().add(timeout);
     final response = await _send(
       'POST',
       '/api/v1/files',
       query: {'filename': safeName},
       bodyBytes: bytes,
       contentType: 'application/octet-stream',
+      deadline: deadline,
     );
     final status = response.statusCode;
-    final builder = await response.fold<BytesBuilder>(
-        BytesBuilder(), (b, chunk) => b..add(chunk));
-    final raw = builder.takeBytes();
+    final raw =
+        await _readBody(response, deadline: deadline, status: status);
+    if (status >= 300 && status < 400) {
+      throw ProtocolError(
+          'Redirect follow nahi hota (HTTP $status)', status: status);
+    }
     Object? payload;
     try {
       payload = jsonDecode(utf8.decode(raw));
@@ -921,12 +1212,17 @@ class GharBaseClient {
 
   /// Ek file ke raw bytes (envelope nahi).
   Future<Uint8List> downloadFile(Object fileId) async {
-    final response =
-        await _send('GET', '/api/v1/files/${_checkId(fileId, 'file id')}');
+    final deadline = DateTime.now().add(timeout);
+    final response = await _send(
+        'GET', '/api/v1/files/${_checkId(fileId, 'file id')}',
+        deadline: deadline);
     final status = response.statusCode;
-    final builder = await response.fold<BytesBuilder>(
-        BytesBuilder(), (b, chunk) => b..add(chunk));
-    final bytes = builder.takeBytes();
+    final bytes =
+        await _readBody(response, deadline: deadline, status: status);
+    if (status >= 300 && status < 400) {
+      throw ProtocolError(
+          'Redirect follow nahi hota (HTTP $status)', status: status);
+    }
     if (status >= 400) {
       throw _errorFromRaw(status, bytes, response.headers);
     }
@@ -970,25 +1266,59 @@ class GharBaseClient {
         _applyHeaders(request, '/api/v1/events',
             extra: {'Accept': 'text/event-stream'});
         response = await request.close();
-        _storeCookies(response!.headers);
-        if (response!.statusCode >= 400) {
-          final builder = await response!.fold<BytesBuilder>(
-              BytesBuilder(), (b, chunk) => b..add(chunk));
+        // _storeCookies 3xx/error par kuch store nahi karta
+        // (Audit4 H1/M2); galat status ka body cap ke saath
+        // padho (M6), aur 3xx stream nahi hai — typed
+        // redirect_refused error (H1/L10).
+        _storeCookies(response!.headers, response!.statusCode);
+        if (response!.statusCode != 200) {
+          final bytes = await _readBody(response!,
+              status: response!.statusCode);
+          if (response!.statusCode >= 300 &&
+              response!.statusCode < 400) {
+            throw ProtocolError(
+                'Server ne redirect bheja; suraksha ke liye roka gaya / '
+                'server sent a redirect; refused for safety',
+                code: 'redirect_refused',
+                status: response!.statusCode);
+          }
           throw _errorFromRaw(
-              response!.statusCode, builder.takeBytes(), response!.headers);
+              response!.statusCode, bytes, response!.headers);
         }
         if (cancelled) {
           await response!.detachSocket().then((s) => s.destroy());
           return;
         }
-        sub = response!
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(
-          (line) {
-            final event = parser.addLine(line);
-            if (event != null && !controller.isClosed) {
-              controller.add(event);
+        // LineSplitter unbounded line jama karta hai, isliye khud
+        // buffer karo: 1 MiB se lambi line/event par stream error.
+        var buffer = '';
+        sub = response!.transform(utf8.decoder).listen(
+          (chunk) {
+            buffer += chunk;
+            try {
+              var newline = buffer.indexOf('\n');
+              while (newline >= 0) {
+                var line = buffer.substring(0, newline);
+                buffer = buffer.substring(newline + 1);
+                if (line.endsWith('\r')) {
+                  line = line.substring(0, line.length - 1);
+                }
+                final event = parser.addLine(line);
+                if (event != null && !controller.isClosed) {
+                  controller.add(event);
+                }
+                newline = buffer.indexOf('\n');
+              }
+              if (buffer.length > _maxSseBytes) {
+                throw ProtocolError(
+                    'SSE line 1 MiB cap se badi hai');
+              }
+            } on GharBaseError catch (e) {
+              if (!controller.isClosed) {
+                controller.addError(e);
+                controller.close();
+              }
+              sub?.cancel();
             }
           },
           onError: (Object e) {
@@ -1050,8 +1380,12 @@ class _SseParser {
   List<String> _dataLines = [];
   String? _eventId;
   int? _retryMs;
+  int _eventBytes = 0;
 
   GharBaseEvent? addLine(String line) {
+    if (utf8.encode(line).length > _maxSseBytes) {
+      throw ProtocolError('SSE line 1 MiB cap se badi hai');
+    }
     if (line.isEmpty) {
       GharBaseEvent? out;
       if (_dataLines.isNotEmpty || _eventName != 'message') {
@@ -1072,6 +1406,7 @@ class _SseParser {
       _eventName = 'message';
       _dataLines = [];
       _retryMs = null;
+      _eventBytes = 0;
       return out;
     }
     if (line.startsWith(':')) return null; // heartbeat comment
@@ -1079,6 +1414,10 @@ class _SseParser {
     final field = colon < 0 ? line : line.substring(0, colon);
     var value = colon < 0 ? '' : line.substring(colon + 1);
     if (value.startsWith(' ')) value = value.substring(1);
+    _eventBytes += utf8.encode(value).length + 1;
+    if (_eventBytes > _maxSseBytes) {
+      throw ProtocolError('SSE event 1 MiB cap se bada hai');
+    }
     switch (field) {
       case 'data':
         _dataLines.add(value);
@@ -1087,7 +1426,7 @@ class _SseParser {
       case 'id':
         if (!value.contains('\u0000')) _eventId = value;
       case 'retry':
-        _retryMs = int.tryParse(value);
+        _retryMs = _clampRetry(value);
     }
     return null;
   }

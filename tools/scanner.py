@@ -159,7 +159,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
                           r"(?!\.[A-Za-z])")),
 ]
 
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9+/=_\-]{32,}")
 _PURE_HEX_RE = re.compile(r"^[0-9a-fA-F]+$")

@@ -34,10 +34,11 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v19, generated board): 156 / 10,000 tasks passed
+This tree (canonical v20, generated board): 162 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 10/24 gate criteria; Audit3 High proved
 fixed in canonical v13 at Task 138; Audit4 High — SDK redirect
-credential leak — fix owed, Wave 23)
+credential leak — fixed in this tree, Task 179; Audit4 Mediums
+fixed Tasks 180–182, Lows remain open)
 (refresh from the generated board at release)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 ```

@@ -144,7 +144,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # no dot-TLD. Real emails are caught by the email pattern below.
     ("upi-id",
      re.compile(r"\b[A-Za-z0-9.\-_]{2,}@[A-Za-z]{2,}\b(?!\.[A-Za-z])")),
-    ("email", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")),
     # Bank-account / transaction-id shaped long digit runs.
     ("long-digit-run", re.compile(r"(?<!\d)\d{11,}(?!\d)")),
 ]

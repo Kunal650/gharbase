@@ -162,7 +162,7 @@ _SECRET_SHAPES = [
     re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
     re.compile(r"\b[2-9][0-9]{3} [0-9]{4} [0-9]{4}\b"),
     re.compile(r"(?<!\d)(?:\+91[\s\-]?)?[6-9][0-9]{9}(?!\d)"),
-    re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"),
     re.compile(r"(?<!\d)\d{11,}(?!\d)"),
 ]
 # Demo fixture phones the tooling allowlists exactly (templates seed).
@@ -185,6 +185,12 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
         if key in ("hash", "prev_hash"):
             continue
         for text in walk(value):
+            # Audit4 M6: cap before scanning so a crafted entry cannot
+            # make the secret shapes grind (ReDoS) under the board lock.
+            if len(text) > 1024:
+                raise _corrupt(
+                    filename,
+                    f"{where}: entry text field exceeds 1024 chars")
             for shape in _SECRET_SHAPES:
                 for m in shape.finditer(text):
                     digits = re.sub(r"\D", "", m.group(0))
@@ -205,9 +211,19 @@ def _entry_hash(entry: dict) -> str:
     return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()
 
 
+_MAX_SOURCE_BYTES = 64 * 1024 * 1024
+
+
 def _read_entries(path: Path, filename: str) -> list[dict]:
-    if not path.is_file():
+    if not path.is_file() or path.is_symlink():
         raise _missing(filename)
+    try:
+        if path.stat().st_size > _MAX_SOURCE_BYTES:
+            raise _corrupt(filename,
+                           f"{filename} exceeds the board source "
+                           "size cap — refusing to fold it")
+    except OSError:
+        raise _missing(filename) from None
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -235,12 +251,14 @@ def _read_entries(path: Path, filename: str) -> list[dict]:
 def _verify_chain(entries: list[dict], prefix: str, filename: str) -> None:
     prev_hash = GENESIS_HASH
     for i, entry in enumerate(entries, start=1):
-        where = f"{filename} entry {i} ({entry.get('entry_id', '?')})"
+        # Audit4 M5: line index only — raw entry_id/seq are never
+        # echoed into the public detail (scanner-bypass via error path).
+        where = f"{filename} entry {i}"
         if type(entry.get("seq")) is not int or entry.get("seq") != i:
             raise _corrupt(
                 filename,
-                f"{where}: seq is {entry.get('seq')!r}, expected {i} "
-                "(line deleted, inserted, or reordered?)")
+                f"{where}: seq does not match its line position "
+                f"(expected {i}; line deleted, inserted, or reordered?)")
         if entry.get("entry_id") != f"{prefix}-{i:06d}":
             raise _corrupt(filename,
                            f"{where}: entry_id does not match seq {i}")
@@ -369,9 +387,8 @@ def _fold_ledger(entries: list[dict]) -> dict:
             target = by_id.get(str(entry.get("corrects")))
             if target is None:
                 raise _corrupt(LEDGER_FILENAME,
-                               f"{where}: corrects "
-                               f"{entry.get('corrects')} which does not "
-                               "exist (or does not come before it)")
+                               f"{where}: corrects an entry that does "
+                               "not exist (or does not come before it)")
             if target.get("task_id") != task_id:
                 raise _corrupt(LEDGER_FILENAME,
                                f"{where}: correction task_id mismatch")
@@ -597,13 +614,19 @@ def _check_anchor(base: Path, ledger_entries: list[dict],
     truncation is undetectable — the module docstring says so plainly
     instead of claiming detection it cannot do."""
     path = base / ANCHOR_FILENAME
+    if path.is_symlink():
+        raise _corrupt(ANCHOR_FILENAME,
+                       f"{ANCHOR_FILENAME} is a symlink — refused")
     if not path.is_file():
         return
+    if path.stat().st_size > 1024 * 1024:
+        raise _corrupt(ANCHOR_FILENAME,
+                       f"{ANCHOR_FILENAME} exceeds the size cap")
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, RecursionError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError):
         raise _corrupt(ANCHOR_FILENAME,
-                       f"{ANCHOR_FILENAME} cannot be parsed ({exc})")
+                       f"{ANCHOR_FILENAME} cannot be parsed") from None
     for name, entries in (("ledger", ledger_entries),
                           ("open-books", book_entries)):
         want = {"entries": len(entries),

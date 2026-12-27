@@ -91,7 +91,7 @@ class BoardUiTask167(unittest.TestCase):
                      '"/public/OPEN-BOOKS.md": "OPEN-BOOKS.md"'):
             self.assertIn(path, APP)
         # Served from the allowlist value, never from the request path.
-        self.assertIn("app.public_dir / _PUBLIC_DOCS[path]", APP)
+        self.assertIn("app.public_doc(_PUBLIC_DOCS[path])", APP)
         # Rate-limited with the other unauthenticated surfaces.
         self.assertIn("path in _PUBLIC_DOCS", APP)
 

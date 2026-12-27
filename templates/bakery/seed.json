@@ -1,0 +1,87 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real bakery, customer, or order. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली बेकरी, ग्राहक या ऑर्डर नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "bakery_customers": [
+      {
+        "customer_code": "DEMO-C001",
+        "full_name": "Demo Grahak 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      },
+      {
+        "customer_code": "DEMO-C002",
+        "full_name": "Demo Grahak 2 (nakli)",
+        "is_active": true,
+        "phone": "9000000002"
+      }
+    ],
+    "bakery_ingredients": [
+      {
+        "ingredient_code": "DEMO-R001",
+        "ingredient_name": "Demo Maida (nakli)",
+        "is_active": true,
+        "reorder_level": 5.0,
+        "stock_quantity": 25.0,
+        "unit": "kg"
+      },
+      {
+        "ingredient_code": "DEMO-R002",
+        "ingredient_name": "Demo Cheeni (nakli)",
+        "is_active": true,
+        "reorder_level": 2.0,
+        "stock_quantity": 10.0,
+        "unit": "kg"
+      }
+    ],
+    "bakery_items": [
+      {
+        "category": "Bread",
+        "is_active": true,
+        "item_code": "DEMO-I001",
+        "item_name": "Demo Bread (nakli)",
+        "price_paise": 4000,
+        "unit": "piece"
+      },
+      {
+        "category": "Cake",
+        "is_active": true,
+        "item_code": "DEMO-I002",
+        "item_name": "Demo Cake (nakli)",
+        "price_paise": 45000,
+        "unit": "piece"
+      }
+    ],
+    "bakery_order_items": [
+      {
+        "item_id": 2,
+        "order_id": 1,
+        "quantity": 1,
+        "unit_price_paise": 45000
+      }
+    ],
+    "bakery_orders": [
+      {
+        "advance_paise": 20000,
+        "customer_id": 1,
+        "needed_on": "2026-12-30T17:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "order_code": "DEMO-O001",
+        "status": "booked",
+        "total_paise": 45000
+      }
+    ],
+    "bakery_production": [
+      {
+        "batch_code": "DEMO-P001",
+        "item_id": 1,
+        "planned_on": "2026-12-30T06:00:00+05:30",
+        "quantity_made": 0,
+        "quantity_planned": 20,
+        "status": "planned"
+      }
+    ]
+  },
+  "template": "bakery"
+}

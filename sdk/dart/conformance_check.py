@@ -112,6 +112,32 @@ check("static zero pub deps",
       "dependencies: {}" in (HERE / "pubspec.yaml").read_text())
 check("static dart:io limit stated",
       "dart:io" in client_src and "web" in client_src)
+check("static redirect never followed (Audit4 H1)",
+      client_src.count("followRedirects = false") >= 2
+      and "redirect_refused" in client_src)
+
+# Audit4 M1-M6 static checks (behaviour tests Dart test file mein).
+readme_src = (HERE / "README.md").read_text(encoding="utf-8")
+test_src = (HERE / "test/gharbase_test.dart").read_text(encoding="utf-8")
+for name, needle in [
+    ("M1 clearApiKey", "void clearApiKey()"),
+    ("M1 apiKey non-final", "String? apiKey;"),
+    ("M1 logout clears key", "clearApiKey();\n    }"),
+    ("M2 host cookie", "__Host-"),
+    ("M2 no cookie from 3xx/error",
+     "status >= 300 && status < 400) || status >= 400"),
+    ("M2 redirect off", "followRedirects = false"),
+    ("M3 base url validator", "_validateBaseUrl"),
+    ("M3 loopback only http", "_isLoopbackHost"),
+    ("M4 retry clamp", "_clampRetry"),
+    ("M5 body deadline read", "_readBody"),
+    ("M6 body cap 16MiB", "_maxBodyBytes = 16 * 1024 * 1024"),
+    ("M6 sse cap 1MiB", "_maxSseBytes = 1024 * 1024"),
+]:
+    check(f"static audit4 {name}", needle in client_src)
+check("static audit4 readme timeout-not-committed",
+      "Timeout does not" in readme_src and "not-committed" in readme_src)
+check("static audit4 tests present", "Audit4 M1/M2/M5" in test_src)
 
 # ------------------------------------------------------------------ live
 # Dart client ke exact shapes: UA, Accept-Language hi, cookie jar,

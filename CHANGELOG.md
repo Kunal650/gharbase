@@ -22,6 +22,42 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 23 — Audit4 fixes, re-audit, templates (Tasks 177–184, 2026-12-27)
+
+Ledger after Wave 23: 162/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 177 (merge v19) and 178 (clean-clone) uncounted. Repo LIVE:
+https://github.com/Kunal650/gharbase — CI green. Branches merged
+into canonical v20 at Task 185 (Wave 24, uncounted). **Still no
+tag, no GitHub Release, no package published**; users 0,
+revenue ₹0, cost ₹0.
+
+### Security
+
+- Audit4 High fixed (Task 179): no SDK follows redirects; every
+  300–399 response is a typed `redirect_refused` error and 3xx
+  cookies are never stored, in JS, Python, Dart, Go, PHP and Ruby.
+  Dart/Go/PHP/Ruby compile/run still owed (no runtimes locally).
+- Audit4 board/public-docs Mediums fixed (Task 180): public docs
+  served only when verified against the live board fold, symlink/
+  FIFO/oversized refusal, content-hash cache, no raw entry ids in
+  public errors, bounded scanner regexes.
+- Audit4 webhook Mediums fixed (Task 181): per-attempt delivery
+  deadline, bounded delete amplification, 32 MiB outbox byte cap,
+  config narrowing revokes pending deliveries.
+- Audit4 SDK Mediums fixed (Task 182): API key cleared on logout
+  and MFA-pending login, strict cookie jar, bare-origin base URL
+  validation, SSE retry clamp, timeout bounds the body, 16 MiB
+  response / 1 MiB SSE caps. Ruby parity is Wave 24 work.
+- Audit4 re-audit (Task 183): snapshot state per finding; fixes
+  above were branch-proven then, canonical from this merge.
+
+### Added
+
+- Pharmacy-safe and bakery templates (Task 184): sixteen
+  templates total, validator 16/16. Pharmacy-safe is shop
+  operations only — no customer, prescription or medical data;
+  bakery customers/orders admin-only.
+
 ## Wave 22 — Audit4, Ruby SDK, templates, browser QA2, contributor, release pack (Tasks 169–176, 2026-12-27)
 
 Ledger after Wave 22: 156/10,000 passed, 1 BLOCKED (Task 100).

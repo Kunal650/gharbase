@@ -163,7 +163,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"), REDACTED),
     # Email (PII in details/free text; the actor field is kept as-is
     # because the audit log's job is to say *who* acted — see README)
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[EMAIL]"),
+    (re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"), "[EMAIL]"),
     # Aadhaar-style 4-4-4 digit groups
     (re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b"), "[AADHAAR]"),
     # PAN
