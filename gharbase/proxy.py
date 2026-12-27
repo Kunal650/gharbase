@@ -134,6 +134,22 @@ def normalise_allowed_hosts(hosts) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _parse_port(text: str) -> int | None:
+    """ASCII-digit port or None (fuzz round 4, Task 294).
+
+    str.isdigit() accepts Unicode digits: "²" passes isdigit()
+    but crashes int() (a malformed Host header reached HTTP 500),
+    Arabic/fullwidth digits parse as a port no proxy sent, and a
+    5000-digit port crashes int() on the digit-conversion limit.
+    Ports are ASCII, at most 10 chars (leading zeros tolerated);
+    the 1..65535 range check stays with the caller.
+    """
+    if not text or len(text) > 10 or not text.isascii() \
+            or not text.isdigit():
+        return None
+    return int(text)
+
+
 def split_host_port(host_header: str) -> tuple[str | None, int | None]:
     """Split a Host header / allowed-host entry into (hostname, port).
 
@@ -150,15 +166,17 @@ def split_host_port(host_header: str) -> tuple[str | None, int | None]:
         hostname, rest = value[1:end], value[end + 1:]
         if rest == "":
             port = None
-        elif rest.startswith(":") and rest[1:].isdigit():
-            port = int(rest[1:])
+        elif rest.startswith(":"):
+            port = _parse_port(rest[1:])
+            if port is None:
+                return None, None
         else:
             return None, None
     elif value.count(":") == 1:
         hostname, _, port_text = value.partition(":")
-        if not port_text.isdigit():
+        port = _parse_port(port_text)
+        if port is None:
             return None, None
-        port = int(port_text)
     elif ":" in value:
         return None, None  # unbracketed IPv6 / garbage
     else:

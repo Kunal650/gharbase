@@ -93,6 +93,7 @@ __all__ = [
     "AuthError",
     "InvalidCredentials",
     "InvalidMfaCode",
+    "StepUpFailed",
     "MfaAlreadyEnabled",
     "MfaNotEnabled",
     "PasswordPolicyError",
@@ -184,6 +185,21 @@ class InvalidMfaCode(InvalidCredentials):
 
     def __init__(self, message: str = "Code galat hai ya expire ho gaya "
                  "hai. Authenticator app ka naya code dalo."):
+        AuthError.__init__(self, message)
+
+
+class StepUpFailed(InvalidCredentials):
+    """Task 293: password proof failed INSIDE a live session
+    (step-up for a sensitive act, MFA enrol/disable/reset proof).
+    Only reachable with a valid session, so a distinct error leaks
+    nothing to a password-less attacker -- and it lets clients tell
+    "confirmation password wrong, you are still logged in" apart
+    from "session dead, log in again" (both are HTTP 401). Login
+    itself still raises plain InvalidCredentials."""
+
+    def __init__(self, message: str = "Pushti wala password galat "
+                 "hai. Tum login ho -- sahi password se phir "
+                 "koshish karo."):
         AuthError.__init__(self, message)
 
 
@@ -1523,13 +1539,15 @@ class AuthService:
             }
 
     def verify_user_password(self, user_id: int, password: str) -> dict:
-        """Public step-up proof (Audit6 M1): raises InvalidCredentials
-        unless password matches the active user's current password."""
+        """Public step-up proof (Audit6 M1): raises StepUpFailed
+        (an InvalidCredentials) unless password matches the active
+        user's current password."""
         return self._verify_user_password(user_id, password)
 
     def _verify_user_password(self, user_id: int, password: str) -> dict:
         """Snapshot + scrypt verify outside the lock (Task 50 shape).
-        Raises InvalidCredentials; returns the user row snapshot."""
+        Raises StepUpFailed; returns the user row snapshot. Every
+        caller is an in-session password proof, never login."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -1537,7 +1555,7 @@ class AuthService:
         if snapshot is None or not snapshot["is_active"] or not self._verify(
                 password if isinstance(password, str) else "",
                 snapshot["password_hash"]):
-            raise InvalidCredentials()
+            raise StepUpFailed()
         return snapshot
 
     def begin_mfa_enrolment(self, user_id: int, password: str) -> dict:

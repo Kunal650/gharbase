@@ -19,8 +19,9 @@ bag-shop + watch-shop-safe + bedding-shop + pooja-samagri-shop
 in Task 268 (Wave 34), curtain-shop + carpet-shop +
 helmet-shop-safe + musical-shop-safe in Task 279 (Wave 35),
 tile-shop + plywood-shop + glass-shop-safe + crockery-shop
-in Task 286 (Wave 36).
-Fifty ready-to-load templates with
+in Task 286 (Wave 36), mithai-shop + dairy-shop-safe +
+tent-shop + sanitary-shop in Task 292 (Wave 37).
+Fifty-four ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -76,6 +77,10 @@ published; these are local files for boss verification.
 | `plywood-shop/` | ply_categories, ply_items→categories, ply_suppliers, ply_stock→items/suppliers, ply_jobs→items, ply_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout/furniture measurement record by design** |
 | `glass-shop-safe/` | glass_categories, glass_items→categories, glass_suppliers, glass_stock→items/suppliers, glass_jobs→items, glass_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout/window measurement record by design** |
 | `crockery-shop/` | crock_categories, crock_items→categories, crock_suppliers, crock_stock→items/suppliers, crock_jobs→items, crock_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or event/guest record record by design** |
+| `mithai-shop/` | mithai_categories, mithai_items→categories, mithai_suppliers, mithai_stock→items/suppliers, mithai_jobs→items, mithai_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `dairy-shop-safe/` | dairy_categories, dairy_items→categories, dairy_suppliers, dairy_stock→items/suppliers, dairy_jobs→items, dairy_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/child-feeding record by design** |
+| `tent-shop/` | tent_categories, tent_items→categories, tent_suppliers, tent_stock→items/suppliers, tent_jobs→items, tent_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or event/venue/guest record by design** |
+| `sanitary-shop/` | sanitary_categories, sanitary_items→categories, sanitary_suppliers, sanitary_stock→items/suppliers, sanitary_jobs→items, sanitary_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout/measurement record by design** |
 
 Each template directory holds:
 

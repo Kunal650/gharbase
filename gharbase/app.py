@@ -129,7 +129,7 @@ from . import __version__
 from .auth import (AuthConfig, AuthError, AuthService, InvalidCredentials,
                    InvalidMfaCode, MfaAlreadyEnabled, MfaNotEnabled,
                    PasswordPolicyError, RateLimited, ServerBusy,
-                   SetupAlreadyComplete, UserAlreadyExists)
+                   SetupAlreadyComplete, StepUpFailed, UserAlreadyExists)
 from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
                      is_runtime_restore_path, fold_restore_path,
                      restore_backup, verify_backup)
@@ -372,6 +372,10 @@ ERROR_MESSAGES = {
                      "koshish karo."),
     "invalid_credentials": ("ईमेल या पासवर्ड गलत है।",
                             "Email ya password galat hai."),
+    "step_up_failed": ("पुष्टि वाला password ग़लत है। तुम login हो — "
+                       "सही password से फिर कोशिश करो।",
+                       "Pushti wala password galat hai. Tum login "
+                       "ho -- sahi password se phir koshish karo."),
     "password_policy": ("पासवर्ड मज़बूत नहीं है। लंबा पासवर्ड चुनो।",
                         "Password mazboot nahi hai. Lamba password chuno."),
     "auth_error": ("लॉगिन से जुड़ी गड़बड़ हुई।",
@@ -3760,6 +3764,16 @@ def _make_handler(app: GharBaseApp):
                            started)
             except MfaNotEnabled as exc:
                 self._fail(_err(409, "mfa_not_enabled", str(exc)), started)
+            except StepUpFailed:
+                # Task 293: in-session password proof failed; the
+                # session is still alive. Distinct code (still 401)
+                # so clients never mistake this for a dead session
+                # and bounce a logged-in admin to the login page.
+                self._fail(_err(
+                    401, "step_up_failed",
+                    "Confirmation password is wrong. You are still "
+                    "logged in -- try again with the correct "
+                    "password."), started)
             except InvalidCredentials as exc:
                 self._fail(_err(401, "invalid_credentials", str(exc)), started)
             except PasswordPolicyError as exc:

@@ -123,7 +123,7 @@ class NewTemplatesTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 50)  # +184 pharmacy-safe/bakery  # +158, +166, +173 library/tuition
+        self.assertEqual(len(names), 54)  # +184 pharmacy-safe/bakery  # +158, +166, +173 library/tuition
 
 
 if __name__ == "__main__":

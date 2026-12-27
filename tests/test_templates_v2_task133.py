@@ -280,6 +280,27 @@ EXPECTED_RELATIONS = {
         ("crock_stock", "item_id", "crock_items"),
         ("crock_stock", "supplier_id", "crock_suppliers"),
         ("crock_jobs", "item_id", "crock_items")},
+    # Task 292 additions.
+    "mithai-shop": {
+        ("mithai_items", "category_id", "mithai_categories"),
+        ("mithai_stock", "item_id", "mithai_items"),
+        ("mithai_stock", "supplier_id", "mithai_suppliers"),
+        ("mithai_jobs", "item_id", "mithai_items")},
+    "dairy-shop-safe": {
+        ("dairy_items", "category_id", "dairy_categories"),
+        ("dairy_stock", "item_id", "dairy_items"),
+        ("dairy_stock", "supplier_id", "dairy_suppliers"),
+        ("dairy_jobs", "item_id", "dairy_items")},
+    "tent-shop": {
+        ("tent_items", "category_id", "tent_categories"),
+        ("tent_stock", "item_id", "tent_items"),
+        ("tent_stock", "supplier_id", "tent_suppliers"),
+        ("tent_jobs", "item_id", "tent_items")},
+    "sanitary-shop": {
+        ("sanitary_items", "category_id", "sanitary_categories"),
+        ("sanitary_stock", "item_id", "sanitary_items"),
+        ("sanitary_stock", "supplier_id", "sanitary_suppliers"),
+        ("sanitary_jobs", "item_id", "sanitary_items")},
 }
 
 

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **242 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **239 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -218,7 +218,7 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 203 | Security engineer | Audit5 auth Mediums fix | wave26/task203-auth-fix/ | PASS (auth Mediums, boss 10/10) | 2026-12-27 |
 | 204 | Security engineer | Audit5 data Mediums fix | wave26/task204-data-fix/ | PASS (data Mediums M1-M5) | 2026-12-27 |
 | 205 | Security engineer | Audit5 platform Mediums fix | wave26/task205-platform-fix/ | PASS (platform Mediums M1-M8) | 2026-12-27 |
-| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | PASS (Audit5 re-audit snapshot) | 2026-12-27 |
+| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | DE-COUNTED (padding audit 3) (Audit5 re-audit snapshot) | 2026-12-27 |
 | 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | PASS (validator 22/22 templates) | 2026-12-27 |
 | 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | PASS (reader-pool flaky hardened) | 2026-12-27 |
 | 209 | Merge engineer | Merge v23 (UNCOUNTED) | wave27/task209-merge-v23/ | DONE-UNCOUNTED (canonical v23 board 180) | 2026-12-28 |
@@ -227,7 +227,7 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 212 | Security engineer | Audit5 Lows batch 2 | wave27/task212-lows2/ | PASS (Audit5+4 Lows batch2) | 2026-12-28 |
 | 213 | Auditor | Audit5 final re-audit | wave27/task213-reaudit/ | PASS (Audit5 final re-audit) | 2026-12-28 |
 | 214 | Template engineer | Tailor-plus + laundry templates | wave27/task214-templates/ | PASS (validator 24/24 templates) | 2026-12-28 |
-| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | PASS (weekly W52 prep) | 2026-12-28 |
+| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | DE-COUNTED (padding audit 3) (weekly W52 prep) | 2026-12-28 |
 | 216 | Platform engineer | Load v5 merged | wave27/task216-load5/ | PASS (load v5 4078/4078) | 2026-12-28 |
 | 217 | Merge engineer | Merge v24 (UNCOUNTED) | wave28/task217-merge-v24/ | DONE-UNCOUNTED (canonical v24 board 186) | 2026-12-28 |
 | 218 | QA engineer | Clean-clone v24 (UNCOUNTED) | wave28/task218-clean-clone/ | DONE-UNCOUNTED (v23 39/39) | 2026-12-28 |
@@ -242,8 +242,8 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 227 | Security engineer | Audit6 auth Mediums fix | wave29/task227-auth-fix/ | PASS (Audit6 auth Mediums) | 2026-12-28 |
 | 228 | Security engineer | Audit6 data Mediums fix | wave29/task228-data-fix/ | PASS (Audit6 data Mediums) | 2026-12-28 |
 | 229 | Security engineer | Audit6 platform Mediums fix | wave29/task229-platform-fix/ | PASS (Audit6 platform Mediums) | 2026-12-28 |
-| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | PASS (Audit6 re-audit) | 2026-12-28 |
-| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | PASS (de-count board 182) | 2026-12-28 |
+| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | DE-COUNTED (padding audit 3) (Audit6 re-audit) | 2026-12-28 |
+| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | DE-COUNTED (padding audit 3) (de-count board 182) | 2026-12-28 |
 | 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | PASS (board search) | 2026-12-28 |
 | 233 | Merge engineer | Merge v26 (UNCOUNTED) | wave30/task233-merge-v26/ | DONE-UNCOUNTED (canonical v26 board 194) | 2026-12-28 |
 | 234 | QA engineer | Clean-clone v26 (UNCOUNTED) | wave30/task234-clean-clone/ | DONE-UNCOUNTED (v25 39/39) | 2026-12-28 |
@@ -266,7 +266,7 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 251 | Security engineer | Audit7 auth Mediums fix | wave32/task251-auth-fix/ | PASS (Audit7 auth Mediums) | 2026-12-28 |
 | 252 | Security engineer | Audit7 data Mediums fix | wave32/task252-data-fix/ | PASS (Audit7 data Mediums) | 2026-12-28 |
 | 253 | Security engineer | Audit7 platform Mediums fix | wave32/task253-platform-fix/ | PASS (Audit7 platform Mediums) | 2026-12-28 |
-| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | PASS (Audit7 re-audit) | 2026-12-28 |
+| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | DE-COUNTED (padding audit 3) (Audit7 re-audit) | 2026-12-28 |
 | 255 | Platform engineer | search_hi fallback budget | wave32/task255-search-budget/ | PASS (search_hi budget) | 2026-12-28 |
 | 256 | QA engineer | Browser QA5 | wave32/task256-browser5/ | PASS (browser QA5 21+35) | 2026-12-28 |
 | 257 | Merge engineer | Merge v29 (UNCOUNTED) | wave33/task257-merge-v29/ | DONE-UNCOUNTED (canonical v29 board 212) | 2026-12-28 |
@@ -284,13 +284,13 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 269 | Docs writer | Hindi guide 37-40 | wave34/task269-docs/ | PASS (Hindi guides 37-40) | 2026-12-28 |
 | 270 | QA engineer | Load v7 | wave34/task270-load7/ | PASS (load v7, zero 5xx) | 2026-12-28 |
 | 271 | Dashboard engineer | Step-up masked dialog QA | wave34/task271-dialog/ | PASS (dialog QA 12+29) | 2026-12-28 |
-| 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | PASS (weekly W53 draft) | 2026-12-28 |
+| 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | DE-COUNTED (padding audit 3) (weekly W53 draft) | 2026-12-28 |
 | 273 | Merge engineer | Merge v31 (UNCOUNTED) | wave35/task273-merge-v31/ | DONE-UNCOUNTED (canonical v31 board 224) | 2026-12-28 |
 | 274 | QA engineer | Clean-clone v31 (UNCOUNTED) | wave35/task274-clean-clone/ | DONE-UNCOUNTED (v30 39/39, verify 19/19) | 2026-12-28 |
 | 275 | Security engineer | Audit8 High+auth fix | wave35/task275-high-auth/ | PASS (Audit8 High+auth fix) | 2026-12-28 |
 | 276 | Security engineer | Audit8 data Mediums fix | wave35/task276-data-fix/ | PASS (Audit8 data Mediums) | 2026-12-28 |
 | 277 | Security engineer | Audit8 platform Mediums fix | wave35/task277-platform-fix/ | PASS (Audit8 platform Mediums) | 2026-12-28 |
-| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | PASS (Audit8 re-audit) | 2026-12-28 |
+| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | DE-COUNTED (padding audit 3) (Audit8 re-audit) | 2026-12-28 |
 | 279 | Template engineer | 4 templates batch5 | wave35/task279-templates/ | PASS (validator 46/46 templates) | 2026-12-28 |
 | 280 | QA engineer | Browser QA6 | wave35/task280-browser6/ | PASS (browser QA6 34/34) | 2026-12-28 |
 | 281 | Merge engineer | Merge v32 (UNCOUNTED) | wave36/task281-merge-v32/ | DONE-UNCOUNTED (canonical v32 board 230) | 2026-12-28 |
@@ -307,13 +307,21 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 292 | Template engineer | 4 templates batch7 | wave37/task292-templates/ | PASS (validator 54/54 templates) | 2026-12-28 |
 | 293 | Dashboard engineer | Login-bounce UX fix | wave37/task293-login-bounce/ | PASS (login-bounce fix) | 2026-12-28 |
 | 294 | QA engineer | Fuzzing round 4 | wave37/task294-fuzz4/ | PASS (fuzz4, 2 fixed) | 2026-12-28 |
-| 295 | QA engineer | Gate re-check 4 | wave37/task295-gate4/ | PASS (gate4 17/24) | 2026-12-28 |
+| 295 | QA engineer | Gate re-check 4 | wave37/task295-gate4/ | DE-COUNTED (padding audit 3) (gate4 17/24) | 2026-12-28 |
 | 296 | QA engineer | Browser QA7 | wave37/task296-browser7/ | PASS (browser QA7 45/45) | 2026-12-28 |
-| 297 | Merge engineer | Merge v34 (UNCOUNTED) | wave38/task297-merge-v34/ | RUNNING | 2026-12-28 |
-| 298 | QA engineer | Clean-clone v34 (UNCOUNTED) | wave38/task298-clean-clone/ | RUNNING | 2026-12-28 |
-| 299 | Security engineer | Audit9 auth Mediums fix | wave38/task299-auth-fix/ | RUNNING | 2026-12-28 |
-| 300 | Security engineer | Audit9 data Mediums fix | wave38/task300-data-fix/ | RUNNING | 2026-12-28 |
-| 301 | Security engineer | Audit9 platform Mediums fix | wave38/task301-platform-fix/ | RUNNING | 2026-12-28 |
-| 302 | Auditor | Audit9 re-audit | wave38/task302-reaudit/ | RUNNING | 2026-12-28 |
-| 303 | Template engineer | 4 templates batch8 | wave38/task303-templates/ | RUNNING | 2026-12-28 |
-| 304 | QA engineer | Padding audit 3 | wave38/task304-padding3/ | RUNNING | 2026-12-28 |
+| 297 | Merge engineer | Merge v34 (UNCOUNTED) | wave38/task297-merge-v34/ | DONE-UNCOUNTED (canonical v34 board 242 pre-decount) | 2026-12-28 |
+| 298 | QA engineer | Clean-clone v34 (UNCOUNTED) | wave38/task298-clean-clone/ | DONE-UNCOUNTED (v33 39/39, timing flake) | 2026-12-28 |
+| 299 | Security engineer | Audit9 auth Mediums fix | wave38/task299-auth-fix/ | PASS (Audit9 auth Mediums) | 2026-12-28 |
+| 300 | Security engineer | Audit9 data Mediums fix | wave38/task300-data-fix/ | PASS (Audit9 data Mediums) | 2026-12-28 |
+| 301 | Security engineer | Audit9 platform Mediums fix | wave38/task301-platform-fix/ | PASS (Audit9 platform Mediums) | 2026-12-28 |
+| 302 | Auditor | Audit9 re-audit | wave38/task302-reaudit/ | DONE-UNCOUNTED (snapshot re-audit) | 2026-12-28 |
+| 303 | Template engineer | 4 templates batch8 | wave38/task303-templates/ | PASS (validator 58/58 templates) | 2026-12-28 |
+| 304 | QA engineer | Padding audit 3 | wave38/task304-padding3/ | PASS (padding audit 3, 8 de-counts accepted) | 2026-12-28 |
+| 305 | Merge engineer | Merge v35 + de-count corrections (UNCOUNTED) | wave39/task305-merge-v35/ | RUNNING | 2026-12-28 |
+| 306 | QA engineer | Clean-clone v35 (UNCOUNTED) | wave39/task306-clean-clone/ | RUNNING | 2026-12-28 |
+| 307 | Security engineer | Audit9 Lows batch1 | wave39/task307-lows1/ | RUNNING | 2026-12-28 |
+| 308 | Security engineer | Audit9 Lows batch2 | wave39/task308-lows2/ | RUNNING | 2026-12-28 |
+| 309 | Auditor | Audit9 final re-audit | wave39/task309-final/ | RUNNING | 2026-12-28 |
+| 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | RUNNING | 2026-12-28 |
+| 311 | Docs writer | Hindi guide 45-48 | wave39/task311-docs/ | RUNNING | 2026-12-28 |
+| 312 | QA engineer | Load v9 milestone | wave39/task312-load9/ | RUNNING | 2026-12-28 |

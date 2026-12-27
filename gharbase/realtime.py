@@ -60,7 +60,16 @@ class Event:
 
 def format_sse(event: Event) -> str:
     """Render one event as an SSE frame. Data is single-line JSON, so a
-    payload can never inject extra SSE fields via embedded newlines."""
+    payload can never inject extra SSE fields via embedded newlines.
+
+    Fuzz round 4: the type/id are validated here too, not only in
+    publish() -- a directly-built Event with a newline in its type
+    injected extra SSE fields into the frame."""
+    if not isinstance(event.type, str) \
+            or not _EVENT_TYPE_RE.match(event.type):
+        raise RealtimeError(f"invalid event_type {event.type!r}")
+    if isinstance(event.id, bool) or not isinstance(event.id, int):
+        raise RealtimeError(f"invalid event id {event.id!r}")
     payload = json.dumps(event.data, ensure_ascii=False, separators=(",", ":"))
     return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"
 
@@ -330,7 +339,8 @@ class EventBus:
         """Deliver to every subscriber of `topic` only. Never blocks:
         a subscriber with a full queue is dropped and counted."""
         self.validate_topic(topic)
-        if not _EVENT_TYPE_RE.match(event_type or ""):
+        if not isinstance(event_type, str) \
+                or not _EVENT_TYPE_RE.match(event_type):
             raise RealtimeError(f"invalid event_type {event_type!r}")
         try:
             encoded = json.dumps(data, ensure_ascii=False,

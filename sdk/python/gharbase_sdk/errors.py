@@ -127,6 +127,7 @@ _CODE_MAP = {
     "unauthenticated": AuthError,
     "invalid_credentials": AuthError,
     "mfa_invalid": AuthError,
+    "step_up_failed": AuthError,  # Task 293: session alive, proof wrong
     "csrf": PermissionDeniedError,
     "forbidden": PermissionDeniedError,
     "host_not_allowed": PermissionDeniedError,

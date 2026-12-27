@@ -207,6 +207,10 @@ def _redact_number(value: int | float, key_hint: str = "") -> Any:
     and must never reach details_json."""
     if isinstance(value, float):
         return value if math.isfinite(value) else REDACTED
+    # Fuzz round 4: str() of a >4300-digit int raises ValueError;
+    # anything past 64 bits is past every PII digit shape anyway.
+    if value.bit_length() > 64:
+        return REDACTED
     digits = str(abs(value))
     if _NUMERIC_SENSITIVE_KEY_RE.search(key_hint) and len(digits) >= 4:
         return REDACTED

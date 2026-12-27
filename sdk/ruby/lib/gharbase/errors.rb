@@ -86,6 +86,7 @@ module GharBase
     "unauthenticated" => AuthError,
     "invalid_credentials" => AuthError,
     "mfa_invalid" => AuthError,
+    "step_up_failed" => AuthError,
     "csrf" => PermissionDeniedError,
     "forbidden" => PermissionDeniedError,
     "host_not_allowed" => PermissionDeniedError,

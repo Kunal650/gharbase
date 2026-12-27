@@ -145,6 +145,7 @@ var codeErrorKind = map[string]func(*Error) error{
 	"unauthenticated":   func(e *Error) error { return &AuthError{e} },
 	"invalid_credentials": func(e *Error) error { return &AuthError{e} },
 	"mfa_invalid":       func(e *Error) error { return &AuthError{e} },
+	"step_up_failed":    func(e *Error) error { return &AuthError{e} },
 	"csrf":              func(e *Error) error { return &PermissionDeniedError{e} },
 	"forbidden":         func(e *Error) error { return &PermissionDeniedError{e} },
 	"host_not_allowed":  func(e *Error) error { return &PermissionDeniedError{e} },

@@ -35,6 +35,11 @@ def canonical_owner_id(value) -> str:
     if isinstance(value, int):
         if value < 1:
             raise ValueError("owner id must be a positive integer")
+        # Fuzz round 4: str() of a >4300-digit int raises, and a
+        # canonical form longer than the 128-char owner shape
+        # could not re-canonicalise (not idempotent).
+        if value >= 10 ** 128:
+            raise ValueError("owner id too large")
         return str(value)
     if not isinstance(value, str):
         raise ValueError("owner id must be an int or string")

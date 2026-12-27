@@ -22,6 +22,94 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 37 — Audit9 (Task 291, 2026-12-28)
+
+### Security
+- Ninth internal audit on canonical v32, merged as
+  `docs/audits/AUDIT9.md` (probe reports stay in the task
+  folder): **0 Critical / 0 High / 12 Medium / 18 Low** = 30
+  new findings. Audit8 High+Mediums were fixed in v32 and are
+  not re-reported; Audit8 Lows (Wave 36 branches then) are not
+  counted as new. Fix-first: API-key step-up bypass via scope
+  spelling, board/ledger fold integrity, upload/search
+  quadratic shapes. Findings are **open** in this tree; fixes
+  are Wave 38 Tasks 299-301. Nothing here unblocks the launch
+  gate (17/24, Task 295).
+
+## Wave 37 — templates batch of four (Task 292, 2026-12-28)
+
+### Added
+
+- Mithai-shop, dairy-shop-safe, tent-shop and
+  sanitary-shop templates (Task 292), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — fifty-four templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, health/allergy, event/venue/guest or
+  home-layout/measurement record by design); supplier phone,
+  stock and orders stay admin-only, and none sends reminders.
+
+## Wave 37 — Login-bounce UX fix (Task 293, 2026-12-28)
+
+### Fixed
+- Wrong step-up (confirmation) password no longer bounces a
+  logged-in admin to the login page (bug found in browser QA
+  Tasks 271/280). In-session password-proof failure is now
+  HTTP 401 with the distinct code `step_up_failed` and a
+  "you are still logged in" message in Hindi/Hinglish/English;
+  a dead session stays 401 `unauthenticated` and a wrong login
+  stays 401 `invalid_credentials`. The dashboard redirects to
+  `#/login` only for a dead session; step-up/MFA-code failures
+  show the error in place. All six SDKs map `step_up_failed`
+  to their auth error type (JS by 401 status, code preserved).
+
+## Wave 37 — fuzzing round 4 (Task 294, 2026-12-28)
+
+### Security
+- Fuzz harness round 4: six new seeded targets (proxy
+  Host/forwarded headers, API-key parse/scopes, scheduler
+  specs, SSE bus/frame, audit redaction, identity
+  canonicalisation). 6000 runs seed 294 found 1692 crashes in
+  two classes, both fixed; post-fix seed 294 + seed 42
+  (6000 runs each) and round 1-3 regression (4000 runs) clean.
+- **F1:** proxy port parsing used `str.isdigit()` — a malformed
+  Host header (`127.0.0.1:²`) crashed `int()` and reached
+  HTTP 500 live; Arabic/fullwidth digits parsed as a port, and
+  a 5000-digit port crashed on the int-conversion limit.
+  Ports are now ASCII-only and length-bounded; malformed Host
+  is a clean 403.
+- **F2:** typed-error leaks on absurd/non-string inputs
+  (scheduler name/`daily_at`, realtime `event_type`, API-key
+  `has_scope` action/table raised raw `TypeError`;
+  `format_sse` let a newline in a directly-built Event type
+  inject SSE fields; audit `redact()` and
+  `canonical_owner_id()` crashed `str()` on >4300-digit ints).
+  All refuse with their typed error (or redact) cleanly.
+
+## Wave 37 — gate re-check 4 (Task 295, 2026-12-28)
+
+### Changed
+- Gate re-check 4 on canonical v32 / pushed HEAD, merged as
+  `docs/audits/GATE-RECHECK4-task295.md`: Task 100 criteria
+  remain **17 PASS / 7 OPEN**, still BLOCKED — no criterion
+  closed, no regression. Fresh evidence then: HEAD CI green,
+  full 27-commit history scanned clean, commit identity
+  27/27. The seven open items are owner/boss steps, not code.
+  Kept historical; this tree supersedes its board number.
+
+## Wave 37 — browser QA7 (Task 296, 2026-12-28)
+
+### Changed
+- Headless-Chromium QA of the Audit8 extended step-up sites
+  on canonical v32 (`tools/browser-qa/qa_browser7.py`,
+  report `tools/browser-qa/REPORT-task296.md`): **45/45
+  checks passed, no product bug found** — webhook
+  create/edit/enable, backup download and restore-upload all
+  prompt via the masked dialog; disable stays free; no native
+  `window.prompt`. The wrong-step-up login bounce it recorded
+  is fixed by Task 293 in this tree. Real phone and
+  screen-reader tests are still owed.
+
 ## Wave 36 — Audit8 Lows batch 1 (Task 283, 2026-12-28)
 
 ### Security

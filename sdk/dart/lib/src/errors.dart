@@ -148,6 +148,7 @@ _ErrorFactory _factoryFor(String? code, int? status) {
     'unauthenticated': 'auth',
     'invalid_credentials': 'auth',
     'mfa_invalid': 'auth',
+    'step_up_failed': 'auth',
     'csrf': 'permission',
     'forbidden': 'permission',
     'host_not_allowed': 'permission',

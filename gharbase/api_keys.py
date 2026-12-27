@@ -298,9 +298,12 @@ def has_scope(scopes: Iterable[str], action: str, table: Optional[str] = None) -
     Hierarchy: admin > write > read within the same reach; a global
     scope covers every table.
     """
-    if action not in _ACTION_RANK:
+    # Fuzz round 4: unhashable action / non-string table raised
+    # raw TypeError instead of ValidationError.
+    if not isinstance(action, str) or action not in _ACTION_RANK:
         raise ValidationError("unknown action")
-    if table is not None and not _TABLE_RE.match(table):
+    if table is not None and (not isinstance(table, str)
+                              or not _TABLE_RE.match(table)):
         raise ValidationError("invalid table name")
     need = _ACTION_RANK[action]
     for scope in normalize_scopes(scopes):

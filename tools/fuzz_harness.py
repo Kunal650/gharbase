@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
-Task 223; round 3 Wave 33 Task 263) — stdlib only.
+Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294)
+— stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
 
@@ -408,6 +409,112 @@ SEEDS: dict[str, list[bytes]] = {
         b"inner.pdf\x00%PDF-1.4 /JavaScript (app.alert()) %%EOF",
         b"a/b/c/d/e.txt\x00x",
         b"inner.docx\x00PK\x03\x04junk",
+        b"",
+    ],
+    # -- Round 4 (Wave 37, Task 294): surfaces not yet fuzzed --
+    # proxy Host/forwarded headers, API-key parse/scopes,
+    # scheduler specs, SSE bus/frame, audit redaction, identity
+    # canonicalisation. Unicode-digit ports are deliberate seeds:
+    # str.isdigit() accepts them, int() does not always.
+    "proxy_headers": [
+        b"meri-dukaan.example.com",
+        b"meri-dukaan.example.com:443",
+        b"example.com:8443",
+        b"127.0.0.1:8000",
+        b"[::1]:8000",
+        b"[2001:db8::1]",
+        "example.com:²".encode(),
+        "example.com:٤٤٣".encode(),
+        "example.com:４４３".encode(),
+        b"example.com:0",
+        b"example.com:65536",
+        b"example.com:000443",
+        b"example.com:",
+        b"example.com:443:extra",
+        b"*.example.com",
+        b"https://example.com",
+        b"user@example.com",
+        b"exam ple.com",
+        b"example.com.",
+        b"EXAMPLE.COM:443",
+        "हुक.example.com".encode(),
+        b"203.0.113.9, 198.51.100.7",
+        b"::ffff:198.51.100.7",
+        b"https",
+        b"a" * 300 + b".example.com",
+        b"",
+    ],
+    "api_key_parse": [
+        b"gb_live_abcdefghijklmnopqrst." + b"x" * 40,
+        b"gb_test_abcdefghijklmnopqrst." + b"x" * 40,
+        b"gb_live_short." + b"x" * 40,
+        b"gb_live_abcdefghijklmnopqrst.short",
+        b"gb_live_abcdefghijklmnopqrst",
+        b"read,write:notes,admin:*",
+        b"read:notes,read:notes,write",
+        b"drop:notes",
+        b"read:bad-name",
+        b"READ:Notes",
+        b"read : notes , write",
+        b"",
+        b",,,",
+        "किताब".encode(),
+        b"gb_live_" + b"a" * 5000 + b"." + b"b" * 5000,
+    ],
+    "scheduler_spec": [
+        b"nightly-backup|02:30|86400",
+        b"reports|23:59|3600",
+        b"Bad Name|24:00|60",
+        b"x|2:30|10",
+        b"x|02:60|9",
+        b"x|02:30|nan",
+        b"x|02:30|inf",
+        b"a" * 200 + b"|02:30|60",
+        b"|02:30|60",
+        b"x||60",
+        b"x|02:30|",
+        "किताब|०२:३०|६०".encode(),
+        b"",
+    ],
+    "sse_bus": [
+        b"notes|message|{\"a\":1}",
+        b"table.notes|row.inserted|{\"id\":1}",
+        b"Bad Topic|message|{}",
+        b"notes|bad type|{}",
+        b"notes|x\ndata: injected|{}",
+        b"notes|message|{\"big\":1e999}",
+        b"a" * 200 + b"|message|{}",
+        b"notes|" + b"e" * 100 + b"|{}",
+        b"|message|{}",
+        b"notes||{}",
+        b"",
+    ],
+    "audit_redact": [
+        b'{"note":"kitab dukaan","qty":2}',
+        b'{"password":"hunter2-example","note":"ok"}',
+        b'{"nested":{"token":"abc123-example"}}',
+        b'{"phone":9876543210}',
+        b'{"code":123456}',
+        b'{"note":"mail a@example.com please"}',
+        b'{"f":NaN,"g":Infinity}',
+        b'{"deep":{"a":{"b":{"c":{"d":{"e":"x"}}}}}}',
+        b'plain text note',
+        b'',
+    ],
+    "identity_canon": [
+        b"1",
+        b" 01 ",
+        b"demo-admin",
+        b"__anonymous__",
+        b"0",
+        b"-5",
+        b"user@example.com",
+        b"::ffff:198.51.100.7",
+        b"FE80::1%ETH0",
+        b"127.000.0.1",
+        "१२३".encode(),
+        b"a" * 200,
+        b"bad id!",
         b"",
     ],
 
@@ -1207,6 +1314,230 @@ def _target_upload_deep(data: bytes, jail) -> str:
     return "/".join(outcomes)
 
 
+# ----------------------------------------------------------------------
+# Round 4 targets (Wave 37, Task 294): proxy headers, API-key
+# parse/scopes, scheduler specs, SSE bus/frame, audit redaction,
+# identity canonicalisation.
+# ----------------------------------------------------------------------
+
+def _target_proxy(data: bytes) -> str:
+    from gharbase.proxy import (ProxyConfigError, host_allowed,
+                                normalise_allowed_hosts,
+                                resolve_client_ip,
+                                resolve_forwarded_proto,
+                                split_host_port)
+    text = data.decode("utf-8", errors="replace")
+    hostname, port = split_host_port(text)  # documented: never raises
+    if hostname is not None:
+        if any(ord(c) < 33 or ord(c) == 127 for c in hostname):
+            raise Crash(f"accepted hostname has controls: {hostname!r}")
+        if port is not None and not (1 <= port <= 65535):
+            raise Crash(f"accepted port out of range: {port}")
+    allowed = ("meri-dukaan.example.com", "example.com:8443", "[::1]")
+    if host_allowed(text, allowed) and hostname not in (
+            "127.0.0.1", "localhost", "::1",
+            "meri-dukaan.example.com", "example.com"):
+        raise Crash(f"host_allowed widened: {text!r} -> {hostname!r}")
+    try:
+        normalised = normalise_allowed_hosts([text])
+    except ProxyConfigError:
+        normalised = ()
+    for entry in normalised:  # stored entries must re-parse cleanly
+        entry_host, entry_port = split_host_port(entry)
+        if entry_host is None:
+            raise Crash(f"normalised entry does not re-parse: {entry!r}")
+    headers = {"X-Forwarded-For": text, "X-Forwarded-Proto": text}
+    # Untrusted / non-loopback peer: forwarded headers never count.
+    for peer, trusted in (("203.0.113.9", False), ("203.0.113.9", True),
+                          ("127.0.0.1", False)):
+        if resolve_client_ip(peer, headers, trusted_proxy=trusted) != peer:
+            raise Crash("forwarded IP honoured for untrusted peer")
+        if resolve_forwarded_proto(peer, headers,
+                                   trusted_proxy=trusted) is not None:
+            raise Crash("forwarded proto honoured for untrusted peer")
+    client = resolve_client_ip("127.0.0.1", headers, trusted_proxy=True)
+    if client != "127.0.0.1":
+        import ipaddress
+        ipaddress.ip_address(client)  # must be a real IP, not raw text
+    proto = resolve_forwarded_proto("127.0.0.1", headers,
+                                    trusted_proxy=True)
+    if proto not in (None, "http", "https"):
+        raise Crash(f"proto out of contract: {proto!r}")
+    return "host-ok" if hostname else "host-refused"
+
+
+def _target_api_key(data: bytes, service, real_raw: str) -> str:
+    from gharbase.api_keys import (ApiKeyError, ValidationError,
+                                  _parse_key, has_scope,
+                                  normalize_scopes)
+    text = data.decode("utf-8", errors="replace")
+    prefix = _parse_key(text)
+    if prefix is not None and not (
+            prefix.startswith(("gb_live_", "gb_test_"))
+            and "." not in prefix and len(prefix) <= 64):
+        raise Crash(f"parsed prefix out of contract: {prefix!r}")
+    if text != real_raw:
+        try:
+            service.verify(text)
+        except ApiKeyError:
+            pass
+        else:
+            raise Crash("mutated API key verified")
+    scopes = [part for part in text.split(",") if part.strip()]
+    try:
+        canonical = normalize_scopes(scopes)
+    except ValidationError:
+        canonical = None
+    if canonical is not None:
+        if list(canonical) != sorted(set(canonical)):
+            raise Crash("scopes not sorted/deduped")
+        if normalize_scopes(canonical) != canonical:
+            raise Crash("scope normalisation not idempotent")
+    actions = ["read", "write", "admin", "read", "write",
+               "drop", 123, ["read"]]
+    tables = [None, "notes", None, "notes", "bad-name", 123]
+    action = actions[data[0] % len(actions)] if data else "read"
+    table = tables[data[1] % len(tables)] if len(data) > 1 else None
+    try:
+        allowed = has_scope(scopes or ["read"], action, table)
+    except ValidationError:
+        return "scope-refused"
+    if not isinstance(allowed, bool):
+        raise Crash("has_scope did not return bool")
+    if canonical and "admin:*" in canonical and action in (
+            "read", "write", "admin") and table in (None, "notes"):
+        if not allowed:
+            raise Crash("admin:* did not imply access")
+    return "key-refused"
+
+
+def _target_scheduler(data: bytes, scheduler, counter) -> str:
+    from gharbase.scheduler import SchedulerError
+    text = data.decode("utf-8", errors="replace")
+    parts = text.split("|")
+    counter[0] += 1
+    name = parts[0].strip() if parts else ""
+    if data and data[0] % 11 == 0:
+        name = 123  # non-string name must refuse typed, not TypeError
+    elif name and all(c.islower() or c.isdigit() or c in "_.-"
+                      for c in name) and name[0].islower():
+        name = f"{name[:100]}-{counter[0]}"  # avoid duplicate refusal
+    daily = parts[1].strip() if len(parts) > 1 else "02:30"
+    if len(data) > 1 and data[1] % 13 == 0:
+        daily = 230  # non-string daily_at, same typed-refusal rule
+    intervals = [60, 9, 10, 31622400, 31622401, float("nan"),
+                 float("inf"), "60", True, 10 ** 400, -5, 60.5, None]
+    interval = intervals[data[2] % len(intervals)] if len(data) > 2 else 60
+    outcomes = []
+    for add, args in ((scheduler.add_interval, (name, "fuzz_noop",
+                                                interval)),
+                      (scheduler.add_daily, (name, "fuzz_noop", daily))):
+        try:
+            add(*args)
+        except SchedulerError:
+            outcomes.append("refused")
+            continue
+        outcomes.append("added")
+        for entry in scheduler.list_schedules():
+            if entry["name"] == name:
+                if entry["interval_seconds"] is not None and not (
+                        10 <= entry["interval_seconds"] <= 31622400):
+                    raise Crash("stored interval out of range")
+                if entry["daily_at"] is not None:
+                    hh, _, mm = entry["daily_at"].partition(":")
+                    if not (hh.isascii() and hh.isdigit()
+                            and mm.isascii() and mm.isdigit()
+                            and int(hh) < 24 and int(mm) < 60):
+                        raise Crash("stored daily_at out of contract")
+        scheduler.remove_schedule(name)
+    return "/".join(outcomes)
+
+
+def _target_sse(data: bytes, bus) -> str:
+    from gharbase.realtime import Event, RealtimeError, format_sse
+    text = data.decode("utf-8", errors="replace")
+    parts = text.split("|")
+    topic = parts[0].strip() if parts else ""
+    event_types = [parts[1].strip() if len(parts) > 1 else "message",
+                   123, None, "x\ndata: injected", "row.inserted"]
+    event_type = event_types[data[0] % len(event_types)] if data \
+        else "message"
+    payloads = [{"note": text[:100]}, {"n": float("nan")},
+                {"n": 10 ** 5000}, [1, 2, 3], "kitab", None]
+    payload = payloads[data[1] % len(payloads)] if len(data) > 1 \
+        else {"note": "x"}
+    try:
+        bus.publish(topic, payload, event_type=event_type)
+        outcome = "published"
+    except RealtimeError:
+        outcome = "refused"
+    # Frame rendering: a mutated type/id must never inject fields.
+    frame_type = event_type if isinstance(event_type, str) else "message"
+    try:
+        frame = format_sse(Event(id=7, topic="notes", type=frame_type,
+                                 data={"note": text[:100]},
+                                 published_at=0.0))
+    except RealtimeError:
+        return outcome + "/frame-refused"
+    lines = frame.split("\n")
+    if len(lines) != 5 or lines[3:] != ["", ""] \
+            or not lines[0].startswith("id: ") \
+            or not lines[1].startswith("event: ") \
+            or not lines[2].startswith("data: "):
+        raise Crash(f"SSE frame injected fields: {frame!r}")
+    if json.loads(lines[2][6:]) != {"note": text[:100]}:
+        raise Crash("SSE data did not roundtrip")
+    return outcome + "/frame-ok"
+
+
+def _target_audit_redact(data: bytes) -> str:
+    from gharbase.audit_log import redact
+    text = data.decode("utf-8", errors="replace")
+    marker = "ZZPLANTEDZZ" + "x" * 20
+    big_ints = [2, 9876543210, 10 ** 40, 10 ** 5000, -10 ** 5000]
+    value = {
+        "note": text[:1000],
+        "password": marker,
+        "nested": [text[:200], {"token": marker}],
+        "n": big_ints[data[0] % len(big_ints)] if data else 2,
+        "f": float("nan") if data and data[0] % 2 else 1.5,
+        text[:30] or "k": text[:200],
+    }
+    cleaned = redact(value)
+    blob = json.dumps(cleaned, allow_nan=False)  # must be strict JSON
+    if marker in blob:
+        raise Crash("planted secret survived redaction")
+    if len(blob) > 20000:
+        raise Crash("redacted output unbounded")
+    if redact(cleaned) != cleaned:
+        raise Crash("redact not idempotent")
+    return "redacted"
+
+
+def _target_identity(data: bytes) -> str:
+    from gharbase.identity import (OWNER_ID_RE, canonical_ip,
+                                   canonical_owner_id)
+    text = data.decode("utf-8", errors="replace")
+    values = [text, 1, 0, -1, True, 10 ** 400, "01", None, 1.5,
+              b"7", text.strip()]
+    value = values[data[0] % len(values)] if data else text
+    try:
+        owner = canonical_owner_id(value)
+    except ValueError:
+        owner = None
+    if owner is not None:
+        if len(owner) > 128 or not OWNER_ID_RE.match(owner):
+            raise Crash(f"canonical owner out of contract: {owner!r}")
+        if canonical_owner_id(owner) != owner:
+            raise Crash("owner canonicalisation not idempotent")
+    ip = canonical_ip(text)
+    if canonical_ip(ip) != ip:
+        raise Crash("IP canonicalisation not idempotent")
+    if canonical_ip(None) != "" or canonical_ip(123) != "123":
+        raise Crash("canonical_ip non-string contract broken")
+    return "owner-ok" if owner else "owner-refused"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -1324,6 +1655,36 @@ def _build_targets(names):
         closers.append(jail.close)
         targets["upload_deep"] = (
             lambda data: _target_upload_deep(data, jail), ())
+    if "proxy_headers" in names:
+        targets["proxy_headers"] = (_target_proxy, ())
+    if "api_key_parse" in names:
+        from gharbase.api_keys import Actor as KeyActor, ApiKeyService
+        service = ApiKeyService(":memory:")
+        closers.append(service.close)
+        created = service.create_key(
+            KeyActor("1", is_admin=True), "fuzz", ["read:notes"])
+        targets["api_key_parse"] = (
+            lambda data: _target_api_key(data, service,
+                                         created.raw_key), ())
+    if "scheduler_spec" in names:
+        from gharbase.jobs import PersistentJobQueue
+        from gharbase.scheduler import PersistentScheduler
+        queue = PersistentJobQueue(":memory:", max_queue=100000)
+        closers.append(queue.close)
+        queue.register("fuzz_noop", lambda payload: None)
+        scheduler = PersistentScheduler(queue, max_schedules=100000)
+        counter = [0]
+        targets["scheduler_spec"] = (
+            lambda data: _target_scheduler(data, scheduler, counter),
+            ())
+    if "sse_bus" in names:
+        from gharbase.realtime import EventBus
+        bus = EventBus(max_topics=100000, max_subscribers=100000)
+        targets["sse_bus"] = (lambda data: _target_sse(data, bus), ())
+    if "audit_redact" in names:
+        targets["audit_redact"] = (_target_audit_redact, ())
+    if "identity_canon" in names:
+        targets["identity_canon"] = (_target_identity, ())
     return targets, closers
 
 

@@ -238,6 +238,7 @@ var STRINGS = {
     "duplicate_column": "एक ही column का नाम दो बार नहीं हो सकता।",
     "err_unauthenticated": "पहले लॉगिन करो।",
     "err_invalid_credentials": "ईमेल या पासवर्ड ग़लत है।",
+    "err_step_up_failed": "पुष्टि वाला password ग़लत है। तुम login हो — सही password से फिर कोशिश करो।",
     "err_forbidden": "इस काम की इजाज़त नहीं है।",
     "err_rate_limited": "बहुत ज़्यादा कोशिशें हो गईं। थोड़ी देर बाद फिर कोशिश करो।",
     "err_internal": "Server में गड़बड़ हुई। फिर कोशिश करो।",
@@ -666,6 +667,7 @@ var STRINGS = {
     "duplicate_column": "Ek hi column ka naam do baar nahi ho sakta.",
     "err_unauthenticated": "Pehle login karo.",
     "err_invalid_credentials": "Email ya password galat hai.",
+    "err_step_up_failed": "Pushti wala password galat hai. Tum login ho -- sahi password se phir koshish karo.",
     "err_forbidden": "Is kaam ki ijazat nahi hai.",
     "err_rate_limited": "Bahut zyada koshishen ho gayin. Thodi der baad phir koshish karo.",
     "err_internal": "Server me gadbar hui. Phir koshish karo.",
@@ -1094,6 +1096,7 @@ var STRINGS = {
     "duplicate_column": "The same column name cannot be used twice.",
     "err_unauthenticated": "Please log in first.",
     "err_invalid_credentials": "Email or password is wrong.",
+    "err_step_up_failed": "Confirmation password is wrong. You are still logged in -- try again with the correct password.",
     "err_forbidden": "You do not have permission for this.",
     "err_rate_limited": "Too many attempts. Wait a bit and try again.",
     "err_internal": "Something went wrong on the server. Try again.",
@@ -1406,8 +1409,24 @@ function api(method, path, payload, isFormData) {
     });
   }, function () { throw new Error(t("network_error")); });
 }
+/* Task 293: not every 401 means the session died. A wrong step-up
+   (confirmation) password, a wrong current password, or a wrong MFA
+   code inside a live session is also 401 (step_up_failed /
+   invalid_credentials / mfa_invalid) -- bouncing those to #/login
+   threw a logged-in admin off the page they were on. Only a dead
+   session (unauthenticated; or a bare 401 with no error code, e.g.
+   a proxy in front) may redirect to login. */
+function errorCode(err) {
+  return err && err.body && err.body.error ? err.body.error.code : null;
+}
+function isSessionDead(err) {
+  if (!err || err.status !== 401) return false;
+  var code = errorCode(err);
+  return code === "unauthenticated" || !code;
+}
 function handleErr(err, redirectLogin) {
-  if (err && err.status === 401 && redirectLogin) {
+  if (redirectLogin && isSessionDead(err)) {
+    state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
     showError(t("need_login")); location.hash = "#/login"; return;
   }
   showError(err && err.message ? err.message : t("generic_error"));

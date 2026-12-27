@@ -202,6 +202,7 @@ function errorFromEnvelope(?int $status, $error, ?int $retryAfter = null): GharB
         'unauthenticated' => AuthError::class,
         'invalid_credentials' => AuthError::class,
         'mfa_invalid' => AuthError::class,
+        'step_up_failed' => AuthError::class,
         'csrf' => PermissionDeniedError::class,
         'forbidden' => PermissionDeniedError::class,
         'host_not_allowed' => PermissionDeniedError::class,
