@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **239 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **245 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -317,11 +317,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 302 | Auditor | Audit9 re-audit | wave38/task302-reaudit/ | DONE-UNCOUNTED (snapshot re-audit) | 2026-12-28 |
 | 303 | Template engineer | 4 templates batch8 | wave38/task303-templates/ | PASS (validator 58/58 templates) | 2026-12-28 |
 | 304 | QA engineer | Padding audit 3 | wave38/task304-padding3/ | PASS (padding audit 3, 8 de-counts accepted) | 2026-12-28 |
-| 305 | Merge engineer | Merge v35 + de-count corrections (UNCOUNTED) | wave39/task305-merge-v35/ | RUNNING | 2026-12-28 |
-| 306 | QA engineer | Clean-clone v35 (UNCOUNTED) | wave39/task306-clean-clone/ | RUNNING | 2026-12-28 |
-| 307 | Security engineer | Audit9 Lows batch1 | wave39/task307-lows1/ | RUNNING | 2026-12-28 |
-| 308 | Security engineer | Audit9 Lows batch2 | wave39/task308-lows2/ | RUNNING | 2026-12-28 |
-| 309 | Auditor | Audit9 final re-audit | wave39/task309-final/ | RUNNING | 2026-12-28 |
-| 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | RUNNING | 2026-12-28 |
-| 311 | Docs writer | Hindi guide 45-48 | wave39/task311-docs/ | RUNNING | 2026-12-28 |
-| 312 | QA engineer | Load v9 milestone | wave39/task312-load9/ | RUNNING | 2026-12-28 |
+| 305 | Merge engineer | Merge v35 + de-count corrections (UNCOUNTED) | wave39/task305-merge-v35/ | DONE-UNCOUNTED (canonical v35 board 239) | 2026-12-28 |
+| 306 | QA engineer | Clean-clone v35 (UNCOUNTED) | wave39/task306-clean-clone/ | DONE-UNCOUNTED (v34 39/39, verify 19/19) | 2026-12-28 |
+| 307 | Security engineer | Audit9 Lows batch1 | wave39/task307-lows1/ | PASS (Audit9 Lows batch1) | 2026-12-28 |
+| 308 | Security engineer | Audit9 Lows batch2 | wave39/task308-lows2/ | PASS (Audit9 Lows batch2) | 2026-12-28 |
+| 309 | Auditor | Audit9 final re-audit | wave39/task309-final/ | PASS (Audit9 final re-audit) | 2026-12-28 |
+| 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | PASS (pilot milestone rehearsal) | 2026-12-28 |
+| 311 | Docs writer | Hindi guide 45-48 | wave39/task311-docs/ | PASS (Hindi guides 45-48) | 2026-12-28 |
+| 312 | QA engineer | Load v9 milestone | wave39/task312-load9/ | PASS (load v9, zero 5xx) | 2026-12-28 |
+| 313 | Merge engineer | Merge v36 (UNCOUNTED) | wave40/task313-merge-v36/ | RUNNING | 2026-12-28 |
+| 314 | QA engineer | Clean-clone v36 (UNCOUNTED) | wave40/task314-clean-clone/ | RUNNING | 2026-12-28 |
+| 315 | Platform engineer | SDK compile CI milestone | wave40/task315-sdk-ci/ | RUNNING | 2026-12-28 |
+| 316 | QA engineer | Browser QA8 new surface | wave40/task316-browser8/ | RUNNING | 2026-12-28 |
+| 317 | QA engineer | Fuzzing round 5 | wave40/task317-fuzz5/ | RUNNING | 2026-12-28 |
+| 318 | Docs writer | Hindi guide 49-52 | wave40/task318-docs/ | RUNNING | 2026-12-28 |
+| 319 | Platform engineer | Accessibility audit | wave40/task319-a11y/ | RUNNING | 2026-12-28 |
+| 320 | QA engineer | Load v10 milestone | wave40/task320-load10/ | RUNNING | 2026-12-28 |

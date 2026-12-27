@@ -54,12 +54,14 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional, Sequence
 
 try:
+    from .hindi_search import contains_word_boundary as _hi_word
     from .hindi_search import expand_term as _expand_hi_term
     from .hindi_search import fold_text as _fold_hi_text
     from .hindi_search import is_short_latin_needle as _is_short_latin
     from .identity import (canonical_owner_id, chmod_sqlite_files,
                            prepare_private_sqlite)
 except ImportError:  # standalone module use (copied out of the package)
+    from hindi_search import contains_word_boundary as _hi_word
     from hindi_search import expand_term as _expand_hi_term
     from hindi_search import fold_text as _fold_hi_text
     from hindi_search import is_short_latin_needle as _is_short_latin
@@ -236,6 +238,16 @@ ROW_OVERHEAD_BYTES = 128
 SEARCHABLE_INDEXED_FIXED_BYTES = 96
 SEARCHABLE_FIXED_BYTES = 64
 INDEXED_FIXED_BYTES = 48
+# Audit9 data-M2: a unique column maintains a full unique B-tree
+# duplicating the value; when it is not also indexed (indexed
+# already pays for two B-trees, one of which the unique index
+# replaces) it is charged at the indexed factor plus this fixed
+# entry cost. Every column also pays a minimum per-row charge:
+# wide all-NULL rows still occupy base-row header, owner-index and
+# gb_charge space (measured 295 B/row for 32 plain NULL text
+# columns vs 128 accounted before).
+UNIQUE_FIXED_BYTES = 24
+MIN_COLUMN_BYTES = 8
 
 
 # --------------------------------------------------------------------------
@@ -1128,6 +1140,10 @@ class TableAPI:
         call it, so their nukta-exact semantics are untouched."""
         conn.create_function("gb_hi_fold", 1, _fold_hi_text,
                              deterministic=True)
+        # Audit9 data-M1: linear whole-word verify for short Latin
+        # needles (the old GLOB shapes backtracked quadratically).
+        conn.create_function("gb_hi_word", 2, _hi_word,
+                             deterministic=True)
 
     def _checkout_reader(self) -> sqlite3.Connection:
         """Take a read-only WAL connection from the bounded pool.
@@ -1268,27 +1284,53 @@ class TableAPI:
 
     @staticmethod
     def _value_bytes(col: Column, value: Any) -> int:
-        if value is None:
-            return 0
+        # Audit9 data-M2: NULL and reference values are charged too.
+        # Index/shadow/unique entries exist for NULLs (the shadow
+        # trigger inserts a shadow row per searchable column even
+        # when folded is NULL), so charging 0 let 32 searchable+
+        # indexed NULL columns account 128 B/row against 3,607
+        # B/row physical (28x). A NULL text-like value is charged
+        # as a 1-char value (entry costs dominate); reference
+        # columns charge the same set or NULL, so set_null /
+        # force-nullify stays delta-0 and cannot drift accounting
+        # (the reason references once charged 0). Unique columns
+        # pay the indexed factor + fixed entry cost when not
+        # already indexed.
         if col.type == "reference":
-            # Covered by ROW_OVERHEAD_BYTES. Charging a scalar here
-            # drifted on set_null/force-nullify (child rows shrink
-            # without an update call to credit anyone).
-            return 0
-        if isinstance(value, str):
-            size = len(value.encode("utf-8", "surrogatepass"))
+            return 16 + (INDEXED_FIXED_BYTES if col.indexed
+                         else UNIQUE_FIXED_BYTES if col.unique else 0)
+        if isinstance(value, str) or (
+                value is None
+                and col.type in ("text", "datetime", "json")):
+            size = len(value.encode("utf-8", "surrogatepass")) \
+                if isinstance(value, str) else 1
             if col.type == "text" and col.searchable and col.indexed:
-                return size * SEARCHABLE_INDEXED_BYTE_FACTOR \
+                charged = size * SEARCHABLE_INDEXED_BYTE_FACTOR \
                     + SEARCHABLE_INDEXED_FIXED_BYTES
-            if col.type == "text" and col.searchable:
-                return size * SEARCHABLE_BYTE_FACTOR \
+            elif col.type == "text" and col.searchable:
+                charged = size * SEARCHABLE_BYTE_FACTOR \
                     + SEARCHABLE_FIXED_BYTES
-            if col.indexed:
-                return size * INDEXED_BYTE_FACTOR + INDEXED_FIXED_BYTES
-            return size
+                if col.unique:
+                    charged += UNIQUE_FIXED_BYTES
+            elif col.indexed:
+                charged = size * INDEXED_BYTE_FACTOR \
+                    + INDEXED_FIXED_BYTES
+            elif col.unique:
+                charged = size * INDEXED_BYTE_FACTOR \
+                    + UNIQUE_FIXED_BYTES
+            else:
+                charged = size
+            return max(MIN_COLUMN_BYTES, charged)
+        if value is None:
+            # NULL scalar: only the index/unique entry (if any)
+            # plus the per-column minimum.
+            return max(MIN_COLUMN_BYTES,
+                       INDEXED_FIXED_BYTES if col.indexed
+                       else UNIQUE_FIXED_BYTES if col.unique else 0)
         # int / real / bool scalar; indexed scalars also pay the
         # B-tree entry cost (Audit8 data-M3).
-        return 16 + (INDEXED_FIXED_BYTES if col.indexed else 0)
+        return 16 + (INDEXED_FIXED_BYTES if col.indexed
+                     else UNIQUE_FIXED_BYTES if col.unique else 0)
 
     @staticmethod
     def _raw_value_bytes(value: Any) -> int:
@@ -1349,6 +1391,15 @@ class TableAPI:
                 self._conn.execute(
                     'ALTER TABLE "gb_charge" ADD COLUMN '
                     '"seq" INTEGER NOT NULL DEFAULT 0')
+            # Audit9 data-M3: MAX(seq) per charge write and the
+            # per-table usage sum were full scans (18 ms / 28 ms
+            # per call at 100k rows, under the writer lock).
+            self._conn.execute(
+                'CREATE INDEX IF NOT EXISTS "gb_charge_seq_idx" '
+                'ON "gb_charge" ("seq")')
+            self._conn.execute(
+                'CREATE INDEX IF NOT EXISTS "gb_usage_table_idx" '
+                'ON "gb_usage" ("table_name")')
             existing: dict[tuple, dict[str, int]] = {}
             try:
                 for tname, rid, who, size, seq in self._conn.execute(
@@ -1529,7 +1580,8 @@ class TableAPI:
                 "accounted_note": (
                     "bytes are accounted, not raw: searchable+indexed "
                     "text counts x%d, searchable-only x%d, indexed-only "
-                    "x%d (shadow + FTS copies) plus %d bytes per row"
+                    "or unique x%d (shadow + FTS copies) plus %d bytes "
+                    "per row; empty values still pay index entry cost"
                     % (SEARCHABLE_INDEXED_BYTE_FACTOR,
                        SEARCHABLE_BYTE_FACTOR, INDEXED_BYTE_FACTOR,
                        ROW_OVERHEAD_BYTES)),
@@ -1833,24 +1885,29 @@ class TableAPI:
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
             ids: list[int] = []
             # Audit8 data-M2: prepare+insert in bounded chunks inside
-            # the one transaction, quota-checked cumulatively BEFORE
-            # preparing more rows -- a huge column default can no
+            # the one transaction -- a huge column default can no
             # longer materialise the whole batch (302 MB peak)
-            # before the quota refusal. Any error rolls back all.
+            # before the quota refusal. Audit9 data-M3: quota is
+            # checked once per chunk at flush (usage already
+            # includes flushed chunks, so the check is cumulative),
+            # not per row; the chunk bound (100 rows / 1 MiB
+            # accounted) still caps how much is prepared past a
+            # crossed cap. Any error rolls back all.
             try:
                 with self._conn:  # one transaction for the batch
                     chunk: list[dict] = []
                     chunk_bytes: list[int] = []
+                    chunk_total = 0
                     done_rows = 0
                     done_bytes = 0
 
                     def flush() -> None:
-                        nonlocal done_rows, done_bytes
+                        nonlocal done_rows, done_bytes, chunk_total
                         if not chunk:
                             return
                         # Usage already includes flushed chunks.
                         self._check_quota(
-                            owner, name, len(chunk), sum(chunk_bytes))
+                            owner, name, len(chunk), chunk_total)
                         for values in chunk:
                             now = _now_iso()
                             names = (["owner_id"] + list(values)
@@ -1864,28 +1921,25 @@ class TableAPI:
                             cur = self._conn.execute(sql, params)
                             ids.append(cur.lastrowid)
                         self._apply_usage(owner, name, len(chunk),
-                                          sum(chunk_bytes))
+                                          chunk_total)
                         for row_id, size in zip(
                                 ids[-len(chunk):], chunk_bytes):
                             self._record_charge(name, row_id, owner, size)
                         done_rows += len(chunk)
-                        done_bytes += sum(chunk_bytes)
+                        done_bytes += chunk_total
                         chunk.clear()
                         chunk_bytes.clear()
+                        chunk_total = 0
 
                     for data in rows:
                         values = self._validate_payload(
                             meta, data, partial=False)
                         self._validate_references(meta, values, actor)
                         size = self._row_bytes(meta, values)
-                        # Refuse before preparing further rows once
-                        # the cumulative batch crosses a cap.
-                        self._check_quota(
-                            owner, name, len(chunk) + 1,
-                            sum(chunk_bytes) + size)
                         chunk.append(values)
                         chunk_bytes.append(size)
-                        if len(chunk) >= 100 or sum(chunk_bytes) >= 1 << 20:
+                        chunk_total += size
+                        if len(chunk) >= 100 or chunk_total >= 1 << 20:
                             flush()
                     flush()
             except sqlite3.IntegrityError:
@@ -2366,10 +2420,10 @@ class TableAPI:
                 f'WHERE "id" = ? AND {where}', [rid] + params).fetchone()
             try:
                 with self._conn:
-                    # Audit7 data L6 + data-M2 merge: references carry
-                    # no scalar charge (covered by row overhead), so
-                    # nullifying them credits nothing — a 16 B credit
-                    # here would drift usage below physical.
+                    # Audit9 data-M2: a reference charges the same
+                    # set or NULL, so nullifying it is delta-0 and
+                    # credits nothing -- any credit here would
+                    # drift usage below the recomputed row bytes.
                     # Audit4 M2: one bulk UPDATE per referencing
                     # column, however many children point here.
                     for group in force_groups:
@@ -3096,29 +3150,25 @@ class TableAPI:
     def _hi_verify(expr: str, needles: list[str]) -> tuple[str, list]:
         """Exact needle verification against a folded-text expression.
 
-        Semantics are the pre-Task-140 ones, unchanged: substring LIKE
-        with wildcards escaped, except short Latin needles (Audit3
-        S-2: bus/tel/shop) which must match as whole words via GLOB
-        boundaries. ``expr`` is either the stored shadow folded text
-        or a gb_hi_fold(...) call; both are already lower-cased, which
-        GLOB's case-sensitive match relies on."""
+        Semantics are the pre-Task-140 ones, unchanged: substring
+        match, except short Latin needles (Audit3 S-2: bus/tel/shop)
+        which must match as whole words. ``expr`` is either the
+        stored shadow folded text or a gb_hi_fold(...) call; both
+        are already lower-cased and needles are folded, so
+        Audit9 data-M1 can verify with linear ``instr`` (the old
+        ``LIKE '%needle%'`` was quadratic in needle length -- 47 s
+        at 300 rows -- and the short-Latin GLOB shapes backtracked
+        over long values). %/_/\\ are literal in instr, exactly as
+        the escaped LIKE treated them."""
         likes = []
         params: list[Any] = []
         for needle in needles:
             if _is_short_latin(needle):
-                likes.append(
-                    f"({expr} = ? OR {expr} GLOB ? "
-                    f"OR {expr} GLOB ? OR {expr} GLOB ?)")
-                params.extend([
-                    needle,
-                    f"{needle}[^a-z0-9]*",
-                    f"*[^a-z0-9]{needle}",
-                    f"*[^a-z0-9]{needle}[^a-z0-9]*"])
+                likes.append(f"gb_hi_word({expr}, ?) = 1")
+                params.append(needle)
                 continue
-            escaped = (needle.replace("\\", "\\\\")
-                       .replace("%", "\\%").replace("_", "\\_"))
-            likes.append(f"{expr} LIKE ? ESCAPE '\\'")
-            params.append(f"%{escaped}%")
+            likes.append(f"instr({expr}, ?) > 0")
+            params.append(needle)
         return "(" + " OR ".join(likes) + ")", params
 
     def _hindi_search_clause(self, meta: dict, actor: Actor,
@@ -3136,7 +3186,7 @@ class TableAPI:
           characters narrow candidate ids through the folded FTS5
           trigram index, then verify exactly on the stored folded
           text; shorter needles verify on the shadow directly
-          (C-speed LIKE/GLOB, no Python fold per row). The shadow
+          (linear instr/word verify, no Python fold per row). The shadow
           spans all owners like the exact FTS index; it only returns
           candidate ids and the owner clause in list_rows still
           decides what the actor may see or count.
@@ -3145,7 +3195,7 @@ class TableAPI:
           clause allows, folding each visible row once (not once per
           needle as before Task 140).
 
-        Needles are bound parameters with LIKE wildcards escaped and
+        Needles are bound parameters (literal in instr) with
         FTS phrase quoting, same as exact search; expansion is
         capped per term in hindi_search."""
         clauses = []

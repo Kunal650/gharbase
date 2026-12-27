@@ -631,6 +631,20 @@ test("subscribe: accept-then-close exhausts maxReconnects (Audit8 M5)", async ()
   assert.equal(calls.length, 4); // first try + 3 reconnects, then stop
 });
 
+test("subscribe: event-then-close exhausts maxReconnects (Audit9 M4)", async () => {
+  // One event per connection must not reset the budget: only a
+  // connection that stays open >= stableMs resets it.
+  const { client, calls } = clientWith(() => sseResponse([
+    'id: 1\nevent: row.created\ndata: {"id":1}\n\n',
+  ]), { token: "tok-rt" });
+  const seen = [];
+  const sub = client.subscribe("grahak", (ev) => seen.push(ev),
+    { reconnectDelayMs: 0, maxReconnects: 3 });
+  await assert.rejects(sub.done, NetworkError);
+  assert.equal(calls.length, 4); // first try + 3 reconnects, then stop
+  assert.equal(seen.length, 4);
+});
+
 test("subscribe: maxReconnects validated (Audit8 M5)", () => {
   const { client } = clientWith(() => ok({}));
   for (const bad of [NaN, Infinity, -1, 1.5, "3"]) {

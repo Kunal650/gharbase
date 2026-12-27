@@ -191,10 +191,18 @@ _OOXML_ACTIVE_FRAGMENTS = (
 # image/package, external workbook link) is refused.
 _OOXML_EXTERNAL_OK = ("/hyperlink",)
 _RELS_ENTRY_RE = re.compile(r"(^|/)_rels/[^/]+\.rels$")
-_REL_TAG_RE = re.compile(r"<Relationship\b[^>]*>", re.IGNORECASE)
+_REL_START_RE = re.compile(r"<Relationship\b", re.IGNORECASE)
 _REL_ATTR_RE = re.compile(
     r"""(Type|TargetMode)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
 _MAX_RELS_BYTES = 256 * 1024
+# Audit9 data-M4: the old <Relationship\b[^>]*> findall was
+# quadratic on unclosed fragments (205 KB crafted .docx = 57 s).
+# Tags are now walked with a bounded, quote-aware scan: a tag
+# that does not close within the window refuses the document
+# (never silently skipped), and total rels bytes scanned per
+# archive are capped like inner CSV/text.
+_MAX_REL_TAG_BYTES = 4096
+_MAX_RELS_TOTAL_BYTES = 1024 * 1024
 # PDF active-content dictionary keys (JavaScript / launch actions /
 # rich media / embedded files). Plain /OpenAction page navigation
 # without these stays allowed.
@@ -1137,6 +1145,40 @@ class UploadJail:
         return any(fragment in folded
                    for fragment in _OOXML_ACTIVE_FRAGMENTS)
 
+    @staticmethod
+    def _iter_rel_tags(text: str):
+        """Yield each ``<Relationship ...>`` tag via a bounded,
+        quote-aware walk (Audit9 data-M4); yield None once when a
+        tag does not close within _MAX_REL_TAG_BYTES, so the
+        caller refuses instead of guessing. Linear: the search
+        position only moves forward, and a ``>`` inside a quoted
+        attribute value no longer ends the tag early (the old
+        regex could miss TargetMode after such a value)."""
+        pos = 0
+        while True:
+            match = _REL_START_RE.search(text, pos)
+            if match is None:
+                return
+            start = match.start()
+            limit = min(len(text), start + _MAX_REL_TAG_BYTES)
+            quote = ""
+            i = match.end()
+            while i < limit:
+                ch = text[i]
+                if quote:
+                    if ch == quote:
+                        quote = ""
+                elif ch in "\"'":
+                    quote = ch
+                elif ch == ">":
+                    break
+                i += 1
+            if i >= limit:
+                yield None
+                return
+            yield text[start:i + 1]
+            pos = i + 1
+
     @classmethod
     def _ooxml_rels_refuse(cls, read_entry) -> bool:
         """True when a .rels part declares a non-hyperlink external
@@ -1146,7 +1188,9 @@ class UploadJail:
             text = read_entry().decode("utf-8", errors="replace")
         except (OSError, RuntimeError, zipfile.BadZipFile):
             return True  # unreadable rels: refuse, do not guess
-        for tag in _REL_TAG_RE.findall(text):
+        for tag in cls._iter_rel_tags(text):
+            if tag is None:
+                return True  # unclosed/oversized tag: refuse
             attrs = {k.casefold(): v
                      for k, v in _REL_ATTR_RE.findall(tag)}
             if attrs.get("targetmode", "").casefold() != "external":
@@ -1161,6 +1205,7 @@ class UploadJail:
         """Audit6 L3: refuse OLE/ActiveX/externalLinks entries and
         external relationships in a direct .docx/.xlsx (the old
         check refused only vbaProject macros)."""
+        rels_total = 0
         for entry in entries:
             if entry.is_dir():
                 continue
@@ -1172,6 +1217,13 @@ class UploadJail:
                 if entry.file_size > _MAX_RELS_BYTES:
                     raise UnsafeArchiveError(
                         "document relationship part is too large")
+                # Audit9 data-M4: cap total rels bytes scanned
+                # per archive, not only per part.
+                rels_total += entry.file_size
+                if rels_total > _MAX_RELS_TOTAL_BYTES:
+                    raise UnsafeArchiveError(
+                        "too much relationship data in document "
+                        "to validate safely")
                 if self._ooxml_rels_refuse(
                         lambda e=entry: archive.read(e)):
                     raise UnsafeArchiveError(
@@ -1224,9 +1276,10 @@ class UploadJail:
             _dir_paths: set[str] = set()
             total_uncompressed = 0
             total_compressed = 0
-            # Audit7 data-M6: bound total inner CSV/text bytes the
-            # formula scan must chew through per archive, however
-            # many entries carry them. Refuse (never skip the scan)
+            # Audit7 data-M6 + Audit9 data-M5: bound total inner
+            # scannable bytes (CSV/text/PDF/DOCX/XLSX) the content
+            # scans must chew through per archive, however many
+            # entries carry them. Refuse (never skip the scan)
             # past the cap; split the archive instead.
             scanned_inner_bytes = 0
             max_scanned_inner = 4 * self.max_file_bytes
@@ -1319,6 +1372,14 @@ class UploadJail:
                 total_compressed += entry.compress_size
                 if entry.file_size > self.max_zip_uncompressed_bytes:
                     raise UnsafeArchiveError("entry exceeds size cap")
+                # Audit9 data-M5: the running total is monotonic,
+                # so refuse as soon as it crosses the cap --
+                # before this entry's inner content scan, not
+                # after the whole loop has decompressed it all.
+                if total_uncompressed > \
+                        self.max_zip_uncompressed_bytes:
+                    raise UnsafeArchiveError(
+                        "archive uncompressed size exceeds cap")
                 if (
                     entry.file_size > 1024 * 1024
                     and entry.compress_size > 0
@@ -1335,12 +1396,19 @@ class UploadJail:
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )
-                    if inner_ext in (".csv", ".txt", ".md"):
+                    if inner_ext in (".csv", ".txt", ".md", ".pdf",
+                                     ".docx", ".xlsx"):
+                        # Audit9 data-M5: PDF/DOCX/XLSX inner scans
+                        # count against the same scanned-bytes cap
+                        # as CSV/text, checked BEFORE scanning this
+                        # entry (a 327 KB zip once forced ~300 MB
+                        # of decompress+scan). Refuse, never skip.
                         scanned_inner_bytes += entry.file_size
                         if scanned_inner_bytes > max_scanned_inner:
                             raise UnsafeArchiveError(
-                                "too much CSV/text inside archive to "
-                                "validate safely; split the archive")
+                                "too much scannable content inside "
+                                "archive to validate safely; "
+                                "split the archive")
                     if inner_ext == ".csv":
                         # Audit L4 + Audit5 M3: same formula rule
                         # inside archives, streamed and byte-capped

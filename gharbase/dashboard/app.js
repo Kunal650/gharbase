@@ -3501,13 +3501,17 @@ el("sched-save-btn").addEventListener("click", function () {
     markInvalid(!dailyAt ? el("sched-time") : el("sched-retention"));
     return;
   }
-  busy(el("sched-save-btn"), api("POST", "/api/v1/backup/schedule", {
+  var payload = {
     enabled: el("sched-enabled").checked,
     cadence: el("sched-cadence").value,
     daily_at: dailyAt,
     weekday: parseInt(el("sched-weekday").value, 10),
     retention: retention
-  })).then(function (data) {
+  };
+  var send = function () {
+  return busy(el("sched-save-btn"),
+    api("POST", "/api/v1/backup/schedule", payload)
+  ).then(function (data) {
     if (data && data.schedule) renderSchedule(data.schedule, true);
     flash("sched_saved");
     if (data && data.schedule && data.schedule.pruned
@@ -3517,6 +3521,18 @@ el("sched-save-btn").addEventListener("click", function () {
     }
     return loadBackups();
   }).catch(function (e) { handleErr(e, true); });
+  };
+  /* Audit9 M3: disabling the schedule or lowering retention
+     (immediate prune) needs the admin password again, matching
+     the server rule; enabling/raising stays session-only. */
+  var last = state.lastSchedule || {};
+  var destructive = (!payload.enabled && last.enabled)
+    || retention < (last.retention || 7)
+    || retention < (last.scheduled_count || 0);
+  if (!destructive) { send(); return; }
+  askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+    if (pw) { payload.admin_password = pw; send(); }
+  });
 });
 el("sched-run-btn").addEventListener("click", function () {
   busy(el("sched-run-btn"),

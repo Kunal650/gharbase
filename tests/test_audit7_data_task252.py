@@ -50,7 +50,7 @@ class QuotaFactorsM2(unittest.TestCase):
         try:
             api.insert("samaan", {"name": "x" * 100}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "samaan")
-            self.assertEqual(used, 100 * 16 + 96 + 128)
+            self.assertEqual(used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
         finally:
             api.close()
 
@@ -133,7 +133,7 @@ class SharedTableChargeM4(unittest.TestCase):
             api.update("samaan", row["id"], {"name": "y" * 200}, SITA)
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
             self.assertEqual(sita_used, 1600)
             # Ram can still insert within his own quota; Sita's
             # growth did not exhaust him.
@@ -143,7 +143,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, table_bytes = api._usage_totals(
                 "3", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(table_bytes, 50 * 16 + 96 + 128)
+            self.assertEqual(table_bytes, 50 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
         finally:
             api.close()
 
@@ -169,7 +169,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
         finally:
             api.close()
 

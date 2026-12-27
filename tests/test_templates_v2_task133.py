@@ -301,6 +301,27 @@ EXPECTED_RELATIONS = {
         ("sanitary_stock", "item_id", "sanitary_items"),
         ("sanitary_stock", "supplier_id", "sanitary_suppliers"),
         ("sanitary_jobs", "item_id", "sanitary_items")},
+    # Task 303 additions.
+    "chai-stall": {
+        ("chai_items", "category_id", "chai_categories"),
+        ("chai_stock", "item_id", "chai_items"),
+        ("chai_stock", "supplier_id", "chai_suppliers"),
+        ("chai_jobs", "item_id", "chai_items")},
+    "juice-shop-safe": {
+        ("juice_items", "category_id", "juice_categories"),
+        ("juice_stock", "item_id", "juice_items"),
+        ("juice_stock", "supplier_id", "juice_suppliers"),
+        ("juice_jobs", "item_id", "juice_items")},
+    "photo-studio-safe": {
+        ("photo_items", "category_id", "photo_categories"),
+        ("photo_stock", "item_id", "photo_items"),
+        ("photo_stock", "supplier_id", "photo_suppliers"),
+        ("photo_jobs", "item_id", "photo_items")},
+    "computer-shop-safe": {
+        ("comp_items", "category_id", "comp_categories"),
+        ("comp_stock", "item_id", "comp_items"),
+        ("comp_stock", "supplier_id", "comp_suppliers"),
+        ("comp_jobs", "item_id", "comp_items")},
 }
 
 

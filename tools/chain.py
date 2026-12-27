@@ -119,10 +119,27 @@ def seal(entries: list[dict], prefix: str, fields: dict) -> dict:
 
 
 def append_line(path: str, entry: dict) -> None:
+    """Append one canonical JSON line, fsynced.
+
+    Audit9 M3: read_entries accepts a valid last line with no
+    trailing newline (hand-edited / externally written file), but
+    appending straight onto it merged two JSON objects into one
+    line and corrupted the chain unreadably. If the existing file
+    is non-empty and does not end with a newline, write the missing
+    newline first so the new entry starts on its own line."""
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
+    prefix = ""
+    try:
+        if os.path.getsize(path) > 0:
+            with open(path, "rb") as fh:
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b"\n":
+                    prefix = "\n"
+    except FileNotFoundError:
+        pass
     with open(path, "a", encoding="utf-8") as fh:
-        fh.write(canonical(entry) + "\n")
+        fh.write(prefix + canonical(entry) + "\n")
         fh.flush()
         os.fsync(fh.fileno())
 

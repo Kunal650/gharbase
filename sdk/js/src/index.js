@@ -1492,15 +1492,15 @@ export class GharBaseClient {
     const run = async () => {
       let attempt = 0;
       let delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
-      // Audit8 M5: the budget resets only on a STABLE connection
-      // (first event, or open at least this long) -- never merely
-      // because headers were accepted, or an accept-then-close
-      // server reconnects forever and maxReconnects never fires.
+      // Audit8 M5 + Audit9 M4: the budget resets only on a STABLE
+      // connection (open at least this long) -- never merely
+      // because headers were accepted or one event arrived, or an
+      // accept/event-then-close server reconnects forever and
+      // maxReconnects never fires.
       const stableMs = Math.max(5000, reconnectDelayMs);
       for (;;) {
         let handle = null;
         let openedAt = null;
-        let gotEvent = false;
         try {
           const headers = { Accept: "text/event-stream" };
           if (lastEventId !== null) headers["Last-Event-ID"] = lastEventId;
@@ -1527,14 +1527,12 @@ export class GharBaseClient {
               ? chunk : decoder.decode(chunk, { stream: true });
             if (firstChunk) { text = text.replace(/^\uFEFF/, ""); firstChunk = false; }
             for (const ev of parser.push(text)) {
-              gotEvent = true;
               if (ev.id !== null) lastEventId = ev.id;
               if (ev.retry !== null) delay = clampSseRetry(ev.retry);
               onEvent(ev);
             }
           }
           for (const ev of parser.end()) {
-            gotEvent = true;
             if (ev.id !== null) lastEventId = ev.id;
             if (ev.retry !== null) delay = clampSseRetry(ev.retry);
             onEvent(ev);
@@ -1548,8 +1546,10 @@ export class GharBaseClient {
             || err instanceof NotFoundError || err instanceof ValidationError
             || err instanceof ProtocolError
             || err?.code === "redirect_refused"; // Audit4 H1: dobara try nahi
-          if (gotEvent || (openedAt !== null
-              && Date.now() - openedAt >= stableMs)) {
+          // Audit9 M4: an event alone does NOT reset the budget;
+          // only a connection that stayed open >= stableMs does.
+          if (openedAt !== null
+              && Date.now() - openedAt >= stableMs) {
             attempt = 0;
             delay = Math.min(reconnectDelayMs, SSE_RETRY_MAX_MS);
           }

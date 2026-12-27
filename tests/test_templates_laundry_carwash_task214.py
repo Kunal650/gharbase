@@ -160,7 +160,7 @@ class LaundryCarwashTemplateTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 54)
+        self.assertEqual(len(names), 58)
         api.close()
 
 

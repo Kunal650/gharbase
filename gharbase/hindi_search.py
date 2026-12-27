@@ -44,7 +44,7 @@ from typing import Optional
 
 __all__ = ["fold_text", "expand_term", "MAX_VARIANTS_PER_TERM",
            "SYNONYM_GROUPS", "is_short_latin_needle",
-           "SHORT_LATIN_MAX_LEN"]
+           "SHORT_LATIN_MAX_LEN", "contains_word_boundary"]
 
 # Audit3 S-2: folded Latin needles up to this length need a word
 # boundary; as substrings they over-match unrelated English words
@@ -260,12 +260,42 @@ def is_short_latin_needle(needle: str) -> bool:
             and needle.isascii() and needle.isalpha())
 
 
+def contains_word_boundary(text, needle) -> int:
+    """1 when folded ``needle`` occurs in folded ``text`` as a whole
+    word, else 0 (Audit9 data-M1).
+
+    Same semantics as the old GLOB shapes (``bus`` alone, or bounded
+    by a non-[a-z0-9] character on each side; both inputs are
+    already folded/lower-cased), but a linear ``str.find`` walk:
+    the GLOB ``*[^a-z0-9]bus[^a-z0-9]*`` backtracked over long
+    values (1.2 s for 300 x 10k-char rows). NULL text/needle is 0,
+    matching the old NULL-propagating comparison in a WHERE."""
+    if not isinstance(text, str) or not isinstance(needle, str) \
+            or not needle:
+        return 0
+    start = 0
+    width = len(needle)
+    while True:
+        pos = text.find(needle, start)
+        if pos < 0:
+            return 0
+        before_ok = pos == 0 or not (
+            "a" <= text[pos - 1] <= "z"
+            or "0" <= text[pos - 1] <= "9")
+        end = pos + width
+        after_ok = end == len(text) or not (
+            "a" <= text[end] <= "z" or "0" <= text[end] <= "9")
+        if before_ok and after_ok:
+            return 1
+        start = pos + 1
+
+
 def expand_term(term: str) -> list[str]:
     """All folded needles one search_hi term should try, capped.
 
     The original term (folded) always comes first, then its synonym
     group, then stemming-lite variants. Every needle is already
-    folded, ready to LIKE against ``gb_hi_fold(column)``.
+    folded, ready to verify against ``gb_hi_fold(column)``.
     """
     folded = fold_text(term.strip())
     if not folded:

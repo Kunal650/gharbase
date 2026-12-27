@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 242 / 10,000 (2.42%)
+Tasks passed: 239 / 10,000 (2.39%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 296, Wave 37, including 9 padding-audit
+entries through Task 304, Wave 38, including 17 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -178,10 +178,13 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 297 canonical merge v34 (Wave 38, uncounted
-routine merge): Wave 37 branches (Audit9 0C/0H/12M/18L open,
+This tree is the Task 305 canonical merge v35 (Wave 39, uncounted
+routine merge): Wave 38 branches (Audit9 Mediums fixed Tasks
+299-301, Lows open; 4-template batch to 58 templates; Padding
+Audit 3 with 8 de-counts) merged into the Task 297 merge v34,
+which merged the Wave 37 branches (Audit9 0C/0H/12M/18L,
 4-template batch to 54 templates, login-bounce UX fix, fuzzing
-round 4, gate re-check 4, browser QA7) merged into the Task 289
+round 4, gate re-check 4, browser QA7) into the Task 289
 merge v33, which merged the Wave 36 branches (Audit8 Lows
 batches 1-2, Audit8 final re-audit, 4-template batch to 50
 templates, Hindi guides 41-44, load v8) into the Task 281
@@ -224,13 +227,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(242/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
+(239/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v33 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v34 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -320,7 +323,7 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Eight internal security audits have happened (Wave 3 Task 24,
+- Nine internal security audits have happened (Wave 3 Task 24,
   Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
@@ -334,7 +337,9 @@ pushed repo).
   Wave 31 Task 243 Audit7: 0 Critical / 0 High / 14 Medium /
   28 Low, Mediums fixed Tasks 251–253, Lows fixed Tasks 259–260, see `docs/audits/AUDIT7.md`; and
   Wave 34 Task 267 Audit8: 0 Critical / 1 High / 15 Medium /
-  19 Low, High+Mediums fixed Tasks 275-277, Lows fixed Tasks 283-284, see `docs/audits/AUDIT8.md`). None is an external audit. This is
+  19 Low, High+Mediums fixed Tasks 275-277, Lows fixed Tasks 283-284, see `docs/audits/AUDIT8.md`; and
+  Wave 37 Task 291 Audit9: 0 Critical / 0 High / 12 Medium /
+  18 Low, Mediums fixed Tasks 299-301, Lows open, see `docs/audits/AUDIT9.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

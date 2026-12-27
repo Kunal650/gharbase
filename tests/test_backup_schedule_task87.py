@@ -254,7 +254,7 @@ class BackupScheduleTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/backup/schedule",
             {"enabled": False, "cadence": "daily", "daily_at": "01:00",
-             "retention": 5})
+             "retention": 5, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         sched = parsed["data"]["schedule"]
         self.assertFalse(sched["enabled"])
@@ -283,7 +283,7 @@ class BackupScheduleTest(unittest.TestCase):
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/backup/schedule",
             {"enabled": True, "cadence": "daily", "daily_at": "02:30",
-             "retention": 2})
+             "retention": 2, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         sched = parsed["data"]["schedule"]
         self.assertEqual(sched["scheduled_count"], 2)

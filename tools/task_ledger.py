@@ -60,6 +60,9 @@ class TaskState:
     corrected_by: list[str] = field(default_factory=list)
     first_verdict: str | None = None
     first_verdict_attempt: int | None = None
+    # Audit9 M2: entry_id of the verdict that currently sets `state`
+    # (mirrors gharbase/board.py state_source).
+    state_source: str | None = None
 
 
 def _entry_date(entry: dict) -> str:
@@ -112,6 +115,7 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
                     f"task {task_id}: {event} after PASS — a passed task "
                     "is closed; use a new task_id")
             task.state = "RUNNING"
+            task.state_source = None  # fresh attempt supersedes verdict
         elif event in VERDICTS or event == "BLOCKED":
             if event == "PASS" and task.state == "PASS":
                 raise TaskLedgerError(
@@ -121,6 +125,7 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
                 task.first_verdict = event
                 task.first_verdict_attempt = attempt
             task.state = event
+            task.state_source = entry["entry_id"]
         elif event == "CORRECTION":
             target = by_id.get(str(entry.get("corrects")))
             if target is None:
@@ -134,10 +139,32 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
             task.corrected_by.append(entry["entry_id"])
             revised = entry.get("revised_verdict")
             if revised is not None:
+                # Audit9 M2: a CORRECTION cannot create a PASS, and
+                # revised_verdict only applies to a verdict/BLOCKED
+                # entry — same refusals as runtime board.py and
+                # tools/ledger.py. This path previously accepted
+                # correction-created PASS.
+                if revised == "PASS":
+                    raise TaskLedgerError(
+                        "CORRECTION cannot create a PASS (audit2 M11)")
                 if revised not in VERDICTS | {"BLOCKED"}:
                     raise TaskLedgerError(
                         f"revised_verdict invalid: {revised!r}")
-                task.state = revised  # count can move down. The point.
+                if target.get("event") not in VERDICTS | {"BLOCKED"}:
+                    raise TaskLedgerError(
+                        f"revised_verdict on a {target.get('event')} "
+                        "entry — only a verdict/BLOCKED entry can be "
+                        "revised")
+                # Audit9 M2: only the verdict that currently sets
+                # the state may be revised into a new state. A
+                # correction of a superseded verdict leaves the
+                # standing state alone (count can still move down
+                # when the standing verdict itself is corrected).
+                if task.state_source == entry.get("corrects"):
+                    task.state = revised
+                    # state_source stays the original verdict entry
+                    # (runtime board.py): a further CORRECTION of
+                    # that same verdict may revise it again.
         by_id[entry["entry_id"]] = entry
     return tasks
 

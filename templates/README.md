@@ -20,8 +20,10 @@ in Task 268 (Wave 34), curtain-shop + carpet-shop +
 helmet-shop-safe + musical-shop-safe in Task 279 (Wave 35),
 tile-shop + plywood-shop + glass-shop-safe + crockery-shop
 in Task 286 (Wave 36), mithai-shop + dairy-shop-safe +
-tent-shop + sanitary-shop in Task 292 (Wave 37).
-Fifty-four ready-to-load templates with
+tent-shop + sanitary-shop in Task 292 (Wave 37),
+chai-stall + juice-shop-safe + photo-studio-safe +
+computer-shop-safe in Task 303 (Wave 38).
+Fifty-eight ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -81,6 +83,10 @@ published; these are local files for boss verification.
 | `dairy-shop-safe/` | dairy_categories, dairy_items→categories, dairy_suppliers, dairy_stock→items/suppliers, dairy_jobs→items, dairy_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/child-feeding record by design** |
 | `tent-shop/` | tent_categories, tent_items→categories, tent_suppliers, tent_stock→items/suppliers, tent_jobs→items, tent_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or event/venue/guest record by design** |
 | `sanitary-shop/` | sanitary_categories, sanitary_items→categories, sanitary_suppliers, sanitary_stock→items/suppliers, sanitary_jobs→items, sanitary_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout/measurement record by design** |
+| `chai-stall/` | chai_categories, chai_items→categories, chai_suppliers, chai_stock→items/suppliers, chai_jobs→items, chai_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `juice-shop-safe/` | juice_categories, juice_items→categories, juice_suppliers, juice_stock→items/suppliers, juice_jobs→items, juice_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `photo-studio-safe/` | photo_categories, photo_items→categories, photo_suppliers, photo_stock→items/suppliers, photo_jobs→items, photo_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or photo/face/identity record by design** |
+| `computer-shop-safe/` | comp_categories, comp_items→categories, comp_suppliers, comp_stock→items/suppliers, comp_jobs→items, comp_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or serial-number/password/data record by design** |
 
 Each template directory holds:
 
@@ -117,7 +123,7 @@ courier service list, the
 optical frame list, the printing service list, the
 laundry service list, the car-wash service list, the
 pet-supply product list, the florist item list, the
-stationery, furniture, toy, shoe, clothing, sports, gift, electronics, cycle, book, utensils, paint, bag, watch, bedding and pooja-samagri item lists (all admin-write,
+stationery, furniture, toy, shoe, clothing, sports, gift, electronics, cycle, book, utensils, paint, bag, watch, bedding, pooja-samagri, chai, juice, photo-studio and computer item lists (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

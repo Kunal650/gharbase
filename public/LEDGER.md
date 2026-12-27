@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **242 / 10,000 tasks passed (2.42%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **239 / 10,000 tasks passed (2.39%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-28 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -190,14 +190,14 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 203 | Security engineer | Audit5 auth Mediums fix | wave26/task203-auth-fix/ | PASS | 2026-12-27 |
 | 204 | Security engineer | Audit5 data Mediums fix | wave26/task204-data-fix/ | PASS | 2026-12-27 |
 | 205 | Security engineer | Audit5 platform Mediums fix | wave26/task205-platform-fix/ | PASS | 2026-12-27 |
-| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | PASS | 2026-12-27 |
+| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | REJECT † | 2026-12-28 |
 | 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | PASS | 2026-12-27 |
 | 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | PASS | 2026-12-27 |
 | 211 | Security engineer | Audit5 Lows batch 1 | wave27/task211-lows1/ | PASS | 2026-12-28 |
 | 212 | Security engineer | Audit5 Lows batch 2 | wave27/task212-lows2/ | PASS | 2026-12-28 |
 | 213 | Auditor | Audit5 final re-audit | wave27/task213-reaudit/ | PASS | 2026-12-28 |
 | 214 | Template engineer | Laundry + car-wash templates | wave27/task214-templates/ | PASS | 2026-12-28 |
-| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | PASS | 2026-12-28 |
+| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | REJECT † | 2026-12-28 |
 | 216 | Platform engineer | Load v5 | wave27/task216-load5/ | PASS | 2026-12-28 |
 | 219 | Auditor | Audit6 scope + run | wave28/task219-audit6/ | PASS | 2026-12-28 |
 | 220 | Template engineer | Pet-shop + florist templates | wave28/task220-templates/ | PASS | 2026-12-28 |
@@ -208,8 +208,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 227 | Security engineer | Audit6 auth Mediums fix | wave29/task227-auth-fix/ | PASS | 2026-12-28 |
 | 228 | Security engineer | Audit6 data Mediums fix | wave29/task228-data-fix/ | PASS | 2026-12-28 |
 | 229 | Security engineer | Audit6 platform Mediums fix | wave29/task229-platform-fix/ | PASS | 2026-12-28 |
-| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | PASS | 2026-12-28 |
-| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | PASS | 2026-12-28 |
+| 230 | Auditor | Audit6 re-audit | wave29/task230-reaudit/ | REJECT † | 2026-12-28 |
+| 231 | Platform engineer | De-count corrections apply | wave29/task231-decount/ | REJECT † | 2026-12-28 |
 | 232 | Dashboard engineer | Board search filter | wave29/task232-board-search/ | PASS | 2026-12-28 |
 | 235 | Security engineer | Audit6 Lows batch1 | wave30/task235-lows1/ | PASS | 2026-12-28 |
 | 236 | Security engineer | Audit6 Lows batch2 | wave30/task236-lows2/ | PASS | 2026-12-28 |
@@ -226,7 +226,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 251 | Security engineer | Audit7 auth Mediums fix | wave32/task251-auth-fix/ | PASS | 2026-12-28 |
 | 252 | Security engineer | Audit7 data Mediums fix | wave32/task252-data-fix/ | PASS | 2026-12-28 |
 | 253 | Security engineer | Audit7 platform Mediums fix | wave32/task253-platform-fix/ | PASS | 2026-12-28 |
-| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | PASS | 2026-12-28 |
+| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | REJECT † | 2026-12-28 |
 | 255 | Platform engineer | search\_hi fallback budget | wave32/task255-search-budget/ | PASS | 2026-12-28 |
 | 256 | QA engineer | Browser QA5 | wave32/task256-browser5/ | PASS | 2026-12-28 |
 | 259 | Security engineer | Audit7 Lows batch1 | wave33/task259-lows1/ | PASS | 2026-12-28 |
@@ -240,11 +240,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 269 | Docs writer | Hindi guide 37-40 | wave34/task269-docs/ | PASS | 2026-12-28 |
 | 270 | QA engineer | Load v7 | wave34/task270-load7/ | PASS | 2026-12-28 |
 | 271 | Dashboard engineer | Step-up masked dialog QA | wave34/task271-dialog/ | PASS | 2026-12-28 |
-| 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | PASS | 2026-12-28 |
+| 272 | Platform engineer | Weekly W53 prep | wave34/task272-weekly/ | REJECT † | 2026-12-28 |
 | 275 | Security engineer | Audit8 High+auth fix | wave35/task275-high-auth/ | PASS | 2026-12-28 |
 | 276 | Security engineer | Audit8 data Mediums fix | wave35/task276-data-fix/ | PASS | 2026-12-28 |
 | 277 | Security engineer | Audit8 platform Mediums fix | wave35/task277-platform-fix/ | PASS | 2026-12-28 |
-| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | PASS | 2026-12-28 |
+| 278 | Auditor | Audit8 re-audit | wave35/task278-reaudit/ | REJECT † | 2026-12-28 |
 | 279 | Template engineer | 4 templates batch5 | wave35/task279-templates/ | PASS | 2026-12-28 |
 | 280 | QA engineer | Browser QA6 | wave35/task280-browser6/ | PASS | 2026-12-28 |
 | 283 | Security engineer | Audit8 Lows batch1 | wave36/task283-lows1/ | PASS | 2026-12-28 |
@@ -257,8 +257,13 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 292 | Template engineer | 4 templates batch7 | wave37/task292-templates/ | PASS | 2026-12-28 |
 | 293 | Dashboard engineer | Login-bounce UX fix | wave37/task293-login-bounce/ | PASS | 2026-12-28 |
 | 294 | QA engineer | Fuzzing round 4 | wave37/task294-fuzz4/ | PASS | 2026-12-28 |
-| 295 | Auditor | Gate re-check 4 | wave37/task295-gate4/ | PASS | 2026-12-28 |
+| 295 | Auditor | Gate re-check 4 | wave37/task295-gate4/ | REJECT † | 2026-12-28 |
 | 296 | QA engineer | Browser QA7 | wave37/task296-browser7/ | PASS | 2026-12-28 |
+| 299 | Security engineer | Audit9 auth Mediums fix | wave38/task299-auth-fix/ | PASS | 2026-12-28 |
+| 300 | Security engineer | Audit9 data Mediums fix | wave38/task300-data-fix/ | PASS | 2026-12-28 |
+| 301 | Security engineer | Audit9 platform Mediums fix | wave38/task301-platform-fix/ | PASS | 2026-12-28 |
+| 303 | Template engineer | Templates batch chai/juice/photo/computer \(58 total\) | wave38/task303-templates/ | PASS | 2026-12-28 |
+| 304 | Auditor | Padding Audit 3 \(Tasks 187-296\) | wave38/task304-padding3/ | PASS | 2026-12-28 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -986,10 +991,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000330` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000331` 2026-12-27 · attempt 1 · PASS
 
-### Task 206 — standing state: PASS
+### Task 206 — standing state: REJECT
 
 - `L-000332` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000333` 2026-12-27 · attempt 1 · PASS
+- `L-000484` 2026-12-28 · attempt 1 · CORRECTION of L-000333 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: snapshot re-audit of unmerged Audit5 fixes, superseded by Task 213 final re-audit; Task 224 rule was snapshot re-audits uncounted. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 207 — standing state: PASS
 
@@ -1021,10 +1027,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000344` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000345` 2026-12-28 · attempt 1 · PASS
 
-### Task 215 — standing state: PASS
+### Task 215 — standing state: REJECT
 
 - `L-000346` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000347` 2026-12-28 · attempt 1 · PASS
+- `L-000485` 2026-12-28 · attempt 1 · CORRECTION of L-000347 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: weekly W52 draft/prep; generated output does not multiply \(same class de-counted at Tasks 84/104\). Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 216 — standing state: PASS
 
@@ -1076,15 +1083,17 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000370` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000371` 2026-12-28 · attempt 1 · PASS
 
-### Task 230 — standing state: PASS
+### Task 230 — standing state: REJECT
 
 - `L-000372` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000373` 2026-12-28 · attempt 1 · PASS
+- `L-000486` 2026-12-28 · attempt 1 · CORRECTION of L-000373 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: snapshot re-audit of unmerged Audit6 fixes, superseded by Task 237 final re-audit; Task 224 rule was snapshot re-audits uncounted. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
-### Task 231 — standing state: PASS
+### Task 231 — standing state: REJECT
 
 - `L-000374` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000375` 2026-12-28 · attempt 1 · PASS
+- `L-000487` 2026-12-28 · attempt 1 · CORRECTION of L-000375 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: applying de-count corrections is meta-work inside the merge, uncounted; the corrections themselves stand. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 232 — standing state: PASS
 
@@ -1166,10 +1175,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000406` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000407` 2026-12-28 · attempt 1 · PASS
 
-### Task 254 — standing state: PASS
+### Task 254 — standing state: REJECT
 
 - `L-000408` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000409` 2026-12-28 · attempt 1 · PASS
+- `L-000488` 2026-12-28 · attempt 1 · CORRECTION of L-000409 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: snapshot re-audit of unmerged Audit7 fixes, superseded by Task 261 final re-audit; Task 224 rule was snapshot re-audits uncounted. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 255 — standing state: PASS
 
@@ -1236,10 +1246,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000434` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000435` 2026-12-28 · attempt 1 · PASS
 
-### Task 272 — standing state: PASS
+### Task 272 — standing state: REJECT
 
 - `L-000436` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000437` 2026-12-28 · attempt 1 · PASS
+- `L-000489` 2026-12-28 · attempt 1 · CORRECTION of L-000437 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: weekly W53 draft/prep; generated output does not multiply, final owed 2027-01-04. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 275 — standing state: PASS
 
@@ -1256,10 +1267,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000442` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000443` 2026-12-28 · attempt 1 · PASS
 
-### Task 278 — standing state: PASS
+### Task 278 — standing state: REJECT
 
 - `L-000444` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000445` 2026-12-28 · attempt 1 · PASS
+- `L-000490` 2026-12-28 · attempt 1 · CORRECTION of L-000445 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: snapshot re-audit of unmerged Audit8 fixes, superseded by Task 285 final re-audit; Task 224 rule was snapshot re-audits uncounted. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 279 — standing state: PASS
 
@@ -1321,18 +1333,44 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000468` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000469` 2026-12-28 · attempt 1 · PASS
 
-### Task 295 — standing state: PASS
+### Task 295 — standing state: REJECT
 
 - `L-000470` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000471` 2026-12-28 · attempt 1 · PASS
+- `L-000491` 2026-12-28 · attempt 1 · CORRECTION of L-000471 → verdict revised to REJECT — De-counted per Task 304 padding audit 3, accepted by boss\: gate re-check 4 with no state change \(17/24 unchanged from Task 264\); gate counts only on state change. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 296 — standing state: PASS
 
 - `L-000472` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000473` 2026-12-28 · attempt 1 · PASS
 
+### Task 299 — standing state: PASS
+
+- `L-000474` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000475` 2026-12-28 · attempt 1 · PASS
+
+### Task 300 — standing state: PASS
+
+- `L-000476` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000477` 2026-12-28 · attempt 1 · PASS
+
+### Task 301 — standing state: PASS
+
+- `L-000478` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000479` 2026-12-28 · attempt 1 · PASS
+
+### Task 303 — standing state: PASS
+
+- `L-000480` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000481` 2026-12-28 · attempt 1 · PASS
+
+### Task 304 — standing state: PASS
+
+- `L-000482` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000483` 2026-12-28 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (473 entries, head `ff80af1b9111`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (491 entries, head `d78c257473c1`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

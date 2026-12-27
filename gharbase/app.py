@@ -149,7 +149,8 @@ from .csv_export import export_columns, render_csv
 from .config import (Config, is_loopback_host, load_or_create_config,
                      validate_bind)
 from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
-                       KeyNotLive, ScopeDenied, has_scope,
+                       KeyNotLive, MEMBER_MAX_TTL_SECONDS, ScopeDenied,
+                       has_scope, normalize_scopes,
                        revoke_all_api_keys_in_db)
 from .api_keys import NotFound as KeyNotFound
 from .api_keys import PermissionDenied as KeyPermissionDenied
@@ -4880,6 +4881,31 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
+                # Audit9 M3: disabling scheduled backups or lowering
+                # retention (which prunes immediately on save) is a
+                # destructive act a stolen session must not do alone.
+                # Enabling / raising retention stays session-only.
+                # Ill-typed values fall through to the 400 validation
+                # in set_backup_schedule and change nothing.
+                _status = app.backup_schedule_status()
+                _ret = body.get("retention", BACKUP_RETENTION_DEFAULT)
+                _has_row = app._backup_schedule_row() is not None
+                _destructive = (
+                    (body.get("enabled") is False
+                     and _status["enabled"])
+                    or (isinstance(_ret, int)
+                        and not isinstance(_ret, bool)
+                        and 1 <= _ret <= BACKUP_RETENTION_MAX
+                        and ((_has_row
+                              and _ret < _status["retention"])
+                             or _ret < _status["scheduled_count"])))
+                if _destructive:
+                    self._require_step_up(
+                        user, body, "backup.schedule",
+                        target=BACKUP_SCHEDULE_NAME,
+                        details={"enabled": body.get("enabled"),
+                                 "retention": _ret})
+                body.pop("admin_password", None)
                 return self._ok(200, {"schedule":
                     app.set_backup_schedule(body, actor=user["email"])},
                     started)
@@ -5092,6 +5118,26 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("job_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
+                # Audit9 M3: enqueueing backup.scheduled with a
+                # lowered retention prunes on run -- the same
+                # destructive act as lowering it on the schedule
+                # route, so it needs the same step-up. The password
+                # never enters the job payload.
+                if rest[1] == BACKUP_SCHEDULE_JOB:
+                    _ret = body.get("retention",
+                                    BACKUP_RETENTION_DEFAULT) \
+                        if isinstance(body, dict) else None
+                    if isinstance(_ret, int) \
+                            and not isinstance(_ret, bool) \
+                            and _ret < app.backup_schedule_status(
+                            )["retention"]:
+                        self._require_step_up(
+                            user, body, "backup.schedule",
+                            target=BACKUP_SCHEDULE_NAME,
+                            details={"retention": _ret,
+                                     "via": "job_enqueue"})
+                    if isinstance(body, dict):
+                        body.pop("admin_password", None)
                 job_id = app.jobs.enqueue(rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
                                 target=f"job:{job_id}",
@@ -5136,18 +5182,32 @@ def _make_handler(app: GharBaseApp):
                 # minting one needs the acting user's own password,
                 # not just a (possibly stolen) session. Own finite
                 # read/write keys stay session-only.
+                # Audit9 M1: judge the CANONICAL scopes, not the raw
+                # spelling -- "admin", "ADMIN:*" and " admin " all
+                # canonicalise to admin:* and used to slip past a raw
+                # startswith check. Invalid scopes mint nothing
+                # (create_key re-validates), so they need no step-up.
+                # A finite TTL past the member cap (365 days) is
+                # effectively immortal, so it needs step-up too.
                 _scopes = body.get("scopes") or []
-                _admin_scoped = isinstance(_scopes, (list, tuple)) \
-                    and any(isinstance(sc, str)
-                            and sc.startswith("admin:")
-                            for sc in _scopes)
+                try:
+                    _canonical = normalize_scopes(_scopes) \
+                        if isinstance(_scopes, (list, tuple)) else ()
+                except Exception:
+                    _canonical = ()
+                _admin_scoped = any(sc.startswith("admin:")
+                                    for sc in _canonical)
                 _cross_owner = body.get("owner_id") is not None \
                     and str(body["owner_id"]).lstrip("0") \
                     != str(user["id"])
-                _never = "ttl_seconds" in body \
-                    and body["ttl_seconds"] is None
+                _ttl = body.get("ttl_seconds")
+                _never = "ttl_seconds" in body and _ttl is None
+                _long_lived = isinstance(_ttl, (int, float)) \
+                    and not isinstance(_ttl, bool) \
+                    and _ttl > MEMBER_MAX_TTL_SECONDS
                 if user["role"] == "admin" and (
-                        _admin_scoped or _cross_owner or _never):
+                        _admin_scoped or _cross_owner or _never
+                        or _long_lived):
                     # Members get the api_keys caps refusal (400)
                     # instead: their password could never authorise
                     # an admin-scoped / cross-owner / immortal key.
@@ -5155,7 +5215,8 @@ def _make_handler(app: GharBaseApp):
                         user, body, "api_key.create",
                         details={"cross_owner": bool(_cross_owner),
                                  "admin_scoped": bool(_admin_scoped),
-                                 "never_expires": bool(_never)})
+                                 "never_expires": bool(_never),
+                                 "long_lived": bool(_long_lived)})
                 created = app.api_keys.create_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"),
@@ -5212,10 +5273,15 @@ def _make_handler(app: GharBaseApp):
                 _existing = app.api_keys.get_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"), rest[1])
+                # Audit9 M1: stored scopes are canonical already; a
+                # remaining life past the member cap is effectively
+                # immortal and needs step-up like never-expiring.
                 if str(_existing.owner_id) != str(user["id"]) \
                         or any(sc.startswith("admin:")
                                for sc in _existing.scopes) \
-                        or _existing.expires_at is None:
+                        or _existing.expires_at is None \
+                        or _existing.expires_at - time.time() \
+                        > MEMBER_MAX_TTL_SECONDS:
                     self._require_step_up(
                         user, body, "api_key.rotate",
                         target=f"key:{rest[1]}")

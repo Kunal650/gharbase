@@ -22,6 +22,92 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 38 — Audit9 auth Mediums (Task 299, 2026-12-28)
+
+### Security
+- Audit9 auth M1-M3 fixed. M1: API-key step-up now judges the
+  canonical scopes (`admin` / `ADMIN:*` / padded spellings no
+  longer slip past), and a finite TTL past 365 days needs step-up
+  like never-expiring (create and rotate). M2: every in-session
+  password proof (step-up acts, MFA enrol/disable/regenerate,
+  admin MFA reset, password change) shares one per-account
+  failure budget with the login threshold/window/backoff,
+  reserved in-flight so parallel guesses cannot burst past it;
+  locked proofs return 429 even with the right password until
+  the lock expires. M3: disabling the backup schedule or
+  lowering retention (immediate prune) needs step-up, including
+  via `backup.scheduled` job enqueue with lowered retention;
+  enabling/raising stays session-only, and the dashboard asks
+  via the masked dialog for the destructive shape.
+
+## Wave 38 — Audit9 data Mediums (Task 300, 2026-12-28)
+
+### Security
+- Audit9 data Mediums M1-M5 fixed: `search_hi` verification is
+  linear (`instr` + a whole-word UDF for short Latin needles;
+  the quadratic LIKE/GLOB shapes took 47 s at 300 rows);
+  quota now charges NULL, reference and unique values (32
+  searchable+indexed NULL columns accounted 128 B/row against
+  3,607 B/row physical before; reference charges are identical
+  set or NULL so set_null cannot drift accounting, and every
+  column pays an 8-byte minimum); `gb_charge(seq)` and
+  `gb_usage(table_name)` indexes end the per-insert full scans,
+  and `insert_many` quota-checks once per chunk instead of per
+  row; OOXML relationship parts are scanned with a bounded,
+  quote-aware tag walk (unclosed/oversized tags refuse, total
+  rels bytes per archive capped at 1 MiB; a crafted 205 KB
+  .docx took 57 s before); zip inner PDF/DOCX/XLSX scans count
+  against the scanned-inner-bytes cap and the running
+  uncompressed total refuses before the next inner scan (a
+  327 KB zip forced ~300 MB of decompress+scan before).
+  Behaviour changes, honestly: a relationship tag over 4 KiB
+  or a document with over 1 MiB of relationship parts is now
+  refused, and wide/empty rows account more quota than before.
+
+## Wave 38 — Audit9 platform Mediums (Task 301, 2026-12-28)
+
+### Security
+- Audit9 platform Mediums M1-M4 fixed in branch (merge pending;
+  canonical board unchanged): jobs claim selects id only with a
+  registered-name SQL filter and LIMIT 1 (payload fetched for the
+  one claimed row; list/dead-letter/get omit payload columns
+  unless explicitly requested), tools board folds
+  (`tools/ledger.py`, `tools/task_ledger.py`) now match runtime
+  `gharbase/board.py` correction semantics (superseded-verdict
+  corrections do not flip standing state; correction-created PASS
+  refused everywhere), JSONL append writes the missing trailing
+  newline instead of merging entries and corrupting the chain
+  (single append path via `tools/chain.py`), and the JS SDK SSE
+  reconnect budget resets only after a stable connection, not on
+  first event (event-then-close servers exhaust maxReconnects).
+
+## Wave 38 — templates batch of four (Task 303, 2026-12-28)
+
+### Added
+
+- Chai-stall, juice-shop-safe, photo-studio-safe and
+  computer-shop-safe templates (Task 303), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — fifty-eight templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, health/allergy, photo/face/identity
+  or serial-number/password/data record by design); supplier
+  phone, stock and orders stay admin-only, and none sends
+  reminders.
+
+## Wave 38 — Padding Audit 3 (Task 304, 2026-12-28)
+
+### Changed
+- Third anti-padding audit (Tasks 187-296): work is real and
+  merge/clean-clone uncounted discipline held, but the audit
+  cycle was 42.9% of counted tasks and the Task 224 rule
+  against counting snapshot re-audits was broken four times.
+  Eight de-counts accepted by the boss (Tasks 206, 215, 230,
+  231, 254, 272, 278, 295) recorded as CORRECTION entries in
+  this tree; the board drops accordingly. Snapshot re-audits,
+  weekly drafts, correction-applying and no-change gate
+  re-checks are uncounted from now on; templates slow down.
+
 ## Wave 37 — Audit9 (Task 291, 2026-12-28)
 
 ### Security
@@ -32,8 +118,8 @@ Honesty notes that apply to every entry below:
   not re-reported; Audit8 Lows (Wave 36 branches then) are not
   counted as new. Fix-first: API-key step-up bypass via scope
   spelling, board/ledger fold integrity, upload/search
-  quadratic shapes. Findings are **open** in this tree; fixes
-  are Wave 38 Tasks 299-301. Nothing here unblocks the launch
+  quadratic shapes. Findings were open in v34; Mediums fixed in v35
+  (Wave 38 Tasks 299-301), Lows still open. Nothing here unblocks the launch
   gate (17/24, Task 295).
 
 ## Wave 37 — templates batch of four (Task 292, 2026-12-28)

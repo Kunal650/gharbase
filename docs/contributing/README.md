@@ -5,8 +5,8 @@ instruction 2026-12-27). Public is not a production release — the
 launch gate (`LAUNCH-GATE.md`) has not fully passed, no release/tag
 exists, and real user data does not belong on a dev instance.
 
-Honest status (2026-12-28, canonical v34 tree): board generated
-242/10,000 tasks passed, 0 users, revenue ₹0, cost ₹0, Blocked 1
+Honest status (2026-12-28, canonical v35 tree): board generated
+239/10,000 tasks passed, 0 users, revenue ₹0, cost ₹0, Blocked 1
 (Task 100). Live numbers always come from `public/BOARD.md`, never
 from this page. Early build: it runs and is tested, but do not put
 real data on it yet, and do not expose it to the internet.

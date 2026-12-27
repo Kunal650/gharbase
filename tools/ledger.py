@@ -336,6 +336,10 @@ class TaskState:
     corrected_by: list[str] = field(default_factory=list)  # correction entry_ids
     first_verdict: str | None = None
     first_verdict_attempt: int | None = None
+    # Audit9 M2: entry_id of the verdict that currently sets `state`
+    # (mirrors gharbase/board.py state_source). A CORRECTION of a
+    # superseded verdict must not flip the standing state.
+    state_source: str | None = None
 
 
 def fold(entries: list[dict]) -> dict[int, TaskState]:
@@ -386,10 +390,12 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
                                   "a passed task is closed; use a new task_id")
             task.assigned = True
             task.state = "RUNNING"
+            task.state_source = None  # fresh attempt supersedes verdict
         elif event == "DELIVERED":
             if task.state == "PASS":
                 raise LedgerError(f"task {task.task_id}: DELIVERED after PASS")
             task.state = "RUNNING"
+            task.state_source = None
         elif event in VERDICTS or event == "BLOCKED":
             if event == "PASS" and task.state == "PASS":
                 raise LedgerError(
@@ -414,6 +420,7 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
                         "overflow needs a boss decomposition decision)")
                 category_passed[task.category] += 1
             task.state = event
+            task.state_source = entry["entry_id"]
         elif event == "CORRECTION":
             target = by_id.get(entry["corrects"])
             if target is None:
@@ -435,9 +442,19 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
             if revised is not None:
                 # The count can move down here. That is the point.
                 # (revised == PASS is refused in _validate_fields.)
-                if task.state == "PASS" and task.category in category_passed:
-                    category_passed[task.category] -= 1
-                task.state = revised
+                # Audit9 M2: only the verdict that currently sets the
+                # state may be revised into a new state (runtime
+                # board.py semantics). Correcting a superseded
+                # verdict records the correction but leaves the
+                # standing state — and the category count — alone.
+                if task.state_source == entry["corrects"]:
+                    if task.state == "PASS" \
+                            and task.category in category_passed:
+                        category_passed[task.category] -= 1
+                    task.state = revised
+                    # state_source stays the original verdict entry
+                    # (runtime board.py): a further CORRECTION of
+                    # that same verdict may revise it again.
         by_id[entry["entry_id"]] = entry
     return tasks
 
@@ -547,10 +564,7 @@ def _append_entry_locked(path: str, fields: dict) -> dict:
     entry["hash"] = entry_hash(entry)
     _board_fold_check(entries + [entry])  # Audit8 M3
 
-    parent = os.path.dirname(os.path.abspath(path))
-    os.makedirs(parent, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(canonical(entry) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    # Audit9 M3: single append path (chain.append_line) so the
+    # missing-trailing-newline guard cannot be bypassed here.
+    chain.append_line(path, entry)
     return entry

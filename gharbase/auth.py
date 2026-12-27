@@ -1093,14 +1093,10 @@ class AuthService:
         otherwise None is returned and the user logs in fresh. The
         HTTP layer additionally revokes the user's API keys.
         """
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM users WHERE id = ?", (user_id,)
-            ).fetchone()
-            snapshot = dict(row) if row is not None else None
-        if snapshot is None or not self._verify(
-                current_password, snapshot["password_hash"]):
-            raise InvalidCredentials()
+        # Audit9 M2: current-password proof draws on the same
+        # per-account step-up failure budget as every other
+        # in-session password proof.
+        snapshot = self._verify_user_password(user_id, current_password)
         problems = check_password_policy(new_password, snapshot["email"])
         if problems:
             raise PasswordPolicyError(problems)
@@ -1541,20 +1537,153 @@ class AuthService:
     def verify_user_password(self, user_id: int, password: str) -> dict:
         """Public step-up proof (Audit6 M1): raises StepUpFailed
         (an InvalidCredentials) unless password matches the active
-        user's current password."""
+        user's current password. Audit9 M2: failures share the
+        login per-account budget."""
         return self._verify_user_password(user_id, password)
+
+    # -- Audit9 M2: step-up password guessing lockout -------------------
+    # Every in-session password proof (step-up acts, MFA enrol /
+    # disable / regenerate, admin MFA reset) draws on ONE per-account
+    # failure budget in login_throttle under a stepup: key, with the
+    # login threshold/window/backoff. Route rate buckets differ per
+    # surface, so without this a stolen session could guess across
+    # surfaces far faster than the login throttle allows. Admission
+    # reserves an in-flight slot in login_inflight (BEGIN IMMEDIATE),
+    # so parallel guesses cannot burst past the threshold and two
+    # instances on one DB share the budget. Success clears the row;
+    # a locked account is refused (429) even with the right password
+    # until the lock expires, then exactly one probe is admitted.
+
+    def _stepup_key(self, user_id: int) -> str:
+        return hashlib.sha256(
+            f"stepup:{user_id}".encode("utf-8")).hexdigest()
+
+    def _admit_stepup(self, user_id: int, now: float) -> str:
+        """Reserve one proof attempt. Caller holds _lock."""
+        cfg = self.config
+        threshold = cfg.max_failed_attempts
+        key_hash = self._stepup_key(user_id)
+        reservation_id = uuid.uuid4().hex
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            self._conn.execute(
+                "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
+            row = self._conn.execute(
+                "SELECT failure_count, first_failure_at, locked_until"
+                " FROM login_throttle WHERE key_hash = ?",
+                (key_hash,)).fetchone()
+            if row is not None and row["locked_until"] > now:
+                raise RateLimited(row["locked_until"] - now)
+            failures = 0
+            if row is not None and not self._throttle_window_expired(
+                    row, threshold, now):
+                failures = row["failure_count"]
+            inflight = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM login_inflight"
+                " WHERE key_hash = ? AND expires_at > ?",
+                (key_hash, now)).fetchone()["c"]
+            if failures >= threshold:
+                if inflight >= 1:  # one probe after lock expiry
+                    raise RateLimited(1)
+            elif failures + inflight >= threshold:
+                raise RateLimited(1)
+            self._conn.execute(
+                "INSERT INTO login_inflight"
+                " (reservation_id, key_hash, expires_at)"
+                " VALUES (?, ?, ?)",
+                (reservation_id, key_hash, now + 180.0))
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        return reservation_id
+
+    def _finish_stepup(self, user_id: int, reservation_id: str,
+                       *, success: bool, now: float) -> None:
+        """Record outcome + release reservation. Caller holds _lock.
+        Outcome is written in the same transaction as the release, so
+        admission never sees a gap."""
+        cfg = self.config
+        threshold = cfg.max_failed_attempts
+        key_hash = self._stepup_key(user_id)
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            if success:
+                self._conn.execute(
+                    "DELETE FROM login_throttle WHERE key_hash = ?",
+                    (key_hash,))
+            else:
+                row = self._conn.execute(
+                    "SELECT failure_count, first_failure_at, locked_until"
+                    " FROM login_throttle WHERE key_hash = ?",
+                    (key_hash,)).fetchone()
+                if row is None or self._throttle_window_expired(
+                        row, threshold, now):
+                    count, first = 1, now
+                else:
+                    count = row["failure_count"] + 1
+                    first = row["first_failure_at"]
+                locked_until = 0.0
+                if count >= threshold:
+                    backoff = min(
+                        cfg.base_lockout_seconds
+                        * (2 ** (count - threshold)),
+                        cfg.max_lockout_seconds)
+                    locked_until = now + backoff
+                self._conn.execute(
+                    "INSERT INTO login_throttle"
+                    " (key_hash, failure_count, first_failure_at,"
+                    "  locked_until, updated_at) VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT(key_hash) DO UPDATE SET"
+                    "  failure_count = excluded.failure_count,"
+                    "  first_failure_at = excluded.first_failure_at,"
+                    "  locked_until = excluded.locked_until,"
+                    "  updated_at = excluded.updated_at",
+                    (key_hash, count, first, locked_until, now))
+            self._conn.execute(
+                "DELETE FROM login_inflight WHERE reservation_id = ?",
+                (reservation_id,))
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
 
     def _verify_user_password(self, user_id: int, password: str) -> dict:
         """Snapshot + scrypt verify outside the lock (Task 50 shape).
-        Raises StepUpFailed; returns the user row snapshot. Every
-        caller is an in-session password proof, never login."""
+        Raises StepUpFailed (or RateLimited, Audit9 M2); returns
+        the user row snapshot. Every caller is an in-session
+        password proof, never login."""
+        now = self._now()
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             snapshot = dict(row) if row is not None else None
-        if snapshot is None or not snapshot["is_active"] or not self._verify(
+            if snapshot is None or not snapshot["is_active"]:
+                # No account to protect; keep the plain refusal and do
+                # not mint throttle rows for arbitrary ids.
+                raise StepUpFailed()
+            if not isinstance(password, str) or not password:
+                # Missing proof is not a guess (an empty string can
+                # never be the password); refuse without spending
+                # the failure budget.
+                raise StepUpFailed()
+            reservation = self._admit_stepup(user_id, now)
+        try:
+            ok = self._verify(
                 password if isinstance(password, str) else "",
-                snapshot["password_hash"]):
+                snapshot["password_hash"])
+        except BaseException:
+            # ServerBusy etc: not a guess, release without counting.
+            with self._lock:
+                self._conn.execute(
+                    "DELETE FROM login_inflight"
+                    " WHERE reservation_id = ?", (reservation,))
+                self._conn.commit()
+            raise
+        with self._lock:
+            self._finish_stepup(user_id, reservation, success=ok,
+                                now=self._now())
+        if not ok:
             raise StepUpFailed()
         return snapshot
 

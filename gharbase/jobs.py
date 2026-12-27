@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     result_json     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_due ON jobs (status, run_at, id);
+CREATE INDEX IF NOT EXISTS idx_jobs_due_name ON jobs (status, name, run_at, id);
 CREATE TABLE IF NOT EXISTS schedules (
     name             TEXT PRIMARY KEY,
     job_name         TEXT    NOT NULL,
@@ -171,6 +172,15 @@ CREATE TABLE IF NOT EXISTS schedules (
     created_at       REAL    NOT NULL
 );
 """
+
+# Audit9 M1: inspection/claim paths must not materialise payload_json /
+# result_json (up to the 64 KiB cap each) for rows they do not return.
+# Only a claimed job (one row) and an explicit include_payload snapshot
+# fetch the JSON columns.
+_SNAPSHOT_COLS = ("id, name, status, attempts, max_retries, "
+                  "timeout_seconds, run_at, created_at, finished_at, "
+                  "last_error")
+_SNAPSHOT_COLS_WITH_PAYLOAD = _SNAPSHOT_COLS + ", payload_json, result_json"
 
 
 class JobError(ValueError):
@@ -614,8 +624,11 @@ class PersistentJobQueue:
             include_payload: bool = False) -> Optional[dict]:
         with self._lock:
             self._ensure_open()  # Audit6 L12: was raw ProgrammingError
+            cols = (_SNAPSHOT_COLS_WITH_PAYLOAD if include_payload
+                    else _SNAPSHOT_COLS)
             row = self._conn.execute(
-                "SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+                f"SELECT {cols} FROM jobs WHERE id=?",
+                (job_id,)).fetchone()
             return self._snapshot(row, include_payload) if row else None
 
     def dead_letter(self, *,
@@ -625,8 +638,10 @@ class PersistentJobQueue:
         and never rerun."""
         with self._lock:
             self._ensure_open()
+            cols = (_SNAPSHOT_COLS_WITH_PAYLOAD if include_payload
+                    else _SNAPSHOT_COLS)
             rows = self._conn.execute(
-                "SELECT * FROM jobs WHERE status='dead' "
+                f"SELECT {cols} FROM jobs WHERE status='dead' "
                 "ORDER BY finished_at, id").fetchall()
             return [self._snapshot(r, include_payload) for r in rows]
 
@@ -655,11 +670,12 @@ class PersistentJobQueue:
             self._ensure_open()
             if status is None:
                 rows = self._conn.execute(
-                    "SELECT * FROM jobs ORDER BY id DESC LIMIT ?",
+                    f"SELECT {_SNAPSHOT_COLS} FROM jobs "
+                    "ORDER BY id DESC LIMIT ?",
                     (limit,)).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT * FROM jobs WHERE status=? "
+                    f"SELECT {_SNAPSHOT_COLS} FROM jobs WHERE status=? "
                     "ORDER BY id DESC LIMIT ?", (status, limit)).fetchall()
             out = []
             for row in rows:
@@ -766,23 +782,55 @@ class PersistentJobQueue:
         incremented BEFORE the function runs, so a crash mid-job is
         recoverable with the attempt counted. Due jobs with no
         registered function stay queued (visible, not lost, not run)
-        and do not block registered jobs behind them."""
+        and do not block registered jobs behind them.
+
+        Audit9 M1: the candidate search is id/name only, filtered to
+        registered names in SQL with LIMIT 1. The old shape fetched
+        SELECT * (payload included) for EVERY due row on EVERY claim,
+        so process_due was quadratic in queue depth and unregistered
+        due jobs re-materialised all payloads on every poll forever.
+        Only the one claimed row's full record is fetched."""
         with self._lock:
             self._ensure_open()
-            rows = self._conn.execute(
-                "SELECT * FROM jobs WHERE status='queued' AND run_at <= ? "
-                "ORDER BY run_at, id", (now,)).fetchall()
+            if not self._registry:
+                return None
             if self.zombie_count() >= self._max_zombie_threads:
                 # Audit M4 anti-pile-up: hung jobs must not accumulate
                 # unbounded threads; start nothing new until a zombie
                 # exits. Queued jobs stay queued and visible.
                 return None
-            for row in rows:
-                if row["name"] not in self._registry:
-                    continue
-                if self._zombie_alive(row["id"]):
-                    # Never run a retry concurrently with its zombie.
-                    continue
+            with _PROCESS_ZOMBIES_LOCK:
+                zombie_ids = [jid for jid, t in self._zombies.items()
+                              if t.is_alive()]
+            names = sorted(self._registry)
+            name_ph = ",".join("?" * len(names))
+            sql = ("SELECT id FROM jobs WHERE status='queued' "
+                   "AND run_at <= ? AND name IN (" + name_ph + ")")
+            params: list = [now, *names]
+            if zombie_ids:
+                # Never run a retry concurrently with its zombie.
+                sql += (" AND id NOT IN ("
+                        + ",".join("?" * len(zombie_ids)) + ")")
+                params.extend(zombie_ids)
+            sql += " ORDER BY run_at, id LIMIT 1"
+            # The UPDATE is guarded on status='queued'; if another
+            # writer claimed the row between SELECT and UPDATE (the
+            # in-process lock makes this rare), pick the next one
+            # instead of giving up. Bounded: each retry excludes the
+            # row that was just lost.
+            lost: list[int] = []
+            for _ in range(16):
+                q = sql
+                qparams = list(params)
+                if lost:
+                    q = q.replace(
+                        " ORDER BY",
+                        " AND id NOT IN ("
+                        + ",".join("?" * len(lost)) + ") ORDER BY")
+                    qparams.extend(lost)
+                row = self._conn.execute(q, qparams).fetchone()
+                if row is None:
+                    return None
                 # Audit5 M3: only increment a genuinely integer
                 # attempts. Plain attempts+1 would let SQLite coerce
                 # a poisoned text 'x' to 1 and hide the poison from
@@ -798,6 +846,7 @@ class PersistentJobQueue:
                     return self._conn.execute(
                         "SELECT * FROM jobs WHERE id=?",
                         (row["id"],)).fetchone()
+                lost.append(row["id"])
             return None
 
     def _validate_claimed_row(self, job: sqlite3.Row,

@@ -147,12 +147,19 @@ canonical v33 tree, appended Wave 36 PASS 283-288 (Tasks 281
 and 282 uncounted, no PASS entries), and synced ledger/board
 to 236/10,000 with Blocked: 1. Audit8 is fully fixed there.
 Task 297 (Wave 38, uncounted routine merge) merged the Wave 37
-branches (Audit9 0C/0H/12M/18L open, 4-template batch to 54
+branches (Audit9 0C/0H/12M/18L, 4-template batch to 54
 templates, login-bounce UX fix, fuzzing round 4, gate re-check 4
-at 17 PASS / 7 OPEN, browser QA7) into this canonical v34 tree,
+at 17 PASS / 7 OPEN, browser QA7) into the canonical v34 tree,
 appended Wave 37 PASS 291-296 (Tasks 289 and 290 uncounted, no
 PASS entries), and synced ledger/board to 242/10,000 with
-Blocked: 1. Audit9 findings are open here.
+Blocked: 1. Task 305 (Wave 39, uncounted routine merge) merged
+the Wave 38 branches (Audit9 Mediums fixed Tasks 299-301,
+4-template batch to 58 templates, Padding Audit 3 Task 304)
+into this canonical v35 tree, appended Wave 38 PASS 299, 300,
+301, 303, 304 (Tasks 297, 298 and 302 uncounted, no PASS
+entries) plus 8 CORRECTION de-counts (Tasks 206, 215, 230,
+231, 254, 272, 278, 295), and synced ledger/board to
+239/10,000 with Blocked: 1. Audit9 Lows are open here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -241,7 +248,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (242/10,000, 0 users,
+- [x] Board block matches the ledger+books (239/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 297; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
