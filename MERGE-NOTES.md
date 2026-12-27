@@ -1,110 +1,107 @@
-# Merge v32 notes — Task 281 (Wave 36, 2026-12-28, UNCOUNTED)
+# Merge v33 notes — Task 289 (Wave 37, 2026-12-28, UNCOUNTED)
 
-Canonical v32 built from canonical v31
-(`wave35/task273-merge-v31/repo`, board 224/10,000, Blocked: 1),
-merging Wave 35 branches 275 Audit8 High+auth fix, 276 Audit8
-data Mediums, 277 Audit8 platform Mediums, 278 Audit8 re-audit,
-279 templates batch of four, 280 browser QA6. Branch trees
-275/276/277/280 were based on canonical v30; 279 was based on
-the Task 268 templates tree (42 templates); changed files 3-way
-merged vs those true bases. Routine merge, **uncounted** under
-the Task 120 padding-audit rule. Nothing pushed by this task
-(boss pushes); repo is LIVE at
+Canonical v33 built from canonical v32
+(`wave36/task281-merge-v32/repo`, board 230/10,000, Blocked: 1),
+merging Wave 36 branches 283 Audit8 Lows batch 1, 284 Audit8
+platform Lows, 285 Audit8 final re-audit, 286 templates batch
+of four, 287 Hindi guides 41-44, 288 load v8. Branch trees
+283/284/287/288 were based on canonical v31; 286 was based on
+the Task 279 templates tree (46 templates); changed files
+3-way merged vs those true bases. Routine merge, **uncounted**
+under the Task 120 padding-audit rule. Nothing pushed by this
+task (boss pushes); repo is LIVE at
 https://github.com/Kunal650/gharbase, CI green. Users 0,
-revenue ₹0, cost ₹0. v2-v31 notes alongside.
+revenue ₹0, cost ₹0. v2-v32 notes alongside.
 
 ## Board (generated, not typed)
 
-**230 / 10,000 tasks passed (2.3%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 9** — ledger 449 entries, head
-`620cfe6229ba`. Wave 35 Tasks 275-280 appended ASSIGNED+PASS via
-`ledger.append_entry` from `WAVE35-REPORT.md` boss verdicts (date
-2026-12-28 IST): 224 + 6 = 230. Tasks 273 (merge v31) and 274
+**236 / 10,000 tasks passed (2.36%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 9** — ledger 461 entries, head
+`b266d2dd8b4d`. Wave 36 Tasks 283-288 appended ASSIGNED+PASS via
+`ledger.append_entry` from `WAVE36-REPORT.md` boss verdicts (date
+2026-12-28 IST): 230 + 6 = 236. Tasks 281 (merge v32) and 282
 (clean-clone) uncounted, no PASS entries. BOARD/LEDGER/
 OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Audit8 High + auth Medium (275): quadratic `_REAL_RE` CSV
-  regex made linear (>64-char signed tokens formula-classified
-  without scanning); step-up (acting admin's own password) now
-  also covers backup restore-from-upload (`X-Admin-Password`
-  header, checked before the body is read), restore-by-name,
-  backup download (header + rate bucket), webhook create and
-  url/scope-change or re-enable, and table-permission widening.
-  Narrowing, rename-only and disable stay session-only. All six
-  SDKs accept `admin_password`/`adminPassword` for permissions
-  and webhook create/update. **Breaking:** API callers must send
-  it for those acts. Hindi guide 37 synced at merge (guide 03
-  was synced in the branch).
-- Audit8 data Mediums (276): M1-M7 fixed — linear
-  `instr(lower())` contains/search, bounded-chunk `insert_many`
-  with cumulative quota checks, fixed indexed/searchable quota
-  entry charges (guide 34 synced at merge), hidden `truncated`
-  column no longer leaks via SSE stub, wide-sort cursors usable
-  (256 KiB cap), page byte budget charges real JSON escaping,
-  shrink credits the most recent grower first (`gb_charge` seq).
-- Audit8 platform Mediums (277): M1-M7 fixed — backup-verify
-  trie walk, case/Windows-variant secret/runtime paths refused
-  consistently, ledger/open-books append runs the runtime board
-  fold before writing (board-rejected entries refused, not
-  bricking), webhook `is_public_ip` refuses site-local/ORCHID
-  and other non-global ranges, JS SSE reconnect budget resets
-  only on a stable connection, webhook outbox stored
-  `payload_bytes`, scanner+board secret-shape mirrors widened.
-  **Audit8 High and all 15 Mediums are now fixed in canonical;
-  the 19 Lows stay open** (Wave 36 Tasks 283-284).
-- Audit8 re-audit (278): merged as
-  `docs/audits/AUDIT8-REAUDIT.md` — v30 snapshot, all 35 open
-  there, 0/16 High+Medium verified at snapshot (moving target).
-  Kept historical; the fixes above supersede it.
-- Templates batch of four (279): curtain-shop, carpet-shop,
-  helmet-shop-safe, musical-shop-safe — 46 templates total, no
+- Audit8 Lows batch 1 (283): data L1-L6 fixed — quote-aware CSV
+  formula scan (benign `"a,=b"` allowed, cross-delimiter formula
+  shapes still refused), `search_hi` identical-filter dedupe +
+  id-equality budget narrowing, bounded SSE topic sequence ids,
+  `AUTOINCREMENT` row ids on new tables (existing tables keep
+  plain INTEGER PRIMARY KEY until recreated), sparse CSV preview
+  plan rows, `.md` uploads (direct and inside zip) get the
+  `.txt` formula scan. Auth L1/L2 were already fixed in Task 275
+  (canonical v32), not duplicated.
+- Audit8 platform Lows (284): L1-L11 fixed — scanner exemption
+  tracking by exact value, nested symlinked dirs scanned
+  (cycles reported), `tests/../` exemption path normalised,
+  hex-padding mobile exemption narrowed to hash lengths;
+  RecursionError contained in scheduler, hooks and the Python
+  SDK JSON boundaries; jobs/hooks/webhook shape validation
+  typed; backup-copy never-overwrite placement + 0600
+  tightening; board cache singleflight; retention ignores
+  future-dated plants; Python SDK upload cap + `iter_rows`
+  page bound; decisions migrate via unpredictable temp,
+  symlinked path refused. **Audit8 is now fully fixed in
+  canonical (1 High + 15 Mediums at v32, 19 Lows at v33).**
+- Audit8 final re-audit (285): merged as
+  `docs/audits/AUDIT8-FINAL-REAUDIT.md` — v31 snapshot, all 35
+  open there, High+Medium branches verified 16/16, Lows
+  batches still parallel then. Kept historical; v32/v33
+  supersede it.
+- Templates batch of four (286): tile-shop, plywood-shop,
+  glass-shop-safe, crockery-shop — 50 templates total, no
   customer table in any of them (orders by code only; no
-  customer name, phone, address, home-layout/measurement, head
-  measurement, health, vehicle-number or instrument
-  serial-number record by design), Hindi guides, fake labelled
+  customer name, phone, address, home-layout/measurement or
+  event/guest record by design), Hindi guides, fake labelled
   seed.
-- Browser QA6 (280): merged as `tools/browser-qa/qa_browser6.py`
-  + `REPORT-task280.md` — all six masked `askSecret` sites on
-  pristine v30, 34/34, no native `window.prompt`. Known UX kept
-  honest: wrong step-up password bounces to `#/login` while the
-  session is alive (Task 271 finding).
-- Conflicts: none. Every changed file 3-way merged clean
-  (including `gharbase/app.py` across 275/276/277 and
-  `sdk/js/src/index.js` across 275/277); `CHANGELOG.md` Wave 35
-  sections 275-280 unified by hand, with merge-written sections
-  for 278/280 following the earlier re-audit/browser-QA pattern.
-- Merge fixes (no check weakened): `qa_browser6.py`'s fake QA
-  password split-joined (scanner shape, like `qa_browser5.py`);
-  `qa_browser.py` harness now answers the Task 275 masked
-  step-up dialog on webhook create (it failed 2 checks + crashed
-  on the secret-reveal click before this; product behaviour is
-  the intended refusal). QA/demo artefacts cleaned (chrome
-  profile, screenshots, results, demo-data, `__pycache__`).
+- Hindi guides 41-44 (287): step-up extension, spreadsheet-
+  formula safety, templates, Audit8 transparency; guides
+  41/42/43/44 merge-pending wording synced at merge (step-up
+  extension and formula fix canonical since v32, templates
+  50, Audit8 fully fixed), guide 37 points to guide 41.
+- Load v8 (288): merged as `tools/load-v8/` (harness, report,
+  results) — measured on canonical v31: 1,498 phased requests
+  per run, 0 connection errors, zero 5xx, CSV/search/quota
+  shapes exact; the Audit8 High was still live in v31 then
+  (bounded probe), fixed in v32. Shared-VM absolutes not
+  quotable.
+- Conflicts (2): `tools/scanner.py` — kept Task 277's Audit8
+  M7 joined-variant + base64 cross-line scan, with Task 284's
+  exact-value suppression (`seen_exact`, hashed) instead of
+  redaction-keyed suppression, and both import sets
+  (base64/binascii/hashlib); `docs/hi/37-step-up-password.md`
+  — union of the v32 Audit8-extension line and guide-41
+  pointer. `CHANGELOG.md` Wave 36 sections 283-288 unified by
+  hand, with merge-written sections for 285/288 following the
+  earlier re-audit/load pattern.
+- Merge fix (no check weakened): stale board counts in
+  `docs/hi/15-faq.md` and `docs/contributing/README.md`
+  230→236 (app suite caught the FAQ one:
+  `test_l17_faq_matches_board`); QA/demo artefacts cleaned
+  (chrome profile, screenshots, results, demo-data,
+  `__pycache__`).
 - README/LAUNCH-GATE/VERSIONING/SECURITY/release/contributing/
-  FAQ synced 224→230, templates 42→46, Audit8 High+Mediums
-  fixed / 19 Lows open stated honestly. README board caveat
-  corrected to boss PASS entries through Task 280 (it still said
-  Task 264 in v31).
+  FAQ synced 230→236, templates 46→50, guides to 44, Audit8
+  fully fixed stated honestly.
 
 ## Suites (all run locally on the final tree)
 
-- App **1224/1224 OK** (first run 1223/1224: one timing test,
-  `test_m3_fifo_and_oversized_doc_refused_fast`, 2.82 s vs 2.0 s
-  while the scanner ran concurrently — my parallel load, not a
-  product failure; that test passed alone immediately and the
-  full suite re-ran quiet to 1224/1224) · dashboard static ALL
-  PASSED · live QA **239/239**
+- App **1267 tests: 1 failure on first full run**
+  (`test_l17_faq_matches_board`, stale 230 in FAQ — merge fix
+  above; that test re-ran green immediately; the other 1266
+  passed in the same run) · dashboard static ALL PASSED ·
+  live QA **239/239**
 - Tools **134/134** · pilot **11/11** + demo PASS + rehearsal all
   segments PASS
-- Python SDK **52/52** · JS SDK **68 pass / 0 fail** (Task 277
-  added 2) · conformance **Python 83/83, JS 82/82**
+- Python SDK **52/52** · JS SDK **68 pass / 0 fail** ·
+  conformance **Python 83/83, JS 82/82**
 - Dart **126/126** · Go **127/127** · PHP **129/129** · Ruby
   **120/120** (all compile owed, no toolchains on this machine)
-- Browser click-through re-run on v32: **35/35 + 44/44 + 34/34**
-  (browser1 after the harness step-up fix above)
-- Templates **ALL VALID (46)** · claims **0 forbidden in 209
+- Browser click-through re-run on v33: **35/35 + 44/44 + 34/34**
+- Templates **ALL VALID (50)** · claims **0 forbidden in 220
   docs** (re-checked after these notes)
 - `generate_public --verify/--check` OK · `build_public
   --verify/--check` OK · open-books ₹0/₹0/0 · decisions 10 OK
@@ -115,4 +112,4 @@ OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 Launch gate not fully passed — IP India check, dedicated
 contact/conduct emails, phone/screen-reader, boss clean-clone of
 final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 17/24). Audit8 Lows (19) open (Wave 36 Tasks 283-284).
+(gate 17/24).

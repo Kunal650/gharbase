@@ -22,6 +22,85 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 36 — Audit8 Lows batch 1 (Task 283, 2026-12-28)
+
+### Security
+- Audit8 data Lows L1-L6 fixed: quote-aware CSV
+  formula scan (benign `"a,=b"` allowed, cross-delimiter formula
+  shapes still refused), `search_hi` identical-filter dedupe +
+  id-equality budget narrowing, bounded SSE topic sequence ids,
+  `AUTOINCREMENT` row ids on new tables (existing tables keep
+  plain INTEGER PRIMARY KEY until recreated), sparse CSV preview
+  plan rows, and `.md` uploads (direct and inside zip) get the
+  `.txt` formula scan. Audit8 auth L1/L2 were already fixed in
+  Task 275 (canonical v32) and are not duplicated here.
+
+## Wave 36 — Audit8 platform Lows (Task 284, 2026-12-28)
+
+### Security
+- Audit8 platform Lows L1-L11 fixed: scanner exemption tracking by exact value, nested
+  symlinked dirs scanned (cycles reported), `tests/../` exemption
+  path normalised, hex-padding mobile exemption narrowed to hash
+  lengths; RecursionError contained in scheduler listing/tick
+  (poisoned schedule disabled once), hooks dispatch, and the Python
+  SDK JSON boundaries; jobs `process_due` finite-clock check,
+  shared-subdict DAG payload bound, non-string payload keys refused;
+  hooks `flush` timeout validation, unhashable unregister,
+  fractional/negative depth fails closed; webhook delivery listing
+  typed limit + poisoned timestamps render as null; backup-copy
+  already-present permissions tightened to 0600, uppercase suffix
+  retention, never-overwrite link/O_EXCL placement; board cache
+  singleflight; scheduler shape validation typed; manual-backup and
+  report retention ignore future-dated plants (name-stamp order);
+  Python SDK upload cap (default 10 MiB, checked before reading) and
+  `iter_rows` page bound; decisions migrate via unpredictable temp,
+  symlinked path refused. Audit8 High/Mediums and auth/data Lows are
+  sibling tasks; nothing here unblocks the launch gate.
+
+## Wave 36 — Audit8 final re-audit (Task 285, 2026-12-28)
+
+### Security
+- Final re-audit snapshot on canonical v31, merged as
+  `docs/audits/AUDIT8-FINAL-REAUDIT.md`: all 35 Audit8 findings
+  open in v31; High+Medium fix branches 275-277 re-run and
+  verified 16/16; Lows batches 283/284 still parallel then.
+  Kept historical; v32 (High+Mediums) and v33 (Lows) supersede
+  it — Audit8 is fully fixed in canonical v33.
+
+## Wave 36 — templates batch of four (Task 286, 2026-12-28)
+
+### Added
+
+- Tile-shop, plywood-shop, glass-shop-safe and
+  crockery-shop templates (Task 286), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — fifty templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, home-layout/measurement or
+  event/guest record by design); supplier phone, stock and
+  orders stay admin-only, and none sends reminders.
+
+## Wave 36 — Hindi guides 41-44 (Task 287, 2026-12-28)
+
+### Added
+- Hindi guides 41-44 (`docs/hi/`): step-up extension
+  (restore/download/webhook/permission-widening), spreadsheet-
+  formula safety incl. the Audit8 High and its fix, templates
+  (50 at v33; guide synced at merge), and Audit8 transparency
+  (0C/1H/15M/19L; all fixed in canonical by v33, gate still
+  17/24). Index rows added; guide 37 now points to guide 41.
+  Docs only, no code change.
+
+## Wave 36 — Load v8 (Task 288, 2026-12-28)
+
+### Added
+- Load v8 harness + results in `tools/load-v8/`, measured on
+  canonical v31: 1,498 phased requests per run, 0 connection
+  errors, zero 5xx; CSV preview/import/export, search and
+  quota shapes exact. Honest finding kept: the Audit8 High was
+  still live in v31 then (bounded probe, superlinear shape);
+  fixed in canonical v32. Shared-VM absolutes not quotable.
+
 ## Wave 35 — Audit8 High + auth Medium (Task 275, 2026-12-28)
 
 ### Security

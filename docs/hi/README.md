@@ -62,6 +62,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [38-search-budget.md](38-search-budget.md) | हिंदी खोज की आकार-सीमा — बड़ी खोज साफ़ मना, आधी नहीं |
 | [39-launch-gate.md](39-launch-gate.md) | Launch gate — अभी क्यों रुका है, क्या बाकी है |
 | [40-audit7-pardarshita.md](40-audit7-pardarshita.md) | सातवीं सुरक्षा जाँच (Audit7) — क्या मिला, क्या ठीक हुआ |
+| [41-step-up-vistar.md](41-step-up-vistar.md) | Step-up का विस्तार — restore, download, webhook, अनुमति बढ़ाना |
+| [42-formula-suraksha.md](42-formula-suraksha.md) | Spreadsheet formula सुरक्षा — CSV आते-जाते एक ही नियम |
+| [43-templates-42.md](43-templates-42.md) | Templates अब 50 — कौन-सा चुनें, क्या नहीं मिलेगा |
+| [44-audit8-pardarshita.md](44-audit8-pardarshita.md) | आठवीं सुरक्षा जाँच (Audit8) — क्या मिला, क्या बाकी है |
 
 ## भाषा और ईमानदारी का नियम
 

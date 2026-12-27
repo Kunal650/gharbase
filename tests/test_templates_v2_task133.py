@@ -259,6 +259,27 @@ EXPECTED_RELATIONS = {
         ("music_stock", "item_id", "music_items"),
         ("music_stock", "supplier_id", "music_suppliers"),
         ("music_jobs", "item_id", "music_items")},
+    # Task 286 additions.
+    "tile-shop": {
+        ("tile_items", "category_id", "tile_categories"),
+        ("tile_stock", "item_id", "tile_items"),
+        ("tile_stock", "supplier_id", "tile_suppliers"),
+        ("tile_jobs", "item_id", "tile_items")},
+    "plywood-shop": {
+        ("ply_items", "category_id", "ply_categories"),
+        ("ply_stock", "item_id", "ply_items"),
+        ("ply_stock", "supplier_id", "ply_suppliers"),
+        ("ply_jobs", "item_id", "ply_items")},
+    "glass-shop-safe": {
+        ("glass_items", "category_id", "glass_categories"),
+        ("glass_stock", "item_id", "glass_items"),
+        ("glass_stock", "supplier_id", "glass_suppliers"),
+        ("glass_jobs", "item_id", "glass_items")},
+    "crockery-shop": {
+        ("crock_items", "category_id", "crock_categories"),
+        ("crock_stock", "item_id", "crock_items"),
+        ("crock_stock", "supplier_id", "crock_suppliers"),
+        ("crock_jobs", "item_id", "crock_items")},
 }
 
 

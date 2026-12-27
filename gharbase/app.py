@@ -659,6 +659,10 @@ class GharBaseApp:
         self._board_cache_lock = threading.Lock()
         self._board_cache_key = None
         self._board_cache_value: dict | None = None
+        # Audit8 L7: singleflight -- one fold at a time; concurrent
+        # readers after a source change wait and then take the
+        # cached value instead of every one refolding + reverifying.
+        self._board_fold_lock = threading.Lock()
         # Operator/test overrides for rate-limit presets, per surface.
         self.rate_rules = dict(rate_rules or {})
         self._closed = False
@@ -810,11 +814,27 @@ class GharBaseApp:
             if self._board_cache_value is not None \
                     and key == self._board_cache_key:
                 return _copy.deepcopy(self._board_cache_value)
-        value = build_board(self.public_dir)  # outside the lock (M6)
+        # Audit8 L7 singleflight: cache hits never wait; on a miss
+        # exactly one reader folds (outside the cache lock, M6) and
+        # the rest re-check the cache once it lands. A reader whose
+        # key differs (source changed again mid-fold) folds next,
+        # sequentially -- folds never run in parallel.
+        # Lazily create the fold lock under the cache lock so an
+        # app object built without __init__ (tests) still works.
         with self._board_cache_lock:
-            self._board_cache_value = value
-            self._board_cache_key = key
-            return _copy.deepcopy(value)
+            fold_lock = getattr(self, "_board_fold_lock", None)
+            if fold_lock is None:
+                fold_lock = self._board_fold_lock = threading.Lock()
+        with fold_lock:
+            with self._board_cache_lock:
+                if self._board_cache_value is not None \
+                        and key == self._board_cache_key:
+                    return _copy.deepcopy(self._board_cache_value)
+            value = build_board(self.public_dir)
+            with self._board_cache_lock:
+                self._board_cache_value = value
+                self._board_cache_key = key
+                return _copy.deepcopy(value)
 
     def public_doc(self, filename: str) -> bytes | None:
         """Verified public doc bytes, or None (Audit5 M2).
@@ -1097,11 +1117,32 @@ class GharBaseApp:
         # Audit3: a scheduled run must never prune manual/safety
         # backups; the manual newest-20 cap applies only when a
         # manual backup is created, and safety files are excluded.
-        made = [] if (scheduled or safety) else sorted(
-            q for q in self.backups_dir.glob("gharbase-backup-*.zip")
-            if not _SCHEDULED_BACKUP_NAME_RE.match(q.name)
-            and not _SAFETY_BACKUP_NAME_RE.match(q.name))
-        for old in made[:-20]:
+        # Audit8 L9: same trust rules as scheduled retention --
+        # only own-pattern regular files, ordered by the name
+        # timestamp, and future-dated files (planted
+        # gharbase-backup-9999...zip, or future mtime) neither count
+        # toward the newest 20 nor get pruned, so they cannot
+        # displace legitimate backups. The just-made file is kept
+        # within the 20 even under clock skew.
+        made = []
+        if not (scheduled or safety):
+            horizon = datetime.now(timezone.utc) + timedelta(days=2)
+            horizon_stamp = horizon.strftime("%Y%m%d")
+            for q in self.backups_dir.glob("gharbase-backup-*.zip"):
+                if _SCHEDULED_BACKUP_NAME_RE.match(q.name) \
+                        or _SAFETY_BACKUP_NAME_RE.match(q.name) \
+                        or not _BACKUP_NAME_RE.match(q.name) \
+                        or q.is_symlink() or not q.is_file():
+                    continue
+                stamp = q.name[len("gharbase-backup-"):-len(".zip")]
+                if q.name != name and (
+                        stamp[:8] > horizon_stamp
+                        or q.stat().st_mtime > horizon.timestamp()):
+                    continue
+                made.append(q)
+            made.sort(key=lambda q: q.name)
+            made.sort(key=lambda q: q.name == name)
+        for old in made[:-20] if len(made) > 20 else []:
             try:
                 old.unlink()
                 manual_pruned += 1

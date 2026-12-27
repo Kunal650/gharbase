@@ -99,6 +99,7 @@ import copy
 import itertools
 import json
 import logging
+import math
 import queue
 import re
 import threading
@@ -241,6 +242,9 @@ class HookRegistry:
         sentinel queued behind any pending events makes the worker
         exit after recording them skipped_unregistered, so
         register/unregister cycles cannot leak threads/queues."""
+        # Audit8 L4: unhashable name was a raw TypeError.
+        if not isinstance(name, str):
+            return False
         with self._lock:
             removed = self._hooks.pop(name, None) is not None
             if removed:
@@ -285,12 +289,17 @@ class HookRegistry:
         if event not in EVENTS or not isinstance(row, dict) \
                 or not isinstance(table, str):
             return []
-        try:
-            explicit = int(depth) if depth is not None else 0
-        except (TypeError, ValueError):
-            explicit = 1  # unparseable token: fail closed, do not run
-        if isinstance(depth, bool):
+        # Audit8 L4: only a real int >= 0 is a depth token.
+        # Fractional (0.9 truncated to 0 and RAN), negative, bool and
+        # unparseable tokens all fail closed like bad tokens already
+        # did -- dispatch itself still never raises.
+        if depth is None:
+            explicit = 0
+        elif isinstance(depth, bool) or not isinstance(depth, int) \
+                or depth < 0:
             explicit = 1
+        else:
+            explicit = depth
         effective_depth = max(self._depth_var.get(), explicit, 0)
         with self._lock:
             matching = [h for h in self._hooks.values()
@@ -381,6 +390,12 @@ class HookRegistry:
     def flush(self, timeout: float = 10.0) -> bool:
         """Wait until queued hooks finish (tests/shutdown). True if
         drained within timeout. Never called on the request path."""
+        # Audit8 L4: flush(NaN) never returned (deadline arithmetic
+        # with NaN); inf/negative/non-number likewise refuse cleanly.
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not math.isfinite(timeout) or timeout < 0:
+            raise HookError("flush timeout must be a finite number >= 0")
         deadline = time.monotonic() + timeout
         with self._flush_cond:
             while self._unfinished > 0:
@@ -397,7 +412,9 @@ class HookRegistry:
         try:
             size = len(json.dumps(row, ensure_ascii=False,
                                   default=str).encode("utf-8"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
+            # Audit8 L2: a 60,000-deep row dict broke dispatch's
+            # never-raises contract; it truncates like oversized.
             size = MAX_EVENT_BYTES + 1
         if size > MAX_EVENT_BYTES:
             payload_row = {"id": row.get("id")}

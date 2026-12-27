@@ -24,8 +24,11 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# Audit8 L6: case-insensitive -- a copied "...ZIP" was accepted as a
+# source but never matched retention, so keep was not honoured.
 _COPY_NAME_RE = re.compile(
-    r"^gharbase-backup-(scheduled-)?([0-9TZ.\-]+)\.(zip|gbenc)\Z")
+    r"^gharbase-backup-(scheduled-)?([0-9TZ.\-]+)\.(zip|gbenc)\Z",
+    re.IGNORECASE)
 _ALLOWED_SUFFIXES = (".zip", ".gbenc")
 
 
@@ -148,6 +151,19 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
     if final.is_file():
         if _sha256(final) == src_hash:
             already = True
+            # Audit8 L6: an already-present copy kept whatever loose
+            # mode it had (0644 = world-readable plain backup).
+            # Tighten it like a fresh copy; refuse loudly if we cannot.
+            try:
+                os.chmod(final, 0o600)
+            except OSError as exc:
+                raise BackupCopyError(
+                    "Copy pehle se maujood hai par uski permission "
+                    f"private (0600) nahi ho payi: {exc} — plain "
+                    "backup dusre users ko dikh sakta hai, khud "
+                    "permission theek kijiye.",
+                    f"Existing copy permissions could not be "
+                    f"tightened: {exc}") from exc
         else:
             raise BackupCopyError(
                 f"दूसरे folder में '{src.name}' नाम की अलग file "
@@ -174,7 +190,45 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
                     "है। USB/disk जाँचकर फिर कोशिश कीजिए।",
                     "Hash mismatch after copy; copy removed.")
             os.chmod(tmp, 0o600)
-            os.replace(tmp, final)
+            # Audit8 L6: never-overwrite placement. os.replace would
+            # silently overwrite a different file that appeared at
+            # the destination after the exists-check. Hard-link is
+            # atomic and fails if the name was taken; filesystems
+            # without hard links (FAT/exFAT USB) fall back to an
+            # O_EXCL copy, which also cannot overwrite.
+            try:
+                os.link(tmp, final)
+            except FileExistsError:
+                if final.is_file() and not final.is_symlink() \
+                        and _sha256(final) == src_hash:
+                    os.chmod(final, 0o600)
+                    already = True
+                else:
+                    raise BackupCopyError(
+                        f"Dusre folder mein '{src.name}' naam ki "
+                        "alag file aa gayi hai — use mitakar upar "
+                        "nahi likha gaya. Asli backup surakshit hai.",
+                        "A different file appeared at destination; "
+                        "refusing to overwrite.")
+            except OSError:
+                fd2 = os.open(final, os.O_WRONLY | os.O_CREAT
+                              | os.O_EXCL, 0o600)
+                try:
+                    with os.fdopen(fd2, "wb") as out2, \
+                            open(tmp, "rb") as inp2:
+                        shutil.copyfileobj(inp2, out2, 1024 * 1024)
+                        out2.flush()
+                        os.fsync(out2.fileno())
+                except BaseException:
+                    final.unlink(missing_ok=True)
+                    raise
+                if _sha256(final) != src_hash:
+                    final.unlink(missing_ok=True)
+                    raise BackupCopyError(
+                        "Copy ke baad hash nahi mila — copy hata di "
+                        "gayi. Asli backup surakshit hai.",
+                        "Hash mismatch after copy; copy removed.")
+            tmp.unlink(missing_ok=True)
         except BackupCopyError:
             tmp.unlink(missing_ok=True)
             raise

@@ -1574,7 +1574,12 @@ class TableAPI:
                 # missing table; reserved names fail identifier checks.
                 self._load_table(col.references, self._conn)
         col_ddl = [
-            '"id" INTEGER PRIMARY KEY',
+            # Audit8 data-L4: AUTOINCREMENT so a deleted highest
+            # row's id is never reused by a different owner's row.
+            # Tables created before this keep plain INTEGER PRIMARY
+            # KEY (SQLite cannot alter it in place); recreate the
+            # table to gain the guarantee.
+            '"id" INTEGER PRIMARY KEY AUTOINCREMENT',
             '"owner_id" TEXT NOT NULL',
         ]
         for col in cols:
@@ -1940,6 +1945,21 @@ class TableAPI:
             raise ValidationError("pass either offset or cursor, not both")
         if filters is not None:
             filters = list(filters)
+            # Audit8 data-L2: identical search_hi filters are
+            # AND-idempotent; drop repeats so the column is
+            # folded (and budget-charged) once, not per copy.
+            seen_hi: set = set()
+            deduped = []
+            for f in filters:
+                if (isinstance(f, (tuple, list)) and len(f) == 3
+                        and f[1] == "search_hi"
+                        and isinstance(f[2], str)):
+                    key = (f[0], f[2])
+                    if key in seen_hi:
+                        continue
+                    seen_hi.add(key)
+                deduped.append(f)
+            filters = deduped
         with self._read_snapshot() as conn:
             meta = self._load_table(name, conn)
             self._check_rule(meta, actor, "read")
@@ -1954,6 +1974,9 @@ class TableAPI:
             # Audit3 S-1 / Task 140: cap the visible-row set search_hi
             # may work over. Folded-index columns get the higher cap;
             # any fallback folded-scan filter keeps the lower one.
+            # Identical search_hi filters were deduped above;
+            # distinct terms on one column genuinely fold it
+            # once per term, so charge per remaining occurrence.
             hi_cols = [f[0] for f in (filters or [])
                        if isinstance(f, (tuple, list)) and len(f) == 3
                        and f[1] == "search_hi"]
@@ -1977,6 +2000,16 @@ class TableAPI:
                 # the pathological shape it refuses. Only rows the
                 # owner clause allows are counted -- another owner's
                 # big text neither slows nor blocks this actor.
+                # Audit8 data-L2: a cheap id equality narrows the
+                # rows the fallback can match, so charge only
+                # those rows instead of the whole column.
+                budget_where, budget_params = owner_where, list(
+                    owner_params)
+                for f in (filters or []):
+                    if (isinstance(f, (tuple, list)) and len(f) == 3
+                            and f[0] == "id" and f[1] == "eq"):
+                        budget_where += ' AND "id" = ?'
+                        budget_params.append(f[2])
                 fallback_bytes = 0
                 for c in hi_cols:
                     if self._hindi_index_ready(conn, meta, c):
@@ -1984,8 +2017,8 @@ class TableAPI:
                     fallback_bytes += conn.execute(
                         f"SELECT COALESCE(SUM(LENGTH(CAST("
                         f"{_quote(c)} AS BLOB))), 0) "
-                        f"FROM {_quote(name)} WHERE {owner_where}",
-                        owner_params).fetchone()[0]
+                        f"FROM {_quote(name)} WHERE {budget_where}",
+                        budget_params).fetchone()[0]
                 if fallback_bytes > MAX_SEARCH_HI_FALLBACK_BYTES:
                     raise ValidationError(
                         "search_hi: is column ka text bahut bada hai "

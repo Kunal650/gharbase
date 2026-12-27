@@ -47,6 +47,15 @@ _MAX_LIMIT = 100  # Task 12 hard clamp
 DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 #: Default cap for one buffered SSE line/event (Audit4 M6).
 DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024
+#: Default cap for one upload body (Audit8 L10). Matches the server
+#: per-file default (10 MiB); raise it only if the server was
+#: configured with a larger max_file_bytes. Checked BEFORE reading
+#: the whole file into memory.
+DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+#: Default iter_rows page bound (Audit8 L10): a server returning
+#: ever-incrementing cursors must not loop forever. Pass
+#: max_pages=None explicitly for an unbounded iteration.
+DEFAULT_MAX_PAGES = 10_000
 #: Server SSE ``retry:`` hints are clamped into this range (M4).
 SSE_RETRY_MIN_MS = 250
 SSE_RETRY_MAX_MS = 30_000
@@ -285,7 +294,8 @@ class GharBaseClient:
                  api_key: Optional[str] = None,
                  language: str = "hi",
                  max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
-                 max_sse_event_bytes: int = DEFAULT_MAX_SSE_EVENT_BYTES):
+                 max_sse_event_bytes: int = DEFAULT_MAX_SSE_EVENT_BYTES,
+                 max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES):
         # Audit4 M3: origin only, http loopback-only, no userinfo
         # ever stored (so repr/errors cannot leak it).
         self.base_url, self._scheme, self._host = _parse_base_url(base_url)
@@ -294,6 +304,8 @@ class GharBaseClient:
             max_response_bytes, "max_response_bytes")
         self.max_sse_event_bytes = _check_cap(
             max_sse_event_bytes, "max_sse_event_bytes")
+        self.max_upload_bytes = _check_cap(
+            max_upload_bytes, "max_upload_bytes")
         if not isinstance(session_cookie, str) \
                 or not _COOKIE_NAME_RE.match(session_cookie):
             raise ValidationError(
@@ -623,7 +635,9 @@ class GharBaseClient:
         try:
             payload = json.loads(raw.decode("utf-8"))
             error = payload.get("error") if isinstance(payload, dict) else {}
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError,
+                RecursionError):
+            # Audit8 L2: deeply nested envelope, not a raw crash.
             error = {}
         return error_from_envelope(
             status, error, retry_after=self._retry_after(headers))
@@ -672,10 +686,10 @@ class GharBaseClient:
                 # Audit4 L12: NaN/Infinity are not valid JSON.
                 data = json.dumps(body, ensure_ascii=False,
                                   allow_nan=False).encode("utf-8")
-            except ValueError as exc:
+            except (ValueError, RecursionError) as exc:
                 raise ValidationError(
-                    "Body me NaN/Infinity nahi chalega / "
-                    "NaN/Infinity are not valid JSON") from exc
+                    "Body JSON me nahi badla (NaN/Infinity ya bahut "
+                    "gehra nesting) / body is not JSON-safe") from exc
             headers["Content-Type"] = "application/json; charset=utf-8"
         request = urllib.request.Request(url, data=data, headers=headers,
                                          method=method)
@@ -690,7 +704,9 @@ class GharBaseClient:
                                       retry_after=self._retry_after(response.headers))
         try:
             payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError,
+                RecursionError) as exc:
+            # Audit8 L2: deep nesting is a protocol error, typed.
             if status >= 400:
                 raise error_from_envelope(
                     status, {}, retry_after=self._retry_after(response.headers)) from exc
@@ -954,7 +970,7 @@ class GharBaseClient:
                 # Audit4 L12: NaN/Infinity dump as invalid JSON.
                 encoded = json.dumps(value, ensure_ascii=False,
                                      allow_nan=False)
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, RecursionError) as exc:
                 raise ValidationError(
                     f"Filter value JSON me nahi badla / not JSON-safe: "
                     f"{value!r}") from exc
@@ -963,20 +979,42 @@ class GharBaseClient:
             "GET", f"/api/v1/tables/{table}/rows", params=params)
 
     def iter_rows(self, table: str, *, page_size: int = 100,
+                  max_pages: Optional[int] = DEFAULT_MAX_PAGES,
                   **kwargs) -> Iterator[dict]:
         """Yield every matching row, paging automatically (keyset cursor
-        when the server provides one, offset fallback for old servers)."""
+        when the server provides one, offset fallback for old servers).
+
+        Audit8 L10: bounded by ``max_pages`` (default 10,000 pages;
+        pass None explicitly for unbounded) so a buggy/hostile server
+        returning ever-incrementing cursors cannot loop forever."""
+        if max_pages is not None and (isinstance(max_pages, bool)
+                                      or not isinstance(max_pages, int)
+                                      or max_pages < 1):
+            raise ValidationError(
+                "max_pages positive int ya None hona chahiye / "
+                "max_pages must be a positive int or None")
         offset = kwargs.pop("offset", 0)
         cursor = kwargs.pop("cursor", None)
         seen_cursors = set()
+        pages = 0
         while True:
+            if max_pages is not None and pages >= max_pages:
+                raise ProtocolError(
+                    f"iter_rows {max_pages} pages se aage gaya / "
+                    "pagination page bound exceeded (max_pages)")
+            pages += 1
             page = self.list_rows(table, limit=page_size, offset=offset,
                                   cursor=cursor, **kwargs)
-            rows = page.get("rows", []) if isinstance(page, dict) else []
+            if not isinstance(page, dict) \
+                    or not isinstance(page.get("rows", []), list):
+                raise ProtocolError(
+                    "Server ka page shape sahi nahi hai / "
+                    "malformed rows page")
+            rows = page.get("rows", [])
             yield from rows
             if not rows:
                 return
-            cursor = page.get("next_cursor") if isinstance(page, dict) else None
+            cursor = page.get("next_cursor")
             if cursor:
                 # Audit4 L7: a repeating cursor would loop forever.
                 if str(cursor) in seen_cursors:
@@ -986,10 +1024,17 @@ class GharBaseClient:
                 seen_cursors.add(str(cursor))
                 offset = 0
                 continue
-            if isinstance(page, dict) and "next_cursor" in page:
+            if "next_cursor" in page:
                 return  # server says: no more pages
             offset += len(rows)
-            total = page.get("total") if isinstance(page, dict) else None
+            total = page.get("total")
+            # Audit8 L10: a non-int total was a raw TypeError here.
+            if total is not None and (isinstance(total, bool)
+                                      or not isinstance(total, int)
+                                      or total < 0):
+                raise ProtocolError(
+                    "Server ka total sahi nahi hai / "
+                    "malformed total in rows page")
             if (total is not None and offset >= total) \
                     or len(rows) < page_size:
                 return
@@ -1244,16 +1289,28 @@ class GharBaseClient:
         The server re-checks extension + magic bytes and quotas; the
         filename extension must be in the allowlist (png/jpg/gif/webp/
         pdf/txt/csv/md/zip/docx/xlsx), so bytes need ``filename=``.
+        Bodies over ``max_upload_bytes`` (default 10 MiB, the server
+        per-file default) are refused before being read whole.
         """
+        # Audit8 L10: size cap checked BEFORE the whole file is read
+        # into memory (a multi-GB file used to load fully just to
+        # earn a server 413). Extension is validated first too.
+        cap = self.max_upload_bytes
+
+        def too_big():
+            return ValidationError(
+                f"File bahut badi hai (>{cap} bytes) / upload exceeds "
+                f"the {cap}-byte cap (max_upload_bytes); server ka "
+                "per-file default 10 MiB hai")
+
+        path = None
         if isinstance(source, (str, os.PathLike)):
             path = os.fspath(source)
             filename = filename or os.path.basename(path)
-            with open(path, "rb") as handle:
-                content = handle.read()
         elif isinstance(source, (bytes, bytearray)):
-            content = bytes(source)
+            if len(source) > cap:
+                raise too_big()
         elif hasattr(source, "read"):
-            content = source.read()
             filename = filename or os.path.basename(
                 getattr(source, "name", "") or "")
         else:
@@ -1266,6 +1323,27 @@ class GharBaseClient:
                 f"filename extension {ext or '(none)'!r} allowed nahi hai; "
                 f"chalega: {sorted(self._ALLOWED_EXTS)} — "
                 "bytes upload me filename='note.txt' jaisa naam do")
+        if path is not None:
+            if os.path.getsize(path) > cap:
+                raise too_big()
+            with open(path, "rb") as handle:
+                content = handle.read(cap + 1)
+        elif isinstance(source, (bytes, bytearray)):
+            content = bytes(source)
+        else:
+            chunks, total = [], 0
+            while total <= cap:
+                chunk = source.read(min(1024 * 1024, cap + 1 - total))
+                if not chunk:
+                    break
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise ValidationError(
+                        "file object binary mode me khula hona chahiye")
+                chunks.append(bytes(chunk))
+                total += len(chunk)
+            content = b"".join(chunks)
+        if len(content) > cap:
+            raise too_big()
         self._ensure_csrf()
         url = self.base_url + "/api/v1/files?" + urllib.parse.urlencode(
             {"filename": safe_name})
@@ -1279,7 +1357,8 @@ class GharBaseClient:
         raw = self._read_capped(response, deadline)
         try:
             payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError,
+                RecursionError) as exc:
             if status >= 400:
                 raise error_from_envelope(status, {}) from exc
             raise ProtocolError(
@@ -1537,7 +1616,9 @@ def _parse_sse(lines: Iterable[bytes], *,
                 text = "\n".join(data_lines)
                 try:
                     data: Any = json.loads(text) if text else None
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
+                    # Audit8 L2: deep data falls back to text like
+                    # any other non-JSON payload, never a raw crash.
                     data = text
                 yield Event(event=event_name, data=data,
                             id=event_id, retry=retry)
@@ -1571,4 +1652,5 @@ def _parse_sse(lines: Iterable[bytes], *,
 
 __all__ = ["GharBaseClient", "Event", "__version__", "GharBaseError",
            "DEFAULT_MAX_RESPONSE_BYTES", "DEFAULT_MAX_SSE_EVENT_BYTES",
+           "DEFAULT_MAX_UPLOAD_BYTES", "DEFAULT_MAX_PAGES",
            "SSE_RETRY_MIN_MS", "SSE_RETRY_MAX_MS", "clamp_sse_retry"]

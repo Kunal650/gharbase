@@ -726,6 +726,19 @@ def _iso(epoch: float) -> str:
         .replace("+00:00", "Z")
 
 
+def _safe_iso(value) -> str | None:
+    """ISO rendering that never raises on a poisoned stored value
+    (Audit8 L5): non-number / NaN / out-of-range reads as None, so
+    the admin can still list deliveries to inspect or clean up."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
+        return None
+    try:
+        return _iso(value)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _clean_str_list(value, *, what: str, pattern: re.Pattern,
                     cap: int) -> list[str]:
     if value is None:
@@ -1897,6 +1910,9 @@ class WebhookService:
                         limit: int = 20) -> list[dict]:
         """Recent delivery metadata only — payload bodies (row data)
         are never returned by the API."""
+        # Audit8 L5: limit=NaN raised raw ValueError from min/max.
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise WebhookError("limit must be an int")
         with self._lock:
             self._get_row(endpoint_id)
             rows = self._conn.execute(
@@ -1909,12 +1925,11 @@ class WebhookService:
             "id": r["id"], "event_id": r["event_id"],
             "event": r["event"], "table": r["table_name"],
             "status": r["status"], "attempts": r["attempts"],
-            "next_attempt_at": _iso(r["next_attempt_at"]),
+            "next_attempt_at": _safe_iso(r["next_attempt_at"]),
             "last_status_code": r["last_status_code"],
             "last_error": r["last_error"],
-            "created_at": _iso(r["created_at"]),
-            "delivered_at": (_iso(r["delivered_at"])
-                             if r["delivered_at"] else None),
+            "created_at": _safe_iso(r["created_at"]),
+            "delivered_at": _safe_iso(r["delivered_at"]),
         } for r in rows]
 
     def has_enabled_endpoints(self) -> bool:

@@ -14,11 +14,12 @@ Usage:
     # exit 0 = clean, 1 = findings, 2 = usage/IO error
 
 Hash false positives (Tasks 43 + 48, merged Task 49): a bare digit run
-inside a long pure-hex token (a SHA-256 hash, which the ledger is full
-of) is not a phone number or a payment card. The digit-shape checks
-(india-mobile, payment-card-number) skip such matches only when the
-surrounding hex token is >= 32 chars and contains a hex letter, so a
-standalone number -- spaced, dashed, or bare -- still blocks.
+inside a pure-hex token of a standard hash length (32/40/56/64/96/128
+chars; a SHA-256 hash, which the ledger is full of) is not a phone
+number or a payment card. The digit-shape checks (india-mobile,
+payment-card-number) skip such matches only then (Audit8 platform L1:
+an arbitrary >=32-char hex padding around a mobile no longer exempts
+it), so a standalone number -- spaced, dashed, or bare -- still blocks.
 
 Exemptions (Task 26, audit H3 + M1 — narrowed, fail-closed):
   * `scan-allow:` exempts ONE named pattern on ONE line, only for matches
@@ -45,9 +46,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import html
 import math
 import os
+import posixpath
 import re
 import stat as _stat
 import sys
@@ -270,6 +273,8 @@ def _exemption_for_line(line: str) -> tuple[str, int] | None:
 
 
 _DIGIT_SHAPE_PATTERNS = {"india-mobile", "india-aadhaar"}
+# MD5/SHA-1/SHA-224/SHA-256/SHA-384/SHA-512 hex lengths (Audit8 L1).
+_HASH_HEX_LENGTHS = frozenset({32, 40, 56, 64, 96, 128})
 
 # Named key/token shapes (not generic entropy/card/email): the
 # cross-field joined scan in ledger/open-books filters to these,
@@ -289,9 +294,10 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
     Luhn-valid digit runs by chance (Task 43 ledger seeding, Task 48
     entry 18). That is a hash, not PII. Requirements, all of: the match
     itself is bare digits (a spaced/dashed number never matches),
-    expanding over adjacent hex chars yields a token of >= 32 chars, and
-    that token contains at least one hex letter (a long all-digit string
-    is never exempted)."""
+    expanding over adjacent hex chars yields a token of a standard hash
+    length (Audit8 L1: arbitrary hex padding around a mobile used to
+    exempt it), and that token contains at least one hex letter (a long
+    all-digit string is never exempted)."""
     if not line[start:end].isdigit():
         return False
     lo = start
@@ -301,7 +307,8 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
     while hi < len(line) and line[hi] in "0123456789abcdefABCDEF":
         hi += 1
     token = line[lo:hi]
-    return len(token) >= 32 and any(c.isalpha() for c in token)
+    return len(token) in _HASH_HEX_LENGTHS \
+        and any(c.isalpha() for c in token)
 
 
 _INVISIBLE_RE = re.compile(
@@ -362,7 +369,14 @@ def scan_text(text: str, source: str = "<text>", *,
     that one line. Ledger scanning passes allow_exemptions=False, so entry
     text can never exempt itself (audit H3)."""
     findings: list[Finding] = []
+    # Audit8 L1: cross-line suppression keys on the EXACT match value
+    # (hashed, never stored raw), not the redaction -- a documented
+    # example used to suppress a different real key with the same
+    # first-4 + length split across lines elsewhere in the file.
+    def _exact(pattern: str, value: str) -> tuple[str, str]:
+        return (pattern, hashlib.sha256(value.encode()).hexdigest())
     exempted_matches: set[tuple[str, str]] = set()
+    seen_exact: set[tuple[str, str]] = set()
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = _normalize(raw_line)
         exemption = _exemption_for_line(line) if allow_exemptions else None
@@ -379,7 +393,7 @@ def scan_text(text: str, source: str = "<text>", *,
                 # cross-line re-scan below does not re-report this
                 # one documented example -- and only this one.
                 if value:
-                    exempted_matches.add((pattern, _redact(value)))
+                    exempted_matches.add(_exact(pattern, value))
                 return True
             return False
 
@@ -400,6 +414,7 @@ def scan_text(text: str, source: str = "<text>", *,
                 if name in _DIGIT_SHAPE_PATTERNS and \
                         _inside_hex_token(line, m.start(), m.end()):
                     continue  # digit run inside a hash, not PII
+                seen_exact.add(_exact(name, m.group(0)))
                 findings.append(Finding(name, source, line_no, _redact(m.group(0))))
         for m in _EMAIL_RE.finditer(line):
             if (allow_fixtures
@@ -427,6 +442,8 @@ def scan_text(text: str, source: str = "<text>", *,
     # Audit8 M7: split shapes -- bare newline, indented
     # continuation, adjacent/concatenated quoted strings -- plus
     # base64 of a key. Re-scan joined variants for key shapes.
+    # Audit8 L1: suppression keys on exact values (seen_exact),
+    # not redactions.
     normalized = _normalize(text)
     variants = [normalized.replace("\r", "").replace("\n", "")]
     if "\n" in text or '"' in text or "'" in text:
@@ -437,8 +454,7 @@ def scan_text(text: str, source: str = "<text>", *,
             r"(?<=[A-Za-z0-9_\-])[\"\'`]{1,2}(?=[A-Za-z0-9_\-])",
             "", squashed)
         variants.append(squashed.replace("\n", ""))
-    seen = {(f.pattern, f.redacted) for f in findings} \
-        | exempted_matches
+    seen = seen_exact | exempted_matches
     key_patterns = [(name, rx) for name, rx in _PATTERNS
                     if name not in _DIGIT_SHAPE_PATTERNS and name not in (
                         "india-pan", "upi-id", "credential-assignment",
@@ -449,10 +465,11 @@ def scan_text(text: str, source: str = "<text>", *,
             for m in rx.finditer(joined):
                 if allow_fixtures and _is_allowlisted(name, m.group(0)):
                     continue
-                key = (name, _redact(m.group(0)))
+                key = _exact(name, m.group(0))
                 if key not in seen:
                     seen.add(key)
-                    findings.append(Finding(name, source, 1, key[1]))
+                    findings.append(Finding(name, source, 1,
+                                            _redact(m.group(0))))
     # Base64 of a key shape: decode candidate tokens one level
     # and scan the printable result for key shapes only.
     for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized):
@@ -469,11 +486,12 @@ def scan_text(text: str, source: str = "<text>", *,
             continue
         for name, rx in key_patterns:
             for hit in rx.finditer(plain):
-                key = (name, _redact(hit.group(0)))
+                key = _exact(name, hit.group(0))
                 if key not in seen:
                     seen.add(key)
                     findings.append(Finding(
-                        "base64-" + name, source, 1, key[1]))
+                        "base64-" + name, source, 1,
+                        _redact(hit.group(0))))
     return findings
 
 
@@ -506,7 +524,12 @@ def _exemptions_allowed_for_path(path: str) -> bool:
     """`scan-allow:` is honoured only where pattern-shape examples belong:
     docs and test files. Production code, JSON/JSONL (incl. the ledger
     file itself) and config can never exempt themselves (audit H3)."""
-    parts = path.replace(os.sep, "/").split("/")
+    # Audit8 L1: normalise first -- "repo/tests/../gharbase/app.py"
+    # has a tests component that .. cancels; it must not enable
+    # exemptions for the production file it actually names.
+    normalised = posixpath.normpath(
+        path.replace(os.sep, "/").replace("\\", "/"))
+    parts = normalised.split("/")
     name = parts[-1].lower()
     if "tests" in parts[:-1] or name.startswith("test_") \
             or name.endswith("_test.py"):
@@ -532,15 +555,20 @@ def _scan_one_file(path: str, allow_exemptions: bool) -> list[Finding]:
 
 def scan_paths(paths: list[str], *,
                allow_exemptions: bool = True,
-               warnings: list[str] | None = None) -> list[Finding]:
+               warnings: list[str] | None = None,
+               _visited_dirs: set[str] | None = None) -> list[Finding]:
     """Scan files/dirs. A nonexistent path is an error (exit 2 in
     main); a FIFO/socket/device/broken symlink inside a scanned
     tree is skipped with a warning (Audit7 L5: one FIFO used to
     abort the whole scan with a raw FileNotFoundError, and opening
-    it would have hung)."""
+    it would have hung). Audit8 L1: a nested symlinked directory is
+    descended into (os.walk alone silently skipped it, so a secret
+    inside scanned clean); a symlink cycle is reported, not looped."""
     if warnings is None:
         warnings = LAST_SCAN_WARNINGS
         warnings.clear()
+    if _visited_dirs is None:
+        _visited_dirs = set()
     findings: list[Finding] = []
     for path in paths:
         try:
@@ -549,9 +577,37 @@ def scan_paths(paths: list[str], *,
             raise
         except OSError as exc:
             raise FileNotFoundError(path) from exc
-        if _stat.S_ISDIR(st.st_mode):
+        if _stat.S_ISDIR(st.st_mode) or (
+                _stat.S_ISLNK(st.st_mode) and os.path.isdir(path)):
+            real = os.path.realpath(path)
+            # Only a symlinked dir can cycle back; an explicitly
+            # named real dir is always scanned as asked.
+            if _stat.S_ISLNK(st.st_mode) and real in _visited_dirs:
+                warnings.append(
+                    f"{path}: directory already scanned via another "
+                    "path (symlink cycle?) skipped")
+                continue
+            _visited_dirs.add(real)
             warned_binary_dirs: set[str] = set()
             for root, dirs, files in os.walk(path):
+                root_real = os.path.realpath(root)
+                if root != path and root_real in _visited_dirs:
+                    # Already scanned through a symlinked dir above;
+                    # do not double-report the same tree.
+                    dirs[:] = []
+                    continue
+                _visited_dirs.add(root_real)
+                # Audit8 L1: os.walk does not descend symlinked
+                # subdirs; scan each target explicitly (the visited
+                # set above stops cycles) instead of skipping it.
+                for d in list(dirs):
+                    full_d = os.path.join(root, d)
+                    if os.path.islink(full_d) and os.path.isdir(full_d):
+                        dirs.remove(d)
+                        findings.extend(scan_paths(
+                            [full_d], allow_exemptions=allow_exemptions,
+                            warnings=warnings,
+                            _visited_dirs=_visited_dirs))
                 parts = root.replace(os.sep, "/").split("/")
                 in_git = ".git" in parts
                 in_skipped = any(part in _SKIP_DIRS for part in parts)
@@ -575,12 +631,13 @@ def scan_paths(paths: list[str], *,
                             continue
                     findings.extend(scan_paths(
                         [full], allow_exemptions=allow_exemptions,
-                        warnings=warnings))
+                        warnings=warnings,
+                        _visited_dirs=_visited_dirs))
         elif _stat.S_ISREG(st.st_mode) or (
                 _stat.S_ISLNK(st.st_mode) and os.path.isfile(path)):
             findings.extend(_scan_one_file(path, allow_exemptions))
         elif _stat.S_ISLNK(st.st_mode):
-            warnings.append(f"{path}: broken/dir symlink skipped")
+            warnings.append(f"{path}: broken symlink skipped")
         else:
             warnings.append(
                 f"{path}: non-regular file skipped (FIFO/socket/device)")

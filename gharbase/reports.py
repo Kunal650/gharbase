@@ -369,6 +369,23 @@ def write_report(reports_dir: Path, report: dict, *,
             "written": written, "pruned": pruned}
 
 
+def _report_stamp(base: str) -> str:
+    """Timestamp portion of a report base name ('' if unparseable).
+    Generated stamps (%Y%m%dT%H%M%S.%fZ) sort lexicographically."""
+    parts = base.split("-", 3)
+    return parts[3] if len(parts) == 4 else ""
+
+
+def _report_future_dated(base: str, mtime: float) -> bool:
+    """Audit8 L9: a planted future-named/future-mtime report must
+    not displace legitimate reports (retention) or head the list.
+    Two-day clock-skew grace, same as backup retention."""
+    horizon = datetime.now(timezone.utc) + timedelta(days=2)
+    stamp = _report_stamp(base)
+    if stamp[:8].isdigit() and stamp[:8] > horizon.strftime("%Y%m%d"):
+        return True
+    return mtime > horizon.timestamp()
+
 def prune_reports(reports_dir: Path, retention: int, *,
                   keep_base: str | None = None) -> list[str]:
     """Keep the newest ``retention`` reports (json+txt pairs)."""
@@ -382,7 +399,13 @@ def prune_reports(reports_dir: Path, retention: int, *,
             base = path.name.rsplit(".", 1)[0]
             bases[base] = max(bases.get(base, 0.0),
                               path.stat().st_mtime)
-    ordered = sorted(bases, key=lambda b: (bases[b], b))
+    # Audit8 L9: order by the name timestamp, not mtime, and leave
+    # future-dated reports out of retention entirely (never counted
+    # toward ``retention``, never pruned) -- a future-mtime plant
+    # used to displace legitimate reports. keep_base always counts.
+    bases = {b: m for b, m in bases.items()
+             if b == keep_base or not _report_future_dated(b, m)}
+    ordered = sorted(bases, key=lambda b: (_report_stamp(b), b))
     if keep_base in ordered:  # clock skew never deletes the just-made
         ordered.sort(key=lambda b: b == keep_base)
     excess = ordered[:max(0, len(ordered) - retention)]
@@ -410,17 +433,22 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
         if path.name.endswith(".json") and REPORT_NAME_RE.match(path.name) \
                 and path.is_file() and not path.is_symlink():
             stat = path.stat()
+            base = path.name.rsplit(".", 1)[0]
             out.append({
                 "filename": path.name,
                 "cadence": path.name.split("-")[2],
                 "size_bytes": stat.st_size,
                 "created_at": datetime.fromtimestamp(
                     stat.st_mtime, timezone.utc).isoformat(),
-                "_mtime": stat.st_mtime,
+                "_stamp": _report_stamp(base),
+                "_future": _report_future_dated(base, stat.st_mtime),
             })
-    out.sort(key=lambda r: (r["_mtime"], r["filename"]), reverse=True)
+    # Audit8 L9: newest by name timestamp; future-dated plants sink
+    # below every legitimate report instead of heading the list.
+    out.sort(key=lambda r: (not r["_future"], r["_stamp"],
+                            r["filename"]), reverse=True)
     for row in out:
-        del row["_mtime"]
+        del row["_stamp"], row["_future"]
     return out[:limit]
 
 

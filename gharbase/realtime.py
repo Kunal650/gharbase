@@ -231,7 +231,10 @@ class EventBus:
         self._topics: dict[str, set[Subscription]] = {}
         # Audit2 Low 9: per-topic sequence, so ID gaps cannot leak
         # other topics' activity volume to a subscriber.
-        self._topic_ids: dict[str, int] = {}
+        # Audit8 data-L3: bounded (see _prune_topic_ids); an
+        # OrderedDict so the oldest idle topics evict first.
+        from collections import OrderedDict
+        self._topic_ids: OrderedDict[str, int] = OrderedDict()
         self._subscriber_count = 0
         self._owner_counts: dict[str, int] = {}
 
@@ -308,6 +311,20 @@ class EventBus:
                 return self._subscriber_count
             return len(self._topics.get(topic, ()))
 
+    def _prune_topic_ids(self) -> None:
+        """Audit8 data-L3: keep at most max_topics sequence
+        entries; evict oldest topics with no subscribers first.
+        Caller holds the lock. An evicted topic's sequence
+        restarts if it is subscribed again -- bounded memory
+        wins over a monotonic id for a long-idle topic."""
+        while len(self._topic_ids) > self._max_topics:
+            for idle in list(self._topic_ids):
+                if idle not in self._topics:
+                    del self._topic_ids[idle]
+                    break
+            else:
+                break
+
     # -- publish ---------------------------------------------------------
     def publish(self, topic: str, data: Any, event_type: str = "message") -> PublishResult:
         """Deliver to every subscriber of `topic` only. Never blocks:
@@ -328,15 +345,25 @@ class EventBus:
             raise RealtimeError("payload exceeds size cap")
 
         with self._lock:
-            self._topic_ids[topic] = self._topic_ids.get(topic, 0) + 1
+            targets = list(self._topics.get(topic, ()))
+            if targets or topic in self._topic_ids:
+                # Audit8 data-L3: publishing to a topic nobody
+                # subscribes to must not create a permanent entry
+                # (one per owner topic ever published, unbounded).
+                self._topic_ids[topic] = \
+                    self._topic_ids.get(topic, 0) + 1
+                self._topic_ids.move_to_end(topic)
+                event_id = self._topic_ids[topic]
+                self._prune_topic_ids()
+            else:
+                event_id = 1
             event = Event(
-                id=self._topic_ids[topic],
+                id=event_id,
                 topic=topic,
                 type=event_type,
                 data=data,
                 published_at=self._clock(),
             )
-            targets = list(self._topics.get(topic, ()))
 
         result = PublishResult()
         for sub in targets:

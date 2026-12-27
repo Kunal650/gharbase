@@ -70,15 +70,19 @@ class FallbackByteBudget(unittest.TestCase):
             total(self.api, RAM, [("plain", "search_hi", "kitab")]), 5)
 
     def test_budget_sums_over_fallback_filters(self):
-        # One filter fits, the same filter twice folds the column
-        # twice, so the aggregate must refuse.
+        # Audit8 data-L2: the identical filter twice is deduped
+        # (folded and charged once); a distinct second term
+        # genuinely folds the column again, so it must refuse.
         self.seed_big()
         ta.MAX_SEARCH_HI_FALLBACK_BYTES = 6000
         self.assertEqual(
             total(self.api, RAM, [("plain", "search_hi", "kitab")]), 5)
+        self.assertEqual(
+            total(self.api, RAM, [("plain", "search_hi", "kitab"),
+                                  ("plain", "search_hi", "kitab")]), 5)
         with self.assertRaises(ValidationError):
             total(self.api, RAM, [("plain", "search_hi", "kitab"),
-                                  ("plain", "search_hi", "kitab")])
+                                  ("plain", "search_hi", "x")])
 
     def test_other_owners_bytes_not_counted(self):
         self.api.insert("notes", {"title": "kitab",

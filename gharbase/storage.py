@@ -871,9 +871,10 @@ class UploadJail:
             self._validate_text(path)
             if extension == ".csv":
                 self._validate_csv(path)  # audit L4 formula injection
-            elif extension == ".txt":
-                # Audit6 L3: a .txt of TSV/CSV formula cells is the
-                # same spreadsheet payload with a text extension.
+            elif extension in (".txt", ".md"):
+                # Audit6 L3 + Audit8 data-L6: a .txt/.md of TSV/CSV
+                # formula cells is the same spreadsheet payload with
+                # a text extension; markdown gets no exemption.
                 self._validate_txt_formula(path)
         elif extension in (".zip", ".docx", ".xlsx"):
             if not head.startswith(b"PK\x03\x04"):
@@ -947,6 +948,83 @@ class UploadJail:
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")
     _CSV_HUGE_CELL_RE = re.compile(r"[^,;\t|\r\n]{131073,}")
 
+
+    @staticmethod
+    def _suppress_safe_quoted(line: str, in_quote: bool):
+        """Audit8 data-L1: blank out quoted spans whose delimiters
+        are data, not cell boundaries, so a benign quoted cell like
+        ``"a,=b"`` is not refused as a formula.
+
+        A span is suppressed only when the opening quote sits at a
+        cell start under EVERY delimiter interpretation (line
+        start, or after a delimiter when no other delimiter type
+        precedes it on the line) and the quoted content does not
+        itself start as a formula. Anything else is left untouched
+        for the delimiter-agnostic regex, so no formula shape the
+        old scan caught is newly allowed. Returns (effective_line,
+        still_in_quote) so multi-line quoted cells stay suppressed.
+        """
+        def closing(start):
+            j = start
+            while j < len(line):
+                if line[j] == '"':
+                    if j + 1 < len(line) and line[j + 1] == '"':
+                        j += 2
+                        continue
+                    return j
+                j += 1
+            return None
+
+        out: list[str] = []
+        i = 0
+        if in_quote:
+            end = closing(0)
+            if end is None:
+                return "x", True
+            out.append("x")
+            i = end + 1
+        while i < len(line):
+            if line[i] == '"':
+                prefix = "".join(out)
+                if not prefix:
+                    preceding = ""
+                    safe_context = True
+                elif prefix[-1] in ",;\t|":
+                    preceding = prefix[-1]
+                    safe_context = True
+                else:
+                    preceding = ""
+                    safe_context = False
+                if safe_context:
+                    segment = line[i + 1:]
+                    for stop in ('"', ",", ";", "\t", "|", "\r", "\n"):
+                        segment = segment.split(stop, 1)[0]
+                    end = closing(i + 1)
+                    # After a delimiter P, a different delimiter
+                    # inside the span would split the cell under
+                    # that delimiter's parsing (x;"a,=b" is a
+                    # formula cell comma-parsed), so only spans
+                    # containing P alone are suppressed. A
+                    # multi-line span is suppressed only from
+                    # line start, where every parsing agrees the
+                    # quote opens a cell.
+                    span = line[i + 1:end] if end is not None else ""
+                    span_safe = end is not None and (
+                        not preceding or all(
+                            c == preceding for c in span
+                            if c in ",;\t|"))
+                    if not cell_is_formula(segment) and (
+                            span_safe or (end is None
+                                          and not preceding)):
+                        if end is None:
+                            return "".join(out) + "x", True
+                        out.append("x")
+                        i = end + 1
+                        continue
+            out.append(line[i])
+            i += 1
+        return "".join(out), False
+
     @staticmethod
     def _csv_stream_check(open_text) -> Optional[str]:
         """Stream a CSV in ONE bounded pass (Audit7 data-M6).
@@ -961,11 +1039,18 @@ class UploadJail:
         exactly once.
         """
         try:
+            in_quote = False
             with open_text() as handle:
                 for line in handle:
                     if "\x00" in line:
                         return "formula"
-                    for match in UploadJail._CSV_FORMULA_RE.finditer(line):
+                    effective = line
+                    if in_quote or '"' in line:
+                        effective, in_quote = (
+                            UploadJail._suppress_safe_quoted(
+                                line, in_quote))
+                    for match in UploadJail._CSV_FORMULA_RE.finditer(
+                            effective):
                         cell = match.group(1)
                         if cell[0] in "=@|" or cell_is_formula(cell):
                             return "formula"
@@ -1005,12 +1090,19 @@ class UploadJail:
         cells. A bullet list ("- item") or phone number in notes
         stays allowed. Single line pass (5 MB stays fast)."""
         try:
+            in_quote = False
             with open_text() as handle:
                 for line in handle:
-                    if UploadJail._TXT_FORMULA_RE.search(line):
+                    effective = line
+                    if in_quote or '"' in line:
+                        effective, in_quote = (
+                            UploadJail._suppress_safe_quoted(
+                                line, in_quote))
+                    if UploadJail._TXT_FORMULA_RE.search(effective):
                         return True
-                    if "\t" in line:
-                        for cell in line.rstrip("\r\n").split("\t"):
+                    if "\t" in effective:
+                        for cell in effective.rstrip(
+                                "\r\n").split("\t"):
                             if cell_is_formula(cell):
                                 return True
         except UnicodeDecodeError:
@@ -1243,7 +1335,7 @@ class UploadJail:
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )
-                    if inner_ext in (".csv", ".txt"):
+                    if inner_ext in (".csv", ".txt", ".md"):
                         scanned_inner_bytes += entry.file_size
                         if scanned_inner_bytes > max_scanned_inner:
                             raise UnsafeArchiveError(
@@ -1295,7 +1387,7 @@ class UploadJail:
                             raise UnsafeArchiveError(
                                 f"JavaScript PDF inside archive: "
                                 f"{name!r}")
-                    elif inner_ext == ".txt":
+                    elif inner_ext in (".txt", ".md"):
                         if entry.file_size > self.max_file_bytes:
                             raise UnsafeArchiveError(
                                 f"text file inside archive exceeds "

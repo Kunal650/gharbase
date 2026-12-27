@@ -91,7 +91,8 @@ class PersistentScheduler:
 
     # -- creation (admin/platform only) -----------------------------------
     def _check_common(self, name: str, job_name: str) -> None:
-        if not _NAME_RE.match(name or ""):
+        # Audit8 L8: non-str name hit the regex as a raw TypeError.
+        if not isinstance(name, str) or not _NAME_RE.match(name):
             raise SchedulerError(f"invalid schedule name {name!r}")
         if job_name not in self._queue.registered_names():
             raise SchedulerError(
@@ -202,7 +203,8 @@ class PersistentScheduler:
 
         With start_at, next_run is armed immediately (next occurrence
         after start_at); without it, the first tick arms it."""
-        if not _DAILY_RE.match(daily_at or ""):
+        # Audit8 L8: non-str daily_at was a raw TypeError.
+        if not isinstance(daily_at, str) or not _DAILY_RE.match(daily_at):
             raise SchedulerError(f"daily_at must be 'HH:MM' 24h (got {daily_at!r})")
         self._add(name, job_name, payload, daily_at=daily_at,
                   start_at=start_at)
@@ -213,12 +215,16 @@ class PersistentScheduler:
     ) -> bool:
         """Startup-safe add_daily: True if created, False if an
         identical schedule already existed (state preserved)."""
-        if not _DAILY_RE.match(daily_at or ""):
+        # Audit8 L8: non-str daily_at was a raw TypeError.
+        if not isinstance(daily_at, str) or not _DAILY_RE.match(daily_at):
             raise SchedulerError(f"daily_at must be 'HH:MM' 24h (got {daily_at!r})")
         return self._add(name, job_name, payload, daily_at=daily_at,
                          ensure=True)
 
     def set_enabled(self, name: str, enabled: bool) -> None:
+        # Audit8 L8: a truthy string silently enabled the schedule.
+        if not isinstance(enabled, bool):
+            raise SchedulerError("enabled must be a bool")
         queue = self._queue
         with queue._lock:
             queue._ensure_open()
@@ -249,9 +255,15 @@ class PersistentScheduler:
                 # Audit2 M7: a poisoned payload must not crash the
                 # listing (dashboard); surface it as invalid instead.
                 try:
-                    payload = json.loads(r["payload_json"])
+                    raw = r["payload_json"]
+                    if not isinstance(raw, str) or len(raw) > \
+                            self._queue._max_payload_bytes:
+                        raise ValueError("stored payload oversized")
+                    payload = json.loads(raw)
                     invalid = self._stored_error(r) is not None
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
+                    # Audit8 L2: 60,000-deep stored JSON raised raw
+                    # RecursionError out of the listing.
                     payload, invalid = None, True
                 out.append({
                     "name": r["name"], "job_name": r["job_name"],
@@ -293,9 +305,16 @@ class PersistentScheduler:
                         f"[{MIN_INTERVAL_SECONDS}, {MAX_INTERVAL_SECONDS}]")
         elif not isinstance(daily, str) or not _DAILY_RE.match(daily):
             return f"daily_at {daily!r} is not 'HH:MM' 24h"
+        raw = row["payload_json"]
+        # Audit8 L2: cap before parsing -- a deep/oversized stored
+        # payload is poisoned; returning a reason here makes tick()
+        # disable the row once instead of re-crashing every 5 s.
+        if not isinstance(raw, str) or len(raw) > \
+                self._queue._max_payload_bytes:
+            return "payload_json exceeds the payload size cap"
         try:
-            payload = json.loads(row["payload_json"])
-        except (ValueError, TypeError):
+            payload = json.loads(raw)
+        except (ValueError, TypeError, RecursionError):
             return "payload_json is not valid JSON"
         try:
             self._queue._validate_payload(payload)

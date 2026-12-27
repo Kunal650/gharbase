@@ -146,7 +146,7 @@ class LibraryTuitionTemplateTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 46)  # +184 pharmacy-safe/bakery
+        self.assertEqual(len(names), 50)  # +184 pharmacy-safe/bakery
         api.close()
 
 

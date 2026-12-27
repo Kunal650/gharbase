@@ -33,7 +33,9 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 from datetime import date
 
 import chain
@@ -218,6 +220,14 @@ def migrate(path: str) -> int:
 
     Content is preserved field-for-field; only chain fields are added.
     Refuses a partially chained file (that is tampering, not legacy)."""
+    # Audit8 L11: never migrate through a symlinked decisions path
+    # (the replace would swap the link itself, and the old
+    # predictable path + ".tmp" write followed a planted symlink
+    # over a victim file).
+    if os.path.islink(path):
+        raise DecisionError(
+            "decisions path is a symlink — refusing to migrate; "
+            "pass the real file path")
     with chain.file_lock(path):
         entries = load_decisions(path)
         chained = [set(CHAIN_FIELDS) <= set(e) for e in entries]
@@ -230,13 +240,28 @@ def migrate(path: str) -> int:
                 "investigate before sealing anything")
         sealed = seal_entries(entries)
         validate(sealed)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            for e in sealed:
-                fh.write(chain.canonical(e) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        # Audit8 L11: unpredictable O_EXCL temp in the same
+        # directory (mkstemp), fsync, replace -- a planted
+        # decisions.jsonl.tmp symlink is never followed. The
+        # original file mode is preserved.
+        directory = os.path.dirname(os.path.abspath(path))
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        fd, tmp = tempfile.mkstemp(
+            prefix=".decisions-", suffix=".tmp", dir=directory)
+        try:
+            os.fchmod(fd, mode)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                for e in sealed:
+                    fh.write(chain.canonical(e) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         return len(sealed)
 
 

@@ -728,8 +728,12 @@ def preview_csv(data: bytes, columns: list[dict],
                         f"cell is empty.",
                         f"Column {_shown(target)} ज़रूरी है पर ख़ाना "
                         f"खाली है।"))
-                else:
-                    row_data[target] = None
+                # Audit8 data-L5: sparse plan rows -- omit empty
+                # optional columns instead of storing a None entry
+                # per mapped column (10k rows x 64 columns of
+                # mostly-empty cells was a 23 MB plan from a
+                # 650 KB file). Insert applies default/NULL for
+                # omitted columns exactly as for explicit None.
                 continue
             try:
                 row_data[target] = coerce_cell(col["type"], raw, target)

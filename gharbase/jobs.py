@@ -438,13 +438,33 @@ class PersistentJobQueue:
         # Audit6 L12: bound nesting iteratively before json.dumps --
         # a ~10,000-deep payload hit raw RecursionError (or worse,
         # C-stack limits) instead of a clean JobError.
+        # Audit8 L3: also bound total node visits / estimated encoded
+        # size DURING the walk. A shared-subdict DAG (d={"a":d,
+        # "b":d} x20) is a tiny object whose expansion is exponential;
+        # the size cap used to fire only after json.dumps expanded
+        # it. Non-string keys are refused too: {1:"a","1":"b"} used
+        # to enqueue as {"1":"b"}, silently losing a value.
         stack = [(payload, 0)]
+        estimated = 0
         while stack:
             value, depth = stack.pop()
             if depth > 100:
                 raise JobError("payload nested too deeply (>100)")
+            # Lower-bound encoded size per node (scalar + separator),
+            # so a legit payload near the cap is never false-refused;
+            # the exact check after json.dumps still decides.
+            estimated += 2
+            if isinstance(value, str):
+                estimated += len(value)
+            if estimated > self._max_payload_bytes:
+                raise JobError("payload exceeds size cap")
             if isinstance(value, dict):
-                stack.extend((v, depth + 1) for v in value.values())
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise JobError(
+                            "payload keys must be strings (JSON object)")
+                    estimated += len(key) + 2
+                    stack.append((item, depth + 1))
             elif isinstance(value, (list, tuple)):
                 stack.extend((v, depth + 1) for v in value)
         try:
@@ -842,6 +862,12 @@ class PersistentJobQueue:
         of here and never blocks healthy jobs behind it (Audit5 M3)."""
         if now is None:
             now = self._clock()
+        # Audit8 L3: process_due(now=inf) ran far-future jobs at once
+        # and stored finished_at=inf (invalid JSON downstream); NaN
+        # claimed nothing silently. Refuse non-finite clocks cleanly.
+        if isinstance(now, bool) or not isinstance(now, (int, float)) \
+                or not math.isfinite(now):
+            raise JobError("process_due now must be a finite number")
         ran = 0
         while True:
             with self._lock:

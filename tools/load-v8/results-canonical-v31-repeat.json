@@ -1,0 +1,561 @@
+{
+  "task": 288,
+  "label": "canonical-v31-repeat",
+  "repo": "./repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "meminfo_head": {
+      "MemTotal": "8190780 kB",
+      "MemFree": "262148 kB",
+      "MemAvailable": "535276 kB"
+    },
+    "loadavg_at_start": [
+      6.63,
+      7.05,
+      4.75
+    ],
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 6000,
+  "big_rows": 400,
+  "csv_rows": 5000,
+  "settings": {
+    "scrypt": "test params (setup only)",
+    "rates": "api/search_hi/csv_import/csv_export/upload raised; shipped csv_import/csv_export 30/hr, upload 20/hr, search_hi 30/min",
+    "seed": "TableAPI.insert_many direct; CSV via real upload jail + import API",
+    "quota": "shipped caps 200k rows/256MiB owner, 500k/1GiB table; owner row cap lowered in-process for race + CSV-partial phases only",
+    "background_jobs": "not started"
+  },
+  "phases": {
+    "seed_items": {
+      "rows": 6000,
+      "wall_s": 7.998
+    },
+    "seed_big_notes": {
+      "rows": 400,
+      "note_chars": 8100,
+      "wall_s": 1.796
+    },
+    "seed_small_notes": {
+      "rows": 100,
+      "note_chars": 1800
+    },
+    "db_size_mb": 25.94,
+    "proc_after_seed": {
+      "rss_mb": 40.9,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "usage_after_seed": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      }
+    },
+    "csv_upload_5000": {
+      "status": 201,
+      "bytes": 191906,
+      "elapsed_ms": 88.58
+    },
+    "csv_preview_5000": {
+      "status": 200,
+      "total_rows": 5000,
+      "valid_count": 5000,
+      "error_count": 0,
+      "elapsed_ms": 112.24
+    },
+    "csv_preview_concurrent_10x2": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "200": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.808,
+      "rps": 5.3,
+      "p50_ms": 1417.79,
+      "p95_ms": 2281.24,
+      "max_ms": 3387.55
+    },
+    "csv_import_5000_all_or_nothing": {
+      "status": 200,
+      "imported": 5000,
+      "error_count": 0,
+      "elapsed_ms": 9302.4,
+      "rows_per_s": 537
+    },
+    "csv_import_skip_errors_500": {
+      "status": 200,
+      "imported": 450,
+      "error_count": 50,
+      "elapsed_ms": 1424.65
+    },
+    "csv_formula_upload_refusal": {
+      "status": 400,
+      "ok": false,
+      "elapsed_ms": 7.06
+    },
+    "csv_over_row_cap_preview": {
+      "upload_status": 201,
+      "preview_status": 400,
+      "error_code": "csv_too_many_rows",
+      "elapsed_ms": 108.31
+    },
+    "usage_after_csv": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "csv_target": {
+        "rows": 5450,
+        "accounted_bytes": 3180800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      }
+    },
+    "csv_export_items_6000": {
+      "status": 200,
+      "bytes": 685441,
+      "lines": 6001,
+      "exported_header": "6000",
+      "total_header": "6000",
+      "truncated_header": "false",
+      "elapsed_ms": 570.37
+    },
+    "json_export_items_6000": {
+      "status": 200,
+      "exported_rows": 6000,
+      "total": 6000,
+      "truncated": false,
+      "elapsed_ms": 305.09
+    },
+    "csv_export_concurrent_10x2": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "200": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 7.322,
+      "rps": 2.7,
+      "p50_ms": 3484.67,
+      "p95_ms": 4375.96,
+      "max_ms": 4893.2
+    },
+    "health_single": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.167,
+      "rps": 179.4,
+      "p50_ms": 0.68,
+      "p95_ms": 3.46,
+      "max_ms": 67.17
+    },
+    "search_hi_indexed_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.5,
+      "rps": 20.0,
+      "p50_ms": 23.93,
+      "p95_ms": 87.14,
+      "max_ms": 87.14
+    },
+    "contains_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.211,
+      "rps": 47.4,
+      "p50_ms": 8.27,
+      "p95_ms": 76.64,
+      "max_ms": 76.64
+    },
+    "contains_long_needle_single": {
+      "requests": 3,
+      "ok": 0,
+      "statuses": {
+        "400": 3
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.029,
+      "rps": 105.1,
+      "p50_ms": 10.85,
+      "p95_ms": 11.56,
+      "max_ms": 11.56
+    },
+    "search_hi_fallback_under_budget_single": {
+      "requests": 5,
+      "ok": 5,
+      "statuses": {
+        "200": 5
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.298,
+      "rps": 16.8,
+      "p50_ms": 34.91,
+      "p95_ms": 94.84,
+      "max_ms": 94.84
+    },
+    "search_hi_fallback_over_budget_single": {
+      "requests": 10,
+      "ok": 0,
+      "statuses": {
+        "400": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.671,
+      "rps": 14.9,
+      "p50_ms": 83.8,
+      "p95_ms": 94.77,
+      "max_ms": 94.77
+    },
+    "fallback_over_budget_probe": {
+      "status": 400,
+      "error_code": "validation",
+      "message_hi_present": true
+    },
+    "search_totals": {
+      "search_hi_kitab": {
+        "status": 200,
+        "total": 1200
+      },
+      "search_hi_small_fallback": {
+        "status": 200,
+        "total": 100
+      },
+      "contains_kitab": {
+        "status": 200,
+        "total": 600
+      },
+      "search_hi_csv_target": {
+        "status": 200,
+        "total": 1000
+      }
+    },
+    "search_hi_indexed_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.199,
+      "rps": 45.5,
+      "p50_ms": 413.65,
+      "p95_ms": 979.36,
+      "max_ms": 1004.0
+    },
+    "contains_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.488,
+      "rps": 67.2,
+      "p50_ms": 194.96,
+      "p95_ms": 670.64,
+      "max_ms": 1000.71
+    },
+    "search_hi_fallback_refusal_25": {
+      "requests": 100,
+      "ok": 0,
+      "statuses": {
+        "400": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.298,
+      "rps": 77.1,
+      "p50_ms": 215.02,
+      "p95_ms": 398.31,
+      "max_ms": 521.61
+    },
+    "quota_endpoint_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.595,
+      "rps": 168.0,
+      "p50_ms": 73.97,
+      "p95_ms": 233.86,
+      "max_ms": 309.35
+    },
+    "quota_writers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "201": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.81,
+      "rps": 131.2,
+      "p50_ms": 129.06,
+      "p95_ms": 393.1,
+      "max_ms": 712.54
+    },
+    "usage_after_writers": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "csv_target": {
+        "rows": 5450,
+        "accounted_bytes": 3180800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      },
+      "writes": {
+        "rows": 500,
+        "accounted_bytes": 182272
+      }
+    },
+    "quota_row_race_25x10_cap50": {
+      "requests": 250,
+      "ok": 50,
+      "statuses": {
+        "201": 50,
+        "413": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.595,
+      "rps": 156.8,
+      "p50_ms": 105.08,
+      "p95_ms": 294.1,
+      "max_ms": 518.55
+    },
+    "usage_after_quota_race": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "csv_target": {
+        "rows": 5450,
+        "accounted_bytes": 3180800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      },
+      "writes": {
+        "rows": 550,
+        "accounted_bytes": 200672
+      }
+    },
+    "csv_import_quota_partial_cap30_of_100": {
+      "status": 200,
+      "imported": 30,
+      "quota_exceeded": true,
+      "not_attempted": 70,
+      "error_count": 1,
+      "elapsed_ms": 138.15
+    },
+    "usage_after_csv_quota": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "csv_quota": {
+        "rows": 30,
+        "accounted_bytes": 12960
+      },
+      "csv_target": {
+        "rows": 5450,
+        "accounted_bytes": 3180800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      },
+      "writes": {
+        "rows": 550,
+        "accounted_bytes": 200672
+      }
+    },
+    "mixed_10search_10read_5write": {
+      "requests": 200,
+      "ok": 200,
+      "statuses": {
+        "201": 40,
+        "200": 160
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.189,
+      "rps": 62.7,
+      "p50_ms": 290.64,
+      "p95_ms": 684.16,
+      "max_ms": 1021.94
+    },
+    "singles_after_load_health": {
+      "requests": 30,
+      "ok": 30,
+      "statuses": {
+        "200": 30
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.174,
+      "rps": 172.8,
+      "p50_ms": 1.22,
+      "p95_ms": 4.56,
+      "max_ms": 64.67
+    },
+    "singles_after_load_search_hi": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.422,
+      "rps": 23.7,
+      "p50_ms": 18.9,
+      "p95_ms": 88.45,
+      "max_ms": 88.45
+    },
+    "proc_final": {
+      "rss_mb": 139.5,
+      "threads": 3,
+      "open_fds": 64
+    },
+    "loadavg_at_end": [
+      2.88,
+      5.96,
+      4.5
+    ],
+    "usage_final": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26540800
+      },
+      "csv_quota": {
+        "rows": 30,
+        "accounted_bytes": 12960
+      },
+      "csv_target": {
+        "rows": 5450,
+        "accounted_bytes": 3180800
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 4089600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 756800
+      },
+      "writes": {
+        "rows": 590,
+        "accounted_bytes": 215392
+      }
+    },
+    "audit8_high_bounded_probe": {
+      "shape": "cell_is_formula('+' + '1'*n + 'z'), direct call",
+      "results": {
+        "n_2000": {
+          "seconds": 0.5724,
+          "is_formula": true
+        },
+        "n_4000": {
+          "seconds": 1.7152,
+          "is_formula": true
+        },
+        "n_8000": {
+          "seconds": 8.8837,
+          "is_formula": true
+        }
+      },
+      "note": "bounded n only; Audit8 measured 65s storage scan at 50k digits on v29 -- not re-run at that size here"
+    },
+    "usage_reopen": {
+      "reopen_wall_s": 0.922,
+      "usage_after_reopen": {
+        "big_notes": {
+          "rows": 400,
+          "accounted_bytes": 26540800
+        },
+        "csv_quota": {
+          "rows": 30,
+          "accounted_bytes": 12960
+        },
+        "csv_target": {
+          "rows": 5450,
+          "accounted_bytes": 3180800
+        },
+        "items": {
+          "rows": 6000,
+          "accounted_bytes": 4089600
+        },
+        "small_notes": {
+          "rows": 100,
+          "accounted_bytes": 756800
+        },
+        "writes": {
+          "rows": 590,
+          "accounted_bytes": 215392
+        }
+      },
+      "matches_before": true
+    }
+  }
+}
