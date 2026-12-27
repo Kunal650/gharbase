@@ -311,6 +311,24 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
                         filename,
                         f"{where}: entry text matches a secret/PII "
                         "shape the tooling scanner blocks")
+    # Audit9 platform L2: hex of a key shape, one level --
+    # mirror of the scanner pass, same printable+shape gate.
+    for m in re.finditer(
+            r"(?<![0-9A-Za-z])[0-9a-fA-F]{48,}(?![0-9A-Za-z])", text):
+        token = m.group(0)
+        if len(token) % 2:
+            continue
+        try:
+            plain = bytes.fromhex(token).decode("ascii")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if plain.isprintable() and plain != text:
+            for shape in _SECRET_SHAPES:
+                if shape.search(plain):
+                    raise _corrupt(
+                        filename,
+                        f"{where}: entry text matches a secret/PII "
+                        "shape the tooling scanner blocks")
 
 
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:

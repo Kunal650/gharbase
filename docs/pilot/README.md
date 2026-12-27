@@ -1,11 +1,11 @@
-# GharBase Pilot Pack (v15, Task 144 pack, Task 145 merge) — Taiyaari, Outreach Nahi
+# GharBase Pilot Pack (v34 sync, Task 310; pack Task 144) — Taiyaari, Outreach Nahi
 
 > **Sach pehle:** Ye pack sirf taiyaari hai. **Is task mein kisi se
 > sampark nahi kiya gaya, kuch publish/push nahi hua, ek paisa kharch
 > nahi hua.** Pilot kise dena hai aur kab shuru karna hai, ye boss
 > (Muse) + Kunal ka alag faisla hoga.
 >
-> Aaj ki sachchai (2026-12-27): GharBase pilot-stage ka software hai.
+> Aaj ki sachchai (2026-12-28, v34): GharBase pilot-stage ka software hai.
 > Ledger ka number generated board (`../../public/BOARD.md`) se padho,
 > **users 0, revenue ₹0, cost ₹0**.
 > Public repo live hai (https://github.com/Kunal650/gharbase), par
@@ -47,10 +47,9 @@ unhe badalta nahi.
 ## Boss/Kunal ko baad mein kya tay karna hai
 
 - Pilot kise diya jaye (ek samay par 2–3 se zyada nahi) aur kab —
-  launch-gate ke bache kaam (naam ki official jaanch, dedicated
-  contact email, phone/screen-reader test) ke baad hi. (Audit3 High
-  band hona Task 138 se parakha gaya; relations templates v2 is
-  tree mein hain.)
+  launch-gate ke bache kaam (naam ki official IP India jaanch,
+  dedicated contact email, phone/screen-reader test, gate 17/24)
+  ke baad hi. (Audit8 aur Audit9 dono pure fix.)
 - Setup wale din kaun jayega / screen par kaun dikhayega, aur pilot
   ki machine kaunsi hogi.
 - Consent form par hastakshar lene ka tareeka (kagaz ya digital) aur

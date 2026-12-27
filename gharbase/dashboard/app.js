@@ -4262,13 +4262,10 @@ function renderUsers(users) {
       offBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_deactivate_user").replace(
               "{email}", user.email || ""))) return;
-        var payload = {};
-        if (user.role === "admin") {
-          /* Audit7 M1 step-up for admin targets. */
-          var pw = await askSecret(t("mfa_admin_password_prompt"));
-          if (!pw) return;
-          payload.admin_password = pw;
-        }
+        /* Audit9 L6: step-up for EVERY target, not just admins. */
+        var pw = await askSecret(t("mfa_admin_password_prompt"));
+        if (!pw) return;
+        var payload = { admin_password: pw };
         busy(offBtn, api("POST", "/api/v1/auth/users/" +
             encodeURIComponent(user.id) + "/deactivate", payload))
           .then(function (data) {
@@ -4289,12 +4286,10 @@ function renderUsers(users) {
       onBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_activate_user").replace(
               "{email}", user.email || ""))) return;
-        var payload = {};
-        if (user.role === "admin") {
-          var pw = await askSecret(t("mfa_admin_password_prompt"));
-          if (!pw) return;
-          payload.admin_password = pw;
-        }
+        /* Audit9 L6: step-up for EVERY target, not just admins. */
+        var pw = await askSecret(t("mfa_admin_password_prompt"));
+        if (!pw) return;
+        var payload = { admin_password: pw };
         busy(onBtn, api("POST", "/api/v1/auth/users/" +
             encodeURIComponent(user.id) + "/activate", payload))
           .then(function () {
@@ -4764,7 +4759,11 @@ function renderWebhooks(data) {
       }));
     item.appendChild(webhookButton("webhook_test", "btn ghost", hook,
       function (btn) {
-        busy(btn, api("POST", base + "/test", {}))
+        /* Audit9 L6: test ping needs the admin password again. */
+        askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+          if (!pw) return;
+          busy(btn, api("POST", base + "/test",
+              { admin_password: pw }))
           .then(function (result) {
             var d = (result && result.delivery) || {};
             if (d.status === "delivered") {
@@ -4780,6 +4779,7 @@ function renderWebhooks(data) {
             }
             return loadWebhooks();
           }).catch(function (e) { handleErr(e, true); });
+        });
       }));
     item.appendChild(webhookButton("webhook_deliveries", "btn ghost",
       hook, function (btn) {
@@ -4793,20 +4793,30 @@ function renderWebhooks(data) {
     item.appendChild(webhookButton("webhook_rotate", "btn ghost", hook,
       function (btn) {
         if (!window.confirm(t("webhook_confirm_rotate"))) return;
-        busy(btn, api("POST", base + "/rotate-secret", {}))
-          .then(function (result) {
-            revealWebhookSecret(result);
-            return loadWebhooks();
-          }).catch(function (e) { handleErr(e, true); });
+        /* Audit9 L6: rotate-secret needs the admin password. */
+        askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+          if (!pw) return;
+          busy(btn, api("POST", base + "/rotate-secret",
+              { admin_password: pw }))
+            .then(function (result) {
+              revealWebhookSecret(result);
+              return loadWebhooks();
+            }).catch(function (e) { handleErr(e, true); });
+        });
       }));
     item.appendChild(webhookButton("webhook_delete", "btn danger", hook,
       function (btn) {
         if (!window.confirm(t("webhook_confirm_delete"))) return;
-        busy(btn, api("DELETE", base)).then(function () {
-          if (state.editingWebhookId === hook.id) resetWebhookForm();
-          flash("webhook_deleted");
-          return loadWebhooks();
-        }).catch(function (e) { handleErr(e, true); });
+        /* Audit9 L6: delete needs the admin password again. */
+        askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+          if (!pw) return;
+          busy(btn, api("DELETE", base,
+              { admin_password: pw })).then(function () {
+            if (state.editingWebhookId === hook.id) resetWebhookForm();
+            flash("webhook_deleted");
+            return loadWebhooks();
+          }).catch(function (e) { handleErr(e, true); });
+        });
       }));
     list.appendChild(item);
   });

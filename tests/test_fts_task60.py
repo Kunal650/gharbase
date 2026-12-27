@@ -132,14 +132,23 @@ class ContainsSemantics(unittest.TestCase):
         sqls = []
         self.api._conn.set_trace_callback(sqls.append)
         try:
-            total(self.api, RAM, "name", "contains", "किता")
+            # Audit9 data-L1: RAM is owner-scoped, so his contains
+            # must NOT probe the all-owner FTS index (timing
+            # oracle); he scans only his own rows.
+            self.assertEqual(
+                total(self.api, RAM, "name", "contains", "किता"), 1)
+            member_sql = list(sqls)
+            sqls.clear()
+            total(self.api, ADMIN, "name", "contains", "किता")
             long_sql = list(sqls)
             sqls.clear()
-            total(self.api, RAM, "name", "contains", "घर")
+            total(self.api, ADMIN, "name", "contains", "घर")
             short_sql = list(sqls)
         finally:
             self.api._conn.set_trace_callback(None)
-        # Long needle: one MATCH probe, then candidate ids in the query.
+        self.assertFalse(any("MATCH" in s for s in member_sql))
+        # Admin sees the whole table: long needle takes one MATCH
+        # probe, then candidate ids in the query.
         self.assertTrue(any("MATCH" in s for s in long_sql))
         self.assertTrue(any('"id" IN (' in s for s in long_sql))
         self.assertFalse(any("MATCH" in s for s in short_sql))

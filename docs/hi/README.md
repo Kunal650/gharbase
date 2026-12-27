@@ -66,6 +66,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [42-formula-suraksha.md](42-formula-suraksha.md) | Spreadsheet formula सुरक्षा — CSV आते-जाते एक ही नियम |
 | [43-templates-42.md](43-templates-42.md) | Templates अब 50 — कौन-सा चुनें, क्या नहीं मिलेगा |
 | [44-audit8-pardarshita.md](44-audit8-pardarshita.md) | आठवीं सुरक्षा जाँच (Audit8) — क्या मिला, क्या बाकी है |
+| [45-pilot-sthiti.md](45-pilot-sthiti.md) | Pilot की हालत — तैयारी है, शुरुआत नहीं, users 0 |
+| [46-step-up-lockout.md](46-step-up-lockout.md) | Step-up guessing रोक — 10 कोशिश, बढ़ती रोक |
+| [47-quota-null.md](47-quota-null.md) | Quota में खाली खाने — NULL भी जगह लेता है |
+| [48-audit9-pardarshita.md](48-audit9-pardarshita.md) | नौवीं सुरक्षा जाँच (Audit9) — क्या मिला, क्या बाकी है |
 
 ## भाषा और ईमानदारी का नियम
 

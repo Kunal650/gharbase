@@ -673,19 +673,22 @@ def main():
         check("webhook edit+disable without address keeps stored URL",
               s == 200 and p["data"]["webhook"]["enabled"] is False
               and p["data"]["webhook"]["url"].endswith("?…"), (s, p))
-        s, _, p, _ = c.req("POST", f"/api/v1/webhooks/{wh_id}/test", {})
+        s, _, p, _ = c.req("POST", f"/api/v1/webhooks/{wh_id}/test",
+                           {"admin_password": PASSWORD})  # Audit9 L6
         check("disabled webhook test refused Hindi, nothing sent",
               s == 403 and p["error"]["code"] == "webhook_disabled"
               and bool(p["error"]["message_hi"]), (s, p))
         s, _, p, _ = c.req("POST",
-                           f"/api/v1/webhooks/{wh_id}/rotate-secret", {})
+                           f"/api/v1/webhooks/{wh_id}/rotate-secret",
+                           {"admin_password": PASSWORD})  # Audit9 L6
         check("webhook rotate new secret once",
               s == 200
               and p["data"]["signing_secret"].startswith("whsec_")
               and p["data"]["signing_secret"] != wh_secret, (s, p))
         s, _, p, _ = m.req("GET", "/api/v1/webhooks")
         check("member webhooks list -> 403", s == 403, (s, p))
-        s, _, p, _ = c.req("DELETE", f"/api/v1/webhooks/{wh_id}")
+        s, _, p, _ = c.req("DELETE", f"/api/v1/webhooks/{wh_id}",
+                           {"admin_password": PASSWORD})  # Audit9 L6
         check("webhook delete", s == 200, (s, p))
         s, _, p, _ = c.req("GET", "/api/v1/webhooks")
         check("webhook list empty after delete",
@@ -854,7 +857,8 @@ def main():
         check("member creates own key", s == 201, (s, p))
         member_raw = p["data"]["raw_key"]
         s, _, p, _ = c.req(
-            "POST", f"/api/v1/auth/users/{member['id']}/deactivate", {})
+            "POST", f"/api/v1/auth/users/{member['id']}/deactivate",
+            {"admin_password": PASSWORD})  # Audit9 L6
         check("deactivate member + keys revoked count",
               s == 200 and p["data"]["user"]["is_active"] is False
               and p["data"]["api_keys_revoked"] >= 1, (s, p))
@@ -877,7 +881,8 @@ def main():
         check("self-deactivate refused Hindi/Hinglish",
               s == 400 and "band" in p["error"]["message_hinglish"], (s, p))
         s, _, p, _ = c.req(
-            "POST", f"/api/v1/auth/users/{member['id']}/activate", {})
+            "POST", f"/api/v1/auth/users/{member['id']}/activate",
+            {"admin_password": PASSWORD})  # Audit9 L6
         check("activate member", s == 200
               and p["data"]["user"]["is_active"] is True, (s, p))
         s, h, p, _ = m.req("POST", "/api/v1/auth/login",

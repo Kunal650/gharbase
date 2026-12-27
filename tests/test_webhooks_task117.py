@@ -408,7 +408,8 @@ class TestHttpRoutes(unittest.TestCase):
         self.assertIn("private", parsed["error"]["message_hi"])
         # Test ping delivers through the fake transport, signed.
         status, _, parsed = self.admin.request(
-            "POST", f"/api/v1/webhooks/{wid}/test", {})
+            "POST", f"/api/v1/webhooks/{wid}/test",
+            {"admin_password": "Neela-Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 202, parsed)
         self.assertEqual(parsed["data"]["delivery"]["status"],
                          "delivered")
@@ -433,7 +434,8 @@ class TestHttpRoutes(unittest.TestCase):
         self.assertNotIn(b"phone-value", body)
         # Delete works; detail then 404s.
         status, _, _ = self.admin.request(
-            "DELETE", f"/api/v1/webhooks/{wid}")
+            "DELETE", f"/api/v1/webhooks/{wid}",
+            {"admin_password": "Neela-Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 200)
         status, _, _ = self.admin.request(
             "GET", f"/api/v1/webhooks/{wid}")

@@ -372,16 +372,24 @@ def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
     """
     # Audit6 L11: quote '?'/'#' in paths out of the URI parameters.
     from urllib.parse import quote as _q
-    source = sqlite3.connect(f"file:{_q(str(db_path))}?mode=ro", uri=True)
+    # Audit9 platform L5: a corrupt/non-SQLite DB raised raw
+    # sqlite3.DatabaseError (CLI traceback); callers catch
+    # BackupError, so translate here.
     try:
-        dest = sqlite3.connect(str(snapshot_path))
+        source = sqlite3.connect(f"file:{_q(str(db_path))}?mode=ro", uri=True)
         try:
-            source.backup(dest)
-            return _table_row_counts(dest)
+            dest = sqlite3.connect(str(snapshot_path))
+            try:
+                source.backup(dest)
+                return _table_row_counts(dest)
+            finally:
+                dest.close()
         finally:
-            dest.close()
-    finally:
-        source.close()
+            source.close()
+    except sqlite3.DatabaseError as exc:
+        raise BackupError(
+            f"database snapshot failed (corrupt database?): {exc}"
+        ) from exc
 
 
 def _check_restored_database(db_file: Path, expected_counts: dict) -> dict[str, int]:
@@ -520,6 +528,40 @@ def create_backup(
     payload: list[tuple[Path, str, str]] = []  # (source, arcname, restore_rel)
     directories: list[str] = []
     skipped_non_regular: list[str] = []
+    # Audit9 platform L4/L5: hardlink aliases of excluded files
+    # (storage/innocent.txt -> config.json) archived the secret
+    # by another name; weird/colliding directories (empty a:b,
+    # CON, Foo/+foo/) failed the whole backup at self-verify.
+    # Both are skipped and RECORDED in the manifest.
+    skipped_excluded_aliases: list[str] = []
+    skipped_unsafe_paths: list[str] = []
+    excluded_inodes: set[tuple[int, int]] = set()
+    # With include_secrets=True the operator explicitly opted
+    # config in; only the DB/sidecars stay alias-protected
+    # (the scrubbed snapshot replaces them).
+    alias_protected = protected if not include_secrets else {
+        x for x in protected
+        if x.name not in ("config.json", "config.json.tmp")}
+    for live in alias_protected:
+        try:
+            st = os.stat(live)
+            excluded_inodes.add((st.st_dev, st.st_ino))
+        except OSError:
+            continue
+    # Pre-pass: an alias may sort before the excluded name.
+    for _root, _dirs, _files in os.walk(data_dir):
+        for _name in _files:
+            _full = Path(_root) / _name
+            _rel = _full.relative_to(data_dir).as_posix()
+            if any(fnmatch.fnmatchcase(fold_restore_path(_rel),
+                                       fold_restore_path(pat))
+                   for pat in exclude):
+                try:
+                    _st = os.stat(_full)
+                    excluded_inodes.add((_st.st_dev, _st.st_ino))
+                except OSError:
+                    pass
+    seen_dir_folds: set[str] = set()
     for root, dirnames, filenames in os.walk(data_dir):
         dirnames.sort()
         root_path = Path(root)
@@ -533,6 +575,17 @@ def create_backup(
                    for pat in exclude):
                 dirnames.remove(dirname)
                 continue
+            try:
+                _check_safe_relpath(rel, "directory")
+            except UnsafePathError:
+                dirnames.remove(dirname)
+                skipped_unsafe_paths.append(rel)
+                continue
+            if fold_restore_path(rel) in seen_dir_folds:
+                dirnames.remove(dirname)
+                skipped_unsafe_paths.append(rel)
+                continue
+            seen_dir_folds.add(fold_restore_path(rel))
             directories.append(rel)
         for filename in sorted(filenames):
             full = root_path / filename
@@ -560,6 +613,21 @@ def create_backup(
                 resolved == db_resolved or resolved in sidecars
             ):
                 continue  # snapshot below replaces the live files
+            # Audit9 platform L4: same inode as an excluded/
+            # protected file = the secret under another name.
+            try:
+                st = os.stat(full)
+            except OSError as exc:
+                raise BackupError(
+                    f"cannot stat file for backup: {full}: {exc}") from exc
+            if (st.st_dev, st.st_ino) in excluded_inodes:
+                skipped_excluded_aliases.append(rel)
+                continue
+            try:
+                _check_safe_relpath(rel, "file")
+            except UnsafePathError:
+                skipped_unsafe_paths.append(rel)
+                continue
             payload.append((full, "data/" + rel, rel))
 
     # Audit5 M8 (cont.): output aliasing a payload file by hardlink
@@ -655,6 +723,10 @@ def create_backup(
             # opened); named here so nobody mistakes the backup for
             # a complete copy of the tree.
             "skipped_non_regular": sorted(skipped_non_regular),
+            # Audit9 platform L4/L5 recorded skips: visible in
+            # the manifest, never silent, never restored.
+            "skipped_excluded_aliases": sorted(skipped_excluded_aliases),
+            "skipped_unsafe_paths": sorted(skipped_unsafe_paths),
             "files": files_meta,
             "database": database_info,
         }
@@ -889,6 +961,16 @@ def verify_backup(
                 "manifest 'skipped_non_regular' is not a list")
         for skipped_path in skipped:
             _check_safe_relpath(skipped_path, "manifest skipped path")
+        # Audit9 platform L4/L5 recorded skips are informational
+        # (never restored) and may name unsafe paths by
+        # definition: validate shape, not safety.
+        for _key in ("skipped_excluded_aliases", "skipped_unsafe_paths"):
+            _vals = manifest.get(_key, [])
+            if not isinstance(_vals, list) or len(_vals) > max_entries \
+                    or any(not isinstance(v, str) or len(v) > 4096
+                           for v in _vals):
+                raise TamperedBackupError(
+                    f"manifest {_key!r} is not a bounded list of strings")
 
         expected: dict[str, dict] = {}
         restore_paths: set[str] = set()

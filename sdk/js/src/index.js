@@ -318,7 +318,11 @@ function checkCap(value, name) {
 }
 
 function checkTimeoutMs(value) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  // Audit9 platform L8: setTimeout overflows above 2^31-1 ms
+  // (~24.8 din) and fires ~instantly; refuse instead of
+  // aborting every request. 0 already means no timeout.
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0
+      || value > 2147483647) {
     throw new ValidationError(
       "timeoutMs 0 (koi timeout nahi) ya positive number ho / timeoutMs must be 0 (none) or a positive finite number",
       { code: "invalid_option" });
@@ -1319,20 +1323,29 @@ export class GharBaseClient {
     return data?.webhook ?? data;
   }
 
+  // Audit9 L6: delete/rotate/test need step-up -- pass
+  // opts.adminPassword (sent as admin_password in the body).
   async deleteWebhook(id, opts = {}) {
-    return this._request("DELETE", `/api/v1/webhooks/${checkRowId(id)}`, { ...pickRequestOpts(opts) });
+    const body = opts.adminPassword !== undefined
+      ? { admin_password: opts.adminPassword } : {};
+    return this._request("DELETE", `/api/v1/webhooks/${checkRowId(id)}`,
+      { ...pickRequestOpts(opts), body });
   }
 
   /** New signing secret, shown once; old stops immediately. */
   async rotateWebhookSecret(id, opts = {}) {
+    const body = opts.adminPassword !== undefined
+      ? { admin_password: opts.adminPassword } : {};
     return this._request("POST",
-      `/api/v1/webhooks/${checkRowId(id)}/rotate-secret`, { ...pickRequestOpts(opts), body: {} });
+      `/api/v1/webhooks/${checkRowId(id)}/rotate-secret`, { ...pickRequestOpts(opts), body });
   }
 
   /** Enqueue test delivery + one bounded attempt now. */
   async testWebhook(id, opts = {}) {
+    const body = opts.adminPassword !== undefined
+      ? { admin_password: opts.adminPassword } : {};
     return this._request("POST",
-      `/api/v1/webhooks/${checkRowId(id)}/test`, { ...pickRequestOpts(opts), body: {} });
+      `/api/v1/webhooks/${checkRowId(id)}/test`, { ...pickRequestOpts(opts), body });
   }
 
   // ---------------------------------------------------------- files

@@ -1,4 +1,4 @@
-# GharBase Pehla Pilot — Hindi Checklist (v15, Task 144 pack, Task 145 merge)
+# GharBase Pehla Pilot — Hindi Checklist (v34 sync, Task 310; pack Task 144)
 
 > **Sach pehle:** GharBase abhi pilot-stage par hai. Users 0, revenue ₹0.
 > Pilot **muft** hai, 14–30 din ka hai, aur iska kaam paisa kamana nahi —
@@ -20,11 +20,11 @@
       (data delete karke wapas laya gaya, sirf daava nahi)
 - [ ] Data export karke dikhaya gaya hai (pilot apna data lekar
       ja sakta hai — lock-in nahi hai)
-- [ ] Canonical v15 ki jaanch boss ne kar li hai: Audit3 High
-      band hona re-audit (Task 138) se parakha gaya hai, par
-      launch-gate ki bachi cheezein (identity, naam ki official
-      jaanch, contact route, v15 clean-clone, pehla Actions run)
-      abhi baki hain — gate pass hue bina pilot nahi shuru hoga
+- [ ] Canonical v34 ki jaanch boss ne kar li hai: identity aur
+      CI green verify hain, Audit8 pura fix hai, par launch-gate
+      ki bachi cheezein (IP India jaanch, contact email,
+      phone/screen-reader, gate 17/24) abhi baki hain — gate pass
+      hue bina pilot nahi shuru hoga
 - [ ] Pilot ko saaf bola gaya hai: ye test hai, galti ho sakti hai,
       asli register/khata saath-saath chalta rahega
 

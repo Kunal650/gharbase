@@ -1,4 +1,4 @@
-# Setup Wale Din ki Checklist (v15, Task 144 pack, Task 145 merge)
+# Setup Wale Din ki Checklist (v34 sync, Task 310; pack Task 144)
 
 > Aadhar: Task 40 pilot checklist §0–§2. Ye sheet setup wale din
 > haath mein rakhne ke liye hai. Koi kadam chhodna ho to wajah likho,

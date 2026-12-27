@@ -1647,28 +1647,40 @@ func (c *Client) UpdateWebhook(ctx context.Context, webhookID any,
 	return data.Webhook, err
 }
 
-// DeleteWebhook deletes one endpoint (admin).
-func (c *Client) DeleteWebhook(ctx context.Context, webhookID any) (map[string]any, error) {
+// DeleteWebhook deletes one endpoint (admin). Audit9 L6 step-up:
+// pass the acting admin's password as adminPassword.
+func (c *Client) DeleteWebhook(ctx context.Context, webhookID any,
+	adminPassword ...string) (map[string]any, error) {
 	id, err := checkID(webhookID, "webhook id")
 	if err != nil {
 		return nil, err
 	}
+	body := map[string]any{}
+	if len(adminPassword) > 0 && adminPassword[0] != "" {
+		body["admin_password"] = adminPassword[0]
+	}
 	var out map[string]any
 	err = c.requestJSON(ctx, http.MethodDelete, "/api/v1/webhooks/"+id,
-		nil, nil, &out)
+		nil, body, &out)
 	return out, err
 }
 
 // RotateWebhookSecret issues a new signing secret, shown once;
-// the old one stops immediately.
-func (c *Client) RotateWebhookSecret(ctx context.Context, webhookID any) (map[string]any, error) {
+// the old one stops immediately. Audit9 L6 step-up: pass the
+// acting admin's password as adminPassword.
+func (c *Client) RotateWebhookSecret(ctx context.Context, webhookID any,
+	adminPassword ...string) (map[string]any, error) {
 	id, err := checkID(webhookID, "webhook id")
 	if err != nil {
 		return nil, err
 	}
+	body := map[string]any{}
+	if len(adminPassword) > 0 && adminPassword[0] != "" {
+		body["admin_password"] = adminPassword[0]
+	}
 	var out map[string]any
 	err = c.requestJSON(ctx, http.MethodPost,
-		"/api/v1/webhooks/"+id+"/rotate-secret", nil, map[string]any{}, &out)
+		"/api/v1/webhooks/"+id+"/rotate-secret", nil, body, &out)
 	return out, err
 }
 
@@ -1676,14 +1688,19 @@ func (c *Client) RotateWebhookSecret(ctx context.Context, webhookID any) (map[st
 // attempt now; it returns {"delivery": {...}} (failures stay
 // queued). On an enabled endpoint this is a real delivery
 // attempt to the configured URL.
-func (c *Client) TestWebhook(ctx context.Context, webhookID any) (map[string]any, error) {
+func (c *Client) TestWebhook(ctx context.Context, webhookID any,
+	adminPassword ...string) (map[string]any, error) {
 	id, err := checkID(webhookID, "webhook id")
 	if err != nil {
 		return nil, err
 	}
+	body := map[string]any{}
+	if len(adminPassword) > 0 && adminPassword[0] != "" {
+		body["admin_password"] = adminPassword[0]
+	}
 	var out map[string]any
 	err = c.requestJSON(ctx, http.MethodPost,
-		"/api/v1/webhooks/"+id+"/test", nil, map[string]any{}, &out)
+		"/api/v1/webhooks/"+id+"/test", nil, body, &out)
 	return out, err
 }
 
@@ -1750,10 +1767,34 @@ func (c *Client) UploadFile(ctx context.Context, filename string,
 
 // UploadFileFromPath uploads a local file; filename defaults to
 // the path's base name.
+// maxUploadBytes mirrors the server per-file default (10 MiB).
+const maxUploadBytes = 10 * 1024 * 1024
+
 func (c *Client) UploadFileFromPath(ctx context.Context, filePath string) (map[string]any, error) {
-	content, err := os.ReadFile(filePath)
+	// Audit9 platform L7: size cap BEFORE reading the whole
+	// file; bounded read too (file may grow after stat).
+	info, err := os.Stat(filePath)
 	if err != nil {
 		return nil, err
+	}
+	if info.Size() > maxUploadBytes {
+		return nil, validationErrorf(
+			"file bahut badi hai (>%d bytes) / upload exceeds the %d-byte cap",
+			maxUploadBytes, maxUploadBytes)
+	}
+	fh, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	content, err := io.ReadAll(io.LimitReader(fh, maxUploadBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(content) > maxUploadBytes {
+		return nil, validationErrorf(
+			"file bahut badi hai (>%d bytes) / upload exceeds the %d-byte cap",
+			maxUploadBytes, maxUploadBytes)
 	}
 	return c.UploadFile(ctx, filepath.Base(filePath), content)
 }

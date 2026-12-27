@@ -390,7 +390,8 @@ class WiringTest(unittest.TestCase):
         status, _, _, _ = member.request("GET", "/api/v1/audit")
         self.assertEqual(status, 403)
         status, headers, _, payload = admin.request(
-            "GET", "/api/v1/audit/export")
+            "GET", "/api/v1/audit/export",
+            headers={"X-Admin-Password": ADMIN_PASSWORD})  # Audit9 L6
         self.assertEqual(status, 200)
         self.assertIn("attachment", headers["content-disposition"][0])
         self.assertNotIn(raw_key.encode(), payload)

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **245 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **251 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -325,11 +325,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | PASS (pilot milestone rehearsal) | 2026-12-28 |
 | 311 | Docs writer | Hindi guide 45-48 | wave39/task311-docs/ | PASS (Hindi guides 45-48) | 2026-12-28 |
 | 312 | QA engineer | Load v9 milestone | wave39/task312-load9/ | PASS (load v9, zero 5xx) | 2026-12-28 |
-| 313 | Merge engineer | Merge v36 (UNCOUNTED) | wave40/task313-merge-v36/ | RUNNING | 2026-12-28 |
-| 314 | QA engineer | Clean-clone v36 (UNCOUNTED) | wave40/task314-clean-clone/ | RUNNING | 2026-12-28 |
-| 315 | Platform engineer | SDK compile CI milestone | wave40/task315-sdk-ci/ | RUNNING | 2026-12-28 |
-| 316 | QA engineer | Browser QA8 new surface | wave40/task316-browser8/ | RUNNING | 2026-12-28 |
-| 317 | QA engineer | Fuzzing round 5 | wave40/task317-fuzz5/ | RUNNING | 2026-12-28 |
-| 318 | Docs writer | Hindi guide 49-52 | wave40/task318-docs/ | RUNNING | 2026-12-28 |
-| 319 | Platform engineer | Accessibility audit | wave40/task319-a11y/ | RUNNING | 2026-12-28 |
-| 320 | QA engineer | Load v10 milestone | wave40/task320-load10/ | RUNNING | 2026-12-28 |
+| 313 | Merge engineer | Merge v36 (UNCOUNTED) | wave40/task313-merge-v36/ | DONE-UNCOUNTED (canonical v36 board 245) | 2026-12-28 |
+| 314 | QA engineer | Clean-clone v36 (UNCOUNTED) | wave40/task314-clean-clone/ | DONE-UNCOUNTED (v35 39/39, timing flakes) | 2026-12-28 |
+| 315 | Platform engineer | SDK compile CI milestone | wave40/task315-sdk-ci/ | PASS (SDK compile CI jobs, CI-pending) | 2026-12-28 |
+| 316 | QA engineer | Browser QA8 new surface | wave40/task316-browser8/ | PASS (browser QA8 30/30) | 2026-12-28 |
+| 317 | QA engineer | Fuzzing round 5 | wave40/task317-fuzz5/ | PASS (fuzz5, 2 fixed) | 2026-12-28 |
+| 318 | Docs writer | Hindi guide 49-52 | wave40/task318-docs/ | PASS (Hindi guides 49-52) | 2026-12-28 |
+| 319 | Platform engineer | Accessibility audit | wave40/task319-a11y/ | PASS (accessibility fixes) | 2026-12-28 |
+| 320 | QA engineer | Load v10 milestone | wave40/task320-load10/ | PASS (load v10, zero 5xx) | 2026-12-28 |
+| 321 | Merge engineer | Merge v37 (UNCOUNTED) | wave41/task321-merge-v37/ | RUNNING | 2026-12-28 |
+| 322 | QA engineer | Clean-clone v37 (UNCOUNTED) | wave41/task322-clean-clone/ | RUNNING | 2026-12-28 |
+| 323 | Auditor | Audit10 scope + run | wave41/task323-audit10/ | RUNNING | 2026-12-28 |
+| 324 | QA engineer | Browser QA9 a11y surface | wave41/task324-browser9/ | RUNNING | 2026-12-28 |
+| 325 | Docs writer | Hindi guide 53-56 | wave41/task325-docs/ | RUNNING | 2026-12-28 |
+| 326 | Platform engineer | Timing flake fix | wave41/task326-timing/ | RUNNING | 2026-12-28 |
+| 327 | QA engineer | Load v11 milestone | wave41/task327-load11/ | RUNNING | 2026-12-28 |
+| 328 | Platform engineer | Release pack refresh | wave41/task328-release/ | RUNNING | 2026-12-28 |

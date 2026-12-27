@@ -22,23 +22,114 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
-## Wave 38 — Audit9 auth Mediums (Task 299, 2026-12-28)
+## Wave 39 — load v9 (Task 312, 2026-12-28)
+
+### Changed
+- Load v9 on canonical v34 (`tools/load-v9/`): 1,535 phased
+  requests per run (full + repeat), 0 errors, zero 5xx;
+  search/quota totals exact; pre-fix step-up bucket shape
+  recorded (Task 299 lockout supersedes it in v35+).
+  Shared-VM absolutes are not quotable.
+
+## Wave 39 — Hindi guides 45-48 (Task 311, 2026-12-28)
+
+### Added
+- Hindi guides 45-48: pilot status (not started, users 0),
+  step-up lockout, quota NULL charges, Audit9 transparency.
+  Claim check clean; merge-pending wording synced at merge.
+
+## Wave 39 — pilot readiness milestone (Task 310, 2026-12-28)
+
+### Changed
+- Pilot pack synced from v15 wording to v34 truth (gate 17/24,
+  Audit8 fully fixed, Audit9 Medium fixes canonical since v35, identity/CI
+  verified). End-to-end rehearsal re-run on v34: doctor PASS,
+  demo PASS, timed rehearsal all segments PASS, pilot tests 11/11.
+  Pilot still not started; no outreach; users 0, revenue ₹0.
+
+## Wave 39 — Audit9 final re-audit (Task 309, 2026-12-28)
+
+### Changed
+- Final re-audit merged as `docs/audits/AUDIT9-FINAL-REAUDIT.md`
+  (canonical v34 snapshot kept historical): Audit9 Mediums
+  12/12 branch-verified by re-running Tasks 299-301 suites
+  (7/7, 17/17, 8/8); Lows were still in Wave 39 batches at
+  that snapshot and are fixed in this tree. Gate unchanged
+  17/24 BLOCKED.
+
+## Wave 39 — Audit9 platform Lows (Task 308, 2026-12-28)
 
 ### Security
-- Audit9 auth M1-M3 fixed. M1: API-key step-up now judges the
-  canonical scopes (`admin` / `ADMIN:*` / padded spellings no
-  longer slip past), and a finite TTL past 365 days needs step-up
-  like never-expiring (create and rotate). M2: every in-session
-  password proof (step-up acts, MFA enrol/disable/regenerate,
-  admin MFA reset, password change) shares one per-account
-  failure budget with the login threshold/window/backoff,
-  reserved in-flight so parallel guesses cannot burst past it;
-  locked proofs return 429 even with the right password until
-  the lock expires. M3: disabling the backup schedule or
-  lowering retention (immediate prune) needs step-up, including
-  via `backup.scheduled` job enqueue with lowered retention;
-  enabling/raising stays session-only, and the dashboard asks
-  via the masked dialog for the destructive shape.
+- Audit9 platform Lows L1-L8 fixed:
+  scanner + board decode hex-of-key shapes (L2; L1 symlinked
+  dir and L3 proxy port were already fixed by Tasks 284/294
+  and are pinned by tests); backup excludes hardlink aliases
+  of excluded/secret files and records them in the manifest,
+  unsafe/colliding directories no longer fail the whole
+  backup (recorded as skipped_unsafe_paths), corrupt DB is a
+  clean BackupError (L4/L5); Python/Dart/Ruby SSE line
+  splitters are offset-based, not quadratic on tiny lines
+  (L6); Dart/Go/PHP/Ruby upload-from-path refuse over the
+  10 MiB cap before reading the file (L7); JS SDK refuses
+  timeoutMs above 2^31-1 instead of overflowing setTimeout
+  (L8; 0 still means no timeout).
+
+## Wave 39 — Audit9 Lows batch 1 (Task 307, 2026-12-28)
+
+### Security
+- Auth L4–L8: MFA completion mints session atomically with challenge
+  consumption; enrolment refuses future-window TOTP; step-up now
+  covers any-user deactivate/activate, webhook delete/rotate/test
+  and audit export; login-failure audit actor is anonymous (capped
+  appends); API-key verify checks owner exists/active.
+- Data L1–L5: owner-scoped contains/search skip the global FTS probe
+  (timing oracle closed, scan cap applies); aggregate filter scan
+  budget 128 MiB with dedupe; inner-zip image/PDF/text content
+  checks under the scanned cap; deep-path zip trie (no O(depth²));
+  startup committed-file orphan reconciliation (1 h grace).
+
+## Wave 38 — Padding Audit 3 (Task 304, 2026-12-28)
+
+### Changed
+- Third anti-padding audit (Tasks 187-296): work is real and
+  merge/clean-clone uncounted discipline held, but the audit
+  cycle was 42.9% of counted tasks and the Task 224 rule
+  against counting snapshot re-audits was broken four times.
+  Eight de-counts accepted by the boss (Tasks 206, 215, 230,
+  231, 254, 272, 278, 295) recorded as CORRECTION entries in
+  this tree; the board drops accordingly. Snapshot re-audits,
+  weekly drafts, correction-applying and no-change gate
+  re-checks are uncounted from now on; templates slow down.
+
+## Wave 38 — templates batch of four (Task 303, 2026-12-28)
+
+### Added
+
+- Chai-stall, juice-shop-safe, photo-studio-safe and
+  computer-shop-safe templates (Task 303), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — fifty-eight templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, health/allergy, photo/face/identity
+  or serial-number/password/data record by design); supplier
+  phone, stock and orders stay admin-only, and none sends
+  reminders.
+
+## Wave 38 — Audit9 platform Mediums (Task 301, 2026-12-28)
+
+### Security
+- Audit9 platform Mediums M1-M4 fixed (canonical since v35): jobs claim selects id only with a
+  registered-name SQL filter and LIMIT 1 (payload fetched for the
+  one claimed row; list/dead-letter/get omit payload columns
+  unless explicitly requested), tools board folds
+  (`tools/ledger.py`, `tools/task_ledger.py`) now match runtime
+  `gharbase/board.py` correction semantics (superseded-verdict
+  corrections do not flip standing state; correction-created PASS
+  refused everywhere), JSONL append writes the missing trailing
+  newline instead of merging entries and corrupting the chain
+  (single append path via `tools/chain.py`), and the JS SDK SSE
+  reconnect budget resets only after a stable connection, not on
+  first event (event-then-close servers exhaust maxReconnects).
 
 ## Wave 38 — Audit9 data Mediums (Task 300, 2026-12-28)
 
@@ -64,90 +155,47 @@ Honesty notes that apply to every entry below:
   or a document with over 1 MiB of relationship parts is now
   refused, and wide/empty rows account more quota than before.
 
-## Wave 38 — Audit9 platform Mediums (Task 301, 2026-12-28)
+## Wave 38 — Audit9 auth Mediums (Task 299, 2026-12-28)
 
 ### Security
-- Audit9 platform Mediums M1-M4 fixed in branch (merge pending;
-  canonical board unchanged): jobs claim selects id only with a
-  registered-name SQL filter and LIMIT 1 (payload fetched for the
-  one claimed row; list/dead-letter/get omit payload columns
-  unless explicitly requested), tools board folds
-  (`tools/ledger.py`, `tools/task_ledger.py`) now match runtime
-  `gharbase/board.py` correction semantics (superseded-verdict
-  corrections do not flip standing state; correction-created PASS
-  refused everywhere), JSONL append writes the missing trailing
-  newline instead of merging entries and corrupting the chain
-  (single append path via `tools/chain.py`), and the JS SDK SSE
-  reconnect budget resets only after a stable connection, not on
-  first event (event-then-close servers exhaust maxReconnects).
+- Audit9 auth M1-M3 fixed. M1: API-key step-up now judges the
+  canonical scopes (`admin` / `ADMIN:*` / padded spellings no
+  longer slip past), and a finite TTL past 365 days needs step-up
+  like never-expiring (create and rotate). M2: every in-session
+  password proof (step-up acts, MFA enrol/disable/regenerate,
+  admin MFA reset, password change) shares one per-account
+  failure budget with the login threshold/window/backoff,
+  reserved in-flight so parallel guesses cannot burst past it;
+  locked proofs return 429 even with the right password until
+  the lock expires. M3: disabling the backup schedule or
+  lowering retention (immediate prune) needs step-up, including
+  via `backup.scheduled` job enqueue with lowered retention;
+  enabling/raising stays session-only, and the dashboard asks
+  via the masked dialog for the destructive shape.
 
-## Wave 38 — templates batch of four (Task 303, 2026-12-28)
-
-### Added
-
-- Chai-stall, juice-shop-safe, photo-studio-safe and
-  computer-shop-safe templates (Task 303), 6 tables each with
-  real `restrict` relations, fake labelled seed data and Hindi
-  guides — fifty-eight templates total. None has a customer
-  table: orders are identified by code only (no customer
-  name, phone, address, health/allergy, photo/face/identity
-  or serial-number/password/data record by design); supplier
-  phone, stock and orders stay admin-only, and none sends
-  reminders.
-
-## Wave 38 — Padding Audit 3 (Task 304, 2026-12-28)
+## Wave 37 — browser QA7 (Task 296, 2026-12-28)
 
 ### Changed
-- Third anti-padding audit (Tasks 187-296): work is real and
-  merge/clean-clone uncounted discipline held, but the audit
-  cycle was 42.9% of counted tasks and the Task 224 rule
-  against counting snapshot re-audits was broken four times.
-  Eight de-counts accepted by the boss (Tasks 206, 215, 230,
-  231, 254, 272, 278, 295) recorded as CORRECTION entries in
-  this tree; the board drops accordingly. Snapshot re-audits,
-  weekly drafts, correction-applying and no-change gate
-  re-checks are uncounted from now on; templates slow down.
+- Headless-Chromium QA of the Audit8 extended step-up sites
+  on canonical v32 (`tools/browser-qa/qa_browser7.py`,
+  report `tools/browser-qa/REPORT-task296.md`): **45/45
+  checks passed, no product bug found** — webhook
+  create/edit/enable, backup download and restore-upload all
+  prompt via the masked dialog; disable stays free; no native
+  `window.prompt`. The wrong-step-up login bounce it recorded
+  is fixed by Task 293 in this tree. Real phone and
+  screen-reader tests are still owed.
 
-## Wave 37 — Audit9 (Task 291, 2026-12-28)
+## Wave 37 — gate re-check 4 (Task 295, 2026-12-28)
 
-### Security
-- Ninth internal audit on canonical v32, merged as
-  `docs/audits/AUDIT9.md` (probe reports stay in the task
-  folder): **0 Critical / 0 High / 12 Medium / 18 Low** = 30
-  new findings. Audit8 High+Mediums were fixed in v32 and are
-  not re-reported; Audit8 Lows (Wave 36 branches then) are not
-  counted as new. Fix-first: API-key step-up bypass via scope
-  spelling, board/ledger fold integrity, upload/search
-  quadratic shapes. Findings were open in v34; Mediums fixed in v35
-  (Wave 38 Tasks 299-301), Lows still open. Nothing here unblocks the launch
-  gate (17/24, Task 295).
-
-## Wave 37 — templates batch of four (Task 292, 2026-12-28)
-
-### Added
-
-- Mithai-shop, dairy-shop-safe, tent-shop and
-  sanitary-shop templates (Task 292), 6 tables each with
-  real `restrict` relations, fake labelled seed data and Hindi
-  guides — fifty-four templates total. None has a customer
-  table: orders are identified by code only (no customer
-  name, phone, address, health/allergy, event/venue/guest or
-  home-layout/measurement record by design); supplier phone,
-  stock and orders stay admin-only, and none sends reminders.
-
-## Wave 37 — Login-bounce UX fix (Task 293, 2026-12-28)
-
-### Fixed
-- Wrong step-up (confirmation) password no longer bounces a
-  logged-in admin to the login page (bug found in browser QA
-  Tasks 271/280). In-session password-proof failure is now
-  HTTP 401 with the distinct code `step_up_failed` and a
-  "you are still logged in" message in Hindi/Hinglish/English;
-  a dead session stays 401 `unauthenticated` and a wrong login
-  stays 401 `invalid_credentials`. The dashboard redirects to
-  `#/login` only for a dead session; step-up/MFA-code failures
-  show the error in place. All six SDKs map `step_up_failed`
-  to their auth error type (JS by 401 status, code preserved).
+### Changed
+- Gate re-check 4 on canonical v32 / pushed HEAD, merged as
+  `docs/audits/GATE-RECHECK4-task295.md`: Task 100 criteria
+  remain **17 PASS / 7 OPEN**, still BLOCKED — no criterion
+  closed, no regression. Fresh evidence then: HEAD CI green,
+  full 27-commit history scanned clean, commit identity
+  27/27. The seven open items are owner/boss steps, not code.
+  Kept historical; this tree supersedes its board number.
 
 ## Wave 37 — fuzzing round 4 (Task 294, 2026-12-28)
 
@@ -172,29 +220,47 @@ Honesty notes that apply to every entry below:
   `canonical_owner_id()` crashed `str()` on >4300-digit ints).
   All refuse with their typed error (or redact) cleanly.
 
-## Wave 37 — gate re-check 4 (Task 295, 2026-12-28)
+## Wave 37 — Login-bounce UX fix (Task 293, 2026-12-28)
 
-### Changed
-- Gate re-check 4 on canonical v32 / pushed HEAD, merged as
-  `docs/audits/GATE-RECHECK4-task295.md`: Task 100 criteria
-  remain **17 PASS / 7 OPEN**, still BLOCKED — no criterion
-  closed, no regression. Fresh evidence then: HEAD CI green,
-  full 27-commit history scanned clean, commit identity
-  27/27. The seven open items are owner/boss steps, not code.
-  Kept historical; this tree supersedes its board number.
+### Fixed
+- Wrong step-up (confirmation) password no longer bounces a
+  logged-in admin to the login page (bug found in browser QA
+  Tasks 271/280). In-session password-proof failure is now
+  HTTP 401 with the distinct code `step_up_failed` and a
+  "you are still logged in" message in Hindi/Hinglish/English;
+  a dead session stays 401 `unauthenticated` and a wrong login
+  stays 401 `invalid_credentials`. The dashboard redirects to
+  `#/login` only for a dead session; step-up/MFA-code failures
+  show the error in place. All six SDKs map `step_up_failed`
+  to their auth error type (JS by 401 status, code preserved).
 
-## Wave 37 — browser QA7 (Task 296, 2026-12-28)
+## Wave 37 — templates batch of four (Task 292, 2026-12-28)
 
-### Changed
-- Headless-Chromium QA of the Audit8 extended step-up sites
-  on canonical v32 (`tools/browser-qa/qa_browser7.py`,
-  report `tools/browser-qa/REPORT-task296.md`): **45/45
-  checks passed, no product bug found** — webhook
-  create/edit/enable, backup download and restore-upload all
-  prompt via the masked dialog; disable stays free; no native
-  `window.prompt`. The wrong-step-up login bounce it recorded
-  is fixed by Task 293 in this tree. Real phone and
-  screen-reader tests are still owed.
+### Added
+
+- Mithai-shop, dairy-shop-safe, tent-shop and
+  sanitary-shop templates (Task 292), 6 tables each with
+  real `restrict` relations, fake labelled seed data and Hindi
+  guides — fifty-four templates total. None has a customer
+  table: orders are identified by code only (no customer
+  name, phone, address, health/allergy, event/venue/guest or
+  home-layout/measurement record by design); supplier phone,
+  stock and orders stay admin-only, and none sends reminders.
+
+## Wave 37 — Audit9 (Task 291, 2026-12-28)
+
+### Security
+- Ninth internal audit on canonical v32, merged as
+  `docs/audits/AUDIT9.md` (probe reports stay in the task
+  folder): **0 Critical / 0 High / 12 Medium / 18 Low** = 30
+  new findings. Audit8 High+Mediums were fixed in v32 and are
+  not re-reported; Audit8 Lows (Wave 36 branches then) are not
+  counted as new. Fix-first: API-key step-up bypass via scope
+  spelling, board/ledger fold integrity, upload/search
+  quadratic shapes. Findings were open in v34; Mediums fixed in v35
+  (Wave 38 Tasks 299-301), Lows fixed in v36
+  (Wave 39 Tasks 307-308). Nothing here unblocks the launch
+  gate (17/24, Task 295).
 
 ## Wave 36 — Audit8 Lows batch 1 (Task 283, 2026-12-28)
 

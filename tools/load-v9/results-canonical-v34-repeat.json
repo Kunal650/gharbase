@@ -1,0 +1,349 @@
+{
+  "task": 312,
+  "label": "canonical-v34-repeat",
+  "repo": "./repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "loadavg_at_start": [
+      5.26,
+      2.84,
+      3.08
+    ],
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 6000,
+  "big_rows": 400,
+  "settings": {
+    "scrypt": "test params (setup/step-up verify)",
+    "rates": "api/search_hi raised; credential_change SHIPPED 10/hr for step-up phase, then raised in-process for correct-step-up phase (disclosed)",
+    "seed": "TableAPI.insert_many direct",
+    "quota": "owner row cap lowered in-process for race phase only",
+    "background_jobs": "not started"
+  },
+  "phases": {
+    "seed_items": {
+      "rows": 6000,
+      "wall_s": 4.527
+    },
+    "db_size_mb": 25.85,
+    "proc_after_seed": {
+      "rss_mb": 40.6,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "usage_after_seed": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      }
+    },
+    "search_totals": {
+      "search_hi_kitab": {
+        "status": 200,
+        "total": 1200
+      },
+      "search_hi_small_fallback": {
+        "status": 200,
+        "total": 100
+      },
+      "contains_kitab": {
+        "status": 200,
+        "total": 600
+      }
+    },
+    "search_hi_indexed_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.111,
+      "rps": 90.5,
+      "p50_ms": 4.86,
+      "p95_ms": 51.72,
+      "max_ms": 51.72
+    },
+    "contains_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.033,
+      "rps": 306.0,
+      "p50_ms": 3.18,
+      "p95_ms": 3.28,
+      "max_ms": 3.28
+    },
+    "search_hi_fallback_under_single": {
+      "requests": 5,
+      "ok": 5,
+      "statuses": {
+        "200": 5
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.053,
+      "rps": 93.7,
+      "p50_ms": 4.06,
+      "p95_ms": 35.69,
+      "max_ms": 35.69
+    },
+    "search_hi_fallback_over_single": {
+      "requests": 10,
+      "ok": 0,
+      "statuses": {
+        "400": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.102,
+      "rps": 98.3,
+      "p50_ms": 6.36,
+      "p95_ms": 43.51,
+      "max_ms": 43.51
+    },
+    "fallback_over_probe": {
+      "status": 400,
+      "code": "validation"
+    },
+    "search_hi_indexed_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.078,
+      "rps": 92.7,
+      "p50_ms": 209.68,
+      "p95_ms": 480.64,
+      "max_ms": 591.25
+    },
+    "contains_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.422,
+      "rps": 70.3,
+      "p50_ms": 307.3,
+      "p95_ms": 481.63,
+      "max_ms": 605.73
+    },
+    "search_hi_fallback_refusal_25": {
+      "requests": 100,
+      "ok": 0,
+      "statuses": {
+        "400": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.811,
+      "rps": 123.3,
+      "p50_ms": 173.64,
+      "p95_ms": 333.89,
+      "max_ms": 576.78
+    },
+    "quota_endpoint_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.296,
+      "rps": 338.4,
+      "p50_ms": 44.96,
+      "p95_ms": 100.86,
+      "max_ms": 178.25
+    },
+    "quota_writers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "201": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.985,
+      "rps": 167.5,
+      "p50_ms": 124.62,
+      "p95_ms": 288.68,
+      "max_ms": 499.88
+    },
+    "usage_after_writers": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 500,
+        "accounted_bytes": 264800
+      }
+    },
+    "quota_cap_attr": "max_owner_rows",
+    "quota_row_race_25x10_cap50": {
+      "requests": 250,
+      "ok": 50,
+      "statuses": {
+        "201": 50,
+        "413": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.2,
+      "rps": 208.3,
+      "p50_ms": 97.56,
+      "p95_ms": 220.61,
+      "max_ms": 382.87
+    },
+    "usage_after_quota_race": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 550,
+        "accounted_bytes": 290960
+      }
+    },
+    "stepup_wrong_shipped_rule_10x1": {
+      "requests": 10,
+      "ok": 0,
+      "statuses": {
+        "401": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.384,
+      "rps": 26.0,
+      "p50_ms": 205.02,
+      "p95_ms": 372.9,
+      "max_ms": 372.9
+    },
+    "stepup_wrong_11th": {
+      "status": 429,
+      "code": "rate_limited",
+      "elapsed_ms": 1.31
+    },
+    "stepup_correct_after_wrong_burst": {
+      "status": 429,
+      "code": "rate_limited",
+      "elapsed_ms": 0.82
+    },
+    "session_alive_after_stepup_burst": {
+      "status": 200
+    },
+    "stepup_correct_raised_rule_10x2": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "201": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.189,
+      "rps": 16.8,
+      "p50_ms": 492.27,
+      "p95_ms": 778.14,
+      "max_ms": 791.03
+    },
+    "stepup_wrong_raised_rule_10x2": {
+      "requests": 20,
+      "ok": 0,
+      "statuses": {
+        "401": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.596,
+      "rps": 33.6,
+      "p50_ms": 201.53,
+      "p95_ms": 409.1,
+      "max_ms": 501.68
+    },
+    "users_after": {
+      "status": 200,
+      "count": 21
+    },
+    "mixed_25x12": {
+      "requests": 300,
+      "ok": 300,
+      "statuses": {
+        "200": 200,
+        "201": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.639,
+      "rps": 113.7,
+      "p50_ms": 193.43,
+      "p95_ms": 472.83,
+      "max_ms": 600.09
+    },
+    "usage_final": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 650,
+        "accounted_bytes": 347920
+      }
+    },
+    "proc_final": {
+      "rss_mb": 163.3,
+      "threads": 2,
+      "open_fds": 58
+    }
+  },
+  "totals": {
+    "phased_requests": 1535,
+    "errors": 0,
+    "five_xx": 0
+  }
+}

@@ -145,12 +145,22 @@ class HttpTest(unittest.TestCase):
         admin = self.setup_admin(app)
         admin2 = self.make_user(admin, "a2@example.com", role="admin")
         member = self.make_user(admin, "m@example.com")
-        # member deactivate stays session-only
+        # Audit9 L6: member deactivate/activate need step-up too
+        # (was session-only when this test was written).
         s, _, p = admin.request(
             "POST", f"/api/v1/auth/users/{member['id']}/deactivate", {})
+        self.assertIn(s, (400, 401, 403), p)
+        self.assertTrue(app.auth.get_user(member["id"])["is_active"])
+        s, _, p = admin.request(
+            "POST", f"/api/v1/auth/users/{member['id']}/deactivate",
+            {"admin_password": ADMIN_PW})
         self.assertEqual(s, 200, p)
         s, _, p = admin.request(
             "POST", f"/api/v1/auth/users/{member['id']}/activate", {})
+        self.assertIn(s, (400, 401, 403), p)
+        s, _, p = admin.request(
+            "POST", f"/api/v1/auth/users/{member['id']}/activate",
+            {"admin_password": ADMIN_PW})
         self.assertEqual(s, 200, p)
         # other admin: step-up required both ways
         s, _, p = admin.request(

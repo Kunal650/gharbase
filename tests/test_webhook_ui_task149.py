@@ -212,7 +212,8 @@ class TestWebhookUiLive(unittest.TestCase):
             "PATCH", f"/api/v1/webhooks/{wid}", {"enabled": False})
         self.assertEqual(status, 200)
         status, _, parsed = c.request(
-            "POST", f"/api/v1/webhooks/{wid}/test", {})
+            "POST", f"/api/v1/webhooks/{wid}/test",
+            {"admin_password": "Neela-" + "Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 403, parsed)
         self.assertEqual(parsed["error"]["code"], "webhook_disabled")
         self.assertTrue(parsed["error"]["message_hi"])
@@ -225,7 +226,8 @@ class TestWebhookUiLive(unittest.TestCase):
             {"enabled": True, "admin_password": "Neela-" + "Baadal-77-Khargosh"})
         self.assertEqual(status, 200)
         status, _, parsed = c.request(
-            "POST", f"/api/v1/webhooks/{wid}/test", {})
+            "POST", f"/api/v1/webhooks/{wid}/test",
+            {"admin_password": "Neela-" + "Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 202, parsed)
         delivery = parsed["data"]["delivery"]
         self.assertEqual(delivery["status"], "delivered")
@@ -246,13 +248,15 @@ class TestWebhookUiLive(unittest.TestCase):
 
         # Rotate: new secret once, old one dead for new deliveries.
         status, _, parsed = c.request(
-            "POST", f"/api/v1/webhooks/{wid}/rotate-secret", {})
+            "POST", f"/api/v1/webhooks/{wid}/rotate-secret",
+            {"admin_password": "Neela-" + "Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 200, parsed)
         new_secret = parsed["data"]["signing_secret"]
         self.assertNotEqual(new_secret, secret)
         self.assertIn("एक बार", parsed["data"]["warning_hi"])
         status, _, parsed = c.request(
-            "POST", f"/api/v1/webhooks/{wid}/test", {})
+            "POST", f"/api/v1/webhooks/{wid}/test",
+            {"admin_password": "Neela-" + "Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(parsed["data"]["delivery"]["status"],
                          "delivered")
         req = self.transport.requests[-1]
@@ -288,7 +292,9 @@ class TestWebhookUiLive(unittest.TestCase):
             self.assertEqual(status, 403, (method, path))
 
         # Delete: list empty again.
-        status, _, _ = c.request("DELETE", f"/api/v1/webhooks/{wid}")
+        status, _, _ = c.request(
+            "DELETE", f"/api/v1/webhooks/{wid}",
+            {"admin_password": "Neela-" + "Baadal-77-Khargosh"})  # Audit9 L6
         self.assertEqual(status, 200)
         status, _, parsed = c.request("GET", "/api/v1/webhooks")
         self.assertEqual(parsed["data"]["webhooks"], [])

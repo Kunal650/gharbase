@@ -756,10 +756,15 @@ test("webhook admin CRUD, secret once, key never sent", async () => {
     false);
   await assert.rejects(client.updateWebhook("w1", { secret: "x" }),
     ValidationError);
-  assert.equal((await client.rotateWebhookSecret("w1")).signing_secret,
-    "whsec-new");
-  assert.equal((await client.testWebhook("w1")).delivery.status, "delivered");
-  assert.equal((await client.deleteWebhook("w1")).deleted, true);
+  assert.equal((await client.rotateWebhookSecret(
+    "w1", { adminPassword: "step-up-pw" })).signing_secret, "whsec-new");
+  assert.equal(JSON.parse(calls.at(-1).body).admin_password, "step-up-pw");
+  assert.equal((await client.testWebhook(
+    "w1", { adminPassword: "step-up-pw" })).delivery.status, "delivered");
+  assert.equal(JSON.parse(calls.at(-1).body).admin_password, "step-up-pw");
+  assert.equal((await client.deleteWebhook(
+    "w1", { adminPassword: "step-up-pw" })).deleted, true);
+  assert.equal(JSON.parse(calls.at(-1).body).admin_password, "step-up-pw");
 });
 
 // ------------------------------------------------ Audit4 H1 redirects

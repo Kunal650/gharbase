@@ -318,12 +318,12 @@ class ZipInnerScanM5(unittest.TestCase):
 
     def test_inner_pdf_scanned_cap(self):
         jail = self.make_jail(max_file_bytes=100_000)
-        pdf = b"%PDF-1.7\n" + b"\x00" * 90_000
+        pdf = b"%PDF-1.7\n" + b"\x00" * 90_000 + b"\n%%EOF\n"  # valid tail: Task 307 inner validation passes, cap must fire
         archive = make_zip({f"f{i}.pdf": pdf for i in range(6)})
         start = time.monotonic()
         with self.assertRaises(UnsafeArchiveError) as ctx:
             jail.store("owner-a", "many.zip", archive)
-        self.assertIn("scannable content", str(ctx.exception))
+        self.assertIn("too much content", str(ctx.exception))
         self.assertLess(time.monotonic() - start, 5)
 
     def test_inner_docx_scanned_cap(self):
@@ -336,7 +336,7 @@ class ZipInnerScanM5(unittest.TestCase):
         archive = make_zip({f"d{i}.docx": docx for i in range(6)})
         with self.assertRaises(UnsafeArchiveError) as ctx:
             jail.store("owner-a", "many.zip", archive)
-        self.assertIn("scannable content", str(ctx.exception))
+        self.assertIn("too much content", str(ctx.exception))
 
     def test_total_cap_refuses_before_later_inner_scan(self):
         jail = self.make_jail(max_zip_uncompressed_bytes=250_000)

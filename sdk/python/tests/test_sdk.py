@@ -70,7 +70,9 @@ class MockHandler(BaseHTTPRequestHandler):
     def _route(self):
         parsed = urllib.parse.urlsplit(self.path)
         path, query = parsed.path, urllib.parse.parse_qs(parsed.query)
-        body = self._body() if self.command in ("POST", "PATCH") else b""
+        # Audit9 L6: DELETE may carry a step-up JSON body too.
+        body = self._body() if self.command in (
+            "POST", "PATCH", "PUT", "DELETE") else b""
         self._record(body)
         authed = ("gb_session=tok123" in (self.headers.get("Cookie") or "")
                   or "gb_session=tok-mfa" in (self.headers.get("Cookie") or ""))
@@ -687,11 +689,21 @@ class SdkTestCase(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.gb.update_webhook("w1", secret="nope")
         self.assertEqual(
-            self.gb.rotate_webhook_secret("w1")["signing_secret"],
+            self.gb.rotate_webhook_secret(
+                "w1", admin_password="step-up-pw")["signing_secret"],
             "whsec-new")
         self.assertEqual(
-            self.gb.test_webhook("w1")["delivery"]["status"], "delivered")
-        self.assertTrue(self.gb.delete_webhook("w1")["deleted"])
+            json.loads(self.last()[3])["admin_password"], "step-up-pw")
+        self.assertEqual(
+            self.gb.test_webhook(
+                "w1", admin_password="step-up-pw")["delivery"]["status"],
+            "delivered")
+        self.assertEqual(
+            json.loads(self.last()[3])["admin_password"], "step-up-pw")
+        self.assertTrue(self.gb.delete_webhook(
+            "w1", admin_password="step-up-pw")["deleted"])
+        self.assertEqual(
+            json.loads(self.last()[3])["admin_password"], "step-up-pw")
 
     def test_sse_parser_edge_cases(self):
         raw = io.BytesIO(

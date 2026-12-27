@@ -1251,26 +1251,39 @@ class GharBaseClient:
             body=changes)
         return data.get("webhook", data) if isinstance(data, dict) else data
 
-    def delete_webhook(self, webhook_id) -> dict:
+    def delete_webhook(self, webhook_id, *,
+                       admin_password: Optional[str] = None) -> dict:
+        # Audit9 L6: step-up required (admin_password).
+        body = ({"admin_password": admin_password}
+                if admin_password is not None else {})
         return self._request_json(
             "DELETE",
-            f"/api/v1/webhooks/{_check_id(webhook_id, 'webhook id')}")
+            f"/api/v1/webhooks/{_check_id(webhook_id, 'webhook id')}",
+            body=body)
 
-    def rotate_webhook_secret(self, webhook_id) -> dict:
+    def rotate_webhook_secret(self, webhook_id, *,
+                              admin_password: Optional[str] = None) -> dict:
         """New signing secret, shown once; the old one stops
-        immediately. Returns ``{"webhook", "signing_secret", ...}``."""
+        immediately. Returns ``{"webhook", "signing_secret", ...}``.
+        Audit9 L6: step-up required (admin_password)."""
+        body = ({"admin_password": admin_password}
+                if admin_password is not None else {})
         return self._request_json(
             "POST",
             f"/api/v1/webhooks/{_check_id(webhook_id, 'webhook id')}"
-            "/rotate-secret", body={})
+            "/rotate-secret", body=body)
 
-    def test_webhook(self, webhook_id) -> dict:
+    def test_webhook(self, webhook_id, *,
+                     admin_password: Optional[str] = None) -> dict:
         """Enqueue a test delivery and make one bounded attempt now;
-        returns ``{"delivery": {...}}`` (failures stay queued)."""
+        returns ``{"delivery": {...}}`` (failures stay queued).
+        Audit9 L6: step-up required (admin_password)."""
+        body = ({"admin_password": admin_password}
+                if admin_password is not None else {})
         return self._request_json(
             "POST",
             f"/api/v1/webhooks/{_check_id(webhook_id, 'webhook id')}/test",
-            body={})
+            body=body)
 
     # -- files ---------------------------------------------------------
 
@@ -1564,18 +1577,28 @@ def _bounded_lines(response, max_bytes: int) -> Iterator[bytes]:
     buffering more than ``max_bytes`` for one line (Audit4 M6).
     Scans only newly arrived bytes (no O(n^2) rescan)."""
     buffer = bytearray()
+    pos = 0  # consumed offset (Audit9 platform L6: deleting
+    # from the front per line memmoved the remainder each time
+    # -- quadratic on tiny lines; compact amortised instead)
     start = 0  # scan offset inside buffer
     read_chunk = getattr(response, "read1", None) or response.read
     while True:
         newline = buffer.find(b"\n", start)
         if newline != -1:
-            line = bytes(buffer[:newline + 1])
-            del buffer[:newline + 1]
-            start = 0
+            line = bytes(buffer[pos:newline + 1])
+            pos = newline + 1
+            start = pos
+            if pos == len(buffer):
+                buffer.clear()
+                pos = start = 0
+            elif pos >= 65536:
+                del buffer[:pos]
+                start -= pos
+                pos = 0
             yield line
             continue
         start = len(buffer)
-        if len(buffer) > max_bytes:
+        if len(buffer) - pos > max_bytes:
             raise ProtocolError(
                 f"Realtime event bahut bada hai (>{max_bytes} bytes) / "
                 f"SSE line/event exceeds the {max_bytes}-byte cap",
@@ -1584,13 +1607,13 @@ def _bounded_lines(response, max_bytes: int) -> Iterator[bytes]:
         if not chunk:
             break
         buffer.extend(chunk)
-    if buffer:
-        if len(buffer) > max_bytes:
+    if len(buffer) > pos:
+        if len(buffer) - pos > max_bytes:
             raise ProtocolError(
                 f"Realtime event bahut bada hai (>{max_bytes} bytes) / "
                 f"SSE line/event exceeds the {max_bytes}-byte cap",
                 code="sse_event_too_large")
-        yield bytes(buffer)
+        yield bytes(buffer[pos:])
 
 
 def _parse_sse(lines: Iterable[bytes], *,

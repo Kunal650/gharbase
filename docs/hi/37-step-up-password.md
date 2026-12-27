@@ -12,22 +12,24 @@ Login हो जाना ही हर काम के लिए काफ़�
 - **API key बनाना या बदलना (rotate)** — जब key किसी और के
   नाम की हो, admin अधिकार वाली हो, या कभी ख़त्म न होने वाली हो।
 - **किसी और की API key बंद करना (revoke)**।
-- **दूसरे admin को बंद या चालू करना** (deactivate/activate)।
+- **किसी भी user को बंद या चालू करना** (deactivate/activate)
+  — member भी, सिर्फ़ admin नहीं (Audit9 के बाद)।
 - **Backup restore करना या download करना** (Audit8 के बाद)।
-- **Webhook बनाना**, या उसका पता/दायरा बदलना या फिर चालू करना।
+- **Webhook बनाना**, उसका पता/दायरा बदलना, फिर चालू करना,
+  **मिटाना, secret बदलना (rotate) या test भेजना** (Audit9)।
 - **Table की अनुमति बढ़ाना** (permission widening) — अनुमति
   घटाना या webhook का सिर्फ़ नाम बदलना/बंद करना session से होता है।
 
 Dashboard में इन कामों पर password पूछा जाएगा। API से काम
 करने वालों को `admin_password` नाम के खाने में अपना password
-भेजना होगा; backup download और upload से restore पर यह
-`X-Admin-Password` header में जाता है। ध्यान दें: नया user बनाते समय `password` नए user
+भेजना होगा; backup download, upload से restore और
+**audit सूची export** पर यह `X-Admin-Password` header में
+जाता है। ध्यान दें: नया user बनाते समय `password` नए user
 का password है — वह step-up नहीं बनता, दोनों अलग खाने हैं।
 
 ## किन कामों पर नहीं लगेगा
 
 - अपनी खुद की सीमित समय वाली आम read/write API key बनाना।
-- Member को बंद या चालू करना।
 
 इन पर login session ही चलता है, जैसा पहले था।
 

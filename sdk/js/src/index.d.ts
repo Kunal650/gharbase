@@ -302,9 +302,13 @@ export class GharBaseClient {
     changes: Partial<WebhookConfig> & { name?: string; url?: string;
              enabled?: boolean; admin_password?: string },
     opts?: RequestOptions): Promise<unknown>;
-  deleteWebhook(id: string, opts?: RequestOptions): Promise<unknown>;
-  rotateWebhookSecret(id: string, opts?: RequestOptions): Promise<unknown>;
-  testWebhook(id: string, opts?: RequestOptions): Promise<unknown>;
+  /** Audit9 L6 step-up: opts.adminPassword required. */
+  deleteWebhook(id: string,
+    opts?: RequestOptions & { adminPassword?: string }): Promise<unknown>;
+  rotateWebhookSecret(id: string,
+    opts?: RequestOptions & { adminPassword?: string }): Promise<unknown>;
+  testWebhook(id: string,
+    opts?: RequestOptions & { adminPassword?: string }): Promise<unknown>;
   webhooks: {
     list: GharBaseClient["listWebhooks"];
     create: GharBaseClient["createWebhook"];

@@ -1581,12 +1581,19 @@ class GharBaseClient
         return self::unwrap($data, 'webhook');
     }
 
-    /** @param mixed $webhookId */
-    public function deleteWebhook($webhookId): array
+    /**
+     * Audit9 L6: step-up -- $adminPassword zaroori hai.
+     *
+     * @param mixed $webhookId
+     */
+    public function deleteWebhook($webhookId, ?string $adminPassword = null): array
     {
         return $this->requestJson(
             'DELETE',
-            '/api/v1/webhooks/' . self::checkId($webhookId, 'webhook id')
+            '/api/v1/webhooks/' . self::checkId($webhookId, 'webhook id'),
+            $adminPassword !== null
+                ? ['admin_password' => $adminPassword]
+                : new \stdClass()
         );
     }
 
@@ -1595,13 +1602,15 @@ class GharBaseClient
      *
      * @param mixed $webhookId
      */
-    public function rotateWebhookSecret($webhookId): array
+    public function rotateWebhookSecret($webhookId, ?string $adminPassword = null): array
     {
         return $this->requestJson(
             'POST',
             '/api/v1/webhooks/' . self::checkId($webhookId, 'webhook id')
                 . '/rotate-secret',
-            new \stdClass()
+            $adminPassword !== null
+                ? ['admin_password' => $adminPassword]
+                : new \stdClass()
         );
     }
 
@@ -1611,13 +1620,15 @@ class GharBaseClient
      *
      * @param mixed $webhookId
      */
-    public function testWebhook($webhookId): array
+    public function testWebhook($webhookId, ?string $adminPassword = null): array
     {
         return $this->requestJson(
             'POST',
             '/api/v1/webhooks/' . self::checkId($webhookId, 'webhook id')
                 . '/test',
-            new \stdClass()
+            $adminPassword !== null
+                ? ['admin_password' => $adminPassword]
+                : new \stdClass()
         );
     }
 
@@ -1698,11 +1709,38 @@ class GharBaseClient
     /** Path se file upload karo (filename default basename). */
     public function uploadFileFromPath(
         string $path,
-        ?string $filename = null
+        ?string $filename = null,
+        int $maxUploadBytes = 10 * 1024 * 1024
     ): array {
-        $bytes = @file_get_contents($path);
-        if ($bytes === false) {
+        // Audit9 platform L7: size cap BEFORE reading the whole
+        // file (server per-file default 10 MiB); bounded read.
+        $size = @filesize($path);
+        if ($size === false) {
             throw new ValidationError("File padh nahi paye: $path");
+        }
+        if ($size > $maxUploadBytes) {
+            throw new ValidationError(
+                "File bahut badi hai (>$maxUploadBytes bytes) / "
+                . "upload exceeds the $maxUploadBytes-byte cap");
+        }
+        $fh = @fopen($path, 'rb');
+        if ($fh === false) {
+            throw new ValidationError("File padh nahi paye: $path");
+        }
+        $bytes = '';
+        while (!feof($fh) && strlen($bytes) <= $maxUploadBytes) {
+            $chunk = fread($fh, 1048576);
+            if ($chunk === false) {
+                fclose($fh);
+                throw new ValidationError("File padh nahi paye: $path");
+            }
+            $bytes .= $chunk;
+        }
+        fclose($fh);
+        if (strlen($bytes) > $maxUploadBytes) {
+            throw new ValidationError(
+                "File bahut badi hai (>$maxUploadBytes bytes) / "
+                . "upload exceeds the $maxUploadBytes-byte cap");
         }
         return $this->uploadFile($bytes, $filename ?? basename($path));
     }

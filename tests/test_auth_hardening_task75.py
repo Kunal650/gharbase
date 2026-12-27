@@ -461,7 +461,7 @@ class HttpHardeningTest(unittest.TestCase):
 
         status, _, parsed = admin.request(
             "POST", f"/api/v1/auth/users/{member_user['id']}/deactivate",
-            {})
+            {"admin_password": ADMIN_PASSWORD})  # Audit9 L6 step-up
         self.assertEqual(status, 200, parsed)
         self.assertEqual(parsed["data"]["api_keys_revoked"], 1)
         self.assertFalse(parsed["data"]["user"]["is_active"])
@@ -478,7 +478,7 @@ class HttpHardeningTest(unittest.TestCase):
 
         status, _, parsed = admin.request(
             "POST", f"/api/v1/auth/users/{member_user['id']}/activate",
-            {})
+            {"admin_password": ADMIN_PASSWORD})  # Audit9 L6 step-up
         self.assertEqual(status, 200, parsed)
         self.assertTrue(parsed["data"]["user"]["is_active"])
         # Reactivation revives nothing: key stays dead, old session dead,

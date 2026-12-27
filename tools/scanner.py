@@ -492,6 +492,29 @@ def scan_text(text: str, source: str = "<text>", *,
                     findings.append(Finding(
                         "base64-" + name, source, 1,
                         _redact(hit.group(0))))
+    # Audit9 platform L2: hex of a key shape, one level (the
+    # base64 pass above missed hex encoding entirely). Pure-hex
+    # tokens decode only when the result is printable ASCII and
+    # contains a key shape, so hashes/ids do not false-positive.
+    for m in re.finditer(r"(?<![0-9A-Za-z])[0-9a-fA-F]{48,}(?![0-9A-Za-z])",
+                         normalized):
+        token = m.group(0)
+        if len(token) % 2:
+            continue
+        try:
+            plain = bytes.fromhex(token).decode("ascii")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not plain.isprintable():
+            continue
+        for name, rx in key_patterns:
+            for hit in rx.finditer(plain):
+                key = _exact(name, hit.group(0))
+                if key not in seen:
+                    seen.add(key)
+                    findings.append(Finding(
+                        "hex-" + name, source, 1,
+                        _redact(hit.group(0))))
     return findings
 
 

@@ -45,7 +45,16 @@ Wave 1 Task 5 (security design) section 3.6:
   archives are validated (entry names, symlink entries, entry count,
   uncompressed size, compression ratio, dangerous inner extensions)
   before anything is extracted, and extraction only ever happens into a
-  fresh server-chosen directory inside the jail.
+  fresh server-chosen directory inside the jail. Inner entries get the
+  same content checks as direct uploads by extension (image/PDF/OOXML
+  magic, text + formula rules for text-shaped and extensionless
+  entries) under a total scanned-bytes cap (Audit9 data-L3); unknown
+  binary-ish extensions (.bin, .dat) remain extension-only.
+* Startup reconciliation (Audit9 data-L5): committed files under
+  ``files/`` with no metadata row (crash between replace and DB
+  commit, or between row deletion and unlink) are removed once
+  older than a 1-hour grace period; registered files are never
+  touched.
 * Safe serving metadata: validated Content-Type, ``nosniff``,
   ``Content-Security-Policy: sandbox`` and a sanitised
   Content-Disposition (inline for images, attachment for everything
@@ -146,6 +155,24 @@ ALLOWED_EXTENSIONS: dict[str, tuple[str, bool]] = {
 
 _TEXT_EXTENSIONS = {".txt", ".csv", ".md"}
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+# Audit9 data-L3: text-shaped inner-zip entries get the same
+# text + formula validation as a direct .txt/.md upload, not just
+# an extension check. Extensionless entries (README, LICENSE,
+# Makefile) are treated as text-shaped too: a formula/HTML/script
+# payload must not store-and-extract merely because it dropped
+# its extension. Unknown binary-ish extensions (.bin, .dat, ...)
+# remain extension-only -- see the honest limits in README.md.
+_TEXT_SHAPED_INNER_EXTENSIONS = {
+    ".txt", ".md", ".markdown", ".csv", ".tsv", ".log", ".text",
+    ".json", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".toml",
+    ".properties", ".rst", ".srt", ".vtt", ".ics", ".vcf", ".eml",
+}
+# Inner entries whose content is fully scanned (formula / active /
+# magic+EOF / OOXML parts) charge their size against the scanned-
+# inner-bytes cap (4x the per-file cap); image entries charge only
+# the head bytes actually read for the magic check.
+_ORPHAN_FILE_GRACE_SECONDS = 3600  # Audit9 data-L5, like tmp/ sweep
 
 # Inner entries with these extensions make a plain .zip upload unsafe to
 # hand to any downstream extractor/server, so the archive is rejected.
@@ -336,6 +363,82 @@ def _validate_owner(owner_id) -> str:
         raise ValidationError("invalid owner id") from None
 
 
+class _PathTrie:
+    """Audit9 data-L4: incremental path-collision / dir counting.
+
+    The old archive validation materialised every ancestor string
+    of every entry ("/".join of each prefix), which is O(depth^2)
+    string building per entry: 1,000 entries at depth 300 took
+    14.4 s to validate a 1.9 MB upload (Audit9 probe7). Walking a
+    trie of path components is O(total name bytes): each component
+    is hashed once, shared prefixes are shared nodes, and no
+    ancestor string is ever built. extract_zip uses the same walk
+    to count distinct implicit directories for the inode quota
+    instead of building the full prefix set.
+    """
+
+    __slots__ = ("_children", "_is_file", "_is_dir", "dir_count")
+
+    def __init__(self) -> None:
+        self._children: dict = {}
+        self._is_file = False
+        self._is_dir = False
+        self.dir_count = 0  # distinct directory nodes created
+
+    def _child(self, part: str) -> "_PathTrie":
+        node = self._children.get(part)
+        if node is None:
+            node = _PathTrie()
+            self._children[part] = node
+        return node
+
+    def add(self, parts: list, is_dir: bool) -> bool:
+        """Register one entry path; False on file/dir collision.
+
+        ``parts`` are the entry's path components (already
+        normalised by the caller: case-folded for archive
+        validation, raw for extract inode counting). Empty
+        components ("a//b") are skipped so they collide with
+        their normalised twin ("a/b") exactly as extraction
+        would. A file may not sit under a file, replace a
+        directory (explicit or implicit), or be replaced by one.
+        """
+        parts = [p for p in parts if p]
+        if not parts:
+            return False
+        node = self
+        for part in parts[:-1]:
+            node = node._child(part)
+            if node._is_file:
+                return False
+            if not node._is_dir:
+                node._is_dir = True
+                self.dir_count += 1
+        node = node._child(parts[-1])
+        if is_dir:
+            if node._is_file:
+                return False
+            if not node._is_dir:
+                node._is_dir = True
+                self.dir_count += 1
+        else:
+            if node._is_file or node._is_dir:
+                return False
+            node._is_file = True
+        return True
+
+    def add_dirs(self, parts: list) -> None:
+        """Register directory components only (extract counting)."""
+        node = self
+        for part in parts:
+            if not part:
+                continue
+            node = node._child(part)
+            if not node._is_dir:
+                node._is_dir = True
+                self.dir_count += 1
+
+
 def _validate_file_id(file_id: str) -> str:
     # Anything that is not exactly a server-generated id (including
     # traversal attempts like "../metadata") is simply "not found".
@@ -512,6 +615,11 @@ class UploadJail:
         try:
             self.cleanup_expired_extracts()
             self._reconcile_orphan_extracts()
+            # Audit9 data-L5: committed-file orphans (crash between
+            # os.replace and DB commit in store(), or between row
+            # deletion and unlink in delete()) are reconciled
+            # against the metadata DB, age-graced like tmp/.
+            self._reconcile_orphan_files()
         except (StorageError, OSError, sqlite3.Error):
             pass
 
@@ -847,20 +955,11 @@ class UploadJail:
                 f"file content does not match its {extension} extension"
             )
 
-        if extension == ".png":
-            if not head.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise mismatch()
-        elif extension in (".jpg", ".jpeg"):
-            if not head.startswith(b"\xff\xd8\xff"):
-                raise mismatch()
-        elif extension == ".gif":
-            if not head.startswith((b"GIF87a", b"GIF89a")):
-                raise mismatch()
-        elif extension == ".webp":
-            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+        if extension in _IMAGE_EXTENSIONS:
+            if not self._magic_matches(extension, head):
                 raise mismatch()
         elif extension == ".pdf":
-            if not head.startswith(b"%PDF-"):
+            if not self._magic_matches(extension, head):
                 raise mismatch()
             with open(path, "rb") as handle:
                 handle.seek(0, os.SEEK_END)
@@ -885,7 +984,7 @@ class UploadJail:
                 # a text extension; markdown gets no exemption.
                 self._validate_txt_formula(path)
         elif extension in (".zip", ".docx", ".xlsx"):
-            if not head.startswith(b"PK\x03\x04"):
+            if not self._magic_matches(extension, head):
                 raise mismatch()
             self._validate_archive(path, extension)
         else:  # pragma: no cover - allowlist guards this
@@ -1050,23 +1149,32 @@ class UploadJail:
             in_quote = False
             with open_text() as handle:
                 for line in handle:
-                    if "\x00" in line:
-                        return "formula"
-                    effective = line
-                    if in_quote or '"' in line:
-                        effective, in_quote = (
-                            UploadJail._suppress_safe_quoted(
-                                line, in_quote))
-                    for match in UploadJail._CSV_FORMULA_RE.finditer(
-                            effective):
-                        cell = match.group(1)
-                        if cell[0] in "=@|" or cell_is_formula(cell):
-                            return "formula"
-                    if UploadJail._CSV_HUGE_CELL_RE.search(line):
-                        return "too_large"
+                    verdict, in_quote = UploadJail._csv_line_check(
+                        line, in_quote)
+                    if verdict is not None:
+                        return verdict
         except UnicodeDecodeError:
             return "formula"
         return None
+
+    @staticmethod
+    def _csv_line_check(line: str, in_quote: bool):
+        """One CSV line -> (verdict, still_in_quote). Shared by the
+        direct-upload stream check and inner-zip text validation
+        (Audit9 data-L3) so both apply identical rules."""
+        if "\x00" in line:
+            return "formula", in_quote
+        effective = line
+        if in_quote or '"' in line:
+            effective, in_quote = UploadJail._suppress_safe_quoted(
+                line, in_quote)
+        for match in UploadJail._CSV_FORMULA_RE.finditer(effective):
+            cell = match.group(1)
+            if cell[0] in "=@|" or cell_is_formula(cell):
+                return "formula", in_quote
+        if UploadJail._CSV_HUGE_CELL_RE.search(line):
+            return "too_large", in_quote
+        return None, in_quote
 
     @staticmethod
     def _csv_stream_has_formula(open_text) -> bool:
@@ -1101,21 +1209,30 @@ class UploadJail:
             in_quote = False
             with open_text() as handle:
                 for line in handle:
-                    effective = line
-                    if in_quote or '"' in line:
-                        effective, in_quote = (
-                            UploadJail._suppress_safe_quoted(
-                                line, in_quote))
-                    if UploadJail._TXT_FORMULA_RE.search(effective):
+                    verdict, in_quote = UploadJail._txt_line_check(
+                        line, in_quote)
+                    if verdict:
                         return True
-                    if "\t" in effective:
-                        for cell in effective.rstrip(
-                                "\r\n").split("\t"):
-                            if cell_is_formula(cell):
-                                return True
         except UnicodeDecodeError:
             return True
         return False
+
+    @staticmethod
+    def _txt_line_check(line: str, in_quote: bool):
+        """One text line -> (has_formula, still_in_quote). Shared
+        by direct .txt/.md validation and inner-zip text-shaped
+        entries (Audit9 data-L3)."""
+        effective = line
+        if in_quote or '"' in line:
+            effective, in_quote = UploadJail._suppress_safe_quoted(
+                line, in_quote)
+        if UploadJail._TXT_FORMULA_RE.search(effective):
+            return True, in_quote
+        if "\t" in effective:
+            for cell in effective.rstrip("\r\n").split("\t"):
+                if cell_is_formula(cell):
+                    return True, in_quote
+        return False, in_quote
 
     def _validate_txt_formula(self, path: Path) -> None:
         if self._txt_stream_has_formula(
@@ -1230,20 +1347,186 @@ class UploadJail:
                         "document contains an external relationship "
                         "(attached template / OLE / external link)")
 
-    def _validate_inner_ooxml(self, archive, entry) -> None:
-        """Audit6 L3: a macro/active .docx/.xlsx inside a .zip gets
-        the same check as a direct upload (bounded inner size)."""
+    @staticmethod
+    def _magic_matches(extension: str, head: bytes) -> bool:
+        """Magic-byte check shared by direct and inner-zip files
+        (Audit9 data-L3): HTML renamed .png fails here wherever
+        it sits."""
+        if extension == ".png":
+            return head.startswith(b"\x89PNG\r\n\x1a\n")
+        if extension in (".jpg", ".jpeg"):
+            return head.startswith(b"\xff\xd8\xff")
+        if extension == ".gif":
+            return head.startswith((b"GIF87a", b"GIF89a"))
+        if extension == ".webp":
+            return len(head) >= 12 and head[:4] == b"RIFF" \
+                and head[8:12] == b"WEBP"
+        if extension == ".pdf":
+            return head.startswith(b"%PDF-")
+        if extension in (".zip", ".docx", ".xlsx"):
+            return head.startswith(b"PK\x03\x04")
+        return False
+
+    def _validate_inner_image(self, archive, entry,
+                              extension: str) -> None:
+        """Audit9 data-L3: inner image magic, same as direct."""
+        try:
+            with archive.open(entry) as handle:
+                head = handle.read(512)
+        except (RuntimeError, zipfile.BadZipFile, OSError):
+            raise UnsafeArchiveError(
+                f"unreadable image inside archive: "
+                f"{entry.filename!r}") from None
+        if not self._magic_matches(extension, head):
+            raise UnsafeArchiveError(
+                f"file content does not match its {extension} "
+                f"extension inside archive: {entry.filename!r}")
+
+    def _validate_inner_pdf(self, archive, entry) -> None:
+        """Audit9 data-L3: inner PDF gets the direct checks --
+        %PDF- magic, %%EOF tail, no JavaScript/embedded actions --
+        in one streaming pass (previously only the active scan
+        ran, so HTML-as-.pdf stored)."""
+        tail = b""
+        overlap = b""
+        first = True
+        try:
+            with archive.open(entry) as handle:
+                while True:
+                    chunk = handle.read(_CHUNK)
+                    if not chunk:
+                        break
+                    if first:
+                        if not self._magic_matches(".pdf", chunk):
+                            raise UnsafeArchiveError(
+                                "file content does not match its "
+                                f".pdf extension inside archive: "
+                                f"{entry.filename!r}")
+                        first = False
+                    window = overlap + chunk
+                    if _PDF_ACTIVE_RE.search(window):
+                        raise UnsafeArchiveError(
+                            "JavaScript PDF inside archive: "
+                            f"{entry.filename!r}")
+                    overlap = window[-32:]
+                    tail = (tail + chunk)[-2048:]
+        except UnsafeArchiveError:
+            raise
+        except (RuntimeError, zipfile.BadZipFile, OSError):
+            raise UnsafeArchiveError(
+                f"unreadable PDF inside archive: "
+                f"{entry.filename!r}") from None
+        if first or b"%%EOF" not in tail:
+            raise UnsafeArchiveError(
+                f"truncated PDF inside archive (no %%EOF): "
+                f"{entry.filename!r}")
+
+    def _inner_text_verdict(self, archive, entry,
+                            formula_kind: str) -> Optional[str]:
+        """Audit9 data-L3: one streaming pass over a text-shaped
+        inner entry applying the direct text rules (UTF-8, no
+        NUL/control/binary, no shebang, no active HTML/SVG/script
+        markers) plus the formula rule for its kind ("csv" or
+        "txt"). Returns None when clean, else a verdict string:
+        "formula", "too_large", "active", "binary", "control",
+        "script" or "not_utf8". Empty entries are clean (a zip
+        placeholder is not an empty upload)."""
+        decoder = codecs.getincrementaldecoder("utf-8-sig")()
+        active_tail = ""
+        pending = ""
+        in_quote = False
+        first = True
+
+        def check_line(line: str) -> Optional[str]:
+            nonlocal in_quote
+            if formula_kind == "csv":
+                verdict, in_quote = self._csv_line_check(
+                    line, in_quote)
+                return verdict
+            verdict, in_quote = self._txt_line_check(line, in_quote)
+            return "formula" if verdict else None
+
+        try:
+            with archive.open(entry) as handle:
+                while True:
+                    chunk = handle.read(_CHUNK)
+                    if not chunk:
+                        break
+                    if b"\x00" in chunk:
+                        return "binary"
+                    try:
+                        text = decoder.decode(chunk)
+                    except UnicodeDecodeError:
+                        return "not_utf8"
+                    if first and text:
+                        if text.lstrip().startswith("#!"):
+                            return "script"
+                        first = False
+                    if _FORBIDDEN_CONTROL_RE.search(text):
+                        return "control"
+                    window = (active_tail + text).lower()
+                    if _ACTIVE_TEXT_RE.search(window):
+                        return "active"
+                    active_tail = window[-32:]
+                    pending += text
+                    while "\n" in pending:
+                        line, pending = pending.split("\n", 1)
+                        verdict = check_line(line + "\n")
+                        if verdict is not None:
+                            return verdict
+                try:
+                    text = decoder.decode(b"", final=True)
+                except UnicodeDecodeError:
+                    return "not_utf8"
+        except (RuntimeError, zipfile.BadZipFile, OSError):
+            raise UnsafeArchiveError(
+                f"unreadable text file inside archive: "
+                f"{entry.filename!r}") from None
+        pending += text
+        if pending:
+            if first and pending.lstrip().startswith("#!"):
+                return "script"
+            if _FORBIDDEN_CONTROL_RE.search(pending):
+                return "control"
+            if _ACTIVE_TEXT_RE.search(
+                    (active_tail + pending).lower()):
+                return "active"
+            return check_line(pending)
+        return None
+
+    def _validate_inner_ooxml(self, archive, entry,
+                              extension: str = ".docx") -> None:
+        """Audit6 L3 + Audit9 data-L3: a .docx/.xlsx inside a .zip
+        gets the same checks as a direct upload -- PK magic,
+        required parts, no macro/active/external parts (bounded
+        inner size)."""
         if entry.file_size > self.max_file_bytes:
             raise UnsafeArchiveError(
                 f"document inside archive exceeds size cap: "
                 f"{entry.filename!r}")
         try:
             data = archive.read(entry)
+            if not self._magic_matches(extension, data[:512]):
+                raise UnsafeArchiveError(
+                    f"file content does not match its {extension} "
+                    f"extension inside archive: {entry.filename!r}")
             with zipfile.ZipFile(io.BytesIO(data)) as inner:
                 inner_entries = inner.infolist()
                 if len(inner_entries) > self.max_zip_entries:
                     raise UnsafeArchiveError(
                         "document inside archive has too many parts")
+                required = (
+                    {"[Content_Types].xml", "word/document.xml"}
+                    if extension == ".docx"
+                    else {"[Content_Types].xml", "xl/workbook.xml"})
+                present = {e.filename.casefold()
+                           for e in inner_entries}
+                if not {n.casefold() for n in required} \
+                        .issubset(present):
+                    raise UnsafeArchiveError(
+                        f"content is not a real {extension} "
+                        f"document inside archive: "
+                        f"{entry.filename!r}")
                 self._validate_ooxml_parts(inner, inner_entries)
         except UnsafeArchiveError:
             raise
@@ -1272,15 +1555,18 @@ class UploadJail:
             if len(entries) > self.max_zip_entries:
                 raise UnsafeArchiveError("archive has too many entries")
             seen: set[str] = set()
-            _file_paths: set[str] = set()
-            _dir_paths: set[str] = set()
+            # Audit9 data-L4: file/dir collision detection walks a
+            # component trie (O(total name bytes)) instead of
+            # materialising every ancestor string per entry
+            # (O(depth^2) -- 14.4 s on the Audit9 deep-path shape).
+            path_trie = _PathTrie()
             total_uncompressed = 0
             total_compressed = 0
-            # Audit7 data-M6 + Audit9 data-M5: bound total inner
-            # scannable bytes (CSV/text/PDF/DOCX/XLSX) the content
-            # scans must chew through per archive, however many
-            # entries carry them. Refuse (never skip the scan)
-            # past the cap; split the archive instead.
+            # Audit7 data-M6 + Audit9 data-M5/L3: bound total inner
+            # bytes the content scans must chew through per
+            # archive, however many entries carry them. Refuse
+            # (never skip the scan) past the cap, charged before
+            # the entry is decompressed; split the archive instead.
             scanned_inner_bytes = 0
             max_scanned_inner = 4 * self.max_file_bytes
             for entry in entries:
@@ -1330,19 +1616,10 @@ class UploadJail:
                     if part and len(part.encode("utf-8")) > 255:
                         raise UnsafeArchiveError(
                             f"entry name too long: {name!r}")
-                _trimmed = folded.rstrip("/")
-                _ancestors = ["/".join(_trimmed.split("/")[:i])
-                              for i in range(1, len(_trimmed.split("/")))]
-                if any(a in _file_paths for a in _ancestors) or \
-                        (not entry.is_dir() and _trimmed in _dir_paths):
+                if not path_trie.add(folded.split("/"),
+                                     entry.is_dir()):
                     raise UnsafeArchiveError(
                         f"entry collides with another entry: {name!r}")
-                if entry.is_dir():
-                    _dir_paths.add(_trimmed)
-                    _dir_paths.update(_ancestors)
-                else:
-                    _file_paths.add(_trimmed)
-                    _dir_paths.update(_ancestors)
                 mode = entry.external_attr >> 16
                 if mode:
                     file_type = stat.S_IFMT(mode)
@@ -1396,85 +1673,65 @@ class UploadJail:
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )
-                    if inner_ext in (".csv", ".txt", ".md", ".pdf",
-                                     ".docx", ".xlsx"):
-                        # Audit9 data-M5: PDF/DOCX/XLSX inner scans
-                        # count against the same scanned-bytes cap
-                        # as CSV/text, checked BEFORE scanning this
-                        # entry (a 327 KB zip once forced ~300 MB
-                        # of decompress+scan). Refuse, never skip.
+                    # Audit9 data-L3: inner entries get the same
+                    # content validation as direct uploads, by
+                    # extension -- image/PDF/OOXML magic, PDF EOF
+                    # + active scan, text + formula rules for
+                    # text-shaped and extensionless entries. Every
+                    # scanned entry charges the scanned-inner cap
+                    # BEFORE it is decompressed (images charge
+                    # only the magic head actually read), so the
+                    # total validation work per archive is bounded
+                    # however the entries are shaped; past the cap
+                    # the archive is refused, never scan-skipped.
+                    if inner_ext in _IMAGE_EXTENSIONS:
+                        scanned_inner_bytes += min(entry.file_size, 512)
+                        if scanned_inner_bytes > max_scanned_inner:
+                            raise UnsafeArchiveError(
+                                "too much content inside archive to "
+                                "validate safely; split the archive")
+                        self._validate_inner_image(
+                            archive, entry, inner_ext)
+                    elif inner_ext in (".docx", ".xlsx", ".pdf") \
+                            or inner_ext in \
+                            _TEXT_SHAPED_INNER_EXTENSIONS \
+                            or inner_ext == "":
                         scanned_inner_bytes += entry.file_size
                         if scanned_inner_bytes > max_scanned_inner:
                             raise UnsafeArchiveError(
-                                "too much scannable content inside "
-                                "archive to validate safely; "
-                                "split the archive")
-                    if inner_ext == ".csv":
-                        # Audit L4 + Audit5 M3: same formula rule
-                        # inside archives, streamed and byte-capped
-                        # (an inner CSV may not exceed the direct
-                        # upload cap; it is never read whole into
-                        # RAM before quota accounting).
+                                "too much content inside archive to "
+                                "validate safely; split the archive")
                         if entry.file_size > self.max_file_bytes:
                             raise UnsafeArchiveError(
-                                f"CSV inside archive exceeds size "
+                                f"file inside archive exceeds size "
                                 f"cap: {name!r}")
-                        def _open_inner():
-                            raw = archive.open(entry)
-                            return io.TextIOWrapper(
-                                raw, encoding="utf-8-sig", newline="")
-                        try:
-                            has_formula = \
-                                self._csv_stream_has_formula(_open_inner)
-                        except (RuntimeError, zipfile.BadZipFile):
-                            raise UnsafeArchiveError(
-                                f"unreadable CSV inside archive: "
-                                f"{name!r}") from None
-                        if has_formula:
-                            raise UnsafeArchiveError(
-                                f"spreadsheet formula in CSV inside "
-                                f"archive: {name!r}")
-                    elif inner_ext in (".docx", ".xlsx"):
-                        # Audit6 L3: macro/active document inside a
-                        # zip = same refusal as direct upload.
-                        self._validate_inner_ooxml(archive, entry)
-                    elif inner_ext == ".pdf":
-                        if entry.file_size > self.max_file_bytes:
-                            raise UnsafeArchiveError(
-                                f"PDF inside archive exceeds size "
-                                f"cap: {name!r}")
-                        try:
-                            with archive.open(entry) as handle:
-                                active = \
-                                    self._pdf_stream_has_active(handle)
-                        except (RuntimeError, zipfile.BadZipFile):
-                            raise UnsafeArchiveError(
-                                f"unreadable PDF inside archive: "
-                                f"{name!r}") from None
-                        if active:
-                            raise UnsafeArchiveError(
-                                f"JavaScript PDF inside archive: "
-                                f"{name!r}")
-                    elif inner_ext in (".txt", ".md"):
-                        if entry.file_size > self.max_file_bytes:
-                            raise UnsafeArchiveError(
-                                f"text file inside archive exceeds "
-                                f"size cap: {name!r}")
-                        def _open_txt():
-                            raw = archive.open(entry)
-                            return io.TextIOWrapper(
-                                raw, encoding="utf-8-sig", newline="")
-                        try:
-                            verdict = self._txt_stream_has_formula(
-                                _open_txt)
-                        except (RuntimeError, zipfile.BadZipFile):
-                            raise UnsafeArchiveError(
-                                f"unreadable text file inside "
-                                f"archive: {name!r}") from None
-                        if verdict:
-                            raise UnsafeArchiveError(
-                                f"spreadsheet formula in text file "
-                                f"inside archive: {name!r}")
+                        if inner_ext in (".docx", ".xlsx"):
+                            # Audit6 L3: macro/active document
+                            # inside a zip = same refusal as
+                            # direct upload.
+                            self._validate_inner_ooxml(
+                                archive, entry, inner_ext)
+                        elif inner_ext == ".pdf":
+                            self._validate_inner_pdf(archive, entry)
+                        else:
+                            verdict = self._inner_text_verdict(
+                                archive, entry,
+                                "csv" if inner_ext in (".csv", ".tsv")
+                                else "txt")
+                            if verdict == "formula":
+                                raise UnsafeArchiveError(
+                                    "spreadsheet formula in text "
+                                    f"file inside archive: {name!r}")
+                            if verdict == "too_large":
+                                raise UnsafeArchiveError(
+                                    "CSV inside archive contains a "
+                                    "cell that is too long for "
+                                    f"import: {name!r}")
+                            if verdict is not None:
+                                raise UnsafeArchiveError(
+                                    "active or binary content in "
+                                    "text file inside archive: "
+                                    f"{name!r}")
             if total_uncompressed > self.max_zip_uncompressed_bytes:
                 raise UnsafeArchiveError(
                     "archive uncompressed size exceeds cap"
@@ -1670,6 +1927,10 @@ class UploadJail:
                 tmp_path = None  # moved; nothing left to clean up
                 try:
                     os.chmod(final_path, 0o600)
+                    # Audit9 data-L5: the orphan-reconciliation
+                    # grace runs from the commit window, not from
+                    # when a slow upload started staging.
+                    os.utime(final_path, None)
                 except OSError:
                     pass
                 try:
@@ -2004,6 +2265,83 @@ class UploadJail:
                 continue
         return removed
 
+    def _reconcile_orphan_files(
+            self, *, now: Optional[float] = None) -> int:
+        """Startup only (Audit9 data-L5): remove committed-file
+        orphans under files/ that no metadata row registers.
+
+        store() os.replace()s the staged upload into files/ before
+        the DB insert commits, and delete() commits the row
+        deletion before unlinking; a crash in either window left
+        a stored file (<= per-file cap) with no row, no quota
+        charge, and no sweep that would ever remove it. At
+        startup no upload is in flight in this process, so any
+        file under files/ whose (shard, filename) is not exactly
+        a registered (id, extension) pair is an orphan -- but
+        only once it is older than the grace period (same 1 h as
+        the tmp/ staging sweep), so a sibling process mid-commit
+        is never raced. Registered files are never touched,
+        however old. Symlinked shard dirs are not descended into
+        and directories are never removed; an unregistered
+        symlink file is unlinked itself, never followed. If the
+        registered set cannot be read, nothing is deleted (fail
+        closed). Returns how many orphans were removed.
+        """
+        moment = time.time() if now is None else now
+        cutoff = moment - _ORPHAN_FILE_GRACE_SECONDS
+        with self._lock:
+            if self._closed:
+                return 0
+            registered = {
+                (row["id"][:2], row["id"] + row["extension"])
+                for row in self._db.execute(
+                    "SELECT id, extension FROM files")
+            }
+        removed = 0
+
+        def sweep_file(path: Path, key) -> None:
+            nonlocal removed
+            if key in registered:
+                return
+            try:
+                info = path.lstat()
+            except OSError:
+                return
+            if not (stat.S_ISREG(info.st_mode)
+                    or stat.S_ISLNK(info.st_mode)):
+                return
+            if info.st_mtime >= cutoff:
+                return  # within grace: may be mid-commit elsewhere
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+
+        try:
+            top = list(self._files_dir.iterdir())
+        except OSError:
+            return removed
+        for entry in top:
+            try:
+                info = entry.lstat()
+            except OSError:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                # Real shard dir (lstat: a symlinked shard is not
+                # descended into).
+                try:
+                    children = list(entry.iterdir())
+                except OSError:
+                    continue
+                for child in children:
+                    sweep_file(child, (entry.name, child.name))
+            else:
+                # Stray file directly under files/ registers under
+                # no shard, so it can never be a committed file.
+                sweep_file(entry, (None, entry.name))
+        return removed
+
     def extract_zip(
         self, owner_id: str, file_id: str
     ) -> tuple[Path, list[str]]:
@@ -2038,13 +2376,15 @@ class UploadJail:
         file_entries = [e for e in entries if not e.is_dir()]
         # Audit2 Low 19: directories (explicit + implicit parents)
         # are inodes too; charge them to the count quota.
-        dir_paths = set()
+        # Audit9 data-L4: count distinct dirs by walking a
+        # component trie, not by materialising every ancestor
+        # string (O(depth^2) on deep-path archives, before the
+        # inode-quota refusal could even fire).
+        dir_trie = _PathTrie()
         for e in entries:
             parts = e.filename.rstrip("/").split("/")
-            depth = len(parts) if e.is_dir() else len(parts) - 1
-            for i in range(1, depth + 1):
-                dir_paths.add("/".join(parts[:i]))
-        inode_count = len(file_entries) + len(dir_paths)
+            dir_trie.add_dirs(parts if e.is_dir() else parts[:-1])
+        inode_count = len(file_entries) + dir_trie.dir_count
         declared_bytes = sum(e.file_size for e in file_entries)
         deadline = time.monotonic() + self.quota_wait_seconds
 
@@ -2073,18 +2413,31 @@ class UploadJail:
             dest_resolved = dest.resolve()
             extracted: list[str] = []
             total_written = 0
+            # Audit9 data-L4: parents already created+verified in
+            # this extraction. Re-running mkdir(parents=True) +
+            # resolve() per entry re-walks every ancestor (deep
+            # shared prefixes: 1,000 entries x depth 300). A
+            # verified parent cannot become a symlink mid-extract:
+            # entries are regular files created O_EXCL by us and
+            # directories created by us, nothing else writes here.
+            verified_parents: set = set()
             with zipfile.ZipFile(archive_path) as archive:
                 for entry in entries:
                     if entry.is_dir():
                         continue
-                    target = dest.joinpath(*entry.filename.split("/"))
-                    # Defence in depth on top of entry validation.
-                    parent = target.parent
-                    parent.mkdir(parents=True, exist_ok=True)
-                    if not parent.resolve().is_relative_to(dest_resolved):
-                        raise UnsafeArchiveError(
-                            f"entry escapes destination: {entry.filename!r}"
-                        )
+                    parts = entry.filename.split("/")
+                    target = dest.joinpath(*parts)
+                    parent_key = tuple(p for p in parts[:-1] if p)
+                    if parent_key not in verified_parents:
+                        # Defence in depth on top of entry validation.
+                        parent = target.parent
+                        parent.mkdir(parents=True, exist_ok=True)
+                        if not parent.resolve().is_relative_to(
+                                dest_resolved):
+                            raise UnsafeArchiveError(
+                                "entry escapes destination: "
+                                f"{entry.filename!r}")
+                        verified_parents.add(parent_key)
                     if target.is_symlink() or target.exists():
                         raise UnsafeArchiveError(
                             f"refusing to overwrite: {entry.filename!r}"

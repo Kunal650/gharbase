@@ -1,108 +1,111 @@
-# Merge v35 notes — Task 305 (Wave 39, 2026-12-28, UNCOUNTED)
+# Merge v36 notes — Task 313 (Wave 40, 2026-12-28, UNCOUNTED)
 
-Canonical v35 built from canonical v34
-(`wave38/task297-merge-v34/repo`, board 242/10,000, Blocked: 1),
-merging Wave 38 branches 299 Audit9 auth Mediums, 300 Audit9
-data Mediums, 301 Audit9 platform Mediums, 303 templates batch
-of four, 304 Padding Audit 3. Task 302 (snapshot re-audit) was
-uncounted and not merged. Branch trees 299/300/301 were based
-on canonical v33; 303 was based on the Task 292 templates tree
-(54 templates); changed files 3-way merged vs those true
-bases. Routine merge, **uncounted** under the padding-audit
-rule. Nothing pushed by this task (boss pushes); repo is LIVE
-at https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2-v34 notes alongside.
+Canonical v36 built from canonical v35
+(`wave39/task305-merge-v35/repo`, board 239/10,000, Blocked: 1,
+Rejected: 17), merging Wave 39 branches 307 Audit9 Lows batch 1
+(auth+data), 308 Audit9 Lows batch 2 (platform), 309 Audit9 final
+re-audit, 310 pilot readiness milestone, 311 Hindi guides 45-48,
+312 load v9. Branch trees 307/308/310/311 were based on canonical
+v34; 312's repo copy was unmodified v34 (harness outside); 309 was
+a report only. Changed files 3-way merged vs the true v34 base.
+Routine merge, **uncounted** under the padding-audit rule.
+Nothing pushed by this task (boss pushes); repo is LIVE at
+https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
+cost ₹0. v2-v35 notes alongside.
 
 ## Board (generated, not typed)
 
-**239 / 10,000 tasks passed (2.39%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 491 entries,
-head `d78c257473c1`. Wave 38 Tasks 299, 300, 301, 303, 304
-appended ASSIGNED+PASS via `ledger.append_entry` from
-`WAVE38-REPORT.md` boss verdicts (date 2026-12-28 IST), plus
-8 CORRECTION de-count entries (Tasks 206, 215, 230, 231, 254,
-272, 278, 295) per Padding Audit 3: 242 + 5 − 8 = 239.
-Tasks 297 (merge v34), 298 (clean-clone) and 302 (snapshot
-re-audit) uncounted, no PASS entries. BOARD/LEDGER/
+**245 / 10,000 tasks passed (2.45%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 503 entries,
+head `c21bb202152a`. Wave 39 Tasks 307-312 appended
+ASSIGNED+PASS via `ledger.append_entry` from `WAVE39-REPORT.md`
+boss verdicts (239 + 6 = 245). Tasks 305 (merge v35) and 306
+(clean-clone) uncounted, no PASS entries. BOARD/LEDGER/
 OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Audit9 auth Mediums (299): API-key step-up now judges
-  canonical scopes (`admin` / `ADMIN:*` / padded spellings
-  cannot bypass) and finite TTL over 365 days needs step-up
-  like never-expiring, on create and rotate; every in-session
-  password proof shares one per-account failure budget
-  (login threshold/window/backoff, in-flight reservation,
-  locked = 429 even with the right password); disabling a
-  backup schedule or lowering retention needs step-up
-  (dashboard masked dialog). Hindi guide 41 updated.
-- Audit9 data Mediums (300): `search_hi` verify is linear
-  (`instr` + word-boundary UDF, no quadratic LIKE/GLOB);
-  quota charges NULL/reference/unique columns and an 8-byte
-  per-column minimum (measured-shape estimates, guide 34
-  synced); per-insert full scans removed (indexes + per-chunk
-  quota check); OOXML rels bounded quote-aware walk; zip
-  inner scan counted against caps before scanning.
-- Audit9 platform Mediums (301): jobs claim selects ids only
-  with registered-name filter (unregistered due jobs never
-  fetched); board fold semantics unified across runtime and
-  tools (superseded-correction and correction-created PASS
-  handled identically); JSONL append writes a missing
-  trailing newline first; JS SDK SSE reconnect budget resets
-  only on a stable connection.
-  **Audit9 Mediums (12/12) are now fixed in canonical;
-  18 Lows remain open.**
-- Templates batch of four (303): chai-stall, juice-shop-safe,
-  photo-studio-safe, computer-shop-safe — 58 templates total,
-  no customer table in any of them (orders by code only; no
-  customer name, phone, address, health/allergy, photo/face/
-  identity or serial-number/password/data record by design),
-  Hindi guides, fake labelled seed.
-- Padding Audit 3 (304): merged as
-  `docs/audits/PADDING-AUDIT-3-task304.md` — Tasks 187–296:
-  work real, merge/clean-clone discipline held, but audit
-  cycle 42.9% of counted tasks and the Task 224 snapshot
-  rule broken four times. 8 de-counts accepted by the boss
-  and recorded above as CORRECTION entries; snapshot
-  re-audits, weekly drafts, correction-applying and
-  no-change gate re-checks are uncounted from now on.
-- Conflicts (3): `gharbase/auth.py` — Task 293 (v34,
-  `StepUpFailed`) vs Task 299 (step-up lockout): kept 299's
-  budget/reservation logic, wrong/empty/inactive proof raises
-  `StepUpFailed` so the login-bounce fix survives.
-  `docs/hi/41-step-up-vistar.md` — union of 299 lockout text
-  and 293 bounce-fixed text (stale known-bug wording dropped).
-  `CHANGELOG.md` Wave 38 sections 299–304 unified by hand.
-  `gharbase/app.py` and dashboard `app.js` 3-way merged clean.
-- Merge fixes (no check weakened): stale ever-rejected count
-  in `tests/test_board_evercounts_task221.py` 9→17 (app suite
-  caught it; that module re-ran green, full suite not re-run
-  after the one-line test fix); stale board counts 242→239
-  and templates 54→58 in README, LAUNCH-GATE, VERSIONING,
-  SECURITY, Hindi FAQ, contributing pack and release-notes
-  draft; Audit9 Mediums-fixed/Lows-open stated honestly.
-  QA artefacts cleaned (chrome profile, screenshots,
-  data-qa, `__pycache__`).
+- Audit9 Lows batch 1 (307): auth L4-L8 (MFA completion mints
+  the session atomically with challenge consumption; enrolment
+  refuses future-window TOTP; step-up extended to any-user
+  deactivate/activate, webhook delete/rotate-secret/test and
+  audit export, dashboard masked prompts + all six SDK webhook
+  surfaces; login-failure audit actor anonymous with capped
+  appends; API-key verify checks owner exists/active) and data
+  L1-L5 (owner-scoped contains/search skip the global FTS probe,
+  aggregate filter scan budget 128 MiB with dedupe, inner-zip
+  image/PDF/text content validation under the scanned cap,
+  deep-path zip trie, startup orphan-file reconciliation).
+- Audit9 Lows batch 2 (308): platform L1-L8 (scanner + board
+  hex-of-key decode; backup hardlink-alias exclusion recorded
+  in the manifest, unsafe/colliding directories skipped and
+  recorded instead of failing the backup, corrupt DB is a clean
+  BackupError; offset-based SSE splitters; upload-from-path
+  10 MiB cap in Dart/Go/PHP/Ruby; JS timeoutMs overflow refused).
+  **Audit9 is now fully fixed in canonical (12 Mediums at v35,
+  18 Lows at v36).**
+- Audit9 final re-audit (309): merged as
+  `docs/audits/AUDIT9-FINAL-REAUDIT.md`, canonical v34 snapshot
+  kept historical (Mediums 12/12 branch-verified then; Lows
+  fixed in this tree).
+- Pilot readiness milestone (310): pilot pack synced from v15
+  wording to current truth, end-to-end rehearsal re-run
+  (doctor/demo/rehearsal PASS, pilot tests 11/11). Pilot still
+  not started; no outreach; users 0.
+- Hindi guides 45-48 (311): pilot status, step-up lockout,
+  quota NULL charges, Audit9 transparency; merge-pending
+  wording synced at merge (lockout/NULL canonical since v35,
+  Audit9 fully fixed, templates 58).
+- Load v9 (312): merged as `tools/load-v9/` (measured on v34:
+  1,535 phased requests x2, 0 errors, zero 5xx; pre-fix
+  step-up bucket shape recorded, superseded by Task 299).
+- CHANGELOG Wave 39 sections 307-312 unified; README/
+  LAUNCH-GATE/VERSIONING/SECURITY/release/contributing/FAQ
+  synced 239→245, Audit9 fully fixed stated honestly. No
+  check weakened.
 
-## Suites (all run locally on the final tree)
+## Conflicts and merge fixes
 
-- App **1322 tests, 1 failure first full run**
-  (`test_shipped_board_ever_counts`, stale 9 vs 17 after the
-  de-counts; fixed, module re-ran 2/2 OK, other 1321 passed
-  same run; full suite not re-run after the one-line test
-  fix) · dashboard static ALL PASSED · live QA **239/239**
+- `gharbase/storage.py` (3 hunks): Task 300 (v35, zip inner
+  PDF/DOCX/XLSX scanned-cap charging) vs Task 307 (inner-zip
+  content validation charging every scanned entry before
+  decompression). Kept the 307 structure, which charges the
+  same cap for PDF/DOCX/XLSX/text/extensionless entries and
+  the magic head for images — the M5 bound survives inside
+  the L3 validation. Comment updated to M5/L3.
+- `docs/hi/41-step-up-vistar.md`: union of v35 schedule/API-key
+  step-up text and 307's extension text (merge-pending wording
+  dropped; canonical in this tree).
+- `CHANGELOG.md`: three Wave 39 prepends (307/308/310)
+  hand-unified with Wave 38 sections, 309/311/312 sections
+  added, stale branch/merge-pending wording synced.
+- Merge fix (no check weakened): `tests/test_audit9_data_task300.py`
+  zip-cap tests — the fake inner PDFs now carry a valid `%%EOF`
+  tail so Task 307's inner validation passes and the scanned
+  cap is what refuses, and the message assertion follows the
+  307 wording ("too much content"). The cap refusal itself is
+  unchanged and still asserted.
+- Artefacts cleaned (browser chrome profile/data/results/
+  screenshots, demo-data, `__pycache__`, ledger lock).
+
+## Suites — all run locally on the final tree
+
+- App **1366/1366 OK** · dashboard static ALL PASSED ·
+  live QA **239/239**
 - Tools **134/134** · pilot **11/11** + demo PASS + rehearsal
   all segments PASS
 - Python SDK **52/52** · JS SDK **69 pass / 0 fail** ·
   conformance **Python 83/83, JS 82/82**
-- Dart **126/126** · Go **127/127** · PHP **129/129** · Ruby
-  **120/120** (all compile owed, no toolchains on this machine)
-- Browser click-through re-run on v35: **35/35 + 44/44 + 34/34**
-- Templates **ALL VALID (58)** · claims **0 forbidden in 234
-  docs** (re-checked after these notes)
-- `generate_public --verify/--check` OK · `build_public
-  --verify/--check` OK · open-books ₹0/₹0/0 · decisions 10 OK
+- Dart **126/126** · Go **127/127** · PHP **129/129** ·
+  Ruby **120/120** (all compile owed, no toolchains)
+- Browser click-through re-run on v36: **35/35 + 44/44 + 34/34**
+  (`qa_browser.py`, `qa_browser2.py`, `qa_browser3.py`;
+  `qa_browser6.py` still hardcodes the v30 board and was not
+  re-run — its step-up sites are covered by QA7/Task 296)
+- Templates **ALL VALID (58)** · claims **0 forbidden in 241 docs**
+- `generate_public --verify/--check` OK ·
+  `build_public --verify/--check` OK · open-books ₹0/₹0/0 ·
+  decisions 10 OK
 - Scanner clean incl. `--no-exemptions` · `node --check` OK
 
 ## Remaining blockers
@@ -110,4 +113,4 @@ OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 Launch gate not fully passed — IP India check, dedicated
 contact/conduct emails, phone/screen-reader, boss clean-clone
 of final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 17/24). Audit9 Lows (18) open.
+(gate 17/24).

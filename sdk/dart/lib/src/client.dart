@@ -1179,23 +1179,34 @@ class GharBaseClient {
     return _unwrap(data, 'webhook');
   }
 
-  Future<Map<String, Object?>> deleteWebhook(Object webhookId) async =>
+  /// Audit9 L6: delete/rotate/test par step-up -- adminPassword do.
+  Future<Map<String, Object?>> deleteWebhook(Object webhookId,
+          {String? adminPassword}) async =>
       _asMap(await _requestJson('DELETE',
-          '/api/v1/webhooks/${_checkId(webhookId, 'webhook id')}'));
+          '/api/v1/webhooks/${_checkId(webhookId, 'webhook id')}',
+          body: {
+            if (adminPassword != null) 'admin_password': adminPassword,
+          }));
 
   /// Naya signing secret, ek baar dikhta hai; purana turant band.
-  Future<Map<String, Object?>> rotateWebhookSecret(Object webhookId) async =>
+  Future<Map<String, Object?>> rotateWebhookSecret(Object webhookId,
+          {String? adminPassword}) async =>
       _asMap(await _requestJson(
           'POST',
           '/api/v1/webhooks/${_checkId(webhookId, 'webhook id')}/rotate-secret',
-          body: {}));
+          body: {
+            if (adminPassword != null) 'admin_password': adminPassword,
+          }));
 
   /// Test delivery queue karo aur ek bounded koshish abhi karo.
-  Future<Map<String, Object?>> testWebhook(Object webhookId) async =>
+  Future<Map<String, Object?>> testWebhook(Object webhookId,
+          {String? adminPassword}) async =>
       _asMap(await _requestJson(
           'POST',
           '/api/v1/webhooks/${_checkId(webhookId, 'webhook id')}/test',
-          body: {}));
+          body: {
+            if (adminPassword != null) 'admin_password': adminPassword,
+          }));
 
   // -- files -------------------------------------------------------------
 
@@ -1256,10 +1267,27 @@ class GharBaseClient {
 
   /// File padhkar upload karo (dart:io File).
   Future<Map<String, Object?>> uploadFileFromPath(String path,
-      {String? filename}) async {
+      {String? filename, int maxUploadBytes = 10 * 1024 * 1024}) async {
+    // Audit9 platform L7: size cap BEFORE reading whole file
+    // (server per-file default 10 MiB); bounded read too, in
+    // case the file grows between stat and read.
     final file = File(path);
-    final bytes = await file.readAsBytes();
-    return uploadFile(bytes, filename ?? file.uri.pathSegments.last);
+    if (await file.length() > maxUploadBytes) {
+      throw ValidationError(
+          'File bahut badi hai (>$maxUploadBytes bytes) / upload '
+          'exceeds the $maxUploadBytes-byte cap');
+    }
+    final chunks = <int>[];
+    await for (final chunk in file.openRead()) {
+      chunks.addAll(chunk);
+      if (chunks.length > maxUploadBytes) {
+        throw ValidationError(
+            'File bahut badi hai (>$maxUploadBytes bytes) / upload '
+            'exceeds the $maxUploadBytes-byte cap');
+      }
+    }
+    return uploadFile(
+        Uint8List.fromList(chunks), filename ?? file.uri.pathSegments.last);
   }
 
   /// `{"files": [...], "limit", "offset", "total"}` — server total
@@ -1379,14 +1407,16 @@ class GharBaseClient {
         // LineSplitter unbounded line jama karta hai, isliye khud
         // buffer karo: 1 MiB se lambi line/event par stream error.
         var buffer = '';
+        var pos = 0; // Audit9 platform L6: offset, not
+        // substring-per-line (quadratic on tiny lines)
         sub = response!.transform(utf8.decoder).listen(
           (chunk) {
             buffer += chunk;
             try {
-              var newline = buffer.indexOf('\n');
+              var newline = buffer.indexOf('\n', pos);
               while (newline >= 0) {
-                var line = buffer.substring(0, newline);
-                buffer = buffer.substring(newline + 1);
+                var line = buffer.substring(pos, newline);
+                pos = newline + 1;
                 if (line.endsWith('\r')) {
                   line = line.substring(0, line.length - 1);
                 }
@@ -1394,7 +1424,11 @@ class GharBaseClient {
                 if (event != null && !controller.isClosed) {
                   controller.add(event);
                 }
-                newline = buffer.indexOf('\n');
+                newline = buffer.indexOf('\n', pos);
+              }
+              if (pos > 0) {
+                buffer = buffer.substring(pos);
+                pos = 0;
               }
               if (buffer.length > _maxSseBytes) {
                 throw ProtocolError(

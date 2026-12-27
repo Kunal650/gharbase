@@ -247,10 +247,11 @@ check("webhook disable",
   (await gb.updateWebhook(whId, { enabled: false })).enabled === false);
 check("webhook get deliveries list",
   Array.isArray((await gb.getWebhook(whId)).deliveries));
-const rot = await gb.rotateWebhookSecret(whId);
+const rot = await gb.rotateWebhookSecret(whId, { adminPassword: PASSWORD });
 check("webhook rotate secret changes",
   !!rot.signing_secret && rot.signing_secret !== wh.signing_secret);
-check("webhook delete", (await gb.deleteWebhook(whId)).deleted === true);
+check("webhook delete",
+  (await gb.deleteWebhook(whId, { adminPassword: PASSWORD })).deleted === true);
 await expect("webhook private url refused", Error,
   () => gb.createWebhook("bura", "https://127.0.0.1/hook",
     { adminPassword: PASSWORD }));

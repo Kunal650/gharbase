@@ -3,7 +3,7 @@
 > Ye file pilot ko pehle din dikhani hai. Jokhim chhupana garbar hai;
 > pilot ka bharosa sach bolne se banta hai, bade daavon se nahi.
 
-## 1. Aaj ki sachchai (2026-12-27 tak)
+## 1. Aaj ki sachchai (2026-12-28, v34 tak)
 
 - GharBase **pilot-stage** ka software hai: users 0, revenue ₹0,
   cost ₹0. Koi asli dukaan/school/NGO abhi ise nahi chala raha.
@@ -18,9 +18,10 @@
 - Ek hi insaan (Kunal) + Muse boss system hai. 24×7 support,
   uptime guarantee, "kabhi band nahi hoga" — ye sab **nahi** milega
   aur kabhi vaada bhi nahi hoga.
-- Dashboard/API me jaani hui kamiyan hain (Wave 4: backup download
-  route aur Hindi server error Wave 5 me aa rahe hain). Pilot ko
-  wahi dikhao jo sach me chalta hai.
+- Jaani hui kamiyan public audit mein likhi hain (Audit9:
+  0 Critical, 0 High, 12 Medium, 18 Low — Medium ilaaj branch
+  mein hain, merge baaki). Pilot ko wahi dikhao jo sach me
+  chalta hai.
 
 ## 2. Pilot ke jokhim (kya galat ho sakta hai)
 

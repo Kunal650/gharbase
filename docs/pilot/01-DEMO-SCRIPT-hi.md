@@ -1,4 +1,4 @@
-# 12-Minute Hindi Demo Script — Dukaan Scenario (v15, Task 144 script, Task 145 merge)
+# 12-Minute Hindi Demo Script — Dukaan Scenario (v34 sync, Task 310; script Task 144)
 
 > **Demo se pehle yaad rakho:** Screen par jo data dikhega wo **poora
 > nakli hai** — nakli dukaan, nakli graahak, nakli udhaar. Ye baat
@@ -12,12 +12,12 @@
 > Apna asli password, MFA secret, recovery code ya OTP screen par
 > kabhi mat dikhao; MFA wala hissa nakli demo account se dikhao.
 >
-> **v15 sach (2026-12-27):** canonical board generated hai
+> **v34 sach (2026-12-28):** canonical board generated hai
 > (`public/BOARD.md` — number wahi se padho, yaad se mat bolo),
 > users 0, revenue ₹0, cost ₹0. Launch gate abhi pass nahi hai aur
 > pilot abhi shuru nahi hua hai. MFA, Hindi search (`search_hi`),
-> relations/reference picker, webhooks aur relations wale taiyaar
-> templates (v2) canonical tree mein hain. Demo script phir bhi
+> relations/reference picker, webhooks, step-up password aur
+> relations wale taiyaar templates canonical tree mein hain. Demo script phir bhi
 > haath se ek chhoti `grahak` table bana kar dikhata hai, taaki
 > picker/restrict saamne banta dikhe — template ka daava sirf
 > utna hi karna hai jitna validator se parakha gaya hai.

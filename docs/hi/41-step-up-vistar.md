@@ -35,6 +35,10 @@ board और `CHANGELOG.md` से जाँचिए।
   या आगे-पीछे ख़ाली जगह वाली लिखावट भी वही admin key है,
   password लगेगा। 365 दिन से लंबी उम्र वाली key पर भी
   password लगेगा, चाहे वह कभी-न-मिटने वाली न कही गई हो।
+- **Audit9 (Wave 39, Task 307) का विस्तार** — किसी भी user
+  (member समेत) को बंद/चालू करना, webhook मिटाना, उसका
+  secret बदलना, test भेजना, और audit सूची export करना भी
+  अब step-up माँगता है।
 
 Dashboard में ये password छिपे हुए (masked) खाने में पूछा
 जाएगा। API/SDK से काम करने वालों को अनुमति और webhook के

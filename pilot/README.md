@@ -1,4 +1,4 @@
-# Pilot pack — pehle pilot ki taiyaari (v15, Task 144 pack, Task 145 merge)
+# Pilot pack — pehle pilot ki taiyaari (v34 sync, Task 310; pack Task 144)
 
 Boss: Muse · Project: 10,000 Agents, Ek Cloud (GharBase)
 Taiyaari hai, pilot shuru nahi hua: **koi outreach nahi, kuch publish/
@@ -34,13 +34,15 @@ server secret banta hai, isliye scanner use sahi pakadta hai —
 
 ## Pilot se pehle bache hue blocker (boss gate)
 
-1. Launch gate (`../LAUNCH-GATE.md`): Kunal650 identity live verify,
-   GharBase naam ki official registry check, contact routes,
-   v15 clean-clone re-run, pehla GitHub Actions run. (Audit3 High
-   band hona Task 138 re-audit se parakha gaya; relations
-   templates v2 is tree mein hain.)
+1. Launch gate (`../LAUNCH-GATE.md`, gate 17/24): bache hain —
+   GharBase naam ki official IP India jaanch (Class 9/42),
+   dedicated contact/conduct email, asli phone/screen-reader test,
+   launch decision, tag. Identity (Kunal650) aur CI green verify
+   ho chuke hain; Audit8 pura fix hai, Audit9 pura fix hai
+   (Medium v35, Low v36).
 2. Backup → restore aur data export pilot ke saamne karke dikhana —
-   export tareeka verify hue bina pilot nahi.
+   rehearsal mein parakha gaya hai (Task 310), par pilot ke saamne
+   phir karke dikhana hoga.
 3. Pilot chunna aur sampark karna alag boss/Kunal faisla hai;
    is pack me koi outreach nahi hua.
 4. Paisa pilot ke baad hi: 2–3 muft pilot safal → Founding Setup

@@ -159,7 +159,13 @@ into this canonical v35 tree, appended Wave 38 PASS 299, 300,
 301, 303, 304 (Tasks 297, 298 and 302 uncounted, no PASS
 entries) plus 8 CORRECTION de-counts (Tasks 206, 215, 230,
 231, 254, 272, 278, 295), and synced ledger/board to
-239/10,000 with Blocked: 1. Audit9 Lows are open here.
+239/10,000 with Blocked: 1. Audit9 Lows were open there.
+Task 313 (Wave 40, uncounted routine merge) merged the Wave 39
+branches (Audit9 Lows fixed Tasks 307-308, Audit9 final re-audit,
+pilot readiness milestone, Hindi guides 45-48, load v9) into this
+canonical v36 tree, appended Wave 39 PASS 307-312 (Tasks 305 and
+306 uncounted, no PASS entries), and synced ledger/board to
+245/10,000 with Blocked: 1. Audit9 is fully fixed here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -248,8 +254,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (239/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 297; Task 100
+- [x] Board block matches the ledger+books (245/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 313; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

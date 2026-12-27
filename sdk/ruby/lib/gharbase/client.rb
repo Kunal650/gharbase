@@ -636,29 +636,37 @@ module GharBase
       data.is_a?(Hash) ? (data["webhook"] || data) : data
     end
 
-    def delete_webhook(webhook_id)
+    # Audit9 L6: step-up required (admin_password).
+    def delete_webhook(webhook_id, admin_password: nil)
+      body = {}
+      body["admin_password"] = admin_password unless admin_password.nil?
       request_json(
-        "DELETE", "/api/v1/webhooks/#{check_id(webhook_id, 'webhook id')}")
+        "DELETE", "/api/v1/webhooks/#{check_id(webhook_id, 'webhook id')}",
+        body: body)
     end
 
     # New signing secret, shown once; the old one stops
     # immediately. Returns {"webhook", "signing_secret", ...}.
-    def rotate_webhook_secret(webhook_id)
+    def rotate_webhook_secret(webhook_id, admin_password: nil)
+      body = {}
+      body["admin_password"] = admin_password unless admin_password.nil?
       request_json(
         "POST",
         "/api/v1/webhooks/#{check_id(webhook_id, 'webhook id')}/rotate-secret",
-        body: {})
+        body: body)
     end
 
     # Enqueue a test delivery and make one bounded attempt now;
     # returns {"delivery" => {...}} (failures stay queued). On an
     # enabled endpoint this is a real delivery attempt to the
     # configured URL.
-    def test_webhook(webhook_id)
+    def test_webhook(webhook_id, admin_password: nil)
+      body = {}
+      body["admin_password"] = admin_password unless admin_password.nil?
       request_json(
         "POST",
         "/api/v1/webhooks/#{check_id(webhook_id, 'webhook id')}/test",
-        body: {})
+        body: body)
     end
 
     # -- files --------------------------------------------------------
@@ -700,9 +708,24 @@ module GharBase
 
     # Upload a local file; filename defaults to the path's base
     # name.
-    def upload_file_from_path(path, filename: nil)
-      upload_file(filename || File.basename(path.to_s),
-                  File.binread(path.to_s))
+    def upload_file_from_path(path, filename: nil,
+                              max_upload_bytes: 10 * 1024 * 1024)
+      # Audit9 platform L7: size cap BEFORE reading the whole
+      # file (server per-file default 10 MiB); bounded read.
+      if File.size(path.to_s) > max_upload_bytes
+        raise GharBase.validation_error(
+          "File bahut badi hai (>#{max_upload_bytes} bytes) / " \
+          "upload exceeds the #{max_upload_bytes}-byte cap")
+      end
+      bytes = File.open(path.to_s, "rb") do |fh|
+        fh.read(max_upload_bytes + 1) || "".b
+      end
+      if bytes.bytesize > max_upload_bytes
+        raise GharBase.validation_error(
+          "File bahut badi hai (>#{max_upload_bytes} bytes) / " \
+          "upload exceeds the #{max_upload_bytes}-byte cap")
+      end
+      upload_file(filename || File.basename(path.to_s), bytes)
     end
 
     # {"files" => [...], "limit", "offset", "total"}.
@@ -801,19 +824,22 @@ module GharBase
             raise envelope_error(status, raw, response)
           end
           buffer = "".b
+          pos = 0 # Audit9 platform L6: offset, not slice!-per-
+          # line (quadratic on tiny lines)
           response.read_body do |chunk|
             buffer << chunk.b
-            if buffer.bytesize > @max_sse_event_bytes &&
-               !buffer.include?("\n")
+            if buffer.bytesize - pos > @max_sse_event_bytes &&
+               !buffer.index("\n", pos)
               raise ProtocolError.new(
                 "SSE line #{@max_sse_event_bytes} bytes se badi " \
                 "hai / SSE line exceeds max_sse_event_bytes cap",
                 code: "sse_event_too_large", status: status)
             end
-            while (index = buffer.index("\n"))
-              line = buffer.slice!(0, index + 1)
-                           .force_encoding(Encoding::UTF_8)
-                           .sub(/\r?\n\z/, "")
+            while (index = buffer.index("\n", pos))
+              line = buffer[pos..index]
+                     .force_encoding(Encoding::UTF_8)
+                     .sub(/\r?\n\z/, "")
+              pos = index + 1
               if line.bytesize > @max_sse_event_bytes
                 raise ProtocolError.new(
                   "SSE line #{@max_sse_event_bytes} bytes se badi " \
@@ -822,6 +848,10 @@ module GharBase
               end
               event = sse_feed(line)
               yield event if event
+            end
+            if pos > 0
+              buffer = buffer[pos..] || "".b
+              pos = 0
             end
           end
         end

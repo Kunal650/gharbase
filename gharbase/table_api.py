@@ -190,6 +190,26 @@ MAX_ROW_ID = 2 ** 63 - 1
 # Audit6 L8: visible-row cap for substring scans that cannot use the
 # FTS index (non-searchable/hidden columns, short needles, picker q).
 MAX_SUBSTRING_SCAN_ROWS = MAX_SEARCH_HI_ROWS
+# Audit9 data-L2: aggregate scan budget across every contains /
+# search / search_hi filter in one list request. Per-filter caps
+# (needle length, filter count, visible rows) did not bound
+# filters x rows x text: 20 contains filters over 1,000 rows of
+# ~9,900 chars took 1.48 s (Audit9 probe6), extrapolating to ~15 s
+# at the 10,000-row scan cap, repeatable at the api rate. The
+# budget is charged in "scan bytes": visible column bytes for each
+# filter that will scan the visible set, multiplied by its term /
+# needle count (each term re-evaluates instr/verify over the same
+# text). FTS-narrowed paths charge only their candidate/matched
+# bytes, so a rare-term search on a large searchable table stays
+# cheap. Identical filters are deduped before charging. The
+# search_hi fallback folded scan charges 32x its bytes: its own
+# 2 MiB budget (MAX_SEARCH_HI_FALLBACK_BYTES) already calibrates
+# to roughly 2 s of Python folding, while instr scanning runs at
+# roughly 100-200 MB/s, so one fallback byte costs about as much
+# as 32 instr bytes. Over-budget is a refusal, never a partial
+# scan: a truncated search would lie about total.
+MAX_AGGREGATE_SCAN_BYTES = 128 * 1024 * 1024
+SEARCH_HI_FALLBACK_SCAN_WEIGHT = 32
 # Audit6 L4: one documented datetime shape set, same whitelist CSV
 # import uses (Audit3 L3): ISO calendar date, optional T/space time,
 # optional fractional seconds and Z/+HH:MM offset. Week dates and
@@ -1999,19 +2019,20 @@ class TableAPI:
             raise ValidationError("pass either offset or cursor, not both")
         if filters is not None:
             filters = list(filters)
-            # Audit8 data-L2: identical search_hi filters are
-            # AND-idempotent; drop repeats so the column is
-            # folded (and budget-charged) once, not per copy.
-            seen_hi: set = set()
+            # Audit8 data-L2 + Audit9 data-L2: identical
+            # contains/search/search_hi filters are AND-idempotent;
+            # drop repeats so the column is scanned (and
+            # budget-charged) once, not per copy.
+            seen_scan: set = set()
             deduped = []
             for f in filters:
                 if (isinstance(f, (tuple, list)) and len(f) == 3
-                        and f[1] == "search_hi"
+                        and f[1] in ("contains", "search", "search_hi")
                         and isinstance(f[2], str)):
-                    key = (f[0], f[2])
-                    if key in seen_hi:
+                    key = (f[0], f[1], f[2])
+                    if key in seen_scan:
                         continue
-                    seen_hi.add(key)
+                    seen_scan.add(key)
                 deduped.append(f)
             filters = deduped
         with self._read_snapshot() as conn:
@@ -2019,8 +2040,13 @@ class TableAPI:
             self._check_rule(meta, actor, "read")
             owner_where, owner_params = self._owner_clause(meta, actor)
             where, params = owner_where, list(owner_params)
-            f_where, f_params = self._filter_clause(meta, actor, filters,
-                                                    conn)
+            # Audit9 data-L2: clause builders record how much
+            # visible text each scan filter will chew through;
+            # the aggregate budget is enforced below, before the
+            # count/page queries execute any of those scans.
+            scan_charges: list = []
+            f_where, f_params = self._filter_clause(
+                meta, actor, filters, conn, scan_charges)
             where += f_where
             params += f_params
             col_name, direction = self._parse_sort(meta, actor, sort)
@@ -2081,9 +2107,17 @@ class TableAPI:
                         "exact search use karo")
             # Audit6 L8: contains/search that cannot use the FTS
             # index (non-searchable or hidden column, or every term
-            # shorter than a trigram) LIKE-scan the visible set.
+            # shorter than a trigram) instr-scan the visible set.
             # Cap that visible set like search_hi instead of letting
             # a ~1M-row table be scanned at the api rate.
+            # Audit9 data-L1: owner-scoped actors never probe the
+            # all-owner FTS index (see _substring_clause), so their
+            # contains/search always scans their own rows and the
+            # same cap applies even on searchable columns -- other
+            # owners' rows can neither slow the query into a scan
+            # nor be probed through its timing.
+            owner_scoped = (not actor.is_admin
+                            and bool(meta["owner_only"]))
             scan_cols = []
             for f in (filters or []):
                 if not (isinstance(f, (tuple, list)) and len(f) == 3
@@ -2092,8 +2126,8 @@ class TableAPI:
                     continue
                 col = meta["by_name"].get(f[0])
                 terms = [f[2]] if f[1] == "contains" else f[2].split()
-                if col is None or not col.searchable or col.hidden \
-                        or not self._fts_available \
+                if owner_scoped or col is None or not col.searchable \
+                        or col.hidden or not self._fts_available \
                         or not any(len(t) >= 3 for t in terms):
                     scan_cols.append(f[0])
             if scan_cols:
@@ -2106,6 +2140,15 @@ class TableAPI:
                         f"({visible} rows, max "
                         f"{MAX_SUBSTRING_SCAN_ROWS}) is column par; "
                         "searchable column ya exact filter use karo")
+            # Audit9 data-L2: aggregate scan budget over every
+            # contains/search/search_hi filter in this request
+            # (see MAX_AGGREGATE_SCAN_BYTES). Enforced here --
+            # after the per-path row/byte caps above keep their
+            # own refusals, before any scan executes.
+            if scan_charges:
+                self._check_aggregate_scan_budget(
+                    conn, meta, actor, filters, scan_charges,
+                    owner_where, owner_params)
             total = conn.execute(
                 f"SELECT COUNT(*) FROM {_quote(name)} WHERE {where}",
                 params).fetchone()[0]
@@ -2993,9 +3036,124 @@ class TableAPI:
             allowed[col.name] = col.type
         return allowed
 
+    def _check_aggregate_scan_budget(
+            self, conn, meta: dict, actor: Actor, filters,
+            scan_charges: list, owner_where: str,
+            owner_params: list) -> None:
+        """Audit9 data-L2: refuse when the request's scan filters
+        together would chew more than MAX_AGGREGATE_SCAN_BYTES.
+
+        Charge shapes recorded by the clause builders:
+        - ("visible", col, mult): instr/fold scan of the visible
+          column bytes (owner clause + id-equality narrowing, the
+          same narrowing the search_hi fallback budget honours);
+        - ("candidates", col, ids, mult): FTS-narrowed contains/
+          search verifies only these candidate rows' bytes;
+        - ("shadow", col, owner_scoped, mult): search_hi verify
+          scans the folded shadow partition (own rows only when
+          owner-scoped, Audit5 M1);
+        - ("hi_fts", col, match, mult): search_hi FTS branch
+          verifies matched shadow rows; charged at the matched
+          share of the partition's folded bytes (count probe +
+          average row size), so rare terms stay cheap and common
+          terms cannot multiply across 20 filters for free.
+        Only rows the owner clause allows are ever counted for
+        owner-scoped actors, so another owner's text neither
+        slows nor blocks this actor (and cannot be probed through
+        the refusal threshold)."""
+        budget_where, budget_params = owner_where, list(owner_params)
+        id_eq = None
+        for f in (filters or []):
+            if (isinstance(f, (tuple, list)) and len(f) == 3
+                    and f[0] == "id" and f[1] == "eq"):
+                budget_where += ' AND "id" = ?'
+                budget_params.append(f[2])
+                id_eq = f[2]
+        visible_cache: dict = {}
+        shadow_cache: dict = {}
+        match_cache: dict = {}
+
+        def visible_bytes(col_name: str) -> int:
+            if col_name not in visible_cache:
+                visible_cache[col_name] = conn.execute(
+                    f"SELECT COALESCE(SUM(LENGTH(CAST("
+                    f"{_quote(col_name)} AS BLOB))), 0) "
+                    f"FROM {_quote(meta['name'])} "
+                    f"WHERE {budget_where}",
+                    budget_params).fetchone()[0]
+            return visible_cache[col_name]
+
+        def shadow_stats(col_name: str, scoped: bool):
+            key = (col_name, scoped)
+            if key not in shadow_cache:
+                sql = (
+                    'SELECT COALESCE(SUM(LENGTH(CAST("folded" '
+                    'AS BLOB))), 0), COUNT(*) FROM "gb_hi_shadow" '
+                    'WHERE "table_name" = ? AND "column_name" = ?')
+                params: list = [meta["name"], col_name]
+                if scoped:
+                    sql += ' AND "owner_id" = ?'
+                    params.append(actor.user_id)
+                if id_eq is not None:
+                    sql += ' AND "row_id" = ?'
+                    params.append(id_eq)
+                row = conn.execute(sql, params).fetchone()
+                shadow_cache[key] = (row[0], row[1])
+            return shadow_cache[key]
+
+        charge = 0
+        for entry in scan_charges:
+            kind = entry[0]
+            if kind == "visible":
+                _, col_name, mult = entry
+                charge += visible_bytes(col_name) * mult
+            elif kind == "candidates":
+                _, col_name, ids, mult = entry
+                if ids:
+                    placeholders = ", ".join("?" for _ in ids)
+                    cand_bytes = conn.execute(
+                        f"SELECT COALESCE(SUM(LENGTH(CAST("
+                        f"{_quote(col_name)} AS BLOB))), 0) "
+                        f"FROM {_quote(meta['name'])} "
+                        f'WHERE "id" IN ({placeholders})',
+                        list(ids)).fetchone()[0]
+                    charge += cand_bytes * mult
+            elif kind == "shadow":
+                _, col_name, scoped, mult = entry
+                charge += shadow_stats(col_name, scoped)[0] * mult
+            elif kind == "hi_fts":
+                _, col_name, match, mult = entry
+                total_bytes, count = shadow_stats(col_name, False)
+                if count and total_bytes:
+                    key = (col_name, match)
+                    if key not in match_cache:
+                        try:
+                            match_cache[key] = conn.execute(
+                                'SELECT COUNT(*) FROM "gb_hi_fts" f '
+                                'CROSS JOIN "gb_hi_shadow" s '
+                                'ON s."id" = f.rowid '
+                                'WHERE f."gb_hi_fts" MATCH ? '
+                                'AND s."table_name" = ? '
+                                'AND s."column_name" = ?',
+                                (match, meta["name"],
+                                 col_name)).fetchone()[0]
+                        except sqlite3.Error:
+                            # Unprobeable index: charge the whole
+                            # partition (fail closed on budget).
+                            match_cache[key] = count
+                    matches = min(match_cache[key], count)
+                    charge += -(-total_bytes * matches // count) * mult
+        if charge > MAX_AGGREGATE_SCAN_BYTES:
+            raise ValidationError(
+                "search budget khatam: in filters ka kul scan "
+                f"bahut bada hai ({charge} scan bytes, max "
+                f"{MAX_AGGREGATE_SCAN_BYTES}); kam filters/terms "
+                "ya exact filter use karo")
+
     def _filter_clause(self, meta: dict, actor: Actor,
                        filters: Optional[Iterable[Sequence[Any]]],
-                       conn) -> tuple[str, list]:
+                       conn, scan_charges: Optional[list] = None
+                       ) -> tuple[str, list]:
         if filters is None:
             return "", []
         filters = list(filters)
@@ -3045,6 +3203,9 @@ class TableAPI:
                     if len(terms) > MAX_SEARCH_TERMS:
                         raise ValidationError(
                             f"too many search terms (max {MAX_SEARCH_TERMS})")
+                    # Audit9 data-L2: a repeated term is AND-
+                    # idempotent; scan/verify it once, not per copy.
+                    terms = list(dict.fromkeys(terms))
                 if op == "search_hi":
                     if len(terms) > MAX_SEARCH_HI_TERMS:
                         raise ValidationError(
@@ -3052,10 +3213,12 @@ class TableAPI:
                             f"(max {MAX_SEARCH_HI_TERMS}); "
                             "exact search use karo")
                     clause, term_params = self._hindi_search_clause(
-                        meta, actor, col_name, terms, conn)
+                        meta, actor, col_name, terms, conn,
+                        scan_charges)
                 else:
                     clause, term_params = self._substring_clause(
-                        meta, col_name, terms, conn)
+                        meta, actor, col_name, terms, conn,
+                        scan_charges)
                 clauses.append(clause)
                 params.extend(term_params)
             elif op == "in":
@@ -3081,27 +3244,49 @@ class TableAPI:
             return "", []
         return " AND " + " AND ".join(clauses), params
 
-    def _substring_clause(self, meta: dict, col_name: str,
-                          terms: list[str], conn) -> tuple[str, list]:
+    def _substring_clause(self, meta: dict, actor: Actor,
+                          col_name: str, terms: list[str], conn,
+                          scan_charges: Optional[list] = None
+                          ) -> tuple[str, list]:
         """Exact-substring clause for contains (one term) / search (many).
 
-        Semantics are always the LIKEs: exact codepoints (nukta and matra
-        distinctions kept, precomposed != decomposed), ASCII-only case
-        folding, %/_/\\ literal. When the column is searchable, FTS5 is
-        available and a term has 3+ characters, the trigram index first
-        narrows to candidate rowids (one combined MATCH for all eligible
-        terms) and the LIKEs verify each candidate -- trigram
-        case-folding is wider than LIKE's, so the candidate set can only
-        over-include, never change the result. The owner clause in
-        list_rows still bounds visibility; the FTS subquery alone grants
-        nothing. Shorter terms have no trigram and rely on their LIKE,
-        as do non-searchable columns and no-FTS5 builds.
+        Semantics are always the instr() checks: exact codepoints
+        (nukta and matra distinctions kept, precomposed !=
+        decomposed), ASCII-only case folding, %/_/\\ literal. When
+        the column is searchable, FTS5 is available and a term has
+        3+ characters, the trigram index first narrows to
+        candidate rowids (one combined MATCH for all eligible
+        terms) and instr() verifies each candidate -- trigram
+        case-folding is wider than instr's, so the candidate set
+        can only over-include, never change the result. The owner
+        clause in list_rows still bounds visibility; the FTS
+        subquery alone grants nothing. Shorter terms have no
+        trigram and rely on instr(), as do non-searchable columns
+        and no-FTS5 builds.
 
-        A capped candidate probe picks the path: a term matching a large
-        share of the table is cheaper by LIKE scan than by candidate
-        materialisation (measured Task 60), so over-cap queries fall
-        back to LIKE. The probe is a performance choice only; data
-        changing between probe and query cannot affect correctness."""
+        A capped candidate probe picks the path: a term matching a
+        large share of the table is cheaper by instr scan than by
+        candidate materialisation (measured Task 60), so over-cap
+        queries fall back to the scan. The probe is a performance
+        choice only; data changing between probe and query cannot
+        affect correctness.
+
+        Audit9 data-L1: owner-scoped actors (member on an
+        owner_only table) never run that probe. The FTS index
+        spans all owners, so probing it made query timing an
+        oracle for ">=251 rows somewhere contain this term" and
+        let other owners' rows force this actor into a full
+        visible-set scan the row cap was meant to prevent
+        (Audit9 probe5: 0.000 s -> 0.22-0.29 s, total still 0).
+        They scan only their own rows, bounded by
+        MAX_SUBSTRING_SCAN_ROWS in list_rows and charged to the
+        aggregate scan budget -- mirroring search_hi's owner
+        partition (Audit5 M1). Admin and shared/public-table
+        actors see the whole table anyway, so the probe reveals
+        nothing across a boundary there and stays."""
+        def charge_visible() -> None:
+            if scan_charges is not None:
+                scan_charges.append(("visible", col_name, len(terms)))
         likes = []
         params: list[Any] = []
         for needle in terms:
@@ -3116,8 +3301,12 @@ class TableAPI:
         like_sql = " AND ".join(likes)
         col = meta["by_name"].get(col_name)
         eligible = [t for t in terms if len(t) >= 3]
-        if not (self._fts_available and col is not None and col.searchable
-                and eligible):
+        owner_scoped = (not actor.is_admin
+                        and bool(meta["owner_only"]))
+        if owner_scoped or not (
+                self._fts_available and col is not None
+                and col.searchable and eligible):
+            charge_visible()
             return like_sql, params
         fts = "gb_fts_" + meta["name"]
         # col_name passed the identifier allowlist; terms travel as one
@@ -3134,14 +3323,21 @@ class TableAPI:
                 (match, MAX_FTS_CANDIDATES + 1))]
         except sqlite3.Error:
             # Index missing/damaged (e.g. dropped outside the API):
-            # LIKE still answers correctly; rebuild_search_index repairs.
+            # instr still answers correctly; rebuild_search_index
+            # repairs.
+            charge_visible()
             return like_sql, params
         if len(candidate_ids) > MAX_FTS_CANDIDATES:
+            charge_visible()
             return like_sql, params
         if not candidate_ids:
-            # Candidate set is a superset of LIKE matches; empty means
-            # no row can match, whatever the short terms say.
+            # Candidate set is a superset of instr matches; empty
+            # means no row can match, whatever the short terms say.
             return "1 = 0", []
+        if scan_charges is not None:
+            scan_charges.append(
+                ("candidates", col_name, tuple(candidate_ids),
+                 len(terms)))
         placeholders = ", ".join("?" for _ in candidate_ids)
         return (f'("id" IN ({placeholders}) AND {like_sql})',
                 candidate_ids + params)
@@ -3173,7 +3369,8 @@ class TableAPI:
 
     def _hindi_search_clause(self, meta: dict, actor: Actor,
                              col_name: str, terms: list[str],
-                             conn) -> tuple[str, list]:
+                             conn, scan_charges: Optional[list] = None
+                             ) -> tuple[str, list]:
         """Opt-in forgiving Hindi search (Task 111, indexed Task 140).
 
         Every term must match (AND across terms); a term matches when
@@ -3235,6 +3432,13 @@ class TableAPI:
             # actor. Total folded bytes are bounded by the
             # MAX_SEARCH_HI_FALLBACK_BYTES check in list_rows.
             owner_where, owner_params = self._owner_clause(meta, actor)
+            if scan_charges is not None:
+                # Audit9 data-L2: fallback folding is the priciest
+                # scan per byte; charge it weighted so mixing it
+                # with contains/search filters stays bounded too.
+                scan_charges.append(
+                    ("visible", col_name,
+                     SEARCH_HI_FALLBACK_SCAN_WEIGHT))
             verifies = []
             verify_params: list[Any] = []
             for needles in term_needles:
@@ -3282,6 +3486,9 @@ class TableAPI:
                     f'AND {verify}))')
                 params.extend([match, meta["name"], col_name]
                               + verify_params)
+                if scan_charges is not None:
+                    scan_charges.append(
+                        ("hi_fts", col_name, match, len(eligible)))
             if rest:
                 # No trigram for <3-char needles (or owner-scoped,
                 # Audit5 M1): verify on the shadow partition
@@ -3297,6 +3504,10 @@ class TableAPI:
                 params.extend([meta["name"], col_name]
                               + ([actor.user_id] if owner_scoped else [])
                               + verify_params)
+                if scan_charges is not None:
+                    scan_charges.append(
+                        ("shadow", col_name, owner_scoped,
+                         len(rest)))
             clauses.append("(" + " OR ".join(branches) + ")")
         return " AND ".join(clauses), params
 

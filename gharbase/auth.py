@@ -1143,11 +1143,20 @@ class AuthService:
             # it. The MFA enrolment itself survives a password change.
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
-            self._conn.commit()
+            # Audit9 L4 (same race class): mint the rotated session
+            # inside this transaction, not after commit, so an
+            # eviction landing in between cannot be outlived by the
+            # replacement session. An inactive user earns no session
+            # but the password change itself still commits.
+            token = None
             if rotate:
-                return self.create_session(user_id, ip=ip,
-                                           user_agent=user_agent)
-            return None
+                try:
+                    token = self._insert_session_locked(
+                        user_id, ip=ip, user_agent=user_agent)
+                except InvalidCredentials:
+                    token = None
+            self._conn.commit()
+            return token
 
     # -- login throttling ----------------------------------------------------
 
@@ -1349,38 +1358,64 @@ class AuthService:
 
     def create_session(self, user_id: int, ip: str = "",
                        user_agent: str = "") -> str:
-        """Create a session; returns the raw token (shown to client once)."""
+        """Create a session; returns the raw token (shown to client once).
+
+        Audit9 L4: the insert runs under BEGIN IMMEDIATE (or joins the
+        caller's transaction), so a concurrent credential eviction
+        (password change / MFA reset / deactivation on another
+        instance) either commits first -- and the active-user recheck
+        below sees it -- or waits and then revokes this session too.
+        There is no commit-then-mint window."""
         with self._lock:
-            row = self._conn.execute(
-                "SELECT role, is_active FROM users WHERE id = ?", (user_id,)
-            ).fetchone()
-            if row is None or not row["is_active"]:
-                raise InvalidCredentials()
-            token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
-            now = self._now()
-            ttl = (self.config.admin_session_ttl_seconds
-                   if row["role"] == "admin"
-                   else self.config.session_ttl_seconds)
-            # Audit2 M2: cap live sessions per user (oldest evicted),
-            # so a stolen password cannot mint unbounded sessions.
-            self._conn.execute(
-                "DELETE FROM sessions WHERE user_id = ? AND token_hash"
-                " NOT IN (SELECT token_hash FROM sessions"
-                "          WHERE user_id = ?"
-                "          ORDER BY created_at DESC, rowid DESC"
-                "          LIMIT ?)",
-                (user_id, user_id,
-                 max(0, self.config.max_sessions_per_user - 1)))
-            self._conn.execute(
-                "INSERT INTO sessions (token_hash, user_id, created_at,"
-                " expires_at, last_seen_at, ip, user_agent)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (_token_hash(token), user_id, now, now + ttl, now,
-                 canonical_ip(ip or "")[:64],
-                 (user_agent or "")[:256]),
-            )
-            self._conn.commit()
+            own_txn = not self._conn.in_transaction
+            if own_txn:
+                self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                token = self._insert_session_locked(
+                    user_id, ip=ip, user_agent=user_agent)
+            except BaseException:
+                if own_txn:
+                    self._conn.rollback()
+                raise
+            if own_txn:
+                self._conn.commit()
             return token
+
+    def _insert_session_locked(self, user_id: int, ip: str = "",
+                               user_agent: str = "") -> str:
+        """Insert one session row. Caller holds _lock AND owns the
+        transaction (no commit here), so callers that must mint
+        atomically with another write (MFA challenge consumption,
+        Audit9 L4) can do both in one BEGIN IMMEDIATE."""
+        row = self._conn.execute(
+            "SELECT role, is_active FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if row is None or not row["is_active"]:
+            raise InvalidCredentials()
+        token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+        now = self._now()
+        ttl = (self.config.admin_session_ttl_seconds
+               if row["role"] == "admin"
+               else self.config.session_ttl_seconds)
+        # Audit2 M2: cap live sessions per user (oldest evicted),
+        # so a stolen password cannot mint unbounded sessions.
+        self._conn.execute(
+            "DELETE FROM sessions WHERE user_id = ? AND token_hash"
+            " NOT IN (SELECT token_hash FROM sessions"
+            "          WHERE user_id = ?"
+            "          ORDER BY created_at DESC, rowid DESC"
+            "          LIMIT ?)",
+            (user_id, user_id,
+             max(0, self.config.max_sessions_per_user - 1)))
+        self._conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at,"
+            " expires_at, last_seen_at, ip, user_agent)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (_token_hash(token), user_id, now, now + ttl, now,
+             canonical_ip(ip or "")[:64],
+             (user_agent or "")[:256]),
+        )
+        return token
 
     def validate_session(self, token: str) -> Optional[dict]:
         """Return the session's user, or None if unknown/expired/revoked."""
@@ -1816,6 +1851,14 @@ class AuthService:
                 secret = None
             counter = (match_totp_counter(secret, code, now)
                        if secret is not None else None)
+            # Audit9 L5: refuse a future-window counter at enrolment
+            # confirm too (Audit7 L5 did login). Accepting it stored
+            # it as last_counter and burned the legitimate code in
+            # its own period (self-DoS for a fast-clock phone). The
+            # refusal counts as a wrong attempt like login, but the
+            # code itself stays usable when its period arrives.
+            if counter is not None and counter > int(now // 30):
+                counter = None
             if counter is None:
                 attempts = row["attempts"] + 1
                 if attempts >= self.config.mfa_max_attempts:
@@ -2088,13 +2131,31 @@ class AuthService:
             except BaseException:
                 self._conn.rollback()
                 raise
-            self._conn.execute(
-                "DELETE FROM mfa_challenges WHERE token_hash = ?",
-                (token_hash,))
+            # Audit9 L4: consume the challenge AND mint the session
+            # in this one BEGIN IMMEDIATE transaction. Previously the
+            # challenge deletion committed first and create_session()
+            # ran after, so a password change / MFA reset /
+            # deactivation landing in that window (another instance
+            # or process) evicted sessions and challenges, yet the
+            # in-flight completion still minted a fresh session that
+            # survived the eviction. Now the eviction either commits
+            # first (challenge row gone / user inactive above) or
+            # blocks on the write lock and then revokes this session
+            # with all the others.
+            try:
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                    (token_hash,))
+                token = self._insert_session_locked(
+                    user_id, ip=canonical_ip(ip or "unknown")[:64],
+                    user_agent=user_agent)
+            except InvalidCredentials:
+                self._conn.rollback()
+                raise InvalidMfaCode() from None
+            except BaseException:
+                self._conn.rollback()
+                raise
             self._conn.commit()
-            token = self.create_session(
-                user_id, ip=canonical_ip(ip or "unknown")[:64],
-                user_agent=user_agent)
             ttl = (self.config.admin_session_ttl_seconds
                    if row["role"] == "admin"
                    else self.config.session_ttl_seconds)

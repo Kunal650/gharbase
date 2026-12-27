@@ -660,6 +660,31 @@ class ApiKeyService:
                 raise InvalidApiKey("invalid api key")
             if row["expires_at"] is not None and now >= row["expires_at"]:
                 raise InvalidApiKey("invalid api key")
+            # Audit9 L8 (defence in depth; HTTP _actor() also checks):
+            # when this DB holds the auth users table (the real
+            # one-file deployment), the key's owner must still exist
+            # and be active -- a deactivated/deleted owner's key must
+            # not authenticate for any caller of verify(), not just
+            # the HTTP layer. Standalone module use (no users table)
+            # keeps caller-managed owner ids, like create_key. The
+            # check runs after the hash compare, so it is no oracle
+            # for invalid keys, and before rate-limit consumption, so
+            # a dead owner's key spends no budget. Non-numeric or
+            # overlong owner ids fail generically (never int() a
+            # huge digit string into a SQLite bind overflow).
+            _has_users = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                " AND name = 'users'").fetchone()
+            if _has_users is not None:
+                _owner = row["owner_id"]
+                _owner_row = None
+                if isinstance(_owner, str) and _owner.isascii() \
+                        and _owner.isdigit() and len(_owner) <= 18:
+                    _owner_row = self._conn.execute(
+                        "SELECT is_active FROM users WHERE id = ?",
+                        (int(_owner),)).fetchone()
+                if _owner_row is None or not _owner_row[0]:
+                    raise InvalidApiKey("invalid api key")
 
             info = self._row_to_info(row)
             if consume_rate_limit:

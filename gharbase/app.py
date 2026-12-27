@@ -953,6 +953,24 @@ class GharBaseApp:
         except Exception:
             log.exception("audit append failed action=%s", action)
 
+    def _actor_label_for_id(self, actor_id) -> str:
+        """Audit9 L7: one actor identity everywhere -- the user's
+        email, as session routes already record. API-key events
+        carried only the numeric id and were logged as ``user:{id}``,
+        so the same person appeared under two identities in the log.
+        Resolve id -> email; an unknown/non-numeric id (deleted user,
+        standalone label) keeps the ``user:{id}`` fallback rather
+        than inventing an identity."""
+        text = str(actor_id) if actor_id is not None else ""
+        if text.isascii() and text.isdigit() and len(text) <= 18:
+            try:
+                user = self.auth.get_user(int(text))
+            except Exception:
+                user = None
+            if user is not None:
+                return user["email"]
+        return f"user:{actor_id}"
+
     def _hook_audit(self, result: dict) -> None:
         # Task 109: result carries no row contents by construction.
         status = result.get("status", "error")
@@ -1000,7 +1018,7 @@ class GharBaseApp:
                   "api_key.rotate_denied": "api_key.rotate"}.get(
                       event.get("event"), "api_key.create")
         self.audit_event(
-            f"user:{event.get('actor_id')}", action,
+            self._actor_label_for_id(event.get("actor_id")), action,
             event.get("result", "success"),
             target=str(event.get("key_id", "")),
             details={"event": event.get("event"),
@@ -1921,8 +1939,15 @@ class GharBaseApp:
             if was_encrypted:
                 summary = {**summary, "encrypted": True,
                            **ENC_BACKUP_NOTE}
+            # Audit9 L7: resolve the acting admin's email BEFORE the
+            # swap -- after it, the same numeric id may be a different
+            # person in the restored DB, and the audit actor must say
+            # who actually restored, in the same email form as every
+            # other route.
+            actor_label = (self._actor_label_for_id(admin_id)
+                           if admin_id else "admin")
             safety = self.create_backup_file(
-                actor=f"user:{admin_id}" if admin_id else "admin",
+                actor=actor_label,
                 safety=True)
             stamp = datetime.now(timezone.utc).strftime(
                 "%Y%m%dT%H%M%S.%fZ")
@@ -2001,7 +2026,7 @@ class GharBaseApp:
                 if old != trash and old.is_dir() and not old.is_symlink():
                     shutil.rmtree(old, ignore_errors=True)
             self.audit_event(
-                f"user:{admin_id}" if admin_id else "admin",
+                actor_label,
                 "backup.restore", "success",
                 target=safety["filename"],
                 details={"via": "upload", "created_at": summary["created_at"],
@@ -2826,28 +2851,56 @@ def _make_handler(app: GharBaseApp):
                 app.audit_event(actor, action, result, target=target,
                                 details=details or {})
 
+        @staticmethod
+        def _account_fp(email) -> dict:
+            """Audit9 L7: correlation label for a failed login/setup
+            WITHOUT recording the attacker-supplied address. The
+            actor is "anonymous" (nobody authenticated; the supplied
+            email may be a victim's or pure fiction, and as actor it
+            forged attribution on the incident card). Details carry
+            only a truncated SHA-256 fingerprint of the cleaned
+            label, so repeated probes against one account still
+            group together. Key is ``account_fp``, not ``*_hash`` --
+            the audit redactor hides hash-named detail values."""
+            if not isinstance(email, str) or not email.strip():
+                return {}
+            label = "".join(
+                ch if ord(ch) >= 0x20
+                and not (0x7f <= ord(ch) <= 0x9f) else " "
+                for ch in email.strip().lower())[:128].strip()
+            if not label:
+                return {}
+            return {"account_fp": hashlib.sha256(
+                label.encode("utf-8")).hexdigest()[:16]}
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
                              supplied: str | None = None) -> None:
-            """Audit7 M1 + Audit8 M1: one shared password step-up
-            for every act a stolen admin session could use to
-            persist, lock responders out, destroy or exfiltrate
-            (user creation any role, cross-owner / admin-scoped /
-            never-expiring key mint or rotate, cross-owner key
-            revoke, admin deactivate / activate, backup restore
-            upload/file, backup download, webhook create /
-            url-or-scope change / re-enable, table-permission
-            widening). Session + CSRF alone never suffices; the
-            acting admin's own current password is required and a
-            failed attempt is audited as denied (capped, Audit8
-            L2). ``supplied`` carries the password from the
-            X-Admin-Password header on routes with no JSON body
-            (backup download GET, restore-from-upload binary)."""
+            """Audit7 M1 + Audit8 M1 + Audit9 L6: one shared
+            password step-up for every act a stolen admin session
+            could use to persist, lock responders out, destroy or
+            exfiltrate (user creation any role, cross-owner /
+            admin-scoped / never-expiring key mint or rotate,
+            cross-owner key revoke, deactivate / activate of ANY
+            user, backup restore upload/file, backup download,
+            webhook create / url-or-scope change / re-enable /
+            delete / rotate-secret / test, table-permission
+            widening, audit-log export). Session + CSRF alone never
+            suffices; the acting admin's own current password is
+            required and a failed attempt is audited as denied
+            (capped, Audit8 L2). The password rides in the JSON
+            body's ``admin_password`` or, on routes with no JSON
+            body (DELETE, GET export/download, restore-from-upload
+            binary), the X-Admin-Password header; ``supplied``
+            carries it explicitly where the caller already read it
+            from the header."""
             # Only admin_password: on user-create, "password" is the
             # NEW user's password and must never double as step-up.
             if supplied is None:
-                supplied = body.get("admin_password", "")
+                supplied = self.headers.get("X-Admin-Password")
+                if supplied is None:
+                    supplied = body.get("admin_password", "")
             try:
                 app.auth.verify_user_password(user["id"], supplied)
             except Exception:
@@ -3250,11 +3303,15 @@ def _make_handler(app: GharBaseApp):
                         # valid-token failures still audit.
                         if _token_ok or \
                                 app.auth.needs_first_admin_setup():
-                            app.audit_event(
-                                str(body.get("email", ""))[:128]
-                                or "anonymous",
+                            # Audit9 L7: anonymous actor + label
+                            # fingerprint, capped like other denied
+                            # appends -- never the supplied email.
+                            self._audit_denied_capped(
+                                "anonymous",
                                 "user.create", "failure",
-                                details={"via": "setup"})
+                                details={"via": "setup",
+                                         **self._account_fp(
+                                             body.get("email", ""))})
                         raise
                     app.audit_event(user["email"], "user.create", "success",
                                     target=f"user:{user['id']}",
@@ -3268,12 +3325,10 @@ def _make_handler(app: GharBaseApp):
                     self._check_origin()
                     body = self._read_json()
                     email = body.get("email", "")
-                    actor_label = ("".join(
-                        ch if ord(ch) >= 0x20
-                        and not (0x7f <= ord(ch) <= 0x9f) else " "
-                        for ch in email.strip().lower())[:128].strip()
-                        if isinstance(email, str) and email.strip()
-                        else "anonymous") or "anonymous"
+                    # Audit9 L7: failure actor is "anonymous", never
+                    # the attacker-supplied email; details carry only
+                    # its fingerprint (see _account_fp).
+                    fp_details = self._account_fp(email)
                     # Task 27: rate limit BEFORE authenticate() runs the
                     # scrypt verify. Audit2 M3: IP bucket only here --
                     # a per-account HTTP bucket let any attacker lock
@@ -3286,8 +3341,9 @@ def _make_handler(app: GharBaseApp):
                         # Audit7 M2: capped -- junk past the login
                         # bucket must not append one audit row each.
                         self._audit_denied_capped(
-                            actor_label, "auth.login", "denied",
-                            details={"reason": "rate_limited"})
+                            "anonymous", "auth.login", "denied",
+                            details={"reason": "rate_limited",
+                                     **fp_details})
                         raise
                     try:
                         result = app.auth.authenticate(
@@ -3295,11 +3351,22 @@ def _make_handler(app: GharBaseApp):
                             ip=self._client_ip(),
                             user_agent=self.headers.get("User-Agent", ""))
                     except ServerBusy:
-                        app.audit_event(actor_label, "auth.login", "denied",
-                                        details={"reason": "server_busy"})
+                        # Audit9 L7: capped like every other
+                        # unauthenticated failure append.
+                        self._audit_denied_capped(
+                            "anonymous", "auth.login", "denied",
+                            details={"reason": "server_busy",
+                                     **fp_details})
                         raise
                     except (InvalidCredentials, RateLimited):
-                        app.audit_event(actor_label, "auth.login", "failure")
+                        # Audit9 L7: login failures were the last
+                        # uncapped unauthenticated append -- one
+                        # hash-chained row per guess. Now under the
+                        # denied-audit cap (first failures per
+                        # IP+action still record).
+                        self._audit_denied_capped(
+                            "anonymous", "auth.login", "failure",
+                            details=fp_details)
                         raise
                     if result.get("mfa_required"):
                         # Task 92: password correct, NO session yet.
@@ -3348,7 +3415,9 @@ def _make_handler(app: GharBaseApp):
                             ip=self._client_ip(),
                             user_agent=self.headers.get("User-Agent", ""))
                     except InvalidMfaCode:
-                        app.audit_event("anonymous", "auth.mfa", "failure")
+                        # Audit9 L7: capped (was one row per guess).
+                        self._audit_denied_capped(
+                            "anonymous", "auth.mfa", "failure")
                         raise
                     app.audit_event(
                         result["user"]["email"], "auth.login", "success",
@@ -3627,11 +3696,16 @@ def _make_handler(app: GharBaseApp):
                     target = app.auth.get_user(target_id)
                     if target is None:
                         raise _err(404, "not_found", "User not found.")
-                    if target["role"] == "admin" \
-                            and target_id != user["id"]:
-                        # Audit7 M1: locking out / reviving another
-                        # admin needs the acting admin's password,
-                        # not just a (possibly stolen) session.
+                    if not (rest[3] == "deactivate"
+                            and target_id == user["id"]):
+                        # Audit7 M1 (admin targets) + Audit9 L6 (every
+                        # target): locking out / reviving ANY user --
+                        # sessions + API keys revoked on deactivate,
+                        # login restored on activate -- needs the
+                        # acting admin's password, not just a
+                        # (possibly stolen) session. Self-deactivate
+                        # is refused outright below and performs no
+                        # act, so it needs no step-up to refuse.
                         self._require_step_up(
                             user, body, f"user.{rest[3]}",
                             target=f"user:{target_id}")
@@ -5386,17 +5460,30 @@ def _make_handler(app: GharBaseApp):
                     started)
             if len(rest) == 2 and method == "DELETE":
                 user, actor = self._actor(mutating=True, admin=True)
-                self._read_body(cfg.max_body_bytes)
+                body = self._read_optional_json()
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit9 L6: deleting an endpoint destroys the
+                # delivery history/config a responder may need --
+                # step-up (admin_password body or X-Admin-Password
+                # header), like create. (PATCH disable stays
+                # session-only: closing the tap is never blocked.)
+                self._require_step_up(
+                    user, body, "webhook.delete",
+                    target=f"webhook:{rest[1]}")
                 return self._ok(200, app.webhooks.delete_endpoint(
                     rest[1], actor=user["email"]), started)
             if len(rest) == 3 and rest[2] == "rotate-secret" \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                self._read_body(cfg.max_body_bytes)
+                body = self._read_optional_json()
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit9 L6: rotation mints a shown-once secret and
+                # kills the old one -- step-up, not session-only.
+                self._require_step_up(
+                    user, body, "webhook.rotate",
+                    target=f"webhook:{rest[1]}")
                 endpoint, secret = app.webhooks.rotate_secret(
                     rest[1], actor=user["email"])
                 return self._ok(200, {
@@ -5411,9 +5498,15 @@ def _make_handler(app: GharBaseApp):
                 }, started)
             if len(rest) == 3 and rest[2] == "test" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                self._read_body(cfg.max_body_bytes)
+                body = self._read_optional_json()
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
+                # Audit9 L6: a test ping makes the server call an
+                # admin-chosen URL on demand -- step-up, so a stolen
+                # session cannot use it as an SSRF-ish oracle.
+                self._require_step_up(
+                    user, body, "webhook.test",
+                    target=f"webhook:{rest[1]}")
                 delivery_id = app.webhooks.enqueue_test(
                     rest[1], actor=user["email"])
                 # One bounded attempt now so the admin sees the
@@ -5440,6 +5533,13 @@ def _make_handler(app: GharBaseApp):
                 self._check_origin()  # Audit2 Low 12
                 user, token = self._require_admin()
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 export cap
+                # Audit9 L6: the full audit log leaving the machine
+                # is exfiltration-shaped -- step-up via the
+                # X-Admin-Password header (GET has no body), like
+                # backup download. Query/verify stay session-only.
+                self._require_step_up(
+                    user, {}, "audit.export",
+                    supplied=self.headers.get("X-Admin-Password", ""))
                 blob = app.audit.export_json(caller_role=user["role"],
                                              actor=user["email"])
                 return self._send(

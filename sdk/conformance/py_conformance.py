@@ -280,11 +280,12 @@ check("webhook list+counts",
 check("webhook disable", gb.update_webhook(wh_id, enabled=False)["enabled"] is False)
 check("webhook get deliveries list",
       isinstance(gb.get_webhook(wh_id)["deliveries"], list))
-rot = gb.rotate_webhook_secret(wh_id)
+rot = gb.rotate_webhook_secret(wh_id, admin_password=PASSWORD)
 check("webhook rotate secret changes",
       bool(rot["signing_secret"])
       and rot["signing_secret"] != wh["signing_secret"])
-check("webhook delete", gb.delete_webhook(wh_id)["deleted"] is True)
+check("webhook delete",
+      gb.delete_webhook(wh_id, admin_password=PASSWORD)["deleted"] is True)
 expect("webhook private url refused", Exception,
        lambda: gb.create_webhook("bura", "https://127.0.0.1/hook",
                                  admin_password=PASSWORD))
