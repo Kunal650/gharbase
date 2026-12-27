@@ -152,12 +152,12 @@ class TestShippedBoard(BoardCase):
         md = render_board_md(board)
         passed = shipped_counts()["PASS"]
         self.assertIn(f"{passed} / 10,000 tasks passed "
-                      f"({passed / 100:.2f}%)", md)
+                      f"({passed / 100:g}%)", md)
         self.assertIn("0 users", md)
         self.assertIn("Revenue ₹0", md)
         shipped = (ROOT / "public/BOARD.md").read_text(encoding="utf-8")
         self.assertIn(f"{passed} / 10,000 tasks passed "
-                      f"({passed / 100:.2f}%)", shipped)
+                      f"({passed / 100:g}%)", shipped)
         self.assertIn("open-books.jsonl", shipped)
 
 
