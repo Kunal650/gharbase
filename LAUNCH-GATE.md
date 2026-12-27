@@ -66,7 +66,14 @@ the Wave 24 branches (Audit4 Lows batches, final re-audit, Ruby
 Mediums parity, jewellery-safe/hardware templates, board rendered
 ledger view) into this canonical v21 tree, appended Wave 24 PASS
 187-192 (Tasks 185 and 186 uncounted, no PASS entries), and synced
-ledger/board to 168/10,000 with Blocked: 1.
+ledger/board to 168/10,000 with Blocked: 1; Task 201 (Wave 26,
+uncounted routine merge) merged the Wave 25 branches (Audit5,
+board ledger pagination, mobile-recharge/courier templates,
+Hindi guides 25-28, browser QA3, gate re-check 16 PASS / 8 OPEN)
+into this canonical v22 tree, appended Wave 25 PASS 195-200
+(Tasks 193 and 194 uncounted, no PASS entries), and synced
+ledger/board to 174/10,000 with Blocked: 1. Audit5 Medium fixes
+are Wave 26 work, not claimed fixed here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -155,8 +162,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (168/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 193; Task 100
+- [x] Board block matches the ledger+books (174/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 201; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

@@ -60,12 +60,15 @@ class DemoLoadTest(unittest.TestCase):
     def test_all_six_templates_coexist(self):
         # Task 152 coaching+salon, 158 dhaba+tailor, 166 gym+repair,
         # 173 library+tuition-home, 184 pharmacy-safe+bakery,
-        # 191 jewellery-safe+hardware-store.
+        # 191 jewellery-safe+hardware-store,
+        # 197 mobile-recharge-shop+courier-safe.
         self.assertEqual(
             sorted(self.loaded),
-            ["bakery", "clinic-appointment", "coaching-institute", "gym",
+            ["bakery", "clinic-appointment", "coaching-institute",
+             "courier-safe", "gym",
              "hardware-store", "jewellery-safe",
-             "kirana-dukaan", "library", "ngo", "ngo-donor-register",
+             "kirana-dukaan", "library", "mobile-recharge-shop", "ngo",
+             "ngo-donor-register",
              "pharmacy-safe", "repair-shop", "restaurant-dhaba", "salon",
              "school",
              "school-attendance", "tailor", "tuition-home"])
@@ -82,7 +85,8 @@ class DemoLoadTest(unittest.TestCase):
         public = {"products", "clinic_services", "coaching_courses",
                   "salon_services", "dhaba_menu", "tailor_services",
                   "gym_plans", "repair_services", "lib_books",
-                  "tuition_subjects", "bakery_items", "hw_products"}
+                  "tuition_subjects", "bakery_items", "hw_products",
+                  "rch_services", "cour_services"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

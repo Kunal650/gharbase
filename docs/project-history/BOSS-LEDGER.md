@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **174 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **180 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -213,11 +213,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 198 | Docs writer | Hindi guide 25-28 | wave25/task198-docs/ | PASS (Hindi guides 25-28) | 2026-12-27 |
 | 199 | QA engineer | Browser QA board render | wave25/task199-browser3/ | PASS (browser QA3 33/33) | 2026-12-27 |
 | 200 | Auditor | Task-200 gate re-check | wave25/task200-gate/ | PASS (gate 16/24, still BLOCKED honest) | 2026-12-27 |
-| 201 | Merge engineer | Merge v22 (UNCOUNTED) | wave26/task201-merge-v22/ | RUNNING | 2026-12-27 |
-| 202 | QA engineer | Clean-clone v22 (UNCOUNTED) | wave26/task202-clean-clone/ | RUNNING | 2026-12-27 |
-| 203 | Security engineer | Audit5 auth Mediums fix | wave26/task203-auth-fix/ | RUNNING | 2026-12-27 |
-| 204 | Security engineer | Audit5 data Mediums fix | wave26/task204-data-fix/ | RUNNING | 2026-12-27 |
-| 205 | Security engineer | Audit5 platform Mediums fix | wave26/task205-platform-fix/ | RUNNING | 2026-12-27 |
-| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | RUNNING | 2026-12-27 |
-| 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | RUNNING | 2026-12-27 |
-| 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | RUNNING | 2026-12-27 |
+| 201 | Merge engineer | Merge v22 (UNCOUNTED) | wave26/task201-merge-v22/ | DONE-UNCOUNTED (canonical v22 board 174) | 2026-12-27 |
+| 202 | QA engineer | Clean-clone v22 (UNCOUNTED) | wave26/task202-clean-clone/ | DONE-UNCOUNTED (v21 39/39) | 2026-12-27 |
+| 203 | Security engineer | Audit5 auth Mediums fix | wave26/task203-auth-fix/ | PASS (auth Mediums, boss 10/10) | 2026-12-27 |
+| 204 | Security engineer | Audit5 data Mediums fix | wave26/task204-data-fix/ | PASS (data Mediums M1-M5) | 2026-12-27 |
+| 205 | Security engineer | Audit5 platform Mediums fix | wave26/task205-platform-fix/ | PASS (platform Mediums M1-M8) | 2026-12-27 |
+| 206 | Auditor | Audit5 re-audit | wave26/task206-reaudit/ | PASS (Audit5 re-audit snapshot) | 2026-12-27 |
+| 207 | Template engineer | Optical + printing templates | wave26/task207-templates/ | PASS (validator 22/22 templates) | 2026-12-27 |
+| 208 | Platform engineer | CI flaky reader-pool fix | wave26/task208-flaky/ | PASS (reader-pool flaky hardened) | 2026-12-27 |
+| 209 | Merge engineer | Merge v23 (UNCOUNTED) | wave27/task209-merge-v23/ | RUNNING | 2026-12-28 |
+| 210 | QA engineer | Clean-clone v23 (UNCOUNTED) | wave27/task210-clean-clone/ | RUNNING | 2026-12-28 |
+| 211 | Security engineer | Audit5 Lows batch 1 | wave27/task211-lows1/ | RUNNING | 2026-12-28 |
+| 212 | Security engineer | Audit5 Lows batch 2 | wave27/task212-lows2/ | RUNNING | 2026-12-28 |
+| 213 | Auditor | Audit5 final re-audit | wave27/task213-reaudit/ | RUNNING | 2026-12-28 |
+| 214 | Template engineer | Tailor-plus + laundry templates | wave27/task214-templates/ | RUNNING | 2026-12-28 |
+| 215 | Docs writer | Weekly report W52 final prep | wave27/task215-weekly/ | RUNNING | 2026-12-28 |
+| 216 | Platform engineer | Load v5 merged | wave27/task216-load5/ | RUNNING | 2026-12-28 |

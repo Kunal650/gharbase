@@ -173,6 +173,11 @@ def main():
               and 'href="#/ledger/board"' in html
               and 'href="#/ledger/books"' in html
               and 'href="/public/OPEN-BOOKS.md"' in html, s)
+        # Task 196: ledger pagination pager in the shell (top+bottom).
+        check("ledger pager shell (Task 196)",
+              'id="ledger-pager-top"' in html
+              and 'id="ledger-pager-bottom"' in html
+              and html.count('data-ledger-page="next"') == 2, s)
         s, _, _, body = c.req("HEAD", "/public/BOARD.md", cookie=None)
         check("HEAD /public/BOARD.md empty body", s == 200 and body == b"")
         for bad in ("/public/ledger.jsonl", "/public/../gharbase/app.py",

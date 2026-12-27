@@ -1,0 +1,70 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real shop, distributor, balance, or sale. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली दुकान, distributor, balance या बिक्री नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "rch_accessory_stock": [
+      {
+        "distributor_id": 1,
+        "item_name": "Demo Cover (nakli)",
+        "purchase_paise": 8000,
+        "quantity": 20,
+        "received_on": "2026-12-29T10:00:00+05:30",
+        "stock_code": "DEMO-K001"
+      }
+    ],
+    "rch_balances": [
+      {
+        "balance_code": "DEMO-B001",
+        "balance_paise": 500000,
+        "distributor_id": 1,
+        "low_level_paise": 100000,
+        "operator_id": 1,
+        "updated_on": "2026-12-29T10:00:00+05:30"
+      }
+    ],
+    "rch_counter_sales": [
+      {
+        "commission_paise": 15000,
+        "sale_code": "DEMO-C001",
+        "sale_date": "2026-12-29T10:00:00+05:30",
+        "service_id": 1,
+        "total_paise": 750000,
+        "txn_count": 25
+      }
+    ],
+    "rch_distributors": [
+      {
+        "distributor_code": "DEMO-D001",
+        "distributor_name": "Demo Distributor 1 (nakli)",
+        "is_active": true,
+        "phone": "9000000001"
+      }
+    ],
+    "rch_operators": [
+      {
+        "is_active": true,
+        "operator_code": "DEMO-OP001",
+        "operator_name": "Demo Operator 1 (nakli)",
+        "service_type": "mobile"
+      }
+    ],
+    "rch_services": [
+      {
+        "category": "recharge",
+        "charge_paise": 0,
+        "is_active": true,
+        "service_code": "DEMO-S001",
+        "service_name": "Demo Mobile Recharge (nakli)"
+      },
+      {
+        "category": "dth",
+        "charge_paise": 1000,
+        "is_active": true,
+        "service_code": "DEMO-S002",
+        "service_name": "Demo DTH Recharge (nakli)"
+      }
+    ]
+  },
+  "template": "mobile-recharge-shop"
+}

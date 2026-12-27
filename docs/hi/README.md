@@ -46,6 +46,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [22-webhooks.md](22-webhooks.md) | Webhook — data बदले तो बाहर सूचना, signature जाँच, सीमाएँ |
 | [23-scheduled-reports.md](23-scheduled-reports.md) | तय समय की रिपोर्ट — रोज़/हफ़्ते की गिनती, सिर्फ़ admin, data कभी नहीं |
 | [24-backup-copy.md](24-backup-copy.md) | Backup की दूसरी copy — USB/दूसरी disk, hash जाँच, retention |
+| [25-board-ledger.md](25-board-ledger.md) | Honest board और ledger — काम की खुली गिनती, hash chain |
+| [26-sdk-redirect-suraksha.md](26-sdk-redirect-suraksha.md) | SDK redirect सुरक्षा — base URL सीधा सही जगह रखिए |
+| [27-templates.md](27-templates.md) | Templates — तैयार table ढाँचे, नकली data, सुरक्षा नियम |
+| [28-audit-pardarshita.md](28-audit-pardarshita.md) | Audit और पारदर्शिता — कमियाँ भी खुलेआम, सीमाएँ समेत |
 
 ## भाषा और ईमानदारी का नियम
 

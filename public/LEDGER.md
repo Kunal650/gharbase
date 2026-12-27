@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **168 / 10,000 tasks passed (1.68%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **174 / 10,000 tasks passed (1.74%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -181,6 +181,12 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 190 | SDK engineer | Ruby SDK Mediums parity | wave24/task190-ruby-parity/ | PASS | 2026-12-27 |
 | 191 | Template engineer | Jewellery-safe + hardware templates | wave24/task191-templates/ | PASS | 2026-12-27 |
 | 192 | Dashboard engineer | Board rendered ledger view | wave24/task192-board-render/ | PASS | 2026-12-27 |
+| 195 | Auditor | Audit5 scope + run | wave25/task195-audit5/ | PASS | 2026-12-27 |
+| 196 | Platform engineer | Pagination for board ledger | wave25/task196-pagination/ | PASS | 2026-12-27 |
+| 197 | Template engineer | Mobile-recharge + courier templates | wave25/task197-templates/ | PASS | 2026-12-27 |
+| 198 | Docs writer | Hindi guides 25-28 | wave25/task198-docs/ | PASS | 2026-12-27 |
+| 199 | QA engineer | Browser QA board render | wave25/task199-browser3/ | PASS | 2026-12-27 |
+| 200 | Auditor | Task-200 gate re-check | wave25/task200-gate/ | PASS | 2026-12-27 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -859,8 +865,38 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000312` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000313` 2026-12-27 · attempt 1 · PASS
 
+### Task 195 — standing state: PASS
+
+- `L-000314` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000315` 2026-12-27 · attempt 1 · PASS
+
+### Task 196 — standing state: PASS
+
+- `L-000316` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000317` 2026-12-27 · attempt 1 · PASS
+
+### Task 197 — standing state: PASS
+
+- `L-000318` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000319` 2026-12-27 · attempt 1 · PASS
+
+### Task 198 — standing state: PASS
+
+- `L-000320` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000321` 2026-12-27 · attempt 1 · PASS
+
+### Task 199 — standing state: PASS
+
+- `L-000322` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000323` 2026-12-27 · attempt 1 · PASS
+
+### Task 200 — standing state: PASS
+
+- `L-000324` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000325` 2026-12-27 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (313 entries, head `cd54cc1729da`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (325 entries, head `cbd0b2408a0a`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

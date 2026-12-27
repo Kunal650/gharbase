@@ -1,0 +1,315 @@
+{
+  "description_en": "Services, branches, partner, bookings by code, tracking moves and daily totals for a small courier counter. No sender/receiver name, phone, home address, parcel contents, declared value, COD or identity record by design — the booking code and destination city only. Partner phone and bookings are admin-only.",
+  "description_hi": "छोटे courier काउंटर के लिए सेवा सूची, branch, partner, कोड से बुकिंग, tracking हालत और रोज़ का कुल। भेजने/पाने वाले का नाम, फ़ोन, घर का पता, पार्सल के अंदर का सामान, घोषित मूल्य, COD या पहचान रिकॉर्ड इसमें जानबूझकर नहीं है — सिर्फ़ बुकिंग कोड और गंतव्य शहर। Partner का फ़ोन और बुकिंग सिर्फ़ admin के लिए है।",
+  "money_note": "All money columns are integer paise (charge_paise 8000 = Rs 80.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "base_charge_paise",
+          "type": "int"
+        },
+        {
+          "name": "per_kg_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवा सूची",
+      "labels_hi": {
+        "base_charge_paise": "आधार शुल्क (पैसे में)",
+        "is_active": "अभी उपलब्ध है?",
+        "per_kg_paise": "प्रति किलो शुल्क (पैसे में)",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "cour_services",
+      "permission_reason_hi": "सेवा का नाम और शुल्क काउंटर की सार्वजनिक सूची है — इसमें किसी ग्राहक या पार्सल की जानकारी नहीं है। शुल्क सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "branch_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "branch_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "city",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Branches",
+      "label_hi": "Branch सूची",
+      "labels_hi": {
+        "branch_code": "Branch कोड",
+        "branch_name": "Branch का नाम",
+        "city": "शहर",
+        "is_active": "अभी सक्रिय है?"
+      },
+      "name": "cour_branches",
+      "permission_reason_hi": "Branch का नाम और शहर काम की जानकारी है — member (काउंटर कर्मचारी) देख सकता है। इसमें फ़ोन या पूरा पता नहीं है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "partner_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "partner_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Partners (private)",
+      "label_hi": "Partner सूची (गुप्त)",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "partner_code": "Partner कोड",
+        "partner_name": "Partner का नाम",
+        "phone": "Partner का फ़ोन"
+      },
+      "name": "cour_partners",
+      "permission_reason_hi": "Courier partner/company का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)। पता या बैंक विवरण इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "in_transit",
+          "delivered",
+          "returned",
+          "cancelled"
+        ]
+      },
+      "columns": [
+        {
+          "name": "booking_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "cour_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "from_branch_id",
+          "on_delete": "restrict",
+          "references": "cour_branches",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "to_city",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "weight_kg",
+          "type": "real"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "default": "booked",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "booked_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Bookings (private)",
+      "label_hi": "बुकिंग (गुप्त)",
+      "labels_hi": {
+        "booked_on": "बुकिंग तारीख़/समय",
+        "booking_code": "बुकिंग कोड",
+        "charge_paise": "शुल्क (पैसे में)",
+        "from_branch_id": "भेजने वाली branch (cour_branches से चुनें)",
+        "note": "नोट (नाम, फ़ोन, पता मत लिखिए)",
+        "service_id": "सेवा (cour_services से चुनें)",
+        "status": "हालत",
+        "to_city": "गंतव्य शहर",
+        "weight_kg": "वज़न (किलो)"
+      },
+      "name": "cour_bookings",
+      "permission_reason_hi": "बुकिंग सिर्फ़ admin के लिए है। इसमें सिर्फ़ कोड, गंतव्य शहर, वज़न और शुल्क है — भेजने/पाने वाले का नाम, फ़ोन, घर का पता, पार्सल का सामान या मूल्य इसमें जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "booked",
+          "in_transit",
+          "reached",
+          "delivered",
+          "returned"
+        ]
+      },
+      "columns": [
+        {
+          "name": "booking_id",
+          "on_delete": "restrict",
+          "references": "cour_bookings",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "branch_id",
+          "on_delete": "restrict",
+          "references": "cour_branches",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "moved_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Tracking moves (private)",
+      "label_hi": "Tracking हालत (गुप्त)",
+      "labels_hi": {
+        "booking_id": "बुकिंग (cour_bookings से चुनें)",
+        "branch_id": "Branch (cour_branches से चुनें)",
+        "moved_on": "तारीख़/समय",
+        "note": "नोट (नाम, फ़ोन, पता मत लिखिए)",
+        "status": "हालत"
+      },
+      "name": "cour_tracking_moves",
+      "permission_reason_hi": "कौन-सा पार्सल कहाँ पहुँचा, यह सिर्फ़ admin के लिए है। नोट में नाम, फ़ोन या पता मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "booking_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का काउंटर कुल (गुप्त)",
+      "labels_hi": {
+        "booking_count": "कुल बुकिंग संख्या",
+        "sale_code": "बिक्री कोड",
+        "sale_date": "तारीख़",
+        "total_paise": "रोज़ का कुल (पैसे में)"
+      },
+      "name": "cour_counter_sales",
+      "permission_reason_hi": "रोज़ की बुकिंग संख्या और कुल रकम सिर्फ़ admin के लिए है। इसमें सिर्फ़ दिन का कुल है — किसी ग्राहक का विवरण नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "courier-safe",
+  "title_en": "Courier booking (safe)",
+  "title_hi": "Courier बुकिंग (सुरक्षित)",
+  "version": 1
+}

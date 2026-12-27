@@ -1,0 +1,70 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real counter, partner, booking, or parcel. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली काउंटर, partner, बुकिंग या पार्सल नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "cour_bookings": [
+      {
+        "booked_on": "2026-12-29T10:00:00+05:30",
+        "booking_code": "DEMO-B001",
+        "charge_paise": 14000,
+        "from_branch_id": 1,
+        "note": "Demo entry — nakli",
+        "service_id": 1,
+        "status": "booked",
+        "to_city": "Demo Shahar",
+        "weight_kg": 1.5
+      }
+    ],
+    "cour_branches": [
+      {
+        "branch_code": "DEMO-BR001",
+        "branch_name": "Demo Branch 1 (nakli)",
+        "city": "Demo Nagar",
+        "is_active": true
+      }
+    ],
+    "cour_counter_sales": [
+      {
+        "booking_count": 12,
+        "sale_code": "DEMO-C001",
+        "sale_date": "2026-12-29T10:00:00+05:30",
+        "total_paise": 168000
+      }
+    ],
+    "cour_partners": [
+      {
+        "is_active": true,
+        "partner_code": "DEMO-P001",
+        "partner_name": "Demo Partner 1 (nakli)",
+        "phone": "9000000001"
+      }
+    ],
+    "cour_services": [
+      {
+        "base_charge_paise": 8000,
+        "is_active": true,
+        "per_kg_paise": 4000,
+        "service_code": "DEMO-S001",
+        "service_name": "Demo Standard Courier (nakli)"
+      },
+      {
+        "base_charge_paise": 15000,
+        "is_active": true,
+        "per_kg_paise": 7000,
+        "service_code": "DEMO-S002",
+        "service_name": "Demo Express Courier (nakli)"
+      }
+    ],
+    "cour_tracking_moves": [
+      {
+        "booking_id": 1,
+        "branch_id": 1,
+        "moved_on": "2026-12-29T10:00:00+05:30",
+        "note": "Demo entry — nakli",
+        "status": "booked"
+      }
+    ]
+  },
+  "template": "courier-safe"
+}

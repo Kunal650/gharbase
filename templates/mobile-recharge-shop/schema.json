@@ -1,0 +1,298 @@
+{
+  "description_en": "Services, operators, distributors, operator balance, daily counter totals and accessory stock for a small mobile recharge shop. No customer table and no customer mobile number, OTP, PIN, bank or money-transfer record by design. Distributor phone and balances are admin-only.",
+  "description_hi": "छोटी मोबाइल रिचार्ज दुकान के लिए सेवा सूची, operator, distributor, operator balance, रोज़ का काउंटर कुल और accessory स्टॉक। ग्राहक की तालिका और ग्राहक का मोबाइल नंबर, OTP, PIN, बैंक या money-transfer रिकॉर्ड इसमें जानबूझकर नहीं है। Distributor का फ़ोन और balance सिर्फ़ admin के लिए है।",
+  "money_note": "All money columns are integer paise (charge_paise 1000 = Rs 10.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "service_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "service_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "category",
+          "type": "text"
+        },
+        {
+          "name": "charge_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Services",
+      "label_hi": "सेवा सूची",
+      "labels_hi": {
+        "category": "श्रेणी",
+        "charge_paise": "सेवा शुल्क (पैसे में)",
+        "is_active": "अभी उपलब्ध है?",
+        "service_code": "सेवा कोड",
+        "service_name": "सेवा का नाम"
+      },
+      "name": "rch_services",
+      "permission_reason_hi": "सेवा का नाम और शुल्क दुकान की सार्वजनिक सूची है — इसमें किसी ग्राहक की जानकारी नहीं है। शुल्क सार्वजनिक न रखना हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "operator_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "operator_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_type",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Operators",
+      "label_hi": "Operator सूची",
+      "labels_hi": {
+        "is_active": "अभी सक्रिय है?",
+        "operator_code": "Operator कोड",
+        "operator_name": "Operator का नाम",
+        "service_type": "सेवा प्रकार"
+      },
+      "name": "rch_operators",
+      "permission_reason_hi": "Operator के नाम दुकान के काम की जानकारी है — member (काउंटर कर्मचारी) देख सकता है। इसमें फ़ोन, balance या ग्राहक जानकारी नहीं है; balance अलग admin-only टेबल में है।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "distributor_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "distributor_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Distributors (private)",
+      "label_hi": "Distributor सूची (गुप्त)",
+      "labels_hi": {
+        "distributor_code": "Distributor कोड",
+        "distributor_name": "Distributor का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "phone": "Distributor का फ़ोन"
+      },
+      "name": "rch_distributors",
+      "permission_reason_hi": "Distributor का नाम और फ़ोन व्यापार की निजी जानकारी है — सिर्फ़ admin (मालिक)। पता या बैंक विवरण इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "balance_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "operator_id",
+          "on_delete": "restrict",
+          "references": "rch_operators",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "distributor_id",
+          "on_delete": "restrict",
+          "references": "rch_distributors",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "balance_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "low_level_paise",
+          "type": "int"
+        },
+        {
+          "name": "updated_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Operator balance (private)",
+      "label_hi": "Operator balance (गुप्त)",
+      "labels_hi": {
+        "balance_code": "Balance कोड",
+        "balance_paise": "बचा balance (पैसे में)",
+        "distributor_id": "Distributor (rch_distributors से चुनें)",
+        "low_level_paise": "कम balance स्तर (पैसे में)",
+        "operator_id": "Operator (rch_operators से चुनें)",
+        "updated_on": "आख़िरी जाँच तारीख़/समय"
+      },
+      "name": "rch_balances",
+      "permission_reason_hi": "किस operator में कितना balance बचा है, यह व्यापार और सुरक्षा की निजी जानकारी है — सिर्फ़ admin। यह सिर्फ़ लिखा हिसाब है; असली balance distributor के system में ही रहेगा।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "sale_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "service_id",
+          "on_delete": "restrict",
+          "references": "rch_services",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "sale_date",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "txn_count",
+          "type": "int"
+        },
+        {
+          "name": "total_paise",
+          "type": "int"
+        },
+        {
+          "name": "commission_paise",
+          "type": "int"
+        }
+      ],
+      "label_en": "Daily counter totals (private)",
+      "label_hi": "रोज़ का काउंटर कुल (गुप्त)",
+      "labels_hi": {
+        "commission_paise": "Commission (पैसे में)",
+        "sale_code": "बिक्री कोड",
+        "sale_date": "तारीख़",
+        "service_id": "सेवा (rch_services से चुनें)",
+        "total_paise": "रोज़ का कुल (पैसे में)",
+        "txn_count": "कुल लेन-देन संख्या"
+      },
+      "name": "rch_counter_sales",
+      "permission_reason_hi": "रोज़ की बिक्री और commission सिर्फ़ admin के लिए है। इसमें सिर्फ़ दिन का कुल है — किसी ग्राहक का मोबाइल नंबर, नाम या लेन-देन विवरण इसमें जानबूझकर नहीं है और नोट में भी मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "columns": [
+        {
+          "name": "stock_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "distributor_id",
+          "on_delete": "restrict",
+          "references": "rch_distributors",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "item_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "quantity",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "purchase_paise",
+          "type": "int"
+        },
+        {
+          "name": "received_on",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "label_en": "Accessory stock (private)",
+      "label_hi": "Accessory स्टॉक (गुप्त)",
+      "labels_hi": {
+        "distributor_id": "Distributor (rch_distributors से चुनें)",
+        "item_name": "सामान का नाम",
+        "purchase_paise": "खरीद लागत (पैसे में)",
+        "quantity": "मात्रा",
+        "received_on": "आने की तारीख़",
+        "stock_code": "स्टॉक कोड"
+      },
+      "name": "rch_accessory_stock",
+      "permission_reason_hi": "Accessory स्टॉक और खरीद लागत व्यापार की निजी जानकारी है — सिर्फ़ admin। SIM या ग्राहक दस्तावेज़ का रिकॉर्ड इसमें जानबूझकर नहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "mobile-recharge-shop",
+  "title_en": "Mobile recharge shop",
+  "title_hi": "मोबाइल रिचार्ज दुकान",
+  "version": 1
+}

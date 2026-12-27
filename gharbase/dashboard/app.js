@@ -16,7 +16,7 @@ var STRINGS = {
     "board_title": "सच्चा बोर्ड (Honest Board)",
     "board_note": "शून्य मतलब शून्य — कोई झूठा नंबर नहीं।",
     "tasks": "पूरे हुए काम", "users": "उपयोगकर्ता", "revenue": "कमाई", "cost": "खर्च",
-    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।",
+    "board_source": "आंकड़ों का स्रोत", "board_generated": "ये आंकड़े ledger.jsonl + open-books.jsonl से बने हैं — हाथ से लिखे नहीं।", "board_unavailable": "बोर्ड के आंकड़े नहीं बन पाए — स्रोत फ़ाइल गायब या खराब है। कोई नंबर नहीं दिखाया जा रहा, झूठा नंबर कभी नहीं।", "board_categories": "श्रेणी के हिसाब से पूरे काम", "board_uncategorised": "बिना श्रेणी (शुरुआती entries)", "board_updated": "आख़िरी entry", "board_net": "बचत (कमाई − खर्च)", "board_progress": "कुल तरक्की", "board_running": "चल रहे काम", "board_rework": "फिर से करना है (Rework)", "board_rejected": "नामंज़ूर (Rejected)", "board_blocked": "रुके हुए (Blocked)", "board_failures_note": "असफल और रुके काम भी यहीं दिखते हैं — छिपाए नहीं जाते। सुधार नई entry से होता है, पुरानी entry चुपचाप नहीं बदलती।", "board_ledger_link": "पूरा ledger देखो (हर काम का सबूत)", "board_md_link": "Board काग़ज़", "board_books_link": "खुला हिसाब (open books)", "ledger_title": "Ledger — पढ़ने लायक रूप में", "ledger_note": "ये वही generated काग़ज़ है जो कच्चा (raw) भी मिलता है — सिर्फ़ पढ़ने में आसान बनाया गया है। नंबर यहाँ हाथ से नहीं लिखे जाते।", "ledger_doc_ledger": "पूरा ledger", "ledger_doc_board": "Board काग़ज़", "ledger_doc_books": "खुला हिसाब", "ledger_raw": "कच्चा markdown देखो", "ledger_loading": "काग़ज़ लाया जा रहा है…", "ledger_failed": "काग़ज़ नहीं आया — कच्चा markdown वाला link फिर भी काम करेगा। कोई नंबर नहीं दिखाया जा रहा।", "ledger_back": "बोर्ड पर वापस", "ledger_truncated": "काग़ज़ बहुत बड़ा है, इसलिए यहाँ शुरुआती हिस्सा ही दिखा है — पूरा कच्चा markdown देखो।", "ledger_page_first": "पहला पेज", "ledger_page_prev": "पिछला पेज", "ledger_page_next": "अगला पेज", "ledger_page_last": "आख़िरी पेज", "ledger_page_info": "पेज {page} / {pages}", "ledger_pager_label": "Ledger के पेज",
     "login_title": "लॉगिन करो", "email": "ईमेल", "password": "पासवर्ड",
     "login_btn": "लॉगिन", "go_setup": "पहली बार? पहला admin बनाओ",
     "setup_title": "पहला admin बनाओ",
@@ -435,7 +435,7 @@ var STRINGS = {
     "board_title": "Sachcha Board (Honest Board)",
     "board_note": "Zero matlab zero — koi jhootha number nahi.",
     "tasks": "Poore hue kaam", "users": "Users", "revenue": "Kamai", "cost": "Kharch",
-    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.",
+    "board_source": "Aankdon ka source", "board_generated": "Ye aankde ledger.jsonl + open-books.jsonl se bane hain — haath se likhe nahi.", "board_unavailable": "Board ke aankde nahi ban paye — source file gayab ya kharab hai. Koi number nahi dikhaya ja raha, jhootha number kabhi nahi.", "board_categories": "Category ke hisaab se poore kaam", "board_uncategorised": "Bina category (shuruaati entries)", "board_updated": "Aakhri entry", "board_net": "Bachat (kamai - kharch)", "board_progress": "Kul tarakki", "board_running": "Chal rahe kaam", "board_rework": "Phir se karna hai (Rework)", "board_rejected": "Naamanzoor (Rejected)", "board_blocked": "Ruke hue (Blocked)", "board_failures_note": "Asafal aur ruke kaam bhi yahin dikhte hain — chhipaye nahi jate. Sudhaar nayi entry se hota hai, purani entry chupchaap nahi badalti.", "board_ledger_link": "Poora ledger dekho (har kaam ka saboot)", "board_md_link": "Board kagaz", "board_books_link": "Khula hisaab (open books)", "ledger_title": "Ledger — padhne layak roop mein", "ledger_note": "Ye wahi generated kagaz hai jo raw bhi milta hai — sirf padhne mein aasaan banaya gaya hai. Number yahan haath se nahi likhe jate.", "ledger_doc_ledger": "Poora ledger", "ledger_doc_board": "Board kagaz", "ledger_doc_books": "Khula hisaab", "ledger_raw": "Raw markdown dekho", "ledger_loading": "Kagaz laya ja raha hai…", "ledger_failed": "Kagaz nahi aaya — raw markdown wala link phir bhi kaam karega. Koi number nahi dikhaya ja raha.", "ledger_back": "Board par wapas", "ledger_truncated": "Kagaz bahut bada hai, isliye yahan shuruaati hissa hi dikha hai — poora raw markdown dekho.", "ledger_page_first": "Pehla page", "ledger_page_prev": "Pichhla page", "ledger_page_next": "Agla page", "ledger_page_last": "Aakhri page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger ke page",
     "login_title": "Login karo", "email": "Email", "password": "Password",
     "login_btn": "Login", "go_setup": "Pehli baar? Pehla admin banao",
     "setup_title": "Pehla admin banao",
@@ -854,7 +854,7 @@ var STRINGS = {
     "board_title": "Honest Board",
     "board_note": "Zero means zero — no fake numbers.",
     "tasks": "Tasks passed", "users": "Users", "revenue": "Revenue", "cost": "Cost",
-    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.",
+    "board_source": "Source of figures", "board_generated": "Generated from ledger.jsonl + open-books.jsonl — never hand-typed.", "board_unavailable": "Board figures could not be generated — a source file is missing or corrupt. No numbers are shown rather than invented ones.", "board_categories": "Tasks passed by category", "board_uncategorised": "Uncategorised (pre-tooling seed entries)", "board_updated": "Latest entry", "board_net": "Net (revenue - cost)", "board_progress": "Overall progress", "board_running": "Running now", "board_rework": "Rework", "board_rejected": "Rejected", "board_blocked": "Blocked", "board_failures_note": "Failed and blocked work stays visible here too — never hidden. Corrections are new entries; old entries are never silently edited.", "board_ledger_link": "See the full ledger (proof of every task)", "board_md_link": "Board document", "board_books_link": "Open books", "ledger_title": "Ledger — readable view", "ledger_note": "This is the same generated document that is also served raw — only made easier to read. No numbers are hand-typed here.", "ledger_doc_ledger": "Full ledger", "ledger_doc_board": "Board document", "ledger_doc_books": "Open books", "ledger_raw": "See raw markdown", "ledger_loading": "Fetching the document…", "ledger_failed": "The document did not load — the raw markdown link will still work. No numbers are being shown.", "ledger_back": "Back to the board", "ledger_truncated": "The document is very large, so only the first part is shown here — see the full raw markdown.", "ledger_page_first": "First page", "ledger_page_prev": "Previous page", "ledger_page_next": "Next page", "ledger_page_last": "Last page", "ledger_page_info": "Page {page} / {pages}", "ledger_pager_label": "Ledger pages",
     "login_title": "Log in", "email": "Email", "password": "Password",
     "login_btn": "Log in", "go_setup": "First time? Create the first admin",
     "setup_title": "Create the first admin",
@@ -1279,7 +1279,8 @@ var state = {
   restoreVerifiedKey: null, keepFlash: false,
   csvFileId: null, csvPreview: null,
   mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0,
-  ledgerDoc: "ledger", ledgerCache: {}, ledgerSeq: 0
+  ledgerDoc: "ledger", ledgerCache: {}, ledgerSeq: 0,
+  ledgerPages: { ledger: 1, board: 1, books: 1 }, ledgerPageInfo: null
 };
 
 function t(key) { return STRINGS[state.lang][key] || STRINGS.hi[key] || key; }
@@ -1579,6 +1580,7 @@ function loadBoard() {
 /* Task192 markdown start */
 var MD_MAX_CHARS = 2000000;
 var MD_MAX_BLOCKS = 20000;
+var MD_PAGE_UNITS = 50; /* Task 196: rendered units per page */
 
 function mdDecodeEntities(text) {
   /* The generator escapes & < > in some cells (e.g. "Auth &amp;
@@ -1824,6 +1826,51 @@ function mdParse(text) {
   }
   return { blocks: blocks, truncated: truncated };
 }
+
+function mdBlockUnits(block) {
+  /* One unit = one table row / list item / other block, so a
+     10,000-row ledger table paginates instead of building one
+     huge DOM (Task 196). */
+  if (block.type === "table") return Math.max(1, block.rows.length);
+  if (block.type === "list") return Math.max(1, block.items.length);
+  return 1;
+}
+function mdPaginate(blocks, page, perPage) {
+  /* Pure slice: returns the blocks (tables/lists sub-sliced, table
+     header kept on every page) for one clamped page. */
+  perPage = Math.floor(Number(perPage));
+  if (!isFinite(perPage) || perPage < 1) perPage = MD_PAGE_UNITS;
+  var totalUnits = 0;
+  blocks.forEach(function (b) { totalUnits += mdBlockUnits(b); });
+  var pages = Math.max(1, Math.ceil(totalUnits / perPage));
+  page = Math.floor(Number(page));
+  if (!isFinite(page) || page < 1) page = 1;
+  if (page > pages) page = pages;
+  var start = (page - 1) * perPage, end = start + perPage;
+  var out = [], cursor = 0;
+  blocks.forEach(function (block) {
+    var units = mdBlockUnits(block);
+    var bStart = cursor, bEnd = cursor + units;
+    cursor = bEnd;
+    if (bEnd <= start || bStart >= end) return;
+    var from = Math.max(0, start - bStart);
+    var to = Math.min(units, end - bStart);
+    if (block.type === "table") {
+      out.push({ type: "table", aligns: block.aligns,
+                 header: block.header,
+                 rows: block.rows.slice(from, to), rowStart: from });
+    } else if (block.type === "list") {
+      out.push({ type: "list", ordered: block.ordered,
+                 items: block.items.slice(from, to), itemStart: from });
+    } else {
+      out.push(block);
+    }
+  });
+  return { blocks: out, page: page, pages: pages,
+           totalUnits: totalUnits, perPage: perPage,
+           from: totalUnits ? start + 1 : 0,
+           to: Math.min(end, totalUnits) };
+}
 function mdRenderInline(parent, tokens, doc) {
   tokens.forEach(function (tok) {
     if (tok.type === "text") {
@@ -1847,13 +1894,15 @@ function mdRenderInline(parent, tokens, doc) {
     }
   });
 }
-function mdRender(container, text, doc) {
-  /* Build the whole document with createElement/textContent only.
-     Heading levels shift down one (page h2 stays the top heading). */
+function mdRender(container, text, doc, page) {
+  /* Build one page of the document with createElement/textContent
+     only (Task 196 pagination; default page 1). Heading levels
+     shift down one (page h2 stays the top heading). */
   doc = doc || document;
   while (container.firstChild) container.removeChild(container.firstChild);
   var parsed = mdParse(text);
-  parsed.blocks.forEach(function (block) {
+  var paged = mdPaginate(parsed.blocks, page);
+  paged.blocks.forEach(function (block) {
     var node;
     if (block.type === "heading") {
       node = doc.createElement("h" + Math.min(6, block.level + 2));
@@ -1875,6 +1924,9 @@ function mdRender(container, text, doc) {
       node.appendChild(codeEl);
     } else if (block.type === "list") {
       node = doc.createElement(block.ordered ? "ol" : "ul");
+      if (block.ordered && block.itemStart) {
+        node.setAttribute("start", String(block.itemStart + 1));
+      }
       block.items.forEach(function (item) {
         var li = doc.createElement("li");
         if (item.level) li.className = "md-nest-" + item.level;
@@ -1912,7 +1964,10 @@ function mdRender(container, text, doc) {
     }
     if (node) container.appendChild(node);
   });
-  return parsed;
+  return { blocks: parsed.blocks, truncated: parsed.truncated,
+           pageBlocks: paged.blocks, page: paged.page,
+           pages: paged.pages, totalUnits: paged.totalUnits,
+           from: paged.from, to: paged.to };
 }
 /* Task192 markdown end */
 
@@ -1932,16 +1987,45 @@ function renderLedgerDocButtons() {
   var raw = el("ledger-raw-link");
   if (raw) raw.setAttribute("href", LEDGER_DOCS[state.ledgerDoc]);
 }
-function loadLedgerDoc(name) {
+function renderLedgerPager() {
+  var info = state.ledgerPageInfo;
+  var show = !!(info && info.pages > 1);
+  ["ledger-pager-top", "ledger-pager-bottom"].forEach(function (id) {
+    var nav = el(id);
+    if (!nav) return;
+    nav.hidden = !show;
+    if (!show) return;
+    nav.setAttribute("aria-label", t("ledger_pager_label"));
+    var label = nav.querySelector(".ledger-page-info");
+    if (label) {
+      label.textContent = t("ledger_page_info")
+        .replace("{page}", info.page).replace("{pages}", info.pages);
+    }
+    nav.querySelectorAll("[data-ledger-page]").forEach(function (btn) {
+      var kind = btn.getAttribute("data-ledger-page");
+      btn.disabled = (kind === "first" || kind === "prev")
+        ? info.page <= 1 : info.page >= info.pages;
+    });
+  });
+}
+function loadLedgerDoc(name, page) {
   /* Fixed allowlist of the three generated documents -- the route
-     segment never becomes a filename or URL by itself. */
+     segment never becomes a filename or URL by itself. Page is a
+     clamped integer (Task 196), remembered per document. */
   if (!LEDGER_DOCS[name]) name = "ledger";
   state.ledgerDoc = name;
+  if (page === undefined || page === null) page = state.ledgerPages[name];
+  page = Math.floor(Number(page));
+  if (!isFinite(page) || page < 1) page = 1;
+  state.ledgerPages[name] = page;
   renderLedgerDocButtons();
   var box = el("ledger-doc"), status = el("ledger-status");
   var seq = ++state.ledgerSeq;
   function show(text) {
-    var parsed = mdRender(box, text, document);
+    var parsed = mdRender(box, text, document, page);
+    state.ledgerPages[name] = parsed.page; /* clamped truth */
+    state.ledgerPageInfo = { page: parsed.page, pages: parsed.pages };
+    renderLedgerPager();
     status.textContent = parsed.truncated ? t("ledger_truncated") : "";
     status.hidden = !parsed.truncated;
   }
@@ -1950,6 +2034,8 @@ function loadLedgerDoc(name) {
     return;
   }
   clear(box);
+  state.ledgerPageInfo = null;
+  renderLedgerPager();
   status.hidden = false;
   status.textContent = t("ledger_loading");
   fetch(LEDGER_DOCS[name],
@@ -1967,6 +2053,8 @@ function loadLedgerDoc(name) {
     .catch(function () {
       if (seq !== state.ledgerSeq) return;
       clear(box);
+      state.ledgerPageInfo = null;
+      renderLedgerPager();
       status.hidden = false;
       status.textContent = t("ledger_failed");
     });
@@ -4352,7 +4440,7 @@ function route() {
   if (VIEWS.indexOf(page) === -1) page = "board";
   showView(page);
   if (page === "board") { loadHealth(); loadBoard(); }
-  if (page === "ledger") loadLedgerDoc(parts[1] || "ledger");
+  if (page === "ledger") loadLedgerDoc(parts[1] || "ledger", parts[2]);
   if (page === "tables") loadTables();
   if (page === "files") loadFiles();
   if (page === "backup") loadBackups();
@@ -4365,7 +4453,22 @@ function route() {
 window.addEventListener("hashchange", route);
 ["ledger", "board", "books"].forEach(function (name) {
   el("ledger-doc-" + name).addEventListener("click", function () {
-    location.hash = name === "ledger" ? "#/ledger" : "#/ledger/" + name;
+    var page = state.ledgerPages[name] || 1;
+    location.hash = page > 1 ? "#/ledger/" + name + "/" + page
+      : name === "ledger" ? "#/ledger" : "#/ledger/" + name;
+  });
+});
+document.querySelectorAll("[data-ledger-page]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var info = state.ledgerPageInfo;
+    if (!info) return;
+    var kind = btn.getAttribute("data-ledger-page");
+    var target = kind === "first" ? 1
+      : kind === "prev" ? info.page - 1
+      : kind === "next" ? info.page + 1 : info.pages;
+    if (target < 1) target = 1;
+    if (target > info.pages) target = info.pages;
+    location.hash = "#/ledger/" + state.ledgerDoc + "/" + target;
   });
 });
 document.querySelectorAll(".lang button").forEach(function (btn) {

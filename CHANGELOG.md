@@ -22,6 +22,76 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 25 — Audit5 (Task 195, 2026-12-27)
+
+### Security
+- Audit5 (`docs/audits/AUDIT5.md`): 0 Critical, 0 High,
+  16 Medium, 22 Low on canonical v20. Audit4 High verified
+  closed canonical (SDK redirect probe clean). Mediums include
+  restore-path bypass, member API key never expiring on NaN ttl,
+  MFA/OTP guessing and multi-instance races, CSV/search/storage
+  blowup shapes, public-docs marker-only verification, jobs
+  revalidation, webhook deadline residuals and NAT64 SSRF shape.
+  Fixes are Wave 26 work (Tasks 203–205); nothing here is
+  claimed fixed.
+
+## Wave 25 — board ledger pagination (Task 196, 2026-12-27)
+
+### Added
+
+- Rendered ledger pagination (Task 196): the `#/ledger` view now
+  renders 50 units per page (one table row / list item / other
+  block = one unit) instead of the whole document at once, with
+  first/previous/next/last controls above and below, Hindi-first
+  trilingual strings, the table header repeated on every page, and
+  the page in the hash route (`#/ledger/<doc>/<page>`, remembered
+  per document, out-of-range pages clamp). Single-page documents
+  hide the pager. Raw markdown links and the Task 192 DOM-safety
+  contract are unchanged; the fetch/parse caps still apply, so a
+  document past the cap still shows the truncation note.
+
+## Wave 25 — templates (Task 197, 2026-12-27)
+
+### Added
+
+- Mobile-recharge-shop (6 tables) and courier-safe (6 tables)
+  templates (Task 197) with real `restrict` relations, fake
+  labelled seed data and Hindi guides — twenty templates total.
+  Mobile-recharge-shop has no customer table and no customer
+  mobile number, OTP, PIN, bank or money-transfer record by
+  design; distributor phone, operator balances and daily counter
+  totals stay admin-only, and the template does not perform
+  recharges. Courier-safe records bookings by code and destination
+  city only: no sender/receiver name, phone, address, parcel
+  contents, declared value or COD record by design; partner phone,
+  bookings and tracking stay admin-only, and the template does not
+  book couriers.
+
+## Wave 25 — Hindi guides 25–28 (Task 198, 2026-12-27)
+
+### Added
+- Hindi guides 25–28 (board/ledger, SDK redirect safety,
+  templates, audit transparency) with honest limits; claim
+  check clean.
+
+## Wave 25 — browser QA3 (Task 199, 2026-12-27)
+
+### Tests
+- Headless-Chromium click-through of the rendered ledger view
+  33/33 (`tools/browser-qa/qa_browser3.py`), including a
+  tampered-doc script-injection probe rendered inert. No
+  product bug found. Real phone/screen-reader still owed.
+
+## Wave 25 — gate re-check (Task 200, 2026-12-27)
+
+### Known issues
+- Gate re-check (`docs/audits/GATE-RECHECK-task200.md`):
+  Task 100 criteria 16 PASS / 8 OPEN (was 10/14); launch still
+  BLOCKED, no fake pass. Git-history scan 9/9 commits clean.
+  Open: boss clean-clone of final tree, phone/screen-reader,
+  tag, conduct route, launch decision, IP India check,
+  dedicated contact email.
+
 ## Wave 24 — Audit4 Lows batch 1 (Task 187, 2026-12-27)
 
 ### Security

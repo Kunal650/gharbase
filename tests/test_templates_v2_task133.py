@@ -115,6 +115,17 @@ EXPECTED_RELATIONS = {
         ("hw_orders", "customer_id", "hw_customers"),
         ("hw_order_items", "order_id", "hw_orders"),
         ("hw_order_items", "product_id", "hw_products")},
+    # Task 197 additions (version 1 there; relations still restrict).
+    "mobile-recharge-shop": {
+        ("rch_balances", "operator_id", "rch_operators"),
+        ("rch_balances", "distributor_id", "rch_distributors"),
+        ("rch_counter_sales", "service_id", "rch_services"),
+        ("rch_accessory_stock", "distributor_id", "rch_distributors")},
+    "courier-safe": {
+        ("cour_bookings", "service_id", "cour_services"),
+        ("cour_bookings", "from_branch_id", "cour_branches"),
+        ("cour_tracking_moves", "booking_id", "cour_bookings"),
+        ("cour_tracking_moves", "branch_id", "cour_branches")},
 }
 
 

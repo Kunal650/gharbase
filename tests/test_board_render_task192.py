@@ -211,7 +211,7 @@ class BoardRenderTask192(unittest.TestCase):
         self.assertIn('board: "/public/BOARD.md"', JS)
         self.assertIn('books: "/public/OPEN-BOOKS.md"', JS)
         self.assertIn("if (!LEDGER_DOCS[name]) name = \"ledger\";", JS)
-        self.assertIn('loadLedgerDoc(parts[1] || "ledger")', JS)
+        self.assertIn('loadLedgerDoc(parts[1] || "ledger", parts[2])', JS)
         self.assertIn('"ledger"', JS.split("var VIEWS")[1][:200])
 
     def test_failure_is_honest_and_race_guarded(self):

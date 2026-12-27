@@ -151,7 +151,7 @@ class PharmacyBakeryTemplateTest(unittest.TestCase):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 18)
+        self.assertEqual(len(names), 20)
         api.close()
 
 

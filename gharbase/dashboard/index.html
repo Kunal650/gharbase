@@ -120,7 +120,21 @@
       <a href="#/board" data-i18n="ledger_back">बोर्ड पर वापस</a>
     </p>
     <p class="note" id="ledger-status" role="status" aria-live="polite" hidden></p>
+    <nav id="ledger-pager-top" class="ledger-pager" aria-label="Ledger के पेज" hidden>
+      <button type="button" class="btn ghost" data-ledger-page="first" data-i18n="ledger_page_first">पहला पेज</button>
+      <button type="button" class="btn ghost" data-ledger-page="prev" data-i18n="ledger_page_prev">पिछला पेज</button>
+      <span class="ledger-page-info" role="status" aria-live="polite"></span>
+      <button type="button" class="btn ghost" data-ledger-page="next" data-i18n="ledger_page_next">अगला पेज</button>
+      <button type="button" class="btn ghost" data-ledger-page="last" data-i18n="ledger_page_last">आख़िरी पेज</button>
+    </nav>
     <article id="ledger-doc" class="card md-doc"></article>
+    <nav id="ledger-pager-bottom" class="ledger-pager" aria-label="Ledger के पेज" hidden>
+      <button type="button" class="btn ghost" data-ledger-page="first" data-i18n="ledger_page_first">पहला पेज</button>
+      <button type="button" class="btn ghost" data-ledger-page="prev" data-i18n="ledger_page_prev">पिछला पेज</button>
+      <span class="ledger-page-info" role="status" aria-live="polite"></span>
+      <button type="button" class="btn ghost" data-ledger-page="next" data-i18n="ledger_page_next">अगला पेज</button>
+      <button type="button" class="btn ghost" data-ledger-page="last" data-i18n="ledger_page_last">आख़िरी पेज</button>
+    </nav>
   </section>
 
   <!-- Login -->
