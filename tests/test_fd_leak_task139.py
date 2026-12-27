@@ -90,6 +90,7 @@ class ReaderPoolTests(unittest.TestCase):
             while time.time() < deadline:
                 with self.api._gate:
                     if (self.api._reader_count == MAX_READER_CONNECTIONS
+                            and len(self.api._readers) == MAX_READER_CONNECTIONS
                             and self.api._active_reads == total):
                         break
                 time.sleep(0.01)

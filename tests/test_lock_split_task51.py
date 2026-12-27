@@ -206,6 +206,7 @@ class LockSplitTests(unittest.TestCase):
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
 
+        self.api.insert("notes", {"title": "seed-before-backup"}, ADMIN)
         threads = [threading.Thread(target=writer, args=(w,))
                    for w in range(4)]
         for t in threads:
