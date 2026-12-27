@@ -91,7 +91,8 @@ class ReaderPoolTests(unittest.TestCase):
                 with self.api._gate:
                     if (self.api._reader_count == MAX_READER_CONNECTIONS
                             and len(self.api._readers) == MAX_READER_CONNECTIONS
-                            and self.api._active_reads == total):
+                            and self.api._active_reads == total
+                            and len(entered) == MAX_READER_CONNECTIONS):
                         break
                 time.sleep(0.01)
             with self.api._gate:
