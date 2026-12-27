@@ -24,6 +24,9 @@ wave1/task05-security.md (section 3.1-3.3, 3.7):
   remaining lock. The account-only threshold (30) is higher than the
   IP+account one (10), so one attacking IP locks only itself out of
   the victim's account; the victim on another IP still gets in.
+  Audit6 L1: probe failures keep doubling to max_lockout (the plain
+  failure window no longer resets an escalating lock); probe state
+  decays only after a full quiet window past the lock's expiry.
 - Login failures do not leak whether the email exists: identical error,
   and a dummy scrypt verify runs for unknown users (same timing shape).
 - Every scrypt operation (verify, hash, dummy verify) runs under a
@@ -76,7 +79,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .identity import chmod_sqlite_files, prepare_private_sqlite
+from .identity import (canonical_ip, chmod_sqlite_files,
+                       prepare_private_sqlite)
 from .rate_limit import SessionPolicy, apply_session_policy
 from .totp import (RECOVERY_CODE_COUNT, decode_secret_b32,
                    generate_recovery_codes, generate_secret_b32,
@@ -134,7 +138,14 @@ MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 1024
 MAX_EMAIL_LENGTH = 254
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Audit6 L6: account emails use the same tight ASCII shape as
+# email_otp's validator (plus a real TLD), so every account created
+# here is one the OTP/reset path can actually mail, and no control
+# bytes land in audit actor fields. Kelvin-sign etc. still fold via
+# .lower() before this check, so confusables collide as before.
+_EMAIL_LOCAL_RE = re.compile(r"^[a-z0-9.!#$%&'*+\-=?^_`{|}~]+$")
+_EMAIL_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")  # legacy login only
 
 # Small built-in deny-list of the most common passwords (lower-cased).
 # Deliberately short: this is a floor, not a breach-corpus check.
@@ -438,11 +449,29 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _normalize_email(email: str) -> str:
+def _normalize_email(email: str, *, strict: bool = True) -> str:
     if not isinstance(email, str):
         raise AuthError("Email sahi nahi hai.")
     normalized = email.strip().lower()
-    if len(normalized) > MAX_EMAIL_LENGTH or not _EMAIL_RE.match(normalized):
+    if len(normalized) > MAX_EMAIL_LENGTH:
+        raise AuthError("Email sahi nahi hai.")
+    if not strict:
+        # Legacy-login lookup only (authenticate): an account created
+        # before Audit6 L6 must not be locked out by the new shape.
+        # Creation/setup always use the strict shape below.
+        if not _EMAIL_RE.match(normalized):
+            raise AuthError("Email sahi nahi hai.")
+        return normalized
+    local, sep, domain = normalized.partition("@")
+    labels = domain.split(".") if sep else []
+    if (not sep or "@" in domain or not local or len(local) > 64
+            or not _EMAIL_LOCAL_RE.match(local)
+            or local.startswith(".") or local.endswith(".")
+            or ".." in local or len(labels) < 2
+            or any(len(label) > 63
+                   or not _EMAIL_LABEL_RE.match(label)
+                   for label in labels)
+            or len(labels[-1]) < 2 or not labels[-1].isalpha()):
         raise AuthError("Email sahi nahi hai.")
     return normalized
 
@@ -1072,11 +1101,21 @@ class AuthService:
             rotate = False
             if keep_session_token:
                 row = self._conn.execute(
-                    "SELECT expires_at FROM sessions"
+                    "SELECT created_at, expires_at, last_seen_at"
+                    " FROM sessions"
                     " WHERE token_hash = ? AND user_id = ?",
                     (_token_hash(keep_session_token), user_id),
                 ).fetchone()
-                rotate = row is not None and row["expires_at"] > now
+                # Audit6 L5: idle expiry counts too -- a session idle
+                # past its limit is dead even if never validated
+                # since, and must not earn a fresh rotated session.
+                rotate = (
+                    row is not None and row["expires_at"] > now
+                    and self.config.session_policy(
+                        snapshot["role"]).evaluate(
+                            created_at=row["created_at"],
+                            last_seen_at=row["last_seen_at"],
+                            now=now).valid)
             self._conn.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,))
             # Task 92: challenges minted on the old password die with
@@ -1094,6 +1133,7 @@ class AuthService:
     def _throttle_keys(self, email: str, ip: str) -> list[tuple[str, int]]:
         """(hashed key, threshold) pairs: account, IP+account, IP."""
         cfg = self.config
+        ip = canonical_ip(ip)  # Audit6 L11: one bucket per client
         raw = [
             (f"acct:{email}", cfg.max_failed_attempts_account),
             (f"ipacct:{ip}:{email}", cfg.max_failed_attempts),
@@ -1101,6 +1141,29 @@ class AuthService:
         ]
         return [(hashlib.sha256(k.encode("utf-8")).hexdigest(), t)
                 for k, t in raw]
+
+    def _throttle_window_expired(self, row, threshold: int,
+                                 now: float) -> bool:
+        """Has this throttle row's failure history decayed away?
+
+        Audit6 L1: a row at/over its threshold that has served a
+        lockout is in probe state -- its count (and doubled backoff)
+        must survive the plain failure window, or max_lockout is
+        unreachable sequentially and a fresh burst gets a full new
+        budget. Probe state decays only after a full failure window
+        of quiet *past the lock's expiry* (no probe, no failure), so
+        an attacker who keeps probing escalates to the cap, while a
+        user who simply waits it out eventually starts clean.
+        Below-threshold rows keep the plain window rule."""
+        cfg = self.config
+        if row["locked_until"] > now:
+            return False
+        if row["failure_count"] >= threshold \
+                and row["locked_until"] > 0:
+            return now > row["locked_until"] \
+                + cfg.failure_window_seconds
+        return now - row["first_failure_at"] \
+            > cfg.failure_window_seconds
 
     def _check_throttle(self, email: str, ip: str, now: float) -> None:
         for key_hash, _threshold in self._throttle_keys(email, ip):
@@ -1130,7 +1193,6 @@ class AuthService:
         doubled backoff), so Retry-After is never a lie and one burst
         is not a 10-minute account DoS. Unknown and known accounts
         reserve identically."""
-        cfg = self.config
         keys = self._throttle_keys(email, ip)
         reservation_id = uuid.uuid4().hex
         self._conn.execute("BEGIN IMMEDIATE")
@@ -1146,10 +1208,8 @@ class AuthService:
                 if row is not None and row["locked_until"] > now:
                     raise RateLimited(row["locked_until"] - now)
                 failures = 0
-                if row is not None and not (
-                        now - row["first_failure_at"]
-                        > cfg.failure_window_seconds
-                        and row["locked_until"] <= now):
+                if row is not None and not self._throttle_window_expired(
+                        row, threshold, now):
                     failures = row["failure_count"]
                 inflight = self._conn.execute(
                     "SELECT COUNT(*) AS c FROM login_inflight"
@@ -1203,38 +1263,56 @@ class AuthService:
                 self._login_inflight.pop(key_hash, None)
 
     def _record_login_failure(self, email: str, ip: str, now: float) -> None:
+        """Count one failure on every throttle key.
+
+        Audit6 L10: the read-modify-write runs under BEGIN IMMEDIATE
+        (the Audit5 M3 pattern), so two AuthService instances on one
+        DB cannot lose an increment between SELECT and upsert.
+        Audit6 L1: probe-state rows keep escalating (see
+        _throttle_window_expired) instead of resetting at the plain
+        failure window."""
         cfg = self.config
-        for key_hash, threshold in self._throttle_keys(email, ip):
-            row = self._conn.execute(
-                "SELECT failure_count, first_failure_at, locked_until"
-                " FROM login_throttle WHERE key_hash = ?",
-                (key_hash,),
-            ).fetchone()
-            if (row is None
-                    or (now - row["first_failure_at"] > cfg.failure_window_seconds
-                        and row["locked_until"] <= now)):
-                count, first = 1, now
-            else:
-                count, first = row["failure_count"] + 1, row["first_failure_at"]
-            locked_until = 0.0
-            if count >= threshold:
-                backoff = min(
-                    cfg.base_lockout_seconds * (2 ** (count - threshold)),
-                    cfg.max_lockout_seconds,
+        own_txn = not self._conn.in_transaction
+        if own_txn:
+            self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            for key_hash, threshold in self._throttle_keys(email, ip):
+                row = self._conn.execute(
+                    "SELECT failure_count, first_failure_at, locked_until"
+                    " FROM login_throttle WHERE key_hash = ?",
+                    (key_hash,),
+                ).fetchone()
+                if row is None or self._throttle_window_expired(
+                        row, threshold, now):
+                    count, first = 1, now
+                else:
+                    count = row["failure_count"] + 1
+                    first = row["first_failure_at"]
+                locked_until = 0.0
+                if count >= threshold:
+                    backoff = min(
+                        cfg.base_lockout_seconds
+                        * (2 ** (count - threshold)),
+                        cfg.max_lockout_seconds,
+                    )
+                    locked_until = now + backoff
+                self._conn.execute(
+                    "INSERT INTO login_throttle"
+                    " (key_hash, failure_count, first_failure_at,"
+                    "  locked_until, updated_at) VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT(key_hash) DO UPDATE SET"
+                    "  failure_count = excluded.failure_count,"
+                    "  first_failure_at = excluded.first_failure_at,"
+                    "  locked_until = excluded.locked_until,"
+                    "  updated_at = excluded.updated_at",
+                    (key_hash, count, first, locked_until, now),
                 )
-                locked_until = now + backoff
-            self._conn.execute(
-                "INSERT INTO login_throttle"
-                " (key_hash, failure_count, first_failure_at, locked_until,"
-                "  updated_at) VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT(key_hash) DO UPDATE SET"
-                "  failure_count = excluded.failure_count,"
-                "  first_failure_at = excluded.first_failure_at,"
-                "  locked_until = excluded.locked_until,"
-                "  updated_at = excluded.updated_at",
-                (key_hash, count, first, locked_until, now),
-            )
-        self._conn.commit()
+            if own_txn:
+                self._conn.commit()
+        except BaseException:
+            if own_txn:
+                self._conn.rollback()
+            raise
 
     def _clear_throttle(self, email: str, ip: str) -> None:
         # Success clears the account-scoped keys. The pure-IP key is kept
@@ -1277,7 +1355,8 @@ class AuthService:
                 " expires_at, last_seen_at, ip, user_agent)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (_token_hash(token), user_id, now, now + ttl, now,
-                 (ip or "")[:64], (user_agent or "")[:256]),
+                 canonical_ip(ip or "")[:64],
+                 (user_agent or "")[:256]),
             )
             self._conn.commit()
             return token
@@ -1328,13 +1407,23 @@ class AuthService:
             return cursor.rowcount > 0
 
     def revoke_all_sessions(self, user_id: int) -> int:
-        """'Sab devices se logout' — delete every session row for a user."""
+        """'Sab devices se logout' — delete every session row for a user.
+
+        Audit6 L3: pending MFA challenges die too (as on password
+        change / deactivation) -- this is the compromise-response
+        path, and a challenge minted before it must not mint a fresh
+        session after it. Returns sessions removed (challenges are
+        not counted, keeping the HTTP response shape)."""
         with self._lock:
             cursor = self._conn.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,)
             )
+            removed = cursor.rowcount
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?",
+                (user_id,))
             self._conn.commit()
-            return cursor.rowcount
+            return removed
 
     def cleanup_expired_sessions(self) -> int:
         """Delete absolute-expired AND idle-expired sessions."""
@@ -1358,16 +1447,20 @@ class AuthService:
         both passed (plus expired in-flight reservations), so fake
         emails from rotating IPs cannot grow the DB forever. Active
         locks and in-window failure counts are preserved exactly --
-        pruning must never shorten a lockout. Returns rows removed.
+        pruning must never shorten a lockout. Audit6 L1: probe state
+        (lock served, backoff still escalating) also survives until
+        a full failure window past the lock's expiry, matching
+        _throttle_window_expired. Returns rows removed.
         Wired into the hourly sessions.cleanup job in app.py."""
         with self._lock:
             now = self._now()
             cursor = self._conn.execute(
                 "DELETE FROM login_throttle"
-                " WHERE locked_until <= ?"
+                " WHERE (locked_until = 0 OR locked_until + ? <= ?)"
                 " AND first_failure_at + ? <= ?"
                 " AND updated_at + ? <= ?",
-                (now, self.config.failure_window_seconds, now,
+                (self.config.failure_window_seconds, now,
+                 self.config.failure_window_seconds, now,
                  self.config.failure_window_seconds, now))
             removed = cursor.rowcount
             cursor = self._conn.execute(
@@ -1537,13 +1630,13 @@ class AuthService:
 
         Audit3 L1: the pending secret expires after
         mfa_pending_ttl_seconds (checked here and in mfa_status; an
-        expired pending row is deleted, so begin again). ``password``,
-        when supplied, is re-verified before activation; it stays
-        optional only so the existing HTTP route keeps working until
-        app.py passes the password through -- callers that can supply
-        it should."""
-        if password is not None:
-            self._verify_user_password(user_id, password)
+        expired pending row is deleted, so begin again). Audit6 L4:
+        ``password`` is mandatory step-up -- omitting it (None) is
+        refused exactly like a wrong password, never skipped, so a
+        stolen session + pending enrolment cannot activate MFA and
+        mint recovery codes without the account password."""
+        self._verify_user_password(
+            user_id, password if isinstance(password, str) else "")
         with self._lock:
             # Audit5 M3: serialise read-check-write across instances.
             self._conn.execute("BEGIN IMMEDIATE")
@@ -1791,8 +1884,11 @@ class AuthService:
                     self._conn.rollback()
                 raise InvalidMfaCode()
             if require_same_ip:
-                minted_ip = (row["ip"] or "").strip()
-                given_ip = (ip or "").strip()[:64]
+                # Audit6 L11: compare canonical forms, so a
+                # challenge minted via ::ffff:a.b.c.d completes
+                # from a.b.c.d (same client, other spelling).
+                minted_ip = canonical_ip(row["ip"] or "")
+                given_ip = canonical_ip(ip or "")[:64]
                 concrete = ("", "unknown")
                 if minted_ip not in concrete \
                         and given_ip not in concrete \
@@ -1833,8 +1929,9 @@ class AuthService:
                 "DELETE FROM mfa_challenges WHERE token_hash = ?",
                 (token_hash,))
             self._conn.commit()
-            token = self.create_session(user_id, ip=(ip or "unknown")[:64],
-                                        user_agent=user_agent)
+            token = self.create_session(
+                user_id, ip=canonical_ip(ip or "unknown")[:64],
+                user_agent=user_agent)
             ttl = (self.config.admin_session_ttl_seconds
                    if row["role"] == "admin"
                    else self.config.session_ttl_seconds)
@@ -1863,7 +1960,9 @@ class AuthService:
         after a correct password, never to a password-less caller.
         """
         try:
-            email = _normalize_email(email)
+            # strict=False: legacy accounts (pre-Audit6 L6 shape) can
+            # still log in; new accounts cannot be created that way.
+            email = _normalize_email(email, strict=False)
         except AuthError:
             # Same generic failure as a wrong password; still run the
             # dummy verify so the timing shape does not leak anything.
@@ -1873,7 +1972,7 @@ class AuthService:
             self._verify(password if isinstance(password, str) else "",
                          self._dummy_hash)
             raise InvalidCredentials() from None
-        ip = (ip or "unknown")[:64]
+        ip = canonical_ip(ip or "unknown")[:64]  # Audit6 L11
         # Phase 1 (lock, brief): throttle admission + snapshot the row.
         # The reservation keeps the rate limit exact while phase 2 runs
         # unlocked; a burst past the threshold is refused here, cheaply,

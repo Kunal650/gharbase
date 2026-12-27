@@ -448,7 +448,8 @@ def _fold_ledger(entries: list[dict]) -> dict:
                            f"{where}: {event} requires artifact")
         is_new_task = task_id not in tasks
         task = tasks.setdefault(task_id, {
-            "state": "RUNNING", "category": None, "assigned": False,
+            "state": "RUNNING", "state_source": None,
+            "category": None, "assigned": False,
             "first_verdict": None, "first_verdict_attempt": None,
             # Audit5 M2: per-task detail the LEDGER.md regeneration
             # needs, folded with tools/ledger.py semantics (role/brief
@@ -545,6 +546,10 @@ def _fold_ledger(entries: list[dict]) -> dict:
             else:
                 task["delivered_attempts"].add(attempt)
             task["state"] = "RUNNING"
+            # Audit6 L16: a fresh attempt supersedes the old verdict;
+            # a later CORRECTION of that old verdict must not flip
+            # the running task back to BLOCKED/REJECT.
+            task["state_source"] = None
         elif event in _VERDICTS or event == "BLOCKED":
             if event == "PASS" and task["state"] == "PASS":
                 raise _corrupt(LEDGER_FILENAME,
@@ -559,6 +564,7 @@ def _fold_ledger(entries: list[dict]) -> dict:
             if event == "BLOCKED":
                 task["ever_blocked"] = True
             task["state"] = event
+            task["state_source"] = entry["entry_id"]
         elif event == "CORRECTION":
             if not isinstance(entry.get("corrects"), str) or not \
                     re.fullmatch(r"L-\d{6}", entry["corrects"]):
@@ -591,7 +597,13 @@ def _fold_ledger(entries: list[dict]) -> dict:
                     task["ever_rejected"] = True
                 if revised == "BLOCKED":
                     task["ever_blocked"] = True
-                task["state"] = revised  # count can move down. The point.
+                # Audit6 L16: only the verdict that currently sets
+                # the state may be revised into a new state. A
+                # correction of a superseded verdict (re-assigned
+                # since, or a newer verdict stands) records the
+                # ever-flags above but leaves the state alone.
+                if task.get("state_source") == entry["corrects"]:
+                    task["state"] = revised  # count can move down.
             task["corrected_by"].append(entry["entry_id"])
         by_id[entry["entry_id"]] = entry
 
@@ -770,6 +782,15 @@ def _fold_books(entries: list[dict]) -> dict:
                 raise _corrupt(BOOKS_FILENAME,
                                f"{where}: corrects a correction — "
                                "correct the original (audit2 M12)")
+            # Audit6 L16: a correction must name the same
+            # counterparty and category as the entry it corrects --
+            # "Customer #99" cannot reverse "Customer #1".
+            if counterparty != target.get("counterparty") or \
+                    entry.get("category") != target.get("category"):
+                raise _corrupt(BOOKS_FILENAME,
+                               f"{where}: correction counterparty/"
+                               "category does not match the corrected "
+                               "entry")
             if typ in ("revenue", "cost"):
                 effective[str(corrects)] = effective.get(
                     str(corrects), target["amount_paise"]) + amount

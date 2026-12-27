@@ -16,6 +16,7 @@ recent password/session rows) at the default umask mode.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 
@@ -48,6 +49,30 @@ def canonical_owner_id(value) -> str:
     if not OWNER_ID_RE.match(text):
         raise ValueError("invalid owner id")
     return text
+
+
+def canonical_ip(value) -> str:
+    """One string form per client IP (Audit6 L11).
+
+    IPv4-mapped IPv6 (``::ffff:198.51.100.7`` / ``::ffff:c633:6407``)
+    folds to the plain IPv4 form, and other addresses take the
+    ``ipaddress`` canonical spelling, so throttle / rate-limit /
+    OTP buckets cannot split across representations of one client.
+    Non-IP labels (``"unknown"``, ``""``) pass through stripped --
+    callers that must refuse garbage validate separately."""
+    if not isinstance(value, str):
+        return "" if value is None else str(value)
+    text = value.strip()
+    if not text:
+        return text
+    try:
+        parsed = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    if mapped is not None:
+        return str(mapped)
+    return str(parsed)
 
 
 def prepare_private_sqlite(db_path) -> None:

@@ -45,9 +45,11 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 try:
-    from .identity import chmod_sqlite_files, prepare_private_sqlite
+    from .identity import (canonical_ip, chmod_sqlite_files,
+                           prepare_private_sqlite)
 except ImportError:  # standalone module use (copied out of the package)
-    from identity import chmod_sqlite_files, prepare_private_sqlite
+    from identity import (canonical_ip, chmod_sqlite_files,
+                          prepare_private_sqlite)
 
 __all__ = [
     "Rule",
@@ -80,10 +82,17 @@ class Rule:
     window_seconds: float
 
     def __post_init__(self) -> None:
-        if not isinstance(self.limit, int) or self.limit < 1:
+        if isinstance(self.limit, bool) \
+                or not isinstance(self.limit, int) or self.limit < 1:
             raise ValueError("limit must be a positive int")
-        if not (self.window_seconds > 0):
-            raise ValueError("window_seconds must be positive")
+        # Audit6 L9 (adjacent config gap): an infinite/NaN window
+        # crashed Decision.headers(); refuse it at construction.
+        if isinstance(self.window_seconds, bool) \
+                or not isinstance(self.window_seconds, (int, float)) \
+                or not math.isfinite(self.window_seconds) \
+                or not (self.window_seconds > 0):
+            raise ValueError(
+                "window_seconds must be finite and positive")
 
 
 # Defaults from wave1/task05-security.md section 3.7. Operator-tunable at
@@ -113,6 +122,11 @@ PRESETS: dict[str, Rule] = {
     "search_hi": Rule(limit=30, window_seconds=60),  # Audit3 S-1 / Task 140, per user + IP
     "report_manage": Rule(limit=30, window_seconds=60),  # Audit4 L5 report schedule/run-now, per user + IP
     "reference_options": Rule(limit=120, window_seconds=60),  # Audit4 L6 picker, per user + IP
+    # Audit6 L2: failed authentication attempts (invalid session
+    # cookie / Bearer key / scope-denied key) are charged per IP.
+    # Only failures consume it, so a valid caller behind the same
+    # NAT is never locked out by a prober; 60/min matches api_anon.
+    "auth_failure": Rule(limit=60, window_seconds=60),
 }
 
 
@@ -148,7 +162,8 @@ def _hash_key(key: str) -> str:
 
 
 def ip_key(surface: str, ip: str) -> str:
-    return f"{surface}:ip:{ip}"
+    # Audit6 L11: canonical form, one bucket per client.
+    return f"{surface}:ip:{canonical_ip(ip)}"
 
 
 def user_key(surface: str, user_id: object) -> str:
@@ -174,18 +189,20 @@ def client_ip(remote_addr: str, x_forwarded_for: Optional[str] = None,
     entry discards the whole header.
     """
     try:
-        peer_is_loopback = ipaddress.ip_address(remote_addr).is_loopback
+        peer_is_loopback = ipaddress.ip_address(
+            canonical_ip(remote_addr)).is_loopback
     except ValueError:
         peer_is_loopback = False
     if trusted_proxy and peer_is_loopback and x_forwarded_for:
         entries = [e.strip() for e in x_forwarded_for.split(",")]
         try:
-            parsed = [str(ipaddress.ip_address(e)) for e in entries]
+            parsed = [canonical_ip(str(ipaddress.ip_address(e)))
+                      for e in entries]
         except ValueError:
-            return remote_addr
+            return canonical_ip(remote_addr)
         if parsed:
             return parsed[-1]
-    return remote_addr
+    return canonical_ip(remote_addr)
 
 
 class RateLimiter:
@@ -213,6 +230,13 @@ class RateLimiter:
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_rate_events_bucket_ts"
             " ON rate_events(bucket_hash, ts)")
+        # Audit6 L9: remember the longest window ever charged, so
+        # prune() cannot silently reset a custom long-window rule
+        # (e.g. 1/day) at the longest *preset* window. Persisted,
+        # so it survives restart like the events themselves.
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS rate_meta ("
+            " key TEXT PRIMARY KEY, value REAL NOT NULL)")
 
     # -- core -----------------------------------------------------------
 
@@ -228,27 +252,54 @@ class RateLimiter:
         charged, so e.g. an IP-blocked attacker cannot burn a victim
         account's budget, and a user at their cap does not consume the
         shared route budget.
+
+        Audit6 L9: a bucket listed twice is ONE bucket -- it is
+        charged once and its remaining is reported honestly. The
+        same key under two different rules keeps both constraints
+        (each counted in its own window) but still writes one event.
         """
         if not buckets:
             raise ValueError("check_many needs at least one bucket")
         now = float(self._clock())
         prepared = [(key, _hash_key(key), rule) for key, rule in buckets]
+        # Group constraints by bucket; dedupe identical (bucket, rule).
+        groups: dict[str, tuple[str, list[Rule]]] = {}
+        for key, bucket_hash, rule in prepared:
+            _k, rules = groups.setdefault(bucket_hash, (key, []))
+            if rule not in rules:
+                rules.append(rule)
         with self._lock:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
             try:
+                # Audit6 L9: record the longest window in use so
+                # prune() never resets a custom long-window rule.
+                cur.execute(
+                    "INSERT INTO rate_meta (key, value)"
+                    " VALUES ('max_window_seconds', ?)"
+                    " ON CONFLICT(key) DO UPDATE SET"
+                    "  value = excluded.value"
+                    " WHERE excluded.value > rate_meta.value",
+                    (max(rule.window_seconds
+                         for _k, _h, rule in prepared),))
                 states = []
-                for key, bucket_hash, rule in prepared:
-                    # Prune this bucket's expired events, then count the
-                    # exact sliding window (now - window, now].
+                for bucket_hash, (key, rules) in groups.items():
+                    # Prune only past the LONGEST window on this
+                    # bucket, then count each rule's exact sliding
+                    # window (now - window, now].
                     cur.execute(
-                        "DELETE FROM rate_events WHERE bucket_hash = ? AND ts <= ?",
-                        (bucket_hash, now - rule.window_seconds))
-                    count, oldest = cur.execute(
-                        "SELECT COUNT(*), MIN(ts) FROM rate_events"
-                        " WHERE bucket_hash = ? AND ts > ?",
-                        (bucket_hash, now - rule.window_seconds)).fetchone()
-                    states.append((key, bucket_hash, rule, count, oldest))
+                        "DELETE FROM rate_events"
+                        " WHERE bucket_hash = ? AND ts <= ?",
+                        (bucket_hash,
+                         now - max(r.window_seconds for r in rules)))
+                    for rule in rules:
+                        count, oldest = cur.execute(
+                            "SELECT COUNT(*), MIN(ts) FROM rate_events"
+                            " WHERE bucket_hash = ? AND ts > ?",
+                            (bucket_hash,
+                             now - rule.window_seconds)).fetchone()
+                        states.append(
+                            (key, bucket_hash, rule, count, oldest))
                 denied = [s for s in states if s[3] >= s[2].limit]
                 if denied:
                     # Report the bucket that frees up last: that is the
@@ -261,7 +312,7 @@ class RateLimiter:
                         allowed=False, limit=rule.limit, remaining=0,
                         retry_after_seconds=max(1, math.ceil(reset_at - now)),
                         reset_at=reset_at, bucket=key)
-                for _, bucket_hash, _, _, _ in states:
+                for bucket_hash in groups:  # one event per bucket
                     cur.execute(
                         "INSERT INTO rate_events (bucket_hash, ts) VALUES (?, ?)",
                         (bucket_hash, now))
@@ -311,6 +362,8 @@ class RateLimiter:
         bigger number than the per-user one), else the surface rule.
         """
         base = rule if rule is not None else PRESETS[surface]
+        if ip is not None:
+            ip = canonical_ip(ip)  # Audit6 L11
         buckets: list[tuple[str, Rule]] = []
         if ip is not None and user_id is not None:
             # Audit5 L2: authenticated surfaces must not charge a
@@ -338,12 +391,24 @@ class RateLimiter:
         """Delete events too old to count under any rule in use.
 
         Per-bucket pruning already happens on every hit; this sweep is
-        for buckets nobody hits any more. Defaults to the longest preset
-        window. Returns rows deleted.
+        for buckets nobody hits any more. Audit6 L9: the default
+        window is the longest of the presets and every window ever
+        charged through check_many (persisted in rate_meta), so a
+        custom 1/day rule is not reset by the hourly prune job.
+        An explicit ``max_window_seconds`` still overrides.
+        Returns rows deleted.
         """
-        window = (max_window_seconds if max_window_seconds is not None
-                  else max(r.window_seconds for r in PRESETS.values()))
         with self._lock:
+            if max_window_seconds is not None:
+                window = max_window_seconds
+            else:
+                window = max(r.window_seconds
+                             for r in PRESETS.values())
+                row = self._conn.execute(
+                    "SELECT value FROM rate_meta"
+                    " WHERE key = 'max_window_seconds'").fetchone()
+                if row is not None:
+                    window = max(window, float(row[0]))
             cur = self._conn.execute(
                 "DELETE FROM rate_events WHERE ts <= ?",
                 (float(self._clock()) - window,))

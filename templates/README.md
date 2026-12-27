@@ -8,8 +8,10 @@ jewellery-safe + hardware-store in Task 191 (Wave 24),
 mobile-recharge-shop + courier-safe in Task 197 (Wave 25),
 optical-safe + printing-press in Task 207 (Wave 26),
 laundry + car-wash in Task 214 (Wave 27),
-pet-shop-safe + florist in Task 220 (Wave 28).
-Twenty-six ready-to-load templates with
+pet-shop-safe + florist in Task 220 (Wave 28),
+stationery-shop + furniture-shop + toy-shop-safe + shoe-store
+in Task 238 (Wave 30).
+Thirty ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -41,6 +43,10 @@ published; these are local files for boss verification.
 | `car-wash/` | carwash_services, carwash_bays, carwash_suppliers, carwash_materials→suppliers, carwash_jobs→services/bays, carwash_counter_sales | services public-read/admin-write; bays member-read/admin-write; suppliers + materials + jobs + counter totals admin-only; **no customer table, no customer name/phone/vehicle-number record by design** |
 | `pet-shop-safe/` | pet_categories, pet_products→categories, pet_suppliers, pet_stock→products/suppliers, pet_stock_moves→stock, pet_counter_sales | products public-read/admin-write; categories member-read/admin-write; suppliers + stock + stock moves + counter totals admin-only; **no customer table, no live-animal sale/breeding/treatment/vaccination record by design** |
 | `florist/` | flor_categories, flor_items→categories, flor_suppliers, flor_stock→items/suppliers, flor_jobs→items, flor_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address/message-card record by design** |
+| `stationery-shop/` | stat_categories, stat_items→categories, stat_suppliers, stat_stock→items/suppliers, stat_jobs→items, stat_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or child/school record by design** |
+| `furniture-shop/` | furn_categories, furn_items→categories, furn_suppliers, furn_stock→items/suppliers, furn_jobs→items, furn_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or home layout record by design** |
+| `toy-shop-safe/` | toy_categories, toy_items→categories, toy_suppliers, toy_stock→items/suppliers, toy_jobs→items, toy_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer/child name/age/phone/address/school record by design** |
+| `shoe-store/` | shoe_categories, shoe_items→categories, shoe_suppliers, shoe_stock→items/suppliers, shoe_jobs→items, shoe_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or foot measurement record by design** |
 
 Each template directory holds:
 
@@ -62,7 +68,7 @@ Each template directory holds:
 - `GUIDE-hi.md` — Hindi guide: kiske liye hai, kaise setup karein,
   privacy notes, honest limits.
 
-Design rules across all twenty-six:
+Design rules across all thirty:
 
 - **Deny-by-default.** Every table starts admin-only in Task 12; a template
   only opens a table where there is a real reason, and says why in Hindi.
@@ -76,7 +82,8 @@ hardware product list, the recharge service list and the
 courier service list, the
 optical frame list, the printing service list, the
 laundry service list, the car-wash service list, the
-pet-supply product list and the florist item list (all admin-write,
+pet-supply product list, the florist item list, the
+stationery, furniture, toy and shoe item lists (all admin-write,
   `owner_only: false`, no cost price,
   no personal data).
 - **Owner-only where it fits:** customer orders, teacher attendance,

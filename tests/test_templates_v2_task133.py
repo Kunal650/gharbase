@@ -156,6 +156,27 @@ EXPECTED_RELATIONS = {
         ("flor_stock", "item_id", "flor_items"),
         ("flor_stock", "supplier_id", "flor_suppliers"),
         ("flor_jobs", "item_id", "flor_items")},
+    # Task 238 additions.
+    "stationery-shop": {
+        ("stat_items", "category_id", "stat_categories"),
+        ("stat_stock", "item_id", "stat_items"),
+        ("stat_stock", "supplier_id", "stat_suppliers"),
+        ("stat_jobs", "item_id", "stat_items")},
+    "furniture-shop": {
+        ("furn_items", "category_id", "furn_categories"),
+        ("furn_stock", "item_id", "furn_items"),
+        ("furn_stock", "supplier_id", "furn_suppliers"),
+        ("furn_jobs", "item_id", "furn_items")},
+    "toy-shop-safe": {
+        ("toy_items", "category_id", "toy_categories"),
+        ("toy_stock", "item_id", "toy_items"),
+        ("toy_stock", "supplier_id", "toy_suppliers"),
+        ("toy_jobs", "item_id", "toy_items")},
+    "shoe-store": {
+        ("shoe_items", "category_id", "shoe_categories"),
+        ("shoe_stock", "item_id", "shoe_items"),
+        ("shoe_stock", "supplier_id", "shoe_suppliers"),
+        ("shoe_jobs", "item_id", "shoe_items")},
 }
 
 

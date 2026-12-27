@@ -327,7 +327,9 @@ def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
     Returns per-table row counts read from the snapshot itself, so the
     manifest describes exactly the bytes that were archived.
     """
-    source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    # Audit6 L11: quote '?'/'#' in paths out of the URI parameters.
+    from urllib.parse import quote as _q
+    source = sqlite3.connect(f"file:{_q(str(db_path))}?mode=ro", uri=True)
     try:
         dest = sqlite3.connect(str(snapshot_path))
         try:
@@ -340,7 +342,8 @@ def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
 
 
 def _check_restored_database(db_file: Path, expected_counts: dict) -> dict[str, int]:
-    conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+    from urllib.parse import quote as _q
+    conn = sqlite3.connect(f"file:{_q(str(db_file))}?mode=ro", uri=True)
     try:
         result = conn.execute("PRAGMA integrity_check").fetchone()
         if not result or result[0] != "ok":
@@ -723,10 +726,18 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict:
     except _ZIP_READ_ERRORS as exc:
         raise TamperedBackupError(
             f"manifest.json cannot be read from archive: {exc}") from exc
+    def _strict_object(pairs):
+        # Audit6 L9: duplicate JSON keys must not silently last-win.
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate manifest key {key!r}")
+            obj[key] = value
+        return obj
     try:
-        manifest = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError,
-            RecursionError) as exc:
+        manifest = json.loads(raw.decode("utf-8"),
+                              object_pairs_hook=_strict_object)
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise TamperedBackupError(f"manifest.json is not valid JSON: {exc}") from exc
     if not isinstance(manifest, dict):
         raise TamperedBackupError("manifest.json is not a JSON object")
@@ -839,7 +850,9 @@ def verify_backup(
                 )
             if entry.get("kind") not in ("file", "database"):
                 raise TamperedBackupError(f"bad kind in manifest for {arcname!r}")
-            if not isinstance(entry.get("size"), int) or entry["size"] < 0:
+            if isinstance(entry.get("size"), bool) \
+                    or not isinstance(entry.get("size"), int) \
+                    or entry["size"] < 0:
                 raise TamperedBackupError(f"bad size in manifest for {arcname!r}")
             sha = entry.get("sha256")
             if (
@@ -851,13 +864,28 @@ def verify_backup(
             expected[arcname] = entry
             restore_paths.add(restore_rel)
 
-        if manifest.get("file_count") != len(files):
+        # Audit6 L9: a manifest directory must not collide with a
+        # file restore path (equal, or nested under a file) -- that
+        # verified OK then died raw mid-restore. A file UNDER a
+        # manifest directory is the normal shape.
+        for directory in directories:
+            for restore_rel in restore_paths:
+                if directory == restore_rel or directory.startswith(
+                        restore_rel + "/"):
+                    raise TamperedBackupError(
+                        f"manifest directory {directory!r} collides "
+                        f"with file restore path {restore_rel!r}")
+        # Audit6 L9: bool is an int subclass -- True must not pass
+        # as file_count/total_bytes/size/row_counts.
+        if isinstance(manifest.get("file_count"), bool) \
+                or manifest.get("file_count") != len(files):
             raise TamperedBackupError(
                 f"manifest file_count {manifest.get('file_count')!r} "
                 f"does not match {len(files)} listed files"
             )
         total_bytes = sum(e["size"] for e in files)
-        if manifest.get("total_bytes") != total_bytes:
+        if isinstance(manifest.get("total_bytes"), bool) \
+                or manifest.get("total_bytes") != total_bytes:
             raise TamperedBackupError(
                 f"manifest total_bytes {manifest.get('total_bytes')!r} "
                 f"does not match {total_bytes} from listed files"
@@ -917,10 +945,13 @@ def verify_backup(
                     f"manifest lists extra database entries: {stray!r}")
             row_counts = database.get("row_counts")
             if not isinstance(row_counts, dict) or not all(
-                isinstance(v, int) and v >= 0 for v in row_counts.values()
+                isinstance(v, int) and not isinstance(v, bool)
+                and v >= 0 for v in row_counts.values()
             ):
                 raise TamperedBackupError("manifest database row_counts are invalid")
-            if database.get("total_rows") != sum(row_counts.values()):
+            if isinstance(database.get("total_rows"), bool) \
+                    or database.get("total_rows") != sum(
+                        row_counts.values()):
                 raise TamperedBackupError(
                     "manifest database total_rows does not match row_counts"
                 )
@@ -1005,6 +1036,11 @@ def restore_backup(
     """
     zip_path = Path(zip_path)
     dest_dir = Path(dest_dir)
+    # Audit6 L10: a symlinked dest died with raw NotADirectoryError
+    # at rmdir() after full verification. Refuse it up front.
+    if dest_dir.is_symlink():
+        raise BackupError(
+            f"restore destination is a symlink, refusing: {dest_dir}")
     if dest_dir.exists():
         if not dest_dir.is_dir():
             raise BackupError(f"restore destination is not a directory: {dest_dir}")

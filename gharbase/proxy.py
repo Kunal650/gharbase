@@ -59,6 +59,8 @@ from __future__ import annotations
 import ipaddress
 import re
 
+from .identity import canonical_ip
+
 LOOPBACK_HOSTNAMES = ("127.0.0.1", "localhost", "::1")
 
 # One DNS label: letters/digits, interior hyphens. Total hostname and
@@ -191,7 +193,10 @@ def host_allowed(host_header: str, allowed_hosts: tuple[str, ...]) -> bool:
 
 def is_loopback_peer(peer_ip: str) -> bool:
     try:
-        return ipaddress.ip_address(peer_ip).is_loopback
+        # Audit6 L11: ::ffff:127.0.0.1 is the loopback peer in
+        # dual-stack spelling; fold before the loopback test.
+        return ipaddress.ip_address(
+            canonical_ip(peer_ip)).is_loopback
     except ValueError:
         return False
 
@@ -218,16 +223,19 @@ def resolve_client_ip(peer_ip: str, headers, *,
     loopback peer; otherwise the socket peer is the client, always.
     """
     if not trusted_proxy or not is_loopback_peer(peer_ip):
-        return peer_ip
+        return canonical_ip(peer_ip)
     entries = _forwarded_values(headers, "X-Forwarded-For")
     if not entries:
-        return peer_ip
+        return canonical_ip(peer_ip)
     parsed = []
     for entry in entries:
         try:
-            parsed.append(str(ipaddress.ip_address(entry)))
+            # Audit6 L11: fold IPv4-mapped forms so one client
+            # cannot split throttle/rate buckets by spelling.
+            parsed.append(canonical_ip(
+                str(ipaddress.ip_address(entry))))
         except ValueError:
-            return peer_ip  # malformed chain: trust none of it
+            return canonical_ip(peer_ip)  # malformed: trust none
     # Last entry = what the trusted proxy itself saw (see module doc).
     return parsed[-1]
 

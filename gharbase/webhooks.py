@@ -1002,8 +1002,15 @@ class WebhookService:
                                       new_tables, new_fields)
             parsed = validate_webhook_url(
                 row["url"] if url is None else url)
+            # Audit6 L14: enabled="false" (string) used to ENABLE the
+            # endpoint via bool(). Only a real bool is accepted,
+            # same as create.
+            if enabled is not None and not isinstance(enabled, bool):
+                raise WebhookError(
+                    "enabled must be true or false (boolean), "
+                    f"got {enabled!r}")
             new_enabled = bool(row["enabled"]) if enabled is None \
-                else bool(enabled)
+                else enabled
             # Audit4 M4: pending payloads were frozen under the old
             # config. If the admin narrows what may leave (field /
             # table / event removed) or repoints the URL, pending
@@ -1041,6 +1048,12 @@ class WebhookService:
                  self._clock(), endpoint_id))
             pending_dropped = 0
             sending_dropped = 0
+            # Audit6 L15: re-enabling must not send deliveries queued
+            # before the disable -- they are stale by definition.
+            # Drop pending/sending on the disabled->enabled edge
+            # (disabling itself keeps rows visible for inspection).
+            if new_enabled and not row["enabled"]:
+                narrowing = True
             if narrowing:
                 sending_dropped = self._conn.execute(
                     "SELECT COUNT(*) FROM webhook_deliveries WHERE "

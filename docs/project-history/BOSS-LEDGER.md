@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **200 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **206 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -253,11 +253,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 238 | Template engineer | 4 templates batch | wave30/task238-templates/ | PASS (validator 30/30 templates) | 2026-12-28 |
 | 239 | QA engineer | Browser QA4 | wave30/task239-browser4/ | PASS (browser QA4 23+36) | 2026-12-28 |
 | 240 | Auditor | Gate re-check 2 | wave30/task240-gate2/ | PASS (gate 15/24, CI fix pushed) | 2026-12-28 |
-| 241 | Merge engineer | Merge v27 (UNCOUNTED) | wave31/task241-merge-v27/ | RUNNING | 2026-12-28 |
-| 242 | QA engineer | Clean-clone v27 (UNCOUNTED) | wave31/task242-clean-clone/ | RUNNING | 2026-12-28 |
-| 243 | Auditor | Audit7 scope + run | wave31/task243-audit7/ | RUNNING | 2026-12-28 |
-| 244 | Template engineer | 4 templates batch2 | wave31/task244-templates/ | RUNNING | 2026-12-28 |
-| 245 | Docs writer | Hindi guide 33-36 | wave31/task245-docs/ | RUNNING | 2026-12-28 |
-| 246 | Platform engineer | History scan 15 commits | wave31/task246-history-scan/ | RUNNING | 2026-12-28 |
-| 247 | QA engineer | Load v6 | wave31/task247-load6/ | RUNNING | 2026-12-28 |
-| 248 | Dashboard engineer | Quota UI surfacing | wave31/task248-quota-ui/ | RUNNING | 2026-12-28 |
+| 241 | Merge engineer | Merge v27 (UNCOUNTED) | wave31/task241-merge-v27/ | DONE-UNCOUNTED (canonical v27 board 200) | 2026-12-28 |
+| 242 | QA engineer | Clean-clone v27 (UNCOUNTED) | wave31/task242-clean-clone/ | DONE-UNCOUNTED (v26 39/39, verify 19/19) | 2026-12-28 |
+| 243 | Auditor | Audit7 scope + run | wave31/task243-audit7/ | PASS (Audit7 0C/0H/14M/28L) | 2026-12-28 |
+| 244 | Template engineer | 4 templates batch2 | wave31/task244-templates/ | PASS (validator 34/34 templates) | 2026-12-28 |
+| 245 | Docs writer | Hindi guide 33-36 | wave31/task245-docs/ | PASS (Hindi guides 33-36) | 2026-12-28 |
+| 246 | Platform engineer | History scan 15 commits | wave31/task246-history-scan/ | PASS (history 18/18 clean) | 2026-12-28 |
+| 247 | QA engineer | Load v6 | wave31/task247-load6/ | PASS (load v6, quota exact) | 2026-12-28 |
+| 248 | Dashboard engineer | Quota UI surfacing | wave31/task248-quota-ui/ | PASS (quota UI) | 2026-12-28 |
+| 249 | Merge engineer | Merge v28 (UNCOUNTED) | wave32/task249-merge-v28/ | RUNNING | 2026-12-28 |
+| 250 | QA engineer | Clean-clone v28 (UNCOUNTED) | wave32/task250-clean-clone/ | RUNNING | 2026-12-28 |
+| 251 | Security engineer | Audit7 auth Mediums fix | wave32/task251-auth-fix/ | RUNNING | 2026-12-28 |
+| 252 | Security engineer | Audit7 data Mediums fix | wave32/task252-data-fix/ | RUNNING | 2026-12-28 |
+| 253 | Security engineer | Audit7 platform Mediums fix | wave32/task253-platform-fix/ | RUNNING | 2026-12-28 |
+| 254 | Auditor | Audit7 re-audit | wave32/task254-reaudit/ | RUNNING | 2026-12-28 |
+| 255 | Platform engineer | search_hi fallback budget | wave32/task255-search-budget/ | RUNNING | 2026-12-28 |
+| 256 | QA engineer | Browser QA5 | wave32/task256-browser5/ | RUNNING | 2026-12-28 |

@@ -75,7 +75,8 @@ class MfaBase(unittest.TestCase):
         user = user or self.user
         start = auth.begin_mfa_enrolment(user["id"], _PW)
         confirmed = auth.confirm_mfa_enrolment(
-            user["id"], code_for(start["secret"], self.clock))
+            user["id"], code_for(start["secret"], self.clock),
+            password=_PW)  # Audit6 L4
         self.clock.advance(30)  # enrol code must not replay
         return start["secret"], confirmed["recovery_codes"]
 
@@ -235,7 +236,8 @@ class TestM3MultiInstanceRace(unittest.TestCase):
                 user = a.create_user(EMAIL, _PW)
                 start = a.begin_mfa_enrolment(user["id"], _PW)
                 a.confirm_mfa_enrolment(
-                    user["id"], code_for(start["secret"], clock))
+                    user["id"], code_for(start["secret"], clock),
+                    password=_PW)  # Audit6 L4
                 clock.advance(30)
                 result = a.authenticate(EMAIL, _PW, ip="10.0.0.1")
                 challenge = result["challenge_token"]

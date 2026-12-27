@@ -159,6 +159,23 @@ MAX_FTS_CANDIDATES = 250
 # entry for the rest.
 EFFECTS_SAMPLE_PER_GROUP = 20
 MAX_CURSOR_LEN = 4096
+# Audit6 L1: SQLite binds signed int64 only; ids beyond it raised raw
+# OverflowError (500 shape) instead of a client error.
+MAX_ROW_ID = 2 ** 63 - 1
+# Audit6 L8: visible-row cap for substring scans that cannot use the
+# FTS index (non-searchable/hidden columns, short needles, picker q).
+MAX_SUBSTRING_SCAN_ROWS = MAX_SEARCH_HI_ROWS
+# Audit6 L4: one documented datetime shape set, same whitelist CSV
+# import uses (Audit3 L3): ISO calendar date, optional T/space time,
+# optional fractional seconds and Z/+HH:MM offset. Week dates and
+# basic format (20260101) are refused, never guessed. Naive values
+# are read as UTC and stored with +00:00 so naive/aware mixing can
+# never silently change ordering semantics.
+_ISO_DATETIME_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}"
+    r"(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?"
+    r"(?:Z|[+-]\d{2}:\d{2})?)?$")
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
 ANONYMOUS_OWNER = "__anonymous__"
 # Reader pool cap (Task 139): each WAL reader holds ~2 fds (db + wal/shm)
 # plus a page cache, so the pool -- not the number of client threads --
@@ -307,9 +324,15 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             raise ValidationError(f"column {col_name!r} expects text")
         if len(value) > MAX_TEXT_LEN:
             raise ValidationError(f"column {col_name!r} text too long")
+        if _SURROGATE_RE.search(value):
+            # Audit6 L1: lone surrogates (JSON "\ud800") cannot be
+            # UTF-8 encoded for SQLite; refuse as a client error.
+            raise ValidationError(
+                f"column {col_name!r} text has invalid characters")
         return value
     if col_type == "reference":
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 1 or value > MAX_ROW_ID:
             raise ValidationError(
                 f"column {col_name!r} expects a referenced row id")
         return value
@@ -324,7 +347,7 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             raise ValidationError(f"column {col_name!r} expects a number")
         try:
             value = float(value)
-        except OverflowError:
+        except OverflowError:  # Audit6 L1: int too large for float
             raise ValidationError(
                 f"column {col_name!r} expects a finite number") from None
         if not math.isfinite(value):
@@ -338,6 +361,11 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         if isinstance(value, datetime):
             dt = value
         elif isinstance(value, str):
+            if not _ISO_DATETIME_RE.match(value):
+                raise ValidationError(
+                    f"column {col_name!r} expects an ISO-8601 datetime "
+                    "(YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, optional "
+                    "Z/+HH:MM offset; no timezone means UTC)")
             try:
                 dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
             except ValueError:
@@ -345,7 +373,9 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
                     f"column {col_name!r} expects an ISO-8601 datetime") from None
         else:
             raise ValidationError(f"column {col_name!r} expects a datetime")
-        if dt.tzinfo is not None:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)  # Audit6 L4: naive = UTC
+        else:
             dt = dt.astimezone(timezone.utc)
         return dt.isoformat(timespec="microseconds")
     if col_type == "json":
@@ -355,8 +385,11 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             # of being stored and re-emitted as invalid API JSON.
             encoded = json.dumps(value, ensure_ascii=False,
                                  separators=(",", ":"), allow_nan=False)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             raise ValidationError(f"column {col_name!r} expects JSON data") from None
+        if _SURROGATE_RE.search(encoded):
+            raise ValidationError(
+                f"column {col_name!r} JSON has invalid characters")
         if len(encoded) > MAX_JSON_LEN:
             raise ValidationError(f"column {col_name!r} JSON too large")
         return encoded
@@ -482,8 +515,54 @@ class TableAPI:
             self._migrate_indexes()
             self._migrate_search()
             self._migrate_hindi_search()
+            self._migrate_datetime_utc()
             self._init_usage()
             chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
+
+    def _migrate_datetime_utc(self) -> None:
+        """Audit6 L4: pre-fix naive datetime values were stored
+        wall-clock with no suffix while aware values carry +00:00,
+        so string sort/filter mixed two semantics. Naive meant UTC
+        under the new rule, so append +00:00 once (marker-guarded;
+        restored pre-fix backups have no marker and migrate too).
+        A unique column holding both spellings of one instant cannot
+        be rewritten without a collision: that column is left as-is
+        rather than failing startup, and new writes still normalise.
+        """
+        self._conn.execute(
+            'CREATE TABLE IF NOT EXISTS "gb_meta" ('
+            '"key" TEXT PRIMARY KEY, "value" TEXT NOT NULL)')
+        done = self._conn.execute(
+            'SELECT 1 FROM "gb_meta" WHERE "key" = ?',
+            ("audit6_datetime_utc_v1",)).fetchone()
+        if done:
+            self._conn.commit()
+            return
+        names = [r[0] for r in self._conn.execute(
+            'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
+        for name in names:
+            try:
+                meta = self._load_table(name, self._conn)
+            except GharBaseError:
+                continue  # corrupt registry: load paths report it
+            for col in meta["columns"]:
+                if col.type != "datetime":
+                    continue
+                try:
+                    with self._conn:
+                        self._conn.execute(
+                            f'UPDATE {_quote(name)} SET '
+                            f'{_quote(col.name)} = {_quote(col.name)} '
+                            f'|| \'+00:00\' WHERE {_quote(col.name)} '
+                            'IS NOT NULL AND '
+                            f'substr({_quote(col.name)}, -6, 1) '
+                            "NOT IN ('+', '-')")
+                except sqlite3.Error:
+                    continue  # unique collision / missing table
+        with self._conn:
+            self._conn.execute(
+                'INSERT OR REPLACE INTO "gb_meta" ("key", "value") '
+                'VALUES (?, ?)', ("audit6_datetime_utc_v1", "1"))
 
     def _migrate_relations(self) -> None:
         """Existing databases (pre-Task-110): add relation registry
@@ -1608,6 +1687,33 @@ class TableAPI:
                         "search_hi: table bahut badi hai "
                         f"({visible} rows, max {cap}); "
                         "exact search use karo")
+            # Audit6 L8: contains/search that cannot use the FTS
+            # index (non-searchable or hidden column, or every term
+            # shorter than a trigram) LIKE-scan the visible set.
+            # Cap that visible set like search_hi instead of letting
+            # a ~1M-row table be scanned at the api rate.
+            scan_cols = []
+            for f in (filters or []):
+                if not (isinstance(f, (tuple, list)) and len(f) == 3
+                        and f[1] in ("contains", "search")
+                        and isinstance(f[2], str)):
+                    continue
+                col = meta["by_name"].get(f[0])
+                terms = [f[2]] if f[1] == "contains" else f[2].split()
+                if col is None or not col.searchable or col.hidden \
+                        or not self._fts_available \
+                        or not any(len(t) >= 3 for t in terms):
+                    scan_cols.append(f[0])
+            if scan_cols:
+                visible = conn.execute(
+                    f"SELECT COUNT(*) FROM {_quote(name)} "
+                    f"WHERE {owner_where}", owner_params).fetchone()[0]
+                if visible > MAX_SUBSTRING_SCAN_ROWS:
+                    raise ValidationError(
+                        "contains/search: table bahut badi hai "
+                        f"({visible} rows, max "
+                        f"{MAX_SUBSTRING_SCAN_ROWS}) is column par; "
+                        "searchable column ya exact filter use karo")
             total = conn.execute(
                 f"SELECT COUNT(*) FROM {_quote(name)} WHERE {where}",
                 params).fetchone()[0]
@@ -2275,8 +2381,11 @@ class TableAPI:
             raise ValidationError("query is too long")
         if selected is not None and (isinstance(selected, bool)
                                      or not isinstance(selected, int)
-                                     or selected < 1):
+                                     or selected < 1
+                                     or selected > MAX_ROW_ID):
             raise ValidationError("selected must be a positive integer")
+        if query and _SURROGATE_RE.search(query):
+            raise ValidationError("query has invalid characters")
         with self._read_snapshot() as conn:
             meta = self._load_table(name, conn)
             self._check_rule(meta, actor, "read")
@@ -2314,6 +2423,17 @@ class TableAPI:
 
             search_where, search_params = where, list(params)
             if query:
+                # Audit6 L8: picker q instr()-scans the whole visible
+                # target set; cap it like other substring scans.
+                visible = conn.execute(
+                    f"SELECT COUNT(*) FROM {_quote(col.references)} "
+                    f"WHERE {where}", params).fetchone()[0]
+                if visible > MAX_SUBSTRING_SCAN_ROWS:
+                    raise ValidationError(
+                        "reference search: table bahut badi hai "
+                        f"({visible} rows, max "
+                        f"{MAX_SUBSTRING_SCAN_ROWS}); "
+                        "bina search ke list se chuno")
                 # instr() = literal substring: % and _ typed by the
                 # user can never widen the search. Hidden columns are
                 # never searched; only the visible label and the id.
@@ -2379,7 +2499,8 @@ class TableAPI:
 
     @staticmethod
     def _validate_row_id(row_id: Any) -> int:
-        if isinstance(row_id, bool) or not isinstance(row_id, int) or row_id < 1:
+        if isinstance(row_id, bool) or not isinstance(row_id, int) \
+                or row_id < 1 or row_id > MAX_ROW_ID:
             raise ValidationError("row id must be a positive integer")
         return row_id
 
@@ -2436,6 +2557,9 @@ class TableAPI:
                 if col_type != "text" or not isinstance(value, str):
                     raise ValidationError(
                         f"{op} needs a text column and value")
+                if _SURROGATE_RE.search(value):
+                    raise ValidationError(
+                        f"{op} text has invalid characters")
                 if op == "contains":
                     # Audit5 data-L2: needle bounded like search text;
                     # a 500k-char LIKE pattern is pure scan cost.
@@ -2614,16 +2738,32 @@ class TableAPI:
         capped per term in hindi_search."""
         clauses = []
         params: list[Any] = []
-        needle_budget = MAX_SEARCH_HI_NEEDLES
         indexed = self._hindi_index_ready(conn, meta, col_name)
         fts_ready = indexed and self._hindi_fts_ready(conn)
-        for term in terms:
-            needles = _expand_hi_term(term)[:needle_budget]
-            needle_budget -= len(needles)
-            if needle_budget < 0:
-                raise ValidationError("search_hi: term budget exceeded")
-            if not needles:
-                raise ValidationError("search_hi needs a real term")
+        # Audit6 L5: share the needle budget fairly (water-filling)
+        # instead of first terms consuming it all: later terms lost
+        # every needle silently, then a valid query failed with the
+        # misleading "needs a real term". Every term keeps at least
+        # its own folded form (expansion order puts it first), so a
+        # term can lose synonyms but never itself.
+        expansions = [_expand_hi_term(term) for term in terms]
+        if any(not e for e in expansions):
+            raise ValidationError("search_hi needs a real term")
+        alloc = [0] * len(expansions)
+        budget = MAX_SEARCH_HI_NEEDLES
+        while budget > 0:
+            progressed = False
+            for i, expansion in enumerate(expansions):
+                if budget == 0:
+                    break
+                if alloc[i] < len(expansion):
+                    alloc[i] += 1
+                    budget -= 1
+                    progressed = True
+            if not progressed:
+                break
+        for term, expansion, take in zip(terms, expansions, alloc):
+            needles = expansion[:take]
             if not indexed:
                 # Fold once per visible row: the owner clause is
                 # repeated inside the subquery so other owners' rows
@@ -2734,6 +2874,7 @@ class TableAPI:
                 or data.get("d") != direction
                 or isinstance(data.get("i"), bool)
                 or not isinstance(data.get("i"), int) or data["i"] < 1
+                or data["i"] > MAX_ROW_ID
                 or "x" not in data):
             raise ValidationError(
                 "cursor does not match this table/sort; restart paging")
@@ -2745,7 +2886,8 @@ class TableAPI:
                 if value not in (0, 1) or isinstance(value, bool):
                     raise ValidationError("invalid cursor")
             elif col_type == "json":
-                if not isinstance(value, str):
+                if not isinstance(value, str) \
+                        or _SURROGATE_RE.search(value):
                     raise ValidationError("invalid cursor")
             else:
                 value = _coerce(col_type, value, col_name)

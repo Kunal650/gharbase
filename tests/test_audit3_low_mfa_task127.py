@@ -74,7 +74,8 @@ class TestL1PendingTtl(AuthBase):
         self.assertIsNone(status["pending_expires_at"])
         with self.assertRaises(MfaNotEnabled):
             self.auth.confirm_mfa_enrolment(
-                self.user["id"], code_for(start["secret"], self.clock))
+                self.user["id"], code_for(start["secret"], self.clock),
+                password=PW)  # Audit6 L4
 
     def test_confirm_with_wrong_password_refused_pending_kept(self):
         start = self.auth.begin_mfa_enrolment(self.user["id"], PW)

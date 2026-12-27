@@ -3,7 +3,7 @@
 M1: SMTP TLS authenticated (verifying context to STARTTLS and SSL),
     TLS env flags strict/fail-closed, credentials never plaintext.
 M4: OTP issue must not hold the service lock across the network send;
-    failed send preserves previous code and budget.
+    failed send preserves previous code (Audit6 L8: budget is spent).
 Fake transport only — no network.
 """
 import ssl
@@ -175,7 +175,9 @@ class TestOtpLockAcrossSend(unittest.TestCase):
             svc.close()
             self.assertEqual(errors, [])
 
-    def test_failed_send_preserves_code_and_budget(self):
+    def test_failed_send_preserves_code_but_spends_budget(self):
+        # Audit6 L8: budget is NOT refunded (mail-relay guard);
+        # the previous code still survives a failed send.
         with tempfile.TemporaryDirectory() as tmp:
             fast = FastTransport()
             svc = EmailOtpService(Path(tmp) / "email.db", fast,
@@ -185,13 +187,13 @@ class TestOtpLockAcrossSend(unittest.TestCase):
             svc.transport = SlowTransport(delay=0, fail=True)
             with self.assertRaises(EmailError):
                 svc.issue_otp("login", USER)
-            # previous code untouched, budget not burned (limit 2:
-            # one more successful issue must fit)
+            # Previous code untouched; budget spent (limit 2: the
+            # success + the failed attempt), so no third issue.
+            self.assertTrue(svc.verify_otp("login", USER, code))
             svc.transport = fast
-            svc.issue_otp("login", USER)
-            new_code = code_from(fast.bodies[-1])
-            self.assertTrue(svc.verify_otp("login", USER, new_code))
-            self.assertFalse(svc.verify_otp("login", USER, code))
+            from gharbase.email_otp import OtpRateLimited
+            with self.assertRaises(OtpRateLimited):
+                svc.issue_otp("login", USER)
             svc.close()
 
 

@@ -269,11 +269,13 @@ class TestRateLimit(ApiKeyTestBase):
             self.svc.verify(a.raw_key)
         self.svc.verify(b.raw_key)  # unaffected
 
-    def test_scope_denied_does_not_consume_rate_limit(self):
+    def test_scope_denied_consumes_rate_limit(self):
+        # Audit6 L2: scope-oracle probes are not free.
         created = self.make(scopes=["read"], rate_limit_per_minute=1)
         with self.assertRaises(ScopeDenied):
             self.svc.verify(created.raw_key, action="write", table="x")
-        self.svc.verify(created.raw_key, action="read", table="x")
+        with self.assertRaises(RateLimited):
+            self.svc.verify(created.raw_key, action="read", table="x")
 
     def test_rate_limit_validation_no_unlimited(self):
         for bad in [0, -1, None, "600", 1.5, True, 10 ** 9]:

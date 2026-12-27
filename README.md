@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 194 / 10,000 (1.94%)
+Tasks passed: 200 / 10,000 (2%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -206,7 +206,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(194/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
+(200/10,000 after the Task 120 + Task 224 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -295,7 +295,7 @@ pushed repo).
   Wave 25 Task 195 Audit5: 0 Critical / 0 High / 16 Medium /
   22 Low, Mediums and Lows fixed Tasks 203–205/211–212, see `docs/audits/AUDIT5.md`; and
   Wave 28 Task 219 Audit6: 0 Critical / 0 High / 9 Medium /
-  37 Low, Mediums fixed Tasks 227–229, Lows open, see `docs/audits/AUDIT6.md`). None is an external audit. This is
+  37 Low, Mediums fixed Tasks 227–229, Lows fixed Tasks 235–236, see `docs/audits/AUDIT6.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

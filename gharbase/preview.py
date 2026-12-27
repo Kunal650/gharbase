@@ -34,6 +34,13 @@ PDF_SCAN_CAP = 16 * 1024 * 1024  # uploads are capped at 10 MiB anyway
 MAX_DIMENSION = 100_000
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+# Audit6 L9: bidi controls / zero-width spoofing characters never
+# reach the UI (display spoofing via textContent is still spoofing).
+# ZWNJ/ZWJ (U+200C/U+200D) are kept: Hindi/Indic text needs them
+# for correct conjunct rendering and they cannot reorder text.
+_SPOOF_RE = re.compile(
+    "[\u00ad\u200b\u200e\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff]")
 _TEXT_EXTS = {".txt", ".md"}
 _ARCHIVE_EXTS = {".zip", ".docx", ".xlsx"}
 
@@ -190,6 +197,7 @@ def _text_preview(handle: BinaryIO, size: int) -> dict:
     # Control characters (other than tab/newline) never reach the UI.
     text = "".join(ch for ch in text
                    if ch in "\t\n\r" or ord(ch) >= 0x20)
+    text = _SPOOF_RE.sub("", text)
     truncated = len(text) > TEXT_PREVIEW_CHARS or size > len(raw)
     shown = text[:TEXT_PREVIEW_CHARS]
     return {
@@ -247,6 +255,7 @@ def _pdf_literal(raw: bytes) -> Optional[str]:
     else:
         text = bytes(out).decode("latin-1", errors="replace")
     text = "".join(ch for ch in text if ord(ch) >= 0x20).strip()
+    text = _SPOOF_RE.sub("", text).strip()
     return text or None
 
 
@@ -264,7 +273,10 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
     page_objects = len(_PDF_PAGE_RE.findall(data))
     declared = None
     count_match = _PDF_COUNT_RE.search(data)
-    if count_match:
+    if count_match and len(count_match.group(1)) <= 6:
+        # Audit6 L2: cap digit length before int() -- a crafted
+        # /Count with >4,300 digits raised ValueError (500 shape)
+        # instead of returning metadata with count unknown.
         value = int(count_match.group(1))
         if 0 < value <= 100_000:
             declared = value
@@ -282,7 +294,7 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
                     "width_mm": round(width_pt * 25.4 / 72, 1),
                     "height_mm": round(height_pt * 25.4 / 72, 1),
                 }
-        except ValueError:
+        except (ValueError, OverflowError):
             first_page = None
     info = {}
     for key in (b"Title", b"Author"):

@@ -236,9 +236,18 @@ class HookRegistry:
 
     def unregister(self, name: str) -> bool:
         """Remove a hook; its queued (not yet running) events are
-        cancelled at the worker's runtime re-check (Audit5 L4)."""
+        cancelled at the worker's runtime re-check (Audit5 L4).
+        Audit6 L1: the per-hook queue/worker is retired too -- a
+        sentinel queued behind any pending events makes the worker
+        exit after recording them skipped_unregistered, so
+        register/unregister cycles cannot leak threads/queues."""
         with self._lock:
-            return self._hooks.pop(name, None) is not None
+            removed = self._hooks.pop(name, None) is not None
+            if removed:
+                hook_queue = self._hook_queues.pop(name, None)
+                if hook_queue is not None:
+                    hook_queue.put_nowait((None, None))  # retire worker
+            return removed
 
     def registered_names(self) -> list[str]:
         with self._lock:
@@ -270,7 +279,11 @@ class HookRegistry:
 
         Returns one result dict per matching hook (status/duration/
         error type/actor/depth; no row contents)."""
-        if event not in EVENTS or not isinstance(row, dict):
+        # Audit6 L3: dispatch must never raise on the write path --
+        # an unhashable/non-str table used to TypeError against a
+        # tables-filtered hook's frozenset.
+        if event not in EVENTS or not isinstance(row, dict) \
+                or not isinstance(table, str):
             return []
         try:
             explicit = int(depth) if depth is not None else 0
@@ -340,6 +353,9 @@ class HookRegistry:
     def _worker(self, hook_queue: queue.Queue) -> None:
         while True:
             hook, base = hook_queue.get()
+            if hook is None:  # Audit6 L1: unregister retired this worker
+                hook_queue.task_done()
+                return
             with self._lock:
                 self._queued_total -= 1
                 # Audit5 L4: unregister (or replace) after dispatch
@@ -395,9 +411,13 @@ class HookRegistry:
             except Exception:
                 payload_row = {"id": row.get("id")}
                 truncated = True
+        try:
+            actor_text = str(actor or "")[:128]
+        except Exception:  # Audit6 L3: hostile __str__ must not raise
+            actor_text = ""
         return {"event": event, "table": table, "row": payload_row,
                 "row_truncated": truncated,
-                "actor": str(actor or "")[:128],
+                "actor": actor_text,
                 "depth": depth,
                 "ts": time.time()}
 

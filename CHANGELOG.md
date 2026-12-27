@@ -22,6 +22,76 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 30 — Audit6 Lows batch 1 (Task 235, 2026-12-28)
+
+### Security
+- Audit6 auth Lows 1-11 and data Lows 1-9 fixed (backoff escalation,
+  rated unauthenticated failures, logout-all kills MFA challenges,
+  mandatory MFA-confirm password, strict email shape, OTP slow/failed
+  send, rate-limiter edges, throttle race, IPv4-mapped IP folding;
+  int64/surrogate bounds, PDF count cap, OOXML/PDF/txt active-content
+  refusal, datetime UTC normalisation, fair search_hi budget, CSV
+  delimiter/field-limit/whitespace, bulk import webhook deferral,
+  scan caps, bidi/zero-width formula+preview handling).
+  Platform Lows are Task 236. Board unchanged in this branch.
+## Wave 30 — Audit6 platform Lows (Task 236, 2026-12-28)
+
+### Security
+- Audit6 platform Lows L1-L17 fixed: hooks worker/queue leak on
+  unregister + dispatch never raises; reports malformed-status
+  crash, negative limit, planted-string/inconsistent totals,
+  symlinked reports dir, SQLite URI '?' paths; backup-copy
+  symlinked parents; backup manifest dir/file conflict, bool
+  numbers, duplicate JSON keys, symlinked restore dest; jobs
+  deep-payload/unhashable-name/closed-queue/nan-limit; scheduler
+  interval type check; webhook enabled="false" string and stale
+  pending on re-enable; board correction of superseded verdict /
+  books correction counterparty mismatch; stale FAQ board count
+  (now checker-enforced). L2/L5-retention were already fixed by
+  the Audit5 merge and are pinned by regression tests.
+## Wave 30 — templates batch of four (Task 238, 2026-12-28)
+
+### Added
+
+- Stationery-shop, furniture-shop, toy-shop-safe and shoe-store
+  templates (Task 238), 6 tables each with real `restrict`
+  relations, fake labelled seed data and Hindi guides — thirty
+  templates total. None has a customer table: orders are
+  identified by code only (no customer/child name, phone,
+  address, school, home-layout or foot-measurement record by
+  design); supplier phone, stock and orders stay admin-only,
+  and none sends reminders.
+
+## Wave 30 — Audit6 final re-audit (Task 237, 2026-12-28)
+
+### Security
+- Final re-audit: canonical v25 carried Audit6 OPEN 0C/0H/9M/37L
+  (fixed 0 in canonical at snapshot); Medium fixes 9/9 verified
+  in Wave 29 branches (227-229, re-run 4/4 + 14/14 + 5/5);
+  Lows not yet verified at snapshot. Report:
+  docs/audits/AUDIT6-FINAL-REAUDIT.md. Mediums merged at
+  Task 233 (v26); Lows are Tasks 235-236 above, merged here.
+
+## Wave 30 — Browser QA4 (Task 239, 2026-12-28)
+
+### Changed
+- Headless-Chromium click-through: pristine v25 board
+  ever-counts + pagination 23/23; merge preview with board
+  search 36/36 (BLOCKED/AND/Devanagari-digit search, XSS inert,
+  no product bug). Harness + report in tools/browser-qa/
+  (qa_browser4.py, REPORT-task239.md). Real phone/screen-reader
+  still owed.
+
+## Wave 30 — Gate re-check 2 (Task 240, 2026-12-28)
+
+### Known issues
+- Task-100 gate re-check on v25: 15 PASS / 9 OPEN (was 16/8 at
+  Task 200) — still BLOCKED. Two regressions found and fixed by
+  boss in the push tree (synthetic attempt-2 fixture, stale
+  ever-rejected count); both fixes are in canonical v26/v27.
+  Report: docs/audits/GATE-RECHECK2-task240.md. Launch gate
+  still not fully passed; no tag.
+
 ## Wave 29 — Audit6 auth Mediums (Task 227, 2026-12-28)
 
 ### Security
@@ -98,7 +168,6 @@ Honesty notes that apply to every entry below:
   nukta kept distinct. Result count announced (aria-live), clear
   button, pagination applies to matches. No server change; raw
   markdown links unchanged.
-
 ## Wave 28 — Audit6 + Padding Audit 2 (Tasks 219, 224, 2026-12-28)
 
 ### Security

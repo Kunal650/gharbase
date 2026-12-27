@@ -79,6 +79,25 @@ def main(argv=None) -> int:
         print("FAIL: no .md docs found to check")
         return 1
     hits = 0
+    # Audit6 L17: the FAQ quotes the board count; a stale number
+    # (144 while the board said 180) passed this checker. When the
+    # generated BOARD.md is findable from the FAQ's tree, the quoted
+    # count must match it exactly.
+    for doc in docs:
+        if doc.name != "15-faq.md":
+            continue
+        board = doc.parent.parent.parent / "public" / "BOARD.md"
+        if not board.is_file():
+            continue
+        m_board = re.search(r"\*\*(\d[\d,]*) / 10,000 tasks passed",
+                            board.read_text(encoding="utf-8"))
+        text = doc.read_text(encoding="utf-8")
+        m_faq = re.search(r"board पर ([\d,]+)/10,000", text)
+        if m_board and m_faq and int(m_faq.group(1).replace(",", "")) \
+                != int(m_board.group(1).replace(",", "")):
+            print(f"HIT {doc.name}: stale board count "
+                  f"{m_faq.group(1)} != BOARD.md {m_board.group(1)}")
+            hits += 1
     for doc in docs:
         text = doc.read_text(encoding="utf-8")
         for pat in FORBIDDEN:

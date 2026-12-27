@@ -409,10 +409,24 @@ class PersistentJobQueue:
             payload = {}
         if not isinstance(payload, dict):
             raise JobError("payload must be a dict (JSON object)")
+        # Audit6 L12: bound nesting iteratively before json.dumps --
+        # a ~10,000-deep payload hit raw RecursionError (or worse,
+        # C-stack limits) instead of a clean JobError.
+        stack = [(payload, 0)]
+        while stack:
+            value, depth = stack.pop()
+            if depth > 100:
+                raise JobError("payload nested too deeply (>100)")
+            if isinstance(value, dict):
+                stack.extend((v, depth + 1) for v in value.values())
+            elif isinstance(value, (list, tuple)):
+                stack.extend((v, depth + 1) for v in value)
         try:
             encoded = json.dumps(payload, ensure_ascii=False,
                                  allow_nan=False)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
+            # Audit6 L12: a ~10,000-deep payload raised raw
+            # RecursionError out of enqueue.
             raise JobError(f"payload is not JSON-serializable: {exc}") from exc
         if len(encoded.encode("utf-8")) > self._max_payload_bytes:
             raise JobError("payload exceeds size cap")
@@ -454,6 +468,9 @@ class PersistentJobQueue:
                 not isinstance(delay_seconds, (int, float)) or \
                 not math.isfinite(delay_seconds) or delay_seconds < 0:
             raise JobError("delay_seconds must be a finite number >= 0")
+        # Audit6 L12: unhashable name raised raw TypeError.
+        if not isinstance(name, str):
+            raise JobError(f"unknown job {name!r}: not admin-registered")
         with self._lock:
             self._ensure_open()
             reg = self._registry.get(name)
@@ -546,6 +563,7 @@ class PersistentJobQueue:
     def get(self, job_id: int, *,
             include_payload: bool = False) -> Optional[dict]:
         with self._lock:
+            self._ensure_open()  # Audit6 L12: was raw ProgrammingError
             row = self._conn.execute(
                 "SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
             return self._snapshot(row, include_payload) if row else None
@@ -556,6 +574,7 @@ class PersistentJobQueue:
         kept visible for the admin dashboard; never silently discarded
         and never rerun."""
         with self._lock:
+            self._ensure_open()
             rows = self._conn.execute(
                 "SELECT * FROM jobs WHERE status='dead' "
                 "ORDER BY finished_at, id").fetchall()
@@ -563,6 +582,7 @@ class PersistentJobQueue:
 
     def counts(self) -> dict:
         with self._lock:
+            self._ensure_open()
             out = {"queued": 0, "running": 0, "done": 0, "dead": 0}
             for row in self._conn.execute(
                     "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
@@ -577,8 +597,12 @@ class PersistentJobQueue:
         data and the list view does not need them (admin get-by-id keeps
         the full snapshot). ``limit`` is clamped to 1..200.
         """
-        limit = max(1, min(int(limit), 200))
+        # Audit6 L12: limit=nan raised raw ValueError from int().
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise JobError(f"limit must be an int, got {limit!r}")
+        limit = max(1, min(limit, 200))
         with self._lock:
+            self._ensure_open()
             if status is None:
                 rows = self._conn.execute(
                     "SELECT * FROM jobs ORDER BY id DESC LIMIT ?",

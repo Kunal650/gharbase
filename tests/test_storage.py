@@ -917,9 +917,12 @@ class TestExtractQuotaM3(unittest.TestCase):
         # validation, but extraction must fail closed (zipfile
         # CRC-checks actual bytes; the reservation-grow path is
         # defence in depth) with no partial tree and no quota charge.
+        # (.bin entry: inner .txt/.pdf/.docx are content-scanned at
+        # upload since Audit6 L3, so a lying header there is now
+        # refused even earlier, at store time.)
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
-            archive.writestr("a.txt", b"x" * 5000)
+            archive.writestr("a.bin", b"x" * 5000)
         data = bytearray(buffer.getvalue())
         struct.pack_into("<I", data, 22, 10)  # local uncompressed size
         central = data.find(b"PK\x01\x02")

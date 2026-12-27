@@ -31,7 +31,8 @@ def enrol(auth, user_id, password):
     begun = auth.begin_mfa_enrolment(user_id, password)
     secret = begun["secret"]
     code = totp_at(decode_secret_b32(secret), time.time())
-    confirmed = auth.confirm_mfa_enrolment(user_id, code)
+    confirmed = auth.confirm_mfa_enrolment(user_id, code,
+                                           password=password)  # Audit6 L4
     return secret, confirmed["recovery_codes"]
 
 

@@ -179,6 +179,30 @@ _FORBIDDEN_CONTROL_RE = re.compile(
 _ACTIVE_TEXT_RE = re.compile(
     "|".join(re.escape(m) for m in _ACTIVE_TEXT_MARKERS))
 
+# Audit6 L3: active-content markers inside OOXML/PDF. Entry-name
+# fragments (casefolded) that mean embedded objects / ActiveX /
+# external data links, however the document was produced.
+_OOXML_ACTIVE_FRAGMENTS = (
+    "vbaproject", "/embeddings/", "embeddings/", "/activex/",
+    "activex/", "oleobject", "externallinks/", "/externallinks",
+    "attachedtemplate",
+)
+# Relationship types that may legitimately be external; every other
+# TargetMode="External" rel (attached template, OLE object, linked
+# image/package, external workbook link) is refused.
+_OOXML_EXTERNAL_OK = ("/hyperlink",)
+_RELS_ENTRY_RE = re.compile(r"(^|/)_rels/[^/]+\.rels$")
+_REL_TAG_RE = re.compile(r"<Relationship\b[^>]*>", re.IGNORECASE)
+_REL_ATTR_RE = re.compile(
+    r"""(Type|TargetMode)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+_MAX_RELS_BYTES = 256 * 1024
+# PDF active-content dictionary keys (JavaScript / launch actions /
+# rich media / embedded files). Plain /OpenAction page navigation
+# without these stays allowed.
+_PDF_ACTIVE_RE = re.compile(
+    rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?)"
+    rb"(?![A-Za-z0-9])")
+
 
 class StorageError(Exception):
     """Base class for upload-jail errors."""
@@ -820,10 +844,21 @@ class UploadJail:
                 handle.seek(max(0, size - 2048))
                 if b"%%EOF" not in handle.read():
                     raise ValidationError("truncated PDF (no %%EOF)")
+            # Audit6 L3: JavaScript/launch/embedded-file PDFs are
+            # active content, same class as macro documents.
+            with open(path, "rb") as handle:
+                if self._pdf_stream_has_active(handle):
+                    raise ValidationError(
+                        "PDF contains JavaScript or embedded-file "
+                        "actions; active PDFs are not allowed")
         elif extension in _TEXT_EXTENSIONS:
             self._validate_text(path)
             if extension == ".csv":
                 self._validate_csv(path)  # audit L4 formula injection
+            elif extension == ".txt":
+                # Audit6 L3: a .txt of TSV/CSV formula cells is the
+                # same spreadsheet payload with a text extension.
+                self._validate_txt_formula(path)
         elif extension in (".zip", ".docx", ".xlsx"):
             if not head.startswith(b"PK\x03\x04"):
                 raise mismatch()
@@ -880,32 +915,162 @@ class UploadJail:
             lambda: io.StringIO(text))
 
     @staticmethod
-    def _csv_stream_has_formula(open_text) -> bool:
-        """Stream a CSV (one bounded pass per delimiter) and refuse
-        any cell the shared cell_is_formula predicate flags --
-        exactly the export rule, incl. ``|`` and form-feed/NBSP/
-        BOM/control prefixes (Audit5 M4). ``open_text()`` must
-        return a fresh text stream per pass; nothing is buffered
-        whole (Audit5 M3). Unparseable CSV: refuse, do not guess."""
+    def _csv_stream_check(open_text) -> Optional[str]:
+        """Stream a CSV (one bounded pass per delimiter).
+
+        Returns "formula" for any cell the shared cell_is_formula
+        predicate flags (exactly the export rule, Audit5 M4),
+        "too_large" when one cell passes Python csv's field limit
+        (Audit6 L6b: that cell also passes the import cell cap, so
+        say so honestly instead of blaming a formula), else None.
+        Unparseable CSV: "formula" (refuse, do not guess)."""
         for delimiter in (",", ";", "\t", "|"):
             try:
                 with open_text() as handle:
                     for row in csv.reader(handle, delimiter=delimiter):
                         for cell in row:
                             if cell_is_formula(cell):
-                                return True
-            except (csv.Error, UnicodeDecodeError):
-                return True
-        return False
+                                return "formula"
+            except csv.Error as exc:
+                if "field larger than field limit" in str(exc):
+                    return "too_large"
+                return "formula"
+            except UnicodeDecodeError:
+                return "formula"
+        return None
+
+    @staticmethod
+    def _csv_stream_has_formula(open_text) -> bool:
+        return UploadJail._csv_stream_check(open_text) is not None
 
     def _validate_csv(self, path: Path) -> None:
         # Audit5 M3: stream from disk; never read_bytes() whole.
-        if self._csv_stream_has_formula(
-                lambda: open(path, "r", encoding="utf-8-sig",
-                             newline="")):
+        verdict = self._csv_stream_check(
+            lambda: open(path, "r", encoding="utf-8-sig", newline=""))
+        if verdict == "too_large":
+            raise ValidationError(
+                "CSV contains a cell that is too long for import "
+                "(max 10,000 characters per cell)")
+        if verdict is not None:
             raise ValidationError(
                 "CSV contains a spreadsheet formula cell "
                 "(=, +, -, @, |); formula injection is not allowed")
+
+    _TXT_FORMULA_RE = re.compile(
+        r'(?:^|[,;\t|])["\']?[ \t\r\x0c\x0b\ufeff\u00ad'
+        r'\u200b-\u200f\u202a-\u202e]*([=@|])')
+
+    @staticmethod
+    def _txt_stream_has_formula(open_text) -> bool:
+        """Audit6 L3: spreadsheet formula cells in a .txt upload,
+        without refusing ordinary prose: ``=``/``@``/``|`` cells
+        under any delimiter, plus the full predicate (incl.
+        non-numeric ``+``/``-``) for tab-delimited (TSV paste)
+        cells. A bullet list ("- item") or phone number in notes
+        stays allowed. Single line pass (5 MB stays fast)."""
+        try:
+            with open_text() as handle:
+                for line in handle:
+                    if UploadJail._TXT_FORMULA_RE.search(line):
+                        return True
+                    if "\t" in line:
+                        for cell in line.rstrip("\r\n").split("\t"):
+                            if cell_is_formula(cell):
+                                return True
+        except UnicodeDecodeError:
+            return True
+        return False
+
+    def _validate_txt_formula(self, path: Path) -> None:
+        if self._txt_stream_has_formula(
+                lambda: open(path, "r", encoding="utf-8-sig",
+                             newline="")):
+            raise ValidationError(
+                "text file contains a spreadsheet formula cell "
+                "(=, +, -, @, |); formula injection is not allowed")
+
+    @staticmethod
+    def _pdf_stream_has_active(handle) -> bool:
+        """Audit6 L3: scan (bounded chunks, overlap tail) for PDF
+        JavaScript/launch/embedded-file dictionary keys."""
+        tail = b""
+        while True:
+            chunk = handle.read(_CHUNK)
+            if not chunk:
+                return False
+            window = tail + chunk
+            if _PDF_ACTIVE_RE.search(window):
+                return True
+            tail = window[-32:]
+
+    @staticmethod
+    def _ooxml_active_entry(name: str) -> bool:
+        folded = name.casefold()
+        return any(fragment in folded
+                   for fragment in _OOXML_ACTIVE_FRAGMENTS)
+
+    @classmethod
+    def _ooxml_rels_refuse(cls, read_entry) -> bool:
+        """True when a .rels part declares a non-hyperlink external
+        relationship (attached template, OLE, external link...).
+        ``read_entry()`` returns the part bytes (already capped)."""
+        try:
+            text = read_entry().decode("utf-8", errors="replace")
+        except (OSError, RuntimeError, zipfile.BadZipFile):
+            return True  # unreadable rels: refuse, do not guess
+        for tag in _REL_TAG_RE.findall(text):
+            attrs = {k.casefold(): v
+                     for k, v in _REL_ATTR_RE.findall(tag)}
+            if attrs.get("targetmode", "").casefold() != "external":
+                continue
+            rel_type = attrs.get("type", "").casefold()
+            if not any(rel_type.endswith(ok)
+                       for ok in _OOXML_EXTERNAL_OK):
+                return True
+        return False
+
+    def _validate_ooxml_parts(self, archive, entries) -> None:
+        """Audit6 L3: refuse OLE/ActiveX/externalLinks entries and
+        external relationships in a direct .docx/.xlsx (the old
+        check refused only vbaProject macros)."""
+        for entry in entries:
+            if entry.is_dir():
+                continue
+            if self._ooxml_active_entry(entry.filename):
+                raise UnsafeArchiveError(
+                    "document contains embedded objects or external "
+                    f"links: {entry.filename!r}")
+            if _RELS_ENTRY_RE.search(entry.filename.casefold()):
+                if entry.file_size > _MAX_RELS_BYTES:
+                    raise UnsafeArchiveError(
+                        "document relationship part is too large")
+                if self._ooxml_rels_refuse(
+                        lambda e=entry: archive.read(e)):
+                    raise UnsafeArchiveError(
+                        "document contains an external relationship "
+                        "(attached template / OLE / external link)")
+
+    def _validate_inner_ooxml(self, archive, entry) -> None:
+        """Audit6 L3: a macro/active .docx/.xlsx inside a .zip gets
+        the same check as a direct upload (bounded inner size)."""
+        if entry.file_size > self.max_file_bytes:
+            raise UnsafeArchiveError(
+                f"document inside archive exceeds size cap: "
+                f"{entry.filename!r}")
+        try:
+            data = archive.read(entry)
+            with zipfile.ZipFile(io.BytesIO(data)) as inner:
+                inner_entries = inner.infolist()
+                if len(inner_entries) > self.max_zip_entries:
+                    raise UnsafeArchiveError(
+                        "document inside archive has too many parts")
+                self._validate_ooxml_parts(inner, inner_entries)
+        except UnsafeArchiveError:
+            raise
+        except (zipfile.BadZipFile, OSError, RuntimeError):
+            raise UnsafeArchiveError(
+                f"unreadable document inside archive: "
+                f"{entry.filename!r}") from None
 
     def _validate_archive(self, path: Path, extension: str) -> list[zipfile.ZipInfo]:
         """Validate a zip-based upload; return its entries.
@@ -1047,6 +1212,47 @@ class UploadJail:
                             raise UnsafeArchiveError(
                                 f"spreadsheet formula in CSV inside "
                                 f"archive: {name!r}")
+                    elif inner_ext in (".docx", ".xlsx"):
+                        # Audit6 L3: macro/active document inside a
+                        # zip = same refusal as direct upload.
+                        self._validate_inner_ooxml(archive, entry)
+                    elif inner_ext == ".pdf":
+                        if entry.file_size > self.max_file_bytes:
+                            raise UnsafeArchiveError(
+                                f"PDF inside archive exceeds size "
+                                f"cap: {name!r}")
+                        try:
+                            with archive.open(entry) as handle:
+                                active = \
+                                    self._pdf_stream_has_active(handle)
+                        except (RuntimeError, zipfile.BadZipFile):
+                            raise UnsafeArchiveError(
+                                f"unreadable PDF inside archive: "
+                                f"{name!r}") from None
+                        if active:
+                            raise UnsafeArchiveError(
+                                f"JavaScript PDF inside archive: "
+                                f"{name!r}")
+                    elif inner_ext == ".txt":
+                        if entry.file_size > self.max_file_bytes:
+                            raise UnsafeArchiveError(
+                                f"text file inside archive exceeds "
+                                f"size cap: {name!r}")
+                        def _open_txt():
+                            raw = archive.open(entry)
+                            return io.TextIOWrapper(
+                                raw, encoding="utf-8-sig", newline="")
+                        try:
+                            verdict = self._txt_stream_has_formula(
+                                _open_txt)
+                        except (RuntimeError, zipfile.BadZipFile):
+                            raise UnsafeArchiveError(
+                                f"unreadable text file inside "
+                                f"archive: {name!r}") from None
+                        if verdict:
+                            raise UnsafeArchiveError(
+                                f"spreadsheet formula in text file "
+                                f"inside archive: {name!r}")
             if total_uncompressed > self.max_zip_uncompressed_bytes:
                 raise UnsafeArchiveError(
                     "archive uncompressed size exceeds cap"
@@ -1074,6 +1280,10 @@ class UploadJail:
                     raise UnsafeArchiveError(
                         "macro-bearing documents are not allowed"
                     )
+                # Audit6 L3: OLE embeddings, ActiveX, externalLinks
+                # and external relationships (attachedTemplate...)
+                # are active content too, not only macros.
+                self._validate_ooxml_parts(archive, entries)
             return entries
 
     # -- public API -----------------------------------------------------
@@ -1278,8 +1488,18 @@ class UploadJail:
         self, owner_id: str, *, limit: int = 100, offset: int = 0
     ) -> list[FileRecord]:
         owner_id = _validate_owner(owner_id)
-        limit = max(1, min(int(limit), 500))
-        offset = max(0, int(offset))
+        if isinstance(limit, bool) or isinstance(offset, bool):
+            raise ValidationError("limit/offset must be integers")
+        try:
+            limit = int(limit)
+            offset = int(offset)
+        except (TypeError, ValueError, OverflowError):
+            raise ValidationError(
+                "limit/offset must be integers") from None
+        limit = max(1, min(limit, 500))
+        # Audit6 L1: clamp offset -- 10**30 raised OverflowError at
+        # SQLite bind (500 shape) via HTTP ?offset=.
+        offset = max(0, min(offset, 1_000_000))
         with self._lock:
             rows = self._db.execute(
                 "SELECT * FROM files WHERE owner_id = ? "

@@ -158,7 +158,12 @@ class PersistentScheduler:
     ) -> None:
         """Fire every interval_seconds. First run is one interval after
         start_at (or after the first tick if start_at is None)."""
-        if not (MIN_INTERVAL_SECONDS <= interval_seconds <= MAX_INTERVAL_SECONDS):
+        # Audit6 L13: type-check before comparing -- "60" raised a
+        # raw TypeError instead of SchedulerError. Bool refused too.
+        if isinstance(interval_seconds, bool) or not isinstance(
+                interval_seconds, (int, float)) or not (
+                MIN_INTERVAL_SECONDS <= interval_seconds
+                <= MAX_INTERVAL_SECONDS):
             raise SchedulerError(
                 f"interval_seconds must be in [{MIN_INTERVAL_SECONDS}, {MAX_INTERVAL_SECONDS}]"
             )
@@ -171,7 +176,12 @@ class PersistentScheduler:
     ) -> bool:
         """Startup-safe add_interval: True if created, False if an
         identical schedule already existed (state preserved)."""
-        if not (MIN_INTERVAL_SECONDS <= interval_seconds <= MAX_INTERVAL_SECONDS):
+        # Audit6 L13: type-check before comparing -- "60" raised a
+        # raw TypeError instead of SchedulerError. Bool refused too.
+        if isinstance(interval_seconds, bool) or not isinstance(
+                interval_seconds, (int, float)) or not (
+                MIN_INTERVAL_SECONDS <= interval_seconds
+                <= MAX_INTERVAL_SECONDS):
             raise SchedulerError(
                 f"interval_seconds must be in [{MIN_INTERVAL_SECONDS}, {MAX_INTERVAL_SECONDS}]"
             )

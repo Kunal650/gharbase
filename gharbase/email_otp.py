@@ -57,6 +57,8 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
+from .identity import canonical_ip
+
 __all__ = [
     "EmailError", "EmailConfigError", "OtpRateLimited", "OtpError",
     "SmtpConfig", "OutboxTransport", "SmtpTransport", "EmailOtpService",
@@ -115,7 +117,13 @@ def _check_address(normalized: str, *, require_dot_domain: bool) -> bool:
     labels = domain.split(".")
     if require_dot_domain and len(labels) < 2:
         return False
-    return all(_DOMAIN_LABEL_RE.match(label) for label in labels)
+    # Audit6 L6: same shape auth.create_user enforces, incl. a
+    # real (>=2 alpha) TLD -- x@y.z is not a mailable account.
+    if require_dot_domain and (len(labels[-1]) < 2
+                               or not labels[-1].isalpha()):
+        return False
+    return all(len(label) <= 63 and _DOMAIN_LABEL_RE.match(label)
+               for label in labels)
 
 
 def _normalize_email(email: str) -> str:
@@ -602,7 +610,8 @@ class EmailOtpService:
         # competes for the same small budget.
         local, _, domain = email.partition("@")
         folded = f"{local.split('+', 1)[0]}@{domain}"
-        ip_key = (ip.strip().lower()[:64]
+        # Audit6 L11: canonical IP, one issue bucket per client.
+        ip_key = (canonical_ip(ip)[:64]
                   if isinstance(ip, str) and ip.strip() else "unknown")
         buckets = [f"otp:{purpose}:{folded}", f"otp-ip:{ip_key}"]
         code = f"{secrets.randbelow(1_000_000):06d}"
@@ -616,9 +625,13 @@ class EmailOtpService:
         # Audit3 M4: never hold the service lock across the network
         # send (a slow SMTP server would stall every verify). Reserve
         # a pending row + budget under the lock, send unlocked, then
-        # commit. A failed send deletes the reservation, so the budget
-        # and the previous still-valid code are both preserved; the
-        # pending code itself never verifies.
+        # commit. A failed send deletes the pending reservation so
+        # the previous still-valid code is preserved; the pending
+        # code itself never verifies. Audit6 L8: the issue BUDGET
+        # is not refunded on failure -- a rejecting/unreachable
+        # transport must not become an unlimited mail-attempt relay
+        # against the recipient/SMTP server. Every attempt counts.
+        code_hash = self._code_hash(purpose, email, code)
         with self._lock:
             # Audit5 M3: issue-limit check + reservation are one
             # cross-instance transaction, not per-instance only.
@@ -631,15 +644,13 @@ class EmailOtpService:
                 cur = self._conn.execute(
                     "INSERT INTO otp_codes(purpose, email, code_hash, "
                     "created_at, expires_at, pending) VALUES (?,?,?,?,?,1)",
-                    (purpose, email, self._code_hash(purpose, email, code),
+                    (purpose, email, code_hash,
                      now, now + self.otp_ttl_seconds))
                 pending_id = cur.lastrowid
-                issue_ids = []
                 for bucket in buckets:
-                    cur = self._conn.execute(
+                    self._conn.execute(
                         "INSERT INTO otp_issues(bucket, issued_at) "
                         "VALUES (?,?)", (bucket, now))
-                    issue_ids.append(cur.lastrowid)
             except BaseException:
                 self._conn.rollback()
                 raise
@@ -648,24 +659,47 @@ class EmailOtpService:
             message_id = self.transport.send(msg)
         except BaseException:
             with self._lock:
+                # Audit6 L7: match the exact reservation (id + hash
+                # + created_at), never a rowid reused by a newer
+                # code. Issue-budget rows stay (L8, above).
                 self._conn.execute(
-                    "DELETE FROM otp_codes WHERE id=? AND pending=1",
-                    (pending_id,))
-                for issue_id in issue_ids:
-                    self._conn.execute(
-                        "DELETE FROM otp_issues WHERE id=?", (issue_id,))
+                    "DELETE FROM otp_codes WHERE id=? AND pending=1"
+                    " AND code_hash=? AND created_at=?",
+                    (pending_id, code_hash, now))
                 self._conn.commit()
             # Audit3 L8: one failure event (purpose+transport only).
             self._audit("otp.issued", "failure", purpose)
             raise
         commit_now = self._clock()
         with self._lock:
-            self._conn.execute(
-                "UPDATE otp_codes SET used_at=? WHERE purpose=? AND email=? "
-                "AND used_at IS NULL AND pending=0 AND id<>?",
-                (commit_now, purpose, email, pending_id))
-            self._conn.execute(
-                "UPDATE otp_codes SET pending=0 WHERE id=?", (pending_id,))
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                # Audit6 L7: claim OUR pending row first, exactly.
+                # If a concurrent issue purged it (send took >120 s)
+                # or the rowid was reused, this matches nothing:
+                # report failure honestly instead of returning a
+                # message id for a code that can never verify, and
+                # do not supersede the newer live code.
+                claimed = self._conn.execute(
+                    "UPDATE otp_codes SET pending=0 WHERE id=?"
+                    " AND pending=1 AND code_hash=? AND created_at=?"
+                    " AND expires_at>?",
+                    (pending_id, code_hash, now, commit_now))
+                if claimed.rowcount != 1:
+                    self._conn.rollback()
+                    self._audit("otp.issued", "failure", purpose)
+                    raise EmailError(
+                        "OTP bhejne me bahut der lagi; code ab kaam "
+                        "nahi karega. Naya code maango.")
+                self._conn.execute(
+                    "UPDATE otp_codes SET used_at=? WHERE purpose=?"
+                    " AND email=? AND used_at IS NULL AND pending=0"
+                    " AND id<>?",
+                    (commit_now, purpose, email, pending_id))
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             self._conn.commit()
         self._audit("otp.issued", "success", purpose)
         return message_id

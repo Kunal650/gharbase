@@ -6,8 +6,9 @@ Operator khud destination folder chunta hai (CLI --to). Tool:
   aadhi copy hata kar Hindi me saaf failure deta hai;
 - destination me retention: sirf gharbase-backup-*.zip/.gbenc naam wali
   purani copies me se naye N rakhta hai, baaki files ko haath nahi lagata;
-- symlink care: source symlink, destination folder symlink, ya destination
-  file symlink ho to mana — copy chupke se kahin aur nahi jayegi;
+- symlink care: source/destination ke kisi bhi parent component mein
+  symlink ho to bhi mana (Audit6 L8) — copy chupke se kahin aur
+  nahi jayegi; asli raasta dijiye;
 - maujooda alag file overwrite nahi hoti.
 
 Plain backup encrypted nahi hota: dusri copy bhi private jagah rakho.
@@ -36,6 +37,23 @@ class BackupCopyError(Exception):
         self.message_en = message_en or message_hi
 
 
+def _symlink_component(path: Path, *, include_self: bool) -> Path | None:
+    """First symlink among path's components (Audit6 L8).
+
+    Checking only the final component let ``linkparent/sub`` copy
+    through a symlinked parent, against this module's own claim.
+    The filesystem root/anchor is not a component."""
+    parts = path.parts
+    current = Path(parts[0]) if parts else Path(".")
+    start = 1 if path.is_absolute() else 0
+    last = len(parts) if include_self else len(parts) - 1
+    for index in range(start, last):
+        current = current / parts[index] if index else Path(parts[index])
+        if current.is_symlink():
+            return current
+    return None
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -58,6 +76,12 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
             "कितनी copies रखनी हैं, वह 1 से 100 के बीच होना चाहिए।",
             "keep must be between 1 and 100.")
     src = Path(source)
+    if _symlink_component(src, include_self=False) is not None:
+        raise BackupCopyError(
+            "Backup file ke raaste mein ek link (symlink) folder hai "
+            "— suraksha ke liye copy nahi ki gayi. Asli folder ka "
+            "raasta dijiye.",
+            "Source path has a symlinked parent; refusing to copy.")
     if src.is_symlink():
         raise BackupCopyError(
             "Backup file एक link (symlink) है, असली file नहीं — "
@@ -76,8 +100,14 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
             "Source must be a .zip or .gbenc backup.")
 
     dest = Path(dest_dir)
-    # Symlink care: destination folder khud link ho to mana — operator
-    # ko asli jagah dikhni chahiye, copy chupke se kahin aur na jaye.
+    # Symlink care: destination folder ya uska koi parent link ho to
+    # mana (Audit6 L8) — operator ko asli jagah dikhni chahiye.
+    if _symlink_component(dest, include_self=False) is not None:
+        raise BackupCopyError(
+            "Dusre folder ke raaste mein ek link (symlink) folder hai "
+            "— asli folder ka raasta dijiye taaki copy wahin jaye "
+            "jahan aap samajhte hain.",
+            "Destination path has a symlinked parent; refusing.")
     if dest.is_symlink():
         raise BackupCopyError(
             "दूसरा folder एक link (symlink) है — असली folder का "

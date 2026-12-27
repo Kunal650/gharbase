@@ -101,8 +101,12 @@ _DATE_FORMATS = (
 )
 # Leading junk a spreadsheet may skip before a formula (Audit3 L6):
 # all Unicode whitespace (incl. NBSP, form feed, vertical tab) plus
-# C0/C1-ish controls and BOM.
-_FORMULA_LEAD_RE = re.compile(r"^[\s\x00-\x1f\x7f-\x9f\ufeff]+")
+# C0/C1-ish controls and BOM. Audit6 L9: zero-width and bidi-control
+# prefixes count as lead junk too (defence in depth; whether Excel
+# executes after them was not proven, display spoofing is real).
+_FORMULA_LEAD_RE = re.compile(
+    r"^[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad"
+    r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069]+")
 
 
 def _shown(value: Any, limit: int = 50) -> str:
@@ -142,11 +146,26 @@ def _ascii_digits(text: str) -> str:
 # ----------------------------------------------------------------------
 
 def _detect_delimiter(header_line: str) -> str:
+    """Audit6 L6(a): count delimiters OUTSIDE quoted header cells
+    only -- ``"a,b,c";d`` is a 2-column semicolon file, not comma.
+    Doubled quotes inside a quoted cell are escapes, not closers."""
+    counts = {delim: 0 for delim in _DELIMITERS}
+    in_quotes = False
+    i = 0
+    while i < len(header_line):
+        ch = header_line[i]
+        if ch == '"':
+            if in_quotes and header_line[i + 1:i + 2] == '"':
+                i += 2
+                continue
+            in_quotes = not in_quotes
+        elif not in_quotes and ch in counts:
+            counts[ch] += 1
+        i += 1
     best, best_count = ",", 0
     for delim in _DELIMITERS:
-        count = header_line.count(delim)
-        if count > best_count:
-            best, best_count = delim, count
+        if counts[delim] > best_count:
+            best, best_count = delim, counts[delim]
     return best
 
 
@@ -276,8 +295,32 @@ def parse_csv_bytes(data: bytes) -> dict:
         reader = csv.reader(io.StringIO(text), delimiter=delimiter,
                             strict=True)
         previous_end = 0
-        for cells in reader:
+        while True:
             index = previous_end + 1
+            try:
+                cells = next(reader)
+            except StopIteration:
+                break
+            except csv.Error as exc:
+                previous_end = reader.line_num
+                # Audit6 L6(b): one cell past Python csv's field
+                # limit is a per-row "cell too long" error (the
+                # documented 10,000-char cap), not a fatal parse
+                # failure blaming unclosed quotes. The reader can
+                # continue with the next row after this error.
+                if "field larger than field limit" not in str(exc) \
+                        or headers is None:
+                    raise
+                data_rows += 1
+                if data_rows > MAX_IMPORT_ROWS:
+                    raise _too_many()
+                shape_errors.append(_row_error(
+                    index, None, None, None,
+                    f"Cell is too long (max {MAX_CELL_CHARS:,} "
+                    f"characters).",
+                    f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
+                    f"{MAX_CELL_CHARS:,} अक्षर)।"))
+                continue
             previous_end = reader.line_num
             if headers is None:
                 if not any(c.strip() for c in cells):
@@ -288,7 +331,10 @@ def parse_csv_bytes(data: bytes) -> dict:
                 headers = [h.strip() for h in cells]
                 _validate_headers(headers)
                 continue
-            if not any(c.strip() for c in cells):
+            if not any(cells):
+                # Truly empty row (blank line / ",,"): skip. A
+                # whitespace-only cell is intentional text data
+                # (Audit6 L6c), not a blank row.
                 skipped_empty += 1
                 if skipped_empty > MAX_IMPORT_ROWS:
                     raise _too_many()
@@ -658,7 +704,11 @@ def preview_csv(data: bytes, columns: list[dict],
                 continue
             col = by_name[target]
             raw = cells[header_index[header]]
-            if raw.strip() == "":
+            # Audit6 L6(c): whitespace-only TEXT is intentional
+            # data, preserved exactly; only a truly empty cell is
+            # empty. Other types keep whitespace = empty.
+            if raw == "" or (col["type"] != "text"
+                             and raw.strip() == ""):
                 if col.get("has_default"):
                     continue  # let TableAPI apply the default
                 if col.get("required"):

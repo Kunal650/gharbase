@@ -34,6 +34,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import quote as _url_quote
 
 from .table_api import IDENTIFIER_RE
 
@@ -49,7 +50,10 @@ REPORT_OUTBOX_MARKER = "X-GharBase-Report"
 def _connect_ro(db_path: Path) -> sqlite3.Connection | None:
     if not db_path.is_file():
         return None
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    # Audit6 L11: quote the path -- a '?'/'#' in a directory name
+    # must not become URI parameters (or redirect the open).
+    conn = sqlite3.connect(
+        f"file:{_url_quote(str(db_path))}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 5000")
     return conn
@@ -171,15 +175,33 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         finally:
             conn.close()
 
-    last_backup = backup_status.get("last_backup") or {}
+    # Audit6 L4: backup_status may come from a restored/poisoned
+    # source -- malformed shapes degrade to "unknown", never crash
+    # the report job.
+    if not isinstance(backup_status, dict):
+        backup_status = {}
+    last_backup = backup_status.get("last_backup")
+    if not isinstance(last_backup, dict):
+        last_backup = {}
     last_backup_age_hours = None
-    if last_backup.get("created_at"):
+    if isinstance(last_backup.get("created_at"), str):
         try:
             made = datetime.fromisoformat(last_backup["created_at"])
+            if made.tzinfo is None:
+                made = made.replace(tzinfo=timezone.utc)
             last_backup_age_hours = round(
                 (now - made).total_seconds() / 3600, 1)
         except ValueError:
             last_backup_age_hours = None
+    _scheduled = backup_status.get("scheduled_count")
+    scheduled_count = _scheduled if isinstance(_scheduled, int) \
+        and not isinstance(_scheduled, bool) and _scheduled >= 0 else 0
+    _failures = backup_status.get("recent_failures")
+    recent_failures = len(_failures) if isinstance(
+        _failures, (list, tuple)) else 0
+    _size = last_backup.get("size_bytes")
+    last_backup_size = _size if isinstance(_size, int) \
+        and not isinstance(_size, bool) and _size >= 0 else None
     report = {
         "kind": "summary",
         "cadence": cadence,
@@ -199,15 +221,17 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         "jobs": _job_aggregates(data_dir),
         "backup": {
             "schedule_enabled": bool(backup_status.get("enabled")),
-            "schedule_cadence": backup_status.get("cadence"),
+            "schedule_cadence": backup_status.get("cadence")
+            if backup_status.get("cadence") in CADENCES else None,
             "next_run": backup_status.get("next_run")
-            if backup_status.get("enabled") else None,
-            "scheduled_count": int(
-                backup_status.get("scheduled_count") or 0),
+            if backup_status.get("enabled")
+            and isinstance(backup_status.get("next_run"), str)
+            and len(backup_status["next_run"]) <= 64
+            and "\n" not in backup_status["next_run"] else None,
+            "scheduled_count": scheduled_count,
             "last_backup_age_hours": last_backup_age_hours,
-            "last_backup_size_bytes": last_backup.get("size_bytes"),
-            "recent_failures": len(
-                backup_status.get("recent_failures") or []),
+            "last_backup_size_bytes": last_backup_size,
+            "recent_failures": recent_failures,
         },
         "aggregates_only": True,
     }
@@ -308,7 +332,15 @@ def write_report(reports_dir: Path, report: dict, *,
     """Write .json + .txt (0600), prune oldest beyond retention.
     Only own-pattern regular files are ever pruned."""
     _validate_retention(retention)
+    # Audit6 L7: never follow a symlinked reports dir (write would
+    # chmod + fill the target). prune_report_outbox already refused.
+    if reports_dir.is_symlink():
+        raise ValueError(
+            f"reports dir is a symlink, refusing: {reports_dir}")
     reports_dir.mkdir(parents=True, exist_ok=True)
+    if reports_dir.is_symlink():
+        raise ValueError(
+            f"reports dir is a symlink, refusing: {reports_dir}")
     try:
         os.chmod(reports_dir, 0o700)
     except OSError:
@@ -333,7 +365,7 @@ def prune_reports(reports_dir: Path, retention: int, *,
                   keep_base: str | None = None) -> list[str]:
     """Keep the newest ``retention`` reports (json+txt pairs)."""
     _validate_retention(retention)
-    if not reports_dir.is_dir():
+    if reports_dir.is_symlink() or not reports_dir.is_dir():
         return []
     bases: dict[str, float] = {}
     for path in reports_dir.iterdir():
@@ -359,7 +391,11 @@ def prune_reports(reports_dir: Path, retention: int, *,
 
 
 def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
-    if not reports_dir.is_dir():
+    # Audit6 L5: a negative/non-int limit sliced all-but-last.
+    if isinstance(limit, bool) or not isinstance(limit, int) \
+            or limit < 0:
+        raise ValueError(f"limit must be an int >= 0, got {limit!r}")
+    if reports_dir.is_symlink() or not reports_dir.is_dir():
         return []
     out = []
     for path in reports_dir.iterdir():
@@ -461,6 +497,43 @@ def validate_report(data) -> dict | None:
     failures = _clean_int(raw_backup.get("recent_failures"))
     if scheduled is None or failures is None:
         return None
+    # Audit6 L6: timestamp strings must really be ISO timestamps
+    # (arbitrary planted strings were regenerated into text_hi),
+    # cadence must be a known value, and totals must agree with
+    # the parts -- a planted report cannot invent counts.
+    def _iso(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else None
+    generated_dt, period_dt = _iso(generated), _iso(period_start)
+    if generated_dt is None or period_dt is None \
+            or period_dt > generated_dt:
+        return None
+    next_run = raw_backup.get("next_run")
+    if next_run is not None and _iso(next_run) is None:
+        return None
+    schedule_cadence = raw_backup.get("schedule_cadence")
+    if schedule_cadence is not None \
+            and schedule_cadence not in CADENCES:
+        return None
+    if totals["tables"] != len(tables) \
+            or totals["rows"] != sum(t["total_rows"] for t in tables) \
+            or totals["new_rows"] != sum(t["new_rows"] for t in tables) \
+            or totals["updated_rows"] != sum(
+                t["updated_rows"] for t in tables):
+        return None
+    if any(t["new_rows"] + t["updated_rows"] > t["total_rows"]
+           for t in tables):
+        return None
+    if users["active"] > users["total"] \
+            or users["admins"] > users["active"] \
+            or users["new_in_period"] > users["total"] \
+            or files["new_in_period"] > files["total"]:
+        return None
     report = {
         "kind": "summary",
         "cadence": data["cadence"],
@@ -476,9 +549,8 @@ def validate_report(data) -> dict | None:
         "backup": {
             "schedule_enabled":
                 bool(raw_backup.get("schedule_enabled")),
-            "schedule_cadence":
-                _clean_str(raw_backup.get("schedule_cadence"), cap=16),
-            "next_run": _clean_str(raw_backup.get("next_run")),
+            "schedule_cadence": schedule_cadence,
+            "next_run": next_run,
             "scheduled_count": scheduled,
             "last_backup_age_hours": age,
             "last_backup_size_bytes": size,
@@ -494,6 +566,8 @@ def read_report(reports_dir: Path, filename: str) -> dict | None:
     """Jailed read: strict own-pattern name, resolved parent must be
     the reports dir itself. Returns the schema-rebuilt report dict
     (Audit4 L9 -- stored JSON is never returned verbatim)."""
+    if reports_dir.is_symlink():
+        return None  # Audit6 L7
     if not isinstance(filename, str) \
             or not REPORT_NAME_RE.match(filename) \
             or not filename.endswith(".json"):

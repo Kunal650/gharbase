@@ -628,10 +628,12 @@ class ApiKeyService:
 
         Raises :class:`InvalidApiKey` (generic) for malformed / unknown /
         wrong-secret / revoked / expired, :class:`ScopeDenied` if
-        ``action``/``table`` is outside the key's scopes (checked before
-        the rate limit is consumed), and :class:`RateLimited` when the
-        per-key sliding window is full. On success updates
-        ``last_used_at`` and returns the key metadata.
+        ``action``/``table`` is outside the key's scopes, and
+        :class:`RateLimited` when the per-key sliding window is full.
+        Audit6 L2: a scope-denied probe CONSUMES the per-key rate
+        budget (and stamps last_used_at) -- scope-oracle churn is
+        not free. On success updates ``last_used_at`` and returns
+        the key metadata.
         """
         prefix = _parse_key(raw_key)
         candidate_hash = _hash_key(raw_key) if isinstance(raw_key, str) else _DUMMY_HASH
@@ -657,14 +659,20 @@ class ApiKeyService:
                 raise InvalidApiKey("invalid api key")
 
             info = self._row_to_info(row)
-            if action is not None and not has_scope(info.scopes, action, table):
-                raise ScopeDenied(
-                    f"key scopes do not allow {action}"
-                    + (f" on {table}" if table else ""))
-
             if consume_rate_limit:
                 self._consume_rate_limit(row["id"],
                                          row["rate_limit_per_minute"], now)
+            if action is not None and not has_scope(info.scopes, action, table):
+                if consume_rate_limit:
+                    # Persist the consumed slot + last-used stamp
+                    # before refusing (Audit6 L2).
+                    self._conn.execute(
+                        "UPDATE api_keys SET last_used_at = ?"
+                        " WHERE id = ?", (now, row["id"]))
+                    self._conn.commit()
+                raise ScopeDenied(
+                    f"key scopes do not allow {action}"
+                    + (f" on {table}" if table else ""))
             self._conn.execute(
                 "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
                 (now, row["id"]))

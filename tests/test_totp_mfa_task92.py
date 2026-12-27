@@ -136,7 +136,8 @@ class ServiceTest(unittest.TestCase):
         start = self.auth.begin_mfa_enrolment(self.user["id"],
                                               MEMBER_PASSWORD)
         confirmed = self.auth.confirm_mfa_enrolment(
-            self.user["id"], code_for(start["secret"], self.clock))
+            self.user["id"], code_for(start["secret"], self.clock),
+            password=MEMBER_PASSWORD)  # Audit6 L4: step-up mandatory
         return start["secret"], confirmed["recovery_codes"]
 
     def login_challenge(self):
@@ -168,11 +169,13 @@ class ServiceTest(unittest.TestCase):
         self.assertIn("session_token", result)
         for _ in range(5):
             with self.assertRaises(InvalidMfaCode):
-                self.auth.confirm_mfa_enrolment(self.user["id"], "000000")
+                self.auth.confirm_mfa_enrolment(
+                    self.user["id"], "000000", password=MEMBER_PASSWORD)
         # Pending burned: even the right code now fails.
         with self.assertRaises(MfaNotEnabled):
             self.auth.confirm_mfa_enrolment(
-                self.user["id"], code_for(start["secret"], self.clock))
+                self.user["id"], code_for(start["secret"], self.clock),
+                password=MEMBER_PASSWORD)
 
     def test_login_second_step_and_replay_refused(self):
         secret, _codes = self.enrol()
@@ -296,6 +299,7 @@ class ServiceTest(unittest.TestCase):
                                               MEMBER_PASSWORD)
         self.auth.confirm_mfa_enrolment(
             self.user["id"], code_for(start["secret"], self.clock),
+            password=MEMBER_PASSWORD,
             keep_session_token=mine["session_token"])
         self.assertIsNone(
             self.auth.validate_session(other["session_token"]))

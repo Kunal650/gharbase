@@ -2063,6 +2063,22 @@ class GharBaseApp:
             log.exception("webhook enqueue failed for table %s", table)
         return result
 
+    def publish_rows_bulk(self, table: str, event_type: str,
+                          rows: list, actor: str = "") -> int:
+        """Audit6 L7: publish many row events (CSV import) with the
+        webhook deliver job deferred and enqueued ONCE, like the
+        delete-effects path (Audit4 M2) -- not one deliver job per
+        imported row. Returns total webhook deliveries enqueued."""
+        enqueued = 0
+        for row in rows:
+            result = self.publish_row_event(
+                table, event_type, row, actor=actor,
+                defer_deliver_job=True)
+            enqueued += result.get("enqueued", 0)
+        if enqueued:
+            self.enqueue_webhook_deliver_job()
+        return enqueued
+
     def enqueue_webhook_deliver_job(self) -> None:
         """One deliver job; the 30s scheduler drain is backstop.
         Audit4 M2: bulk paths defer and call this once."""
@@ -2627,10 +2643,18 @@ def _make_handler(app: GharBaseApp):
                 return None
             return values[0]
 
+        def _charge_auth_failure(self) -> None:
+            """Audit6 L2: failed auth attempts are rated per IP
+            (auth_failure preset). Charged ONLY on failure, so a
+            valid caller behind the same NAT is never locked out
+            by a prober; past the cap the failure answer is 429."""
+            app.rate_check("auth_failure", ip=self._client_ip())
+
         def _require_user(self) -> tuple[dict, str]:
             token = self._session_token()
             user = app.auth.validate_session(token) if token else None
             if user is None:
+                self._charge_auth_failure()
                 raise _err(401, "unauthenticated",
                            "Login required.", "Pehle login karo.")
             return user, token
@@ -3638,20 +3662,30 @@ def _make_handler(app: GharBaseApp):
             auth_header = self.headers.get("Authorization")
             if auth_header is not None:
                 if key_action is None:
+                    self._charge_auth_failure()  # Audit6 L2
                     raise _err(403, "api_key_not_allowed_here",
                                "API keys work on table routes only; "
                                "login session chahiye yahan.")
                 scheme, _, raw_key = auth_header.partition(" ")
                 if scheme.lower() != "bearer" or not raw_key.strip():
+                    self._charge_auth_failure()  # Audit6 L2
                     raise _err(401, "invalid_api_key", "Invalid API key.")
-                info = app.api_keys.verify(raw_key.strip(),
-                                           action=key_action,
-                                           table=key_table)
+                try:
+                    info = app.api_keys.verify(raw_key.strip(),
+                                               action=key_action,
+                                               table=key_table)
+                except (InvalidApiKey, ScopeDenied):
+                    # Audit6 L2: invalid-key and scope-denied probes
+                    # spend the per-IP auth-failure budget too (the
+                    # per-key budget is spent inside verify()).
+                    self._charge_auth_failure()
+                    raise
                 try:
                     owner = app.auth.get_user(int(info.owner_id))
                 except (TypeError, ValueError):
                     owner = None
                 if owner is None or not owner["is_active"]:
+                    self._charge_auth_failure()  # Audit6 L2
                     raise _err(401, "invalid_api_key", "Invalid API key.")
                 self._key_scopes = info.scopes  # Audit3 R-1
                 is_admin = (owner["role"] == "admin"
@@ -4053,8 +4087,9 @@ def _make_handler(app: GharBaseApp):
                         app.audit_event(user["email"], "data.import",
                                         "denied", target=f"table:{name}")
                         raise
-                    for row in imported:
-                        app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
+                    app.publish_rows_bulk(
+                        name, "row.created", imported,
+                        actor=str(user["id"]))
                     app.audit_event(
                         user["email"], "data.import", "success",
                         target=f"table:{name}",
