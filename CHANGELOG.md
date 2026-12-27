@@ -22,6 +22,40 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 22 — Audit4, Ruby SDK, templates, browser QA2, contributor, release pack (Tasks 169–176, 2026-12-27)
+
+Ledger after Wave 22: 156/10,000 passed, 1 BLOCKED (Task 100).
+Tasks 169 (merge v18) and 170 (clean-clone) uncounted. Repo LIVE:
+https://github.com/Kunal650/gharbase — CI green. Branches merged
+into canonical v19 at Task 177 (Wave 23, uncounted). **Still no
+tag, no GitHub Release, no package published**; version labels
+unchanged (app `0.3.0`, JS/Python `0.2.0`, Dart/Go `0.1.0`).
+
+### Added
+
+- Ruby SDK (Task 172): `sdk/ruby/` stdlib only, zero gems,
+  conformance 107/107; Ruby compile/run owed (no Ruby on build
+  machine). Nothing published to RubyGems.
+- Library + tuition-home templates (Task 173): 14 templates total,
+  validator 14/14; reading history and student data admin-only, no
+  DOB/address/Aadhaar/marks/health columns.
+- Browser QA2 (Task 174): headless Chromium MFA/files/backup/keys/
+  board click-through, 44/44, no product bug
+  (`tools/browser-qa/qa_browser2.py`); phone/screen-reader owed.
+- Contributor onboarding v2 (Task 175): real clone URL, good-first
+  issues refreshed from real gaps; no GitHub issue filed by task.
+- Release pack final (Task 176): notes synced, tag gate
+  `docs/TAG-CHECKLIST-v0.3.0.md`; IP India check, contact emails,
+  clean-clone of final tree, phone/screen-reader, Task 100 re-run
+  and launch decision remain open, so v0.3.0 is not tagged.
+
+### Security
+
+- Audit4 (Task 171): 0 Critical / 1 High / 17 Medium / 29 Low
+  (`docs/audits/AUDIT4.md`). High: SDK redirects can leak session
+  cookie/CSRF cross-origin — fix is Wave 23 work, not yet fixed in
+  this tree. Canonical server surfaces: no Critical/High.
+
 ## Wave 21 — CI hardening, repo docs, PHP SDK, templates, board UI, browser QA (Tasks 161–168, 2026-12-27)
 
 Ledger after Wave 21: 150/10,000 passed, 1 BLOCKED (Task 100).

@@ -1,0 +1,273 @@
+# GharBase Ruby SDK tests -- minitest (Ruby ke saath aata hai) +
+# ek nakli TCP server jo asli server ke envelope/cookie/CSRF
+# shapes deta hai. Asli server ke khilaf wire shapes
+# ../conformance_check.py prove karta hai.
+#
+# Chalao:  ruby -Ilib test/gharbase_test.rb
+# (Task 172 wali machine par Ruby nahi tha, isliye ye file wahan
+# run nahi hui -- pehli Ruby machine par yahi pehla kadam hai.)
+
+require "json"
+require "minitest/autorun"
+require "socket"
+require "uri"
+
+require_relative "../lib/gharbase"
+
+class FakeGharBase
+  attr_reader :port, :requests
+
+  def initialize
+    @server = TCPServer.new("127.0.0.1", 0)
+    @port = @server.addr[1]
+    @requests = []
+    @mutex = Mutex.new
+    @thread = Thread.new { serve }
+  end
+
+  def stop
+    @server.close
+    @thread.kill
+  rescue IOError
+    nil
+  end
+
+  private
+
+  def serve
+    loop do
+      client = @server.accept
+      handle(client)
+    end
+  rescue IOError, Errno::EBADF
+    nil
+  end
+
+  def handle(client)
+    request_line = client.gets
+    return client.close if request_line.nil?
+
+    method, target, _version = request_line.split(" ", 3)
+    headers = {}
+    while (line = client.gets) && line != "\r\n"
+      name, _sep, value = line.partition(":")
+      headers[name.strip.downcase] = value.strip
+    end
+    length = headers["content-length"].to_i
+    body = length.positive? ? client.read(length).to_s : ""
+    @mutex.synchronize do
+      @requests << { method: method, target: target,
+                     headers: headers, body: body }
+    end
+    status, payload, extra = route(method, target, headers, body)
+    text = { 200 => "OK", 201 => "Created", 401 => "Unauthorized",
+             403 => "Forbidden", 404 => "Not Found" }[status]
+    client.write "HTTP/1.1 #{status} #{text}\r\n"
+    client.write "Content-Length: #{payload.bytesize}\r\n"
+    client.write "Connection: close\r\n"
+    extra.each { |k, v| client.write "#{k}: #{v}\r\n" }
+    client.write "\r\n"
+    client.write payload
+    client.close
+  end
+
+  def ok(data, status = 200, extra = {})
+    [status, JSON.generate({ "ok" => true, "data" => data }),
+     { "Content-Type" => "application/json" }.merge(extra)]
+  end
+
+  def err(status, code, message_hi)
+    [status,
+     JSON.generate({ "ok" => false,
+                     "error" => { "code" => code,
+                                  "message_hi" => message_hi,
+                                  "message_en" => code } }),
+     { "Content-Type" => "application/json" }]
+  end
+
+  def route(method, target, headers, body)
+    path = URI.parse(target).path
+    case [method, path]
+    when ["GET", "/api/v1/health"]
+      ok({ "status" => "ok", "service" => "gharbase" })
+    when ["POST", "/api/v1/auth/login"]
+      ok({ "mfa_required" => true, "challenge_token" => "chal-1",
+           "expires_at" => 1_900_000_000,
+           "message_hinglish" => "Ab code dalo." })
+    when ["POST", "/api/v1/auth/login/mfa"]
+      parsed = JSON.parse(body)
+      if parsed["code"] == "123456"
+        ok({ "user" => { "email" => "ram@example.com" },
+             "csrf_token" => "csrf-1" }, 200,
+           { "Set-Cookie" => "gb_session=sess-1; Path=/; HttpOnly" })
+      else
+        err(401, "mfa_invalid", "Code galat hai.")
+      end
+    when ["GET", "/api/v1/auth/me"]
+      if headers["cookie"].to_s.include?("gb_session=sess-1")
+        ok({ "user" => { "email" => "ram@example.com" },
+             "csrf_token" => "csrf-1" })
+      else
+        err(401, "unauthenticated", "Pehle login karo.")
+      end
+    when ["POST", "/api/v1/tables/kitabein/rows"]
+      unless headers["x-csrf-token"] == "csrf-1"
+        return err(403, "csrf", "CSRF token galat hai.")
+      end
+
+      ok({ "row" => { "id" => 1 }.merge(JSON.parse(body)) }, 201)
+    when ["GET", "/api/v1/tables/kitabein/rows"]
+      ok({ "rows" => [{ "id" => 1, "title" => "पुस्तक भंडार" }],
+           "limit" => 50, "offset" => 0, "total" => 1,
+           "next_cursor" => nil })
+    when ["GET", "/api/v1/tables/gayab/rows/9"]
+      err(404, "not_found", "Nahi mila.")
+    when ["POST", "/api/v1/files"]
+      ok({ "file" => { "id" => "f1", "filename" => "note.txt" } }, 201)
+    when ["GET", "/api/v1/tables/kitabein/export.csv"]
+      [200, "id,title\n1,पुस्तक भंडार\n",
+       { "Content-Type" => "text/csv",
+         "Content-Disposition" => 'attachment; filename="kitabein.csv"',
+         "X-GharBase-Exported-Rows" => "1",
+         "X-GharBase-Total-Rows" => "1",
+         "X-GharBase-Truncated" => "false" }]
+    when ["GET", "/api/v1/events"]
+      [200,
+       "event: row.created\n" \
+       "data: {\"table\":\"kitabein\",\"row\":{\"id\":1}}\n\n" \
+       ": heartbeat\n\n",
+       { "Content-Type" => "text/event-stream" }]
+    else
+      err(404, "not_found", "Nahi mila.")
+    end
+  end
+end
+
+class GharBaseClientTest < Minitest::Test
+  def setup
+    @fake = FakeGharBase.new
+    @gb = GharBase::Client.new("http://127.0.0.1:#{@fake.port}")
+  end
+
+  def teardown
+    @fake.stop
+  end
+
+  def login_with_mfa
+    error = assert_raises(GharBase::MfaRequiredError) do
+      @gb.login("ram@example.com", "mera-lamba-password")
+    end
+    assert_equal "chal-1", error.challenge_token
+    assert_nil @gb.session_token # password se session nahi banta
+    user = @gb.complete_mfa_login(error.challenge_token, "123456")
+    assert_equal "ram@example.com", user["email"]
+    assert_equal "sess-1", @gb.session_token
+  end
+
+  def test_health
+    assert_equal "ok", @gb.health["status"]
+  end
+
+  def test_login_mfa_second_step
+    login_with_mfa
+    assert_equal "ram@example.com", @gb.me["email"]
+  end
+
+  def test_login_with_mfa_code_in_one_call
+    user = @gb.login("ram@example.com", "mera-lamba-password",
+                     mfa_code: 123_456)
+    assert_equal "ram@example.com", user["email"]
+  end
+
+  def test_login_with_provider
+    user = @gb.login(
+      "ram@example.com", "mera-lamba-password",
+      mfa_code_provider: ->(challenge) {
+        assert_equal "chal-1", challenge["challenge_token"]
+        "123456"
+      })
+    assert_equal "ram@example.com", user["email"]
+  end
+
+  def test_wrong_mfa_code_is_auth_error
+    error = assert_raises(GharBase::AuthError) do
+      @gb.complete_mfa_login("chal-1", "000000")
+    end
+    assert_equal "mfa_invalid", error.code
+    assert_equal "Code galat hai.", error.message # Hindi-first
+  end
+
+  def test_insert_sends_cookie_and_csrf
+    login_with_mfa
+    row = @gb.insert_row("kitabein", { "title" => "पुस्तक" })
+    assert_equal 1, row["id"]
+    sent = @fake.requests.last
+    assert_equal "csrf-1", sent[:headers]["x-csrf-token"]
+    assert_includes sent[:headers]["cookie"], "gb_session=sess-1"
+  end
+
+  def test_search_hi_filter_encoding
+    login_with_mfa
+    page = @gb.search_hi("kitabein", "title", "kitab")
+    assert_equal "पुस्तक भंडार", page["rows"][0]["title"]
+    query = URI.decode_www_form(
+      URI.parse(@fake.requests.last[:target]).query).to_h
+    assert_equal 'title:search_hi:"kitab"', query["filter"]
+  end
+
+  def test_upload_is_raw_body_not_multipart
+    login_with_mfa
+    record = @gb.upload_file("note.txt", "namaste duniya\n")
+    assert_equal "f1", record["id"]
+    sent = @fake.requests.last
+    assert_equal "namaste duniya\n", sent[:body]
+    assert_equal "application/octet-stream",
+                 sent[:headers]["content-type"]
+  end
+
+  def test_export_csv_headers
+    login_with_mfa
+    export = @gb.export_csv("kitabein")
+    assert_equal "kitabein.csv", export["filename"]
+    assert_equal 1, export["exported_rows"]
+    assert_equal false, export["truncated"]
+    assert_includes export["text"], "पुस्तक"
+  end
+
+  def test_subscribe_sse
+    login_with_mfa
+    events = []
+    @gb.subscribe("kitabein") { |event| events << event }
+    assert_equal 1, events.length
+    assert_equal "row.created", events[0].event
+    assert_equal 1, events[0].data["row"]["id"]
+  end
+
+  def test_not_found_typed_error
+    error = assert_raises(GharBase::NotFoundError) do
+      @gb.get_row("gayab", 9)
+    end
+    assert_equal 404, error.status
+  end
+
+  def test_client_side_validation
+    assert_raises(GharBase::ValidationError) do
+      GharBase::Client.new("ftp://example.com")
+    end
+    assert_raises(GharBase::ValidationError) do
+      @gb.list_rows("Bura Naam!")
+    end
+    assert_raises(GharBase::ValidationError) do
+      @gb.list_rows("kitabein", limit: 101)
+    end
+    assert_raises(GharBase::ValidationError) do
+      @gb.list_rows("kitabein", filters: [["title", "nope", "x"]])
+    end
+    assert_raises(GharBase::ValidationError) do
+      @gb.upload_file("evil.exe", "x")
+    end
+    assert_raises(GharBase::ValidationError) do
+      @gb.search_hi("kitabein", "title", "  ")
+    end
+  end
+end

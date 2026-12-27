@@ -116,14 +116,14 @@ class NewTemplatesTest(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.api.delete("salon_customers", 3, ADMIN)
 
-    def test_all_ten_templates_coexist(self):
+    def test_all_eight_templates_coexist(self):
         api = TableAPI(":memory:")
         names = []
         for tpl in sorted((REPO / "templates").iterdir()):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 12)  # +158 dhaba/tailor, +166 gym/repair
+        self.assertEqual(len(names), 14)  # +158, +166, +173 library/tuition
 
 
 if __name__ == "__main__":

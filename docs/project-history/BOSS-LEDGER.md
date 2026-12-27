@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **156 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **162 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -189,11 +189,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 174 | Dashboard engineer | MFA/files/backup browser QA fixes | wave22/task174-browser2/ | PASS (browser QA2 44/44) | 2026-12-27 |
 | 175 | Docs writer | Contributor onboarding v2 | wave22/task175-contrib/ | PASS (contributor onboarding v2) | 2026-12-27 |
 | 176 | Platform engineer | Release v0.3.0 pack final | wave22/task176-release/ | PASS (release pack, no tag) | 2026-12-27 |
-| 177 | Merge engineer | Merge v19 (UNCOUNTED) | wave23/task177-merge-v19/ | RUNNING | 2026-12-27 |
-| 178 | QA engineer | Clean-clone v19 (UNCOUNTED) | wave23/task178-clean-clone/ | RUNNING | 2026-12-27 |
-| 179 | Security engineer | Audit4 H1 SDK redirect fix | wave23/task179-h1-fix/ | RUNNING | 2026-12-27 |
-| 180 | Security engineer | Audit4 board/docs Mediums fix | wave23/task180-board-fix/ | RUNNING | 2026-12-27 |
-| 181 | Platform engineer | Audit4 webhook Mediums fix | wave23/task181-webhook-fix/ | RUNNING | 2026-12-27 |
-| 182 | SDK engineer | Audit4 SDK Mediums fix | wave23/task182-sdk-fix/ | RUNNING | 2026-12-27 |
-| 183 | Auditor | Audit4 re-audit | wave23/task183-reaudit/ | RUNNING | 2026-12-27 |
-| 184 | Template engineer | Pharmacy-safe + bakery templates | wave23/task184-templates/ | RUNNING | 2026-12-27 |
+| 177 | Merge engineer | Merge v19 (UNCOUNTED) | wave23/task177-merge-v19/ | DONE-UNCOUNTED (canonical v19 board 156) | 2026-12-27 |
+| 178 | QA engineer | Clean-clone v19 (UNCOUNTED) | wave23/task178-clean-clone/ | DONE-UNCOUNTED (v18 39/39, percent test fail found+fixed) | 2026-12-27 |
+| 179 | Security engineer | Audit4 H1 SDK redirect fix | wave23/task179-h1-fix/ | PASS (Audit4 H1 fixed all 6 SDKs) | 2026-12-27 |
+| 180 | Security engineer | Audit4 board/docs Mediums fix | wave23/task180-board-fix/ | PASS (Audit4 board M1-M6 fixed) | 2026-12-27 |
+| 181 | Platform engineer | Audit4 webhook Mediums fix | wave23/task181-webhook-fix/ | PASS (webhook M1-M4, boss 11/11) | 2026-12-27 |
+| 182 | SDK engineer | Audit4 SDK Mediums fix | wave23/task182-sdk-fix/ | PASS (SDK Mediums M1-M6) | 2026-12-27 |
+| 183 | Auditor | Audit4 re-audit | wave23/task183-reaudit/ | PASS (Audit4 re-audit snapshot) | 2026-12-27 |
+| 184 | Template engineer | Pharmacy-safe + bakery templates | wave23/task184-templates/ | PASS (validator 16/16 templates) | 2026-12-27 |
+| 185 | Merge engineer | Merge v20 (UNCOUNTED) | wave24/task185-merge-v20/ | RUNNING | 2026-12-27 |
+| 186 | QA engineer | Clean-clone v20 (UNCOUNTED) | wave24/task186-clean-clone/ | RUNNING | 2026-12-27 |
+| 187 | Security engineer | Audit4 Lows batch 1 | wave24/task187-lows1/ | RUNNING | 2026-12-27 |
+| 188 | Security engineer | Audit4 Lows batch 2 | wave24/task188-lows2/ | RUNNING | 2026-12-27 |
+| 189 | Auditor | Audit4 final re-audit | wave24/task189-reaudit/ | RUNNING | 2026-12-27 |
+| 190 | SDK engineer | Ruby SDK Mediums parity | wave24/task190-ruby-parity/ | RUNNING | 2026-12-27 |
+| 191 | Template engineer | Jewellery-safe + hardware templates | wave24/task191-templates/ | RUNNING | 2026-12-27 |
+| 192 | Dashboard engineer | Board rendered ledger view | wave24/task192-board-render/ | RUNNING | 2026-12-27 |

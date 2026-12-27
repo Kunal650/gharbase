@@ -2,7 +2,7 @@
 """Task 166: gym + repair-shop templates with relations.
 
 Proves both new templates load into the real TableAPI alongside the
-existing ten (twelve total, table names coexist), relations are
+existing ten (fourteen total after Task 173, table names coexist), relations are
 restrict references, the public catalogues (gym plans, repair price
 list) are readable anonymously, member-read tables carry no personal
 data (trainers, technicians), and members/customers/memberships/
@@ -141,14 +141,14 @@ class GymRepairTemplateTest(unittest.TestCase):
                         self.assertEqual(col["type"], "int",
                                          f"{tpl}.{table['name']}")
 
-    def test_all_twelve_templates_coexist(self):
+    def test_all_templates_coexist(self):
         api = TableAPI(":memory:")
         names = []
         for tpl in sorted((REPO / "templates").iterdir()):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 12)
+        self.assertEqual(len(names), 14)  # +173 library/tuition-home
         api.close()
 
 

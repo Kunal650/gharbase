@@ -1,11 +1,3 @@
-> **Historical pack — superseded 2026-12-27 (Task 164).** The public
-> repository https://github.com/Kunal650/gharbase is live and private
-> vulnerability reporting is enabled; `SECURITY.md`,
-> `CODE_OF_CONDUCT.md`, and `.github/ISSUE_TEMPLATE/config.yml` carry
-> the current routes. Lines below saying no repo exists / placeholders
-> are the dated preparation record, kept for transparency — do not
-> follow them as current instructions.
-
 # Task 46 — Release notes, versioning, changelog, Hindi upgrade guide
 
 Wave 6 of "10,000 Agents, Ek Cloud" (GharBase). Docs only:
@@ -70,3 +62,17 @@ canonical v12 (Task 121 merge, Wave 16) carries it with
 Task 100 BLOCKED). Still no tag, no
 release, nothing published or pushed: the launch gate must pass
 first.
+
+## Update (Task 176, Wave 22) — release pack final
+
+On canonical v17 (board 144/10,000 then; merged into canonical
+v19 board 156/10,000 at Task 177, 0 users, ₹0/₹0, Blocked 1):
+release notes synced to current truth (repo live, PVR enabled,
+MFA/email-OTP, relations, webhooks/reports, 10 templates,
+24 Hindi guides, Dart/Go SDKs `0.1.0` compile owed), CHANGELOG
+Unreleased entry added, VERSIONING table synced, and
+`TAG-CHECKLIST-v0.3.0.md` added as the tag gate. **No tag, no
+GitHub Release, nothing published by this task.** Open gates:
+IP India check, contact/conduct emails, boss clean-clone of the
+final tree, phone/screen-reader tests, Task 100 re-run, launch
+decision.

@@ -81,6 +81,17 @@ EXPECTED_RELATIONS = {
         ("repair_jobs", "service_id", "repair_services"),
         ("repair_jobs", "technician_id", "repair_technicians"),
         ("repair_payments", "job_id", "repair_jobs")},
+    # Task 173 additions (version 1 there; relations still restrict).
+    "library": {
+        ("lib_books", "category_id", "lib_categories"),
+        ("lib_loans", "member_id", "lib_members"),
+        ("lib_loans", "book_id", "lib_books"),
+        ("lib_fines", "loan_id", "lib_loans")},
+    "tuition-home": {
+        ("tuition_enrolments", "student_id", "tuition_students"),
+        ("tuition_enrolments", "subject_id", "tuition_subjects"),
+        ("tuition_fees", "enrolment_id", "tuition_enrolments"),
+        ("tuition_attendance", "enrolment_id", "tuition_enrolments")},
 }
 
 

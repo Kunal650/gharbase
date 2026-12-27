@@ -1,0 +1,288 @@
+{
+  "description_en": "Subjects/fees, students, enrolments, fee payments and attendance for a home-tuition teacher. All student data is admin-only. No date-of-birth, address, Aadhaar, marks or health details by design.",
+  "description_hi": "घर पर पढ़ाने वाले शिक्षक के लिए विषय-फ़ीस, विद्यार्थी, दाख़िला, फ़ीस भुगतान और हाज़िरी। विद्यार्थी की सारी जानकारी सिर्फ़ admin के लिए है। जन्मतिथि, पता, आधार, अंक या स्वास्थ्य विवरण इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (monthly_fee_paise 50000 = Rs 500.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "subject_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "subject_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "class_level",
+          "type": "text"
+        },
+        {
+          "name": "monthly_fee_paise",
+          "type": "int"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Subjects and fees",
+      "label_hi": "विषय और फ़ीस",
+      "labels_hi": {
+        "class_level": "कक्षा (जैसे Class 6-8)",
+        "is_active": "अभी पढ़ाया जा रहा है?",
+        "monthly_fee_paise": "महीने की फ़ीस (पैसे में)",
+        "subject_code": "विषय कोड",
+        "subject_name": "विषय का नाम"
+      },
+      "name": "tuition_subjects",
+      "permission_reason_hi": "विषय और फ़ीस घर-ट्यूशन की सार्वजनिक जानकारी है (जैसे बाहर लगा बोर्ड) — इसमें किसी बच्चे की जानकारी नहीं है। फ़ीस सार्वजनिक न रखनी हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "student_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "class_level",
+          "type": "text"
+        },
+        {
+          "name": "guardian_phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Students (private)",
+      "label_hi": "विद्यार्थी सूची (गुप्त)",
+      "labels_hi": {
+        "class_level": "कक्षा",
+        "full_name": "विद्यार्थी का नाम",
+        "guardian_phone": "अभिभावक का फ़ोन",
+        "is_active": "अभी आ रहा है?",
+        "student_code": "विद्यार्थी कोड"
+      },
+      "name": "tuition_students",
+      "permission_reason_hi": "यह बच्चों की जानकारी है — सिर्फ़ admin (शिक्षक)। जन्मतिथि, घर का पता, आधार, स्कूल पहचान या फ़ोटो इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए। अभिभावक का फ़ोन सिर्फ़ यहीं है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "active",
+          "paused",
+          "ended"
+        ]
+      },
+      "columns": [
+        {
+          "name": "enrolment_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "student_id",
+          "on_delete": "restrict",
+          "references": "tuition_students",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "subject_id",
+          "on_delete": "restrict",
+          "references": "tuition_subjects",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "starts_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "default": "active",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Enrolments",
+      "label_hi": "दाख़िला (विषय)",
+      "labels_hi": {
+        "enrolment_code": "दाख़िला कोड",
+        "note": "नोट (अंक/स्वास्थ्य बात मत लिखिए)",
+        "starts_on": "शुरू तारीख़",
+        "status": "हालत",
+        "student_id": "विद्यार्थी (tuition_students से चुनें)",
+        "subject_id": "विषय (tuition_subjects से चुनें)"
+      },
+      "name": "tuition_enrolments",
+      "permission_reason_hi": "कौन बच्चा कौन-सा विषय पढ़ रहा है — यह निजी जानकारी है, सिर्फ़ admin। अंक, रिपोर्ट या स्वास्थ्य बात नोट में मत लिखिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "method": [
+          "cash",
+          "upi",
+          "card",
+          "other"
+        ]
+      },
+      "columns": [
+        {
+          "name": "fee_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "enrolment_id",
+          "on_delete": "restrict",
+          "references": "tuition_enrolments",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "for_month",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "paid_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "method",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Fee payments",
+      "label_hi": "फ़ीस भुगतान",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "enrolment_id": "दाख़िला (tuition_enrolments से चुनें)",
+        "fee_code": "फ़ीस कोड",
+        "for_month": "किस महीने की (जैसे 2027-01)",
+        "method": "तरीका",
+        "note": "नोट",
+        "paid_on": "भुगतान तारीख़"
+      },
+      "name": "tuition_fees",
+      "permission_reason_hi": "फ़ीस आर्थिक जानकारी है और बच्चे से जुड़ी है — सिर्फ़ admin। कार्ड/बैंक विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, महीना और तरीका है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "present",
+          "absent",
+          "leave"
+        ]
+      },
+      "columns": [
+        {
+          "name": "attendance_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "enrolment_id",
+          "on_delete": "restrict",
+          "references": "tuition_enrolments",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "class_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Attendance",
+      "label_hi": "हाज़िरी",
+      "labels_hi": {
+        "attendance_code": "हाज़िरी कोड",
+        "class_on": "कक्षा की तारीख़",
+        "enrolment_id": "दाख़िला (tuition_enrolments से चुनें)",
+        "note": "नोट (बीमारी का विवरण मत लिखिए)",
+        "status": "हालत"
+      },
+      "name": "tuition_attendance",
+      "permission_reason_hi": "बच्चे की हाज़िरी निजी जानकारी है — सिर्फ़ admin (शिक्षक)। अनुपस्थिति का कारण विस्तार से मत लिखिए, ख़ासकर बीमारी का विवरण नहीं।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "tuition-home",
+  "title_en": "Home Tuition",
+  "title_hi": "घर ट्यूशन",
+  "version": 1
+}

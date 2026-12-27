@@ -51,7 +51,12 @@ entries), and synced ledger/board to 144/10,000 with Blocked: 1; Task 169
 templates, board UI, browser QA) into this canonical v18 tree,
 appended Wave 21 PASS 163-168 (Tasks 161 and 162 uncounted, no
 PASS entries), and synced ledger/board to 150/10,000 with
-Blocked: 1.
+Blocked: 1; Task 177 (Wave 23, uncounted routine merge) merged
+the Wave 22 branches (Audit4, Ruby SDK, library/tuition templates,
+browser QA2, contributor onboarding, release pack) into this
+canonical v19 tree, appended Wave 22 PASS 171-176 (Tasks 169 and
+170 uncounted, no PASS entries), and synced ledger/board to
+156/10,000 with Blocked: 1.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -140,8 +145,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (150/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 169; Task 100
+- [x] Board block matches the ledger+books (156/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-27, synced at Task 177; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

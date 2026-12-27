@@ -1,0 +1,95 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real member, book, or library. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली सदस्य, किताब या पुस्तकालय नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "lib_books": [
+      {
+        "author_name": "Demo Lekhak",
+        "book_code": "DEMO-B001",
+        "book_title": "Demo Kahani Sangrah (nakli)",
+        "category_id": 1,
+        "copies_total": 3,
+        "is_active": true,
+        "shelf_code": "A1"
+      },
+      {
+        "author_name": "Demo Lekhak",
+        "book_code": "DEMO-B002",
+        "book_title": "Demo Vigyan Parichay (nakli)",
+        "category_id": 2,
+        "copies_total": 2,
+        "is_active": true,
+        "shelf_code": "B1"
+      },
+      {
+        "author_name": "Demo Kavi",
+        "book_code": "DEMO-B003",
+        "book_title": "Demo Kavita Sangrah (nakli)",
+        "category_id": 1,
+        "copies_total": 1,
+        "is_active": true,
+        "shelf_code": "A2"
+      }
+    ],
+    "lib_categories": [
+      {
+        "category_code": "DEMO-CAT1",
+        "category_name": "Kahani (Demo)",
+        "is_active": true
+      },
+      {
+        "category_code": "DEMO-CAT2",
+        "category_name": "Vigyan (Demo)",
+        "is_active": true
+      }
+    ],
+    "lib_fines": [
+      {
+        "amount_paise": 2000,
+        "assessed_on": "2026-12-30T10:00:00+05:30",
+        "fine_code": "DEMO-F001",
+        "loan_id": 2,
+        "note": "Demo entry — nakli",
+        "reason": "late",
+        "status": "paid"
+      }
+    ],
+    "lib_loans": [
+      {
+        "book_id": 1,
+        "due_on": "2027-01-11T10:00:00+05:30",
+        "issued_on": "2026-12-28T10:00:00+05:30",
+        "loan_code": "DEMO-L001",
+        "member_id": 1,
+        "note": "Demo entry — nakli",
+        "status": "issued"
+      },
+      {
+        "book_id": 2,
+        "due_on": "2026-12-28T10:00:00+05:30",
+        "issued_on": "2026-12-14T10:00:00+05:30",
+        "loan_code": "DEMO-L002",
+        "member_id": 2,
+        "note": "Demo entry — nakli",
+        "returned_on": "2026-12-30T10:00:00+05:30",
+        "status": "returned"
+      }
+    ],
+    "lib_members": [
+      {
+        "full_name": "Demo Member 1 (nakli)",
+        "is_active": true,
+        "member_code": "DEMO-M001",
+        "phone": "9000000001"
+      },
+      {
+        "full_name": "Demo Member 2 (nakli)",
+        "is_active": true,
+        "member_code": "DEMO-M002",
+        "phone": "9000000002"
+      }
+    ]
+  },
+  "template": "library"
+}

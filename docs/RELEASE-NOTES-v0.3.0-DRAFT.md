@@ -1,58 +1,43 @@
 # GharBase v0.3.0 — first public release (DRAFT, not released)
 
-> **DRAFT — do not publish as-is.** First written 2026-12-27
-> (Task 46, Wave 6); updated in Task 83 (Wave 11) when the `0.3.0`
-> label was applied in Task 83 (SDKs `0.2.0`) and carried into
-> canonical v8 by the Task 89 merge, into canonical v9
-> by the Task 97 merge, into canonical v10 by the Task 105
-> merge (Wave 14), into canonical v11 by the Task 113
-> merge (Wave 15), into canonical v12 by the Task 121 merge
-> (Wave 16, uncounted), and into canonical v13 by the Task 129
-> merge (Wave 17, uncounted routine merge), into canonical v14
-> by the Task 137 merge (Wave 18, uncounted routine merge), and
-> into canonical v15 by the Task 145 merge (Wave 19, uncounted),
-> and into canonical v16 by the Task 153 merge (Wave 20,
-> uncounted).
-> Applying the label is not a release: no tag exists and no release
-> has been published. The public repository is live at
-> https://github.com/Kunal650/gharbase (pushed 2026-12-27 at the
-> owner's instruction); that push is not this release.
+> **DRAFT — do not publish as-is, and do not tag yet.** First
+> written 2026-12-27 (Task 46, Wave 6); label `0.3.0` applied in
+> Task 83 (Wave 11); finalised as a release pack in Task 176
+> (Wave 22, 2026-12-27) on canonical v17. The repo is LIVE at
+> https://github.com/Kunal650/gharbase (owner instruction
+> 2026-12-27) and private vulnerability reporting is enabled,
+> but **no tag and no GitHub Release exist**. Repo public is not
+> a production release. Tag gate: `docs/TAG-CHECKLIST-v0.3.0.md`.
 >
 > **Do-not-publish checklist — every box must be honestly ticked
-> before this text is used, otherwise the ledger records BLOCKED:**
+> on the exact tree being tagged, otherwise BLOCKED:**
 >
-> - [x] Wave 10 Audit2 fixes merged into the canonical tree
->       (Task 81, merge v7; H1/H2 regression re-run by the boss in
->       that tree) and carried into v16 (Task 153), with the full
->       suites re-run green on the v16 tree (see `MERGE-NOTES.md`).
->       This box alone does not make a release: every box below
->       must also be honestly ticked.
-> - [ ] Boss clean-clone re-run on the release tree, recorded.
-> - [x] Repo created under Kunal650
->       (https://github.com/Kunal650/gharbase, live 2026-12-27);
->       commit author and LICENSE copyright holder still to confirm.
-> - [ ] Official IP India trademark check for GharBase done
->       (OTP-gated; still owed), repo name and handles verified.
-> - [ ] Security route live via private vulnerability reporting
->       (enabled; `SECURITY.md` names it); dedicated email and a
->       private code-of-conduct route still owed.
-> - [ ] Git-history secret scan clean; first GitHub Actions run
->       green on the release tree.
-> - [ ] Decision entries recorded (assembly D-0010 recorded at
->       Task 107; the launch decision still owed);
->       LAUNCH-GATE.md publish-or-keep-local decided.
-> - [ ] Every number below refreshed from the generated board of
->       the release tree, and the full-suite result of that exact
->       tree added. If any number disagrees with the ledger,
->       trust the ledger and fix this file in a new entry.
+> - [x] Audit2 and Audit3 High fixes merged into canonical tree
+>       (Audit3 H1 proved fixed in v13, Task 138; 2 Medium partial,
+>       documented in audits).
+> - [x] Repo created under verified Kunal650 identity; commit
+>       author and LICENSE copyright confirmed before first push.
+> - [x] Private vulnerability reporting enabled as security route.
+> - [ ] Boss clean-clone re-run on the final release tree, recorded.
+> - [ ] Official IP India trademark check for GharBase (Class 9/42).
+> - [ ] Dedicated contact + code-of-conduct emails designated by
+>       owner (none invented).
+> - [ ] Git-history secret scan recorded; Actions green on the
+>       exact commit to be tagged.
+> - [ ] Real-phone and screen-reader tests, or absence stated.
+> - [ ] Task 100 gate re-run (BLOCKED, 10/24 at last run) and
+>       launch decision recorded.
+> - [ ] Every number below refreshed from the generated board and
+>       full-suite run of the exact release tree.
 
 ## Honest board
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v17, generated board): 144 / 10,000 tasks passed
+This tree (canonical v19, generated board): 156 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 10/24 gate criteria; Audit3 High proved
-fixed in canonical v13 at Task 138, 2 Medium partial)
+fixed in canonical v13 at Task 138; Audit4 High — SDK redirect
+credential leak — fix owed, Wave 23)
 (refresh from the generated board at release)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 ```
@@ -82,9 +67,9 @@ exist in mature platforms such as Supabase, Appwrite, PocketBase,
 Nhost, and Parse Server, generally with years more hardening than
 this new codebase. GharBase is not a substitute for those
 platforms and starts far behind them — no SSO, passkeys,
-vector search, image transforms, or hosted offering. TOTP MFA
-is new and API-only in this tree (Task 92), with the stored-secret
-limit stated in `docs/hi/18-mfa.md`. The bet is a
+vector search, image transforms, or hosted offering. TOTP MFA and
+email/OTP exist with the honest limits stated in
+`docs/hi/18-mfa.md` and `docs/hi/19-email-otp.md`. The bet is a
 combination aimed at a specific user: Hindi/Hinglish-first UX for a
 non-expert, offline operation on one old machine without Docker,
 India-shaped templates, plain-format backup with a Hindi restore
@@ -94,13 +79,14 @@ users prove it. Users today: 0.
 ## What works in this tree
 
 Each item below was boss-verified by re-running its test suite
-before it counted in the ledger. Canonical v10 (Task 105): app tests
-509/509, dashboard static 360 PASS, dashboard live QA 194/194,
-tools 134/134, SDK conformance Python 67/67 and JS 66/66,
-templates 6/6 valid, claim check 0 forbidden phrases in 84 docs,
-tree scan clean with exemptions disabled. The release
-tree's own full-suite result must replace these counts at publish
-time.
+before it counted in the ledger. Canonical v19 (Task 177 merge): app tests
+760/760, dashboard live QA 237/237, tools 134/134, SDK
+conformance Python 83/83 and JS 82/82, Dart 102/102, Go 104/104,
+PHP 106/106 and Ruby 107/107 (compile owed, see below), templates
+14/14 valid, browser click-through 35/35 + 44/44, claim check 0
+forbidden phrases in 122 docs, scanner clean incl.
+`--no-exemptions`. The exact tagged tree's own full-suite result
+must replace these counts at tag time.
 
 - **One-command offline app.** `python3 -m gharbase serve --data
   ./data`, Python 3.11+, standard library only, no install step,
@@ -116,38 +102,51 @@ time.
   loss on SIGKILL, disk-full answers an honest Hindi error.
 - **Auth.** Email/password with scrypt hashing (bounded
   concurrency, exact rate limiting before verification), hashed
-  revocable sessions with idle timeout, login lockout. OTP is not
-  included; SMS messages cost money per message, so OTP waits for
-  a provider the owner chooses and pays for.
+  revocable sessions with idle timeout, login lockout, password
+  change/logout-all, TOTP MFA with hashed recovery codes (admin
+  reset needs step-up password; no recovery code survives a
+  restore), and email/OTP via local outbox or owner-configured
+  SMTP (TLS verified, fail-closed). SMS OTP is not included; SMS
+  costs money per message and waits for an owner-chosen provider.
 - **Database + table REST API.** Deny-by-default tables, owner
   filtering in the query layer (cross-owner access fails as
   NotFound), parameterised SQL only, identifier allowlists,
-  indexes, cursor pagination, and FTS5 trigram search that keeps
-  Hindi nukta distinct (किला and क़िला stay different).
+  indexes, cursor pagination, relations/foreign keys with
+  `restrict` delete by default (admin force-delete is audited and
+  never silently breaks required references; no cascade), a
+  reference picker, CSV import (dry-run, formula refusal) and
+  formula-safe CSV export, FTS5 trigram search that keeps Hindi
+  nukta distinct (किला and क़िला stay different), and indexed
+  Hindi-aware `search_hi`.
 - **File storage with an upload jail.** Magic-byte verification,
   renamed script/HTML/SVG rejected, quotas exact under races,
   traversal/zip-slip defences, streaming upload/download with a
   clean Hindi refusal over the cap.
-- **Realtime, jobs, cron.** SSE event bus with permission checks;
-  admin-registered jobs only (no shell/eval path), retry/backoff/
-  dead-letter, SQLite persistence with crash recovery, zombie jobs
-  visible in the dashboard instead of hidden.
+- **Realtime, jobs, cron, hooks, webhooks.** SSE event bus with
+  permission checks (hidden columns do not leak); admin-registered
+  jobs only (no shell/eval path), retry/backoff/dead-letter,
+  SQLite persistence with crash recovery, zombie jobs visible;
+  operator-code-only hooks (no HTTP/dashboard route can supply
+  hook code); admin-configured HTTPS webhooks with SSRF
+  protections and a Hindi dashboard page (secret shown once);
+  scheduled backups and scheduled Hindi aggregate reports with a
+  reports viewer.
 - **API keys.** Hashed, scoped, header-only, rate-limited, with a
   Hindi-first dashboard screen; the raw key is shown once.
-  **Known hole in this tree:** Audit2 H1 — a revoked key could be
-  rotated back to life. Fixed in a boss-verified branch; the fix
-  must be in the release tree (see checklist).
+  Audit2 H1 (revoked key rotatable back to life) is fixed and
+  regression-tested in the canonical tree.
 - **Audit log** on security actions; honest board generated from
   the hash-chained ledger and open-books, in the dashboard and in
   `public/BOARD.md`, never hand-typed.
 - **Hindi-first dashboard.** Hindi/Hinglish/English, login/setup,
   tables and rows CRUD, files, Hindi multi-term search,
-  pagination, API-keys and Jobs screens, backup download and
-  restore UI (verify → confirm → safety backup), accessibility
-  fixes (focus management, Hindi ARIA labels, contrast), and
-  trilingual server error messages including Devanagari. A real
-  browser/phone click test and a screen-reader test are still
-  owed; dashboard QA so far is automated.
+  pagination, API-keys, Jobs, MFA, webhook, reports and
+  force-delete screens, backup download and restore UI (verify →
+  confirm → safety backup), accessibility fixes (focus
+  management, Hindi ARIA labels, contrast), and trilingual server
+  error messages including Devanagari. Headless-browser
+  click-through passes; a real-phone test and a screen-reader
+  test are still owed.
 - **Backup/export/restore.** Manifest hashes,
   verify-before-restore, tamper detection, streaming size caps,
   secrets excluded by default. Plain backup is **not encrypted**
@@ -156,13 +155,18 @@ time.
   warning in Hindi first); where libsodium is absent, encryption
   is refused, never silently replaced with plaintext.
 - **SDKs.** JavaScript (zero dependency, browser + Node 18+) and
-  Python (stdlib only), both conformance-tested against a live
-  server. Pairing: server `0.3.0` with SDKs `0.2.0`.
-- **Templates.** Six examples — kirana dukaan, school, NGO,
-  school attendance, NGO donor register, clinic appointment —
-  validated against the real table API; seed data is fake and
-  labelled fake; sensitive columns are deliberately absent.
-- **Hindi docs.** 13+ Devanagari guides with live-verified
+  Python (stdlib only) at `0.2.0`, plus Dart and Go clients at
+  `0.1.0` — all conformance-tested against a live server for wire
+  shape. Honest limit: Dart/Go compile+run is NOT proven (no
+  Dart/Go toolchain on the build machine). Pairing: server
+  `0.3.0` with JS/Python SDKs `0.2.0`, Dart/Go `0.1.0`.
+- **Templates.** Ten examples — kirana dukaan, school, NGO,
+  school attendance, NGO donor register, clinic appointment,
+  coaching institute, salon, restaurant/dhaba, tailor — validated
+  against the real table API with real relations; seed data is
+  fake and labelled fake; sensitive columns are deliberately
+  absent.
+- **Hindi docs.** 24 Devanagari guides with live-verified
   commands and honest limits in each, plus a pilot pack
   (preparation only; no pilot has run, no outreach happened).
 - **HTTPS behind a reverse proxy** is supported with an opt-in
@@ -186,8 +190,8 @@ time.
   one machine works without internet; it does not mean your phone
   and laptop merge data later. That problem is hard and is not
   solved here.
-- **No OTP, SSO, passkeys, MFA, or social login.** Email/password
-  and API keys only.
+- **No SSO, passkeys, SMS OTP, or social login.** Email/password,
+  TOTP MFA, email/OTP, and API keys only.
 - **No hosted version, no support promise.** Pre-1.0: only the
   latest minor version receives fixes (see `VERSIONING.md`).
   Breaking changes may arrive in a minor version and will be
@@ -229,16 +233,16 @@ time.
    — H1 revoked-key rotation and H2 SSE hidden-column leak, plus
    the mediums and 17 of 19 lows, were fixed in Wave 10 and
    merged into the canonical tree in v7 (Task 81), carried into
-   this v10 tree (Task 105). Wildcard-Host pinning remains partial
+   the canonical tree. Wildcard-Host pinning remains partial
    (warning + mitigation, documented in the audit fix report).
 5. **No outside audit, no certification.** Both audits were done
    inside the project. No compliance claim of any kind is made.
    Crypto uses vetted primitives only (`hashlib.scrypt`, `secrets`
    tokens, hashed sessions/keys, libsodium AEAD for encrypted
    backup); nothing is hand-rolled.
-6. **Report security issues via the contact route in
-   `SECURITY.md`.** That route must be live before publish — a
-   release without a working security contact does not go out.
+6. **Report security issues via GitHub private vulnerability
+   reporting** (enabled) or the route in `SECURITY.md`. A dedicated
+   contact email is still owed and must not be invented.
 
 ## Upgrading
 
@@ -272,10 +276,11 @@ notes of the tree that actually ships it.
 
 ## What happens next
 
-The Audit2 fixes are merged (v7, carried into v8) and the launch
-pack is prepared for the owner's one identity sitting; the boss
-clean-clone re-run on the merged tree is still owed. Task 100 is the public MVP demo
-gate: a stranger clones the repo and runs it offline with one
-command. Pilots come after that, with fake/low-risk data first.
+The repo is live and this pack is tag-ready except for the
+checklist above: boss clean-clone of the final tree, IP India
+check, contact emails, phone/screen-reader tests, Task 100
+re-run, and the launch decision. Task 100 is the public MVP demo
+gate and remains BLOCKED until its criteria pass. Pilots come
+after that, with fake/low-risk data first; no pilot has run.
 The ledger keeps counting honestly toward 10,000 — at 1–2 waves a
 day that is years, and no finish date is promised.

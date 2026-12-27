@@ -21,12 +21,20 @@ node --version   # optional, JS SDK tests only
 
 ## Get the code
 
-The public repository is live:
+The repo is public (owner instruction 2026-12-27). Note: public repo
+is not a production release — the launch gate (`LAUNCH-GATE.md`) has
+not fully passed, there is no release/tag yet, and real user data
+does not belong on a dev instance.
 
 ```bash
 git clone https://github.com/Kunal650/gharbase.git
 cd gharbase
 ```
+
+First contribution? `docs/contributing/GOOD-FIRST-ISSUES.md` lists
+small tasks taken from real, stated gaps, each with an acceptance
+check. Comment on the issue (or open one quoting the draft number)
+before starting, so two people do not build the same thing.
 
 ## Run it
 

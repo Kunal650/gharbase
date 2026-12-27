@@ -1,0 +1,85 @@
+{
+  "fake_data": true,
+  "notice_en": "ALL of this seed data is FAKE demo data. No real student, guardian, or teacher. Delete it before real use.",
+  "notice_hi": "यह सारा डेटा नकली (demo) है — कोई असली विद्यार्थी, अभिभावक या शिक्षक नहीं है। असली इस्तेमाल से पहले यह demo डेटा हटा दें।",
+  "rows": {
+    "tuition_attendance": [
+      {
+        "attendance_code": "DEMO-A001",
+        "class_on": "2026-12-28T16:00:00+05:30",
+        "enrolment_id": 1,
+        "note": "Demo entry — nakli",
+        "status": "present"
+      },
+      {
+        "attendance_code": "DEMO-A002",
+        "class_on": "2026-12-28T17:00:00+05:30",
+        "enrolment_id": 2,
+        "note": "Demo entry — nakli",
+        "status": "absent"
+      }
+    ],
+    "tuition_enrolments": [
+      {
+        "enrolment_code": "DEMO-E001",
+        "note": "Demo entry — nakli",
+        "starts_on": "2026-12-28T16:00:00+05:30",
+        "status": "active",
+        "student_id": 1,
+        "subject_id": 1
+      },
+      {
+        "enrolment_code": "DEMO-E002",
+        "note": "Demo entry — nakli",
+        "starts_on": "2026-12-28T17:00:00+05:30",
+        "status": "active",
+        "student_id": 2,
+        "subject_id": 2
+      }
+    ],
+    "tuition_fees": [
+      {
+        "amount_paise": 50000,
+        "enrolment_id": 1,
+        "fee_code": "DEMO-FEE001",
+        "for_month": "2027-01",
+        "method": "upi",
+        "note": "Demo entry — nakli",
+        "paid_on": "2026-12-28T16:30:00+05:30"
+      }
+    ],
+    "tuition_students": [
+      {
+        "class_level": "Class 7",
+        "full_name": "Demo Student 1 (nakli)",
+        "guardian_phone": "9000000001",
+        "is_active": true,
+        "student_code": "DEMO-ST001"
+      },
+      {
+        "class_level": "Class 8",
+        "full_name": "Demo Student 2 (nakli)",
+        "guardian_phone": "9000000002",
+        "is_active": true,
+        "student_code": "DEMO-ST002"
+      }
+    ],
+    "tuition_subjects": [
+      {
+        "class_level": "Class 6-8",
+        "is_active": true,
+        "monthly_fee_paise": 50000,
+        "subject_code": "DEMO-SUB1",
+        "subject_name": "Maths (Demo)"
+      },
+      {
+        "class_level": "Class 6-8",
+        "is_active": true,
+        "monthly_fee_paise": 40000,
+        "subject_code": "DEMO-SUB2",
+        "subject_name": "English (Demo)"
+      }
+    ]
+  },
+  "template": "tuition-home"
+}

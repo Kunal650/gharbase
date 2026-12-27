@@ -1,0 +1,293 @@
+{
+  "description_en": "Categories, book catalogue, members, book loans and fines for a small library. Member details and who borrowed what are admin-only. No date-of-birth, address or Aadhaar by design.",
+  "description_hi": "छोटे पुस्तकालय के लिए श्रेणियाँ, किताब सूची, सदस्य, किताब लेना-देना और जुर्माना। सदस्य विवरण और किसने कौन-सी किताब ली — यह सिर्फ़ admin के लिए है। जन्मतिथि, पता या आधार इसमें जानबूझकर नहीं है।",
+  "money_note": "All money columns are integer paise (amount_paise 5000 = Rs 50.00). Never store money as real/float.",
+  "tables": [
+    {
+      "columns": [
+        {
+          "name": "category_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "category_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Categories",
+      "label_hi": "श्रेणियाँ",
+      "labels_hi": {
+        "category_code": "श्रेणी कोड",
+        "category_name": "श्रेणी का नाम",
+        "is_active": "अभी उपयोग में है?"
+      },
+      "name": "lib_categories",
+      "permission_reason_hi": "किताबों की श्रेणी (कहानी, विज्ञान आदि) काम की जानकारी है, किसी सदस्य की निजी जानकारी नहीं। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "member",
+        "write_rule": "admin"
+      },
+      "sensitivity": "internal"
+    },
+    {
+      "columns": [
+        {
+          "name": "book_title",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "book_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "author_name",
+          "type": "text"
+        },
+        {
+          "name": "category_id",
+          "on_delete": "restrict",
+          "references": "lib_categories",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "copies_total",
+          "type": "int"
+        },
+        {
+          "name": "shelf_code",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Books",
+      "label_hi": "किताबें",
+      "labels_hi": {
+        "author_name": "लेखक",
+        "book_code": "किताब कोड",
+        "book_title": "किताब का नाम",
+        "category_id": "श्रेणी (lib_categories से चुनें)",
+        "copies_total": "कुल प्रतियाँ",
+        "is_active": "अभी उपलब्ध सूची में है?",
+        "shelf_code": "अलमारी/शेल्फ़ कोड"
+      },
+      "name": "lib_books",
+      "permission_reason_hi": "किताब का नाम, लेखक और श्रेणी पुस्तकालय की सार्वजनिक सूची है (जैसे दीवार पर लगी सूची) — इसमें किसी सदस्य की जानकारी नहीं है। सूची सार्वजनिक न रखनी हो तो इस टेबल को admin-only कर दें। बदलना सिर्फ़ admin करेगा।",
+      "permissions": {
+        "owner_only": false,
+        "read_rule": "public",
+        "write_rule": "admin"
+      },
+      "sensitivity": "public-catalogue"
+    },
+    {
+      "columns": [
+        {
+          "name": "full_name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "member_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "phone",
+          "type": "text"
+        },
+        {
+          "default": true,
+          "name": "is_active",
+          "type": "bool"
+        }
+      ],
+      "label_en": "Members (private)",
+      "label_hi": "सदस्य सूची (गुप्त)",
+      "labels_hi": {
+        "full_name": "सदस्य का नाम",
+        "is_active": "अभी सक्रिय है?",
+        "member_code": "सदस्य कोड",
+        "phone": "सदस्य का फ़ोन"
+      },
+      "name": "lib_members",
+      "permission_reason_hi": "सदस्य का नाम और फ़ोन निजी जानकारी है — सिर्फ़ admin (पुस्तकालय संचालक)। जन्मतिथि, घर का पता या आधार इसमें जानबूझकर नहीं है और जोड़ना भी नहीं चाहिए।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "status": [
+          "issued",
+          "returned",
+          "lost"
+        ]
+      },
+      "columns": [
+        {
+          "name": "loan_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "member_id",
+          "on_delete": "restrict",
+          "references": "lib_members",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "book_id",
+          "on_delete": "restrict",
+          "references": "lib_books",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "issued_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "due_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "returned_on",
+          "type": "datetime"
+        },
+        {
+          "default": "issued",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Book loans (private)",
+      "label_hi": "किताब लेना-देना (गुप्त)",
+      "labels_hi": {
+        "book_id": "किताब (lib_books से चुनें)",
+        "due_on": "वापसी की आख़िरी तारीख़",
+        "issued_on": "ले जाने की तारीख़",
+        "loan_code": "रिकॉर्ड कोड",
+        "member_id": "सदस्य (lib_members से चुनें)",
+        "note": "नोट",
+        "returned_on": "वापस आई तारीख़",
+        "status": "हालत"
+      },
+      "name": "lib_loans",
+      "permission_reason_hi": "कौन सदस्य कौन-सी किताब पढ़ रहा है — यह निजी जानकारी है, इसलिए सिर्फ़ admin। यह टेबल member/public कभी न करें; पढ़ने की पसंद से किसी के बारे में अंदाज़ा लगाया जा सकता है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    },
+    {
+      "allowed_values": {
+        "reason": [
+          "late",
+          "lost",
+          "damage",
+          "other"
+        ],
+        "status": [
+          "pending",
+          "paid",
+          "waived"
+        ]
+      },
+      "columns": [
+        {
+          "name": "fine_code",
+          "required": true,
+          "type": "text",
+          "unique": true
+        },
+        {
+          "name": "loan_id",
+          "on_delete": "restrict",
+          "references": "lib_loans",
+          "required": true,
+          "type": "reference"
+        },
+        {
+          "name": "amount_paise",
+          "required": true,
+          "type": "int"
+        },
+        {
+          "name": "reason",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "default": "pending",
+          "name": "status",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "name": "assessed_on",
+          "required": true,
+          "type": "datetime"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "label_en": "Fines",
+      "label_hi": "जुर्माना",
+      "labels_hi": {
+        "amount_paise": "रकम (पैसे में)",
+        "assessed_on": "जुर्माना लगाया तारीख़",
+        "fine_code": "जुर्माना कोड",
+        "loan_id": "लेना-देना रिकॉर्ड (lib_loans से चुनें)",
+        "note": "नोट",
+        "reason": "कारण",
+        "status": "हालत"
+      },
+      "name": "lib_fines",
+      "permission_reason_hi": "जुर्माना आर्थिक और सदस्य से जुड़ी जानकारी है — सिर्फ़ admin। कार्ड/बैंक विवरण इसमें जानबूझकर नहीं है; सिर्फ़ रकम, कारण और हालत है।",
+      "permissions": {
+        "owner_only": true,
+        "read_rule": "admin",
+        "write_rule": "admin"
+      },
+      "sensitivity": "sensitive"
+    }
+  ],
+  "template": "library",
+  "title_en": "Library",
+  "title_hi": "पुस्तकालय",
+  "version": 1
+}

@@ -21,12 +21,20 @@ node --version   # वैकल्पिक, सिर्फ़ JS SDK tests क
 
 ## Code कहाँ से मिलेगा
 
-Public repository live है:
+Repo public है (owner के कहने पर, 2026-12-27)। ध्यान रहे: public
+repo का मतलब production release नहीं है — launch gate
+(`LAUNCH-GATE.md`) अभी पूरा पास नहीं हुआ, कोई release/tag नहीं है,
+और dev instance पर असली user data नहीं डालना है।
 
 ```bash
 git clone https://github.com/Kunal650/gharbase.git
 cd gharbase
 ```
+
+पहला contribution? `docs/contributing/GOOD-FIRST-ISSUES.md` में असली,
+लिखी हुई कमियों से लिए छोटे काम हैं, हर एक के साथ acceptance check।
+शुरू करने से पहले issue पर comment कीजिए (या draft number लिखकर
+issue खोलिए), ताकि दो लोग एक ही चीज़ न बनाएँ।
 
 ## चलाइए
 

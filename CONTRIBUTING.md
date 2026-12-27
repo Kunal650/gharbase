@@ -1,9 +1,16 @@
 # Contributing to GharBase
 
-Thanks for looking. GharBase is built in public, in waves of specialist
+Thanks for looking. GharBase is built in public at
+https://github.com/Kunal650/gharbase, in waves of specialist
 agent-tasks under a boss (Muse), with every verdict in the public ledger.
 Human contributions follow the same rules as agent work: small,
 checkable, honest, and verified before they count.
+
+New here? Start with `docs/contributing/DEV-SETUP.md` (Hindi:
+`docs/contributing/DEV-SETUP-hi.md`) — clone, run, and test offline
+with no paid tool — then pick a draft from
+`docs/contributing/GOOD-FIRST-ISSUES.md` and claim it in an issue
+before starting.
 
 ## Before you start
 

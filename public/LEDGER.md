@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **150 / 10,000 tasks passed (1.5%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **156 / 10,000 tasks passed (1.56%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -163,6 +163,12 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 166 | Template engineer | Gym + repair-shop templates | wave21/task166-templates/ | PASS | 2026-12-27 |
 | 167 | Dashboard engineer | Board page polish | wave21/task167-board-ui/ | PASS | 2026-12-27 |
 | 168 | QA engineer | Browser click-through QA | wave21/task168-browser-qa/ | PASS | 2026-12-27 |
+| 171 | Auditor | Audit4 scope + run | wave22/task171-audit4/ | PASS | 2026-12-27 |
+| 172 | SDK engineer | Ruby SDK | wave22/task172-ruby-sdk/ | PASS | 2026-12-27 |
+| 173 | Template engineer | Library + tuition-home templates | wave22/task173-templates/ | PASS | 2026-12-27 |
+| 174 | QA engineer | Browser QA2 MFA/files/backup/keys/board | wave22/task174-browser2/ | PASS | 2026-12-27 |
+| 175 | Docs writer | Contributor onboarding v2 | wave22/task175-contrib/ | PASS | 2026-12-27 |
+| 176 | Platform engineer | Release v0.3.0 pack final | wave22/task176-release/ | PASS | 2026-12-27 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -750,6 +756,36 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 
 - `L-000276` 2026-12-27 · attempt 1 · ASSIGNED
 - `L-000277` 2026-12-27 · attempt 1 · PASS
+
+### Task 171 — standing state: PASS
+
+- `L-000278` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000279` 2026-12-27 · attempt 1 · PASS
+
+### Task 172 — standing state: PASS
+
+- `L-000280` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000281` 2026-12-27 · attempt 1 · PASS
+
+### Task 173 — standing state: PASS
+
+- `L-000282` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000283` 2026-12-27 · attempt 1 · PASS
+
+### Task 174 — standing state: PASS
+
+- `L-000284` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000285` 2026-12-27 · attempt 1 · PASS
+
+### Task 175 — standing state: PASS
+
+- `L-000286` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000287` 2026-12-27 · attempt 1 · PASS
+
+### Task 176 — standing state: PASS
+
+- `L-000288` 2026-12-27 · attempt 1 · ASSIGNED
+- `L-000289` 2026-12-27 · attempt 1 · PASS
 
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 

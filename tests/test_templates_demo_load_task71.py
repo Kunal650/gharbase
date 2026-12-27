@@ -58,13 +58,14 @@ class DemoLoadTest(unittest.TestCase):
         cls.api.close()
 
     def test_all_six_templates_coexist(self):
-        # Task 152 coaching+salon, 158 dhaba+tailor, 166 gym+repair.
+        # Task 152 coaching+salon, 158 dhaba+tailor, 166 gym+repair,
+        # 173 library+tuition-home.
         self.assertEqual(
             sorted(self.loaded),
             ["clinic-appointment", "coaching-institute", "gym",
-             "kirana-dukaan", "ngo", "ngo-donor-register", "repair-shop",
-             "restaurant-dhaba", "salon", "school", "school-attendance",
-             "tailor"])
+             "kirana-dukaan", "library", "ngo", "ngo-donor-register",
+             "repair-shop", "restaurant-dhaba", "salon", "school",
+             "school-attendance", "tailor", "tuition-home"])
 
     def test_seed_counts_visible_to_admin(self):
         for name, (schema, seed) in self.loaded.items():
@@ -77,7 +78,8 @@ class DemoLoadTest(unittest.TestCase):
     def test_anonymous_refused_except_public_catalogues(self):
         public = {"products", "clinic_services", "coaching_courses",
                   "salon_services", "dhaba_menu", "tailor_services",
-                  "gym_plans", "repair_services"}
+                  "gym_plans", "repair_services", "lib_books",
+                  "tuition_subjects"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

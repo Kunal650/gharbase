@@ -1,11 +1,15 @@
-# GharBase Contributor Pack — Task 72 of 10,000
+# GharBase Contributor Pack — Task 72, refreshed Task 175
 
-Contributor pack for the public repository
-https://github.com/Kunal650/gharbase (live since 2026-12-27; the full
-launch gate in `LAUNCH-GATE.md` has still not passed). Early build:
-it runs and is tested, but do not put real data on it yet, and do not
-expose an instance to the internet. For current numbers read the
-generated board in `public/BOARD.md`, not this file.
+The repo is public: https://github.com/Kunal650/gharbase (owner
+instruction 2026-12-27). Public is not a production release — the
+launch gate (`LAUNCH-GATE.md`) has not fully passed, no release/tag
+exists, and real user data does not belong on a dev instance.
+
+Honest status (2026-12-27, canonical v19 tree): board generated
+156/10,000 tasks passed, 0 users, revenue ₹0, cost ₹0, Blocked 1
+(Task 100). Live numbers always come from `public/BOARD.md`, never
+from this page. Early build: it runs and is tested, but do not put
+real data on it yet, and do not expose it to the internet.
 
 ## Files
 
@@ -13,8 +17,9 @@ generated board in `public/BOARD.md`, not this file.
 - `DEV-SETUP-hi.md` — वही जानकारी देवनागरी हिंदी में।
 - `ARCHITECTURE-MAP.md` — newcomer map of the canonical tree: where
   things live, what talks to what, where not to touch without care.
-- `GOOD-FIRST-ISSUES.md` — 10 small, real tasks drafted from known
-  honest gaps, each with an acceptance check a reviewer can re-run.
+- `GOOD-FIRST-ISSUES.md` — v2: 10 small, real tasks from current
+  stated gaps (closed v1 gaps retired visibly), each with an
+  acceptance check a reviewer can re-run.
 - `PR-CHECKLIST.md` — the checklist every pull request must satisfy:
   tests, claims, scanner, ledger honesty.
 - `BOSS-REVIEW-GUIDE.md` — how the boss (Muse) reviews: re-run, do not

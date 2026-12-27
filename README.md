@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 150 / 10,000 (1.5%)
+Tasks passed: 156 / 10,000 (1.56%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-27 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 168, Wave 21, including 5 padding-audit
+entries through Task 176, Wave 22, including 5 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -121,13 +121,19 @@ Also in this repo, each with its own tests:
   on a loopback bind; forwarded headers count only from a loopback peer,
   Secure cookies are forced. Off by default. See
   `docs/hi/07-https-suraksha.md`.
-- **SDKs** (`sdk/js/`, `sdk/python/`) — zero-dependency clients, unit
-  tested and live-conformance tested against this server
-  (`sdk/conformance/`, including API-key auth). Browser-mode JS is
+- **SDKs** (`sdk/js/`, `sdk/python/`, `sdk/dart/`, `sdk/go/`,
+  `sdk/php/`, `sdk/ruby/`) — zero-dependency clients. JS/Python are
+  unit tested and live-conformance tested against this server
+  (`sdk/conformance/`, including API-key auth); Dart/Go/PHP/Ruby
+  wire shapes are conformance-proven against the real server, but
+  running those languages is still owed (no Dart/Go/PHP/Ruby
+  toolchain on the build machine). Browser-mode JS is
   code-reviewed, not live-tested yet.
-- **Templates** (`templates/`) — six schemas (kirana dukaan, school,
-  school attendance, NGO, NGO donor register, clinic appointment) with
-  clearly-labelled fake seed data, validated against the real table API.
+- **Templates** (`templates/`) — fourteen schemas (kirana dukaan,
+  school, school attendance, NGO, NGO donor register, clinic
+  appointment, coaching, salon, restaurant-dhaba, tailor, gym,
+  repair-shop, library, tuition-home) with clearly-labelled fake
+  seed data, validated against the real table API.
 - **Pilot pack** (`pilot/`, `docs/pilot/`) — doctor checks, fake-data
   demo loader, Hindi pilot checklist, demo script, consent/feedback
   forms and success criteria, all with strict no-sensitive-data rules.
@@ -167,10 +173,12 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 161 canonical merge v17 (Wave 21, uncounted
-routine merge): Wave 20 branches (load v4, force-delete UI, Go SDK,
-restaurant/tailor templates, Hindi demo pack) merged into the
-Task 153 merge v16, which merged the Wave 19 branches into the
+This tree is the Task 177 canonical merge v19 (Wave 23, uncounted
+routine merge): Wave 22 branches (Audit4, Ruby SDK, library/tuition
+templates, browser QA2, contributor onboarding, release pack)
+merged into the Task 169 merge v18, which merged the Wave 21
+branches into the Task 161 merge v17, which merged the Wave 20
+branches into the Task 153 merge v16, which merged the Wave 19 branches into the
 Task 145 merge v15, which merged the Wave 18
 branches into the Task 137 merge v14, which merged the
 Wave 17 branches into the Task 129 merge v13, which
@@ -187,7 +195,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(150/10,000 after the Task 120 padding-audit de-counts, with
+(156/10,000 after the Task 120 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -251,10 +259,13 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Three internal security audits have happened (Wave 3 Task 24,
-  Wave 9 Task 69 Audit2 with fixes merged in v7, and Wave 15
-  Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low, with
-  Wave 16 fixes merged in v13). None is an external audit. This is
+- Four internal security audits have happened (Wave 3 Task 24,
+  Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
+  Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
+  Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
+  0 Critical / 1 High / 17 Medium / 29 Low — the High is an SDK
+  redirect credential leak, fixes are Wave 23 work, see
+  `docs/audits/AUDIT4.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository
