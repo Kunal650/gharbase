@@ -2,8 +2,9 @@
 
 > **DRAFT — do not publish as-is, and do not tag yet.** First
 > written 2026-12-27 (Task 46, Wave 6); label `0.3.0` applied in
-> Task 83 (Wave 11); finalised as a release pack in Task 176
-> (Wave 22, 2026-12-27) on canonical v17. The repo is LIVE at
+> Task 83 (Wave 11); release pack finalised in Task 176
+> (Wave 22, 2026-12-27) on canonical v17 and refreshed in
+> Task 328 (Wave 41, 2026-12-28) on canonical v36. The repo is LIVE at
 > https://github.com/Kunal650/gharbase (owner instruction
 > 2026-12-27) and private vulnerability reporting is enabled,
 > but **no tag and no GitHub Release exist**. Repo public is not
@@ -18,14 +19,17 @@
 > - [x] Repo created under verified Kunal650 identity; commit
 >       author and LICENSE copyright confirmed before first push.
 > - [x] Private vulnerability reporting enabled as security route.
-> - [ ] Boss clean-clone re-run on the final release tree, recorded.
+> - [ ] Boss clean-clone re-run on the final release tree, recorded
+>       (routine clean-clones are uncounted; the boss recording on
+>       the exact tagged tree is still owed).
 > - [ ] Official IP India trademark check for GharBase (Class 9/42).
 > - [ ] Dedicated contact + code-of-conduct emails designated by
 >       owner (none invented).
-> - [ ] Git-history secret scan recorded; Actions green on the
->       exact commit to be tagged.
+> - [x] Git-history secret scan recorded (27/27 commits clean,
+>       Task 295); Actions green on the exact commit to be
+>       tagged is still owed at tag time.
 > - [ ] Real-phone and screen-reader tests, or absence stated.
-> - [ ] Task 100 gate re-run (BLOCKED, 10/24 at last run) and
+> - [ ] Task 100 gate re-run (BLOCKED, 17/24 at Task 295) and
 >       launch decision recorded.
 > - [ ] Every number below refreshed from the generated board and
 >       full-suite run of the exact release tree.
@@ -34,7 +38,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v37, generated board): 251 / 10,000 tasks passed
+This tree (canonical v38, generated board): 257 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 17/24 gate criteria at Task 295;
 Audit3 High proved fixed in canonical v13 at Task 138; Audit4
 High — SDK redirect credential leak — fixed in this tree,
@@ -43,7 +47,7 @@ fixed Tasks 187–188/190, board/public-docs Lows fixed Task 212;
 Audit5 Mediums fixed Tasks 203–205, Audit5 Lows fixed
 Tasks 211–212; Audit6 Mediums fixed Tasks 227–229, Audit6 Lows
 fixed Tasks 235–236; Audit7 Mediums fixed Tasks 251–253, Audit7 Lows fixed
-Tasks 259–260; Audit8 High+Mediums fixed Tasks 275–277, Lows fixed Tasks 283–284; Audit9 Mediums fixed Tasks 299–301, Lows fixed Tasks 307–308, Task 291)
+Tasks 259–260; Audit8 High+Mediums fixed Tasks 275–277, Lows fixed Tasks 283–284; Audit9 Mediums fixed Tasks 299–301, Lows fixed Tasks 307–308, Task 291; Audit10 0C/0H/7M/14L open, Task 323)
 (refresh from the generated board at release)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 ```
@@ -85,12 +89,13 @@ users prove it. Users today: 0.
 ## What works in this tree
 
 Each item below was boss-verified by re-running its test suite
-before it counted in the ledger. Canonical v19 (Task 177 merge): app tests
-760/760, dashboard live QA 237/237, tools 134/134, SDK
-conformance Python 83/83 and JS 82/82, Dart 102/102, Go 104/104,
-PHP 106/106 and Ruby 107/107 (compile owed, see below), templates
-14/14 valid, browser click-through 35/35 + 44/44, claim check 0
-forbidden phrases in 122 docs, scanner clean incl.
+before it counted in the ledger. Canonical v36 (Task 313 merge,
+uncounted): app tests 1366/1366, dashboard live QA 239/239,
+tools 134/134, pilot 11/11, SDK conformance Python 83/83 and
+JS 82/82, Dart 126/126, Go 127/127, PHP 129/129 and Ruby
+120/120 (compile owed, see below), templates 58/58 valid,
+browser click-through 35/35 + 44/44 + 34/34, claim check 0
+forbidden phrases in 241 docs, scanner clean incl.
 `--no-exemptions`. The exact tagged tree's own full-suite result
 must replace these counts at tag time.
 
@@ -112,7 +117,12 @@ must replace these counts at tag time.
   change/logout-all, TOTP MFA with hashed recovery codes (admin
   reset needs step-up password; no recovery code survives a
   restore), and email/OTP via local outbox or owner-configured
-  SMTP (TLS verified, fail-closed). SMS OTP is not included; SMS
+  SMTP (TLS verified, fail-closed). Sensitive admin acts
+  (user creation, cross-owner/admin/never-expiring API keys,
+  backup restore/download, webhook scope changes, permission
+  widening, and similar) need the acting admin's own password
+  again (step-up), with a per-account guessing lockout; a stolen
+  session alone cannot do them. SMS OTP is not included; SMS
   costs money per message and waits for an owner-chosen provider.
 - **Database + table REST API.** Deny-by-default tables, owner
   filtering in the query layer (cross-owner access fails as
@@ -122,8 +132,10 @@ must replace these counts at tag time.
   never silently breaks required references; no cascade), a
   reference picker, CSV import (dry-run, formula refusal) and
   formula-safe CSV export, FTS5 trigram search that keeps Hindi
-  nukta distinct (किला and क़िला stay different), and indexed
-  Hindi-aware `search_hi`.
+  nukta distinct (किला and क़िला stay different), indexed
+  Hindi-aware `search_hi` with an honest byte-budget refusal
+  instead of a partial scan, and a table-data quota with
+  contributor accounting shown in the dashboard.
 - **File storage with an upload jail.** Magic-byte verification,
   renamed script/HTML/SVG rejected, quotas exact under races,
   traversal/zip-slip defences, streaming upload/download with a
@@ -161,18 +173,22 @@ must replace these counts at tag time.
   warning in Hindi first); where libsodium is absent, encryption
   is refused, never silently replaced with plaintext.
 - **SDKs.** JavaScript (zero dependency, browser + Node 18+) and
-  Python (stdlib only) at `0.2.0`, plus Dart and Go clients at
-  `0.1.0` — all conformance-tested against a live server for wire
-  shape. Honest limit: Dart/Go compile+run is NOT proven (no
-  Dart/Go toolchain on the build machine). Pairing: server
-  `0.3.0` with JS/Python SDKs `0.2.0`, Dart/Go `0.1.0`.
-- **Templates.** Ten examples — kirana dukaan, school, NGO,
-  school attendance, NGO donor register, clinic appointment,
-  coaching institute, salon, restaurant/dhaba, tailor — validated
-  against the real table API with real relations; seed data is
-  fake and labelled fake; sensitive columns are deliberately
-  absent.
-- **Hindi docs.** 24 Devanagari guides with live-verified
+  Python (stdlib only) at `0.2.0`, plus Dart, Go, PHP, and Ruby
+  clients at `0.1.0` — all conformance-tested against a live
+  server for wire shape, and all refuse redirects rather than
+  leaking credentials to a redirect target. Honest limit:
+  Dart/Go/PHP/Ruby compile+run is NOT proven (no such toolchain
+  on the build machine; CI compile jobs are prepared separately
+  and are not proof until a green run on the exact tree).
+  Pairing: server `0.3.0` with JS/Python SDKs `0.2.0`,
+  Dart/Go/PHP/Ruby `0.1.0`.
+- **Templates.** 58 India-shaped examples (kirana dukaan, school,
+  NGO, clinic, coaching, salon, restaurant/dhaba, tailor, and
+  many small-shop shapes) validated against the real table API
+  with real relations; seed data is fake and labelled fake;
+  sensitive columns are deliberately absent and the validator
+  rejects them.
+- **Hindi docs.** 48 Devanagari guides with live-verified
   commands and honest limits in each, plus a pilot pack
   (preparation only; no pilot has run, no outreach happened).
 - **HTTPS behind a reverse proxy** is supported with an opt-in
@@ -232,16 +248,17 @@ must replace these counts at tag time.
 3. **First-admin setup token is a key.** It prints on the local
    console once. Anyone with it during setup can become admin.
    Set up on a machine and network you control.
-4. **Two internal security audits exist and are public.** Wave 3
-   (Task 24: 20 findings, 0 critical, 4 high) — all closed or
-   honestly documented by Wave 7. Wave 9 Audit2 (Task 69:
-   0 critical, 2 high, 17 medium, 19 low, `docs/audits/AUDIT2.md`)
-   — H1 revoked-key rotation and H2 SSE hidden-column leak, plus
-   the mediums and 17 of 19 lows, were fixed in Wave 10 and
-   merged into the canonical tree in v7 (Task 81), carried into
-   the canonical tree. Wildcard-Host pinning remains partial
-   (warning + mitigation, documented in the audit fix report).
-5. **No outside audit, no certification.** Both audits were done
+4. **Ten internal security audits exist and are public**
+   (`docs/audits/`, Audit2–Audit10 plus the Wave 3 audit).
+   Audit10 (Task 323: 0 critical, 0 high, 7 medium, 14 low) is
+   **open** in this tree; fixes are Wave 42 Tasks 331-332.
+   Audit9 (Task 291: 0 critical, 0 high, 12 medium, 18 low) is
+   fully fixed in this tree (Mediums Tasks 299–301, Lows
+   Tasks 307–308); earlier audits' High/Medium/Low findings are
+   likewise fixed or honestly documented as partial in their
+   reports. An audit is a snapshot, not a guarantee: new code
+   can carry new findings.
+5. **No outside audit, no certification.** All audits were done
    inside the project. No compliance claim of any kind is made.
    Crypto uses vetted primitives only (`hashlib.scrypt`, `secrets`
    tokens, hashed sessions/keys, libsodium AEAD for encrypted
@@ -273,7 +290,7 @@ notes of the tree that actually ships it.
 - Run the test suites from a clean clone, offline, and compare
   with the counts recorded for the release tree in
   `CHANGELOG.md`.
-- Read both audits and the known-issues list above before
+- Read the audits and the known-issues list above before
   trusting it with anything.
 - Licence: MIT (code), CC BY 4.0 (docs). Runtime dependencies:
   Python's standard library, plus libsodium only if you use

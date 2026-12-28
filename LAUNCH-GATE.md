@@ -172,6 +172,12 @@ browser QA8, fuzzing round 5, Hindi guides 49-52, accessibility
 fixes, load v10) into this canonical v37 tree, appended Wave 40
 PASS 315-320 (Tasks 313 and 314 uncounted, no PASS entries), and
 synced ledger/board to 251/10,000 with Blocked: 1.
+Task 329 (Wave 42, uncounted routine merge) merged the Wave 41
+branches (Audit10 0C/0H/7M/14L, browser QA9, Hindi guides 53-56,
+FIFO timing-flake fix, load v11, release pack refresh) into this
+canonical v38 tree, appended Wave 41 PASS 323-328 (Tasks 321 and
+322 uncounted, no PASS entries), and synced ledger/board to
+257/10,000 with Blocked: 1. Audit10 findings are open here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -260,8 +266,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (251/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 313; Task 100
+- [x] Board block matches the ledger+books (257/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 329; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

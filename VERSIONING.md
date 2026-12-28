@@ -22,7 +22,7 @@ release pack finalised Task 176 (Wave 22) with tag gate in
 Nothing in this file creates a release. The repo is live at
 https://github.com/Kunal650/gharbase, but no version below has
 been tagged, released, or given to any user yet. Users: 0. Revenue: ₹0.
-Cost: ₹0. Board in this tree: 251/10,000 (Task 100 BLOCKED; after
+Cost: ₹0. Board in this tree: 257/10,000 (Task 100 BLOCKED; after
 Task 120 + Task 224 + Task 304 padding-audit de-counts) (generated, `public/BOARD.md`).
 
 ## The honest starting point
@@ -77,7 +77,7 @@ These labels exist in the code today. None was ever released.
 | `0.1.0` | Wave 2, Task 10 core server (`gharbase/__init__.py`) | Server skeleton + Hindi dashboard shell, modules still separate | No — internal only |
 | `0.2.0` | Wave 3, Task 17 integration, carried unchanged through Waves 4–5 branches | First integrated app: auth + tables + files + SSE + backup in one command | No — internal only |
 | SDK `0.1.0` | Wave 3, Tasks 19–20 (JS `package.json`, Python SDK) | First JS and Python SDKs, tested against mocks | No — internal only |
-| `0.3.0` | Wave 11, Task 83 label; canonical v17 tree (Task 161 merge), release pack Task 176 | First public-release label; JS/Python SDKs `0.2.0`, Dart/Go SDKs `0.1.0` (compile owed) | No — label only, `docs/TAG-CHECKLIST-v0.3.0.md` still gates any tag/release |
+| `0.3.0` | Wave 11, Task 83 label; canonical v17 tree (Task 161 merge), release pack Task 176, refreshed Task 328 on canonical v36 | First public-release label; JS/Python SDKs `0.2.0`, Dart/Go/PHP/Ruby SDKs `0.1.0` (compile owed) | No — label only, `docs/TAG-CHECKLIST-v0.3.0.md` still gates any tag/release |
 
 A real defect found while writing this policy: the app label stayed
 `0.2.0` while Waves 4–5 added rate limiting, audit log, API-key

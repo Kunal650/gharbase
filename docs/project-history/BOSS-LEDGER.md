@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **257 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **262 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -341,11 +341,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 326 | Platform engineer | Timing flake fix | wave41/task326-timing/ | PASS (timing flake fix) | 2026-12-28 |
 | 327 | QA engineer | Load v11 milestone | wave41/task327-load11/ | PASS (load v11, zero 5xx) | 2026-12-28 |
 | 328 | Platform engineer | Release pack refresh | wave41/task328-release/ | PASS (release pack refresh) | 2026-12-28 |
-| 329 | Merge engineer | Merge v38 (UNCOUNTED) | wave42/task329-merge-v38/ | RUNNING | 2026-12-28 |
-| 330 | QA engineer | Clean-clone v38 (UNCOUNTED) | wave42/task330-clean-clone/ | RUNNING | 2026-12-28 |
-| 331 | Security engineer | Audit10 data Mediums fix | wave42/task331-data-fix/ | RUNNING | 2026-12-28 |
-| 332 | Security engineer | Audit10 platform Mediums fix | wave42/task332-platform-fix/ | RUNNING | 2026-12-28 |
-| 333 | Auditor | Audit10 final re-audit | wave42/task333-final/ | RUNNING | 2026-12-28 |
-| 334 | Template engineer | 4 templates batch9 | wave42/task334-templates/ | RUNNING | 2026-12-28 |
-| 335 | Docs writer | Hindi guide 57-60 | wave42/task335-docs/ | RUNNING | 2026-12-28 |
-| 336 | QA engineer | Fuzzing round 6 | wave42/task336-fuzz6/ | RUNNING | 2026-12-28 |
+| 329 | Merge engineer | Merge v38 (UNCOUNTED) | wave42/task329-merge-v38/ | DONE-UNCOUNTED (canonical v38 board 257) | 2026-12-28 |
+| 330 | QA engineer | Clean-clone v38 (UNCOUNTED) | wave42/task330-clean-clone/ | DONE-UNCOUNTED (v37 39/39, 19/19) | 2026-12-28 |
+| 331 | Security engineer | Audit10 data Mediums fix | wave42/task331-data-fix/ | PASS (Audit10 data Mediums) | 2026-12-28 |
+| 332 | Security engineer | Audit10 platform Mediums fix | wave42/task332-platform-fix/ | PASS (Audit10 platform Mediums) | 2026-12-28 |
+| 333 | Auditor | Audit10 final re-audit | wave42/task333-final/ | DONE-UNCOUNTED (snapshot, branches unverified) | 2026-12-28 |
+| 334 | Template engineer | 4 templates batch9 | wave42/task334-templates/ | PASS (62 templates) | 2026-12-28 |
+| 335 | Docs writer | Hindi guide 57-60 | wave42/task335-docs/ | PASS (Hindi guides 57-60) | 2026-12-28 |
+| 336 | QA engineer | Fuzzing round 6 | wave42/task336-fuzz6/ | PASS (fuzz6, 2 fixed) | 2026-12-28 |
+| 337 | Merge engineer | Merge v39 (UNCOUNTED) | wave43/task337-merge-v39/ | RUNNING | 2026-12-28 |
+| 338 | QA engineer | Clean-clone v39 (UNCOUNTED) | wave43/task338-clean-clone/ | RUNNING | 2026-12-28 |
+| 339 | Security engineer | Audit10 Lows batch | wave43/task339-lows/ | RUNNING | 2026-12-28 |
+| 340 | Auditor | Audit10 final re-audit | wave43/task340-final/ | RUNNING | 2026-12-28 |
+| 341 | Docs writer | Hindi guide 61-64 | wave43/task341-docs/ | RUNNING | 2026-12-28 |
+| 342 | QA engineer | Browser QA10 | wave43/task342-browser10/ | RUNNING | 2026-12-28 |
+| 343 | QA engineer | Load v12 milestone | wave43/task343-load12/ | RUNNING | 2026-12-28 |
+| 344 | QA engineer | Fuzzing round 7 | wave43/task344-fuzz7/ | RUNNING | 2026-12-28 |

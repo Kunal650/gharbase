@@ -1616,6 +1616,15 @@ def verified_public_doc(public_dir: str | Path | None,
     if filename not in PUBLIC_DOC_FILENAMES:
         return None
     base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    # Task 326: read the doc file FIRST. A symlink/FIFO/oversized/
+    # missing doc is refused by lstat alone, without paying the
+    # full ledger fold + regeneration -- refusal latency must not
+    # grow with ledger size (the old order made the FIFO timing
+    # test flake as entries accumulated). Served bytes are still
+    # required to be byte-identical to a fresh regeneration below.
+    data = _read_public_doc_file(base / filename)
+    if data is None:
+        return None
     key = _content_key(base, filename)
     if key is not None:
         with _VERIFIED_DOC_CACHE_LOCK:
@@ -1627,8 +1636,7 @@ def verified_public_doc(public_dir: str | Path | None,
     except (BoardSourceError, OSError, KeyError, TypeError,
             ValueError, RecursionError):
         return None
-    data = _read_public_doc_file(base / filename)
-    if data is None or data != expected:
+    if data != expected:
         return None
     if key is not None:
         with _VERIFIED_DOC_CACHE_LOCK:

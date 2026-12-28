@@ -1,0 +1,460 @@
+{
+  "task": 327,
+  "label": "canonical-v36-repeat",
+  "repo": "./repo",
+  "machine": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpus_visible": 4,
+    "loadavg_at_start": [
+      17.08,
+      10.6,
+      6.9
+    ],
+    "note": "shared VM, generator+server one process; absolutes not quotable"
+  },
+  "seed_rows": 6000,
+  "big_rows": 400,
+  "settings": {
+    "scrypt": "test params (setup/step-up verify)",
+    "rates": "api/search_hi/credential_change raised in-process so 429s isolate per-account step-up lockout, not route bucket (disclosed)",
+    "seed": "TableAPI.insert_many direct",
+    "quota": "owner row cap lowered in-process for race phase only",
+    "background_jobs": "not started"
+  },
+  "phases": {
+    "seed_items": {
+      "rows": 6000,
+      "wall_s": 10.786
+    },
+    "db_size_mb": 25.93,
+    "proc_after_seed": {
+      "rss_mb": 41.0,
+      "threads": 3,
+      "open_fds": 33
+    },
+    "usage_after_seed": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      }
+    },
+    "search_totals": {
+      "search_hi_kitab": {
+        "status": 200,
+        "total": 1200
+      },
+      "search_hi_small_fallback": {
+        "status": 200,
+        "total": 100
+      },
+      "contains_kitab": {
+        "status": 200,
+        "total": 600
+      }
+    },
+    "search_hi_indexed_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.53,
+      "rps": 18.9,
+      "p50_ms": 16.41,
+      "p95_ms": 112.77,
+      "max_ms": 112.77
+    },
+    "contains_single": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.166,
+      "rps": 60.4,
+      "p50_ms": 6.7,
+      "p95_ms": 60.38,
+      "max_ms": 60.38
+    },
+    "search_hi_fallback_under_single": {
+      "requests": 5,
+      "ok": 5,
+      "statuses": {
+        "200": 5
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.02,
+      "rps": 244.6,
+      "p50_ms": 3.59,
+      "p95_ms": 4.82,
+      "max_ms": 4.82
+    },
+    "search_hi_fallback_over_single": {
+      "requests": 10,
+      "ok": 0,
+      "statuses": {
+        "400": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.397,
+      "rps": 25.2,
+      "p50_ms": 14.02,
+      "p95_ms": 97.25,
+      "max_ms": 97.25
+    },
+    "fallback_over_probe": {
+      "status": 400,
+      "code": "validation"
+    },
+    "search_hi_indexed_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.901,
+      "rps": 34.5,
+      "p50_ms": 598.3,
+      "p95_ms": 1275.09,
+      "max_ms": 1768.25
+    },
+    "contains_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.894,
+      "rps": 52.8,
+      "p50_ms": 284.06,
+      "p95_ms": 1081.37,
+      "max_ms": 1198.57
+    },
+    "search_hi_fallback_refusal_25": {
+      "requests": 100,
+      "ok": 0,
+      "statuses": {
+        "400": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.483,
+      "rps": 67.4,
+      "p50_ms": 195.33,
+      "p95_ms": 701.22,
+      "max_ms": 986.86
+    },
+    "scan_budget_identical50_probe": {
+      "status": 200,
+      "total": 400,
+      "elapsed_ms": 104.1
+    },
+    "scan_budget_distinct10_probe": {
+      "status": 200,
+      "total": 0,
+      "elapsed_ms": 213.23
+    },
+    "scan_budget_distinct50_probe": {
+      "status": 400,
+      "code": "validation",
+      "elapsed_ms": 2.22
+    },
+    "scan_budget_refusal_25": {
+      "requests": 100,
+      "ok": 0,
+      "statuses": {
+        "400": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.985,
+      "rps": 101.6,
+      "p50_ms": 90.73,
+      "p95_ms": 517.3,
+      "max_ms": 603.98
+    },
+    "quota_endpoint_25": {
+      "requests": 100,
+      "ok": 100,
+      "statuses": {
+        "200": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.592,
+      "rps": 168.8,
+      "p50_ms": 12.75,
+      "p95_ms": 323.09,
+      "max_ms": 416.97
+    },
+    "quota_writers_25": {
+      "requests": 500,
+      "ok": 500,
+      "statuses": {
+        "201": 500
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 3.812,
+      "rps": 131.2,
+      "p50_ms": 127.22,
+      "p95_ms": 406.79,
+      "max_ms": 682.15
+    },
+    "usage_after_writers": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 500,
+        "accounted_bytes": 264800
+      }
+    },
+    "quota_cap_attr": "max_owner_rows",
+    "quota_row_race_25x10_cap50": {
+      "requests": 250,
+      "ok": 50,
+      "statuses": {
+        "201": 50,
+        "413": 200
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.997,
+      "rps": 125.2,
+      "p50_ms": 121.81,
+      "p95_ms": 471.52,
+      "max_ms": 775.53
+    },
+    "usage_after_quota_race": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 550,
+        "accounted_bytes": 290848
+      }
+    },
+    "stepup_correct_10x2": {
+      "requests": 20,
+      "ok": 20,
+      "statuses": {
+        "201": 20
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 2.481,
+      "rps": 8.1,
+      "p50_ms": 915.84,
+      "p95_ms": 1698.21,
+      "max_ms": 1830.7
+    },
+    "ext_webhook_create_10": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "201": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 1.098,
+      "rps": 9.1,
+      "p50_ms": 495.2,
+      "p95_ms": 1026.13,
+      "max_ms": 1026.13
+    },
+    "ext_webhooks_created": 10,
+    "ext_webhook_rotate_10": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.607,
+      "rps": 16.5,
+      "p50_ms": 383.25,
+      "p95_ms": 576.99,
+      "max_ms": 576.99
+    },
+    "ext_audit_export_10": {
+      "requests": 10,
+      "ok": 10,
+      "statuses": {
+        "200": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.614,
+      "rps": 16.3,
+      "p50_ms": 305.97,
+      "p95_ms": 596.56,
+      "max_ms": 596.56
+    },
+    "ext_deactivate_activate": {
+      "deactivate": 200,
+      "activate": 200
+    },
+    "ext_wrong_proofs_5": [
+      [
+        401,
+        "step_up_failed"
+      ],
+      [
+        401,
+        "step_up_failed"
+      ],
+      [
+        401,
+        "step_up_failed"
+      ],
+      [
+        401,
+        "step_up_failed"
+      ],
+      [
+        401,
+        "step_up_failed"
+      ]
+    ],
+    "ext_webhooks_after_wrong": 10,
+    "ext_correct_clears": {
+      "status": 200
+    },
+    "ext_webhook_delete_5": {
+      "requests": 5,
+      "ok": 5,
+      "statuses": {
+        "200": 5
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.304,
+      "rps": 16.4,
+      "p50_ms": 94.56,
+      "p95_ms": 296.27,
+      "max_ms": 296.27
+    },
+    "ext_webhooks_final": 5,
+    "stepup_wrong_burst_25x2": {
+      "requests": 50,
+      "ok": 0,
+      "statuses": {
+        "429": 40,
+        "401": 10
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 0.91,
+      "rps": 54.9,
+      "p50_ms": 73.64,
+      "p95_ms": 600.46,
+      "max_ms": 719.8
+    },
+    "stepup_correct_while_locked": {
+      "status": 429,
+      "code": "rate_limited",
+      "retry_after": "61",
+      "elapsed_ms": 4.59
+    },
+    "stepup_wrong_while_locked": {
+      "status": 429,
+      "code": "rate_limited",
+      "retry_after": "61",
+      "elapsed_ms": 1.06
+    },
+    "session_alive_while_locked": {
+      "status": 200
+    },
+    "users_after": {
+      "status": 200,
+      "count": 21
+    },
+    "login_while_stepup_locked": {
+      "status": 200,
+      "code": null,
+      "elapsed_ms": 189.38
+    },
+    "mixed_25x12": {
+      "requests": 300,
+      "ok": 300,
+      "statuses": {
+        "200": 200,
+        "201": 100
+      },
+      "error_count": 0,
+      "errors": [],
+      "wall_s": 5.094,
+      "rps": 58.9,
+      "p50_ms": 316.12,
+      "p95_ms": 813.24,
+      "max_ms": 1500.55
+    },
+    "usage_final": {
+      "big_notes": {
+        "rows": 400,
+        "accounted_bytes": 26598400
+      },
+      "items": {
+        "rows": 6000,
+        "accounted_bytes": 5529600
+      },
+      "small_notes": {
+        "rows": 100,
+        "accounted_bytes": 771200
+      },
+      "writes": {
+        "rows": 650,
+        "accounted_bytes": 347808
+      }
+    },
+    "proc_final": {
+      "rss_mb": 194.8,
+      "threads": 16,
+      "open_fds": 75
+    }
+  },
+  "totals": {
+    "phased_requests": 1690,
+    "errors": 0,
+    "five_xx": 0
+  }
+}

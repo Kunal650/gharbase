@@ -55,14 +55,32 @@ class Audit4BoardTask180(unittest.TestCase):
         self.assertIsNone(self.app.public_doc("LEDGER.md"))
 
     def test_m3_fifo_and_oversized_doc_refused_fast(self):
-        (self.pub / "BOARD.md").unlink()
-        os.mkfifo(self.pub / "BOARD.md")
-        start = time.time()
-        self.assertIsNone(self.app.public_doc("BOARD.md"))
-        self.assertLess(time.time() - start, 2.0)
-        (self.pub / "BOARD.md").unlink()
-        (self.pub / "BOARD.md").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
-        self.assertIsNone(self.app.public_doc("BOARD.md"))
+        # Task 326: refusal must not pay the ledger fold at all --
+        # prove it deterministically by making regeneration explode
+        # if it is reached, instead of relying on wall-clock alone
+        # (which flaked as the ledger grew).
+        import gharbase.board as board_mod
+        real_regen = board_mod.regenerate_public_docs
+
+        def forbidden_regen(*args, **kwargs):
+            raise AssertionError(
+                "regeneration reached for a refused doc file")
+
+        board_mod.regenerate_public_docs = forbidden_regen
+        try:
+            (self.pub / "BOARD.md").unlink()
+            os.mkfifo(self.pub / "BOARD.md")
+            start = time.time()
+            self.assertIsNone(self.app.public_doc("BOARD.md"))
+            self.assertLess(time.time() - start, 2.0)
+            (self.pub / "BOARD.md").unlink()
+            (self.pub / "BOARD.md").write_bytes(
+                b"x" * (8 * 1024 * 1024 + 1))
+            start = time.time()
+            self.assertIsNone(self.app.public_doc("BOARD.md"))
+            self.assertLess(time.time() - start, 2.0)
+        finally:
+            board_mod.regenerate_public_docs = real_regen
 
     def test_m4_anchor_tamper_and_same_size_swap_rebuild(self):
         self.assertEqual(self.app.board()["status"], "ok")

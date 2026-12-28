@@ -22,6 +22,66 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 41 — release pack refresh (Task 328, 2026-12-28)
+
+### Changed
+- v0.3.0 release pack synced from canonical v19/v21-era wording
+  to canonical v36 truth (board 245/10,000, 0 users, ₹0/₹0,
+  Blocked 1, Rejected 17): release-notes suite counts, six SDKs
+  (Dart/Go/PHP/Ruby compile owed), 58 templates, 48 Hindi guides,
+  nine audits with Audit9 fully fixed, gate 17/24 BLOCKED,
+  history scan 27/27 clean; tag checklist and VERSIONING table
+  refreshed. Docs only. **No tag, no release, nothing published.**
+
+## Wave 41 — Load v11 milestone (Task 327, 2026-12-28)
+
+### Changed
+- Load v11 on canonical v36 (`tools/load-v11/`): 1,690 phased
+  requests per run (full + repeat), 0 errors, zero 5xx;
+  search/quota totals exact; aggregate scan budget and extended
+  step-up shapes proven under load; shared step-up lockout exact
+  (50 concurrent wrong guesses admit 10 x 401 + 40 x 429).
+  Shared-VM absolutes are not quotable.
+
+## Wave 41 — FIFO timing flake fix (Task 326, 2026-12-28)
+
+### Fixed
+- `verified_public_doc` now reads the doc file before regenerating:
+  a symlink/FIFO/oversized/missing public doc is refused by lstat
+  alone instead of after a full ledger fold, so refusal latency no
+  longer grows with ledger size. Served bytes must still be
+  byte-identical to a fresh regeneration; no check weakened. The
+  Audit4 M3 test now proves regeneration is never reached for a
+  refused doc, instead of relying on wall-clock alone.
+
+## Wave 41 — Hindi guides 53-56 (Task 325, 2026-12-28)
+
+### Added
+- Hindi guides 53-56: Audit9 closure (30/30 fixes canonical
+  v36), accessibility fixes (canonical since v37),
+  SDK compile CI (canonical since v37, CI proof pending), pilot
+  next steps (not started, users 0). Claim check clean.
+
+## Wave 41 — Browser QA9 accessibility surface (Task 324, 2026-12-28)
+
+### Changed
+- Browser QA9 (`tools/browser-qa/qa_browser9.py`): Phase A
+  pristine v36 baseline 40/40, Phase B merge preview with the
+  Task 319 accessibility fixes 42/42 in real Chromium (dialog
+  accessible name/label/localised OK, focus return on
+  Escape/cancel/wrong-submit, preview focus, live-region trim,
+  progress-bar valuetext). No product bug found in Phase B;
+  real phone/screen-reader still owed, no WCAG claim.
+
+## Wave 41 — Audit10 (Task 323, 2026-12-28)
+
+### Security
+- Audit10 on canonical v36 (`docs/audits/AUDIT10.md`):
+  0 Critical / 0 High / 7 Medium / 14 Low. Findings are
+  **open** in canonical v38; fixes are Wave 42 Tasks 331-332.
+  Audits 1-9 are fully fixed in canonical and were not
+  re-reported.
+
 ## Wave 40 — Load v10 milestone (Task 320, 2026-12-28)
 
 ### Changed

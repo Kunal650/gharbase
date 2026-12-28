@@ -1,7 +1,9 @@
 # v0.3.0 tag checklist — DO NOT TAG YET
 
-Prepared 2026-12-27 (Task 176, Wave 22); board refreshed at
-canonical v21 merge Task 193 (board 168/10,000 · 0 users · Revenue ₹0 · Cost ₹0 · Blocked 1).
+Prepared 2026-12-27 (Task 176, Wave 22); refreshed 2026-12-28
+(Task 328, Wave 41; synced at Task 329 merge) on canonical v38 (board 257/10,000 · 0 users ·
+Revenue ₹0 · Cost ₹0 · Blocked 1 · Rejected 17, after padding-audit
+de-counts).
 **No tag and no GitHub Release were created by this task.**
 This checklist is the gate the boss/owner runs at tag time;
 every box must be honestly ticked on the exact tree being tagged,
@@ -38,22 +40,25 @@ otherwise the ledger records BLOCKED and no tag is made.
       numbers in release notes refreshed from generated
       `public/BOARD.md` (never hand-typed).
 - [ ] Secret/PII scanner clean incl. `--no-exemptions` on tracked
-      files; formal git-history secret scan recorded.
+      files on the exact tagged tree (formal git-history scan is
+      recorded: 27/27 commits clean, Task 295; re-scan any commits
+      added since).
 - [ ] Forbidden-claims check 0 hits on the whole tree.
 - [ ] GitHub Actions green on the exact commit to be tagged
       (an earlier green run on an older tree does not count).
 - [ ] Version labels single-source: app `0.3.0`
       (`gharbase/__init__.py`), JS/Python SDKs `0.2.0`,
-      Dart/Go SDKs `0.1.0` (compile owed — stated in notes).
+      Dart/Go/PHP/Ruby SDKs `0.1.0` (compile owed — stated in notes).
 
 ## Honesty gates
 
 - [ ] Task 100 public MVP demo gate re-run; it is BLOCKED
-      (10/24 criteria at last run) until criteria actually pass.
+      (17/24 criteria at Task 295) until criteria actually pass.
       A v0.3.0 tag must not imply the gate passed if it has not.
 - [ ] Real-phone and screen-reader tests done, or their absence
       stated plainly in the release notes.
-- [ ] Dart/Go compile+run on real toolchains, or stated as owed.
+- [ ] Dart/Go/PHP/Ruby compile+run on real toolchains (a green CI
+      compile run on the exact tagged tree counts), or stated as owed.
 - [ ] Launch decision recorded as a new decision-log entry.
 - [ ] Known issues / limits section current (plain backup not
       encrypted, single process/machine, no pilot yet, users 0).

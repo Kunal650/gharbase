@@ -74,6 +74,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [50-accessibility.md](50-accessibility.md) | सबके लिए इस्तेमाल — क्या बना है, phone/screen-reader जाँच बाकी |
 | [51-pilot-sahamati.md](51-pilot-sahamati.md) | Pilot की सहमति — काग़ज़ पहले, संवेदनशील data नहीं |
 | [52-audit9-pardarshita.md](52-audit9-pardarshita.md) | नौवीं सुरक्षा जाँच (Audit9) — क्या मिला, क्या बाकी है |
+| [53-audit9-band.md](53-audit9-band.md) | नौवीं सुरक्षा जाँच बंद — 30 इलाज canonical v36 में |
+| [54-accessibility-sudhaar.md](54-accessibility-sudhaar.md) | Accessibility सुधार — dialog focus, screen-reader घोषणा |
+| [55-sdk-ci.md](55-sdk-ci.md) | SDK compile CI — Dart/Go/PHP/Ruby की असली जाँच का रास्ता |
+| [56-pilot-agla-kadam.md](56-pilot-agla-kadam.md) | Pilot का अगला कदम — तैयारी पूरी, शुरुआत बाकी, users 0 |
 
 ## भाषा और ईमानदारी का नियम
 

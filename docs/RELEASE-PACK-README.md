@@ -76,3 +76,18 @@ GitHub Release, nothing published by this task.** Open gates:
 IP India check, contact/conduct emails, boss clean-clone of the
 final tree, phone/screen-reader tests, Task 100 re-run, launch
 decision.
+
+## Update (Task 328, Wave 41) — release pack refresh
+
+On canonical v36 (board 245/10,000 · 0 users · ₹0/₹0 · Blocked 1 ·
+Rejected 17 after padding-audit de-counts): release notes synced
+to current truth (nine audits, Audit9 fully fixed; gate 17/24
+BLOCKED at Task 295; history scan 27/27 clean; six SDKs,
+Dart/Go/PHP/Ruby compile owed; 58 templates; 48 Hindi guides;
+v36 suite counts), tag checklist refreshed (history-scan box
+ticked with evidence, exact-tree CI/clean-clone still owed),
+VERSIONING table synced. **No tag, no GitHub Release, nothing
+published or pushed by this task.** Open gates unchanged: IP
+India check, contact/conduct emails, boss clean-clone of the
+final tree, phone/screen-reader tests, Task 100 re-run, launch
+decision.
