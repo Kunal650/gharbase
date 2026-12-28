@@ -153,7 +153,8 @@ class L2AggregateScanBudget(unittest.TestCase):
                 "plain": "kitab " + "x" * 1000}, RAM)
             self.row_ids.append(row["id"])
         # Visible bytes per column for RAM: 5 * 1006 = 5030;
-        # Audit11 data-M2 substring charge weighs 4x = 20120.
+        # Audit11 data-M2 substring charge weighs 4x = 20120,
+        # plus Audit12 data-M2 per-row term 5 * 128 = 640.
 
     def tearDown(self):
         ta.MAX_AGGREGATE_SCAN_BYTES = self.old
@@ -185,10 +186,11 @@ class L2AggregateScanBudget(unittest.TestCase):
                   [("plain", "search", "kitab xxxx")])
 
     def test_mixed_contains_and_search_hi_fallback(self):
-        # Fallback search_hi charges 32x visible bytes:
-        # 5030 * 32 = 160960. Budget fits it alone, not plus
-        # two contains scans (2 * 5030 * 4 substring weight).
-        ta.MAX_AGGREGATE_SCAN_BYTES = 165000
+        # Fallback search_hi charges 32x visible bytes plus
+        # the per-row term: 5030 * 32 + 5 * 1024 = 166080.
+        # Budget fits it alone, not plus two contains scans
+        # (2 * (5030 * 4 + 5 * 128) with substring weight/rows).
+        ta.MAX_AGGREGATE_SCAN_BYTES = 171000
         self.assertEqual(
             total(self.api, RAM,
                   [("plain", "search_hi", "kitab")]), 5)
@@ -232,8 +234,8 @@ class L2AggregateScanBudget(unittest.TestCase):
         self.assertEqual(
             total(self.api, RAM, [("plain", "contains", "kitab")]), 5)
         # An id equality narrows the scan to one row's bytes
-        # (2 columns x 1006 x 4 weight = 8048, not the full
-        # 5030 per column).
+        # (2 columns x (1006 x 4 weight + 128 row term) = 8304,
+        # not the full 5030 per column).
         ta.MAX_AGGREGATE_SCAN_BYTES = 9000
         self.assertEqual(
             total(self.api, RAM, [

@@ -206,7 +206,8 @@ class ScanBudgetWeightsM2(unittest.TestCase):
         for _ in range(5):
             self.api.insert(
                 "notes", {"plain": "kitab " + "x" * 1000}, RAM)
-        # Visible bytes 5030; substring charge 5030 x 4 = 20120.
+        # Visible bytes 5030; substring charge 5030 x 4 plus
+        # Audit12 per-row term 5 x 128 = 20760.
         self.old = ta.MAX_AGGREGATE_SCAN_BYTES
         self.addCleanup(
             setattr, ta, "MAX_AGGREGATE_SCAN_BYTES", self.old)
@@ -221,8 +222,8 @@ class ScanBudgetWeightsM2(unittest.TestCase):
         ta.MAX_AGGREGATE_SCAN_BYTES = 6000
         with self.assertRaises(ValidationError) as ctx:
             self.total([("plain", "contains", "kitab")])
-        self.assertIn("20120 scan bytes", str(ctx.exception))
-        ta.MAX_AGGREGATE_SCAN_BYTES = 20120
+        self.assertIn("20760 scan bytes", str(ctx.exception))
+        ta.MAX_AGGREGATE_SCAN_BYTES = 20760
         self.assertEqual(
             self.total([("plain", "contains", "kitab")]), 5)
 

@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 294 / 10,000 (2.94%)
+Tasks passed: 300 / 10,000 (3%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -261,13 +261,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(294/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
+(300/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v42 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v44 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -396,7 +396,7 @@ pushed repo).
   16 Low, Mediums fixed Tasks 356-357 and Lows fixed Task 364,
   see `docs/audits/AUDIT11.md`; and
   Wave 47 Task 373 Audit12: 0 Critical / 0 High / 6 Medium /
-  18 Low, findings open, see `docs/audits/AUDIT12.md`). None is an external audit. This is
+  18 Low, Mediums fixed Tasks 381-382, Lows open, see `docs/audits/AUDIT12.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

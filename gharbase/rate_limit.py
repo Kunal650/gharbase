@@ -142,7 +142,16 @@ PRESETS: dict[str, Rule] = {
     # Task 92: second-step MFA code guesses, per IP. On top of the
     # per-challenge attempt cap in auth (burned challenge = fresh
     # password login required).
-    "mfa": Rule(limit=10, window_seconds=10 * 60),            # TOTP/recovery code attempts
+    "mfa": Rule(limit=10, window_seconds=10 * 60),            # TOTP/recovery code attempts (live challenge, per user + IP-user)
+    # Audit12 M2: junk/expired/wrong-IP MFA challenges spend this
+    # separate per-IP probing bucket, never the live-challenge
+    # "mfa" budget -- a NAT-mate cannot burn a victim's second step
+    # with unauthenticated junk (mirrors setup_junk isolation).
+    "mfa_junk": Rule(limit=30, window_seconds=60),            # junk MFA challenge probes, per IP
+    # Audit12 M3: authenticated admin-gate / CSRF refusals spend a
+    # per-user failure bucket (charged only on refusal, so a valid
+    # caller is never locked out by someone else's probing).
+    "authz_failure": Rule(limit=30, window_seconds=60),       # authenticated 403/CSRF failures, per user + IP-user
     "csv_import": Rule(limit=30, window_seconds=60 * 60),  # CSV preview+import, per user + IP (Task 95)
     "csv_export": Rule(limit=30, window_seconds=60 * 60),  # CSV download, per user + IP (Task 103)
     "webhook_manage": Rule(limit=30, window_seconds=60),  # webhook create/update/test, per user + IP (Task 117)

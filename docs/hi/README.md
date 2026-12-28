@@ -102,6 +102,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [78-sdk-ci-ruby-ilaaj.md](78-sdk-ci-ruby-ilaaj.md) | SDK compile CI — Ruby इलाज canonical, हरा सबूत बाकी |
 | [79-templates-70.md](79-templates-70.md) | Templates 70 canonical, अब 74 — चार नए, customer data की मनाही वही |
 | [80-pilot-sthiti.md](80-pilot-sthiti.md) | Pilot की हालत — तैयारी आगे, शुरुआत बाकी, users 0 |
+| [81-audit12-pardarshita.md](81-audit12-pardarshita.md) | बारहवीं सुरक्षा जाँच — 0C/0H/6M/18L, Medium canonical, Low बाकी |
+| [82-sdk-ci-ruby-ilaaj.md](82-sdk-ci-ruby-ilaaj.md) | SDK compile CI — Ruby इलाज canonical, हरी run ही सबूत |
+| [83-templates-74.md](83-templates-74.md) | Templates 74 canonical — customer data की मनाही वही |
+| [84-pilot-sthiti.md](84-pilot-sthiti.md) | Pilot की हालत — काग़ज़ तैयार, शुरुआत बाकी, users 0 |
 
 ## भाषा और ईमानदारी का नियम
 

@@ -299,10 +299,20 @@ _RELS_ENTRY_RE = re.compile(r"(^|/)_rels/[^/]+\.rels$")
 # optional in both the tag and attribute spellings; the
 # lookbehind keeps a longer attribute name ending in Type /
 # TargetMode from matching.
+# Audit12 data-M1: an XML namespace prefix is an NCName, whose
+# NameChars include U+00B7 and combining marks (U+0300..) that
+# [\w.-] excludes -- <r\u00b7x:Relationship> is well-formed XML
+# Word/Excel resolve, and it evaded the Audit11 walk. A prefix
+# cannot contain whitespace, <, >, /, = or quotes (those end the
+# name), so the class below accepts every valid NCName prefix
+# (and a few invalid spellings, refused fail-closed) without
+# ever crossing a tag/attribute boundary.
+_XML_PREFIX = r"[^\s<>/=:'\"]+"
 _REL_START_RE = re.compile(
-    r"<(?:[\w.-]+:)?Relationship\b", re.IGNORECASE)
+    r"<(?:" + _XML_PREFIX + r":)?Relationship\b", re.IGNORECASE)
 _REL_ATTR_RE = re.compile(
-    r"""(?<![\w.-])(?:[\w.-]+:)?(Type|TargetMode)\s*=\s*["']([^"']*)["']""",
+    r"""(?<![\w.-])(?:""" + _XML_PREFIX +
+    r""":)?(Type|TargetMode)\s*=\s*["']([^"']*)["']""",
     re.IGNORECASE)
 _MAX_RELS_BYTES = 256 * 1024
 # Audit9 data-M4: the old <Relationship\b[^>]*> findall was
@@ -331,7 +341,7 @@ _OOXML_XML_PART_RE = re.compile(
 # defined-name) or a field instruction (Word), plus fldChar field
 # boundaries and altChunk imports. Optional namespace prefix.
 _OOXML_CONTENT_TAG_RE = re.compile(
-    r"<(?:[\w.-]+:)?(instrText|fldSimple|fldChar|altChunk|f|"
+    r"<(?:" + _XML_PREFIX + r":)?(instrText|fldSimple|fldChar|altChunk|f|"
     r"formula1|formula2|formula|definedName|"
     r"calculatedColumnFormula|totalsRowFormula)\b",
     re.IGNORECASE)
@@ -605,7 +615,8 @@ def _ooxml_xml_has_active(text: str) -> bool:
         close_re = _OOXML_CLOSE_RES.get(name)
         if close_re is None:
             close_re = re.compile(
-                r"</(?:[\w.-]+:)?" + re.escape(name) + r"\s*>",
+                r"</(?:" + _XML_PREFIX + r":)?" + re.escape(name)
+                + r"\s*>",
                 re.IGNORECASE)
             _OOXML_CLOSE_RES[name] = close_re
         close = close_re.search(
@@ -1450,12 +1461,18 @@ class UploadJail:
     # the same lead junk cell_is_formula strips. +/- cells are
     # captured to the next delimiter and judged by the shared
     # predicate, so signed numbers stay allowed.
-    _CSV_FORMULA_RE = re.compile(
+    _CSV_FORMULA_PATTERN = (
         r"(?:^|[,;\t|])[\"']?"
         r"[ \x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\u00ad"
         r"\u00a0\u1680\u2000-\u200f\u2028\u2029\u202a-\u202f"
         r"\u205f\u2060-\u2064\u2066-\u2069\u3000]*[\"']?"
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")
+    _CSV_FORMULA_RE = re.compile(_CSV_FORMULA_PATTERN)
+    # Audit12 data-M3: multiline twin for the inner-zip bulk
+    # fast path (one regex pass over a chunk of complete lines
+    # instead of one Python call per short line).
+    _CSV_FORMULA_RE_ML = re.compile(
+        _CSV_FORMULA_PATTERN, re.MULTILINE)
     _CSV_HUGE_CELL_RE = re.compile(r"[^,;\t|\r\n]{131073,}")
     # Audit10 data-M2: indexes for the linear _suppress_safe_quoted.
     _QUOTE_RUN_RE = re.compile(r'"+')
@@ -1653,9 +1670,12 @@ class UploadJail:
                 "CSV contains a spreadsheet formula cell "
                 "(=, +, -, @, |); formula injection is not allowed")
 
-    _TXT_FORMULA_RE = re.compile(
+    _TXT_FORMULA_PATTERN = (
         r'(?:^|[,;\t|])["\']?[ \t\r\x0c\x0b\ufeff\u00ad'
         r'\u200b-\u200f\u202a-\u202e]*([=@|])')
+    _TXT_FORMULA_RE = re.compile(_TXT_FORMULA_PATTERN)
+    _TXT_FORMULA_RE_ML = re.compile(
+        _TXT_FORMULA_PATTERN, re.MULTILINE)
 
     @staticmethod
     def _txt_stream_has_formula(open_text) -> bool:
@@ -1765,16 +1785,27 @@ class UploadJail:
         """Decode a .rels part honouring its XML encoding
         (Audit10 data-M3): a UTF-16 part (valid XML, declared in
         the prolog) decoded as UTF-8-with-replacement hid every
-        tag from the walk. BOM or the <?xml null-byte pattern
+        tag from the walk. BOM or the leading-"<" null-byte
+        pattern (with or without a prolog, Audit12 data-M1)
         selects UTF-16/32; anything else is UTF-8 with
         replacement, as before. None = undecodable, refuse."""
         if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
             encoding = "utf-32"
         elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
             encoding = "utf-16"
-        elif raw.startswith(b"<\x00?\x00"):
+        elif raw.startswith(b"<\x00\x00\x00"):
+            encoding = "utf-32-le"
+        elif raw.startswith(b"\x00\x00\x00<"):
+            encoding = "utf-32-be"
+        elif raw.startswith(b"<\x00"):
+            # Audit12 data-M1: UTF-16LE without BOM *and* without
+            # an XML prolog is still autodetected as UTF-16 by
+            # XML readers (the "<\0" pattern); the old check
+            # required the "<?xml" null pattern, so a prolog-less
+            # UTF-16 .rels decoded as UTF-8 replacement text and
+            # hid every tag. Same for BE below.
             encoding = "utf-16-le"
-        elif raw.startswith(b"\x00<\x00?"):
+        elif raw.startswith(b"\x00<"):
             encoding = "utf-16-be"
         else:
             return raw.decode("utf-8", errors="replace")
@@ -1944,6 +1975,26 @@ class UploadJail:
                 f"truncated PDF inside archive (no %%EOF): "
                 f"{entry.filename!r}")
 
+    @staticmethod
+    def _bulk_text_verdict(complete: str,
+                           formula_kind: str) -> Optional[str]:
+        """Audit12 data-M3 bulk twin of the per-line checks for
+        a run of complete lines with no quotes (txt: also no
+        tabs). Semantics identical to _csv_line_check /
+        _txt_line_check on each line; see _inner_text_verdict."""
+        if formula_kind == "csv":
+            for match in UploadJail._CSV_FORMULA_RE_ML.finditer(
+                    complete):
+                cell = match.group(1)
+                if cell[0] in "=@|" or cell_is_formula(cell):
+                    return "formula"
+            if UploadJail._CSV_HUGE_CELL_RE.search(complete):
+                return "too_large"
+            return None
+        if UploadJail._TXT_FORMULA_RE_ML.search(complete):
+            return "formula"
+        return None
+
     def _inner_text_verdict(self, archive, entry,
                             formula_kind: str) -> Optional[str]:
         """Audit9 data-L3: one streaming pass over a text-shaped
@@ -1956,7 +2007,7 @@ class UploadJail:
         placeholder is not an empty upload)."""
         decoder = codecs.getincrementaldecoder("utf-8-sig")()
         active_tail = ""
-        pending = ""
+        pending_parts: list[str] = []
         in_quote = False
         first = True
 
@@ -1991,12 +2042,41 @@ class UploadJail:
                     if _text_has_active(window):
                         return "active"
                     active_tail = window[-_MAX_ACTIVE_TAG_CHARS:]
-                    pending += text
-                    while "\n" in pending:
-                        line, pending = pending.split("\n", 1)
-                        verdict = check_line(line + "\n")
-                        if verdict is not None:
-                            return verdict
+                    # Audit12 data-M3: split lines in one pass.
+                    # The old pending.split("\n", 1) loop copied
+                    # the whole remainder of the chunk for every
+                    # line -- quadratic on short lines (512 KiB
+                    # of "a\n" took 6.78 s inner-zip vs 0.60 s
+                    # direct). Fragments accumulate in a list so
+                    # a long line spanning chunks is joined once,
+                    # not re-copied per chunk either.
+                    pending_parts.append(text)
+                    if "\n" in text:
+                        joined = "".join(pending_parts)
+                        cut = joined.rfind("\n") + 1
+                        complete, rest = joined[:cut], joined[cut:]
+                        pending_parts = [rest] if rest else []
+                        # Bulk fast path: with no quote state to
+                        # track (and, for txt, no tab cells to
+                        # judge by the full predicate), one
+                        # multiline regex pass over the complete
+                        # lines is exactly the per-line checks --
+                        # ^ anchors at the same line starts --
+                        # without a Python call per short line
+                        # (262k lines of "a\n" still cost ~3.5 s
+                        # per-line after the split fix alone).
+                        if not in_quote and '"' not in complete \
+                                and (formula_kind == "csv"
+                                     or "\t" not in complete):
+                            verdict = self._bulk_text_verdict(
+                                complete, formula_kind)
+                            if verdict is not None:
+                                return verdict
+                        else:
+                            for line in complete.split("\n")[:-1]:
+                                verdict = check_line(line + "\n")
+                                if verdict is not None:
+                                    return verdict
                 try:
                     text = decoder.decode(b"", final=True)
                 except UnicodeDecodeError:
@@ -2005,7 +2085,8 @@ class UploadJail:
             raise UnsafeArchiveError(
                 f"unreadable text file inside archive: "
                 f"{entry.filename!r}") from None
-        pending += text
+        pending_parts.append(text)
+        pending = "".join(pending_parts)
         if pending:
             if first and pending.lstrip().startswith("#!"):
                 return "script"
@@ -2099,6 +2180,23 @@ class UploadJail:
             # Audit11 data-L3: one scanned-XML budget for the
             # whole upload, shared by inner documents in a .zip.
             xml_budget = [_MAX_OOXML_XML_TOTAL_BYTES]
+            # Audit12 data-M3: the total compression-ratio check
+            # used to run only after the whole entry loop, so a
+            # 2,270-byte zip carrying two 1 MiB short-line text
+            # entries burned 20.2 s of inner scans before the
+            # ratio refusal (per-entry ratio is exempt at
+            # <= 1 MiB). The totals are known from the central
+            # directory up front: refuse before any inner
+            # content scan. Same verdict as the post-loop check
+            # below (kept as a belt-and-braces re-check).
+            pre_uncompressed = sum(e.file_size for e in entries)
+            pre_compressed = sum(e.compress_size for e in entries)
+            if (pre_uncompressed > 1024 * 1024
+                    and pre_compressed > 0
+                    and pre_uncompressed / pre_compressed
+                    > self.max_zip_ratio):
+                raise UnsafeArchiveError(
+                    "suspicious compression ratio (zip bomb?)")
             for entry in entries:
                 name = entry.filename
                 if (

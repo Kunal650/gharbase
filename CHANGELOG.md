@@ -22,6 +22,86 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 48 — Load v17 milestone (Task 386, 2026-12-28)
+
+### Added
+- Load v17 on canonical v43 (`tools/load-v17/`): 2,355
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search totals, scan budget, quota race
+  (50x201 + 200x413), extended step-up and lockout
+  (10x401 + 40x429) exact; Audit11 Low shapes (PDF /AA,
+  active-HTML text) refused 20/20 each under load.
+
+## Wave 48 — Browser QA14 (Task 385, 2026-12-28)
+
+### Added
+- Browser QA14 (`tools/browser-qa/qa_browser14.py` +
+  REPORT-task385.md): 26/26 on canonical v43 — Devanagari
+  admin passphrase through the B64 step-up header (plain header
+  unconstructable), active-HTML text and PDF auto-action
+  uploads refused in the real UI, board 288, mobile 390px.
+
+## Wave 48 — Hindi guides 81-84 (Task 384, 2026-12-28)
+
+### Added
+- Hindi guides 81-84: Audit12 transparency (0C/0H/6M/18L,
+  Medium fixes canonical v45, Lows open, platform
+  scope narrower stated), SDK compile CI Ruby fix canonical
+  since v43 (compile still not claimed; first green CI run
+  is the proof), templates 74 in branch vs 70 canonical,
+  pilot status (not started, users 0, no outreach).
+  Guides 77-80 are in the Wave 47 Task 374 branch; index
+  union on merge.
+
+## Wave 48 — Audit12 final re-audit (Task 383, 2026-12-28)
+
+### Added
+- Audit12 final re-audit (`docs/audits/AUDIT12-FINAL-REAUDIT.md`):
+  Mediums 6/6 branch-verified by re-running the Task 381/382
+  suites; Lows 0/18 then. Canonical closure happens at this
+  merge (v45); Lows remain open.
+
+## Wave 48 — Audit12 data Mediums fix (Task 382, 2026-12-28)
+
+### Fixed
+- Audit12 data-M1: OOXML external-relationship scan evaded by
+  XML NameChar namespace prefixes (U+00B7, combining marks)
+  and by prolog-less UTF-16/32 `.rels` parts. Prefix class now
+  accepts every valid NCName prefix; leading-"<" null-byte
+  patterns select UTF-16/32 with or without a prolog.
+  Hyperlink rels in those spellings stay allowed.
+- Audit12 data-M2: search_hi over many small rows was charged
+  by bytes only (100k rows x 20-byte shadow, 5-14 s inside
+  budget). Every scan charge now also pays a per-row term
+  (search_hi 1024 scan-bytes/row/term subquery, contains/
+  search/picker 128/row/term); exact-charge tests updated.
+- Audit12 data-M3: inner-zip text validation was quadratic in
+  short lines and the total compression-ratio check ran after
+  inner scans. Lines now split in one pass with a bulk
+  multiline-regex fast path for quote-free segments, and the
+  total ratio is refused from the central directory before
+  any inner content scan.
+
+## Wave 48 — Audit12 auth Mediums fix (Task 381, 2026-12-28)
+
+### Security
+- Audit12 auth M1: minting or rotating an API key with a rate past
+  the member ceiling (600/min) now needs step-up password proof
+  (admin actor; members still get the caps refusal, member rotation
+  still clamps). An owner's keys also share one aggregate rate
+  window capped at the highest live key rate, so key count cannot
+  multiply throughput (was member 10 x 600/min, admin-actor
+  50 x 10,000/min with no aggregate ceiling). Dashboard prompts
+  for the password on high-rate create/rotate.
+- Audit12 auth M2: junk/expired/wrong-IP MFA challenges spend a
+  separate per-IP `mfa_junk` probing bucket; only a live challenge
+  spends the per-user `mfa` budget. A NAT-mate can no longer lock
+  a victim out of MFA completion with unauthenticated junk.
+- Audit12 auth M3: authenticated admin-gate and CSRF (origin +
+  token) refusals spend a per-user `authz_failure` bucket
+  (30/min, then 429) and leave capped denied-audit rows; they were
+  unrated and unaudited.
+
 ## Wave 47 — Templates batch 15 (Task 378, 2026-12-28)
 
 ### Added

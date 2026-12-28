@@ -227,6 +227,22 @@ SEARCH_HI_FALLBACK_SCAN_WEIGHT = 32
 # 2 MiB byte budget already calibrated count+page folding).
 SUBSTRING_SCAN_WEIGHT = 4
 SHADOW_SCAN_WEIGHT = 2
+# Audit12 data-M2: byte charges alone made many-small-rows
+# search_hi nearly free -- 100,000 visible rows of 20-byte
+# folded shadow charged tens of MB of the 128 MiB budget yet
+# took 5-14 s (one shadow subquery per term, count + page,
+# Python gb_hi_word UDF per row for short Latin needles).
+# Every scan charge therefore also pays a per-row term:
+# search_hi (shadow verify / FTS-matched verify / fallback
+# fold, all Python-UDF-per-row shapes) pays
+# SEARCH_HI_ROW_BYTES per visited/matched row per term
+# subquery, so the Audit12 shape (4 terms x 100k rows) is
+# refused while 1 term over 100k small rows (~2 s measured)
+# and 4 terms over 10k rows stay inside the budget.
+# Contains/search instr is a C call per row per term, far
+# cheaper, and pays SUBSTRING_ROW_BYTES per row per term.
+SEARCH_HI_ROW_BYTES = 1024
+SUBSTRING_ROW_BYTES = 128
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
 # order, scan the visible set just like substring filters do --
@@ -3355,7 +3371,10 @@ class TableAPI:
                         f"({visible} rows, max "
                         f"{MAX_SUBSTRING_SCAN_ROWS}); "
                         "bina search ke list se chuno")
-                charge = scan_bytes * SUBSTRING_SCAN_WEIGHT
+                # Audit12 data-M2: per-row term, as in the
+                # aggregate budget (many small labels).
+                charge = (scan_bytes * SUBSTRING_SCAN_WEIGHT
+                          + visible * SUBSTRING_ROW_BYTES)
                 if charge > MAX_AGGREGATE_SCAN_BYTES:
                     raise ValidationError(
                         "reference search: label text bahut bada "
@@ -3490,21 +3509,26 @@ class TableAPI:
         - ("visible", col, mult): search_hi fallback fold scan
           of the visible column bytes (owner clause +
           id-equality narrowing, the same narrowing the
-          search_hi fallback budget honours);
+          search_hi fallback budget honours), plus
+          SEARCH_HI_ROW_BYTES per visible row (Audit12
+          data-M2: per-row UDF cost is not byte-shaped);
         - ("substring", col, mult): contains/search instr scan
           of the visible column bytes, weighed
           SUBSTRING_SCAN_WEIGHT (Audit11 data-M2: lower() copy
-          + count/page double evaluation);
+          + count/page double evaluation), plus
+          SUBSTRING_ROW_BYTES per visible row per term;
         - ("candidates", col, ids, mult): FTS-narrowed contains/
           search verifies only these candidate rows' bytes,
-          weighed the same;
+          weighed the same, plus the per-row term;
         - ("shadow", col, owner_scoped, mult): search_hi verify
           scans the folded shadow partition (own rows only when
-          owner-scoped, Audit5 M1);
+          owner-scoped, Audit5 M1), plus SEARCH_HI_ROW_BYTES
+          per partition row;
         - ("hi_fts", col, match, mult): search_hi FTS branch
           verifies matched shadow rows; charged at the matched
           share of the partition's folded bytes (count probe +
-          average row size), so rare terms stay cheap and common
+          average row size) plus SEARCH_HI_ROW_BYTES per
+          matched row, so rare terms stay cheap and common
           terms cannot multiply across 20 filters for free;
         - ("weighted", col, mult, divisor, include_bytes):
           Audit10 data-L1 comparison filter / unindexed sort;
@@ -3565,11 +3589,15 @@ class TableAPI:
             kind = entry[0]
             if kind == "visible":
                 _, col_name, mult = entry
-                charge += visible_bytes(col_name) * mult
+                col_bytes, rows = visible_stats(col_name)
+                charge += (col_bytes * mult
+                           + rows * SEARCH_HI_ROW_BYTES)
             elif kind == "substring":
                 _, col_name, mult = entry
-                charge += (visible_bytes(col_name) * mult
-                           * SUBSTRING_SCAN_WEIGHT)
+                col_bytes, rows = visible_stats(col_name)
+                charge += (col_bytes * mult
+                           * SUBSTRING_SCAN_WEIGHT
+                           + rows * SUBSTRING_ROW_BYTES * mult)
             elif kind == "candidates":
                 _, col_name, ids, mult = entry
                 if ids:
@@ -3581,11 +3609,15 @@ class TableAPI:
                         f'WHERE "id" IN ({placeholders})',
                         list(ids)).fetchone()[0]
                     charge += (cand_bytes * mult
-                               * SUBSTRING_SCAN_WEIGHT)
+                               * SUBSTRING_SCAN_WEIGHT
+                               + len(ids) * SUBSTRING_ROW_BYTES
+                               * mult)
             elif kind == "shadow":
                 _, col_name, scoped, mult = entry
-                charge += (shadow_stats(col_name, scoped)[0] * mult
-                           * SHADOW_SCAN_WEIGHT)
+                part_bytes, part_rows = shadow_stats(
+                    col_name, scoped)
+                charge += (part_bytes * mult * SHADOW_SCAN_WEIGHT
+                           + part_rows * SEARCH_HI_ROW_BYTES)
             elif kind == "hi_fts":
                 _, col_name, match, mult = entry
                 total_bytes, count = shadow_stats(col_name, False)
@@ -3608,7 +3640,8 @@ class TableAPI:
                             match_cache[key] = count
                     matches = min(match_cache[key], count)
                     charge += (-(-total_bytes * matches // count)
-                               * mult * SHADOW_SCAN_WEIGHT)
+                               * mult * SHADOW_SCAN_WEIGHT
+                               + matches * SEARCH_HI_ROW_BYTES)
             elif kind == "weighted":
                 _, col_name, mult, divisor, include_bytes = entry
                 col_bytes, rows = visible_stats(col_name)

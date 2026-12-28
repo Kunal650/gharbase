@@ -261,13 +261,19 @@ class TestRateLimit(ApiKeyTestBase):
         self.clock.advance(31)  # first event now outside the 60s window
         self.svc.verify(created.raw_key)
 
-    def test_rate_limit_is_per_key(self):
+    def test_rate_limit_is_per_key_and_owner_aggregate(self):
+        # Audit12 M1: per-key cap AND per-owner aggregate ceiling
+        # (highest live rate) -- a second key for the same owner
+        # does not multiply throughput; another owner is unaffected.
         a = self.make(name="a", rate_limit_per_minute=1)
         b = self.make(name="b", rate_limit_per_minute=1)
         self.svc.verify(a.raw_key)
         with self.assertRaises(RateLimited):
             self.svc.verify(a.raw_key)
-        self.svc.verify(b.raw_key)  # unaffected
+        with self.assertRaises(RateLimited):
+            self.svc.verify(b.raw_key)  # same owner: aggregate full
+        c = self.make(actor=BOB, name="c", rate_limit_per_minute=1)
+        self.svc.verify(c.raw_key)  # different owner: unaffected
 
     def test_scope_denied_consumes_rate_limit(self):
         # Audit6 L2: scope-oracle probes are not free.

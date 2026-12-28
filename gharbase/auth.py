@@ -2088,6 +2088,40 @@ class AuthService:
             self._conn.commit()
             return existed
 
+    def mfa_challenge_user_id(self, challenge_token: object,
+                              ip: str = "unknown",
+                              require_same_ip: bool = True):
+        """Audit12 M2: owner id of a LIVE challenge, else None.
+
+        Read-only peek for the HTTP layer's rate-bucket choice: a
+        live challenge (exists, unexpired, owner active, same IP
+        where bound) spends the per-user "mfa" budget; junk /
+        expired / wrong-IP tokens spend a separate per-IP probing
+        bucket, so unauthenticated junk from a shared NAT address
+        cannot burn a victim's second step. Consumes nothing, counts
+        no attempt, and reveals nothing to the caller beyond which
+        bucket the (already generic) refusal spent."""
+        if not isinstance(challenge_token, str) or not challenge_token:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT c.user_id AS user_id, c.expires_at AS expires_at,"
+                " c.ip AS ip, u.is_active AS is_active"
+                " FROM mfa_challenges c JOIN users u ON u.id = c.user_id"
+                " WHERE c.token_hash = ?",
+                (_token_hash(challenge_token),)).fetchone()
+        if row is None or row["expires_at"] <= self._now() \
+                or not row["is_active"]:
+            return None
+        if require_same_ip:
+            minted_ip = canonical_ip(row["ip"] or "")
+            given_ip = canonical_ip(ip or "")[:64]
+            concrete = ("", "unknown")
+            if minted_ip not in concrete and given_ip not in concrete \
+                    and minted_ip != given_ip:
+                return None
+        return row["user_id"]
+
     def complete_mfa_login(self, challenge_token: str, code: object,
                            ip: str = "unknown",
                            user_agent: str = "",

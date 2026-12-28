@@ -4090,8 +4090,9 @@ function renderKeys(keys) {
           String(key.owner_id) !== String(state.user.id);
         var adminScoped = (key.scopes || []).some(function (sc) {
           return String(sc).indexOf("admin:") === 0; });
-        if (crossOwner || adminScoped || !key.expires_at) {
-          /* Audit7 M1 step-up. */
+        var highRate = isAdmin() && Number(key.rate_limit_per_minute) > 600;
+        if (crossOwner || adminScoped || !key.expires_at || highRate) {
+          /* Audit7 M1 + Audit12 M1 step-up. */
           var pw = await askSecret(t("mfa_admin_password_prompt"));
           if (!pw) return;
           payload.admin_password = pw;
@@ -4163,8 +4164,9 @@ el("create-key-form").addEventListener("submit", async function (event) {
   };
   var adminScoped = payload.scopes.some(function (sc) {
     return String(sc).indexOf("admin:") === 0; });
-  if (adminScoped || ttl === "never") {
-    /* Audit7 M1 step-up for persistence credentials. */
+  if (adminScoped || ttl === "never" || (isAdmin() && rate > 600)) {
+    /* Audit7 M1 + Audit12 M1 step-up for persistence / high-rate
+       credentials. */
     var pw = await askSecret(t("mfa_admin_password_prompt"));
     if (!pw) return;
     payload.admin_password = pw;

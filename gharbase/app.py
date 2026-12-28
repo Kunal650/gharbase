@@ -154,7 +154,8 @@ from .csv_export import export_columns, render_csv
 from .config import (Config, is_loopback_host, load_or_create_config,
                      validate_bind)
 from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
-                       KeyNotLive, MEMBER_MAX_TTL_SECONDS, ScopeDenied,
+                       KeyNotLive, MEMBER_MAX_RATE_LIMIT_PER_MINUTE,
+                       MEMBER_MAX_TTL_SECONDS, ScopeDenied,
                        has_scope, normalize_scopes)
 from .api_keys import NotFound as KeyNotFound
 from .api_keys import PermissionDenied as KeyPermissionDenied
@@ -2879,9 +2880,28 @@ def _make_handler(app: GharBaseApp):
                            "Login required.", "Pehle login karo.")
             return user, token
 
+        def _charge_authz_failure(self, user: dict, action: str,
+                                  reason: str) -> None:
+            """Audit12 M3: an authenticated 403 (admin gate / CSRF)
+            spends the per-user authz_failure bucket and leaves a
+            capped denied-audit row. Previously both refusals were
+            unrated and unaudited -- a member (or stolen member
+            session) could probe admin routes / guess CSRF tokens
+            at full speed with no trail. Charged ONLY on refusal;
+            past the bucket the answer is 429, and the audit append
+            stays under the Audit7 M2 denied-audit cap."""
+            self._audit_denied_capped(
+                user["email"], action, "denied",
+                details={"reason": reason, "method": self.command},
+                user_id=user["id"])
+            app.rate_check("authz_failure", ip=self._client_ip(),
+                           user_id=user["id"])
+
         def _require_admin(self) -> tuple[dict, str]:
             user, token = self._require_user()
             if user["role"] != "admin":
+                self._charge_authz_failure(user, "auth.forbidden",
+                                           "admin_only")
                 raise _err(403, "forbidden", "Admin only.",
                            "Ye sirf admin kar sakta hai.")
             return user, token
@@ -3077,13 +3097,32 @@ def _make_handler(app: GharBaseApp):
                                "HTTPS origin required behind the proxy.")
 
         def _check_csrf(self, session_token: str) -> None:
-            self._check_origin()
+            # Audit12 M3: origin AND token refusals on an
+            # authenticated session are rated + audited (see
+            # _charge_authz_failure); the session owner is resolved
+            # only on the refusal path, so valid requests pay no
+            # extra lookup. An unresolvable token keeps the plain
+            # 403 (the route's _require_user already refused it).
+            try:
+                self._check_origin()
+            except ApiError:
+                user = app.auth.validate_session(session_token) \
+                    if session_token else None
+                if user is not None:
+                    self._charge_authz_failure(user, "auth.csrf",
+                                               "origin")
+                raise
             sent = self.headers.get("X-CSRF-Token") or ""
             # Audit5 L1: compare as bytes -- a non-ASCII header value
             # must be a clean 403, not a compare_digest TypeError 500.
             if not hmac.compare_digest(
                     sent.encode("utf-8", "surrogatepass"),
                     app.csrf_token(session_token).encode("ascii")):
+                user = app.auth.validate_session(session_token) \
+                    if session_token else None
+                if user is not None:
+                    self._charge_authz_failure(user, "auth.csrf",
+                                               "token")
                 raise _err(403, "csrf",
                            "Missing or wrong X-CSRF-Token header.")
 
@@ -3481,10 +3520,25 @@ def _make_handler(app: GharBaseApp):
                 if rest == ["auth", "login", "mfa"] and method == "POST":
                     # Task 92 second step. No session yet: Origin check
                     # + mfa rate preset + per-challenge attempt cap.
+                    # Audit12 M2: only a LIVE challenge spends the
+                    # per-user "mfa" budget (keyed per user + IP-user,
+                    # never a shared aggregate IP bucket); junk /
+                    # expired / wrong-IP tokens spend the separate
+                    # per-IP "mfa_junk" probing bucket, so a NAT-mate
+                    # cannot lock a victim out of MFA completion with
+                    # unauthenticated junk.
                     self._check_origin()
                     body = self._read_json()
+                    _mfa_uid = app.auth.mfa_challenge_user_id(
+                        body.get("challenge_token", ""),
+                        ip=self._client_ip())
                     try:
-                        app.rate_check("mfa", ip=self._client_ip())
+                        if _mfa_uid is not None:
+                            app.rate_check("mfa", ip=self._client_ip(),
+                                           user_id=_mfa_uid)
+                        else:
+                            app.rate_check("mfa_junk",
+                                           ip=self._client_ip())
                     except ApiError:
                         self._audit_denied_capped(
                             "anonymous", "auth.mfa", "denied",
@@ -5515,18 +5569,29 @@ def _make_handler(app: GharBaseApp):
                 _long_lived = isinstance(_ttl, (int, float)) \
                     and not isinstance(_ttl, bool) \
                     and _ttl > MEMBER_MAX_TTL_SECONDS
+                # Audit12 M1: a rate past the member ceiling is a
+                # throughput credential -- a stolen admin session
+                # minted own write keys at 10,000/min session-only.
+                # Invalid rate shapes fall through to create_key's
+                # validation, like invalid scopes.
+                _rate = body.get("rate_limit_per_minute")
+                _high_rate = isinstance(_rate, int) \
+                    and not isinstance(_rate, bool) \
+                    and _rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE
                 if user["role"] == "admin" and (
                         _admin_scoped or _cross_owner or _never
-                        or _long_lived):
+                        or _long_lived or _high_rate):
                     # Members get the api_keys caps refusal (400)
                     # instead: their password could never authorise
-                    # an admin-scoped / cross-owner / immortal key.
+                    # an admin-scoped / cross-owner / immortal /
+                    # high-rate key.
                     self._require_step_up(
                         user, body, "api_key.create",
                         details={"cross_owner": bool(_cross_owner),
                                  "admin_scoped": bool(_admin_scoped),
                                  "never_expires": bool(_never),
-                                 "long_lived": bool(_long_lived)})
+                                 "long_lived": bool(_long_lived),
+                                 "high_rate": bool(_high_rate)})
                 created = app.api_keys.create_key(
                     KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"),
@@ -5586,12 +5651,19 @@ def _make_handler(app: GharBaseApp):
                 # Audit9 M1: stored scopes are canonical already; a
                 # remaining life past the member cap is effectively
                 # immortal and needs step-up like never-expiring.
+                # Audit12 M1: same for a stored rate past the member
+                # ceiling when the actor is an admin (rotation
+                # preserves it; a member actor's rotation clamps it
+                # to the ceiling in rotate_key, so no step-up there).
                 if str(_existing.owner_id) != str(user["id"]) \
                         or any(sc.startswith("admin:")
                                for sc in _existing.scopes) \
                         or _existing.expires_at is None \
                         or _existing.expires_at - time.time() \
-                        > MEMBER_MAX_TTL_SECONDS:
+                        > MEMBER_MAX_TTL_SECONDS \
+                        or (user["role"] == "admin"
+                            and _existing.rate_limit_per_minute
+                            > MEMBER_MAX_RATE_LIMIT_PER_MINUTE):
                     self._require_step_up(
                         user, body, "api_key.rotate",
                         target=f"key:{rest[1]}")

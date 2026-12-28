@@ -640,7 +640,8 @@ class ApiKeyService:
         Raises :class:`InvalidApiKey` (generic) for malformed / unknown /
         wrong-secret / revoked / expired, :class:`ScopeDenied` if
         ``action``/``table`` is outside the key's scopes, and
-        :class:`RateLimited` when the per-key sliding window is full.
+        :class:`RateLimited` when the per-key sliding window (or the
+        per-owner aggregate window, Audit12 M1) is full.
         Audit6 L2: a scope-denied probe CONSUMES the per-key rate
         budget (and stamps last_used_at) -- scope-oracle churn is
         not free. On success updates ``last_used_at`` and returns
@@ -696,7 +697,7 @@ class ApiKeyService:
 
             info = self._row_to_info(row)
             if consume_rate_limit:
-                self._consume_rate_limit(row["id"],
+                self._consume_rate_limit(row["id"], row["owner_id"],
                                          row["rate_limit_per_minute"], now)
             if action is not None and not has_scope(info.scopes, action, table):
                 if consume_rate_limit:
@@ -716,20 +717,47 @@ class ApiKeyService:
             info = self._row_to_info(self._get_row(row["id"]))
             return info
 
-    def _consume_rate_limit(self, key_id: str, limit: int, now: float) -> None:
+    def _consume_rate_limit(self, key_id: str, owner_id: str,
+                            limit: int, now: float) -> None:
         """Sliding-window consume. Caller must hold the lock, so the
         count-then-insert is atomic within this process; SQLite rows make
-        the window survive restart."""
+        the window survive restart.
+
+        Audit12 M1: the per-key cap alone multiplied by key count
+        (member 10 x 600/min, admin-actor 50 x 10,000/min) with no
+        aggregate ceiling. The owner's keys now ALSO share one
+        aggregate window capped at the highest rate among the
+        owner's live keys: minting more keys never raises total
+        throughput past the single highest authorised rate (a
+        >600/min rate itself needs step-up at mint/rotate, app.py).
+        One event row counts against both windows."""
         cutoff = now - RATE_WINDOW_SECONDS
         self._conn.execute(
-            "DELETE FROM api_key_rate_events WHERE key_id = ? AND ts <= ?",
-            (key_id, cutoff))
+            "DELETE FROM api_key_rate_events WHERE ts <= ?"
+            " AND key_id IN (SELECT id FROM api_keys"
+            " WHERE owner_id = ?)", (cutoff, owner_id))
         count, oldest = self._conn.execute(
             "SELECT COUNT(*), MIN(ts) FROM api_key_rate_events"
             " WHERE key_id = ?", (key_id,)).fetchone()
+        agg_count, agg_oldest = self._conn.execute(
+            "SELECT COUNT(*), MIN(e.ts) FROM api_key_rate_events e"
+            " JOIN api_keys k ON k.id = e.key_id"
+            " WHERE k.owner_id = ?", (owner_id,)).fetchone()
+        ceiling = self._conn.execute(
+            "SELECT COALESCE(MAX(rate_limit_per_minute), ?)"
+            " FROM api_keys WHERE owner_id = ?"
+            " AND revoked_at IS NULL"
+            " AND (expires_at IS NULL OR expires_at > ?)",
+            (limit, owner_id, now)).fetchone()[0]
+        retry_after = None
         if count >= limit:
-            self._conn.commit()  # persist the prune
             retry_after = max(0.0, (oldest + RATE_WINDOW_SECONDS) - now)
+        if agg_count >= ceiling:
+            agg_retry = max(0.0, (agg_oldest + RATE_WINDOW_SECONDS) - now)
+            retry_after = agg_retry if retry_after is None \
+                else max(retry_after, agg_retry)
+        if retry_after is not None:
+            self._conn.commit()  # persist the prune
             raise RateLimited("api key rate limit exceeded",
                               retry_after=retry_after)
         self._conn.execute(
