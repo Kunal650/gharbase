@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 307 / 10,000 (3.07%)
+Tasks passed: 309 / 10,000 (3.09%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 408, Wave 51, including 22 padding-audit
+entries through Task 412, Wave 52, including 22 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -181,10 +181,12 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 409 canonical merge v48 (Wave 52, uncounted
-routine merge): Wave 51 counted branches (Audit13 Mediums fixed
-Tasks 404-405 — 405 after a recorded REWORK — fuzzing round 12,
-Ruby gemspec authors fix) merged into the Task 402 merge v47,
+This tree is the Task 413 canonical merge v49 (Wave 53, uncounted
+routine merge): Wave 52 counted branches (Audit13 Lows 27/27 fixed
+Task 411, fuzzing round 13 Task 412) merged into the Task 409
+merge v48, which merged the Wave 51 counted branches (Audit13
+Mediums fixed Tasks 404-405 — 405 after a recorded REWORK —
+fuzzing round 12, Ruby gemspec authors fix) into the Task 402 merge v47,
 which merged the Wave 50 counted branches (Audit13 0C/0H/9M/27L,
 Padding Audit 4 with 5 de-count corrections) plus uncounted
 formula-cap artifacts (Hindi guides 89-92, browser QA16,
@@ -274,13 +276,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(307/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
+(309/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v47 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v48 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -329,7 +331,8 @@ tree (Tasks 381-382, final re-audit
 in this tree (Task 389); Audit12 is fully fixed in canonical.
 Audit13 (Wave 50 Task 397: 0 Critical / 0 High / 9 Medium /
 27 Low, `docs/audits/AUDIT13.md`) Mediums are fixed in this
-tree (Tasks 404-405); the 27 Lows are still open. Padding Audit 4 (Task 401)
+tree (Tasks 404-405); the 27 Lows are fixed in this tree
+(Task 411); Audit13 is fully fixed in canonical. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Board
 ledger search (Task 232) and the quota dashboard card

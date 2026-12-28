@@ -138,6 +138,10 @@ DEFAULT_BACKOFF_CAP_SECONDS = 900.0
 # to the scheduler. Payload cap ceiling likewise.
 MAX_DELAY_SECONDS = 366 * 86400.0
 MAX_PAYLOAD_BYTES_LIMIT = 16 * 1024 * 1024
+# Audit13 L7: max_done_rows=10**30 overflowed SQLite's LIMIT
+# binding on every process_due retention pass. A million kept
+# done rows is already far beyond an old-laptop queue.
+MAX_DONE_ROWS_LIMIT = 1_000_000
 
 SCHEMA_VERSION = 1
 
@@ -186,10 +190,18 @@ _SNAPSHOT_COLS_WITH_PAYLOAD = _SNAPSHOT_COLS + ", payload_json, result_json"
 # errors = 20 MB in the admin view). Rows are capped like
 # list_jobs and last_error is substr-truncated in SQL to the same
 # 500 chars the failure paths themselves store.
+# Audit13 L6: list_jobs() had the same hole (2M-char poisoned
+# name/last_error returned verbatim) and dead_letter's name was
+# unbounded too. List/dead views substr every text column in SQL
+# (name to the 128-char registration cap, status to 32); get()
+# by id keeps the full single-row snapshot.
 _DEAD_LETTER_ERROR_CHARS = 500
-_SNAPSHOT_COLS_DEAD = _SNAPSHOT_COLS.replace(
-    "last_error",
+_SNAPSHOT_COLS_LIST = (
+    "id, substr(name, 1, 128) AS name, "
+    "substr(status, 1, 32) AS status, attempts, max_retries, "
+    "timeout_seconds, run_at, created_at, finished_at, "
     f"substr(last_error, 1, {_DEAD_LETTER_ERROR_CHARS}) AS last_error")
+_SNAPSHOT_COLS_DEAD = _SNAPSHOT_COLS_LIST
 _SNAPSHOT_COLS_DEAD_WITH_PAYLOAD = \
     _SNAPSHOT_COLS_DEAD + ", payload_json, result_json"
 
@@ -248,6 +260,23 @@ def _acquire_owner_lock(db_path: str):
     return fh
 
 
+def _safe_error_text(exc: BaseException) -> str:
+    """Audit13 L4: "TypeName: message" for last_error, sanitised.
+
+    A job raising RuntimeError("bad\\ud800error") made storing
+    last_error raise raw UnicodeEncodeError out of process_due,
+    wedging that job in ``running`` and aborting the batch. Lone
+    surrogates become U+FFFD; an exception whose __str__ itself
+    raises records a placeholder instead of propagating."""
+    try:
+        message = str(exc)
+    except BaseException:
+        message = "<unprintable exception>"
+    text = f"{type(exc).__name__}: {message}"
+    return text.encode("utf-8", errors="replace") \
+        .decode("utf-8")[:500]
+
+
 class PersistentJobQueue:
     """SQLite-backed job queue. Drive it deterministically with
     process_due() (tests, fake clock) or with start_worker().
@@ -284,6 +313,9 @@ class PersistentJobQueue:
         if max_payload_bytes > MAX_PAYLOAD_BYTES_LIMIT:
             raise JobError(
                 f"max_payload_bytes must be <= {MAX_PAYLOAD_BYTES_LIMIT}")
+        if max_done_rows > MAX_DONE_ROWS_LIMIT:
+            raise JobError(
+                f"max_done_rows must be <= {MAX_DONE_ROWS_LIMIT}")
         for _name, _value in (
                 ("backoff_base_seconds", backoff_base_seconds),
                 ("backoff_cap_seconds", backoff_cap_seconds)):
@@ -484,6 +516,14 @@ class PersistentJobQueue:
                     if not isinstance(key, str):
                         raise JobError(
                             "payload keys must be strings (JSON object)")
+                    # Audit13 L2: a step-up password must never ride
+                    # into jobs.db at ANY depth, for any job kind or
+                    # caller. The HTTP route pops the top-level field
+                    # after step-up; a nested copy (or a direct
+                    # enqueue) is refused here, typed, before insert.
+                    if key == "admin_password":
+                        raise JobError(
+                            "payload must not contain admin_password")
                     estimated += len(key) + 2
                     stack.append((item, depth + 1))
             elif isinstance(value, (list, tuple)):
@@ -729,7 +769,10 @@ class PersistentJobQueue:
 
         Payload and result are deliberately omitted: they can carry user
         data and the list view does not need them (admin get-by-id keeps
-        the full snapshot). ``limit`` is clamped to 1..200.
+        the full snapshot). ``limit`` is clamped to 1..200. Text
+        columns are substr-truncated in SQL (Audit13 L6) so a
+        poisoned/restored jobs.db cannot materialise megabyte
+        name/last_error values into the admin list.
         """
         # Audit6 L12: limit=nan raised raw ValueError from int().
         if isinstance(limit, bool) or not isinstance(limit, int):
@@ -739,12 +782,13 @@ class PersistentJobQueue:
             self._ensure_open()
             if status is None:
                 rows = self._conn.execute(
-                    f"SELECT {_SNAPSHOT_COLS} FROM jobs "
+                    f"SELECT {_SNAPSHOT_COLS_LIST} FROM jobs "
                     "ORDER BY id DESC LIMIT ?",
                     (limit,)).fetchall()
             else:
                 rows = self._conn.execute(
-                    f"SELECT {_SNAPSHOT_COLS} FROM jobs WHERE status=? "
+                    f"SELECT {_SNAPSHOT_COLS_LIST} FROM jobs "
+                    "WHERE status=? "
                     "ORDER BY id DESC LIMIT ?", (status, limit)).fetchall()
             out = []
             for row in rows:
@@ -1016,7 +1060,7 @@ class PersistentJobQueue:
                 result = self._run_with_timeout(
                     reg.func, payload, timeout, job["id"])
             except BaseException as exc:
-                error = f"{type(exc).__name__}: {exc}"[:500]
+                error = _safe_error_text(exc)
                 with self._lock:
                     if self._closed:
                         return ran
@@ -1058,6 +1102,17 @@ class PersistentJobQueue:
 
     # -- background worker (real clock use) -----------------------------------
     def start_worker(self, poll_seconds: float = 0.5) -> None:
+        # Audit13 L7: poll_seconds=NaN/0 made Event.wait return
+        # immediately -- a tight process_due busy-loop burning CPU.
+        # Refuse typed; tiny positives clamp to a 10ms floor and
+        # huge values to an hour (stop_worker wakes the wait).
+        if isinstance(poll_seconds, bool) \
+                or not isinstance(poll_seconds, (int, float)) \
+                or not math.isfinite(poll_seconds) \
+                or poll_seconds <= 0:
+            raise JobError(
+                "poll_seconds must be a finite number > 0")
+        poll_seconds = min(3600.0, max(0.01, float(poll_seconds)))
         with self._lock:
             self._ensure_open()
             if self._worker and self._worker.is_alive():
@@ -1083,6 +1138,17 @@ class PersistentJobQueue:
             self._worker.start()
 
     def stop_worker(self, timeout: float = 5.0) -> None:
+        # Audit13 L7: timeout=NaN raised raw ValueError from join
+        # after the stop flags were already set. Validate first
+        # (worker untouched on refusal, caller may retry); None
+        # keeps join-forever semantics.
+        if timeout is not None:
+            if isinstance(timeout, bool) \
+                    or not isinstance(timeout, (int, float)) \
+                    or not math.isfinite(timeout) or timeout < 0:
+                raise JobError(
+                    "timeout must be a finite number >= 0 or None")
+            timeout = min(86400.0, float(timeout))
         self._stop.set()
         self._wake.set()
         worker, self._worker = self._worker, None

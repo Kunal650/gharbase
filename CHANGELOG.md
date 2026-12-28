@@ -22,6 +22,43 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 52 — Audit13 Lows (Task 411, 2026-12-28)
+
+### Fixed
+- Audit13 Lows 27/27 fixed (auth 4, data 13, platform 10):
+  charge-after-proof incident acts, nested admin_password refusal,
+  rated/audited cross-origin refusals, API-key name controls; PDF
+  OpenAction indirect/nested, text/md entity+handler scan, inner-zip
+  extensions, NUL refusal, JSON sort_keys, NFC text, insert_many
+  self-reference, export recount, formula-scan linearity, scan-budget
+  early stop, CSV sample truncation, image dimension caps, picker
+  limit; scanner/board base32/octal/quoted-printable/PGP/age shapes,
+  backup odd-filename skip+record, webhook deadline/jitter, job
+  surrogate error, hooks never-raises, list truncation, NaN timing
+  refusal, SDK header validation, md_escape www., patterned
+  encrypted-backup password refusal. Audit13 Mediums were fixed
+  canonical in v48 (Tasks 404-405); with these Lows, Audit13 is
+  now fully fixed canonical.
+
+## Wave 52 — Fuzzing round 13 (Task 412, 2026-12-28)
+
+### Security
+- Six new seeded fuzz targets (password_policy, cookie_build,
+  backup_relpath, ledger_entry_id, csv_header_helpers,
+  report_helpers); first run 1,200 cases, 356 crashes, two finding
+  classes. Fixes: cookie secure must be bool and max_age
+  non-negative; ledger entry_id/canonical refuse absurd seq,
+  non-dict/non-text keys, NaN and lone surrogates typed; CSV
+  delimiter/header helpers refuse non-text/surrogate typed and
+  formula-safe cells render surrogates as U+FFFD; backup relpath
+  fold/check refuse lone surrogates; report human-bytes caps
+  absurd sizes (TB/PB units added) and retention caps at 10000.
+  No check weakened. Merge v49 correction: negative cookie
+  max_age clamps to Max-Age=0 again (round 8 pin) — the shipped
+  login caller computes a remaining ttl that can go negative
+  against a moved clock, and refusing it turned logins into
+  500s; secure-bool and absurd-type refusals stay.
+
 ## Wave 51 — Ruby gemspec authors fix (Task 408, 2026-12-28)
 
 ### Fixed

@@ -49,6 +49,7 @@ import math
 import re
 import sqlite3
 import threading
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional, Sequence
@@ -529,6 +530,22 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             # UTF-8 encoded for SQLite; refuse as a client error.
             raise ValidationError(
                 f"column {col_name!r} text has invalid characters")
+        if "\x00" in value:
+            # Audit13 data-L4: FTS indexing stops at NUL, so text
+            # after it was silently unsearchable on the FTS path
+            # (false negatives, path-dependent totals). CSV/text
+            # uploads already refuse NUL; table text does too.
+            raise ValidationError(
+                f"column {col_name!r} text has invalid characters")
+        # Audit13 data-L6: NFC-normalise stored text so
+        # canonically-equivalent spellings (cafe + U+0301 vs
+        # precomposed, U+0958 vs ka + nukta) are one value for
+        # unique/eq/search instead of visually identical
+        # duplicates. Filter needles are normalised the same way
+        # in _filter_clause.
+        value = unicodedata.normalize("NFC", value)
+        if len(value) > MAX_TEXT_LEN:
+            raise ValidationError(f"column {col_name!r} text too long")
         return value
     if col_type == "reference":
         if isinstance(value, bool) or not isinstance(value, int) \
@@ -597,8 +614,12 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             # Audit6 data-M1: allow_nan=False so a NaN/Infinity nested
             # anywhere in a json value is refused at write time instead
             # of being stored and re-emitted as invalid API JSON.
+            # Audit13 data-L5: canonical key order, so
+            # semantically equal objects are one stored value
+            # for unique/eq instead of key-order duplicates.
             encoded = json.dumps(value, ensure_ascii=False,
-                                 separators=(",", ":"), allow_nan=False)
+                                 separators=(",", ":"), allow_nan=False,
+                                 sort_keys=True)
         except (TypeError, ValueError, RecursionError):
             raise ValidationError(f"column {col_name!r} expects JSON data") from None
         if _SURROGATE_RE.search(encoded):
@@ -2221,8 +2242,31 @@ class TableAPI:
                     for data in rows:
                         values = self._validate_payload(
                             meta, data, partial=False)
-                        self._validate_references(
-                            meta, values, actor, cache=ref_cache)
+                        try:
+                            self._validate_references(
+                                meta, values, actor, cache=ref_cache)
+                        except ValidationError:
+                            # Audit13 data-L7: a row referencing an
+                            # earlier row of this same batch by its
+                            # predicted id used to succeed only when
+                            # a chunk flush (100 rows / 1 MiB) had
+                            # already landed the target -- batch
+                            # size decided semantics. Flush the
+                            # pending chunk and retry once, so
+                            # parent/child batches behave the same
+                            # at any size. A reference to a row
+                            # later in the batch (or to itself)
+                            # still refuses, at any size.
+                            if not chunk or not any(
+                                    col.type == "reference"
+                                    and col.references == name
+                                    and values.get(col.name)
+                                    is not None
+                                    for col in meta["columns"]):
+                                raise
+                            flush()
+                            self._validate_references(
+                                meta, values, actor, cache=ref_cache)
                         size = self._row_bytes(meta, values, owner)
                         chunk.append(values)
                         chunk_bytes.append(size)
@@ -2258,9 +2302,14 @@ class TableAPI:
                   limit: int = DEFAULT_LIMIT,
                   offset: int = 0,
                   cursor: Optional[str] = None,
-                  max_bytes: Optional[int] = MAX_PAGE_BYTES) -> dict:
+                  max_bytes: Optional[int] = MAX_PAGE_BYTES,
+                  skip_total: bool = False) -> dict:
         """List rows. Returns {rows, limit, offset, total,
         next_cursor, page_bytes, byte_truncated}.
+        Audit13 data-L8: ``skip_total=True`` returns total=None
+        and skips the COUNT(*) -- export paging uses the first
+        page's total instead of recounting the whole visible set
+        on every 100-row page.
 
         Audit7 data-M3: the page also stops at ``max_bytes``
         approximate encoded bytes (default MAX_PAGE_BYTES; None
@@ -2463,7 +2512,7 @@ class TableAPI:
                 self._check_aggregate_scan_budget(
                     conn, meta, actor, filters, scan_charges,
                     owner_where, owner_params)
-            total = conn.execute(
+            total = None if skip_total else conn.execute(
                 f"SELECT COUNT(*) FROM {_quote(name)} WHERE {where}",
                 params).fetchone()[0]
             if cursor is None:
@@ -3366,7 +3415,8 @@ class TableAPI:
         limit = min(limit, 500)
         if query is not None and not isinstance(query, str):
             raise ValidationError("query must be text")
-        query = (query or "").strip()
+        query = unicodedata.normalize(
+            "NFC", (query or "").strip())  # Audit13 data-L6
         if len(query) > 200:
             raise ValidationError("query is too long")
         if selected is not None and (isinstance(selected, bool)
@@ -3482,6 +3532,11 @@ class TableAPI:
                     params + [selected]).fetchone()
                 if pin is not None:
                     options.insert(0, option_of(pin))
+                    # Audit13 data-L13: the pin lives INSIDE the
+                    # requested limit, not ahead of a full page.
+                    if len(options) > limit:
+                        del options[limit:]
+                        rows = rows + [pin]  # truncated stays honest
             return {"table": name, "column": column,
                     "references": col.references, "options": options,
                     "truncated": len(rows) > limit}
@@ -3727,6 +3782,20 @@ class TableAPI:
                 base = (col_bytes if include_bytes else 0) \
                     + rows * SCAN_ROW_BYTES
                 charge += -(-base * mult // divisor)
+            # Audit13 data-L10: refuse as soon as the running
+            # charge crosses the budget. The old code aggregated
+            # SUM(LENGTH(...)) for every distinct column first,
+            # so the refusal itself scanned the whole wide table
+            # (20 columns x 2,000 x 9,900 chars = 0.43 s to say
+            # no); now only the columns needed to cross the
+            # budget are aggregated. The reported charge is the
+            # partial sum at crossing, still > budget.
+            if charge > MAX_AGGREGATE_SCAN_BYTES:
+                raise ValidationError(
+                    "search budget khatam: in filters ka kul scan "
+                    f"bahut bada hai ({charge} scan bytes, max "
+                    f"{MAX_AGGREGATE_SCAN_BYTES}); kam filters/terms, "
+                    "indexed column par exact filter/sort use karo")
         if charge > MAX_AGGREGATE_SCAN_BYTES:
             raise ValidationError(
                 "search budget khatam: in filters ka kul scan "
@@ -3791,9 +3860,12 @@ class TableAPI:
                 if col_type != "text" or not isinstance(value, str):
                     raise ValidationError(
                         f"{op} needs a text column and value")
-                if _SURROGATE_RE.search(value):
+                if _SURROGATE_RE.search(value) or "\x00" in value:
                     raise ValidationError(
                         f"{op} text has invalid characters")
+                # Audit13 data-L6: needles NFC-normalised to match
+                # stored text (search_hi folds further itself).
+                value = unicodedata.normalize("NFC", value)
                 if op == "contains":
                     # Audit5 data-L2: needle bounded like search text;
                     # a 500k-char LIKE pattern is pure scan cost.

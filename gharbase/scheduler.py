@@ -111,21 +111,53 @@ class PersistentScheduler:
         except JobError as exc:
             raise SchedulerError(str(exc)) from exc
 
-    def _schedule_columns(self) -> str:
+    def _schedule_columns(self, *, for_list: bool = False) -> str:
         """Audit10 platform L4: explicit columns + a SQL length
         guard, so a poisoned payload_json (e.g. 8 MiB in a restored
         jobs.db) is never materialised just to be redacted or
         rejected. Oversized/non-text payloads arrive as NULL, which
         _stored_error/list_schedules already treat as invalid
         (payload_json is NOT NULL in the schema, so NULL here can
-        only mean the guard fired)."""
+        only mean the guard fired).
+
+        Audit13 L6: the LIST view additionally substr-truncates
+        every text column in SQL (name/job_name to the 128-char
+        registration cap, daily_at to 16, next_run/last_fired to
+        64 -- a valid ISO timestamp is far shorter) and reports
+        oversized flags so a truncated-but-plausible name still
+        lists as invalid. Tick/_add keep full columns: they must
+        address the real row to disable/fire it."""
         cap = int(self._queue._max_payload_bytes)
-        return (
-            "name, job_name, "
+        payload = (
             "CASE WHEN typeof(payload_json) = 'text' "
             f"AND length(payload_json) <= {cap} "
-            "THEN payload_json END AS payload_json, "
-            "interval_seconds, daily_at, enabled, next_run, last_fired")
+            "THEN payload_json END AS payload_json, ")
+        if not for_list:
+            return (
+                "name, job_name, " + payload +
+                "interval_seconds, daily_at, enabled, "
+                "next_run, last_fired")
+        return (
+            "substr(name, 1, 128) AS name, "
+            "substr(job_name, 1, 128) AS job_name, " + payload +
+            # Poisoned non-numeric interval/enabled text must not
+            # materialise either; NULL reads as invalid below.
+            "CASE WHEN typeof(interval_seconds) "
+            "IN ('integer', 'real') THEN interval_seconds "
+            "END AS interval_seconds, "
+            "substr(daily_at, 1, 16) AS daily_at, "
+            "CASE WHEN typeof(enabled) = 'integer' THEN enabled "
+            "END AS enabled, substr(next_run, 1, 64) AS next_run, "
+            "substr(last_fired, 1, 64) AS last_fired, "
+            "(COALESCE(length(name) > 128, 0) "
+            "OR COALESCE(length(job_name) > 128, 0) "
+            "OR COALESCE(length(daily_at) > 16, 0) "
+            "OR COALESCE(length(next_run) > 64, 0) "
+            "OR COALESCE(length(last_fired) > 64, 0) "
+            "OR typeof(interval_seconds) "
+            "NOT IN ('integer', 'real', 'null') "
+            "OR typeof(enabled) != 'integer') "
+            "AS text_oversized")
 
     def _add(self, name, job_name, payload, *, interval_seconds=None,
              daily_at=None, start_at=None, ensure=False) -> bool:
@@ -270,12 +302,15 @@ class PersistentScheduler:
 
     def list_schedules(self, *, include_payload: bool = False) -> list[dict]:
         """Audit2 Low 8: payloads redacted by default, like jobs
-        get()/dead_letter(); pass include_payload=True explicitly."""
+        get()/dead_letter(); pass include_payload=True explicitly.
+        Audit13 L6: text columns substr-truncated in SQL so a
+        poisoned jobs.db cannot materialise megabyte
+        next_run/last_fired/name values into the admin list."""
         queue = self._queue
         with queue._lock:
             rows = queue._conn.execute(
-                f"SELECT {self._schedule_columns()} FROM schedules "
-                "ORDER BY name").fetchall()
+                f"SELECT {self._schedule_columns(for_list=True)} "
+                "FROM schedules ORDER BY name").fetchall()
             out = []
             for r in rows:
                 # Audit2 M7: a poisoned payload must not crash the
@@ -286,7 +321,8 @@ class PersistentScheduler:
                             self._queue._max_payload_bytes:
                         raise ValueError("stored payload oversized")
                     payload = json.loads(raw)
-                    invalid = self._stored_error(r) is not None
+                    invalid = self._stored_error(r) is not None \
+                        or bool(r["text_oversized"])
                 except (ValueError, TypeError, RecursionError):
                     # Audit8 L2: 60,000-deep stored JSON raised raw
                     # RecursionError out of the listing.
@@ -494,6 +530,16 @@ class PersistentScheduler:
 
     # -- background loop (real clock) ---------------------------------------
     def start(self, tick_seconds: float = 5.0) -> None:
+        # Audit13 L7: tick_seconds=NaN/0 busy-looped tick() in a
+        # tight thread. Refuse typed; tiny positives clamp to a
+        # 10ms floor, huge values to an hour (stop() wakes it).
+        if isinstance(tick_seconds, bool) \
+                or not isinstance(tick_seconds, (int, float)) \
+                or not math.isfinite(tick_seconds) \
+                or tick_seconds <= 0:
+            raise SchedulerError(
+                "tick_seconds must be a finite number > 0")
+        tick_seconds = min(3600.0, max(0.01, float(tick_seconds)))
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
@@ -515,6 +561,16 @@ class PersistentScheduler:
         self._thread.start()
 
     def stop(self, timeout: float = 5.0) -> None:
+        # Audit13 L7: timeout=NaN raised raw ValueError from join.
+        # Validate first (thread untouched on refusal); None
+        # keeps join-forever semantics.
+        if timeout is not None:
+            if isinstance(timeout, bool) \
+                    or not isinstance(timeout, (int, float)) \
+                    or not math.isfinite(timeout) or timeout < 0:
+                raise SchedulerError(
+                    "timeout must be a finite number >= 0 or None")
+            timeout = min(86400.0, float(timeout))
         self._stop.set()
         if self._thread:
             self._thread.join(timeout)

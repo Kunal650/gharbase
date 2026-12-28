@@ -53,6 +53,7 @@ __all__ = [
     "MAX_CELL_CHARS",
     "MAX_ERRORS_REPORTED",
     "PREVIEW_SAMPLE_ROWS",
+    "PREVIEW_SAMPLE_CELL_CHARS",
     "parse_csv_bytes",
     "suggest_mapping",
     "preview_csv",
@@ -70,6 +71,9 @@ MAX_HEADER_CHARS = 200
 MAX_CELL_CHARS = 10_000
 MAX_ERRORS_REPORTED = 100
 PREVIEW_SAMPLE_ROWS = 5
+# Audit13 data-L11: per-cell cap for the preview sample (the
+# full values stay in valid_rows for the import itself).
+PREVIEW_SAMPLE_CELL_CHARS = 200
 
 RESERVED_HEADERS = ("id", "owner_id", "created_at", "updated_at")
 _DELIMITERS = (",", ";", "\t", "|")
@@ -218,6 +222,10 @@ def _detect_delimiter(header_record: str) -> str:
     only -- ``"a,b,c";d`` is a 2-column semicolon file, not comma.
     ``header_record`` is the first LOGICAL record (Audit12
     data-L5), which may span physical lines inside quotes."""
+    if not isinstance(header_record, str):
+        raise _fatal("csv_bad_header", "Header must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
     _, counts = _scan_header_record(header_record)
     best, best_count = ",", 0
     for delim in _DELIMITERS:
@@ -470,6 +478,13 @@ def parse_csv_bytes(data: bytes) -> dict:
 # ----------------------------------------------------------------------
 
 def _normalise_header(header: str) -> str:
+    # Fuzz round 13: non-text crashed AttributeError; a lone
+    # surrogate normalised into unencodable header text.
+    if not isinstance(header, str) or any(
+            0xD800 <= ord(c) <= 0xDFFF for c in header):
+        raise _fatal("csv_bad_header", "Header must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
     return re.sub(r"[\s\-]+", "_", header.strip().casefold())
 
 
@@ -831,6 +846,27 @@ def _row_error(line: int, header: Optional[str],
 # Preview (dry-run): parse + map + coerce, write nothing
 # ----------------------------------------------------------------------
 
+def _sample_value(value: Any, depth: int = 0) -> Any:
+    """Audit13 data-L11: one preview-sample cell, truncated.
+    Strings cap at PREVIEW_SAMPLE_CELL_CHARS + ellipsis, nested
+    JSON strings likewise (bounded depth/items), so 5 sample
+    rows x 64 mapped 10,000-char columns cannot build a
+    multi-MB preview response. Import data is untouched."""
+    if isinstance(value, str):
+        if len(value) > PREVIEW_SAMPLE_CELL_CHARS:
+            return value[:PREVIEW_SAMPLE_CELL_CHARS] + "…"
+        return value
+    if depth >= 4:
+        return "…" if isinstance(value, (dict, list)) else value
+    if isinstance(value, dict):
+        return {key: _sample_value(item, depth + 1)
+                for key, item in list(value.items())[:50]}
+    if isinstance(value, list):
+        return [_sample_value(item, depth + 1)
+                for item in value[:50]]
+    return value
+
+
 def preview_csv(data: bytes, columns: list[dict],
                 mapping: Any = None) -> dict:
     """Full dry-run. Returns the plan the app may then execute:
@@ -944,7 +980,9 @@ def preview_csv(data: bytes, columns: list[dict],
         "error_count": error_count,
         "errors_truncated": error_count > MAX_ERRORS_REPORTED,
         "warnings": warnings,
-        "sample": [row for _line, row in valid[:PREVIEW_SAMPLE_ROWS]],
+        "sample": [{key: _sample_value(item)
+                    for key, item in row.items()}
+                   for _line, row in valid[:PREVIEW_SAMPLE_ROWS]],
         "skipped_empty_rows": parsed["skipped_empty_rows"],
         "limits": {"max_bytes": MAX_IMPORT_BYTES,
                    "max_rows": MAX_IMPORT_ROWS},
@@ -1006,6 +1044,10 @@ def formula_safe_cell(value: Any) -> str:
             # sanitised form (non-finite -> null), not invalid JSON.
             text = json.dumps(_sanitise_json(value),
                               ensure_ascii=False, allow_nan=False)
+    # Fuzz round 13: a lone surrogate cell exported unencodable
+    # text; render U+FFFD like the CSV render path does.
+    text = "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
+                   for c in text)
     if cell_is_formula(text):
         return "'" + text
     return text

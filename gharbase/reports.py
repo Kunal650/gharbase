@@ -255,13 +255,14 @@ def _human_bytes(n) -> str:
         n = float(n)
     except (TypeError, ValueError, OverflowError):
         return "?"
-    if n != n or n in (float("inf"), float("-inf")) or n < 0:
+    if n != n or n in (float("inf"), float("-inf")) or n < 0 \
+            or n > 1024 ** 6:
         return "?"
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
+    for unit in ("B", "KB", "MB", "GB", "TB", "PB"):
+        if n < 1024 or unit == "PB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
-    return f"{n:.1f} GB"
+    return f"{n:.1f} PB"
 
 
 def _safe_count(value) -> int:
@@ -383,7 +384,7 @@ def _validate_retention(retention: int) -> int:
     bounds retention to 1..100 -- the library now refuses anything
     below 1 instead of guessing what 0 meant."""
     if isinstance(retention, bool) or not isinstance(retention, int) \
-            or retention < 1:
+            or not 1 <= retention <= 10000:
         raise ValueError(
             f"retention must be an int >= 1, got {retention!r}")
     return retention

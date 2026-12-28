@@ -267,6 +267,11 @@ def md_escape(text) -> str:
     for ch in ("`", "[", "]", "<", ">", "|", "*", "_", "~", "#", "@",
                "!", "(", ")", ":"):
         out = out.replace(ch, "\\" + ch)
+    # Audit13 L9: GitHub-flavoured Markdown autolinks a bare
+    # www.<host> even with no scheme colon to escape. Escaping
+    # the dot renders "www." literally and breaks the autolink;
+    # done after backslash doubling so this escape survives.
+    out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
     return out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
 
 

@@ -108,9 +108,11 @@ class ContainsSemantics(unittest.TestCase):
         # Nukta is a real distinction: किला must not match क़िला.
         self.assertEqual(total(self.api, RAM, "name", "contains", "किला"), 0)
         self.assertEqual(total(self.api, RAM, "name", "contains", "क़िला"), 1)
-        # Precomposed U+0958 vs decomposed क + U+093C: no normalisation.
+        # Audit13 data-L6: precomposed U+0958 and decomposed
+        # क + U+093C are canonically equivalent; stored text and
+        # needles are NFC-normalised, so both spellings match.
         self.assertEqual(
-            total(self.api, RAM, "name", "contains", "क़िला"), 0)
+            total(self.api, RAM, "name", "contains", "क़िला"), 1)
 
     def test_short_needle_fallback_correct(self):
         # घर is 2 codepoints: no trigram, LIKE scan, same answer.

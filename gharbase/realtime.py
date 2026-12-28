@@ -35,6 +35,7 @@ Security notes (Wave 1 Task 5):
 from __future__ import annotations
 
 import json
+import math
 import queue
 import re
 import threading
@@ -177,7 +178,17 @@ class Subscription:
         """Next event; raises queue.Empty on timeout, RealtimeError
         if closed. Audit5 L5: queued events are NOT drainable after
         close -- close discards them and get() raises at once, even
-        if a racing publish queued one after the discard."""
+        if a racing publish queued one after the discard.
+        Audit13 L7: timeout=NaN hung forever (every comparison
+        False, the deadline never arrived); non-finite/negative/
+        non-numeric timeouts refuse typed instead."""
+        if timeout is not None:
+            if isinstance(timeout, bool) \
+                    or not isinstance(timeout, (int, float)) \
+                    or not math.isfinite(timeout) or timeout < 0:
+                raise RealtimeError(
+                    "timeout must be a finite number >= 0 or None")
+            timeout = float(timeout)
         while True:
             if self._closed.is_set():
                 raise RealtimeError(
@@ -211,11 +222,30 @@ class Subscription:
         an event once due -- and the stream closes when it returns
         False or raises, so permission tightening, session revocation
         or deactivation stops an established stream instead of only
-        being checked at subscribe time."""
-        if heartbeat_seconds <= 0:
-            raise RealtimeError("heartbeat_seconds must be > 0")
-        if reauthorize is not None and reauthorize_seconds <= 0:
-            raise RealtimeError("reauthorize_seconds must be > 0")
+        being checked at subscribe time.
+
+        Audit13 L7: heartbeat_seconds=NaN/inf hung the stream
+        forever (no heartbeat, no timeout). Timing values refuse
+        typed, eagerly at call time -- not on first next() -- and
+        clamp to a day so deadline arithmetic cannot overflow."""
+        for _name, _value in (
+                ("heartbeat_seconds", heartbeat_seconds),
+                ("reauthorize_seconds", reauthorize_seconds)):
+            if _name == "reauthorize_seconds" and reauthorize is None:
+                continue
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value) or _value <= 0:
+                raise RealtimeError(
+                    f"{_name} must be a finite number > 0")
+        heartbeat_seconds = min(86400.0, float(heartbeat_seconds))
+        reauthorize_seconds = min(86400.0, float(reauthorize_seconds)) \
+            if reauthorize is not None else reauthorize_seconds
+        return self._stream_frames(
+            heartbeat_seconds, reauthorize, reauthorize_seconds)
+
+    def _stream_frames(self, heartbeat_seconds, reauthorize,
+                       reauthorize_seconds) -> Iterator[str]:
         next_check = (time.monotonic() + reauthorize_seconds
                       if reauthorize is not None else None)
         last_frame = time.monotonic()

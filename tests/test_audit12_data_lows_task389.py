@@ -263,6 +263,9 @@ class L6PdfHexEscapeScan(JailCase):
                        b"/GoTo#33DView ",
                        b"/OpenAction #3C#3C x #2FS#20#2FURI>>",
                        b"/OpenAction<<" + b"#41" * 200
+                       + b"/S/URI>>",
+                       b"/OpenAction<<" + b"a" * 201 + b"/S/URI>>",
+                       b"/OpenAction<<" + b"#41" * 201
                        + b"/S/URI>>"):
             self.assertTrue(_pdf_window_has_active(marker), marker)
         pdf = (b"%PDF-1.7\n1 0 obj<</Type/Catalog/Java#53cript>>\n"
@@ -275,9 +278,10 @@ class L6PdfHexEscapeScan(JailCase):
                        b"/Note (100#25 sure)",
                        b"/OpenAction[3 0 R/XYZ]",
                        b"/Trans", b"/Thread",
-                       b"/OpenAction<<" + b"a" * 201 + b"/S/URI>>",
-                       b"/OpenAction<<" + b"#41" * 201
-                       + b"/S/URI>>",
+                       # Audit13 data-L1: padding past the old
+                       # 200-byte body bound no longer evades --
+                       # the dict span is judged whole (see
+                       # test_audit13_data_lows_task411).
                        b"#41" * 1000):
             self.assertFalse(_pdf_window_has_active(window),
                              window[:40])

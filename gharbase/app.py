@@ -386,9 +386,15 @@ def session_cookie_header(token: str, *, secure: bool, max_age: int) -> str:
     if not isinstance(token, str) \
             or not _COOKIE_TOKEN_RE.fullmatch(token):
         raise ValueError("session cookie token sahi nahi hai")
+    if not isinstance(secure, bool):
+        raise ValueError("session cookie secure sahi nahi hai")
     if isinstance(max_age, bool) or not isinstance(max_age, int) \
             or max_age > 400 * 24 * 3600:
         raise ValueError("session cookie max_age sahi nahi hai")
+    # Merge v49 fix: a remaining-ttl computed against a moved clock
+    # may be negative (fuzz round 8 pin); clamp to 0 (cookie expires
+    # immediately) instead of refusing the login with a 500. Fuzz
+    # round 13's secure-bool and absurd-type refusals stay.
     name = SESSION_COOKIE_SECURE if secure else SESSION_COOKIE
     parts = [f"{name}={token}", "Path=/", "HttpOnly", "SameSite=Lax",
              f"Max-Age={max(0, max_age)}"]
@@ -3013,10 +3019,27 @@ def _make_handler(app: GharBaseApp):
                 return _decode_b64_password_header(encoded)
             return self.headers.get(name)
 
+        def _charge_best_effort(self, surface: str,
+                                user: dict) -> None:
+            """Audit13 L1: charge a rate bucket WITHOUT gating the
+            act. Used after a proof attempt (failed or succeeded) on
+            incident-response surfaces: the spend is recorded so
+            failure spam still fills the guessing budget, but a
+            correct proof is never refused because an attacker (or a
+            stolen session) burned the bucket with empty/wrong
+            proofs first -- the Audit11 L1 password-change pattern,
+            extended to deactivate/backup/MFA."""
+            try:
+                app.rate_check(surface, ip=self._client_ip(),
+                               user_id=user["id"])
+            except ApiError:
+                pass  # bucket full: the proof outcome stands
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
-                             supplied: str | None = None) -> None:
+                             supplied: str | None = None,
+                             failure_surface: str | None = None) -> None:
             """Audit7 M1 + Audit8 M1 + Audit9 L6: one shared
             password step-up for every act a stolen admin session
             could use to persist, lock responders out, destroy or
@@ -3053,6 +3076,11 @@ def _make_handler(app: GharBaseApp):
                     details={**(details or {}),
                              "reason": "step_up_failed"},
                     user_id=user["id"])
+                # Audit13 L1: the failed proof spends the guessing
+                # bucket after the fact (never pre-charged, so a
+                # burned bucket cannot block a correct proof).
+                if failure_surface is not None:
+                    self._charge_best_effort(failure_surface, user)
                 raise
 
         def _audit_denied(self, action: str, reason: str,
@@ -3142,6 +3170,33 @@ def _make_handler(app: GharBaseApp):
                 if split.scheme != "https" or proto == "http":
                     raise _err(403, "csrf",
                                "HTTPS origin required behind the proxy.")
+
+        def _check_origin_rated(self, action: str) -> None:
+            """Audit13 L3: a cross-origin refusal is rated + audited.
+            Unauthenticated refusals (login/setup/MFA, or a dead
+            session on a GET export/download) used to be an unrated,
+            unaudited 403 oracle -- 80 cross-origin logins, zero 429,
+            zero audit rows. Now: capped denied-audit row, then the
+            auth_failure bucket (charged only on failure, Audit6 L2);
+            past its cap the answer is 429. An authenticated session
+            spends authz_failure instead (Audit12 M3 pattern), so the
+            refusal is attributed to the session owner."""
+            try:
+                self._check_origin()
+            except ApiError:
+                token = self._session_token()
+                user = app.auth.validate_session(token) if token \
+                    else None
+                if user is not None:
+                    self._charge_authz_failure(user, action, "origin")
+                else:
+                    self._audit_denied_capped(
+                        "anonymous", action, "denied",
+                        details={"reason": "cross_origin",
+                                 "method": self.command})
+                    app.rate_check("auth_failure",
+                                   ip=self._client_ip())
+                raise
 
         def _check_csrf(self, session_token: str) -> None:
             # Audit12 M3: origin AND token refusals on an
@@ -3438,7 +3493,7 @@ def _make_handler(app: GharBaseApp):
 
                 # ---- setup / auth (no session yet: Origin check only) ----
                 if rest == ["setup"] and method == "POST":
-                    self._check_origin()
+                    self._check_origin_rated("user.create")  # Audit13 L3
                     body = self._read_json()
                     # Audit2 Low 5: junk setup POSTs must not burn the
                     # signup budget and lock the owner out for an hour.
@@ -3503,7 +3558,7 @@ def _make_handler(app: GharBaseApp):
                     return self._login_response(started, user, token, ttl,
                                                 status=201)
                 if rest == ["auth", "login"] and method == "POST":
-                    self._check_origin()
+                    self._check_origin_rated("auth.login")  # Audit13 L3
                     body = self._read_json()
                     email = body.get("email", "")
                     # Audit9 L7: failure actor is "anonymous", never
@@ -3587,7 +3642,7 @@ def _make_handler(app: GharBaseApp):
                     # per-IP "mfa_junk" probing bucket, so a NAT-mate
                     # cannot lock a victim out of MFA completion with
                     # unauthenticated junk.
-                    self._check_origin()
+                    self._check_origin_rated("auth.mfa")  # Audit13 L3
                     body = self._read_json()
                     _mfa_uid = app.auth.mfa_challenge_user_id(
                         body.get("challenge_token", ""),
@@ -3735,8 +3790,9 @@ def _make_handler(app: GharBaseApp):
                                     {"Set-Cookie": clear_cookie_header(
                                         secure=app.secure_cookies)})
                 # ---- TOTP MFA management (Task 92) ----
-                # Session + CSRF + credential_change rate on every
-                # mutation; enrol/disable/regenerate additionally need
+                # Session + CSRF on every mutation; credential_change
+                # is charged after the proof attempt (Audit13 L1),
+                # never pre-charged. Enrol/disable/regenerate need
                 # the account password (and a code where MFA is live),
                 # so a stolen session alone cannot move the second
                 # factor. Secrets/codes are shown once, never audited.
@@ -3749,18 +3805,24 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge -- credential_change
+                    # is spent best-effort AFTER the proof attempt
+                    # (below), so wrong proofs elsewhere cannot burn
+                    # the bucket and block this act with a correct
+                    # password/code.
                     try:
                         with app._write_lock:
                             enrolment = app.auth.begin_mfa_enrolment(
                                 user["id"], body.get("password", ""))
                     except Exception:
+                        self._charge_best_effort(
+                            "credential_change", user)
                         app.audit_event(user["email"], "auth.mfa_enrol",
                                         "failure",
                                         target=f"user:{user['id']}")
                         raise
+                    self._charge_best_effort(
+                        "credential_change", user)
                     app.audit_event(user["email"], "auth.mfa_enrol",
                                     "challenge",
                                     target=f"user:{user['id']}",
@@ -3770,9 +3832,11 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge -- credential_change
+                    # is spent best-effort AFTER the proof attempt
+                    # (below), so wrong proofs elsewhere cannot burn
+                    # the bucket and block this act with a correct
+                    # password/code.
                     try:
                         with app._write_lock:
                             confirmed = app.auth.confirm_mfa_enrolment(
@@ -3780,11 +3844,15 @@ def _make_handler(app: GharBaseApp):
                                 password=body.get("password", ""),
                                 keep_session_token=token)
                     except Exception:
+                        self._charge_best_effort(
+                            "credential_change", user)
                         app.audit_event(user["email"], "auth.mfa_enrol",
                                         "failure",
                                         target=f"user:{user['id']}",
                                         details={"stage": "confirm"})
                         raise
+                    self._charge_best_effort(
+                        "credential_change", user)
                     app.audit_event(user["email"], "auth.mfa_enrol",
                                     "success",
                                     target=f"user:{user['id']}",
@@ -3795,9 +3863,11 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge -- credential_change
+                    # is spent best-effort AFTER the proof attempt
+                    # (below), so wrong proofs elsewhere cannot burn
+                    # the bucket and block this act with a correct
+                    # password/code.
                     try:
                         with app._write_lock:
                             app.auth.disable_mfa(
@@ -3805,10 +3875,14 @@ def _make_handler(app: GharBaseApp):
                                 body.get("code", ""),
                                 keep_session_token=token)
                     except Exception:
+                        self._charge_best_effort(
+                            "credential_change", user)
                         app.audit_event(user["email"], "auth.mfa_disable",
                                         "failure",
                                         target=f"user:{user['id']}")
                         raise
+                    self._charge_best_effort(
+                        "credential_change", user)
                     app.audit_event(user["email"], "auth.mfa_disable",
                                     "success",
                                     target=f"user:{user['id']}")
@@ -3818,9 +3892,8 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge (see enrol above);
+                    # charged best-effort after the proof attempt.
                     try:
                         with app._write_lock:
                             # Audit12 L3: keep only this session;
@@ -3830,11 +3903,15 @@ def _make_handler(app: GharBaseApp):
                                 body.get("code", ""),
                                 keep_session_token=token)
                     except Exception:
+                        self._charge_best_effort(
+                            "credential_change", user)
                         app.audit_event(
                             user["email"],
                             "auth.mfa_recovery_regenerate", "failure",
                             target=f"user:{user['id']}")
                         raise
+                    self._charge_best_effort(
+                        "credential_change", user)
                     app.audit_event(
                         user["email"], "auth.mfa_recovery_regenerate",
                         "success", target=f"user:{user['id']}",
@@ -3855,9 +3932,8 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_admin()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge (see enrol above);
+                    # charged best-effort after the proof attempt.
                     try:
                         target_id = int(rest[2])
                     except ValueError:
@@ -3873,6 +3949,8 @@ def _make_handler(app: GharBaseApp):
                                 admin_password=body.get("password", ""),
                                 code=body.get("code"))
                     except Exception:
+                        self._charge_best_effort(
+                            "credential_change", user)
                         app.audit_event(
                             user["email"], "auth.mfa_admin_reset",
                             "failure", target=f"user:{target_id}")
@@ -3887,6 +3965,8 @@ def _make_handler(app: GharBaseApp):
                                 actor=KeyActor(
                                     user_id=str(user["id"]),
                                     is_admin=True))
+                    self._charge_best_effort(
+                        "credential_change", user)
                     app.audit_event(
                         user["email"], "auth.mfa_admin_reset", "success",
                         target=f"user:{target_id}",
@@ -3910,9 +3990,12 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_admin()
                     self._check_csrf(token)
                     body = self._read_optional_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: no pre-charge. Deactivate is the
+                    # incident-response act itself -- a bucket burned
+                    # by empty/wrong step-ups on user-create must
+                    # never block it with the correct password. The
+                    # proof failure spends credential_change after
+                    # the fact; success spends it best-effort.
                     try:
                         target_id = int(rest[2])
                     except ValueError:
@@ -3933,7 +4016,10 @@ def _make_handler(app: GharBaseApp):
                         # act, so it needs no step-up to refuse.
                         self._require_step_up(
                             user, body, f"user.{rest[3]}",
-                            target=f"user:{target_id}")
+                            target=f"user:{target_id}",
+                            failure_surface="credential_change")
+                        self._charge_best_effort(
+                            "credential_change", user)
                     if rest[3] == "deactivate":
                         if target_id == user["id"]:
                             raise _err(400, "validation",
@@ -3996,13 +4082,20 @@ def _make_handler(app: GharBaseApp):
                     # own password (step-up), so a stolen admin
                     # session cannot persist past password change /
                     # logout-all by planting a fresh login.
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit13 L1: proof FIRST, then the hard bucket
+                    # charge -- a failed proof spends the bucket
+                    # after the fact (failure_surface) instead of
+                    # pre-burning it, and user-create (not an
+                    # incident-response act) stays churn-limited on
+                    # success exactly as before.
                     self._require_step_up(
                         user, body, "user.create",
                         details={"role": role if isinstance(role, str)
-                                 else "invalid"})
+                                 else "invalid"},
+                        failure_surface="credential_change")
+                    app.rate_check("credential_change",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
                     with app._write_lock:
                         created = app.auth.create_user(
                             body.get("email", ""), body.get("password", ""),
@@ -4377,7 +4470,7 @@ def _make_handler(app: GharBaseApp):
                     # Task 110: picker options, permission-filtered.
                     # Audit3 R-1: key needs read scope on target too;
                     # origin-checked and audited like other exports.
-                    self._check_origin()
+                    self._check_origin_rated("reference.options")
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
@@ -4413,7 +4506,7 @@ def _make_handler(app: GharBaseApp):
                                  "options": len(result.get("options", []))})
                     return self._ok(200, result, started)
                 if len(rest) == 3 and rest[2] == "export" and method == "GET":
-                    self._check_origin()  # Audit2 Low 12
+                    self._check_origin_rated("data.export")  # Audit2 Low 12
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
@@ -4445,9 +4538,14 @@ def _make_handler(app: GharBaseApp):
                         while exported < EXPORT_MAX_ROWS:
                             # Keyset paging: deep exports stay index seeks
                             # and concurrent inserts cannot shift pages.
+                            # Audit13 data-L8: count once, on
+                            # the first page; later pages skip
+                            # the full-table recount.
                             page = app.tables.list_rows(
-                                name, actor, limit=100, cursor=cursor)
-                            total = page["total"]
+                                name, actor, limit=100, cursor=cursor,
+                                skip_total=cursor is not None)
+                            if page["total"] is not None:
+                                total = page["total"]
                             stop = False
                             for row in page["rows"]:
                                 if exported >= EXPORT_MAX_ROWS:
@@ -4496,7 +4594,7 @@ def _make_handler(app: GharBaseApp):
                     # identical. Every cell is formula-safe (Task 95
                     # contract); caps surface in headers + audit,
                     # never as a silently short file.
-                    self._check_origin()  # Audit2 Low 12
+                    self._check_origin_rated("data.export")  # Audit2 Low 12
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
@@ -4514,8 +4612,10 @@ def _make_handler(app: GharBaseApp):
                         seen = 0
                         while seen < EXPORT_MAX_ROWS:
                             page = app.tables.list_rows(
-                                name, actor, limit=100, cursor=cursor)
-                            state["total"] = page["total"]
+                                name, actor, limit=100, cursor=cursor,
+                                skip_total=cursor is not None)
+                            if page["total"] is not None:
+                                state["total"] = page["total"]
                             for row in page["rows"]:
                                 seen += 1
                                 yield row
@@ -5062,7 +5162,7 @@ def _make_handler(app: GharBaseApp):
                 # Task 94: header-only preview metadata, owner-only
                 # (same NotFound for "not yours" as download), session
                 # only like every file route. Nothing is decoded.
-                self._check_origin()
+                self._check_origin_rated("file.preview")
                 user, actor = self._actor(mutating=False)
                 app.rate_check("file_preview", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 data L7
@@ -5072,7 +5172,7 @@ def _make_handler(app: GharBaseApp):
                     preview = preview_metadata(record, handle)
                 return self._ok(200, {"preview": preview}, started)
             if len(rest) == 2 and method == "GET":
-                self._check_origin()  # Audit2 Low 12: file download
+                self._check_origin_rated("file.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False)
                 info = app.storage.serving_info(str(user["id"]), rest[1])
                 # Task 53: stream from disk; file size is not RAM size.
@@ -5181,8 +5281,6 @@ def _make_handler(app: GharBaseApp):
                     started)
             if rest == ["reports", "schedule"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                app.rate_check("report_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit4 L5
                 body = self._read_json()
                 # Audit10 auth L1: disabling scheduled reports or
                 # lowering retention (which prunes report history
@@ -5205,11 +5303,15 @@ def _make_handler(app: GharBaseApp):
                               and _ret < _status["retention"])
                              or _ret < len(_status["history"]))))
                 if _destructive:
+                    # Audit13 L1 pattern: proof before bucket charge.
                     self._require_step_up(
                         user, body, "report.schedule",
                         target=REPORT_SCHEDULE_NAME,
                         details={"enabled": body.get("enabled"),
-                                 "retention": _ret})
+                                 "retention": _ret},
+                        failure_surface="report_manage")
+                app.rate_check("report_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit4 L5
                 body.pop("admin_password", None)
                 return self._ok(200, {"schedule":
                     app.set_report_schedule(body, actor=user["email"])},
@@ -5280,8 +5382,6 @@ def _make_handler(app: GharBaseApp):
                     started)
             if rest == ["backup", "schedule"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 # Audit9 M3: disabling scheduled backups or lowering
                 # retention (which prunes immediately on save) is a
@@ -5302,11 +5402,18 @@ def _make_handler(app: GharBaseApp):
                               and _ret < _status["retention"])
                              or _ret < _status["scheduled_count"])))
                 if _destructive:
+                    # Audit13 L1: proof before any bucket charge; a
+                    # failed proof spends backup_proof, never the
+                    # backup_manage bucket that gates creating a
+                    # backup.
                     self._require_step_up(
                         user, body, "backup.schedule",
                         target=BACKUP_SCHEDULE_NAME,
                         details={"enabled": body.get("enabled"),
-                                 "retention": _ret})
+                                 "retention": _ret},
+                        failure_surface="backup_proof")
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
                 body.pop("admin_password", None)
                 return self._ok(200, {"schedule":
                     app.set_backup_schedule(body, actor=user["email"])},
@@ -5340,11 +5447,14 @@ def _make_handler(app: GharBaseApp):
                 return self._ok(200, {"backup": summary}, started)
             if rest == ["backup", "restore"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit7 M6
+                # Audit13 L1: no backup_manage pre-charge -- restore
+                # is incident recovery; failed proofs spend the
+                # separate backup_proof bucket after the fact and a
+                # correct proof is never bucket-gated.
                 if self.headers.get("X-Confirm-Restore") != \
                         RESTORE_CONFIRMATION:
                     # Refuse before reading the (possibly huge) body.
+                    self._charge_best_effort("backup_proof", user)
                     self.close_connection = True
                     raise _err(409, "confirmation_required",
                                "Restore needs header X-Confirm-Restore: "
@@ -5358,7 +5468,9 @@ def _make_handler(app: GharBaseApp):
                 # the possibly huge upload is read.
                 self._require_step_up(
                     user, {}, "backup.restore",
-                    supplied=self._password_header("X-Admin-Password") or "")
+                    supplied=self._password_header("X-Admin-Password") or "",
+                    failure_surface="backup_proof")
+                self._charge_best_effort("backup_proof", user)
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
@@ -5386,32 +5498,38 @@ def _make_handler(app: GharBaseApp):
                     rest[1], password=body.get("password"))}, started)
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
                 # Audit8 M1: step-up (admin_password; the body's
                 # "password" is the encrypted-backup password and
                 # must never double as step-up).
+                # Audit13 L1: failed proof -> backup_proof bucket;
+                # correct proof never gated by a burned bucket.
                 self._require_step_up(user, body, "backup.restore",
-                                      target=rest[1])
+                                      target=rest[1],
+                                      failure_surface="backup_proof")
+                self._charge_best_effort("backup_proof", user)
                 return self._ok(201, {"restore": app.restore_backup_file(
                     rest[1], actor=user["email"],
                     password=body.get("password"))}, started)
             if len(rest) == 3 and rest[2] == "download" and method == "GET":
-                self._check_origin()  # Audit2 Low 12
+                self._check_origin_rated("backup.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False, admin=True)
                 # Audit8 M1+L1: a plain backup is the whole DB --
                 # download needs the acting admin's own password
-                # (X-Admin-Password header; GET has no body) and
-                # spends the backup_manage bucket. A cross-site
-                # top-level navigation (SameSite=Lax cookie) can
-                # set neither, so it can no longer force repeated
-                # full-backup downloads.
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])
+                # (X-Admin-Password header; GET has no body). A
+                # cross-site top-level navigation (SameSite=Lax
+                # cookie) can set neither, so it can no longer force
+                # repeated full-backup downloads. Audit13 L1: the
+                # old backup_manage pre-charge let wrong-password
+                # downloads burn the bucket and block creating a
+                # backup; failed proofs now spend the separate
+                # backup_proof bucket after the fact, and a correct
+                # proof is never bucket-gated.
                 self._require_step_up(
                     user, {}, "backup.download", target=rest[1],
-                    supplied=self._password_header("X-Admin-Password") or "")
+                    supplied=self._password_header("X-Admin-Password") or "",
+                    failure_surface="backup_proof")
+                self._charge_best_effort("backup_proof", user)
                 # _backup_path is the jail: strict name pattern, resolved
                 # parent must be backups/ itself (symlink escape denied).
                 path = app._backup_path(rest[1])
@@ -5524,10 +5642,11 @@ def _make_handler(app: GharBaseApp):
                 # itself -- job_manage alone (30/min) let a stolen
                 # session churn/prune manual backups far faster
                 # than POST /backup allows (10/hour).
-                if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
-                    app.rate_check("backup_manage",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                # Audit13 L1: backup_manage is charged AFTER any
+                # step-up judgement below, so a failed proof on a
+                # destructive backup.scheduled enqueue spends
+                # backup_proof instead of burning the bucket that
+                # gates creating a backup.
                 body = self._read_json()
                 if rest[1] == "backup.create" \
                         and isinstance(body, dict):
@@ -5565,7 +5684,8 @@ def _make_handler(app: GharBaseApp):
                             user, body, "backup.schedule",
                             target=BACKUP_SCHEDULE_NAME,
                             details={"retention": _ret,
-                                     "via": "job_enqueue"})
+                                     "via": "job_enqueue"},
+                            failure_surface="backup_proof")
                     if isinstance(body, dict):
                         body.pop("admin_password", None)
                 # Audit10 auth L1: enqueueing report.scheduled with
@@ -5585,7 +5705,8 @@ def _make_handler(app: GharBaseApp):
                             user, body, "report.schedule",
                             target=REPORT_SCHEDULE_NAME,
                             details={"retention": _ret,
-                                     "via": "job_enqueue"})
+                                     "via": "job_enqueue"},
+                            failure_surface="report_manage")
                     if isinstance(body, dict):
                         body.pop("admin_password", None)
                 # Audit12 L11: deliver/prune/cleanup kinds were
@@ -5608,9 +5729,14 @@ def _make_handler(app: GharBaseApp):
                         details={"name": rest[1],
                                  "via": "job_enqueue"})
                 # Never let a step-up password ride into jobs.db,
-                # whatever kind was enqueued.
+                # whatever kind was enqueued (Audit13 L2: all kinds;
+                # jobs._validate_payload also refuses a nested copy).
                 if isinstance(body, dict):
                     body.pop("admin_password", None)
+                if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
+                    app.rate_check("backup_manage",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
                 job_id = app.jobs.enqueue(rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
                                 target=f"job:{job_id}",
@@ -5947,7 +6073,7 @@ def _make_handler(app: GharBaseApp):
                     offset=_int_query(query, "offset", 0))
                 return self._ok(200, page, started)
             if len(rest) == 2 and rest[1] == "export" and method == "GET":
-                self._check_origin()  # Audit2 Low 12
+                self._check_origin_rated("audit.export")  # Audit2 Low 12
                 user, token = self._require_admin()
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 export cap
                 # Audit9 L6: the full audit log leaving the machine

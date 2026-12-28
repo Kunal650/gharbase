@@ -202,7 +202,8 @@ def _scan_entry(entry: dict) -> None:
                               allow_exemptions=False,
                               allow_fixtures=False)
         if f.pattern in scanner_mod.KEY_SHAPE_PATTERN_NAMES
-        or f.pattern.startswith("base64-")]
+        or f.pattern.startswith(
+                ("base64-", "base32-", "hex-"))]
     if findings:
         raise PIIBlocked(
             "entry blocked by secret/PII scanner: " + "; ".join(findings)

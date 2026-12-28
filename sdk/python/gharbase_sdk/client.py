@@ -66,7 +66,10 @@ def clamp_sse_retry(ms) -> int:
 
     Fuzz11: the hint is server-controlled; absurd shapes (None,
     text, NaN/inf, huge) clamp to the floor instead of raising
-    Type/Value/OverflowError into the SSE loop."""
+    Type/Value/OverflowError into the SSE loop. (Audit13 L8
+    re-checked this: NaN/inf/text clamp, never raw. The JS SDK
+    clamps non-finite hints to the ceiling instead; both are
+    bounded, the floor here is the Fuzz11-recorded choice.)"""
     if isinstance(ms, bool) or not isinstance(ms, (int, float)):
         return SSE_RETRY_MIN_MS
     if isinstance(ms, float) and not math.isfinite(ms):

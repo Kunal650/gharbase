@@ -203,7 +203,13 @@ def _strict_loads(line: str):
 # string secrets into the public ledger); matched values are never
 # echoed in details. Keep in step with scanner._PATTERNS.
 _SECRET_SHAPES = [
-    re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----"),
+    # Audit13 L1: mirror scanner -- real PGP header ends
+    # "PRIVATE KEY BLOCK"; PKCS#8 encrypted keys read
+    # "BEGIN ENCRYPTED PRIVATE KEY"; age secret identities.
+    re.compile(r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED"
+               r"|SSH2 ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----"),
+    re.compile(r"(?i)\bAGE-SECRET-KEY-1"
+               r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}\b"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
                r"|\bgithub_pat_[A-Za-z0-9_]{22,}\b"),
@@ -271,19 +277,23 @@ _BOARD_COMBINING_RE = re.compile(
     "[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff"
     "\u20d0-\u20ff\ufe20-\ufe2f]")
 _BOARD_ESCAPE_RE = re.compile(
-    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2}))")
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})"
+    r"|([0-3][0-7]{2})|([0-7]{1,2})(?![0-9]))")
+# Audit13 L1: quoted-printable byte (=73 is "s"), printable only.
+_BOARD_QP_BYTE_RE = re.compile(r"=([0-9a-fA-F]{2})")
 
 
 _BOARD_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
 def _board_normalize(text: str) -> str:
-    """Audit8 M7 + Audit13 platform M3: same decoding the scanner
-    applies -- HTML entities, percent-encoding (both up to triple,
-    for double-encoded shapes), string escapes, soft-hyphen/
-    combining inserts, NFKC, Devanagari digits -- so a shape the
-    scanner blocks cannot enter via the board fold. Keep step-for-
-    step with tools/scanner.py ``_normalize``."""
+    """Audit8 M7 + Audit13 platform M3 + Audit13 L1: same decoding
+    the scanner applies -- HTML entities, percent-encoding (both up
+    to triple, for double-encoded shapes), string/octal escapes,
+    quoted-printable bytes, soft-hyphen/combining inserts, NFKC,
+    Devanagari digits -- so a shape the scanner blocks cannot enter
+    via the board fold. Keep step-for-step with tools/scanner.py
+    ``_normalize``."""
     out = text
     for _ in range(3):  # double-encoded entities / percent escapes
         decoded = _unquote(html.unescape(out))
@@ -292,9 +302,21 @@ def _board_normalize(text: str) -> str:
         out = decoded
     for _ in range(3):
         def repl(m):
-            code = int(next(g for g in m.groups() if g), 16)
+            groups = m.groups()
+            if groups[3] is not None or groups[4] is not None:
+                code = int(groups[3] or groups[4], 8)
+            else:
+                code = int(next(g for g in groups[:3] if g), 16)
             return chr(code) if 0x20 <= code < 0x7F else m.group(0)
         decoded = _BOARD_ESCAPE_RE.sub(repl, out)
+        if decoded == out:
+            break
+        out = decoded
+    for _ in range(3):
+        def qp_repl(m):
+            code = int(m.group(1), 16)
+            return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+        decoded = _BOARD_QP_BYTE_RE.sub(qp_repl, out)
         if decoded == out:
             break
         out = decoded
@@ -306,6 +328,8 @@ def _board_normalize(text: str) -> str:
 
 
 _B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+")
+# Audit13 L1: standard base32 alphabet, mirror of scanner.
+_B32_CHUNK_RE = re.compile(r"[A-Za-z2-7]+")
 _HEX_CHUNK_RE = re.compile(r"[0-9a-fA-F]+")
 _B64URL_TRANSLATE = str.maketrans("-_", "+/")
 _PRINTABLE_SEGMENT_RE = re.compile(rb"[\x20-\x7e]{18,}")
@@ -411,10 +435,10 @@ def _wrapped_base64_candidates(text: str):
 def _encoded_plain_segments(text: str):
     """Printable decoded segments from grouped/wrapped encodings.
 
-    Yields (kind, plain) with kind "base64" or "hex". For each
-    squashed run, every decode offset is tried (4 for base64, 2
-    for hex): a key starting at any chunk boundary of any
-    sub-sequence appears in exactly one offset decode, so this
+    Yields (kind, plain) with kind "base64", "base32" or "hex".
+    For each squashed run, every decode offset is tried (4 for
+    base64, 8 for base32, 2 for hex): a key starting at any chunk
+    boundary of any sub-sequence appears in exactly one offset decode, so this
     covers all sub-sequences in linear time instead of
     materialising each one (Audit11 M2). Only printable-ASCII
     segments of >= 18 chars are yielded -- the same gate the old
@@ -427,6 +451,7 @@ def _encoded_plain_segments(text: str):
     tokens cannot multiply caller work."""
     seen: set[str] = set()
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
+             ("base32", _B32_CHUNK_RE, 32, 4, 8),  # Audit13 L1
              ("hex", _HEX_CHUNK_RE, 40, 4, 2))
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
         variants = (text, text.translate(_B64URL_TRANSLATE)) \
@@ -441,6 +466,14 @@ def _encoded_plain_segments(text: str):
                                 and any(c.islower()
                                         for c in squashed))):
                         continue  # plain lowercase prose words
+                elif kind == "base32":
+                    # Audit13 L1 prose gate, mirror of scanner:
+                    # decode only digit-bearing or long uppercase
+                    # runs; digit-free lowercase is prose-shaped.
+                    if not (any(c in "234567" for c in squashed)
+                            or (len(squashed) >= 40
+                                and squashed.isupper())):
+                        continue
                 elif not (any(c.isdigit() for c in squashed)
                           and any(c.isalpha() for c in squashed)):
                     continue
@@ -453,6 +486,10 @@ def _encoded_plain_segments(text: str):
                             decoded = base64.b64decode(
                                 token + "=" * (-len(token) % 4),
                                 validate=True)
+                        elif kind == "base32":
+                            token = token.upper()
+                            decoded = base64.b32decode(
+                                token + "=" * (-len(token) % 8))
                         else:
                             if len(token) % 2:
                                 token = token[:-1]
@@ -512,8 +549,8 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
                         filename,
                         f"{where}: entry text matches a secret/PII "
                         "shape the tooling scanner blocks")
-    # Audit10 platform M3 + Audit11 platform M1: wrapped/grouped
-    # base64 and hex of a key shape -- mirror of the scanner
+    # Audit10 platform M3 + Audit11 platform M1 + Audit13 L1:
+    # wrapped/grouped base64, base32 and hex of a key shape -- mirror of the scanner
     # pass, same printable-segment + shape gate.
     for _kind, plain in _encoded_plain_segments(text):
         if plain != text:
@@ -1559,6 +1596,11 @@ def _md_escape(text) -> str:
     for ch in ("`", "[", "]", "<", ">", "|", "*", "_", "~", "#", "@",
                "!", "(", ")", ":"):
         out = out.replace(ch, "\\" + ch)
+    # Audit13 L9: GitHub-flavoured Markdown autolinks a bare
+    # www.<host> even with no scheme colon to escape. Escaping
+    # the dot renders "www." literally and breaks the autolink;
+    # done after backslash doubling so this escape survives.
+    out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
     return out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
 
 

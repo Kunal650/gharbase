@@ -289,8 +289,12 @@ class HookRegistry:
         # Audit6 L3: dispatch must never raise on the write path --
         # an unhashable/non-str table used to TypeError against a
         # tables-filtered hook's frozenset.
-        if event not in EVENTS or not isinstance(row, dict) \
-                or not isinstance(table, str):
+        # Audit13 L5: exact-str checks FIRST -- `event not in
+        # EVENTS` invoked a hostile object's __eq__, and a str
+        # subclass can override __eq__/__hash__ likewise.
+        if type(event) is not str or event not in EVENTS \
+                or not isinstance(row, dict) \
+                or type(table) is not str:
             return []
         # Audit8 L4: only a real int >= 0 is a depth token.
         # Fractional (0.9 truncated to 0 and RAN), negative, bool and
@@ -310,8 +314,16 @@ class HookRegistry:
                         and (h.tables is None or table in h.tables)]
         if not matching:
             return []
-        base = self._event_payload(table, event, row, actor,
-                                   effective_depth)
+        try:
+            base = self._event_payload(table, event, row, actor,
+                                       effective_depth)
+        except Exception:
+            # Audit13 L5: never-raises contract -- a hostile row
+            # (dict subclass whose items()/get() raises, hostile
+            # __deepcopy__) drops the dispatch, never the write.
+            log.exception("hook dispatch payload failed table=%s",
+                          table)
+            return []
         if effective_depth >= 1:
             return [self._finish(
                 self._result(hook, base, "skipped_recursion"),
@@ -358,7 +370,9 @@ class HookRegistry:
     def _result(hook: _Hook, base: dict, status: str) -> dict:
         return {"hook": hook.name, "event": base["event"],
                 "table": base["table"],
-                "row_id": base["row"].get("id"),
+                # Audit13 L5: copy, so mutating a returned result
+                # cannot rewrite the queued event/recent record.
+                "row_id": HookRegistry._copy_row_id(base["row"]),
                 "actor": base["actor"], "depth": base["depth"],
                 "status": status, "error_type": None}
 
@@ -430,11 +444,41 @@ class HookRegistry:
                 return False
             if isinstance(item, dict):
                 for key, sub in item.items():
-                    estimated += len(str(key)) + 2
+                    # Audit13 L5: never str() a hostile key (its
+                    # __str__ may raise out of dispatch). Plain
+                    # string keys measure exactly; anything else
+                    # gets a bounded allowance and the exact dumps
+                    # check afterwards still decides.
+                    estimated += (len(key) if type(key) is str
+                                  else 32) + 2
                     stack.append((sub, depth + 1))
             elif isinstance(item, (list, tuple)):
                 stack.extend((v, depth + 1) for v in item)
         return True
+
+    @staticmethod
+    def _copy_row_id(row: dict):
+        """Audit13 L5: the truncated receipt's id, deep-copied.
+
+        ``{"id": row["id"]}`` aliased the caller's list/dict id,
+        so mutating it after dispatch rewrote the queued hook's
+        row id. Only a bounded, JSON-shaped copy is kept; a
+        hostile/unbounded id reads as None."""
+        try:
+            raw = row.get("id")
+        except Exception:
+            return None
+        if raw is None or type(raw) in (str, int, float, bool):
+            return raw
+        try:
+            copied = copy.deepcopy(raw)
+            if not HookRegistry._bounded_row_estimate(
+                    {"id": copied}):
+                return None
+            json.dumps(copied, ensure_ascii=False)
+            return copied
+        except Exception:
+            return None
 
     @staticmethod
     def _event_payload(table: str, event: str, row: dict,
@@ -446,12 +490,14 @@ class HookRegistry:
             else:
                 size = len(json.dumps(row, ensure_ascii=False,
                                       default=str).encode("utf-8"))
-        except (TypeError, ValueError, RecursionError):
+        except Exception:
             # Audit8 L2: a 60,000-deep row dict broke dispatch's
             # never-raises contract; it truncates like oversized.
+            # Audit13 L5: hostile keys/values raise arbitrary
+            # exception types from the estimate/dumps walk.
             size = MAX_EVENT_BYTES + 1
         if size > MAX_EVENT_BYTES:
-            payload_row = {"id": row.get("id")}
+            payload_row = {"id": HookRegistry._copy_row_id(row)}
             truncated = True
         else:
             # Audit5 L4: snapshot now. Queued events must not alias
@@ -460,7 +506,7 @@ class HookRegistry:
             try:
                 payload_row = copy.deepcopy(row)
             except Exception:
-                payload_row = {"id": row.get("id")}
+                payload_row = {"id": HookRegistry._copy_row_id(row)}
                 truncated = True
         try:
             actor_text = str(actor or "")[:128]

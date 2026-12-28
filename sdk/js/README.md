@@ -63,7 +63,9 @@ permissions) ke liye admin-scoped key chahiye; auth/health/files/
 events/webhooks ya kisi unknown sub-route par key kabhi nahi jati
 (wahan 403 milta hai). `localStorage` me kabhi nahi.
 Constructor/per-call `headers` me `Authorization`/`Cookie`/
-`X-CSRF-Token` dena mana hai (auth headers SDK khud sambhalta hai),
+`X-CSRF-Token` dena mana hai (auth headers SDK khud sambhalta hai;
+galat header naam ya CRLF wali value bhi wahin typed
+`ValidationError` se rukti hai, request par raw error nahi aata),
 aur per-call opts me `body`/`query` jaisi keys ignore hoti hain —
 sirf `signal`/`timeoutMs`/`headers`/`maxResponseBytes` chalte hain (Audit4 L6).
 `setup()` bhi `login()` ki tarah pehle purana auth state saaf karta

@@ -586,6 +586,13 @@ class ApiKeyService:
             # Audit12 L10 bundle: typed refusal, not a raw sqlite
             # encode crash on insert.
             raise ValidationError("name must be valid text") from None
+        # Audit13 L4: control characters (C0/C1/DEL) in a key name
+        # were stored verbatim -- log/terminal injection via list
+        # output. Typed refusal, like the surrogate case above.
+        if any(ord(ch) < 0x20 or 0x7f <= ord(ch) <= 0x9f
+               for ch in name):
+            raise ValidationError(
+                "name must not contain control characters")
         if len(name) > MAX_NAME_CHARS:
             raise ValidationError(f"name too long (max {MAX_NAME_CHARS} chars)")
         if env not in ("live", "test"):

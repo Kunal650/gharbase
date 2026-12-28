@@ -1002,10 +1002,26 @@ class WebhookService:
             lambda delay: delay * (0.8 + 0.4 * secrets.randbelow(1000)
                                    / 1000.0))
         self.enabled = bool(enabled)
-        self._attempt_deadline = max(0.05,
-                                     float(attempt_deadline_seconds))
-        self._deliver_budget = max(0.05,
-                                   float(deliver_budget_seconds))
+        # Audit13 L3: NaN/inf/text deadlines were accepted (NaN
+        # made every deadline comparison False, wedging the
+        # attempt logic). Refuse typed; small positives keep the
+        # historical 0.05s floor, huge finite values clamp to an
+        # hour so monotonic arithmetic can never overflow.
+        for _name, _value in (
+                ("attempt_deadline_seconds", attempt_deadline_seconds),
+                ("deliver_budget_seconds", deliver_budget_seconds)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value) or _value <= 0:
+                raise WebhookError(
+                    f"{_name} must be a finite number > 0")
+        self._attempt_deadline = min(
+            3600.0, max(0.05, float(attempt_deadline_seconds)))
+        self._deliver_budget = min(
+            3600.0, max(0.05, float(deliver_budget_seconds)))
+        if isinstance(outbox_byte_budget, bool) \
+                or not isinstance(outbox_byte_budget, int):
+            raise WebhookError("outbox_byte_budget must be an int")
         self._outbox_byte_budget = max(1024, int(outbox_byte_budget))
         # Audit4 M4: current hidden columns per table, re-checked at
         # delivery time. None = no table knowledge (unit use); the
@@ -1690,6 +1706,17 @@ class WebhookService:
         still owning the claim (status='sending' AND claimed_at
         unchanged); a stale attempt whose claim was reclaimed
         writes nothing and returns False."""
+        # Audit13 L3 defence in depth: never bind a non-finite
+        # timestamp (SQLite stores NaN as NULL -> NOT NULL crash
+        # -> delivery wedged in "sending").
+        if isinstance(now, bool) or not isinstance(now, (int, float)) \
+                or not math.isfinite(now):
+            now = time.time()
+        if next_attempt_at is not None and (
+                isinstance(next_attempt_at, bool)
+                or not isinstance(next_attempt_at, (int, float))
+                or not math.isfinite(next_attempt_at)):
+            next_attempt_at = now
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE webhook_deliveries SET status=?,attempts=?,"
@@ -1910,10 +1937,22 @@ class WebhookService:
         URL shape, then DNS, then all-public-IPs, then pinned send.
         Audit4 M1: the whole attempt shares one total deadline."""
         now = self._clock()
+        # Audit13 L3: a NaN/inf embedder clock would poison
+        # next_attempt_at exactly like NaN jitter did; fall back
+        # to the wall clock rather than wedge the delivery.
+        if isinstance(now, bool) or not isinstance(now, (int, float)) \
+                or not math.isfinite(now):
+            now = time.time()
         attempt_no = _safe_attempts(row) + 1
         budget = self._attempt_deadline
         if deadline_seconds is not None:
-            budget = min(budget, max(0.05, float(deadline_seconds)))
+            # Audit13 L3: a NaN budget silently disabled the
+            # deadline (min/max with NaN); ignore non-finite.
+            if isinstance(deadline_seconds, (int, float)) \
+                    and not isinstance(deadline_seconds, bool) \
+                    and math.isfinite(deadline_seconds):
+                budget = min(budget,
+                             max(0.05, float(deadline_seconds)))
         deadline = time.monotonic() + budget
         body = self._rebuild_body(row)
         if body is None:
@@ -1949,21 +1988,32 @@ class WebhookService:
                 # (bounded iteration, so a hostile/buggy resolver
                 # cannot materialise an unbounded list either);
                 # >MAX_DNS_ANSWERS refuses the whole delivery.
-                answers = self._call_with_deadline(
-                    lambda: self._resolver(parsed.host), deadline)
-                if isinstance(answers, (str, bytes)) or answers is None:
-                    raise WebhookTransportError("dns")
-                ips = []
-                try:
-                    for answer in answers:
-                        ips.append(str(answer))
-                        if len(ips) > MAX_DNS_ANSWERS:
-                            raise WebhookError(
-                                "Webhook host bahut zyada DNS jawab "
-                                "de raha hai; delivery roki gayi.",
-                                code="webhook_blocked_address")
-                except TypeError:
-                    raise WebhookTransportError("dns") from None
+                # Audit13 L3: the ITERATION runs inside the deadline
+                # call too -- a generator resolver that yields one
+                # answer then sleeps used to hold deliver_due past
+                # both budgets, because only the resolver call
+                # itself was deadline-bounded. Answer __str__ runs
+                # in there as well.
+                def _resolve_all(host=parsed.host):
+                    answers = self._resolver(host)
+                    if isinstance(answers, (str, bytes)) \
+                            or answers is None:
+                        raise WebhookTransportError("dns")
+                    resolved = []
+                    try:
+                        for answer in answers:
+                            resolved.append(str(answer))
+                            if len(resolved) > MAX_DNS_ANSWERS:
+                                raise WebhookError(
+                                    "Webhook host bahut zyada DNS jawab "
+                                    "de raha hai; delivery roki gayi.",
+                                    code="webhook_blocked_address")
+                    except WebhookError:
+                        raise
+                    except Exception:
+                        raise WebhookTransportError("dns") from None
+                    return resolved
+                ips = self._call_with_deadline(_resolve_all, deadline)
             if not ips:
                 raise WebhookTransportError("dns")
             if not all(is_public_ip(ip) for ip in ips):
@@ -2001,7 +2051,15 @@ class WebhookService:
                 deadline_monotonic=deadline)
             response = self._call_with_deadline(
                 lambda: self._transport(request), deadline)
-            status_code = int(response.status)
+            # Audit13 L3 (same wedge class): a hostile transport
+            # status (huge int) overflowed SQLite in _finish and
+            # left the delivery in "sending"; only plausible HTTP
+            # codes are recorded, anything else is a network error.
+            if isinstance(response.status, bool) \
+                    or not isinstance(response.status, int) \
+                    or not 100 <= response.status <= 599:
+                raise WebhookTransportError("network")
+            status_code = response.status
             if 200 <= status_code < 300:
                 finished = self._finish(
                     row, status="delivered",
@@ -2026,8 +2084,9 @@ class WebhookService:
             raw_retry = (response.headers or {}).get("retry-after")
             if status_code in (429, 503) and raw_retry:
                 try:
-                    retry_after = min(3600.0, max(0.0,
-                                                  float(raw_retry)))
+                    parsed_retry = float(raw_retry)
+                    retry_after = min(3600.0, max(0.0, parsed_retry)) \
+                        if math.isfinite(parsed_retry) else None
                 except (TypeError, ValueError):
                     retry_after = None
         except WebhookError as exc:
@@ -2046,7 +2105,19 @@ class WebhookService:
         else:
             delay = BACKOFF_SECONDS[min(attempt_no - 1,
                                         len(BACKOFF_SECONDS) - 1)]
-            delay = float(self._jitter(delay))
+            # Audit13 L3: a jitter callable returning NaN crashed
+            # _finish (SQLite NOT NULL on next_attempt_at) and left
+            # the delivery stuck in "sending" with attempts=0;
+            # inf/negative/huge/raising jitter wedged or parked it
+            # likewise. Any unusable jitter falls back to the plain
+            # backoff; usable values clamp to [0, 1 day].
+            try:
+                jittered = float(self._jitter(delay))
+            except Exception:
+                jittered = float(delay)
+            if not math.isfinite(jittered):
+                jittered = float(delay)
+            delay = min(86400.0, max(0.0, jittered))
             if retry_after is not None:
                 delay = max(delay, retry_after)
             next_at = now + delay
@@ -2109,6 +2180,10 @@ class WebhookService:
         Audit4 M1: bounded by elapsed time as well as count, so
         one run returns inside its budget however slow receivers
         are; the 30s scheduler drain picks up the rest."""
+        # Audit13 L3: limit=NaN raised raw ValueError from int();
+        # mirror list_deliveries' typed int check.
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise WebhookError("limit must be an int")
         if not self.enabled:
             return {"attempted": 0, "delivered": 0, "retry": 0,
                     "dead": 0, "disabled": True}

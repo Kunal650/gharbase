@@ -87,9 +87,25 @@ class SecretBlocked(LedgerError):
 # --------------------------------------------------------------------------
 
 def canonical(entry: dict) -> str:
-    """Deterministic JSON: sorted keys, no spaces, UTF-8 text kept as-is."""
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False)
+    """Deterministic JSON: sorted keys, no spaces, UTF-8 text kept as-is.
+
+    Fuzz round 13 (Task 412): a non-dict, non-string keys, NaN or a
+    lone surrogate crashed with Type/Value/UnicodeEncodeError or
+    produced unencodable text; all refuse as LedgerError."""
+    # _field_texts also canonicalises numeric scalars for scanning;
+    # anything else top-level (None/list/str) is not an entry.
+    if isinstance(entry, bool) or not isinstance(entry, (dict, int, float)):
+        raise LedgerError("canonical entry must be a dict")
+    if isinstance(entry, dict) and not all(
+            isinstance(k, str) for k in entry):
+        raise LedgerError("canonical entry keys must be text")
+    try:
+        text = json.dumps(entry, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False)
+        text.encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise LedgerError(f"entry is not strict JSON: {exc}") from exc
+    return text
 
 
 def entry_hash(entry: dict) -> str:
@@ -99,6 +115,11 @@ def entry_hash(entry: dict) -> str:
 
 
 def entry_id_for(seq: int) -> str:
+    # Fuzz round 13: absurd seq crashed format or minted nonsense
+    # ids (L--00001, L-000000, 30-digit); refuse typed.
+    if isinstance(seq, bool) or not isinstance(seq, int) \
+            or not 1 <= seq <= 999_999_999:
+        raise LedgerError(f"entry seq out of range: {seq!r:.60}")
     return f"L-{seq:06d}"
 
 
@@ -320,7 +341,8 @@ def _scan_entry(entry: dict) -> None:
                 joined, source="ledger-entry:joined-fields",
                 allow_exemptions=False)
             if f.pattern in scanner.KEY_SHAPE_PATTERN_NAMES
-            or f.pattern.startswith("base64-"))
+            or f.pattern.startswith(
+                ("base64-", "base32-", "hex-")))
     if findings:
         raise SecretBlocked(
             "entry blocked by secret/PII scanner: "

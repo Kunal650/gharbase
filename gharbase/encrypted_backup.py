@@ -127,12 +127,15 @@ _HI_WRONG = (
 )
 _HI_WEAK = (
     f"Backup password kam se kam {MIN_PASSWORD_CHARS} akshar ka rakho "
-    "-- sirf khaali jagah, ek hi akshar baar-baar, ya aam password "
-    "nahi chalega -- aur kahin surakshit likh kar rakho; password "
-    "kho gaya to backup hamesha ke liye gaya, koi recovery nahi "
-    f"hai. (Use at least {MIN_PASSWORD_CHARS} characters, not only "
-    "spaces, one repeated character, or a common password; a lost "
-    "password means a lost backup, there is no recovery.)"
+    "-- sirf khaali jagah, ek hi pattern baar-baar (abcdabcd), "
+    "seedhi ginti/akshar-kram (1234567890123, abcdefghijkl), ya "
+    "aam password nahi chalega -- aur kahin surakshit likh kar "
+    "rakho; password kho gaya to backup hamesha ke liye gaya, "
+    "koi recovery nahi hai. (Use at least "
+    f"{MIN_PASSWORD_CHARS} characters, not only spaces, a "
+    "repeated pattern, a straight sequence, or a common "
+    "password; a lost password means a lost backup, there is "
+    "no recovery.)"
 )
 # Audit7 L13: length-only accepted 12 spaces. A tiny common-password
 # deny-list plus whitespace/repetition checks; this is a floor, not
@@ -240,6 +243,68 @@ def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
                           dklen=_KEY_BYTES, maxmem=256 * 1024 * 1024)
 
 
+_KEYBOARD_ROWS = ("1234567890", "qwertyuiop", "asdfghjkl",
+                  "zxcvbnm")
+
+
+def _is_patterned_password(text: str) -> bool:
+    """Audit13 L10: patterned passwords the length/distinct floor
+    accepted (``abcdabcdabcd``, ``1234567890123``) for an
+    offline-attackable .gbenc file. Checked on the casefolded,
+    whitespace-free form so spacing/case cannot disguise them:
+
+    - periodic: the whole password is a repeated unit
+      (``abc123abc123``, ``passwordpassword``), partial final
+      repeat included;
+    - a straight run of >= 6 in digits/letters, either direction
+      (``123456``, ``fedcba``), or a constant-step run of >= 8
+      (``13579246``);
+    - a keyboard-row run of >= 6, either direction
+      (``qwerty``, ``asdfgh``, ``zxcvbn``).
+
+    This is still a floor, not a strength meter: a short run
+    inside a real passphrase (``sahi-password-123``) passes."""
+    s = "".join(text.casefold().split())
+    if len(s) < MIN_PASSWORD_CHARS:
+        return False
+    # Bounded sample: a megabyte password must not turn the
+    # period search quadratic. A repeated unit shows within the
+    # first 8192 chars for any period up to 4096.
+    sample = s[:8192]
+    for period in range(1, len(sample) // 2 + 1):
+        if sample[period:] == sample[:-period]:
+            return True
+    # Straight / constant-step runs within one character class.
+    def _class(ch: str):
+        if ch.isdigit():
+            return "d"
+        if "a" <= ch <= "z":
+            return "a"
+        return None
+    run = 1
+    step = None
+    for prev, cur in zip(sample, sample[1:]):
+        if _class(prev) is None or _class(prev) != _class(cur):
+            run, step = 1, None
+            continue
+        delta = ord(cur) - ord(prev)
+        if delta == 0:
+            run, step = 1, None
+        elif step is None or delta == step:
+            run += 1
+            step = delta
+            if (abs(step) == 1 and run >= 6) or run >= 8:
+                return True
+        else:
+            run, step = 2, delta
+    for row in _KEYBOARD_ROWS:
+        for i in range(len(sample) - 5):
+            window = sample[i:i + 6]
+            if window in row or window in row[::-1]:
+                return True
+    return False
+
+
 def _check_password_strength(password: str) -> None:
     # Fuzz round 5 (Task 317): a lone-surrogate password passed
     # strength, then crashed scrypt's utf-8 encode raw on encrypt.
@@ -251,7 +316,8 @@ def _check_password_strength(password: str) -> None:
     if not isinstance(password, str) \
             or len(password.strip()) < MIN_PASSWORD_CHARS \
             or len(set(password.strip())) < 4 \
-            or password.strip().lower() in _COMMON_PASSWORDS:
+            or password.strip().lower() in _COMMON_PASSWORDS \
+            or _is_patterned_password(password.strip()):
         raise EncryptedBackupError(_HI_WEAK)
 
 

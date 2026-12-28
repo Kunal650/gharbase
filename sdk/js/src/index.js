@@ -471,6 +471,13 @@ function hasOnlyFiniteNumbers(value) {
 // (body/query/rawBody/...) in a caller-spread object is ignored, and
 // each method applies its own body/query after the picked opts.
 const FORBIDDEN_HEADERS = new Set(["authorization", "cookie", "x-csrf-token"]);
+// RFC 9110 field-name token; fetch rejects anything else with a
+// raw TypeError at request time (Audit13 L8).
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+// Field values: no controls (CR/LF/NUL are request-splitting),
+// no DEL, and nothing above U+00FF (fetch ByteString conversion
+// would throw raw). HTAB and obs-text (U+0080..U+00FF) stay legal.
+const HEADER_VALUE_BAD_RE = /[\u0000-\u0008\u000a-\u001f\u007f\u0100-\uffff]/;
 
 function checkExtraHeaders(headers, where) {
   if (!headers) return {};
@@ -478,15 +485,43 @@ function checkExtraHeaders(headers, where) {
     throw new ValidationError(`${where} headers object hona chahiye`,
       { code: "invalid_headers" });
   }
-  for (const name of Object.keys(headers)) {
-    if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+  // Audit13 L8: validate name AND value here, typed, instead of
+  // accepting " authorization" / "Bad Header" / CRLF values at
+  // construction and dying with fetch's raw TypeError on the
+  // first request. Returns a validated copy, so a getter/proxy
+  // cannot change values between check and send.
+  let entries;
+  try {
+    entries = Object.entries(headers);
+  } catch {
+    throw new ValidationError(
+      `${where} headers padhe nahi ja sake / ${where} headers ` +
+      "could not be read", { code: "invalid_headers" });
+  }
+  const checked = {};
+  for (const [name, value] of entries) {
+    if (FORBIDDEN_HEADERS.has(name.trim().toLowerCase())) {
       throw new ValidationError(
-        `${where} me ${name} header nahi de sakte — auth headers SDK ` +
-        `khud sambhalta hai / ${name} must not be set via ${where}`,
+        `${where} me ${JSON.stringify(name)} header nahi de sakte — ` +
+        `auth headers SDK khud sambhalta hai / ` +
+        `${JSON.stringify(name)} must not be set via ${where}`,
         { code: "forbidden_header" });
     }
+    if (!HEADER_NAME_RE.test(name)) {
+      throw new ValidationError(
+        `${where} header naam sahi nahi hai: ${JSON.stringify(name)} / ` +
+        `invalid header name in ${where}: ${JSON.stringify(name)}`,
+        { code: "invalid_headers" });
+    }
+    if (typeof value !== "string" || HEADER_VALUE_BAD_RE.test(value)) {
+      throw new ValidationError(
+        `${where} header ${JSON.stringify(name)} ki value sahi nahi ` +
+        `hai / invalid value for header ${JSON.stringify(name)} ` +
+        `in ${where}`, { code: "invalid_headers" });
+    }
+    checked[name] = value;
   }
-  return headers;
+  return checked;
 }
 
 function pickRequestOpts(opts = {}) {
@@ -1834,9 +1869,12 @@ export class GharBaseClient {
   async _performFetch(method, path,
                       { body, rawBody, query, headers = {}, signal,
                         timeoutMs, maxResponseBytes } = {}) {
-    checkExtraHeaders(headers, "opts");
+    // Audit13 L8: send the validated copy, not the caller's
+    // object (a getter could otherwise swap in a bad value
+    // between check and fetch).
+    const checkedHeaders = checkExtraHeaders(headers, "opts");
     const url = this.baseUrl + path + buildQuery(query);
-    const finalHeaders = { Accept: "application/json", ...this._extraHeaders, ...headers };
+    const finalHeaders = { Accept: "application/json", ...this._extraHeaders, ...checkedHeaders };
     const cookie = this._cookieHeader(path);
     if (cookie && !hasHeader(finalHeaders, "cookie")) {
       finalHeaders.Cookie = cookie;

@@ -55,6 +55,19 @@ statement terminators / format markers / string delimiters in ordinary
 code, and removing them to end-of-line would manufacture joins across
 unrelated lines. An unterminated block comment is left in place (in
 real code it comments out the rest of the file).
+
+Encoded/header shapes (Audit13 platform L1): the private-key pattern
+covers the real PGP header (``BEGIN PGP PRIVATE KEY BLOCK``) and
+``BEGIN ENCRYPTED PRIVATE KEY``; age secret keys
+(``AGE-SECRET-KEY-1`` + 58 bech32 chars) are a named shape; octal
+string escapes (``\\163k-...``) and quoted-printable bytes
+(``=73=6B-...``) decode in normalisation like hex/unicode escapes;
+and base32 (plain or grouped/wrapped, standard A-Z2-7 alphabet)
+joins base64/hex in the encoded re-scan. Trade-offs, recorded:
+base32hex (0-9A-V alphabet) is not decoded, and a lowercase/digit-free
+base32 token is skipped by the prose gate (standard base32 is
+uppercase; a digit-free lowercase token is indistinguishable from
+prose words without decoding every word in the repo).
 """
 
 from __future__ import annotations
@@ -129,8 +142,18 @@ def _redact(value: str) -> str:
 
 # (name, regex). Order matters only for reporting; all patterns run.
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    # Audit13 L1: the real PGP header ends "PRIVATE KEY BLOCK" (the
+    # old pattern could never match it) and PKCS#8 encrypted keys
+    # read "BEGIN ENCRYPTED PRIVATE KEY".
     ("private-key-block",
-     re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----")),
+     re.compile(r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED"
+                r"|SSH2 ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----")),
+    # Audit13 L1: age (filippo.io/age) secret identity: fixed
+    # prefix + 58 bech32 chars (74 total). The public recipient
+    # form (age1...) is not a secret and is not flagged.
+    ("age-secret-key",
+     re.compile(r"(?i)\bAGE-SECRET-KEY-1"
+                r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}\b")),
     ("aws-access-key-id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github-token",
      re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
@@ -351,18 +374,44 @@ _INVISIBLE_RE = re.compile(
 _COMBINING_RE = re.compile("[\u0300-\u036f\u1ab0-\u1aff"
                            "\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
 _ESCAPE_RE = re.compile(
-    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2}))")
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})"
+    r"|([0-3][0-7]{2})|([0-7]{1,2})(?![0-9]))")
+# Audit13 L1: quoted-printable byte (=73 is "s"). Only printable
+# ASCII decodes; a soft break (=\n) is not hex and stays for the
+# encoded-run gap handling.
+_QP_BYTE_RE = re.compile(r"=([0-9a-fA-F]{2})")
 
 
 def _decode_escapes(text: str) -> str:
     """Audit8 M7: "\u0073k-..." / "\x73k-..." decode to the real
     key at runtime. Decode printable-ASCII escapes for scanning;
-    leave anything else untouched."""
+    leave anything else untouched. Audit13 L1: octal escapes
+    ("\\163k-...") are the same shape in C/Python/JS strings."""
     def repl(m):
-        code = int(next(g for g in m.groups() if g), 16)
+        groups = m.groups()
+        if groups[3] is not None or groups[4] is not None:
+            code = int(groups[3] or groups[4], 8)
+        else:
+            code = int(next(g for g in groups[:3] if g), 16)
         return chr(code) if 0x20 <= code < 0x7F else m.group(0)
     for _ in range(3):
         decoded = _ESCAPE_RE.sub(repl, text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def _decode_qp(text: str) -> str:
+    """Audit13 L1: quoted-printable bytes ("=73=6B-...") decode
+    to the real key in mail/MIME text. Printable ASCII only, so
+    ordinary "=3D" padding/equation text can only matter if the
+    decoded form actually contains a key shape."""
+    def repl(m):
+        code = int(m.group(1), 16)
+        return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+    for _ in range(3):
+        decoded = _QP_BYTE_RE.sub(repl, text)
         if decoded == text:
             break
         text = decoded
@@ -383,6 +432,7 @@ def _normalize(line: str) -> str:
             break
         out = decoded
     out = _decode_escapes(out)
+    out = _decode_qp(out)  # Audit13 L1: =73=6B-... quoted-printable
     # Decompose first: NFKC would compose s+combining-acute into
     # one letter and hide the insert (Audit8 M7).
     out = unicodedata.normalize("NFD", out)
@@ -392,6 +442,9 @@ def _normalize(line: str) -> str:
 
 
 _B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+")
+# Audit13 L1: standard base32 alphabet (padding "=" is a chunk
+# break; decode re-pads). Lowercase accepted, decoded upper.
+_B32_CHUNK_RE = re.compile(r"[A-Za-z2-7]+")
 _HEX_CHUNK_RE = re.compile(r"[0-9a-fA-F]+")
 _B64URL_TRANSLATE = str.maketrans("-_", "+/")
 _PRINTABLE_SEGMENT_RE = re.compile(rb"[\x20-\x7e]{18,}")
@@ -497,10 +550,10 @@ def _wrapped_base64_candidates(text: str):
 def _encoded_plain_segments(text: str):
     """Printable decoded segments from grouped/wrapped encodings.
 
-    Yields (kind, plain) with kind "base64" or "hex". For each
-    squashed run, every decode offset is tried (4 for base64, 2
-    for hex): a key starting at any chunk boundary of any
-    sub-sequence appears in exactly one offset decode, so this
+    Yields (kind, plain) with kind "base64", "base32" or "hex".
+    For each squashed run, every decode offset is tried (4 for
+    base64, 8 for base32, 2 for hex): a key starting at any chunk
+    boundary of any sub-sequence appears in exactly one offset decode, so this
     covers all sub-sequences in linear time instead of
     materialising each one (Audit11 M2). Only printable-ASCII
     segments of >= 18 chars are yielded -- the same gate the old
@@ -513,6 +566,10 @@ def _encoded_plain_segments(text: str):
     tokens cannot multiply caller work."""
     seen: set[str] = set()
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
+             # Audit13 L1: 32 base32 chars = 20 bytes, the shortest
+             # named key shapes; grouped 8-char blocks join via
+             # _encoded_runs like base64 groups.
+             ("base32", _B32_CHUNK_RE, 32, 4, 8),
              ("hex", _HEX_CHUNK_RE, 40, 4, 2))
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
         variants = (text, text.translate(_B64URL_TRANSLATE)) \
@@ -527,6 +584,17 @@ def _encoded_plain_segments(text: str):
                                 and any(c.islower()
                                         for c in squashed))):
                         continue  # plain lowercase prose words
+                elif kind == "base32":
+                    # Audit13 L1 prose gate: every English word is
+                    # in the A-Z2-7 alphabet, so only decode runs
+                    # that look encoded -- a 2-7 digit present, or
+                    # a long all-uppercase run (standard base32
+                    # spelling). A digit-free lowercase token is
+                    # skipped (recorded trade-off, module docstring).
+                    if not (any(c in "234567" for c in squashed)
+                            or (len(squashed) >= 40
+                                and squashed.isupper())):
+                        continue
                 elif not (any(c.isdigit() for c in squashed)
                           and any(c.isalpha() for c in squashed)):
                     continue
@@ -539,6 +607,10 @@ def _encoded_plain_segments(text: str):
                             decoded = base64.b64decode(
                                 token + "=" * (-len(token) % 4),
                                 validate=True)
+                        elif kind == "base32":
+                            token = token.upper()
+                            decoded = base64.b32decode(
+                                token + "=" * (-len(token) % 8))
                         else:
                             if len(token) % 2:
                                 token = token[:-1]

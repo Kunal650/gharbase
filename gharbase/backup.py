@@ -143,9 +143,11 @@ def fold_restore_path(restore_rel: str) -> str:
     same file, so they fold away for comparison (verify refuses
     those spellings outright; this is defence in depth).
     """
-    if not isinstance(restore_rel, str):
+    if not isinstance(restore_rel, str) or any(
+            0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
         # Fuzz round 5 (Task 317): str() of a huge int crashed;
         # a non-string path folds to nothing (never secret/runtime).
+        # Round 13: a lone surrogate folded to unencodable text.
         return ""
     parts = []
     for part in restore_rel.split("/"):
@@ -264,6 +266,9 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
     if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in path):
         raise UnsafePathError(
             f"{what} contains control characters: {path!r}")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in path):
+        raise UnsafePathError(
+            f"{what} contains a lone surrogate: {path!r}")
     if "\\" in path:
         raise UnsafePathError(f"{what} contains a backslash: {path!r}")
     if path.startswith("/") or PurePosixPath(path).is_absolute():
@@ -445,6 +450,31 @@ def _check_restored_database(db_file: Path, expected_counts: dict) -> dict[str, 
     return counts
 
 
+def _is_utf8_encodable(text: str) -> bool:
+    """Audit13 L2: os.walk yields non-UTF-8 filenames with
+    surrogateescape; such a name cannot go in the JSON manifest
+    or a ZIP arcname (raw UnicodeEncodeError at write time)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _recordable_path(rel: str) -> str:
+    """Manifest-safe spelling of a skipped path: the exact path
+    when UTF-8 encodable, else its surrogateescape bytes shown
+    as \\xNN escapes so the skip is recorded, never a crash."""
+    if _is_utf8_encodable(rel):
+        out = rel
+    else:
+        out = os.fsencode(rel).decode(
+            "utf-8", errors="backslashreplace")
+    # verify_backup bounds recorded skips at 4096 chars; a deeper
+    # path must still record (truncated) rather than fail verify.
+    return out if len(out) <= 4096 else out[:4093] + "..."
+
+
 # --------------------------------------------------------------------------
 # Create
 # --------------------------------------------------------------------------
@@ -473,6 +503,11 @@ def create_backup(
     Non-regular files (FIFO/device/socket) are skipped, never opened
     (a FIFO open would hang a scheduled backup), and listed in the
     manifest's ``skipped_non_regular`` so the gap is visible.
+    Audit13 L2: one odd filename must not block every backup --
+    case/NFC-NFD fold-colliding files (and file-vs-directory folds)
+    and non-UTF-8 names are skipped and recorded in
+    ``skipped_unsafe_paths`` (first spelling in sorted order wins),
+    exactly like fold-colliding directories already were.
     ``output_zip`` must not be the live database/config or sit in
     the data payload area: inside ``data_dir`` only ``backups/``
     (the app's own backup folder) is allowed (Audit5 M8).
@@ -512,6 +547,14 @@ def create_backup(
         except ValueError:
             db_restore_rel = "database/" + db_resolved.name
             db_arcname = db_restore_rel
+        # Audit13 L2: a non-UTF-8 database name cannot be recorded
+        # in the manifest/arcname; refuse typed (the DB is the one
+        # payload entry that may not be skipped silently).
+        if not _is_utf8_encodable(db_restore_rel):
+            raise BackupError(
+                "database filename is not valid UTF-8 "
+                f"({_recordable_path(db_restore_rel)}); rename it "
+                "before backup")
 
     # Audit5 M8: --out must never overwrite live state or land in
     # the payload set (where this or the next backup would read it
@@ -593,28 +636,47 @@ def create_backup(
                 except OSError:
                     pass
     seen_dir_folds: set[str] = set()
+    # Audit13 L2: fold-colliding FILES (A.txt + a.txt, NFC + NFD
+    # cafe.txt) and file-vs-directory folds (Foo/ + foo) used to
+    # pass collection and fail the WHOLE backup at self-verify.
+    # Track every accepted restore-path fold (directories, files,
+    # and the DB snapshot's restore path, reserved up front); a
+    # later colliding spelling is skipped + recorded, first in
+    # sorted walk order wins. Non-UTF-8 names likewise skip +
+    # record (backslash-escaped) instead of crashing manifest
+    # writing with a raw UnicodeEncodeError.
+    seen_file_folds: set[str] = set()
+    if db_restore_rel is not None:
+        seen_file_folds.add(fold_restore_path(db_restore_rel))
     for root, dirnames, filenames in os.walk(data_dir):
         dirnames.sort()
         root_path = Path(root)
         for dirname in list(dirnames):
             full = root_path / dirname
             if full.is_symlink():
-                raise BackupError(f"refusing to back up symlink directory: {full}")
+                raise BackupError(
+                    "refusing to back up symlink directory: "
+                    f"{_recordable_path(str(full))}")
             rel = full.relative_to(data_dir).as_posix()
             if any(fnmatch.fnmatchcase(fold_restore_path(rel),
                                fold_restore_path(pat))
                    for pat in exclude):
                 dirnames.remove(dirname)
                 continue
+            if not _is_utf8_encodable(rel):
+                dirnames.remove(dirname)
+                skipped_unsafe_paths.append(_recordable_path(rel))
+                continue
             try:
                 _check_safe_relpath(rel, "directory")
             except UnsafePathError:
                 dirnames.remove(dirname)
-                skipped_unsafe_paths.append(rel)
+                skipped_unsafe_paths.append(_recordable_path(rel))
                 continue
-            if fold_restore_path(rel) in seen_dir_folds:
+            if fold_restore_path(rel) in seen_dir_folds \
+                    or fold_restore_path(rel) in seen_file_folds:
                 dirnames.remove(dirname)
-                skipped_unsafe_paths.append(rel)
+                skipped_unsafe_paths.append(_recordable_path(rel))
                 continue
             seen_dir_folds.add(fold_restore_path(rel))
             directories.append(rel)
@@ -633,11 +695,20 @@ def create_backup(
                 mode = os.lstat(full).st_mode
             except OSError as exc:
                 raise BackupError(
-                    f"cannot stat file for backup: {full}: {exc}") from exc
+                    "cannot stat file for backup: "
+                    f"{_recordable_path(str(full))}: {exc}") from exc
             if stat.S_ISLNK(mode):
-                raise BackupError(f"refusing to back up symlink file: {full}")
+                raise BackupError(
+                    "refusing to back up symlink file: "
+                    f"{_recordable_path(str(full))}")
             if not stat.S_ISREG(mode):
-                skipped_non_regular.append(rel)
+                # A non-UTF-8 FIFO name cannot go in
+                # skipped_non_regular (verify path-checks that
+                # list); record it with the other unsafe skips.
+                if _is_utf8_encodable(rel):
+                    skipped_non_regular.append(rel)
+                else:
+                    skipped_unsafe_paths.append(_recordable_path(rel))
                 continue
             resolved = full.resolve()
             if db_resolved is not None and (
@@ -650,15 +721,24 @@ def create_backup(
                 st = os.stat(full)
             except OSError as exc:
                 raise BackupError(
-                    f"cannot stat file for backup: {full}: {exc}") from exc
+                    "cannot stat file for backup: "
+                    f"{_recordable_path(str(full))}: {exc}") from exc
             if (st.st_dev, st.st_ino) in excluded_inodes:
-                skipped_excluded_aliases.append(rel)
+                skipped_excluded_aliases.append(_recordable_path(rel))
+                continue
+            if not _is_utf8_encodable(rel):
+                skipped_unsafe_paths.append(_recordable_path(rel))
                 continue
             try:
                 _check_safe_relpath(rel, "file")
             except UnsafePathError:
-                skipped_unsafe_paths.append(rel)
+                skipped_unsafe_paths.append(_recordable_path(rel))
                 continue
+            if fold_restore_path(rel) in seen_file_folds \
+                    or fold_restore_path(rel) in seen_dir_folds:
+                skipped_unsafe_paths.append(_recordable_path(rel))
+                continue
+            seen_file_folds.add(fold_restore_path(rel))
             payload.append((full, "data/" + rel, rel))
 
     # Audit5 M8 (cont.): output aliasing a payload file by hardlink

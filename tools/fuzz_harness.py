@@ -7,7 +7,8 @@ round 7 Wave 43 Task 344;
 round 8 Wave 44 Task 352;
 round 9 Wave 46 Task 368;
 round 10 Wave 47 Task 377;
-round 11 Wave 49 Task 393)
+round 11 Wave 49 Task 393;
+round 13 Wave 52 Task 412)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -757,6 +758,12 @@ SEEDS: dict[str, list[bytes]] = {
     "csv_cell_coerce": [b"int", b"text", b"json", b"bool"],
     "config_bind_shape": [b"loopback", b"public", b"bad-host", b""],
     "board_render_inr": [b"ok", b"bad", b"huge", b""],
+    "password_policy": [b"good", b"weak", b"huge", b"surrogate"],
+    "cookie_build": [b"tok|1|3600", b"bad|1|10", b"tok|x|nan", b""],
+    "backup_relpath": [b"a/b.txt", b"../x", b"surrogate", b""],
+    "ledger_entry_id": [b"1", b"0", b"-1", b"huge"],
+    "csv_header_helpers": [b"Title,qty", b"bad", b"surrogate", b""],
+    "report_helpers": [b"1024|7", b"huge|huge", b"nan|0", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -3780,6 +3787,195 @@ def _target_board_render_inr(data: bytes) -> str:
     if rendered and board is not ok_board:
         raise Crash("absurd board rendered")
     return "board-render-ok" if rendered else "board-render-refused"
+def _pick(data, options, idx=0):
+    return options[data[idx] % len(options)] if len(data) > idx else options[0]
+
+
+def _target_password_policy(data: bytes) -> str:
+    from gharbase.auth import check_password_policy, check_strong_password
+    passwords = ["MeriKitab#2026x", "password", None, 123, b"x",
+                 "\ud800" * 20, "x" * 100000, "", "a" * 2000]
+    emails = [None, "a@example.com", 123, chr(0xD800) + "@x.com",
+              "x" * 5000]
+    pw = _pick(data, passwords, 0)
+    email = _pick(data, emails, 1)
+    for problems in (check_password_policy(pw, email),
+                     check_strong_password(pw)):
+        if not isinstance(problems, list) or not all(
+                isinstance(x, str) for x in problems):
+            raise Crash(f"policy problems not str list: {problems!r:.60}")
+        for x in problems:
+            x.encode("utf-8")
+    if pw == "MeriKitab#2026x" and check_password_policy(pw):
+        raise Crash("legit password refused by policy")
+    return "password-policy-ok"
+
+
+def _target_cookie_build(data: bytes) -> str:
+    from gharbase.app import clear_cookie_header, session_cookie_header
+    tokens = ["tok123", "", "a\r\nSet-Cookie: x", "a; Domain=x",
+              None, 123, "\ud800", "x" * 10000, "a b"]
+    secures = [True, False, "yes", 1, None]
+    ages = [3600, 0, -1, "10", float("nan"), float("inf"), 10 ** 30,
+            True, None, 1.5]
+    token = _pick(data, tokens, 0)
+    secure = _pick(data, secures, 1)
+    age = _pick(data, ages, 2)
+    try:
+        header = session_cookie_header(token, secure=secure, max_age=age)
+    except ValueError:
+        header = None
+    if header is not None:
+        header.encode("utf-8")
+        if "\r" in header or "\n" in header:
+            raise Crash("cookie header injection kept")
+        # Merge v49: age -1 is the moved-clock remaining-ttl shape;
+        # it must clamp to Max-Age=0, never render negative.
+        if age == -1 and "Max-Age=0" not in header:
+            raise Crash("negative cookie max_age not clamped to 0")
+        if token not in ("tok123", "") or secure not in (True, False) \
+                or age not in (3600, 0, -1):
+            raise Crash(f"absurd cookie accepted: {token!r:.40} "
+                        f"{secure!r} {age!r:.40}")
+    try:
+        cleared = clear_cookie_header(secure=secure)
+    except ValueError:
+        cleared = None
+    if cleared is not None and secure not in (True, False):
+        raise Crash(f"absurd clear-cookie secure accepted: {secure!r}")
+    if "gb_session=tok123" not in session_cookie_header(
+            "tok123", secure=True, max_age=3600):
+        raise Crash("legit cookie refused")
+    return "cookie-build-ok"
+
+
+def _target_backup_relpath(data: bytes) -> str:
+    from gharbase.backup import (UnsafePathError, _check_safe_relpath,
+                                 fold_restore_path,
+                                 is_runtime_restore_path,
+                                 is_secret_restore_path)
+    paths = ["a/b.txt", "../x", "/etc/passwd", None, 123, b"x",
+             "\ud800.txt", "", "a//b", "a/./b", "x" * 10000,
+             "data/gharbase.db", ".env"]
+    path = _pick(data, paths, 0)
+    folded = fold_restore_path(path)
+    if not isinstance(folded, str):
+        raise Crash(f"fold not str: {folded!r:.60}")
+    folded.encode("utf-8")
+    if path in (None, 123, b"x", "\ud800.txt", "") and folded:
+        raise Crash(f"absurd path folded non-empty: {path!r:.40}")
+    for fn in (is_runtime_restore_path, is_secret_restore_path):
+        if not isinstance(fn(path), bool):
+            raise Crash("restore-path predicate not bool")
+    try:
+        checked = _check_safe_relpath(path, "fuzz path")
+    except UnsafePathError:
+        checked = None
+    if checked is not None:
+        checked.encode("utf-8")
+        if path not in ("a/b.txt", "data/gharbase.db", ".env",
+                        "x" * 10000):
+            raise Crash(f"absurd relpath accepted: {path!r:.40}")
+    if _check_safe_relpath("a/b.txt") != "a/b.txt":
+        raise Crash("legit relpath refused")
+    return "backup-relpath-ok"
+
+
+def _target_ledger_entry_id(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "tools"))
+    from ledger import LedgerError, canonical, entry_id_for
+    seqs = [1, 0, -1, None, "1", 1.5, True, 10 ** 30, 999999]
+    seq = _pick(data, seqs, 0)
+    try:
+        entry_id = entry_id_for(seq)
+    except LedgerError:
+        entry_id = None
+    if entry_id is not None and seq not in (1, 999999):
+        raise Crash(f"absurd seq accepted: {seq!r:.40} -> {entry_id}")
+    entries = [{"a": 1}, None, [1], {1: "x"}, {"a": float("nan")},
+               {"a": "\ud800"}, {"a": "kitab"}]
+    entry = _pick(data, entries, 1)
+    try:
+        text = canonical(entry)
+    except LedgerError:
+        text = None
+    if text is not None:
+        text.encode("utf-8")
+        if entry not in ({"a": 1}, {"a": "kitab"}):
+            raise Crash(f"absurd canonical accepted: {entry!r:.40}")
+    if entry_id_for(1) != "L-000001" or canonical({"a": 1}) != '{"a":1}':
+        raise Crash("legit ledger helpers refused")
+    return "ledger-entry-id-ok"
+
+
+def _target_csv_header_helpers(data: bytes) -> str:
+    from gharbase.csv_import import (CsvImportError, _detect_delimiter,
+                                     _normalise_header, cell_is_formula,
+                                     formula_safe_cell, suggest_mapping)
+    headers = ["Title,qty", "a;b", None, 123, "\ud800", "", "x" * 10000]
+    header = _pick(data, headers, 0)
+    try:
+        delim = _detect_delimiter(header)
+    except CsvImportError:
+        delim = None
+    if delim is not None and header in (None, 123):
+        raise Crash(f"absurd delimiter input accepted: {header!r}")
+    try:
+        norm = _normalise_header(header)
+    except CsvImportError:
+        norm = None
+    if norm is not None:
+        norm.encode("utf-8")
+        if header in (None, 123, "\ud800"):
+            raise Crash(f"absurd header normalised: {header!r:.40}")
+    cells = ["=cmd", "kitab", None, 123, float("nan"), "\ud800",
+             {"a": 1}, ["x"]]
+    cell = _pick(data, cells, 1)
+    safe = formula_safe_cell(cell)
+    if not isinstance(safe, str):
+        raise Crash("formula_safe_cell not str")
+    safe.encode("utf-8")
+    if cell_is_formula(safe):
+        raise Crash(f"formula cell not neutralised: {cell!r:.40}")
+    try:
+        mapping = suggest_mapping(
+            _pick(data, [["Title"], None, "Title", [123]], 2),
+            [{"name": "title", "type": "text"}])
+    except CsvImportError:
+        mapping = None
+    if mapping is not None and not isinstance(mapping, dict):
+        raise Crash("suggest_mapping not dict")
+    if _detect_delimiter("a,b") != "," or _normalise_header(" Title ") != "title":
+        raise Crash("legit csv helpers refused")
+    return "csv-header-helpers-ok"
+
+
+def _target_report_helpers(data: bytes) -> str:
+    from gharbase.reports import (_human_bytes, _safe_count,
+                                  _validate_retention)
+    sizes = [0, 1024, -1, None, "x", float("nan"), float("inf"),
+             10 ** 30, True, 5 * 1024 ** 3]
+    size = _pick(data, sizes, 0)
+    human = _human_bytes(size)
+    if not isinstance(human, str) or len(human) > 32:
+        raise Crash(f"human bytes absurd: {size!r:.40} -> {human!r:.60}")
+    if size in (-1, None, "x", True) and human != "?":
+        raise Crash(f"absurd size rendered: {size!r} -> {human}")
+    counts = [5, -1, None, "5", float("nan"), 10 ** 30, True, 0]
+    count = _safe_count(_pick(data, counts, 1))
+    if not isinstance(count, int) or not (0 <= count <= 10 ** 12):
+        raise Crash(f"safe count out of range: {count!r}")
+    retentions = [7, 1, 0, -1, None, "7", float("nan"), 10 ** 30, True]
+    retention = _pick(data, retentions, 2)
+    try:
+        checked = _validate_retention(retention)
+    except ValueError:
+        checked = None
+    if checked is not None and retention not in (7, 1):
+        raise Crash(f"absurd retention accepted: {retention!r:.40}")
+    if _human_bytes(1024) != "1.0 KB" or _validate_retention(7) != 7:
+        raise Crash("legit report helpers refused")
+    return "report-helpers-ok"
 
 
 def _build_targets(names):
@@ -4153,6 +4349,18 @@ def _build_targets(names):
         targets["config_bind_shape"] = (_target_config_bind_shape, ())
     if "board_render_inr" in names:
         targets["board_render_inr"] = (_target_board_render_inr, ())
+    if "password_policy" in names:
+        targets["password_policy"] = (_target_password_policy, ())
+    if "cookie_build" in names:
+        targets["cookie_build"] = (_target_cookie_build, ())
+    if "backup_relpath" in names:
+        targets["backup_relpath"] = (_target_backup_relpath, ())
+    if "ledger_entry_id" in names:
+        targets["ledger_entry_id"] = (_target_ledger_entry_id, ())
+    if "csv_header_helpers" in names:
+        targets["csv_header_helpers"] = (_target_csv_header_helpers, ())
+    if "report_helpers" in names:
+        targets["report_helpers"] = (_target_report_helpers, ())
     return targets, closers
 
 

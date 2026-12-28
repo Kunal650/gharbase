@@ -159,6 +159,87 @@ ALLOWED_EXTENSIONS: dict[str, tuple[str, bool]] = {
 
 _TEXT_EXTENSIONS = {".txt", ".csv", ".md"}
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+# Audit13 data-L12: header dimension caps for image uploads. A
+# 69-byte PNG declaring 100000x100000 was accepted and served
+# inline; the browser decode is the decompression-bomb sink.
+# Caps are generous for real photos/scans (a 100 MP image, a
+# 32768px side) and refuse only absurd declared geometry.
+# Headers that cannot be parsed stay magic-only (a truncated
+# header declares no geometry a decoder can allocate from);
+# that is the honest limit of a header-only check.
+MAX_IMAGE_DIMENSION = 32768
+MAX_IMAGE_PIXELS = 100_000_000
+_IMAGE_HEAD_BYTES = 256 * 1024
+
+
+def _image_dimensions(extension: str, head: bytes):
+    """(width, height) from fixed header fields, or None when
+    the header does not declare parseable geometry. Header-only,
+    mirroring preview.py; nothing is decoded."""
+    if extension == ".png":
+        if len(head) >= 24 and head[12:16] == b"IHDR":
+            return (int.from_bytes(head[16:20], "big"),
+                    int.from_bytes(head[20:24], "big"))
+        return None
+    if extension == ".gif":
+        if len(head) >= 10:
+            return (int.from_bytes(head[6:8], "little"),
+                    int.from_bytes(head[8:10], "little"))
+        return None
+    if extension == ".webp":
+        if len(head) < 21:
+            return None
+        chunk = head[12:16]
+        if chunk == b"VP8X" and len(head) >= 30:
+            return (int.from_bytes(head[24:27], "little") + 1,
+                    int.from_bytes(head[27:30], "little") + 1)
+        if chunk == b"VP8L" and len(head) >= 25 \
+                and head[20] == 0x2F:
+            bits = int.from_bytes(head[21:25], "little")
+            return ((bits & 0x3FFF) + 1,
+                    ((bits >> 14) & 0x3FFF) + 1)
+        if chunk == b"VP8 " and len(head) >= 30 \
+                and head[23:26] == b"\x9d\x01\x2a":
+            return (int.from_bytes(head[26:28], "little") & 0x3FFF,
+                    int.from_bytes(head[28:30], "little") & 0x3FFF)
+        return None
+    if extension in (".jpg", ".jpeg"):
+        pos = 2
+        while pos + 4 <= len(head):
+            if head[pos] != 0xFF:
+                return None
+            marker = head[pos + 1]
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                pos += 2
+                continue
+            if marker == 0xDA:  # start of scan: no SOF seen
+                return None
+            length = int.from_bytes(head[pos + 2:pos + 4], "big")
+            if length < 2:
+                return None
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6,
+                          0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE,
+                          0xCF):
+                if length < 8 or pos + 9 > len(head):
+                    return None
+                return (int.from_bytes(
+                            head[pos + 7:pos + 9], "big"),
+                        int.from_bytes(
+                            head[pos + 5:pos + 7], "big"))
+            pos += 2 + length
+        return None
+    return None
+
+
+def _image_dimensions_too_large(extension: str,
+                                head: bytes) -> bool:
+    dims = _image_dimensions(extension, head)
+    if dims is None:
+        return False
+    width, height = dims
+    return (width > MAX_IMAGE_DIMENSION
+            or height > MAX_IMAGE_DIMENSION
+            or width * height > MAX_IMAGE_PIXELS)
 
 # Audit9 data-L3: text-shaped inner-zip entries get the same
 # text + formula validation as a direct .txt/.md upload, not just
@@ -203,6 +284,14 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".gadget", ".application", ".appref-ms", ".xbap", ".psm1",
     ".chm", ".mht", ".mhtml", ".swf", ".xap", ".crx", ".ocx",
     ".sys", ".drv", ".elf", ".run", ".command",
+    # Audit13 data-L3: desktop-entry / Java Web Start launchers,
+    # ebook/container formats that can carry script or embedded
+    # objects (.epub/.xps/.vsdx), native code (.wasm/.so/.dylib),
+    # macOS automation (.scpt/.workflow/.action) and Office
+    # data-carrier formats with embedded objects (.pub/.one/.msg).
+    ".desktop", ".jnlp", ".epub", ".xps", ".vsdx", ".wasm", ".so",
+    ".dylib", ".scpt", ".workflow", ".action", ".pub", ".one",
+    ".msg",
 }
 
 # Active-content signatures that must never pass as a text file, however
@@ -229,25 +318,14 @@ _ACTIVE_TEXT_TAGS = {
     "annotation-xml", "mglyph", "malignmark",
 }
 _ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
+# Audit13 data-L2: generic on* handler refusal. The enumerative
+# allowlist missed newer handlers (onanimationcancel, onscrollend,
+# onbeforeinput, ...); any on<letters>= attribute inside a tag is
+# refused fail-closed (a custom attribute literally named e.g.
+# onion= is refused too -- rename it; quoted values are stripped
+# before this check, so alt="onerror=x" stays allowed).
 _ACTIVE_HANDLER_RE = re.compile(
-    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on(?:abort|activate|"
-    r"afterprint|animationend|animationiteration|animationstart|"
-    r"auxclick|beforeprint|beforetoggle|beforeunload|blur|cancel|"
-    r"canplay|canplaythrough|change|click|close|contextmenu|copy|"
-    r"cut|dblclick|drag|dragend|dragenter|dragleave|dragover|"
-    r"dragstart|drop|durationchange|emptied|ended|error|focus|"
-    r"focusin|focusout|formdata|gotpointercapture|hashchange|"
-    r"input|invalid|keydown|keypress|keyup|load|loadeddata|"
-    r"loadedmetadata|loadstart|lostpointercapture|message|"
-    r"mousedown|mouseenter|mouseleave|mousemove|mouseout|"
-    r"mouseover|mouseup|offline|online|pagehide|pageshow|paste|"
-    r"pause|play|playing|pointercancel|pointerdown|pointerenter|"
-    r"pointerleave|pointermove|pointerout|pointerover|pointerup|"
-    r"popstate|progress|ratechange|reset|resize|scroll|search|"
-    r"seeked|seeking|select|show|stalled|storage|submit|suspend|"
-    r"timeupdate|toggle|touchcancel|touchend|touchmove|"
-    r"touchstart|transitionend|unload|volumechange|waiting|"
-    r"wheel)\s*=")
+    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on[a-z][a-z0-9]*\s*=")
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
     r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
     r"(?:javascript|vbscript)\s*:"
@@ -421,7 +499,7 @@ _PDF_ACTIVE_RE = re.compile(
     rb"Movie|Sound|Rendition|Hide|SetOCGState)"
     rb"(?![A-Za-z0-9])"
     rb"|/S\s*/(Trans|Thread)(?![A-Za-z0-9])"
-    rb"|/OpenAction\s*<<[^>]{0,200}?/S\s*/URI(?![A-Za-z0-9])")
+    rb"|/OpenAction\s*<<[^>]{0,4096}?/S\s*/URI(?![A-Za-z0-9])")
 # Audit10 data-M3: PDF name objects may hex-escape any byte as
 # #XX (core syntax; readers resolve it), so /Java#53cript and
 # /J#53 are the JavaScript/JS keys spelled past the raw scan.
@@ -480,7 +558,7 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     + _pdf_word_pattern(b"Thread") + rb")" + _PDF_NOT_ALNUM
     + rb"|" + _PDF_SLASH + _pdf_word_pattern(b"OpenAction")
     + _PDF_WS + _pdf_char_pattern(0x3C) + _pdf_char_pattern(0x3C)
-    + _PDF_BODY_UNIT + rb"{0,200}?"
+    + _PDF_BODY_UNIT + rb"{0,4096}?"
     + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
     + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
@@ -497,11 +575,184 @@ _XML_NAMED_REFS = {"amp": "&", "lt": "<", "gt": ">",
 _XML_NAMED_REF_RE = re.compile(r"&(amp|lt|gt|quot|apos);")
 
 
+# Audit13 data-L1: /OpenAction URI evasion by structure. The flat
+# regex above cannot cross a ">" (nested dict:
+# /OpenAction << /Next << /X 1 >> /S /URI ... >>) or follow an
+# indirect reference (/OpenAction 2 0 R, URI action in object 2),
+# and /Next chains can hop through further objects. The walk
+# below parses the OpenAction dict with balanced << >> (literal /
+# hex strings skipped), collects direct /Next references, records
+# which indirect objects are URI actions and their /Next edges,
+# and refuses when a URI action is reachable from OpenAction.
+# Click-only /URI link annotations stay allowed: only objects
+# reachable from /OpenAction count. Plain /OpenAction page
+# destinations ([3 0 R /XYZ]) and GoTo dicts stay allowed.
+# Limits: dict spans are searched up to _PDF_DICT_SPAN_CAP bytes;
+# a fully hex-escaped /OpenAction name with a nested/indirect
+# target is not followed (the flat escaped shape still is);
+# dictionaries in compressed object streams remain unscanned,
+# as before.
+_PDF_DICT_SPAN_CAP = 16384
+_PDF_ACTION_GRAPH_CAP = 100_000
+_PDF_OPENACTION_RE = re.compile(
+    rb"/OpenAction(?![A-Za-z0-9])\s*(<<|(\d+)\s+(\d+)\s+R(?![A-Za-z0-9]))")
+_PDF_URI_ACTION_RE = re.compile(rb"/S\s*/URI(?![A-Za-z0-9])")
+_PDF_URI_ACTION_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
+    + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
+_PDF_OBJ_RE = re.compile(rb"(?:^|[^\d])(\d+)\s+(\d+)\s+obj(?![A-Za-z0-9])")
+_PDF_NEXT_RE = re.compile(
+    rb"/Next(?![A-Za-z0-9])\s*(?:\[([^\]]{0,1024})\]"
+    rb"|(\d+)\s+(\d+)\s+R(?![A-Za-z0-9]))")
+_PDF_REF_RE = re.compile(rb"(\d+)\s+(\d+)\s+R(?![A-Za-z0-9])")
+
+
+def _pdf_dict_span(window: bytes, start: int) -> bytes:
+    """Bytes of the << ... >> dict starting at ``start`` (which
+    points at "<<"), balanced and string-aware, capped at
+    _PDF_DICT_SPAN_CAP. An unclosed dict returns the capped
+    prefix -- the caller still judges what is inside it."""
+    limit = min(len(window), start + _PDF_DICT_SPAN_CAP)
+    depth = 0
+    i = start
+    while i < limit:
+        byte = window[i]
+        if byte == 0x28:  # ( literal string, nestable, \\ escapes
+            nest = 1
+            i += 1
+            while i < limit and nest:
+                if window[i] == 0x5C:
+                    i += 1
+                elif window[i] == 0x28:
+                    nest += 1
+                elif window[i] == 0x29:
+                    nest -= 1
+                i += 1
+            continue
+        if byte == 0x3C:  # <
+            if window[i:i + 2] == b"<<":
+                depth += 1
+                i += 2
+                continue
+            end = window.find(b">", i, limit)  # <hex string>
+            i = limit if end < 0 else end + 1
+            continue
+        if byte == 0x3E and window[i:i + 2] == b">>":
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return window[start:i]
+            continue
+        i += 1
+    return window[start:limit]
+
+
+def _pdf_span_has_uri_action(span: bytes) -> bool:
+    if _PDF_URI_ACTION_RE.search(span):
+        return True
+    return b"#" in span and \
+        _PDF_URI_ACTION_ESCAPED_RE.search(span) is not None
+
+
+def _pdf_next_refs(span: bytes) -> set:
+    refs = set()
+    for match in _PDF_NEXT_RE.finditer(span):
+        if match.group(1) is not None:
+            for ref in _PDF_REF_RE.finditer(match.group(1)):
+                refs.add((int(ref.group(1)), int(ref.group(2))))
+        else:
+            refs.add((int(match.group(2)), int(match.group(3))))
+    return refs
+
+
+def _pdf_window_openaction(window: bytes):
+    """(direct_hit, openaction_refs, uri_objects, next_edges) for
+    one scan window (Audit13 data-L1). Stream callers accumulate
+    the three collections across windows so an OpenAction in the
+    catalog and its URI object many chunks later still meet."""
+    refs: set = set()
+    uri_objects: set = set()
+    next_edges: dict = {}
+    if b"/OpenAction" in window:
+        for match in _PDF_OPENACTION_RE.finditer(window):
+            if match.group(1) == b"<<":
+                span = _pdf_dict_span(window, match.start(1))
+                if _pdf_span_has_uri_action(span):
+                    return True, refs, uri_objects, next_edges
+                refs |= _pdf_next_refs(span)
+            else:
+                refs.add((int(match.group(2)),
+                          int(match.group(3))))
+    if b"obj" in window and (b"/URI" in window
+                             or b"#55" in window
+                             or b"#75" in window):
+        for match in _PDF_OBJ_RE.finditer(window):
+            # The object's dict, if it has one, starts soon after
+            # "obj"; a stream body is never judged as an action.
+            head = window[match.end():match.end() + 64]
+            stripped = head.lstrip(b" \t\n\r\f\v")
+            if not stripped.startswith(b"<<"):
+                continue
+            start = match.end() + (len(head) - len(stripped))
+            span = _pdf_dict_span(window, start)
+            key = (int(match.group(1)), int(match.group(2)))
+            if _pdf_span_has_uri_action(span):
+                uri_objects.add(key)
+            edges = _pdf_next_refs(span)
+            if edges:
+                next_edges.setdefault(key, set()).update(edges)
+    return False, refs, uri_objects, next_edges
+
+
+def _pdf_openaction_reaches_uri(refs, uri_objects,
+                                next_edges) -> bool:
+    """BFS from OpenAction targets through /Next edges."""
+    seen = set()
+    stack = list(refs)
+    while stack:
+        key = stack.pop()
+        if key in seen:
+            continue
+        seen.add(key)
+        if key in uri_objects:
+            return True
+        stack.extend(next_edges.get(key, ()))
+    return False
+
+
+class _PdfActionGraph:
+    """Cross-window accumulator for Audit13 data-L1. Bounded:
+    past the cap the file is refused fail-closed rather than
+    tracked without limit."""
+
+    def __init__(self):
+        self.refs: set = set()
+        self.uri_objects: set = set()
+        self.next_edges: dict = {}
+
+    def feed(self, window: bytes) -> bool:
+        hit, refs, uri_objects, next_edges = \
+            _pdf_window_openaction(window)
+        if hit:
+            return True
+        self.refs |= refs
+        self.uri_objects |= uri_objects
+        for key, edges in next_edges.items():
+            self.next_edges.setdefault(key, set()).update(edges)
+        if (len(self.refs) + len(self.uri_objects)
+                + len(self.next_edges) > _PDF_ACTION_GRAPH_CAP):
+            return True
+        return _pdf_openaction_reaches_uri(
+            self.refs, self.uri_objects, self.next_edges)
+
+
 def _pdf_window_has_active(window: bytes) -> bool:
     """Active-content keys in one PDF scan window. Raw markers
     match first; hex-escaped spellings (Audit10 data-M3) match
     via the escape-tolerant regex, only when a # is present at
-    all (Audit12 data-L6: no per-#XX Python normalisation)."""
+    all (Audit12 data-L6: no per-#XX Python normalisation).
+    Audit13 data-L1: nested/indirect /OpenAction URI actions are
+    judged by the balanced-dict walk above."""
     # Every marker starts with a slash, literal or hex-escaped
     # (#2F); a window with neither cannot match either regex, so
     # "#41"-filled windows skip both scans at memchr speed.
@@ -509,6 +760,8 @@ def _pdf_window_has_active(window: bytes) -> bool:
             and b"#2f" not in window:
         return False
     if _PDF_ACTIVE_RE.search(window):
+        return True
+    if _PdfActionGraph().feed(window):
         return True
     if b"#" not in window:
         return False
@@ -534,7 +787,14 @@ _HTML_NAMED_REFS = {"tab": "\t", "newline": "\n", "colon": ":",
                     "amp": " ", "lt": " ", "gt": " ",
                     "quot": " ", "apos": " "}
 _HTML_NAMED_REF_RE = re.compile(
-    r"&(tab|newline|colon|amp|lt|gt|quot|apos);")
+    r"&(tab|newline|colon|amp|lt|gt|quot|apos);?")
+# Audit13 data-L2: browsers / markdown renderers also decode
+# numeric character references without the trailing semicolon
+# (&#106avascript:, on&#99lick=), so the scan decoder accepts the
+# semicolon-less spelling too. Only used for scanning, never for
+# stored data; the XML .rels decoder keeps requiring ";".
+_HTML_CHAR_REF_RE = re.compile(
+    r"&#(?:[xX]([0-9A-Fa-f]+)|([0-9]+));?")
 
 
 def _html_decode_for_scan(value: str) -> str:
@@ -551,7 +811,7 @@ def _html_decode_for_scan(value: str) -> str:
             return "\ufffd"
         char = chr(code)
         return " " if char in "<>\"'&" else char
-    value = _XML_CHAR_REF_RE.sub(char_ref, value)
+    value = _HTML_CHAR_REF_RE.sub(char_ref, value)
     return _HTML_NAMED_REF_RE.sub(
         lambda m: _HTML_NAMED_REFS[m.group(1)], value)
 
@@ -578,6 +838,14 @@ def _text_has_active(window: str) -> bool:
     if any(marker in window for marker in _ACTIVE_TEXT_MARKERS):
         return True
     if _ACTIVE_MD_LINK_RE.search(window):
+        return True
+    # Audit13 data-L2: entity-encoded markdown link targets
+    # ([x](&#106;avascript:...) / [x](javascript&#58;...)) are
+    # decoded by downstream renderers; judge the decoded window
+    # by the same link rule. Decoded <>"'& become spaces, so an
+    # entity can never fabricate the ]( link syntax itself.
+    if "&" in window and _ACTIVE_MD_LINK_RE.search(
+            _html_decode_for_scan(window)):
         return True
     pos = 0
     while True:
@@ -1530,6 +1798,16 @@ class UploadJail:
         if extension in _IMAGE_EXTENSIONS:
             if not self._magic_matches(extension, head):
                 raise mismatch()
+            # Audit13 data-L12: declared-geometry cap. A JPEG SOF
+            # can sit past large APP segments, so read a wider
+            # head than the 512-byte magic window.
+            with open(path, "rb") as handle:
+                image_head = handle.read(_IMAGE_HEAD_BYTES)
+            if _image_dimensions_too_large(extension, image_head):
+                raise ValidationError(
+                    "image dimensions are too large "
+                    f"(max {MAX_IMAGE_DIMENSION}px per side, "
+                    f"{MAX_IMAGE_PIXELS} pixels)")
         elif extension == ".pdf":
             if not self._magic_matches(extension, head):
                 raise mismatch()
@@ -1625,8 +1903,22 @@ class UploadJail:
     # csv_import (FORMULA_LEAD_JUNK), the same set cell_is_formula
     # strips -- no narrower local copy. Kept as a pattern string so
     # the Audit12 data-M3 multiline twin below shares it exactly.
+    # Audit13 data-L9: the scan junk class drops the tab (a tab is
+    # itself a cell-start delimiter here, so the last tab of a
+    # junk run is an equivalent start and no formula shape is
+    # lost) and the run is possessive -- the old pattern
+    # backtracked over long lead-junk runs (4 MiB of spaces after
+    # a comma took ~2.2 s before the cell-too-long refusal).
+    # cell_is_formula still strips the full shared class.
+    # One character class (not an alternation) so a long junk
+    # run is consumed at C speed: FORMULA_LEAD_JUNK minus the
+    # tab, with \s spelled out (\s itself would re-add \t).
+    _SCAN_LEAD_JUNK = (
+        r"[ \x00-\x08\x0a-\x1f\x7f-\x9f\xa0\u00ad\u1680"
+        r"\u2000-\u200f\u2028\u2029\u202a-\u202e\u202f\u205f"
+        r"\u2060-\u2064\u2066-\u2069\u3000\ufeff]")
     _CSV_FORMULA_PATTERN = (
-        r"(?:^|[,;\t|])[\"']?" + FORMULA_LEAD_JUNK + r"*[\"']?"
+        r"(?:^|[,;\t|])[\"']?" + _SCAN_LEAD_JUNK + r"*+[\"']?"
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")
     _CSV_FORMULA_RE = re.compile(_CSV_FORMULA_PATTERN)
     # Audit12 data-M3: multiline twin for the inner-zip bulk
@@ -1802,16 +2094,22 @@ class UploadJail:
         (Audit9 data-L3) so both apply identical rules."""
         if "\x00" in line:
             return "formula", in_quote
+        # Audit13 data-L9: huge-cell refusal first -- it is one
+        # linear scan and bounds the formula regex's input cells;
+        # a line that is both huge-celled and formula-bearing is
+        # refused either way, now with the too-long message.
+        if UploadJail._CSV_HUGE_CELL_RE.search(line):
+            return "too_large", in_quote
         effective = line
         if in_quote or '"' in line:
             effective, in_quote = UploadJail._suppress_safe_quoted(
                 line, in_quote)
+        if not any(c in effective for c in "=@|+-"):
+            return None, in_quote  # Audit13 data-L9 memchr gate
         for match in UploadJail._CSV_FORMULA_RE.finditer(effective):
             cell = match.group(1)
             if cell[0] in "=@|" or cell_is_formula(cell):
                 return "formula", in_quote
-        if UploadJail._CSV_HUGE_CELL_RE.search(line):
-            return "too_large", in_quote
         return None, in_quote
 
     @staticmethod
@@ -1836,7 +2134,7 @@ class UploadJail:
     # space etc. no longer slip a formula cell into .txt/.md).
     # Pattern string kept for the Audit12 data-M3 multiline twin.
     _TXT_FORMULA_PATTERN = (
-        r"(?:^|[,;\t|])[\"']?" + FORMULA_LEAD_JUNK + r"*([=@|])")
+        r"(?:^|[,;\t|])[\"']?" + _SCAN_LEAD_JUNK + r"*+([=@|])")
     _TXT_FORMULA_RE = re.compile(_TXT_FORMULA_PATTERN)
     _TXT_FORMULA_RE_ML = re.compile(
         _TXT_FORMULA_PATTERN, re.MULTILINE)
@@ -1870,11 +2168,19 @@ class UploadJail:
         if in_quote or '"' in line:
             effective, in_quote = UploadJail._suppress_safe_quoted(
                 line, in_quote)
-        if UploadJail._TXT_FORMULA_RE.search(effective):
+        # Audit13 data-L9: memchr gates -- a long junk/prose line
+        # with no formula character never reaches the regex, whose
+        # start-position scan over megabytes was the cost.
+        if any(c in effective for c in "=@|") and \
+                UploadJail._TXT_FORMULA_RE.search(effective):
             return True, in_quote
-        if "\t" in effective:
+        if "\t" in effective and ("+" in effective
+                                   or "-" in effective):
             for cell in effective.rstrip("\r\n").split("\t"):
-                if cell_is_formula(cell):
+                # Audit13 data-L9: a tab-run line splits into a
+                # cell per tab; empty/whitespace cells are never
+                # formulas, skip the predicate call for them.
+                if cell.strip() and cell_is_formula(cell):
                     return True, in_quote
         return False, in_quote
 
@@ -1889,14 +2195,19 @@ class UploadJail:
     @staticmethod
     def _pdf_stream_has_active(handle) -> bool:
         """Audit6 L3: scan (bounded chunks, overlap tail) for PDF
-        JavaScript/launch/embedded-file dictionary keys."""
+        JavaScript/launch/embedded-file dictionary keys.
+        Audit13 data-L1: the OpenAction action graph accumulates
+        across chunks, so a catalog reference and its URI object
+        in different chunks still meet."""
         tail = b""
+        graph = _PdfActionGraph()
         while True:
             chunk = handle.read(_CHUNK)
             if not chunk:
                 return False
             window = tail + chunk
-            if _pdf_window_has_active(window):
+            if _pdf_window_has_active(window) \
+                    or graph.feed(window):
                 return True
             tail = window[-_PDF_SCAN_TAIL:]
 
@@ -2093,6 +2404,14 @@ class UploadJail:
         try:
             with archive.open(entry) as handle:
                 head = handle.read(512)
+                if extension in (".jpg", ".jpeg") and \
+                        _image_dimensions(extension, head) is None:
+                    # Audit13 data-L12: only a JPEG whose SOF sits
+                    # past large APP segments needs the wider
+                    # head; PNG/GIF/WebP geometry is in the
+                    # first 30 bytes. The extra read is bounded
+                    # by the archive uncompressed-size cap.
+                    head += handle.read(_IMAGE_HEAD_BYTES - 512)
         except (RuntimeError, zipfile.BadZipFile, OSError):
             raise UnsafeArchiveError(
                 f"unreadable image inside archive: "
@@ -2101,6 +2420,10 @@ class UploadJail:
             raise UnsafeArchiveError(
                 f"file content does not match its {extension} "
                 f"extension inside archive: {entry.filename!r}")
+        if _image_dimensions_too_large(extension, head):
+            raise UnsafeArchiveError(
+                f"image dimensions too large inside archive: "
+                f"{entry.filename!r}")
 
     def _validate_inner_pdf(self, archive, entry) -> None:
         """Audit9 data-L3: inner PDF gets the direct checks --
@@ -2110,6 +2433,7 @@ class UploadJail:
         tail = b""
         overlap = b""
         first = True
+        graph = _PdfActionGraph()  # Audit13 data-L1, as direct
         try:
             with archive.open(entry) as handle:
                 while True:
@@ -2124,7 +2448,8 @@ class UploadJail:
                                 f"{entry.filename!r}")
                         first = False
                     window = overlap + chunk
-                    if _pdf_window_has_active(window):
+                    if _pdf_window_has_active(window) \
+                            or graph.feed(window):
                         raise UnsafeArchiveError(
                             "active-action PDF inside archive: "
                             f"{entry.filename!r}")
@@ -2149,15 +2474,18 @@ class UploadJail:
         tabs). Semantics identical to _csv_line_check /
         _txt_line_check on each line; see _inner_text_verdict."""
         if formula_kind == "csv":
+            if UploadJail._CSV_HUGE_CELL_RE.search(complete):
+                return "too_large"  # Audit13 data-L9, as per-line
+            if not any(c in complete for c in "=@|+-"):
+                return None
             for match in UploadJail._CSV_FORMULA_RE_ML.finditer(
                     complete):
                 cell = match.group(1)
                 if cell[0] in "=@|" or cell_is_formula(cell):
                     return "formula"
-            if UploadJail._CSV_HUGE_CELL_RE.search(complete):
-                return "too_large"
             return None
-        if UploadJail._TXT_FORMULA_RE_ML.search(complete):
+        if any(c in complete for c in "=@|") and \
+                UploadJail._TXT_FORMULA_RE_ML.search(complete):
             return "formula"
         return None
 
@@ -2493,6 +2821,9 @@ class UploadJail:
                     # however the entries are shaped; past the cap
                     # the archive is refused, never scan-skipped.
                     if inner_ext in _IMAGE_EXTENSIONS:
+                        # 512-byte head charge as before; the
+                        # Audit13 data-L12 wider JPEG head read
+                        # is bounded by the uncompressed cap.
                         scanned_inner_bytes += min(entry.file_size, 512)
                         if scanned_inner_bytes > max_scanned_inner:
                             raise UnsafeArchiveError(

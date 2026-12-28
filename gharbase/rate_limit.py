@@ -128,7 +128,7 @@ PRESETS: dict[str, Rule] = {
     # Audit2 M1/M2: credential-management surfaces are rate-limited too,
     # so a stolen session cannot churn keys/passwords at machine speed.
     "api_key_manage": Rule(limit=30, window_seconds=60),      # create/rotate/revoke, per user + IP
-    "credential_change": Rule(limit=10, window_seconds=60 * 60),  # user create / deactivate / MFA acts (guessing surfaces)
+    "credential_change": Rule(limit=10, window_seconds=60 * 60),  # user create / deactivate / MFA acts; charged AFTER proof (Audit13 L1), hard-gates only user-create
     # Audit11 L1: defensive eviction (logout-all) gets its OWN bucket.
     # It used to share credential_change, which a stolen session could
     # burn with 10 empty/wrong step-up proofs on other surfaces, then
@@ -162,6 +162,13 @@ PRESETS: dict[str, Rule] = {
     # heavy (full copy + self-verify, scrypt, decompress) -- a stolen
     # admin session must not loop them at machine speed.
     "backup_manage": Rule(limit=10, window_seconds=60 * 60),  # per user + IP
+    # Audit13 L1: failed step-up proofs on backup download/restore/
+    # destructive-schedule spend this separate bucket, charged only
+    # AFTER the proof fails -- wrong-password downloads used to burn
+    # backup_manage pre-proof and block creating a backup (incident
+    # response) for up to an hour. A correct proof is never gated by
+    # it; guessing is bounded by auth's step-up lockout plus this.
+    "backup_proof": Rule(limit=10, window_seconds=60 * 60),  # failed backup step-ups, per user + IP
     "job_manage": Rule(limit=30, window_seconds=60),  # job enqueue, per user + IP
     "reference_options": Rule(limit=120, window_seconds=60),  # Audit4 L6 picker, per user + IP
     # Audit6 L2: failed authentication attempts (invalid session
