@@ -1,96 +1,105 @@
-# Merge v38 notes — Task 329 (Wave 42, 2026-12-28, UNCOUNTED)
+# Merge v39 notes — Task 337 (Wave 43, 2026-12-28, UNCOUNTED)
 
-Canonical v38 built from canonical v37
-(`wave41/task321-merge-v37/repo`, board 251/10,000, Blocked: 1,
-Rejected: 17), merging Wave 41 branches 323 Audit10, 324 browser
-QA9 accessibility surface, 325 Hindi guides 53-56, 326 FIFO
-timing-flake fix, 327 load v11, 328 release pack refresh. All
-branch trees were based on canonical v36; 323, 324 and 327 repo
-copies were unmodified v36 (reports/harnesses outside). Changed
-files 3-way merged vs the true v36 base. Routine merge,
-**uncounted** under the padding-audit rule. Nothing pushed by
+Canonical v39 built from canonical v38
+(`wave42/task329-merge-v38/repo`, board 257/10,000, Blocked: 1,
+Rejected: 17), merging Wave 42 branches 331 Audit10 data
+Mediums fix, 332 Audit10 platform Mediums fix, 334 templates
+batch of four, 335 Hindi guides 57-60, 336 fuzzing round 6.
+Branches 331, 332, 335 and 336 were based on canonical v37;
+334 was based on the Task 303 tree (58 templates). Changed
+files 3-way merged vs each branch's true base. Task 333 was a
+snapshot re-audit, uncounted under the padding-audit rule, and
+is not merged. Routine merge, **uncounted**. Nothing pushed by
 this task (boss pushes); repo is LIVE at
 https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2-v37 notes alongside.
+cost ₹0. v2-v38 notes alongside.
 
 ## Board (generated, not typed)
 
-**257 / 10,000 tasks passed (2.57%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 527 entries,
-head `beb171bd3e66`. Wave 41 Tasks 323-328 appended
-ASSIGNED+PASS via `ledger.append_entry` from `WAVE41-REPORT.md`
-boss verdicts (251 + 6 = 257). Tasks 321 (merge v37) and 322
-(clean-clone) uncounted, no PASS entries. BOARD/LEDGER/
-OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
+**262 / 10,000 tasks passed (2.62%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 537 entries,
+head `b97aafdb5d7e`. Wave 42 Tasks 331, 332, 334, 335, 336
+appended ASSIGNED+PASS via `ledger.append_entry` from
+`WAVE42-REPORT.md` boss verdicts (257 + 5 = 262). Tasks 329
+(merge v38), 330 (clean-clone) and 333 (snapshot re-audit)
+uncounted, no PASS entries. BOARD/LEDGER/OPEN-BOOKS/DECISIONS/
+Weekly/HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Audit10 (323): merged as `docs/audits/AUDIT10.md`
-  (0 Critical / 0 High / 7 Medium / 14 Low on canonical v36;
-  probes stay in the task folder). Findings are **open** in
-  canonical v38; fixes are Wave 42 Tasks 331-332. Audits 1-9
-  are fully fixed in canonical and were not re-reported.
-- Browser QA9 (324): merged as `tools/browser-qa/qa_browser9.py`
-  + `REPORT-task324.md` (Phase A pristine v36 baseline 40/40,
-  Phase B merge preview with Task 319 accessibility fixes
-  42/42 in real Chromium). The a11y fixes themselves are
-  canonical since v37. Real phone/screen-reader still owed;
-  no WCAG claim.
-- Hindi guides 53-56 (325): Audit9 closure, accessibility
-  fixes, SDK compile CI, pilot next steps; merge-pending
-  wording synced at merge (accessibility fixes and CI jobs
-  canonical since v37, compile still CI-pending until the
-  first green CI run after boss push, pilot not started,
-  users 0).
-- FIFO timing-flake fix (326): `verified_public_doc` reads the
-  doc file (lstat symlink/FIFO/oversize refusal) before
-  regenerating, so refusal latency no longer grows with ledger
-  size; served bytes must still be byte-identical to a fresh
-  regeneration. The Audit4 M3 test now proves regeneration is
-  never reached for a refused doc. No check weakened.
-- Load v11 (327): merged as `tools/load-v11/` (measured on
-  v36: 1,690 phased requests x2, 0 errors, zero 5xx;
-  aggregate scan budget, extended step-up and shared lockout
-  shapes exact). Shared-VM absolutes are not quotable.
-- Release pack refresh (328): v0.3.0 release notes, tag
-  checklist, release-pack README and VERSIONING synced to
-  current truth at merge (board 257, ten audits with Audit10
-  open, 58 templates, 56 Hindi guides, gate 17/24 BLOCKED).
-  **No tag, no release, nothing published.**
-- CHANGELOG Wave 41 sections 323-328 unified; README/
-  LAUNCH-GATE/VERSIONING/SECURITY/release/contributing/FAQ
-  synced 251→257, ten audits/Audit10-open stated honestly
-  (stale Audit9-open wording in README corrected). No check
-  weakened.
+- Audit10 data Mediums (331): `id eq` filters now push the
+  equality inside the search_hi fallback/shadow subqueries the
+  budgets credited as narrowed (FTS MATCH branch skipped when
+  id equality is present); `_suppress_safe_quoted` rewritten
+  linear (32 KB quote-dense line ~6 s to 0.009 s, equivalence
+  verified on 20,000 random lines in the branch); PDF `#XX`
+  name hex-escapes normalised and OOXML `.rels` decoded with
+  its declared UTF-16/32 encoding + XML entity decoding, so
+  encoded active content is refused direct and inner-zip.
+- Audit10 platform Mediums (332): restore credential
+  revocation is schema-variant safe on every path (app
+  upload/by-name, CLI, encrypted) via one shared
+  existence-checked revocation; revocation failure refuses
+  cleanly and removes/empties the destination. Standalone
+  `tools/task_ledger.py` folds through the strict ledger
+  rules. Wrapped/grouped base64 key shapes are caught by the
+  scanner and the board shape scan. Webhook SSRF refuses
+  Teredo `2001::/32` and ISATAP-embedded addresses whole.
+  **Audit10 Mediums (7/7) are now fixed in canonical; the
+  14 Lows are still open.**
+- Templates (334): dry-fruit-shop, namkeen-shop,
+  icecream-shop-safe and key-making-shop-safe, 6 tables each,
+  restrict relations, integer-paise money, fake-labelled
+  seed, Hindi guides, no customer table in any of them;
+  supplier phone only in admin-only supplier tables.
+  **62 templates total.**
+- Hindi guides 57-60 (335): Audit10 transparency, SDK
+  compile CI, FIFO timing-flake fix, pilot next steps;
+  merge-pending wording synced at merge (Audit10 Mediums
+  canonical here, timing fix canonical since v38, first SDK
+  CI run failed on Ruby/Dart/Go compile errors with fixes in
+  Wave 43, pilot not started, users 0). **60 Hindi guides.**
+- Fuzzing round 6 (336): six new seeded targets (backup
+  copy, report IO, table schema, decisions chain, OTP
+  verify, template validation); typed-error leaks fixed and
+  a lone-surrogate OTP verify no longer poisons the service
+  connection; refused report writes leave no partial pair.
+- CHANGELOG Wave 42 sections 331, 332, 334, 335, 336
+  unified; README/LAUNCH-GATE/VERSIONING/SECURITY/release/
+  contributing/FAQ synced 257 to 262, Audit10 Mediums-fixed /
+  Lows-open stated honestly. No check weakened.
 
 ## Conflicts and merge fixes
 
-- `docs/hi/README.md` (1 hunk): guide index rows 49-52 (v37)
-  vs 53-56 (Task 325, based on v36) — unioned in order.
-- `gharbase/board.py`, `tests/test_board_audit4_task180.py`,
-  `VERSIONING.md`, release-pack files: 3-way clean.
-- CHANGELOG: three Wave 41 prepends (325/326/328)
-  hand-unified with new 323/324/327 sections; stale
+- `CHANGELOG.md`: five Wave 42 prepends hand-unified in
+  descending task order on the v38 file; stale
   branch/merge-pending wording synced.
+- `docs/hi/README.md` (1 hunk): guide index rows 53-56 (v38)
+  vs 57-60 (Task 335, based on v37) — unioned in order.
+- `gharbase/table_api.py` (Tasks 331 + 336) and
+  `gharbase/board.py` (Task 332 vs v38 timing fix): 3-way
+  clean. Template count tests (Task 334 vs v38): 3-way
+  clean, counts now 62.
 - Artefacts cleaned (browser chrome profile/screenshots/
   results, demo-data, `__pycache__`).
 
 ## Suites — all run locally on the final tree, no red suite
 
-- App **1393/1393 OK** · dashboard static ALL PASSED ·
-  live QA **239/239**
+- App **1427/1427 OK** (exit 0; count from test discovery)
+  · dashboard static ALL PASSED · live QA **239/239**
 - Tools **134/134** · pilot **11/11** + demo PASS + rehearsal
   all segments PASS
 - Python SDK **52/52** · JS SDK **69 pass / 0 fail** ·
   conformance **Python 83/83, JS 82/82**
 - Dart **126/126** · Go **127/127** · PHP **129/129** ·
-  Ruby **120/120** (conformance harnesses; compile CI-pending,
-  no toolchains locally)
-- Browser click-through re-run on v38: **35/35 + 44/44 +
-  34/34** (qa_browser/2/3; qa_browser9 Phase B was a merge
-  preview of fixes canonical since v37, not re-run)
-- Templates **ALL VALID (58)** · claims **0 forbidden in
-  256 docs**
+  Ruby **120/120** (conformance harnesses; compile not
+  proven — first CI run of the SDK jobs failed on
+  Ruby/Dart/Go compile errors, fixes in Wave 43; no
+  toolchains locally)
+- Browser click-through re-run on v39: **35/35 + 44/44 +
+  34/34** (qa_browser/2/3)
+- Templates **ALL VALID (62)** · claims **0 forbidden in
+  265 docs**
 - `generate_public --verify/--check` OK · `build_public
   --verify/--check` OK · open-books ₹0/₹0/0 · decisions 10 OK
 - Scanner clean incl. `--no-exemptions` · `node --check` OK ·
@@ -102,6 +111,6 @@ OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 Launch gate not fully passed — IP India check, dedicated
 contact/conduct emails, phone/screen-reader, boss clean-clone
 of final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 17/24). Audit10 Mediums/Lows open (Wave 42 Tasks
-331-332). Dart/Go/PHP/Ruby compile proof awaits the first
-green CI run of the SDK jobs after boss push.
+(gate 17/24). Audit10 Lows (14) open. Dart/Go/PHP/Ruby
+compile proof awaits a green CI run of the SDK jobs after
+the Wave 43 compile fixes and boss push.

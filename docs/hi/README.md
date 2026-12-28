@@ -78,6 +78,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [54-accessibility-sudhaar.md](54-accessibility-sudhaar.md) | Accessibility सुधार — dialog focus, screen-reader घोषणा |
 | [55-sdk-ci.md](55-sdk-ci.md) | SDK compile CI — Dart/Go/PHP/Ruby की असली जाँच का रास्ता |
 | [56-pilot-agla-kadam.md](56-pilot-agla-kadam.md) | Pilot का अगला कदम — तैयारी पूरी, शुरुआत बाकी, users 0 |
+| [57-audit10-pardarshita.md](57-audit10-pardarshita.md) | दसवीं सुरक्षा जाँच (Audit10) — क्या मिला, क्या बाकी है |
+| [58-sdk-ci.md](58-sdk-ci.md) | SDK compile CI — चार भाषाओं की असली जाँच, सबूत हरी run |
+| [59-timing-flake.md](59-timing-flake.md) | Timing flake — कभी पास, कभी fail वाला test क्यों ठीक हुआ |
+| [60-pilot-agla-kadam.md](60-pilot-agla-kadam.md) | Pilot का अगला कदम — क्रम, शर्तें, क्या नहीं होगा |
 
 ## भाषा और ईमानदारी का नियम
 

@@ -22,6 +22,93 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 42 — Fuzzing round 6 (Task 336, 2026-12-28)
+
+### Fixed
+- Fuzzing round 6: six new seeded targets (backup copy, report
+  IO, table schema, decisions chain, OTP verify, template
+  validation). First run 1,200 runs / 685 crashes; after fixes
+  seed 336 and seed 42 x1,000/target both 6,000 runs / 0
+  crashes, rounds 1-5 regression 6,400 / 0. Typed-error leaks
+  fixed across backup_copy, reports, table_api, decisions,
+  email_otp and the template validator; a lone-surrogate OTP
+  verify no longer poisons the service connection, and a
+  refused report write leaves no partial file pair.
+
+## Wave 42 — Hindi guides 57-60 (Task 335, 2026-12-28)
+
+### Added
+- Hindi guides 57-60 (`docs/hi/`): Audit10 transparency
+  (0C/0H/7M/14L on v36, Medium fixes canonical in v39,
+  Lows open), SDK compile CI (four jobs canonical since v37;
+  first CI run failed on Ruby/Dart/Go compile errors, fixes
+  in Wave 43), FIFO timing-flake fix (canonical since v38),
+  pilot next steps (rehearsal PASS, pilot not started,
+  users 0). Index rows 57-60 added.
+
+## Wave 42 — templates batch of four (Task 334, 2026-12-28)
+
+### Added
+
+- Dry-fruit-shop, namkeen-shop, icecream-shop-safe and
+  key-making-shop-safe templates (Task 334), 6 tables each with
+  restrict relations, integer-paise money, fake-labelled seed and
+  Hindi guides; 62 templates total. No customer table in any of
+  them; supplier phone only in admin-only supplier tables.
+
+## Wave 42 — Audit10 platform Mediums fix (Task 332, 2026-12-28)
+
+### Fixed
+- Restore credential revocation is schema-variant safe on every
+  path (app upload/by-name, CLI, encrypted): one shared
+  existence-checked revocation in `gharbase/backup.py` replaces
+  unconditional `DELETE FROM sessions/setup_tokens`, so a
+  hand-made/legacy DB without those tables restores with its API
+  keys revoked instead of crashing raw and leaving them live.
+  Any revocation failure (e.g. a `RAISE(ABORT)` trigger) refuses
+  as a clean `BackupError` and removes/empties the destination
+  tree; staging cleanup now runs on any exception, not only
+  `BackupError`. Backup creation likewise refuses cleanly if the
+  snapshot credential scrub is blocked.
+- Standalone board/weekly tooling (`tools/task_ledger.py`) now
+  folds through the strict ledger rules instead of a looser
+  duplicate: PASS without ASSIGNED, over-budget categories,
+  unknown fields, absurd wave/attempt/date and `boss != "Muse"`
+  are refused, so the standalone CLIs cannot render inflated
+  counts that diverge from the runtime board.
+- Wrapped/grouped base64 key shapes (16-column wrap, 8-char
+  space groups) are caught by the secret scanner and the board
+  shape scan, behind the same printable-ASCII + key-shape gate;
+  ordinary prose and hashes stay clean.
+- Webhook SSRF: Teredo (`2001::/32`) and ISATAP-embedded
+  (`::5efe:a.b.c.d`) addresses are refused whole — the Teredo
+  server half and ISATAP embedded IPv4 were previously unjudged.
+
+## Wave 42 — Audit10 data Mediums fix (Task 331, 2026-12-28)
+
+### Security
+- Audit10 data Mediums M1-M3 fixed in branch (canonical v37
+  copy; merge pending). M1: an `id eq` filter is now pushed
+  into the search_hi fallback fold subquery and the shadow
+  lookup (`s."row_id" = ?`), and the un-narrowable FTS MATCH
+  branch is skipped when id equality is present -- the scan
+  budgets already credited the narrowing, but the subqueries
+  folded/verified the whole visible set, so a refused
+  ~10-100 s query became allowed by adding `("id", "eq", 1)`.
+  M2: `_suppress_safe_quoted` is linear in line length (last
+  emitted character tracked, segment ends at the first stop
+  character, closing-quote/other-delimiter lookups bisect
+  position indexes); semantics unchanged, a 32 KB quote-dense
+  CSV/TXT line drops from ~6 s validation to milliseconds.
+  M3: PDF active-content scan normalises name hex-escapes
+  (`/Java#53cript`, `/J#53`, `#2FJavaScript` refused, direct
+  and inner-zip; compressed object streams remain unscanned),
+  and OOXML `.rels` parts are decoded honouring UTF-16/32
+  encodings with XML entity decoding of attribute values, so
+  entity-encoded `TargetMode="Exter&#110;al"` and UTF-16
+  attached-template relationships are refused; external
+  hyperlinks stay allowed.
+
 ## Wave 41 — release pack refresh (Task 328, 2026-12-28)
 
 ### Changed

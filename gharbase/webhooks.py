@@ -13,10 +13,14 @@ internet, so the rules are narrow and fail closed:
   time an IP-literal URL is checked directly; at delivery time the
   hostname is resolved and *all* answers must be public — one
   private/loopback/link-local/metadata answer refuses the whole
-  delivery. IPv4-mapped, 6to4, Teredo and NAT64 well-known
+  delivery. IPv4-mapped, 6to4 and NAT64 well-known
   (``64:ff9b::/96``) embeddings are unwrapped and the embedded
   IPv4 is checked too, so ``64:ff9b::a9fe:a9fe`` (NAT64 for
-  169.254.169.254) is refused. The NAT64 local-use prefix
+  169.254.169.254) is refused. Teredo (``2001::/32``) and
+  ISATAP-embedded (``::5efe:a.b.c.d``) forms are refused whole
+  (Audit10 platform M4: the Teredo *server* half and the ISATAP
+  embedded IPv4 were never judged, so a private embedded
+  address looked public). The NAT64 local-use prefix
   ``64:ff9b:1::/48`` is refused whole (Audit5 M6): its RFC 6052
   /48 embedding does not put the IPv4 in the last 32 bits, and a
   local-use translator prefix is never a legitimate public
@@ -276,8 +280,9 @@ def _embedded_ipv4(ip) -> Optional[ipaddress.IPv4Address]:
         return ip.ipv4_mapped
     if ip.sixtofour is not None:
         return ip.sixtofour
-    if ip.teredo is not None:
-        return ip.teredo[1]
+    # Teredo is NOT unwrapped here: is_public_ip refuses the whole
+    # 2001::/32 prefix (Audit10 M4 -- only the client half was
+    # judged, never the server half).
     packed = ip.packed
     # NAT64 well-known 64:ff9b::/96 only: there the IPv4 really is
     # the last 32 bits. The local-use 64:ff9b:1::/48 prefix is NOT
@@ -303,6 +308,15 @@ def is_public_ip(value: str) -> bool:
     try:
         ip = ipaddress.ip_address(str(value).strip())
     except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and (
+            ip.teredo is not None
+            or ip.packed[8:12] == b"\x00\x00\x5e\xfe"):
+        # Audit10 platform M4: Teredo (2001::/32, server+client
+        # embedded) and ISATAP (::5efe:a.b.c.d interface id) are
+        # tunnel forms, never a legitimate public webhook target.
+        # Refuse whole, mirroring NAT64 local-use below, rather
+        # than judge one embedded half and miss the other.
         return False
     if isinstance(ip, ipaddress.IPv6Address) \
             and ip.packed[:6] == _NAT64_LOCAL_USE_PREFIX:

@@ -359,6 +359,103 @@ def _normalize(line: str) -> str:
     return _INVISIBLE_RE.sub("", out).translate(_DEVANAGARI_DIGITS)
 
 
+_B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+_B64_MIXED_RE = re.compile(r"[0-9+/]")
+_B64_WS_RE = re.compile(r"\s")
+
+
+def _wrapped_base64_candidates(text: str):
+    """Squashed tokens from wrapped/grouped base64 (Audit10 M3).
+
+    The contiguous-token base64 pass misses a key pasted as
+    PEM/MIME-style wrapped lines (16/64 cols) or space-grouped
+    chunks (every 8 chars): whitespace splits it below the decode
+    gate. Wrapped/grouped base64 has a recognisable shape --
+    equal-length chunks separated by whitespace only, final chunk
+    possibly shorter/padded -- so collect maximal runs of that
+    shape and yield every sub-sequence squashing to 24..512
+    chars (a same-length prose word before the block must not
+    shift the decode). Candidates still face the printable-ASCII
+    + key-shape gate at decode time, and a candidate with no
+    digit/+//mixed-case (plain lowercase prose words) is skipped,
+    so ordinary text does not false-positive. Bounded: chunk
+    length 4..128, candidate <= 512 chars, <= 20000 candidates.
+    """
+    if len(text) < 27 or not _B64_WS_RE.search(text):
+        return
+    starts: list[int] = []
+    ends: list[int] = []
+    chunks: list[str] = []
+    cores: list[int] = []
+    flags: list[int] = []  # 1 digit/+//, 2 upper, 4 lower
+    for m in _B64_CHUNK_RE.finditer(text):
+        chunk = m.group(0)
+        starts.append(m.start())
+        ends.append(m.end())
+        chunks.append(chunk)
+        pad = 2 if chunk.endswith("==") else \
+            1 if chunk.endswith("=") else 0
+        cores.append(len(chunk) - pad)
+        flag = 0
+        for c in chunk:
+            if c.isdigit() or c in "+/":
+                flag |= 1
+            elif c.isupper():
+                flag |= 2
+            elif c.islower():
+                flag |= 4
+            if flag == 7:
+                break
+        flags.append(flag)
+    runs: list[tuple[int, int]] = []
+    run_first = 0
+    run_len = cores[0] if cores else 0
+    in_run = bool(cores)
+    for i in range(1, len(chunks)):
+        joined = False
+        if in_run and not chunks[i - 1].endswith("=") \
+                and 4 <= run_len <= 128 and cores[i] <= run_len:
+            gap = text[ends[i - 1]:starts[i]]
+            if gap in (" ", "\n", "\r\n", "\t") or \
+                    (1 <= len(gap) <= 32 and gap.isspace()):
+                joined = True
+        if joined:
+            if cores[i] < run_len or chunks[i].endswith("="):
+                runs.append((run_first, i))
+                in_run = False
+            continue
+        if in_run:
+            runs.append((run_first, i - 1))
+        run_first = i
+        run_len = cores[i]
+        in_run = True
+    if in_run:
+        runs.append((run_first, len(chunks) - 1))
+    seen: set[str] = set()
+    yielded = 0
+    for first, last in runs:
+        if last - first < 1 or not 4 <= cores[first] <= 128:
+            continue
+        for i in range(first, last + 1):
+            total = 0
+            flag = 0
+            for j in range(i, last + 1):
+                total += len(chunks[j])
+                flag |= flags[j]
+                if total > 512:
+                    break
+                if j == i or total < 24:
+                    continue
+                if not (flag & 1 or flag & 6 == 6):
+                    continue
+                token = "".join(chunks[i:j + 1])
+                if token in seen:
+                    continue
+                seen.add(token)
+                yielded += 1
+                if yielded > 20000:
+                    return
+                yield token
 def scan_text(text: str, source: str = "<text>", *,
               allow_exemptions: bool = True,
               allow_fixtures: bool = True) -> list[Finding]:
@@ -472,8 +569,17 @@ def scan_text(text: str, source: str = "<text>", *,
                                             _redact(m.group(0))))
     # Base64 of a key shape: decode candidate tokens one level
     # and scan the printable result for key shapes only.
-    for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized):
-        token = m.group(0)
+    # Audit10 platform M3: wrapped/grouped base64 (16-col wrap,
+    # 8-char space groups) candidates join the same pass, longest
+    # first; a hit that is a substring of an already-reported
+    # same-pattern hit (a shorter sub-sequence decoding to part
+    # of the same key) is not reported twice.
+    _b64_tokens = [m.group(0) for m in
+                   re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized)]
+    _b64_tokens += sorted(_wrapped_base64_candidates(normalized),
+                          key=len, reverse=True)
+    _b64_hits: list[tuple[str, str]] = []
+    for token in _b64_tokens:
         if len(token) % 4 == 1:
             continue
         try:
@@ -486,9 +592,13 @@ def scan_text(text: str, source: str = "<text>", *,
             continue
         for name, rx in key_patterns:
             for hit in rx.finditer(plain):
+                if any(n == name and hit.group(0) in prev
+                       for n, prev in _b64_hits):
+                    continue
                 key = _exact(name, hit.group(0))
                 if key not in seen:
                     seen.add(key)
+                    _b64_hits.append((name, hit.group(0)))
                     findings.append(Finding(
                         "base64-" + name, source, 1,
                         _redact(hit.group(0))))

@@ -53,8 +53,10 @@ import struct
 import tempfile
 from pathlib import Path
 
-from .api_keys import revoke_all_api_keys_in_db
-from .backup import BackupError, create_backup, restore_backup, verify_backup
+from .backup import (BackupError, clear_restored_destination,
+                     create_backup, restore_backup,
+                     revoke_restored_credentials_detailed,
+                     verify_backup)
 
 __all__ = [
     "EncryptedBackupError",
@@ -541,17 +543,13 @@ _RESTORED_SECRET_ENTRIES = (
     "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
     "outbox", "restored", "restore-tmp", "backups",
 )
-# Live-credential tables cleared from the restored DB. Audit7 L13:
-# mfa_recovery_codes belongs here -- the CLI plain restore and the
-# app restore both clear it (a spent code must not revive), but
-# this encrypted path omitted it, so used recovery codes
-# resurrected via encrypted restore. Active TOTP enrolment rolls
-# back to backup time (docs state it); pending enrolments die and
-# the counter advances past now, same as the other paths.
-_RESTORED_SECRET_TABLES = (
-    "sessions", "setup_tokens", "mfa_challenges",
-    "mfa_recovery_codes", "otp_codes", "otp_issues",
-)
+# Live-credential tables in the restored DB (sessions, setup
+# tokens, MFA challenges/recovery codes, OTP rows) are cleared by
+# backup.revoke_restored_credentials_detailed -- the one shared
+# revocation path for CLI/app/encrypted restore (Audit7 L13,
+# Audit10 platform M1). Active TOTP enrolment rolls back to
+# backup time (docs state it); pending enrolments die and the
+# counter advances past now, same as the other paths.
 
 
 def _scrub_restored_secrets(dest_dir) -> list[str]:
@@ -588,44 +586,30 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
     ``sessions_revoked`` / ``mfa_challenges_cleared`` /
     ``secret_entries_removed`` / ``api_keys_revoked``.
     """
-    import sqlite3
-    with tempfile.TemporaryDirectory(prefix="gharbase-enc-restore-") as tmp:
-        plain = Path(tmp) / "backup.zip"
-        decrypt_backup_file(enc_path, plain, password)
-        report = restore_backup(plain, dest_dir, **restore_kwargs)
-    removed = _scrub_restored_secrets(dest_dir)
-    db_file = Path(report["database_path"]) if report.get("database_path") else None
-    keys_revoked = 0
-    mfa_codes_revoked = 0
-    if db_file is not None and db_file.is_file():
-        conn = sqlite3.connect(str(db_file))
-        try:
-            for table in _RESTORED_SECRET_TABLES:
-                exists = conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table'"
-                    " AND name = ?", (table,)).fetchone()
-                if exists:
-                    cur = conn.execute(f'DELETE FROM "{table}"')
-                    if table == "mfa_recovery_codes":
-                        mfa_codes_revoked = cur.rowcount
-            # Align with CLI/app restore: pending TOTP enrolments
-            # die, active counter advances past now so a code
-            # accepted after the backup cannot replay. Schema-
-            # variant safe: only touch columns that exist.
-            totp_cols = {r[1] for r in conn.execute(
-                "PRAGMA table_info(mfa_totp)")}
-            if {"status", "last_counter"} <= totp_cols:
-                import time as _time
-                conn.execute(
-                    "DELETE FROM mfa_totp WHERE status != 'active'")
-                conn.execute(
-                    "UPDATE mfa_totp SET last_counter = "
-                    "MAX(last_counter, ?) WHERE status = 'active'",
-                    (int(_time.time()) // 30,))
-            conn.commit()
-        finally:
-            conn.close()
-        keys_revoked = revoke_all_api_keys_in_db(db_file)
+    # Audit10 platform M1: same shared schema-variant-safe
+    # revocation as every other restore path, and the destination
+    # tree is removed on ANY failure after extraction -- a crafted
+    # DB (e.g. RAISE(ABORT) trigger) must not leave unrevoked
+    # credential material behind or surface a raw sqlite error.
+    dest_existed = Path(dest_dir).exists()
+    try:
+        with tempfile.TemporaryDirectory(
+                prefix="gharbase-enc-restore-") as tmp:
+            plain = Path(tmp) / "backup.zip"
+            decrypt_backup_file(enc_path, plain, password)
+            report = restore_backup(plain, dest_dir, **restore_kwargs)
+        removed = _scrub_restored_secrets(dest_dir)
+        db_file = (Path(report["database_path"])
+                   if report.get("database_path") else None)
+        counts = {"api_keys_revoked": 0,
+                  "mfa_recovery_codes_revoked": 0}
+        if db_file is not None and db_file.is_file():
+            counts = revoke_restored_credentials_detailed(db_file)
+    except BaseException:
+        clear_restored_destination(dest_dir, dest_existed)
+        raise
+    keys_revoked = counts["api_keys_revoked"]
+    mfa_codes_revoked = counts["mfa_recovery_codes_revoked"]
     report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
     report["mfa_challenges_cleared"] = report["sessions_revoked"]
     report["mfa_recovery_codes_revoked"] = mfa_codes_revoked

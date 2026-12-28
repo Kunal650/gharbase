@@ -688,6 +688,13 @@ def create_backup(
                             conn.execute(f'DELETE FROM "{secret_table}"')
                     conn.commit()
                     row_counts = _table_row_counts(conn)
+                except sqlite3.Error as exc:
+                    # e.g. a RAISE(ABORT) delete trigger in the DB:
+                    # refuse cleanly, never ship an unscrubbed
+                    # snapshot or crash raw (Audit10 M1 class).
+                    raise BackupError(
+                        f"backup snapshot credential scrub failed, "
+                        f"backup refused: {exc}") from exc
                 finally:
                     conn.close()
             database_info = {
@@ -1342,7 +1349,7 @@ def restore_backup(
 # CLI
 # --------------------------------------------------------------------------
 
-def _revoke_restored_credentials(db_file) -> int:
+def revoke_restored_credentials_detailed(db_file) -> dict:
     """Kill restored sessions/keys/MFA state, schema-variant safe.
 
     Audit7 M1: the old inline CLI code deleted from api_key_rate_events
@@ -1352,38 +1359,64 @@ def _revoke_restored_credentials(db_file) -> int:
     table/column is checked first and each table commits separately,
     so one variant table can never resurrect the others. A mfa_totp
     table without the expected columns is emptied (enrolment dies;
-    safer than a replayable counter). Returns keys revoked.
+    safer than a replayable counter).
+
+    Audit10 platform M1: this is now the ONE revocation path for
+    every restore (CLI, app upload/by-name, encrypted) -- the app
+    path used to DELETE FROM sessions/setup_tokens unconditionally,
+    so a schema-variant DB raised a raw OperationalError and left
+    the staged tree behind with unrevoked API keys. API keys are
+    revoked first (defence in depth if destination cleanup ever
+    fails), and any sqlite failure (e.g. a RAISE(ABORT) trigger in
+    a crafted DB) is wrapped as BackupError so callers refuse
+    cleanly and remove the destination. Returns a counts dict.
     """
-    keys_revoked = 0
-    conn = sqlite3.connect(str(db_file))
+    counts = {"api_keys_revoked": 0, "mfa_recovery_codes_revoked": 0,
+              "mfa_enrolments_restored": 0}
+    try:
+        conn = sqlite3.connect(str(db_file))
+    except sqlite3.Error as exc:
+        raise BackupError(
+            f"restored database cannot be opened for credential "
+            f"revocation: {exc}") from exc
     try:
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'")}
-        for table in ("sessions", "setup_tokens", "mfa_challenges",
-                      # Audit3 M3: recovery codes never survive.
-                      "mfa_recovery_codes"):
-            if table in tables:
-                conn.execute(f'DELETE FROM "{table}"')
-                conn.commit()
         if "api_keys" in tables:
             cols = {r[1] for r in
                     conn.execute("PRAGMA table_info(api_keys)")}
             if "revoked_at" in cols:
-                keys_revoked = conn.execute(
+                counts["api_keys_revoked"] = conn.execute(
                     "UPDATE api_keys SET revoked_at = ?"
                     " WHERE revoked_at IS NULL",
                     (time.time(),)).rowcount
             else:
-                keys_revoked = conn.execute(
+                counts["api_keys_revoked"] = conn.execute(
                     "DELETE FROM api_keys").rowcount
             conn.commit()
         if "api_key_rate_events" in tables:
             conn.execute("DELETE FROM api_key_rate_events")
             conn.commit()
+        for table in ("sessions", "setup_tokens", "mfa_challenges",
+                      # Audit3 M3: recovery codes never survive.
+                      "mfa_recovery_codes",
+                      # OTP rows normally live in email.db (excluded
+                      # from backups); a hand-made main DB carrying
+                      # them must not resurrect a used OTP either
+                      # (encrypted path already cleared these).
+                      "otp_codes", "otp_issues"):
+            if table in tables:
+                cur = conn.execute(f'DELETE FROM "{table}"')
+                if table == "mfa_recovery_codes":
+                    counts["mfa_recovery_codes_revoked"] = cur.rowcount
+                conn.commit()
         if "mfa_totp" in tables:
             cols = {r[1] for r in
                     conn.execute("PRAGMA table_info(mfa_totp)")}
             if {"status", "last_counter"} <= cols:
+                counts["mfa_enrolments_restored"] = conn.execute(
+                    "SELECT COUNT(*) FROM mfa_totp"
+                    " WHERE status = 'active'").fetchone()[0]
                 conn.execute(
                     "DELETE FROM mfa_totp WHERE status != 'active'")
                 conn.execute(
@@ -1393,9 +1426,45 @@ def _revoke_restored_credentials(db_file) -> int:
             else:
                 conn.execute("DELETE FROM mfa_totp")
             conn.commit()
+    except sqlite3.Error as exc:
+        raise BackupError(
+            f"credential revocation on the restored database "
+            f"failed, restore refused: {exc}") from exc
     finally:
         conn.close()
-    return keys_revoked
+    return counts
+
+
+def _revoke_restored_credentials(db_file) -> int:
+    """Keys-revoked count wrapper (CLI report shape)."""
+    return revoke_restored_credentials_detailed(
+        db_file)["api_keys_revoked"]
+
+
+def clear_restored_destination(dest_dir, existed_before: bool) -> None:
+    """Remove a failed restore's destination tree (Audit10 M1).
+
+    ``restore_backup`` only accepts a fresh/empty destination, so
+    everything under it came from the archive: if revocation (or
+    anything after extraction) fails, none of it -- above all
+    unrevoked credential material -- may be left sitting in
+    staging/destination. A destination that existed (empty)
+    before is emptied and kept; a new one is removed whole.
+    Symlinks are unlinked, never followed.
+    """
+    dest = Path(dest_dir)
+    if dest.is_symlink() or not dest.exists():
+        if dest.is_symlink():
+            dest.unlink()
+        return
+    if not existed_before:
+        shutil.rmtree(dest, ignore_errors=True)
+        return
+    for entry in dest.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            entry.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def _main(argv: list[str] | None = None) -> int:
@@ -1506,6 +1575,7 @@ def _main(argv: list[str] | None = None) -> int:
                 )
             )
         elif args.command == "restore":
+            dest_existed = Path(args.dest).exists()
             plain, tmp = _plain_path(args.zip)
             try:
                 report = restore_backup(plain, args.dest)
@@ -1514,10 +1584,17 @@ def _main(argv: list[str] | None = None) -> int:
                     os.unlink(tmp)
             # Audit2 M17: a restored install must not resurrect old
             # logins or revoked API keys, on this CLI path too.
+            # Audit10 M1: if revocation fails, the destination tree
+            # (with any unrevoked credential material) is removed,
+            # never left behind.
             db_file = Path(report["database_path"]) if report.get("database_path") else None
             keys_revoked = 0
-            if db_file is not None and db_file.is_file():
-                keys_revoked = _revoke_restored_credentials(db_file)
+            try:
+                if db_file is not None and db_file.is_file():
+                    keys_revoked = _revoke_restored_credentials(db_file)
+            except BaseException:
+                clear_restored_destination(args.dest, dest_existed)
+                raise
             report["sessions_revoked"] = bool(db_file is not None and db_file.is_file())
             report["api_keys_revoked"] = keys_revoked
             print(json.dumps(report, indent=2, ensure_ascii=False))

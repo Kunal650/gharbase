@@ -22,8 +22,10 @@ tile-shop + plywood-shop + glass-shop-safe + crockery-shop
 in Task 286 (Wave 36), mithai-shop + dairy-shop-safe +
 tent-shop + sanitary-shop in Task 292 (Wave 37),
 chai-stall + juice-shop-safe + photo-studio-safe +
-computer-shop-safe in Task 303 (Wave 38).
-Fifty-eight ready-to-load templates with
+computer-shop-safe in Task 303 (Wave 38),
+dry-fruit-shop + namkeen-shop + icecream-shop-safe +
+key-making-shop-safe in Task 334 (Wave 42).
+Sixty-two ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -87,6 +89,11 @@ published; these are local files for boss verification.
 | `juice-shop-safe/` | juice_categories, juice_items→categories, juice_suppliers, juice_stock→items/suppliers, juice_jobs→items, juice_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
 | `photo-studio-safe/` | photo_categories, photo_items→categories, photo_suppliers, photo_stock→items/suppliers, photo_jobs→items, photo_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or photo/face/identity record by design** |
 | `computer-shop-safe/` | comp_categories, comp_items→categories, comp_suppliers, comp_stock→items/suppliers, comp_jobs→items, comp_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or serial-number/password/data record by design** |
+
+| `dry-fruit-shop/` | dryfruit_categories, dryfruit_items→categories, dryfruit_suppliers, dryfruit_stock→items/suppliers, dryfruit_jobs→items, dryfruit_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `namkeen-shop/` | namkeen_categories, namkeen_items→categories, namkeen_suppliers, namkeen_stock→items/suppliers, namkeen_jobs→items, namkeen_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `icecream-shop-safe/` | icecream_categories, icecream_items→categories, icecream_suppliers, icecream_stock→items/suppliers, icecream_jobs→items, icecream_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `key-making-shop-safe/` | keymake_categories, keymake_items→categories, keymake_suppliers, keymake_stock→items/suppliers, keymake_jobs→items, keymake_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or lock-location or key/lock identity record by design** |
 
 Each template directory holds:
 

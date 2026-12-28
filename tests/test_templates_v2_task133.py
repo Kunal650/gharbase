@@ -322,6 +322,27 @@ EXPECTED_RELATIONS = {
         ("comp_stock", "item_id", "comp_items"),
         ("comp_stock", "supplier_id", "comp_suppliers"),
         ("comp_jobs", "item_id", "comp_items")},
+    # Task 334 additions.
+    "dry-fruit-shop": {
+        ("dryfruit_items", "category_id", "dryfruit_categories"),
+        ("dryfruit_stock", "item_id", "dryfruit_items"),
+        ("dryfruit_stock", "supplier_id", "dryfruit_suppliers"),
+        ("dryfruit_jobs", "item_id", "dryfruit_items")},
+    "namkeen-shop": {
+        ("namkeen_items", "category_id", "namkeen_categories"),
+        ("namkeen_stock", "item_id", "namkeen_items"),
+        ("namkeen_stock", "supplier_id", "namkeen_suppliers"),
+        ("namkeen_jobs", "item_id", "namkeen_items")},
+    "icecream-shop-safe": {
+        ("icecream_items", "category_id", "icecream_categories"),
+        ("icecream_stock", "item_id", "icecream_items"),
+        ("icecream_stock", "supplier_id", "icecream_suppliers"),
+        ("icecream_jobs", "item_id", "icecream_items")},
+    "key-making-shop-safe": {
+        ("keymake_items", "category_id", "keymake_categories"),
+        ("keymake_stock", "item_id", "keymake_items"),
+        ("keymake_stock", "supplier_id", "keymake_suppliers"),
+        ("keymake_jobs", "item_id", "keymake_items")},
 }
 
 

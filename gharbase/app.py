@@ -131,8 +131,11 @@ from .auth import (AuthConfig, AuthError, AuthService, InvalidCredentials,
                    PasswordPolicyError, RateLimited, ServerBusy,
                    SetupAlreadyComplete, StepUpFailed, UserAlreadyExists)
 from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
+                     clear_restored_destination,
                      is_runtime_restore_path, fold_restore_path,
-                     restore_backup, verify_backup)
+                     restore_backup,
+                     revoke_restored_credentials_detailed,
+                     verify_backup)
 from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
                                EncryptedBackupError,
                                EncryptedBackupUnavailable,
@@ -150,8 +153,7 @@ from .config import (Config, is_loopback_host, load_or_create_config,
                      validate_bind)
 from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
                        KeyNotLive, MEMBER_MAX_TTL_SECONDS, ScopeDenied,
-                       has_scope, normalize_scopes,
-                       revoke_all_api_keys_in_db)
+                       has_scope, normalize_scopes)
 from .api_keys import NotFound as KeyNotFound
 from .api_keys import PermissionDenied as KeyPermissionDenied
 from .api_keys import RateLimited as KeyRateLimited
@@ -1960,6 +1962,13 @@ class GharBaseApp:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise _err(400, "backup_invalid",
                            f"Backup verification failed: {exc}") from exc
+            except BaseException:
+                # Audit10 platform M1: staging cleanup on ANY
+                # failure, not only BackupError -- a raw error must
+                # never leave a staged tree with unrevoked
+                # credential material under restore-tmp/.
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
             trash = self.backups_dir / f"pre-restore-{stamp}"
             trash.mkdir(parents=True)
             was_background = self._background_started
@@ -2082,6 +2091,9 @@ class GharBaseApp:
             with self._write_lock:
                 report = restore_with_session_revoke(plain, dest)
         except Exception:
+            # Audit10 platform M1: no half-restored tree with
+            # unrevoked credentials left under restored/.
+            clear_restored_destination(dest, existed_before=False)
             self.audit_event(actor, "backup.restore", "error",
                              target=filename)
             raise
@@ -2329,41 +2341,32 @@ def restore_with_session_revoke(zip_path: str | Path,
     The report gains ``api_keys_revoked`` (count newly revoked) and
     ``sessions_revoked`` so every restore summary can say so.
     """
-    report = restore_backup(zip_path, dest_dir)
-    db_file = Path(dest_dir) / "gharbase.db"
-    keys_revoked = 0
-    mfa_codes_revoked = 0
-    mfa_enrolments = 0
-    if db_file.is_file():
-        conn = sqlite3.connect(str(db_file))
-        try:
-            conn.execute("DELETE FROM sessions")
-            conn.execute("DELETE FROM setup_tokens")
-            tables = {r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'")}
-            if "mfa_challenges" in tables:
-                conn.execute("DELETE FROM mfa_challenges")
-            # Audit3 M3: no recovery code survives a restore (a spent
-            # code must not revive), pending enrolments die, and the
-            # TOTP counter is advanced past "now" so a code accepted
-            # after the backup cannot replay in the restored tree.
-            if "mfa_recovery_codes" in tables:
-                mfa_codes_revoked = conn.execute(
-                    "DELETE FROM mfa_recovery_codes").rowcount
-            if "mfa_totp" in tables:
-                mfa_enrolments = conn.execute(
-                    "SELECT COUNT(*) FROM mfa_totp"
-                    " WHERE status = 'active'").fetchone()[0]
-                conn.execute(
-                    "DELETE FROM mfa_totp WHERE status != 'active'")
-                conn.execute(
-                    "UPDATE mfa_totp SET last_counter = MAX(last_counter, ?)"
-                    " WHERE status = 'active'",
-                    (int(time.time()) // 30,))
-            conn.commit()
-        finally:
-            conn.close()
-        keys_revoked = revoke_all_api_keys_in_db(db_file)
+    # Audit10 platform M1: schema-variant-safe revocation via the
+    # one shared path (backup.revoke_restored_credentials_detailed:
+    # existence-checked tables/columns, per-table commits, API keys
+    # first, sqlite failures wrapped as BackupError). The old inline
+    # DELETE FROM sessions/setup_tokens raised a raw OperationalError
+    # on a legacy/hand-made DB and left the destination behind with
+    # unrevoked API keys. On ANY failure after extraction the
+    # destination tree is removed -- unrevoked credential material
+    # is never left in staging/destination.
+    dest_existed = Path(dest_dir).exists()
+    try:
+        report = restore_backup(zip_path, dest_dir)
+        db_file = (Path(report["database_path"])
+                   if report.get("database_path")
+                   else Path(dest_dir) / "gharbase.db")
+        counts = {"api_keys_revoked": 0,
+                  "mfa_recovery_codes_revoked": 0,
+                  "mfa_enrolments_restored": 0}
+        if db_file.is_file():
+            counts = revoke_restored_credentials_detailed(db_file)
+    except BaseException:
+        clear_restored_destination(dest_dir, dest_existed)
+        raise
+    keys_revoked = counts["api_keys_revoked"]
+    mfa_codes_revoked = counts["mfa_recovery_codes_revoked"]
+    mfa_enrolments = counts["mfa_enrolments_restored"]
     report["sessions_revoked"] = True
     report["api_keys_revoked"] = keys_revoked
     report["mfa_enrolments_restored"] = mfa_enrolments

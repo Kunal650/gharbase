@@ -1628,6 +1628,10 @@ class TableAPI:
         _validate_identifier(name, "table")
         if name in RESERVED_TABLE_NAMES:
             raise ValidationError(f"table name {name!r} is reserved")
+        # Fuzz round 6: columns=None/123 raised raw TypeError.
+        if not isinstance(columns, (list, tuple)):
+            raise ValidationError("columns must be a list of column "
+                                  "definitions")
         cols = [self._normalise_column(c) for c in columns]
         if not cols:
             raise ValidationError("a table needs at least one column")
@@ -2083,6 +2087,9 @@ class TableAPI:
                 # Audit8 data-L2: a cheap id equality narrows the
                 # rows the fallback can match, so charge only
                 # those rows instead of the whole column.
+                # Audit10 data-M1: the narrowing is pushed into
+                # the fold subquery (_hindi_search_clause), so
+                # this charge is what actually gets folded.
                 budget_where, budget_params = owner_where, list(
                     owner_params)
                 for f in (filters or []):
@@ -2566,7 +2573,7 @@ class TableAPI:
         _validate_identifier(col.name, "column")
         if col.name in SYSTEM_COLUMNS:
             raise ValidationError(f"column name {col.name!r} is reserved")
-        if col.type not in COLUMN_TYPES:
+        if not isinstance(col.type, str) or col.type not in COLUMN_TYPES:
             raise ValidationError(
                 f"column {col.name!r}: type must be one of {sorted(COLUMN_TYPES)}")
         if col.indexed is not None and not isinstance(col.indexed, bool):
@@ -2580,7 +2587,8 @@ class TableAPI:
             raise ValidationError(
                 f"column {col.name!r}: only text, non-hidden columns "
                 "can be searchable")
-        if col.on_delete not in ON_DELETE_RULES:
+        if not isinstance(col.on_delete, str) \
+                or col.on_delete not in ON_DELETE_RULES:
             raise ValidationError(
                 f"column {col.name!r}: on_delete must be one of "
                 f"{ON_DELETE_RULES}")
@@ -3162,6 +3170,16 @@ class TableAPI:
         allowed = self._filterable(meta, actor)
         clauses: list[str] = []
         params: list[Any] = []
+        # Audit10 data-M1: id-equality values, coerced once here so
+        # search_hi can push the narrowing INTO its subqueries.
+        # The budgets already credited id-eq as narrowing, but the
+        # uncorrelated id IN (SELECT ...) clauses folded/verified
+        # the whole visible set -- a refused ~10-100 s query became
+        # allowed by adding ("id", "eq", 1).
+        id_eq_values = [
+            _coerce("int", item[2], "id") for item in filters
+            if isinstance(item, (tuple, list)) and len(item) == 3
+            and item[0] == "id" and item[1] == "eq"]
         for item in filters:
             if not isinstance(item, (tuple, list)) or len(item) != 3:
                 raise ValidationError("each filter is (column, operator, value)")
@@ -3214,7 +3232,7 @@ class TableAPI:
                             "exact search use karo")
                     clause, term_params = self._hindi_search_clause(
                         meta, actor, col_name, terms, conn,
-                        scan_charges)
+                        scan_charges, id_eq_values)
                 else:
                     clause, term_params = self._substring_clause(
                         meta, actor, col_name, terms, conn,
@@ -3369,7 +3387,8 @@ class TableAPI:
 
     def _hindi_search_clause(self, meta: dict, actor: Actor,
                              col_name: str, terms: list[str],
-                             conn, scan_charges: Optional[list] = None
+                             conn, scan_charges: Optional[list] = None,
+                             id_eq_values: Sequence[int] = ()
                              ) -> tuple[str, list]:
         """Opt-in forgiving Hindi search (Task 111, indexed Task 140).
 
@@ -3445,12 +3464,17 @@ class TableAPI:
                 verify, v_params = self._hi_verify("f", needles)
                 verifies.append(verify)
                 verify_params.extend(v_params)
+            # Audit10 data-M1: push id equality inside the fold
+            # subquery so only the named rows are folded -- the
+            # fallback byte budget charges exactly those rows.
+            id_sql = ' AND "id" = ?' * len(id_eq_values)
             return (
                 f'("id" IN (SELECT "id" FROM (SELECT "id", '
                 f'gb_hi_fold({_quote(col_name)}) AS f '
-                f'FROM {_quote(meta["name"])} WHERE {owner_where}) '
+                f'FROM {_quote(meta["name"])} '
+                f'WHERE {owner_where}{id_sql}) '
                 f'WHERE {" AND ".join(verifies)}))',
-                owner_params + verify_params)
+                owner_params + list(id_eq_values) + verify_params)
         for needles in term_needles:
             # Audit5 M1: owner-scoped actors never touch the global
             # FTS postings (work + timing oracle over other owners'
@@ -3460,10 +3484,19 @@ class TableAPI:
             # the FTS path stays correct and bounded there.
             owner_scoped = (not actor.is_admin
                             and bool(meta["owner_only"]))
+            # Audit10 data-M1: with an id equality present, skip
+            # the FTS branch entirely -- its MATCH scan cannot be
+            # narrowed by row_id (CROSS JOIN pins FTS first), so
+            # the aggregate budget's id-narrowed shadow charge
+            # would undercount it. The shadow branch below pushes
+            # row_id into the UNIQUE (table, column, row_id)
+            # lookup, so only the named rows are verified.
+            use_fts = fts_ready and not owner_scoped \
+                and not id_eq_values
             eligible = [n for n in needles if len(n) >= 3] \
-                if fts_ready and not owner_scoped else []
+                if use_fts else []
             rest = [n for n in needles if n not in eligible] \
-                if fts_ready and not owner_scoped else list(needles)
+                if use_fts else list(needles)
             branches = []
             if eligible:
                 # One MATCH for all eligible needles (OR = any needle
@@ -3497,12 +3530,15 @@ class TableAPI:
                     's."folded"', rest)
                 owner_sql = ('AND s."owner_id" = ? '
                              if owner_scoped else '')
+                # Audit10 data-M1: row_id pushdown (see above).
+                id_sql = 'AND s."row_id" = ? ' * len(id_eq_values)
                 branches.append(
                     '("id" IN (SELECT s."row_id" FROM "gb_hi_shadow" s '
                     'WHERE s."table_name" = ? AND s."column_name" = ? '
-                    f'{owner_sql}AND {verify}))')
+                    f'{owner_sql}{id_sql}AND {verify}))')
                 params.extend([meta["name"], col_name]
                               + ([actor.user_id] if owner_scoped else [])
+                              + list(id_eq_values)
                               + verify_params)
                 if scan_charges is not None:
                     scan_charges.append(

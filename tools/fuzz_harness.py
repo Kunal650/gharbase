@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
 Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294;
-round 5 Wave 40 Task 317)
+round 5 Wave 40 Task 317;
+round 6 Wave 42 Task 336)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -587,6 +588,66 @@ SEEDS: dict[str, list[bytes]] = {
         b"short",
         b"",
         b"x" * 500,
+    ],
+
+    # -- Round 6 (Wave 42, Task 336): backup copy, report IO,
+    # table schema, decisions chain, OTP verify, template validate.
+    "backup_copy": [
+        b"gharbase-backup-20260101T000000Z.zip|out|7",
+        b"gharbase-backup-scheduled-20260101T000000Z.gbenc|usb|1",
+        b"backup.ZIP|out|100",
+        b"backup.txt|out|7",
+        b"../evil.zip|../escape|7",
+        b"gharbase-backup-x.zip|out|0",
+        b"gharbase-backup-x.zip|out|nan",
+        b"",
+    ],
+    "report_io": [
+        b'{"kind":"summary","cadence":"daily"}',
+        b'{"cadence":"daily","text_hi":"kitab report"}',
+        b'{"cadence":"x/../../evil","text_hi":"x"}',
+        b'{"cadence":"weekly","text_hi":123}',
+        b'[1,2,3]',
+        b'{"kind":"summary","cadence":"daily","generated_at":"2026-01-01T00:00:00+00:00"}',
+        b"",
+        b"not json",
+    ],
+    "table_schema": [
+        b'[{"name":"title","type":"text","required":true}]',
+        b'[{"name":"qty","type":"int","default":2}]',
+        b'[{"name":"Bad Name","type":"text"}]',
+        b'[{"name":"x","type":"nope"}]',
+        b'[{"name":"x","type":["text"]}]',
+        b'[{"name":"x","type":"reference","references":"missing"}]',
+        b'[{"name":"x","type":"json","default":{"a":1}}]',
+        b'[{"name":"id","type":"int"}]',
+        b'[]',
+        b'{}',
+        b"",
+    ],
+    "decisions_chain": [
+        b'{"decision_id":"D-0001","date_ist":"2026-12-28","title":"t","decision":"d","reason":"r","alternatives_considered":["a"],"reverses":null,"task_refs":[1],"boss":"Muse"}',
+        b'{"decision_id":"D-0002","date_ist":"2026-02-30","title":"t"}',
+        b'[1,2]',
+        b'{"title":123}',
+        b"",
+        b"not json",
+    ],
+    "otp_verify": [
+        b"login|a@example.com|123456",
+        b"login|a@example.com|000000",
+        b"marketing|a@example.com|123456",
+        b"login|bad-email|123456",
+        b"login|a@example.com|",
+        b"",
+    ],
+    "template_validate": [
+        b'{"template":"demo","version":1,"title_hi":"x","title_en":"x","description_hi":"x","tables":[]}',
+        b'[1,2,3]',
+        b'{"template":"demo","tables":["x"]}',
+        b'{"template":"demo","version":true}',
+        b"",
+        b"not json",
     ],
 
 }
@@ -1885,6 +1946,307 @@ def _target_password(data: bytes) -> str:
     return "policy-checked"
 
 
+def _target_backup_copy(data: bytes, tmpdir: Path, counter) -> str:
+    from gharbase.backup_copy import BackupCopyError, copy_backup
+    counter[0] += 1
+    case = tmpdir / f"case{counter[0]}"
+    src_dir = case / "src"
+    src_dir.mkdir(parents=True)
+    src = src_dir / "gharbase-backup-20260101T000000Z.zip"
+    src.write_bytes(b"PK\x03\x04 fuzz backup kitab")
+    dest = case / "dest"
+    dest.mkdir()
+    sentinel = dest / src.name
+    if data and data[0] % 4 == 0:
+        sentinel.write_bytes(b"different sentinel")
+    keeps = [7, 1, 100, 0, -1, 101, True, "7", float("nan"),
+             float("inf"), 10 ** 400, None]
+    keep = keeps[data[1] % len(keeps)] if len(data) > 1 else 7
+    sources = [src, str(src), 123, None, b"x.zip", ["x"],
+               src_dir / "missing.zip", src_dir]
+    source = sources[data[2] % len(sources)] if len(data) > 2 else src
+    dests = [dest, str(dest), 123, None, b"out", ["out"],
+             case / "new" / "nested", src_dir]
+    dest_arg = dests[data[3] % len(dests)] if len(data) > 3 else dest
+    before = src.read_bytes()
+    sentinel_before = sentinel.read_bytes() if sentinel.exists() else None
+    try:
+        result = copy_backup(source, dest_arg, keep=keep)
+    except BackupCopyError:
+        result = None
+    if src.read_bytes() != before:
+        raise Crash("backup copy modified the source")
+    if sentinel_before is not None \
+            and sentinel.read_bytes() != sentinel_before:
+        raise Crash("backup copy overwrote a different destination file")
+    if result is not None:
+        final = Path(result["destination"])
+        if not final.is_file() or final.read_bytes() != before:
+            raise Crash("reported copy missing or differs from source")
+        if case.resolve() not in final.resolve().parents:
+            raise Crash("copy landed outside the case tree")
+        if keep not in (7, 1, 100):
+            raise Crash(f"absurd keep accepted: {keep!r}")
+    return "copied" if result else "copy-refused"
+
+
+def _target_report_io(data: bytes, tmpdir: Path, counter) -> str:
+    from gharbase.reports import (list_reports, prune_reports,
+                                  read_report, validate_report,
+                                  write_report, _human_bytes)
+    # Absurd byte counts render as "?", never crash / nan / inf text.
+    for bad_n in (10 ** 400, float("nan"), float("inf"), -5, "x", None):
+        rendered = _human_bytes(bad_n)
+        if rendered != "?" and bad_n not in (-5,):
+            raise Crash(f"absurd byte count rendered: {rendered!r}")
+    try:
+        parsed = json.loads(data.decode("utf-8", errors="replace"))
+    except ValueError:
+        parsed = None
+    cleaned = validate_report(parsed)  # must never raise
+    if cleaned is not None:
+        json.dumps(cleaned, allow_nan=False)
+        if "text_hi" not in cleaned:
+            raise Crash("validated report has no regenerated text")
+    counter[0] += 1
+    reports_dir = tmpdir / f"reports{counter[0]}"
+    reports_dir.mkdir(parents=True)
+    variants = [
+        {"cadence": "daily", "text_hi": "kitab report"},
+        {"cadence": "x/../../evil", "text_hi": "x"},
+        {"cadence": "daily", "text_hi": "x\ud800"},
+        {"cadence": "daily", "text_hi": "x", "v": {1, 2}},
+        {"cadence": "daily", "text_hi": "x", "v": b"bytes"},
+        {"cadence": "daily", "text_hi": "x", "v": 10 ** 5000},
+        {"cadence": "daily", "text_hi": 123},
+        "not-a-dict",
+        None,
+    ]
+    report = variants[data[0] % len(variants)] if data else variants[0]
+    retentions = [1, 7, 0, -1, True, "7", float("nan"), 10 ** 400]
+    retention = retentions[data[1] % len(retentions)] \
+        if len(data) > 1 else 1
+    dirs = [reports_dir, str(reports_dir), 123, None]
+    dir_arg = dirs[data[2] % len(dirs)] if len(data) > 2 else reports_dir
+    try:
+        written = write_report(dir_arg, report, retention=retention)
+    except ValueError:
+        written = None
+        leftovers = [p.name for p in reports_dir.iterdir()]
+        if leftovers:
+            raise Crash(f"refused report write left files: {leftovers}")
+    if written is not None:
+        if report is not variants[0] \
+                or type(retention) is not int or retention not in (1, 7) \
+                or dir_arg not in (reports_dir, str(reports_dir)):
+            raise Crash("absurd report write accepted")
+        read_back = read_report(
+            reports_dir, written["filename"])
+        # A minimal dict is not a summary report: read must rebuild
+        # or refuse (None), never return it verbatim.
+        if read_back is not None and read_back.get("v") is not None:
+            raise Crash("stored report returned verbatim")
+    # Jailed reads / absurd list+prune arguments.
+    for bad_name in ("../secret.json", "x.json", 123, None,
+                     "gharbase-report-daily-20260101T000000.000000Z.json"):
+        if read_report(reports_dir, bad_name) is not None:
+            raise Crash(f"jailed report read accepted: {bad_name!r}")
+    for bad_limit in (-1, True, "7", float("nan")):
+        try:
+            list_reports(reports_dir, limit=bad_limit)
+        except ValueError:
+            pass
+        else:
+            raise Crash(f"absurd list limit accepted: {bad_limit!r}")
+    if len(list_reports(reports_dir, limit=10 ** 400)) > 1000:
+        raise Crash("huge list limit returned unbounded rows")
+    try:
+        prune_reports(reports_dir, retention)
+    except ValueError:
+        if type(retention) is int and retention in (1, 7):
+            raise Crash("sane retention refused by prune")
+    return "report-written" if written else "report-refused"
+
+
+def _target_table_schema(data: bytes, api, admin, counter) -> str:
+    from gharbase.table_api import (GharBaseError, ValidationError)
+    counter[0] += 1
+    name = f"fuzz_schema_{counter[0]}"
+    try:
+        parsed = json.loads(data.decode("utf-8", errors="replace"))
+    except ValueError:
+        parsed = [{"name": "title", "type": "text"}]
+    variants = [parsed, None, 123, "title", {"name": "title"},
+                [{"name": "x", "type": ["text"]}],
+                [{"name": "x", "type": "text",
+                  "on_delete": ["restrict"]}],
+                [{"name": "x", "type": "text", "default": {1, 2}}],
+                [{"name": "x", "type": "real", "default": 10 ** 400}]]
+    columns = variants[data[0] % len(variants)] if data else parsed
+    names = [name, 123, None, "Bad Name", "gb_reserved", "x" * 500]
+    table_name = names[data[1] % len(names)] if len(data) > 1 else name
+    try:
+        created = api.create_table(table_name, columns, admin)
+    except GharBaseError:
+        created = None
+        if table_name == name and name in api.list_tables(admin):
+            raise Crash("refused schema left a partial table")
+    if created is not None:
+        if table_name != name or name not in api.list_tables(admin):
+            raise Crash("created table not listed under its name")
+    return "table-created" if created else "schema-refused"
+
+
+def _target_decisions(data: bytes, tmpdir: Path, counter) -> str:
+    import decisions as decisions_mod
+    counter[0] += 1
+    path = tmpdir / f"decisions{counter[0]}.jsonl"
+    path.write_bytes(data[:65536])
+    try:
+        entries = decisions_mod.load_decisions(str(path))
+        decisions_mod.validate(entries)
+        rendered = decisions_mod.render(entries)
+    except decisions_mod.DecisionError:
+        rendered = None
+    if rendered is not None and "Decision Log" not in rendered:
+        raise Crash("rendered decisions missing heading")
+    # Absurd in-memory shapes refuse typed, never Attribute/TypeError.
+    for bad_entries in (None, "x", {"a": 1}, ["x"], [None], 123):
+        try:
+            decisions_mod.validate(bad_entries)
+        except decisions_mod.DecisionError:
+            pass
+        else:
+            raise Crash(f"absurd entries validated: {bad_entries!r}")
+        try:
+            decisions_mod.seal_entries(bad_entries)
+        except decisions_mod.DecisionError:
+            pass
+        else:
+            raise Crash(f"absurd entries sealed: {bad_entries!r}")
+    fields_variants = [
+        {"decision_id": "D-0001", "date_ist": "2026-12-28",
+         "title": "t", "decision": "d", "reason": "r",
+         "alternatives_considered": ["a"], "reverses": None,
+         "task_refs": [1], "boss": "Muse"},
+        None, ["x"], "x", {"title": 10 ** 5000},
+        {"decision_id": "D-0001", "date_ist": "2026-12-28",
+         "title": "t\ud800", "decision": "d", "reason": "r",
+         "alternatives_considered": ["a"], "reverses": None,
+         "task_refs": [1], "boss": "Muse"},
+    ]
+    fields = fields_variants[data[0] % len(fields_variants)] \
+        if data else fields_variants[0]
+    append_path = tmpdir / f"append{counter[0]}.jsonl"
+    try:
+        entry = decisions_mod.append_decision(str(append_path), fields)
+    except decisions_mod.DecisionError:
+        entry = None
+        if append_path.exists() and append_path.read_bytes():
+            raise Crash("refused decision append wrote bytes")
+    if entry is not None:
+        if fields is not fields_variants[0]:
+            raise Crash("absurd decision fields appended")
+        decisions_mod.validate(
+            decisions_mod.load_decisions(str(append_path)))
+    return "decisions-ok" if rendered else "decisions-refused"
+
+
+def _target_otp_verify(data: bytes, service, transport, counter) -> str:
+    from gharbase.email_otp import EmailError
+    counter[0] += 1
+    email = f"fuzz{counter[0]}@example.com"
+    service.issue_otp("login", email, ip=f"198.51.100.{counter[0] % 250}")
+    body = transport.messages[-1].get_content()
+    code = None
+    for token in body.replace("-", " ").split():
+        if len(token) == 6 and token.isdigit():
+            code = token
+            break
+    if code is None:
+        raise Crash("issued OTP code not found in fake transport")
+    text = data.decode("utf-8", errors="replace")
+    mutated = text.split("|")[-1].strip() if "|" in text else text.strip()
+    candidates = [mutated, "12\ud800456", "1" * 100000, "", None, 123456,
+                  ["123456"], code + "0", " " + code + " "]
+    candidate = candidates[data[0] % len(candidates)] if data else mutated
+    purposes = ["login", "marketing", ["login"], None, 123]
+    purpose = purposes[data[1] % len(purposes)] if len(data) > 1 else "login"
+    emails = [email, "bad-email", None, 123, "a\ud800@example.com"]
+    email_arg = emails[data[2] % len(emails)] if len(data) > 2 else email
+    # A mutated/absurd verify must never succeed (the exact code with
+    # surrounding whitespace is the one legitimate spelling here).
+    legit = (purpose == "login" and email_arg == email
+             and isinstance(candidate, str)
+             and candidate.strip() == code)
+    if service.verify_otp(purpose, email_arg, candidate) and not legit:
+        raise Crash("mutated OTP verified")
+    if not legit:
+        # The service must still work after absurd verifies (a crash
+        # mid-transaction used to poison every later verify).
+        if not service.verify_otp("login", email, code):
+            raise Crash("real OTP refused after absurd verify")
+        if service.verify_otp("login", email, code):
+            raise Crash("OTP verified twice")
+    # Absurd issue shapes refuse typed or share the unknown bucket.
+    ips = [None, 123, "1.2.3.4\ud800", "1" * 100000, ["1.2.3.4"]]
+    ip = ips[data[3] % len(ips)] if len(data) > 3 else None
+    try:
+        service.issue_otp("login", f"other{counter[0]}@example.com",
+                          ip=ip)
+    except EmailError:
+        pass
+    return "otp-checked"
+
+
+def _target_template_validate(data: bytes, tmpdir: Path, counter) -> str:
+    import sys as _sys
+    templates_dir = str(REPO / "templates")
+    if templates_dir not in _sys.path:
+        _sys.path.insert(0, templates_dir)
+    import validate_templates as vt
+    # type_ok must answer, never overflow, on absurd numbers.
+    for bad_value in (10 ** 400, float("nan"), float("inf"), "x", None):
+        if vt.type_ok("real", bad_value):
+            raise Crash(f"absurd real accepted: {bad_value!r}")
+    counter[0] += 1
+    tpl = tmpdir / "demo"
+    tpl.mkdir(parents=True, exist_ok=True)
+    (tpl / "GUIDE-hi.md").write_text("guide", encoding="utf-8")
+    valid_schema = {
+        "template": "demo", "version": 1, "title_hi": "x",
+        "title_en": "x", "description_hi": "x",
+        "tables": [{
+            "name": "items", "label_hi": "x",
+            "permission_reason_hi": "x", "sensitivity": "internal",
+            "permissions": {"read_rule": "admin",
+                            "write_rule": "admin", "owner_only": True},
+            "columns": [{"name": "title", "type": "text",
+                         "required": True}],
+        }],
+    }
+    valid_seed = {"fake_data": True, "notice_hi": "x",
+                  "notice_en": "x",
+                  "rows": {"items": [{"title": "kitab"}]}}
+    schemas = [data, json.dumps(valid_schema).encode(),
+               b"[1,2]", b'{"template":"demo","tables":["x"]}',
+               b'{"template":"demo","version":true,"tables":[]}']
+    seeds = [json.dumps(valid_seed).encode(), b"[1]", b"{}",
+             b'{"fake_data":true,"rows":[1]}', data]
+    schema_bytes = schemas[data[0] % len(schemas)] if data else data
+    seed_bytes = seeds[data[1] % len(seeds)] if len(data) > 1 else seeds[0]
+    (tpl / "schema.json").write_bytes(schema_bytes[:65536])
+    (tpl / "seed.json").write_bytes(seed_bytes[:65536])
+    errors, stats = vt.validate_template(tpl)  # must never raise
+    if not isinstance(errors, list) \
+            or not all(isinstance(e, str) for e in errors):
+        raise Crash("template validator returned non-string errors")
+    if schema_bytes == schemas[1] and seed_bytes == seeds[0] and errors:
+        raise Crash(f"valid template refused: {errors}")
+    return "template-valid" if not errors else "template-refused"
+
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -2069,6 +2431,69 @@ def _build_targets(names):
         targets["restore_path"] = (_target_restore_path, ())
     if "password_hash" in names:
         targets["password_hash"] = (_target_password, ())
+
+    if "backup_copy" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-copy-")
+        closers.append(tmp.cleanup)
+        counter = [0]
+        targets["backup_copy"] = (
+            lambda data: _target_backup_copy(
+                data, Path(tmp.name), counter), ())
+    if "report_io" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-report-")
+        closers.append(tmp.cleanup)
+        counter = [0]
+        targets["report_io"] = (
+            lambda data: _target_report_io(
+                data, Path(tmp.name), counter), ())
+    if "table_schema" in names:
+        from gharbase.table_api import Actor, TableAPI
+        api = TableAPI(":memory:")
+        closers.append(api.close)
+        counter = [0]
+        targets["table_schema"] = (
+            lambda data: _target_table_schema(
+                data, api, Actor(1, "admin"), counter), ())
+    if "decisions_chain" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-dec-")
+        closers.append(tmp.cleanup)
+        counter = [0]
+        targets["decisions_chain"] = (
+            lambda data: _target_decisions(
+                data, Path(tmp.name), counter), ())
+    if "otp_verify" in names:
+        from gharbase.email_otp import EmailOtpService
+
+        class _FakeTransport:
+            name = "fake"
+
+            def __init__(self):
+                self.messages = []
+
+            def send(self, msg):
+                self.messages.append(msg)
+                return f"fake-{len(self.messages)}"
+
+            def pending_count(self):
+                return len(self.messages)
+
+        transport = _FakeTransport()
+        service = EmailOtpService(
+            ":memory:", transport,
+            secret="-".join(["fuzz","otp","secret","abcdefgh","1234567890"]),
+            issue_limit=100)
+        closers.append(service.close)
+        counter = [0]
+        targets["otp_verify"] = (
+            lambda data: _target_otp_verify(
+                data, service, transport, counter), ())
+    if "template_validate" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-tpl-")
+        closers.append(tmp.cleanup)
+        counter = [0]
+        targets["template_validate"] = (
+            lambda data: _target_template_validate(
+                data, Path(tmp.name), counter), ())
     return targets, closers
 
 

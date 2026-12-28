@@ -79,7 +79,22 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
         raise BackupCopyError(
             "कितनी copies रखनी हैं, वह 1 से 100 के बीच होना चाहिए।",
             "keep must be between 1 and 100.")
-    src = Path(source)
+    # Fuzz round 6 (Task 336): non-path source/dest raised raw
+    # TypeError from Path(); refuse typed like every other refusal.
+    try:
+        src = Path(os.fspath(source))
+        dest = Path(os.fspath(dest_dir))
+    except (TypeError, ValueError):
+        raise BackupCopyError(
+            "Backup file aur dusre folder ka raasta sahi nahi hai. "
+            "Kuch copy nahi hua.",
+            "Source and destination must be filesystem paths.") from None
+    if not isinstance(os.fspath(source), str) \
+            or not isinstance(os.fspath(dest_dir), str):
+        raise BackupCopyError(
+            "Backup file aur dusre folder ka raasta sahi nahi hai. "
+            "Kuch copy nahi hua.",
+            "Source and destination must be text paths.")
     if _symlink_component(src, include_self=False) is not None:
         raise BackupCopyError(
             "Backup file ke raaste mein ek link (symlink) folder hai "
@@ -103,7 +118,6 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
             "कुछ copy नहीं हुआ।",
             "Source must be a .zip or .gbenc backup.")
 
-    dest = Path(dest_dir)
     # Symlink care: destination folder ya uska koi parent link ho to
     # mana (Audit6 L8) — operator ko asli jagah dikhni chahiye.
     if _symlink_component(dest, include_self=False) is not None:

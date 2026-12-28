@@ -80,8 +80,14 @@ def type_ok(col_type, value):
     if col_type == "int":
         return isinstance(value, int) and not isinstance(value, bool)
     if col_type == "real":
-        return (isinstance(value, (int, float))
-                and not isinstance(value, bool) and math.isfinite(value))
+        # Fuzz round 6: math.isfinite(10**400) OverflowErrors.
+        if not isinstance(value, (int, float)) \
+                or isinstance(value, bool):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
     if col_type == "bool":
         return isinstance(value, bool)
     if col_type == "datetime":
@@ -119,12 +125,17 @@ def validate_template(tpl_dir):
     try:
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError,
+            RecursionError, ValueError) as exc:
+        # Fuzz round 6: invalid UTF-8 / huge-int JSON crashed raw.
         return [f"{name}: JSON does not parse: {exc}"], stats
+    if not isinstance(schema, dict) or not isinstance(seed, dict):
+        return [f"{name}: schema and seed must be JSON objects"], stats
 
     if schema.get("template") != name:
         err(f"schema template {schema.get('template')!r} != directory {name!r}")
-    if not isinstance(schema.get("version"), int):
+    if not isinstance(schema.get("version"), int) \
+            or isinstance(schema.get("version"), bool):
         err("schema version must be an int")
     for field in ("title_hi", "title_en", "description_hi"):
         if not schema.get(field):
@@ -138,6 +149,9 @@ def validate_template(tpl_dir):
     seen_tables = set()
     table_order = []
     for table in tables:
+        if not isinstance(table, dict):
+            err("table entry must be an object")
+            continue
         tname = table.get("name")
         stats["tables"] += 1
         if not isinstance(tname, str) or not IDENTIFIER_RE.match(tname):
@@ -158,6 +172,9 @@ def validate_template(tpl_dir):
                 f"{sorted(SENSITIVITIES)}")
 
         perms = table.get("permissions") or {}
+        if not isinstance(perms, dict):
+            err(f"table {tname}: permissions must be an object")
+            perms = {}
         read_rule = perms.get("read_rule")
         write_rule = perms.get("write_rule")
         owner_only = perms.get("owner_only")
@@ -190,6 +207,9 @@ def validate_template(tpl_dir):
             continue
         seen_cols = set()
         for col in columns:
+            if not isinstance(col, dict):
+                err(f"table {tname}: column entry must be an object")
+                continue
             cname = col.get("name")
             extra = set(col) - COLUMN_KEYS
             if extra:
@@ -243,10 +263,18 @@ def validate_template(tpl_dir):
                 if read_rule == "public":
                     err(f"table {tname}: personal column {cname} in a "
                         f"public-read table")
-        for cname in (table.get("labels_hi") or {}):
+        labels_hi = table.get("labels_hi") or {}
+        if not isinstance(labels_hi, dict):
+            err(f"table {tname}: labels_hi must be an object")
+            labels_hi = {}
+        for cname in labels_hi:
             if cname not in seen_cols:
                 err(f"table {tname}: labels_hi for unknown column {cname}")
-        for cname, values in (table.get("allowed_values") or {}).items():
+        allowed_map = table.get("allowed_values") or {}
+        if not isinstance(allowed_map, dict):
+            err(f"table {tname}: allowed_values must be an object")
+            allowed_map = {}
+        for cname, values in allowed_map.items():
             if cname not in seen_cols:
                 err(f"table {tname}: allowed_values for unknown column {cname}")
             if not isinstance(values, list) or not values:
@@ -266,15 +294,27 @@ def validate_template(tpl_dir):
             f"{sorted(seen_tables)}")
 
     for table in tables:
+        if not isinstance(table, dict) \
+                or not isinstance(table.get("name"), str) \
+                or not isinstance(table.get("columns"), list):
+            continue
         tname = table["name"]
-        colmap = {c["name"]: c for c in table["columns"]}
+        colmap = {c["name"]: c for c in table["columns"]
+                  if isinstance(c, dict)
+                  and isinstance(c.get("name"), str)}
         allowed = table.get("allowed_values") or {}
+        if not isinstance(allowed, dict):
+            allowed = {}
         rows = rows_by_table.get(tname) or []
+        if not isinstance(rows, list):
+            err(f"table {tname}: seed rows must be a list")
+            continue
         if not rows:
             err(f"table {tname}: seed has no rows")
         stats["seed_rows"] += len(rows)
         unique_seen = {c["name"]: set() for c in table["columns"]
-                       if c.get("unique")}
+                       if isinstance(c, dict) and c.get("unique")
+                       and isinstance(c.get("name"), str)}
         for i, row in enumerate(rows):
             where = f"table {tname} seed row {i}"
             if not isinstance(row, dict):
@@ -305,7 +345,10 @@ def validate_template(tpl_dir):
                     err(f"{where}: column {cname} value {value!r} not in "
                         f"allowed_values {allowed[cname]}")
                 if cname in unique_seen:
-                    marker = json.dumps(value, sort_keys=True)
+                    try:
+                        marker = json.dumps(value, sort_keys=True)
+                    except (TypeError, ValueError):
+                        marker = repr(value)[:200]
                     if marker in unique_seen[cname]:
                         err(f"{where}: duplicate unique value {value!r} "
                             f"for {cname}")
@@ -326,8 +369,17 @@ def live_check(tpl_dir):
     finally:
         sys.path.pop(0)
 
-    schema = json.loads((tpl_dir / "schema.json").read_text(encoding="utf-8"))
-    seed = json.loads((tpl_dir / "seed.json").read_text(encoding="utf-8"))
+    try:
+        schema = json.loads(
+            (tpl_dir / "schema.json").read_text(encoding="utf-8"))
+        seed = json.loads(
+            (tpl_dir / "seed.json").read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError, OSError) as exc:
+        return [f"{name}: live check JSON does not parse: {exc}"], False
+    if not isinstance(schema, dict) or not isinstance(seed, dict) \
+            or not isinstance(schema.get("tables"), list) \
+            or not isinstance(seed.get("rows"), dict):
+        return [f"{name}: live check schema/seed shape invalid"], False
     admin = Actor("template-admin", "admin")
     member = Actor("template-member", "member")
     anon = Actor()
@@ -486,7 +538,10 @@ def main():
     all_errors = []
     for tpl_dir in tpl_dirs:
         errors, stats = validate_template(tpl_dir)
-        live_errors, skipped = live_check(tpl_dir)
+        # Fuzz round 6: live-loading a template that already failed
+        # validation crashed on the same malformed shape.
+        live_errors, skipped = ([], True) if errors \
+            else live_check(tpl_dir)
         errors += [] if skipped else live_errors
         status = "PASS" if not errors else "FAIL"
         print(f"{status} {tpl_dir.name}: {stats['tables']} tables, "

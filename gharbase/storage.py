@@ -80,6 +80,8 @@ from __future__ import annotations
 
 import codecs
 import io
+from array import array
+from bisect import bisect_left, bisect_right
 import hashlib
 import os
 import re
@@ -236,6 +238,52 @@ _MAX_RELS_TOTAL_BYTES = 1024 * 1024
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?)"
     rb"(?![A-Za-z0-9])")
+# Audit10 data-M3: PDF name objects may hex-escape any byte as
+# #XX (core syntax; readers resolve it), so /Java#53cript and
+# /J#53 are the JavaScript/JS keys spelled past the raw scan.
+# Windows are normalised by decoding every #XX before matching
+# (fail-closed: a literal "#53" in page text also decodes, which
+# can only refuse a file whose text already spells a marker).
+# Dictionaries inside compressed object streams remain a known
+# limit -- this scan never decompresses.
+_PDF_HEX_ESCAPE_RE = re.compile(rb"#([0-9A-Fa-f]{2})")
+# Overlap tail for chunked PDF scans: a fully hex-escaped longest
+# marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk.
+_PDF_SCAN_TAIL = 128
+# Audit10 data-M3: XML character/named references in .rels
+# attribute values (TargetMode="Exter&#110;al" is valid XML and
+# Word decodes it), decoded before the external check.
+_XML_CHAR_REF_RE = re.compile(r"&#(?:[xX]([0-9A-Fa-f]+)|([0-9]+));")
+_XML_NAMED_REFS = {"amp": "&", "lt": "<", "gt": ">",
+                   "quot": '"', "apos": "'"}
+_XML_NAMED_REF_RE = re.compile(r"&(amp|lt|gt|quot|apos);")
+
+
+def _pdf_window_has_active(window: bytes) -> bool:
+    """Active-content keys in one PDF scan window, with PDF name
+    hex-escapes normalised first (Audit10 data-M3)."""
+    if _PDF_ACTIVE_RE.search(window):
+        return True
+    if b"#" not in window:
+        return False
+    normalised = _PDF_HEX_ESCAPE_RE.sub(
+        lambda m: bytes.fromhex(m.group(1).decode("ascii")), window)
+    return _PDF_ACTIVE_RE.search(normalised) is not None
+
+
+def _xml_unescape_value(value: str) -> str:
+    """Decode XML character/named references in an attribute
+    value. Invalid code points become U+FFFD (the value then
+    simply will not match a known keyword)."""
+    def char_ref(match):
+        code = int(match.group(1), 16) if match.group(1) \
+            else int(match.group(2), 10)
+        if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+            return "\ufffd"
+        return chr(code)
+    value = _XML_CHAR_REF_RE.sub(char_ref, value)
+    return _XML_NAMED_REF_RE.sub(
+        lambda m: _XML_NAMED_REFS[m.group(1)], value)
 
 
 class StorageError(Exception):
@@ -1054,6 +1102,10 @@ class UploadJail:
         r"\u205f\u2060-\u2064\u2066-\u2069\u3000]*[\"']?"
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")
     _CSV_HUGE_CELL_RE = re.compile(r"[^,;\t|\r\n]{131073,}")
+    # Audit10 data-M2: indexes for the linear _suppress_safe_quoted.
+    _QUOTE_RUN_RE = re.compile(r'"+')
+    _DELIM_RE = re.compile(r"[,;\t|]")
+    _SEGMENT_STOP_RE = re.compile(r'["\x2c;\t|\r\n]')
 
 
     @staticmethod
@@ -1070,65 +1122,118 @@ class UploadJail:
         for the delimiter-agnostic regex, so no formula shape the
         old scan caught is newly allowed. Returns (effective_line,
         still_in_quote) so multi-line quoted cells stay suppressed.
+
+        Audit10 data-M2: linear in line length. The old version
+        joined the whole emitted prefix for every quote, copied
+        the rest of the line to find each segment, and rescanned
+        for each closing quote -- a 32 KB quote-dense line took
+        ~6 s to validate, a legal 128 KB first line ~100 s. Now
+        only the last emitted character is tracked, segments end
+        at the first stop character, and closing-quote /
+        other-delimiter lookups bisect lazily built position
+        indexes (quote runs, delimiter positions). Semantics are
+        unchanged; equivalence is pinned by tests.
         """
+        n = len(line)
+        quote_runs = None  # (run starts, run ends) arrays
+        delim_pos = None   # delimiter char -> positions array
+
         def closing(start):
-            j = start
-            while j < len(line):
-                if line[j] == '"':
-                    if j + 1 < len(line) and line[j + 1] == '"':
-                        j += 2
-                        continue
-                    return j
-                j += 1
+            """First unescaped quote at/after start ("" is an
+            escaped pair), or None. Entering a quote run, an odd
+            remaining run length leaves its last quote unescaped;
+            an even one pairs off and the search moves on."""
+            nonlocal quote_runs
+            if quote_runs is None:
+                starts, ends = array("l"), array("l")
+                for match in UploadJail._QUOTE_RUN_RE.finditer(line):
+                    starts.append(match.start())
+                    ends.append(match.end())
+                quote_runs = (starts, ends)
+            starts, ends = quote_runs
+            idx = bisect_right(ends, start)
+            while idx < len(starts):
+                entry = max(start, starts[idx])
+                if (ends[idx] - entry) % 2 == 1:
+                    return ends[idx] - 1
+                idx += 1
             return None
 
+        def span_has_other_delim(lo, hi, preceding):
+            """Any delimiter != preceding in line[lo:hi]?"""
+            nonlocal delim_pos
+            if delim_pos is None:
+                delim_pos = {c: array("l") for c in ",;\t|"}
+                for match in UploadJail._DELIM_RE.finditer(line):
+                    delim_pos[match.group()].append(match.start())
+            for char, positions in delim_pos.items():
+                if char == preceding:
+                    continue
+                k = bisect_left(positions, lo)
+                if k < len(positions) and positions[k] < hi:
+                    return True
+            return False
+
         out: list[str] = []
+        out_len = 0
+        last = ""
+
+        def emit(text):
+            nonlocal out_len, last
+            if text:
+                out.append(text)
+                out_len += len(text)
+                last = text[-1]
+
         i = 0
         if in_quote:
             end = closing(0)
             if end is None:
                 return "x", True
-            out.append("x")
+            emit("x")
             i = end + 1
-        while i < len(line):
-            if line[i] == '"':
-                prefix = "".join(out)
-                if not prefix:
-                    preceding = ""
-                    safe_context = True
-                elif prefix[-1] in ",;\t|":
-                    preceding = prefix[-1]
-                    safe_context = True
-                else:
-                    preceding = ""
-                    safe_context = False
-                if safe_context:
-                    segment = line[i + 1:]
-                    for stop in ('"', ",", ";", "\t", "|", "\r", "\n"):
-                        segment = segment.split(stop, 1)[0]
-                    end = closing(i + 1)
-                    # After a delimiter P, a different delimiter
-                    # inside the span would split the cell under
-                    # that delimiter's parsing (x;"a,=b" is a
-                    # formula cell comma-parsed), so only spans
-                    # containing P alone are suppressed. A
-                    # multi-line span is suppressed only from
-                    # line start, where every parsing agrees the
-                    # quote opens a cell.
-                    span = line[i + 1:end] if end is not None else ""
-                    span_safe = end is not None and (
-                        not preceding or all(
-                            c == preceding for c in span
-                            if c in ",;\t|"))
-                    if not cell_is_formula(segment) and (
-                            span_safe or (end is None
-                                          and not preceding)):
-                        if end is None:
-                            return "".join(out) + "x", True
-                        out.append("x")
-                        i = end + 1
-                        continue
-            out.append(line[i])
+        while i < n:
+            if line[i] != '"':
+                nxt = line.find('"', i)
+                if nxt == -1:
+                    emit(line[i:])
+                    break
+                emit(line[i:nxt])
+                i = nxt
+                continue
+            if out_len == 0:
+                preceding = ""
+                safe_context = True
+            elif last in ",;\t|":
+                preceding = last
+                safe_context = True
+            else:
+                preceding = ""
+                safe_context = False
+            if safe_context:
+                stop = UploadJail._SEGMENT_STOP_RE.search(line, i + 1)
+                segment = line[i + 1:stop.start() if stop else n]
+                end = closing(i + 1)
+                # After a delimiter P, a different delimiter
+                # inside the span would split the cell under
+                # that delimiter's parsing (x;"a,=b" is a
+                # formula cell comma-parsed), so only spans
+                # containing P alone are suppressed. A
+                # multi-line span is suppressed only from
+                # line start, where every parsing agrees the
+                # quote opens a cell.
+                span_safe = end is not None and (
+                    not preceding or not span_has_other_delim(
+                        i + 1, end, preceding))
+                if not cell_is_formula(segment) and (
+                        span_safe or (end is None
+                                      and not preceding)):
+                    if end is None:
+                        return "".join(out) + "x", True
+                    emit("x")
+                    i = end + 1
+                    continue
+            emit('"')
             i += 1
         return "".join(out), False
 
@@ -1252,9 +1357,9 @@ class UploadJail:
             if not chunk:
                 return False
             window = tail + chunk
-            if _PDF_ACTIVE_RE.search(window):
+            if _pdf_window_has_active(window):
                 return True
-            tail = window[-32:]
+            tail = window[-_PDF_SCAN_TAIL:]
 
     @staticmethod
     def _ooxml_active_entry(name: str) -> bool:
@@ -1296,19 +1401,47 @@ class UploadJail:
             yield text[start:i + 1]
             pos = i + 1
 
+    @staticmethod
+    def _decode_rels_bytes(raw: bytes) -> Optional[str]:
+        """Decode a .rels part honouring its XML encoding
+        (Audit10 data-M3): a UTF-16 part (valid XML, declared in
+        the prolog) decoded as UTF-8-with-replacement hid every
+        tag from the walk. BOM or the <?xml null-byte pattern
+        selects UTF-16/32; anything else is UTF-8 with
+        replacement, as before. None = undecodable, refuse."""
+        if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+            encoding = "utf-32"
+        elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        elif raw.startswith(b"<\x00?\x00"):
+            encoding = "utf-16-le"
+        elif raw.startswith(b"\x00<\x00?"):
+            encoding = "utf-16-be"
+        else:
+            return raw.decode("utf-8", errors="replace")
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            return None
+
     @classmethod
     def _ooxml_rels_refuse(cls, read_entry) -> bool:
         """True when a .rels part declares a non-hyperlink external
         relationship (attached template, OLE, external link...).
         ``read_entry()`` returns the part bytes (already capped)."""
         try:
-            text = read_entry().decode("utf-8", errors="replace")
+            text = cls._decode_rels_bytes(read_entry())
         except (OSError, RuntimeError, zipfile.BadZipFile):
             return True  # unreadable rels: refuse, do not guess
+        if text is None:
+            return True  # undecodable rels: refuse, do not guess
         for tag in cls._iter_rel_tags(text):
             if tag is None:
                 return True  # unclosed/oversized tag: refuse
-            attrs = {k.casefold(): v
+            # Audit10 data-M3: attribute values are entity-decoded
+            # (TargetMode="Exter&#110;al") and stripped before
+            # comparison, as an XML reader would present them.
+            attrs = {k.casefold(): _xml_unescape_value(v).strip()
                      for k, v in _REL_ATTR_RE.findall(tag)}
             if attrs.get("targetmode", "").casefold() != "external":
                 continue
@@ -1404,11 +1537,11 @@ class UploadJail:
                                 f"{entry.filename!r}")
                         first = False
                     window = overlap + chunk
-                    if _PDF_ACTIVE_RE.search(window):
+                    if _pdf_window_has_active(window):
                         raise UnsafeArchiveError(
                             "JavaScript PDF inside archive: "
                             f"{entry.filename!r}")
-                    overlap = window[-32:]
+                    overlap = window[-_PDF_SCAN_TAIL:]
                     tail = (tail + chunk)[-2048:]
         except UnsafeArchiveError:
             raise

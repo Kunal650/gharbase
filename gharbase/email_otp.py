@@ -104,7 +104,10 @@ def _clean_header(value: str, what: str, max_len: int) -> str:
     # Fuzz round 5: other C0/C1/DEL controls in a header value
     # forge log lines the same way CR/LF forge headers.
     if len(value) > max_len or any(
-            ord(c) < 32 or 127 <= ord(c) <= 159 for c in value):
+            ord(c) < 32 or 127 <= ord(c) <= 159
+            or 0xD800 <= ord(c) <= 0xDFFF for c in value):
+        # fuzz round 6: lone surrogates passed the control check
+        # then crashed header encoding raw
         raise EmailError(f"{what} sahi nahi hai.")
     return value
 
@@ -632,6 +635,11 @@ class EmailOtpService:
         # Audit6 L11: canonical IP, one issue bucket per client.
         ip_key = (canonical_ip(ip)[:64]
                   if isinstance(ip, str) and ip.strip() else "unknown")
+        try:
+            ip_key.encode("utf-8")
+        except UnicodeEncodeError:
+            # fuzz round 6: surrogate ip crashed the bucket insert
+            ip_key = "unknown"
         buckets = [f"otp:{purpose}:{folded}", f"otp-ip:{ip_key}"]
         code = f"{secrets.randbelow(1_000_000):06d}"
         template = {"password_reset": "password_reset",
@@ -726,6 +734,16 @@ class EmailOtpService:
     def verify_otp(self, purpose: str, email: str, code: str) -> bool:
         """True exactly once for a live code; False for everything else."""
         if purpose not in PURPOSES or not isinstance(code, str):
+            return False
+        # Fuzz round 6: a lone-surrogate code crashed _code_hash
+        # mid-transaction, poisoning every later verify on this
+        # connection; an oversized code is a hashing DoS shape.
+        # Neither can match a 6-digit code, so refuse up front.
+        if len(code) > 64:
+            return False
+        try:
+            code.encode("utf-8")
+        except UnicodeEncodeError:
             return False
         try:
             email = _normalize_email(email)

@@ -70,13 +70,14 @@ class DemoLoadTest(unittest.TestCase):
         # 279 curtain+carpet+helmet-safe+musical-safe,
         # 286 tile+plywood+glass-safe+crockery,
         # 292 mithai+dairy-safe+tent+sanitary,
-        # 303 chai+juice-safe+photo-safe+computer-safe.
+        # 303 chai+juice-safe+photo-safe+computer-safe,
+        # 334 dry-fruit+namkeen+icecream-safe+key-making-safe.
         self.assertEqual(
             sorted(self.loaded),
             ["bag-shop", "bakery", "bedding-shop", "book-shop", "car-wash", "carpet-shop", "chai-stall", "clinic-appointment", "clothing-store", "coaching-institute", "computer-shop-safe",
-             "courier-safe", "crockery-shop", "curtain-shop", "cycle-shop", "dairy-shop-safe", "electronics-safe", "florist", "furniture-shop", "gift-shop", "glass-shop-safe", "gym",
-             "hardware-store", "helmet-shop-safe", "jewellery-safe", "juice-shop-safe",
-             "kirana-dukaan", "laundry", "library", "mithai-shop", "mobile-recharge-shop", "musical-shop-safe", "ngo",
+             "courier-safe", "crockery-shop", "curtain-shop", "cycle-shop", "dairy-shop-safe", "dry-fruit-shop", "electronics-safe", "florist", "furniture-shop", "gift-shop", "glass-shop-safe", "gym",
+             "hardware-store", "helmet-shop-safe", "icecream-shop-safe", "jewellery-safe", "juice-shop-safe", "key-making-shop-safe",
+             "kirana-dukaan", "laundry", "library", "mithai-shop", "mobile-recharge-shop", "musical-shop-safe", "namkeen-shop", "ngo",
              "ngo-donor-register", "optical-safe", "paint-shop",
              "pet-shop-safe", "pharmacy-safe", "photo-studio-safe", "plywood-shop", "pooja-samagri-shop", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "sanitary-shop", "school",
@@ -106,7 +107,8 @@ class DemoLoadTest(unittest.TestCase):
                   "curt_items", "carpet_items", "helmet_items", "music_items",
                   "tile_items", "ply_items", "glass_items", "crock_items",
                   "mithai_items", "dairy_items", "tent_items", "sanitary_items",
-                  "chai_items", "juice_items", "photo_items", "comp_items"}
+                  "chai_items", "juice_items", "photo_items", "comp_items",
+                  "dryfruit_items", "namkeen_items", "icecream_items", "keymake_items"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

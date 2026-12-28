@@ -50,6 +50,15 @@ def task_entry(task_id, event, day="2026-12-22", wave=1, attempt=1, **kw):
     return fields
 
 
+def assigned(task_id, day="2026-12-22", wave=1, brief="Thing"):
+    # Audit10 platform M2: standalone board/weekly fold is strict
+    # now (ASSIGNED before verdict, category required) -- fixtures
+    # must be legitimate ledger shapes, not PASS-only shortcuts.
+    return task_entry(task_id, "ASSIGNED", day=day, wave=wave,
+                      role="Engineer", brief=brief,
+                      category="Core platform")
+
+
 class BooksCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -250,20 +259,20 @@ class TestFieldValidation(BooksCase):
 class TestWeeklyReport(BooksCase):
     def synthetic(self):
         ledger = make_ledger([
-            task_entry(1, "ASSIGNED", role="Engineer", brief="Build thing",
-                       category="Core platform"),
+            assigned(1, brief="Build thing"),
             task_entry(1, "PASS", artifact="wave1/task01.md"),
-            task_entry(2, "PASS", day="2026-12-23", artifact="wave1/t2.md",
-                       brief="Second thing"),
+            assigned(2, day="2026-12-23", brief="Second thing"),
+            task_entry(2, "PASS", day="2026-12-23", artifact="wave1/t2.md"),
+            assigned(3, day="2026-12-24", brief="Third thing"),
             task_entry(3, "REWORK", day="2026-12-24",
                        reason="Tests missing for edge case"),
+            assigned(4, day="2026-12-24", brief="Fourth thing"),
             task_entry(4, "REJECT", day="2026-12-24",
                        reason="Padded micro-task, no real outcome"),
+            assigned(5, day="2026-12-14", brief="Earlier thing"),
             task_entry(5, "PASS", day="2026-12-14",  # previous week
-                       artifact="wave1/t5.md", brief="Earlier thing"),
-            task_entry(6, "ASSIGNED", day="2026-12-26", wave=2,
-                       role="Engineer", brief="Next thing",
-                       category="Core platform"),
+                       artifact="wave1/t5.md"),
+            assigned(6, day="2026-12-26", wave=2, brief="Next thing"),
         ])
         self.append(date="2026-12-23")  # in week: revenue ₹2,999
         self.append(date="2026-12-14", counterparty="Customer #2",
@@ -336,8 +345,8 @@ class TestBoardIntegration(BooksCase):
 
     def test_board_users_revenue_cost_come_from_books(self):
         ledger = make_ledger([
-            task_entry(1, "PASS", artifact="wave1/task01.md",
-                       brief="Build thing")])
+            assigned(1, brief="Build thing"),
+            task_entry(1, "PASS", artifact="wave1/task01.md")])
         zero = board_mod.render_board(ledger, self.entries())
         self.assertIn("1 / 10,000 tasks passed (0.01%) · 0 users · "
                       "Revenue ₹0 · Cost ₹0", zero)
@@ -365,8 +374,8 @@ class TestCLI(BooksCase):
     def test_cli_verify_board_report_roundtrip(self):
         ledger_path = os.path.join(self.tmp.name, "ledger.jsonl")
         entries = make_ledger([
-            task_entry(1, "PASS", artifact="wave1/task01.md",
-                       brief="Build thing")])
+            assigned(1, brief="Build thing"),
+            task_entry(1, "PASS", artifact="wave1/task01.md")])
         with open(ledger_path, "w", encoding="utf-8") as fh:
             for e in entries:
                 fh.write(chain.canonical(e) + "\n")

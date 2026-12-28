@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import chain
+import ledger as _strict_ledger
 import open_books
 
 PREFIX = "L"
@@ -83,89 +84,48 @@ def _scan_entry(entry: dict) -> None:
 
 
 def fold(entries: list[dict]) -> dict[int, TaskState]:
-    """Fold entries into per-task standing state (Task 9 semantics)."""
-    tasks: dict[int, TaskState] = {}
-    by_id: dict[str, dict] = {}
+    """Fold entries into per-task standing state (Task 9 semantics).
+
+    Audit10 platform M2: this fold used to re-implement the rules
+    loosely -- it accepted PASS without a prior ASSIGNED, category
+    counts over budget (801/800 proven), unknown fields, absurd
+    wave/attempt/date and boss != "Muse", so the standalone
+    board/weekly CLIs rendered inflated counts from a ledger the
+    runtime board and strict tooling refuse. There is now ONE
+    fold: delegate to tools/ledger.py (field allowlist + caps,
+    boss, date/wave/attempt sanity, ASSIGNED-before-verdict with
+    the seq<=40 legacy-seed exemption, category budgets,
+    correction rules) and copy the result into this module's
+    TaskState (which additionally carries ``wave`` for the weekly
+    report's max_wave). Divergence between folds is then
+    impossible by construction, not by keeping two rule sets in
+    sync by hand.
+    """
+    try:
+        strict = _strict_ledger.fold(entries)
+    except _strict_ledger.LedgerError as exc:
+        raise TaskLedgerError(str(exc)) from exc
+    waves: dict[int, int] = {}
     for entry in entries:
-        task_id = entry.get("task_id")
-        if not isinstance(task_id, int) or isinstance(task_id, bool) \
-                or not 1 <= task_id <= TOTAL_TASKS:
-            raise TaskLedgerError(f"task_id must be int 1..{TOTAL_TASKS}, "
-                                  f"got {task_id!r}")
-        event = entry.get("event")
-        if event not in EVENTS:
-            raise TaskLedgerError(f"event must be one of {sorted(EVENTS)}, "
-                                  f"got {event!r}")
-        task = tasks.setdefault(task_id, TaskState(task_id))
-        task.history.append(entry["entry_id"])
-        attempt = entry.get("attempt")
-        if isinstance(attempt, int) and not isinstance(attempt, bool):
-            task.attempt = max(task.attempt, attempt)
-        task.last_date = _entry_date(entry) or task.last_date
         if isinstance(entry.get("wave"), int):
-            task.wave = entry["wave"]
-        for attr in ("role", "brief", "category"):
-            if entry.get(attr) and getattr(task, attr) is None:
-                setattr(task, attr, entry[attr])
-        if entry.get("artifact"):
-            task.artifact = entry["artifact"]
-        if event in ("ASSIGNED", "DELIVERED"):
-            if task.state == "PASS":
-                raise TaskLedgerError(
-                    f"task {task_id}: {event} after PASS — a passed task "
-                    "is closed; use a new task_id")
-            task.state = "RUNNING"
-            task.state_source = None  # fresh attempt supersedes verdict
-        elif event in VERDICTS or event == "BLOCKED":
-            if event == "PASS" and task.state == "PASS":
-                raise TaskLedgerError(
-                    f"task {task_id}: second PASS while already PASS — a "
-                    "task counts exactly once")
-            if event in VERDICTS and task.first_verdict is None:
-                task.first_verdict = event
-                task.first_verdict_attempt = attempt
-            task.state = event
-            task.state_source = entry["entry_id"]
-        elif event == "CORRECTION":
-            target = by_id.get(str(entry.get("corrects")))
-            if target is None:
-                raise TaskLedgerError(
-                    f"{entry['entry_id']}: corrects "
-                    f"{entry.get('corrects')} which does not exist "
-                    "(or does not come before this entry)")
-            if target.get("task_id") != task_id:
-                raise TaskLedgerError(
-                    f"{entry['entry_id']}: correction task_id mismatch")
-            task.corrected_by.append(entry["entry_id"])
-            revised = entry.get("revised_verdict")
-            if revised is not None:
-                # Audit9 M2: a CORRECTION cannot create a PASS, and
-                # revised_verdict only applies to a verdict/BLOCKED
-                # entry — same refusals as runtime board.py and
-                # tools/ledger.py. This path previously accepted
-                # correction-created PASS.
-                if revised == "PASS":
-                    raise TaskLedgerError(
-                        "CORRECTION cannot create a PASS (audit2 M11)")
-                if revised not in VERDICTS | {"BLOCKED"}:
-                    raise TaskLedgerError(
-                        f"revised_verdict invalid: {revised!r}")
-                if target.get("event") not in VERDICTS | {"BLOCKED"}:
-                    raise TaskLedgerError(
-                        f"revised_verdict on a {target.get('event')} "
-                        "entry — only a verdict/BLOCKED entry can be "
-                        "revised")
-                # Audit9 M2: only the verdict that currently sets
-                # the state may be revised into a new state. A
-                # correction of a superseded verdict leaves the
-                # standing state alone (count can still move down
-                # when the standing verdict itself is corrected).
-                if task.state_source == entry.get("corrects"):
-                    task.state = revised
-                    # state_source stays the original verdict entry
-                    # (runtime board.py): a further CORRECTION of
-                    # that same verdict may revise it again.
-        by_id[entry["entry_id"]] = entry
+            waves[entry["task_id"]] = entry["wave"]
+    tasks: dict[int, TaskState] = {}
+    for task_id, st in strict.items():
+        task = TaskState(task_id)
+        task.state = st.state
+        task.role = st.role
+        task.brief = st.brief
+        task.category = st.category
+        task.artifact = st.artifact
+        task.wave = waves.get(task_id)
+        task.attempt = st.attempt
+        task.last_date = st.last_date
+        task.history = list(st.history)
+        task.corrected_by = list(st.corrected_by)
+        task.first_verdict = st.first_verdict
+        task.first_verdict_attempt = st.first_verdict_attempt
+        task.state_source = st.state_source
+        tasks[task_id] = task
     return tasks
 
 

@@ -67,8 +67,18 @@ class DecisionError(ValueError):
 
 def load_decisions(path: str) -> list[dict]:
     entries: list[dict] = []
-    with open(path, encoding="utf-8") as fh:
-        for lineno, line in enumerate(fh, 1):
+    # Fuzz round 6: invalid UTF-8 raised raw UnicodeDecodeError
+    # past main()'s DecisionError handler (traceback, exit != 1).
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except UnicodeDecodeError:
+        raise DecisionError(
+            f"{path}: not valid UTF-8 text") from None
+    except (TypeError, ValueError) as exc:
+        raise DecisionError(f"decisions path invalid: {exc}") from None
+    if True:
+        for lineno, line in enumerate(lines, 1):
             line = line.strip()
             if not line:
                 continue
@@ -84,12 +94,16 @@ def load_decisions(path: str) -> list[dict]:
 
 
 def validate(entries: list[dict]) -> None:
-    if not entries:
+    # Fuzz round 6: absurd in-memory shapes (None/dict/str entries)
+    # must refuse typed, not Attribute/TypeError.
+    if not isinstance(entries, list) or not entries:
         raise DecisionError("decisions file is empty")
     prev_date = None
     prev_hash = chain.GENESIS_HASH
     for i, e in enumerate(entries, 1):
         where = f"entry {i}"
+        if not isinstance(e, dict):
+            raise DecisionError(f"{where}: entry is not an object")
         if set(e) != set(FIELDS) | set(CHAIN_FIELDS):
             if set(e) == set(FIELDS):
                 raise DecisionError(
@@ -104,7 +118,12 @@ def validate(entries: list[dict]) -> None:
             raise DecisionError(
                 f"{where}: prev_hash mismatch — an earlier decision "
                 "was edited or removed")
-        if e["hash"] != chain.entry_hash(e):
+        try:
+            expected_hash = chain.entry_hash(e)
+        except (TypeError, ValueError):
+            raise DecisionError(
+                f"{where}: entry is not hashable JSON") from None
+        if e["hash"] != expected_hash:
             raise DecisionError(
                 f"{where}: hash mismatch — this decision was edited "
                 "after it was appended")
@@ -168,6 +187,7 @@ def validate(entries: list[dict]) -> None:
 
 
 def render(entries: list[dict]) -> str:
+    validate(entries)  # fuzz round 6: never render absurd shapes raw
     lines = [
         "# Decision Log — 10,000 Agents, Ek Cloud (GharBase)",
         "",
@@ -205,11 +225,18 @@ def render(entries: list[dict]) -> str:
 
 def seal_entries(entries: list[dict]) -> list[dict]:
     """Add prev_hash/hash in order (migration + append share this)."""
+    if not isinstance(entries, list) \
+            or not all(isinstance(e, dict) for e in entries):
+        raise DecisionError("entries must be a list of objects")
     sealed, prev = [], chain.GENESIS_HASH
     for e in entries:
         entry = {k: v for k, v in e.items() if k not in CHAIN_FIELDS}
         entry["prev_hash"] = prev
-        entry["hash"] = chain.entry_hash(entry)
+        try:
+            entry["hash"] = chain.entry_hash(entry)
+        except (TypeError, ValueError):
+            raise DecisionError(
+                "entry is not hashable JSON") from None
         prev = entry["hash"]
         sealed.append(entry)
     return sealed
@@ -267,6 +294,8 @@ def migrate(path: str) -> int:
 
 def append_decision(path: str, fields: dict) -> dict:
     """Validate + chain + append one decision. The only write path."""
+    if not isinstance(fields, dict):
+        raise DecisionError("decision fields must be an object")
     reserved = set(CHAIN_FIELDS) & set(fields)
     if reserved:
         raise DecisionError(f"caller may not set {sorted(reserved)}")
@@ -277,7 +306,11 @@ def append_decision(path: str, fields: dict) -> dict:
         entry = dict(fields)
         entry["prev_hash"] = entries[-1]["hash"] if entries \
             else chain.GENESIS_HASH
-        entry["hash"] = chain.entry_hash(entry)
+        try:
+            entry["hash"] = chain.entry_hash(entry)
+        except (TypeError, ValueError):
+            raise DecisionError(
+                "decision fields are not hashable JSON") from None
         validate(entries + [entry])
         chain.append_line(path, entry)
         return entry

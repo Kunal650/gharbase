@@ -240,9 +240,15 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
 
 
 def _human_bytes(n) -> str:
+    # Fuzz round 6: huge ints overflow float(); nan/inf/negative
+    # rendered as "nan GB" in a user-facing report.
+    if isinstance(n, bool) or not isinstance(n, (int, float)):
+        return "?"
     try:
         n = float(n)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return "?"
+    if n != n or n in (float("inf"), float("-inf")) or n < 0:
         return "?"
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -340,6 +346,20 @@ def write_report(reports_dir: Path, report: dict, *,
         raise ValueError(f"cadence must be one of {CADENCES}")
     if not isinstance(report.get("text_hi"), str):
         raise ValueError("report text_hi must be a string")
+    # Fuzz round 6: serialise + encode BOTH files before opening
+    # either -- a non-JSON value or lone surrogate used to raise
+    # raw TypeError/UnicodeEncodeError, the surrogate case after
+    # the .json half was already written (partial pair on disk).
+    try:
+        json_bytes = json.dumps(
+            report, ensure_ascii=False, indent=1).encode("utf-8")
+        text_bytes = report["text_hi"].encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise ValueError(
+            f"report is not writable JSON/text: {exc}") from None
+    if not isinstance(reports_dir, (str, Path)):
+        raise ValueError("reports_dir must be a path")
+    reports_dir = Path(reports_dir)
     # Audit6 L7: never follow a symlinked reports dir (write would
     # chmod + fill the target). prune_report_outbox already refused.
     if reports_dir.is_symlink():
@@ -356,12 +376,11 @@ def write_report(reports_dir: Path, report: dict, *,
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     base = f"gharbase-report-{report['cadence']}-{stamp}"
     written = []
-    for suffix, content in (
-            (".json", json.dumps(report, ensure_ascii=False, indent=1)),
-            (".txt", report["text_hi"])):
+    for suffix, content in ((".json", json_bytes),
+                            (".txt", text_bytes)):
         path = reports_dir / (base + suffix)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "wb") as fh:
             fh.write(content)
         written.append(path.name)
     pruned = prune_reports(reports_dir, retention, keep_base=base)
