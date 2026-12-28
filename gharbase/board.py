@@ -1,6 +1,6 @@
 """Honest board, generated from public data — Wave 6, Task 43.
 
-The board numbers are folded, on every request, from two hash-chained
+The board numbers are folded from two hash-chained
 append-only files shipped in ``public/``:
 
 - ``ledger.jsonl``     one entry per task EVENT (PASS/REWORK/...),
@@ -31,7 +31,11 @@ Honesty rules enforced here:
   zero state is data that says so: an empty ledger (0 tasks) plus an
   open-books file whose opening entry records revenue/cost/users 0.
 - ``source`` is ``"ledger+open-books"`` and ``generated`` is true only
-  when the figures really were folded from the files just now. There
+  when the figures really were folded from the files. Task 350: the
+  fold is cached on a SHA-256 content key of the sources and cold
+  requests single-flight (one fold, waiters share it) — any byte
+  change in a source changes the key and forces a fresh fold, so a
+  cached board can never outlive the data it was folded from. There
   is no placeholder path left in the app.
 - Public docs (Audit5 M2): ``BOARD.md`` / ``LEDGER.md`` /
   ``OPEN-BOOKS.md`` are served only when the file on disk is
@@ -1187,13 +1191,12 @@ def _unavailable(exc: BoardSourceError) -> dict:
     }
 
 
-def build_board(public_dir: str | Path | None = None) -> dict:
+def _build_board_uncached(base: Path) -> dict:
     """Fold ``public/ledger.jsonl`` + ``public/open-books.jsonl`` now.
 
     Never raises for missing/corrupt sources: returns the unavailable
     shape above so the API and dashboard can say so honestly.
     """
-    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
     try:
         ledger_entries = _read_entries(base / LEDGER_FILENAME,
                                        LEDGER_FILENAME)
@@ -1264,6 +1267,38 @@ def build_board(public_dir: str | Path | None = None) -> dict:
                     "public/open-books.jsonl — never hand-typed. "
                     "Zero means zero."),
     }
+
+
+def build_board(public_dir: str | Path | None = None) -> dict:
+    """Board dict, content-key cached + single-flight (Task 350).
+
+    The cache key hashes the sources, so any byte change forces a
+    fresh fold; concurrent cold requests share one fold. Callers get
+    a deep copy -- mutating a returned board never poisons the
+    cache. Unavailable boards are not cached (a fixed source must
+    recover on the next request, and refusal is cheap)."""
+    import copy as _copy
+    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    key = _content_key(base, None)
+    if key is not None:
+        with _VERIFIED_DOC_CACHE_LOCK:
+            cached = _BOARD_CACHE.get(key)
+        if cached is not None:
+            return _copy.deepcopy(cached)
+    with _Flight((str(base), None)):
+        key = _content_key(base, None)
+        if key is not None:
+            with _VERIFIED_DOC_CACHE_LOCK:
+                cached = _BOARD_CACHE.get(key)
+            if cached is not None:
+                return _copy.deepcopy(cached)
+        board = _build_board_uncached(base)
+        if key is not None and board.get("status") == "ok":
+            with _VERIFIED_DOC_CACHE_LOCK:
+                for old in [k for k in _BOARD_CACHE if k[0] == key[0]]:
+                    del _BOARD_CACHE[old]
+                _BOARD_CACHE[key] = _copy.deepcopy(board)
+        return board
 
 
 def render_board_md(board: dict) -> str:
@@ -1674,16 +1709,66 @@ _VERIFIED_DOC_CACHE: dict = {}
 _VERIFIED_DOC_CACHE_LOCK = threading.Lock()
 _ANCHOR_MAX_BYTES = 1024 * 1024
 
+# Task 350 (load v12 finding): the content cache stopped repeat
+# regeneration but not the cold-cache stampede -- N concurrent
+# first requests all missed and all regenerated (25 cold BOARD.md
+# requests took ~108s wall on the shared VM, all eventually 200).
+# Single-flight: one thread per (dir, doc) regenerates while the
+# rest wait on its lock, then re-check the cache. Waiters never
+# receive the leader's bytes blindly: they loop back through the
+# content-key cache check, so a source that changed mid-flight
+# still forces their own fresh verification.
+_FLIGHT_LOCKS: dict = {}
+_FLIGHT_GUARD = threading.Lock()
 
-def _content_key(base: Path, filename: str):
-    """Content hash key for the verified-doc cache, or None when a
-    source is missing/oversized/symlinked (caller then runs the
-    uncached path, which refuses honestly)."""
+
+class _Flight:
+    """Context manager: per-key lock with refcounted cleanup."""
+
+    def __init__(self, key):
+        self._key = key
+        self._lock = None
+
+    def __enter__(self):
+        with _FLIGHT_GUARD:
+            entry = _FLIGHT_LOCKS.get(self._key)
+            if entry is None:
+                entry = [threading.Lock(), 0]
+                _FLIGHT_LOCKS[self._key] = entry
+            entry[1] += 1
+            self._lock = entry[0]
+        self._lock.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self._lock.release()
+        with _FLIGHT_GUARD:
+            entry = _FLIGHT_LOCKS.get(self._key)
+            if entry is not None:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    del _FLIGHT_LOCKS[self._key]
+        return False
+
+
+# Task 350: build_board had no cache at all -- every unauthenticated
+# /board request re-folded both chains. Same content-key discipline
+# as the verified docs (sources only, no doc file in the key).
+_BOARD_CACHE: dict = {}
+
+
+def _content_key(base: Path, filename: str | None):
+    """Content hash key for the verified-doc/board caches, or None
+    when a source is missing/oversized/symlinked (caller then runs
+    the uncached path, which refuses honestly). ``filename=None``
+    keys on the sources alone (build_board)."""
+    specs = [(LEDGER_FILENAME, _MAX_SOURCE_BYTES),
+             (BOOKS_FILENAME, _MAX_SOURCE_BYTES),
+             (ANCHOR_FILENAME, _ANCHOR_MAX_BYTES)]
+    if filename is not None:
+        specs.append((filename, _PUBLIC_DOC_MAX_BYTES))
     parts = []
-    for name, cap in ((LEDGER_FILENAME, _MAX_SOURCE_BYTES),
-                      (BOOKS_FILENAME, _MAX_SOURCE_BYTES),
-                      (ANCHOR_FILENAME, _ANCHOR_MAX_BYTES),
-                      (filename, _PUBLIC_DOC_MAX_BYTES)):
+    for name, cap in specs:
         path = base / name
         try:
             st = os.lstat(path)
@@ -1716,6 +1801,7 @@ def _content_key(base: Path, filename: str):
 def _clear_verified_doc_cache() -> None:
     with _VERIFIED_DOC_CACHE_LOCK:
         _VERIFIED_DOC_CACHE.clear()
+        _BOARD_CACHE.clear()
 
 
 def verified_public_doc(public_dir: str | Path | None,
@@ -1754,19 +1840,45 @@ def verified_public_doc(public_dir: str | Path | None,
             cached = _VERIFIED_DOC_CACHE.get(key)
         if cached is not None:
             return cached
-    try:
-        expected = regenerate_public_docs(base)[filename]
-    except (BoardSourceError, OSError, KeyError, TypeError,
-            ValueError, RecursionError):
-        return None
-    if data != expected:
-        return None
-    if key is not None:
-        with _VERIFIED_DOC_CACHE_LOCK:
-            # One entry per (dir, doc): a changed source replaces
-            # the old verified bytes, never accumulates.
-            for old in [k for k in _VERIFIED_DOC_CACHE
-                        if k[0] == key[0] and k[1] == key[1]]:
-                del _VERIFIED_DOC_CACHE[old]
-            _VERIFIED_DOC_CACHE[key] = data
-    return data
+    # Task 350 single-flight: concurrent cold misses for the same
+    # (dir, doc) queue here; only the leader regenerates. Waiters
+    # re-read the doc + content key after acquiring, so bytes that
+    # changed while they waited are verified fresh, never inherited.
+    with _Flight((str(base), filename)):
+        data = _read_public_doc_file(base / filename)
+        if data is None:
+            return None
+        key = _content_key(base, filename)
+        if key is not None:
+            with _VERIFIED_DOC_CACHE_LOCK:
+                cached = _VERIFIED_DOC_CACHE.get(key)
+            if cached is not None:
+                return cached
+        try:
+            regenerated = regenerate_public_docs(base)
+        except (BoardSourceError, OSError, KeyError, TypeError,
+                ValueError, RecursionError):
+            return None
+        if data != regenerated[filename]:
+            return None
+        if key is not None:
+            with _VERIFIED_DOC_CACHE_LOCK:
+                # One entry per (dir, doc): a changed source
+                # replaces the old verified bytes, never
+                # accumulates. The same regeneration also verified
+                # the sibling docs: cache each whose on-disk bytes
+                # match, so a cold BOARD+LEDGER burst folds once.
+                for name in PUBLIC_DOC_FILENAMES:
+                    sibling = (data if name == filename else
+                               _read_public_doc_file(base / name))
+                    if sibling is None or sibling != regenerated[name]:
+                        continue
+                    skey = (key if name == filename
+                            else _content_key(base, name))
+                    if skey is None:
+                        continue
+                    for old in [k for k in _VERIFIED_DOC_CACHE
+                                if k[0] == skey[0] and k[1] == skey[1]]:
+                        del _VERIFIED_DOC_CACHE[old]
+                    _VERIFIED_DOC_CACHE[skey] = sibling
+        return data

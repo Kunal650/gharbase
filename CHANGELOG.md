@@ -22,6 +22,94 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 44 — Templates batch 13 (Task 353, 2026-12-28)
+
+### Added
+- Four India-shaped templates (66 total): bangle-shop,
+  agarbatti-shop, plastic-goods-shop, umbrella-shop-safe. Each
+  has categories (member-read), a public item/price list,
+  admin-only suppliers (phone only there), stock, orders by code
+  and daily counter totals, with restrict relations, integer
+  paise, fake-labelled seed and a Hindi guide. No customer
+  table and no customer name/phone/address, wrist-size,
+  religious-belief, household or travel/whereabouts record by
+  design; orders are identified by code only.
+
+## Wave 44 — Fuzzing round 8 (Task 352, 2026-12-28)
+
+### Fixed
+- Fuzzing round 8: six new seeded targets (cookie header,
+  recovery codes, CSV mapping, webhook config, auth session,
+  backup schedule; registry unioned with round 7 at merge). First run
+  1,200 runs / 549 crashes; after fixes seed 352 and seed 42
+  x1000/target both 6,000 runs / 0 crashes. Findings: session
+  cookie token interpolated raw (';' / CR-LF attribute and header
+  injection, surrogate crash, absurd Max-Age); recovery-code
+  generation unbounded/absurd counts; CSV mapping absurd shapes
+  crashed untyped; webhook name accepted lone surrogates and
+  config errors repr-ed unbounded items; surrogate session tokens
+  crashed validate/revoke and absurd user_id crashed revoke-all;
+  non-string backup-schedule daily_at crashed the regex instead
+  of the typed 400. All refuse typed or answer None/False now;
+  legit token hashing is byte-identical to before. The harness
+  itself had a late-binding closure bug (earlier targets ran
+  against later targets' objects when all ran together); every
+  target lambda is now default-arg bound.
+
+## Wave 44 — Load v13 milestone (Task 351, 2026-12-28)
+
+### Added
+- Load v13 on canonical v39 (`tools/load-v13/`): 2,050
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search totals, scan budget, quota race
+  (50x201 + 200x413), extended step-up and lockout
+  (10x401 + 40x429) exact. Audit10 data fixes measured
+  under load: id-eq search_hi ~19/12ms shape (was
+  ~10.2/8.4s open on v38), hex-escaped PDF uploads refused
+  20/20, quote-dense CSV accepted. Shared-VM absolutes not
+  quotable.
+
+## Wave 44 — Board cold-cache single-flight (Task 350, 2026-12-28)
+
+### Fixed
+- Load v12 stampede: concurrent cold public-doc requests each
+  regenerated (25 cold BOARD.md ~108s wall). Verified docs now
+  single-flight per (dir, doc) — one regeneration, waiters
+  re-verify against the content-key cache — and one regeneration
+  caches all three sibling docs. `build_board` (previously
+  uncached, re-folding both chains per request) is now
+  content-key cached + single-flight with deep-copy returns;
+  unavailable boards are never cached. Any source byte change
+  still forces a fresh fold/verification.
+
+## Wave 44 — Hindi guides 65–68 (Task 349, 2026-12-28)
+
+### Added
+- Hindi guides 65–68 (Devanagari): Audit10 fix status
+  (fully fixed canonical since v40), SDK compile CI red run
+  and Task 345 fixes (canonical since v40; green run still
+  the proof), board cold-cache stampede and the
+  single-flight fix (canonical here in v41), pilot status
+  (ready, not started, users 0). Index rows 65–68 unioned
+  after 61–64. **68 Hindi guides.** Docs-only in the
+  branch; merge-pending wording synced at merge.
+
+## Wave 44 — Audit11 (Task 348, 2026-12-28)
+
+### Security
+- Audit11 on canonical v39 (`docs/audits/AUDIT11.md`):
+  **Critical 0 · High 0 · Medium 7 · Low 16 = 23 new
+  findings**, live-probed. Mediums: permission-widening
+  step-up check-then-act race; OOXML namespace-prefixed
+  external-rel evasion; scan-budget under-charge +
+  reference_options q byte budget; insert_many reference
+  re-validation under writer lock; depth-500 nested JSON
+  SSE RecursionError post-commit; scanner/board
+  encoded-key evasion remains; wrapped-base64 candidate
+  generation DoS. Findings are **open** in this tree;
+  fixes are Wave 45 work. Gate unchanged: Task 100
+  BLOCKED (17/24).
+
 ## Wave 43 — SDK compile CI fix (Task 345, 2026-12-28)
 
 ### Fixed

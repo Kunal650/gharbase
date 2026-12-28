@@ -193,6 +193,13 @@ appended Wave 43 PASS 339-345 (Tasks 337 and 338 uncounted, no
 PASS entries), and synced ledger/board to 269/10,000 with
 Blocked: 1. Audit10 is fully fixed here. Dart/Go/PHP/Ruby
 compile proof still awaits a green CI run after the boss push.
+Task 354 (Wave 45, uncounted routine merge) merged the Wave 44
+branches (Audit11 0C/0H/7M/16L findings open, Hindi guides
+65-68, board cold-cache single-flight, load v13, fuzzing round
+8, 4-template batch to 66 templates) into this canonical v41
+tree, appended Wave 44 PASS 348-353 (Tasks 346 and 347
+uncounted, no PASS entries), and synced ledger/board to
+275/10,000 with Blocked: 1. Audit11 findings are open here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -281,8 +288,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (269/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 346; Task 100
+- [x] Board block matches the ledger+books (275/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 354; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

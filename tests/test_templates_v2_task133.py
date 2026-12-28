@@ -343,6 +343,27 @@ EXPECTED_RELATIONS = {
         ("keymake_stock", "item_id", "keymake_items"),
         ("keymake_stock", "supplier_id", "keymake_suppliers"),
         ("keymake_jobs", "item_id", "keymake_items")},
+    # Task 353 additions.
+    "bangle-shop": {
+        ("bangle_items", "category_id", "bangle_categories"),
+        ("bangle_stock", "item_id", "bangle_items"),
+        ("bangle_stock", "supplier_id", "bangle_suppliers"),
+        ("bangle_jobs", "item_id", "bangle_items")},
+    "agarbatti-shop": {
+        ("agarbatti_items", "category_id", "agarbatti_categories"),
+        ("agarbatti_stock", "item_id", "agarbatti_items"),
+        ("agarbatti_stock", "supplier_id", "agarbatti_suppliers"),
+        ("agarbatti_jobs", "item_id", "agarbatti_items")},
+    "plastic-goods-shop": {
+        ("plasticgoods_items", "category_id", "plasticgoods_categories"),
+        ("plasticgoods_stock", "item_id", "plasticgoods_items"),
+        ("plasticgoods_stock", "supplier_id", "plasticgoods_suppliers"),
+        ("plasticgoods_jobs", "item_id", "plasticgoods_items")},
+    "umbrella-shop-safe": {
+        ("umbrella_items", "category_id", "umbrella_categories"),
+        ("umbrella_stock", "item_id", "umbrella_items"),
+        ("umbrella_stock", "supplier_id", "umbrella_suppliers"),
+        ("umbrella_jobs", "item_id", "umbrella_items")},
 }
 
 

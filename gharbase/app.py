@@ -325,11 +325,26 @@ def _chain_first(first, rest):
     yield from rest
 
 
+_COOKIE_TOKEN_RE = re.compile(r"[A-Za-z0-9._~-]{0,512}")
+
+
 def session_cookie_header(token: str, *, secure: bool, max_age: int) -> str:
-    """Build the Set-Cookie value. Secure+__Host- only on HTTPS."""
+    """Build the Set-Cookie value. Secure+__Host- only on HTTPS.
+
+    Fuzz round 8 (Task 352): the token is interpolated raw, so a
+    token carrying ';', CR/LF or a surrogate would inject cookie
+    attributes / response headers or crash header encoding. Real
+    tokens are token_urlsafe; anything else refuses typed. Max-Age
+    is a bounded int, never a float/NaN/huge value."""
+    if not isinstance(token, str) \
+            or not _COOKIE_TOKEN_RE.fullmatch(token):
+        raise ValueError("session cookie token sahi nahi hai")
+    if isinstance(max_age, bool) or not isinstance(max_age, int) \
+            or max_age > 400 * 24 * 3600:
+        raise ValueError("session cookie max_age sahi nahi hai")
     name = SESSION_COOKIE_SECURE if secure else SESSION_COOKIE
     parts = [f"{name}={token}", "Path=/", "HttpOnly", "SameSite=Lax",
-             f"Max-Age={max(0, int(max_age))}"]
+             f"Max-Age={max(0, max_age)}"]
     if secure:
         parts.append("Secure")
     return "; ".join(parts)
@@ -1366,7 +1381,10 @@ class GharBaseApp:
             raise _err(400, "backup_schedule_invalid",
                        "cadence must be 'daily' or 'weekly'.")
         daily_at = settings.get("daily_at", "02:30")
-        match = _DAILY_AT_RE.match(daily_at or "")
+        # Fuzz round 8 (Task 352): a non-string daily_at (123, list)
+        # crashed the regex with TypeError instead of the typed 400.
+        match = _DAILY_AT_RE.match(daily_at) \
+            if isinstance(daily_at, str) else None
         if not match:
             raise _err(400, "backup_schedule_invalid",
                        "daily_at must be 'HH:MM' 24h, e.g. '02:30'.")

@@ -3,7 +3,8 @@
 Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294;
 round 5 Wave 40 Task 317;
 round 6 Wave 42 Task 336;
-round 7 Wave 43 Task 344)
+round 7 Wave 43 Task 344;
+round 8 Wave 44 Task 352)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -682,6 +683,38 @@ SEEDS: dict[str, list[bytes]] = {
         b'{"passed":251,"total":10000}', b'{"passed":0,"total":0}',
         b'{"passed":-1,"total":10}', b'{"passed":1.5,"total":"x"}',
         b'', b'null',
+    ],
+
+    # -- Round 8 (Wave 44, Task 352): cookie header, recovery codes,
+    # CSV mapping, webhook config, auth session, backup schedule.
+    # (Round 7 targets are in a parallel branch, not this tree.)
+    "cookie_header": [
+        b"abc123|3600|0", b"abc123|0|1", b"x; Domain=evil|10|1",
+        b"x\r\nSet-Cookie: evil=1|10|0", b"|10|0", b"abc|nan|0",
+    ],
+    "recovery_codes": [
+        b"8", b"0", b"-1", b"10000", b"ABCD-EFGH-JKMN", b"",
+    ],
+    "csv_mapping": [
+        b'{"Title":"title"}', b'{"Title":123}', b'[1,2]',
+        b'{"Nope":"title"}', b'{"Title":"secret"}', b"",
+    ],
+    "webhook_config": [
+        b"mera hook|row.created|notes|title",
+        b"hook|bad.event|notes|title",
+        b"hook|row.created|Bad Table|title",
+        b"|row.created||", b"",
+    ],
+    "auth_session": [
+        b"not-a-real-token", b"", b"x" * 500, b"a b c",
+    ],
+    "backup_schedule": [
+        b'{"enabled":true,"cadence":"daily","daily_at":"02:30","weekday":0,"retention":7}',
+        b'{"enabled":true,"daily_at":123}',
+        b'{"enabled":"yes"}',
+        b'{"enabled":true,"cadence":["daily"]}',
+        b'{"enabled":false,"weekday":99}',
+        b'[1,2]', b"",
     ],
 
 }
@@ -2524,6 +2557,207 @@ def _target_public_render(data: bytes) -> str:
 
 
 
+# ----------------------------------------------------------------------
+# Round 8 targets (Wave 44, Task 352): cookie header building,
+# recovery-code generation/normalisation, CSV column mapping,
+# webhook endpoint config validation, auth session token handling,
+# backup-schedule settings. Absurd shapes must refuse typed (or
+# answer None/False); a header injection, unbounded generation, or
+# unencodable stored name is a finding.
+# ----------------------------------------------------------------------
+
+def _target_cookie_header(data: bytes) -> str:
+    from gharbase.app import clear_cookie_header, session_cookie_header
+    tokens = ["abc123", "", "x; Domain=evil", "x\r\nSet-Cookie: evil=1",
+              "x\ud800", None, 123, "x" * 5000, "a b", "x=y;z"]
+    ages = [3600, 0, -5, 10 ** 400, float("nan"), float("inf"),
+            "3600", None, True, 2.5]
+    token = tokens[data[0] % len(tokens)] if data else tokens[0]
+    age = ages[data[1] % len(ages)] if len(data) > 1 else 3600
+    secure = bool(data[2] % 2) if len(data) > 2 else False
+    try:
+        header = session_cookie_header(token, secure=secure,
+                                       max_age=age)
+    except ValueError:
+        header = None
+    if header is not None:
+        header.encode("latin-1")  # must be sendable as a header
+        if "\r" in header or "\n" in header:
+            raise Crash("cookie header carries CR/LF injection")
+        if token not in ("abc123", ""):
+            raise Crash(f"absurd cookie token accepted: {token!r:.60}")
+        if age not in (3600, 0, -5):
+            raise Crash(f"absurd cookie max_age accepted: {age!r:.60}")
+        if header.count(";") != (5 if secure else 4):
+            raise Crash(f"cookie attribute injection: {header!r:.80}")
+    cleared = clear_cookie_header(secure=secure)
+    if "Max-Age=0" not in cleared or "\r" in cleared:
+        raise Crash("clear-cookie header malformed")
+    return "cookie-built" if header else "cookie-refused"
+
+
+def _target_recovery_codes(data: bytes) -> str:
+    from gharbase.totp import (generate_recovery_codes,
+                               hash_recovery_code,
+                               normalize_recovery_code)
+    counts = [8, 1, 0, -1, 10000, True, 2.5, "8", None, float("nan")]
+    count = counts[data[0] % len(counts)] if data else 8
+    try:
+        codes = generate_recovery_codes(count)
+    except ValueError:
+        codes = None
+    if codes is not None:
+        if count not in (8, 1, 0) or len(codes) != count:
+            raise Crash(f"absurd recovery count accepted: {count!r}")
+        if len(set(codes)) != len(codes):
+            raise Crash("duplicate recovery codes generated")
+        for code in codes:
+            if normalize_recovery_code(code) is None:
+                raise Crash("generated recovery code does not normalise")
+            hash_recovery_code(code)
+    text = data.decode("utf-8", errors="replace")
+    candidates = [text, None, 123, ["ABCD"], "ß" * 12, "A" * 100000,
+                  "abcd-efgh-jkmn", "ABCD EFGH JKMN"]
+    candidate = candidates[data[1] % len(candidates)] \
+        if len(data) > 1 else text
+    normalised = normalize_recovery_code(candidate)  # never raises
+    if normalised is not None:
+        if len(normalised) != 12 or not normalised.isascii():
+            raise Crash("normalised recovery code out of shape")
+        hash_recovery_code(candidate)
+    return "recovery-ok" if codes else "recovery-refused"
+
+
+def _target_csv_mapping(data: bytes) -> str:
+    from gharbase.csv_import import (CsvImportError, _validate_mapping,
+                                     suggest_mapping)
+    columns = [
+        {"name": "title", "type": "text", "writable": True,
+         "hidden": False},
+        {"name": "qty", "type": "int", "writable": True,
+         "hidden": False},
+        {"name": "secret", "type": "text", "writable": True,
+         "hidden": True},
+    ]
+    header_variants = [["Title", "Qty"], None, "Title", [["Title"]],
+                       [123, None], ["Title"] * 5000]
+    column_variants = [columns, None, "title", ["title"],
+                       [{"name": 123, "writable": True}],
+                       [{"writable": True}], [None]]
+    headers = header_variants[data[0] % len(header_variants)] \
+        if data else header_variants[0]
+    cols = column_variants[data[1] % len(column_variants)] \
+        if len(data) > 1 else columns
+    try:
+        suggested = suggest_mapping(headers, cols)
+    except CsvImportError:
+        suggested = None
+    if suggested is not None:
+        if headers is not header_variants[0] and \
+                headers != ["Title"] * 5000:
+            raise Crash("absurd headers suggested a mapping")
+        if cols is not columns:
+            raise Crash("absurd columns suggested a mapping")
+        if any(v == "secret" for v in suggested.values()):
+            raise Crash("hidden column suggested for import")
+    try:
+        parsed = json.loads(data.decode("utf-8", errors="replace"))
+    except ValueError:
+        parsed = {"Title": "title"}
+    mappings = [parsed, None, [1], {"Title": ["title"]},
+                {"Title": "secret"}, {"Title": "title", "Qty": "title"}]
+    mapping = mappings[data[2] % len(mappings)] \
+        if len(data) > 2 else parsed
+    try:
+        clean = _validate_mapping(mapping, ["Title", "Qty"], columns)
+    except CsvImportError:
+        clean = None
+    if clean is not None and "secret" in clean.values():
+        raise Crash("hidden column mapping validated")
+    return "mapping-ok" if clean else "mapping-refused"
+
+
+def _target_webhook_config(data: bytes) -> str:
+    from gharbase.webhooks import WebhookError, WebhookService
+    names = ["mera hook", "", "x\ud800", "x" * 500, "a\nb", None, 123]
+    events_variants = [None, ["row.created"], "row.created",
+                       [["row.created"]], [], ["bad.event"],
+                       ["row.created"] * 5000]
+    tables_variants = [None, ["notes"], [["notes"]], ["Bad Table"],
+                       ["n" * 5000], "notes"]
+    fields_variants = [None, ["title"], [123], ["a b"], ["f"] * 5000]
+    name = names[data[0] % len(names)] if data else names[0]
+    events = events_variants[data[1] % len(events_variants)] \
+        if len(data) > 1 else None
+    tables = tables_variants[data[2] % len(tables_variants)] \
+        if len(data) > 2 else None
+    fields = fields_variants[data[3] % len(fields_variants)] \
+        if len(data) > 3 else None
+    try:
+        clean_name, clean_events, clean_tables, clean_fields = \
+            WebhookService._validate_config(name, events, tables, fields)
+    except WebhookError as exc:
+        if len(str(exc)) > 300:
+            raise Crash("webhook config error message unbounded")
+        return "webhook-config-refused"
+    clean_name.encode("utf-8")  # stored name must be encodable
+    if name != "mera hook":
+        raise Crash(f"absurd webhook name accepted: {name!r:.60}")
+    if len(clean_events) > 3 or len(clean_tables) > 64 \
+            or len(clean_fields) > 64:
+        raise Crash("webhook config lists unbounded")
+    return "webhook-config-ok"
+
+
+def _target_auth_session(data: bytes, service) -> str:
+    tokens = ["not-a-real-token", "", None, 123, ["x"], b"bytes",
+              "x\ud800", "x" * 100000, "a b c"]
+    token = tokens[data[0] % len(tokens)] if data else tokens[0]
+    # Absurd tokens answer None/False, never raise.
+    if service.validate_session(token) is not None:
+        raise Crash("absurd session token validated")
+    if service.revoke_session(token):
+        raise Crash("absurd session token revoked something")
+    if service.revoke_all_sessions(
+            [1, "x", None, ["1"]][data[1] % 4] if len(data) > 1 else 1):
+        raise Crash("absurd revoke-all removed sessions")
+    return "session-checked"
+
+
+def _target_backup_schedule(data: bytes, app) -> str:
+    from gharbase.app import ApiError
+    try:
+        parsed = json.loads(data.decode("utf-8", errors="replace"))
+    except ValueError:
+        parsed = {"enabled": True}
+    variants = [
+        {"enabled": True, "cadence": "daily", "daily_at": "02:30",
+         "weekday": 0, "retention": 7},
+        {"enabled": False},
+        parsed,
+        {"enabled": True, "daily_at": 123},
+        {"enabled": True, "daily_at": ["02:30"]},
+        {"enabled": True, "daily_at": None},
+        {"enabled": "yes"},
+        {"enabled": True, "cadence": ["daily"]},
+        {"enabled": True, "weekday": "mon"},
+        {"enabled": True, "retention": 10 ** 400},
+        [1, 2], None, "daily",
+    ]
+    settings = variants[data[0] % len(variants)] if data else variants[0]
+    try:
+        status = app.set_backup_schedule(settings)
+    except ApiError:
+        return "schedule-refused"
+    if settings not in (variants[0], variants[1],
+                        {"enabled": True}):  # defaults fill the rest
+        raise Crash(f"absurd backup schedule accepted: {settings!r:.80}")
+    if not isinstance(status, dict):
+        raise Crash("backup schedule status not a dict")
+    return "schedule-set"
+
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -2784,6 +3018,33 @@ def _build_targets(names):
         targets["sse_format"] = (_target_sse_format, ())
     if "public_render" in names:
         targets["public_render"] = (_target_public_render, ())
+    if "cookie_header" in names:
+        targets["cookie_header"] = (_target_cookie_header, ())
+    if "recovery_codes" in names:
+        targets["recovery_codes"] = (_target_recovery_codes, ())
+    if "csv_mapping" in names:
+        targets["csv_mapping"] = (_target_csv_mapping, ())
+    if "webhook_config" in names:
+        targets["webhook_config"] = (_target_webhook_config, ())
+    if "auth_session" in names:
+        from gharbase.auth import AuthService
+        service = AuthService(":memory:")
+        closers.append(service.close)
+        targets["auth_session"] = (
+            lambda data, service=service: _target_auth_session(data, service), ())
+    if "backup_schedule" in names:
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-sched-")
+        closers.append(tmp.cleanup)
+        app = GharBaseApp(
+            Path(tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(scrypt_n=2 ** 12,
+                                   allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        closers.append(app.close)
+        targets["backup_schedule"] = (
+            lambda data, app=app: _target_backup_schedule(data, app), ())
     return targets, closers
 
 

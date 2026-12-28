@@ -82,11 +82,14 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [58-sdk-ci.md](58-sdk-ci.md) | SDK compile CI — चार भाषाओं की असली जाँच, सबूत हरी run |
 | [59-timing-flake.md](59-timing-flake.md) | Timing flake — कभी पास, कभी fail वाला test क्यों ठीक हुआ |
 | [60-pilot-agla-kadam.md](60-pilot-agla-kadam.md) | Pilot का अगला कदम — क्रम, शर्तें, क्या नहीं होगा |
-
 | [61-audit10-ilaaj.md](61-audit10-ilaaj.md) | दसवीं सुरक्षा जाँच का इलाज — 7 Medium और 14 Low canonical |
 | [62-templates-62.md](62-templates-62.md) | Templates अब 62 — चार नए, customer data की मनाही वही |
 | [63-sdk-ci-laal.md](63-sdk-ci-laal.md) | SDK compile CI पहली run लाल — Ruby/Dart/Go गलतियाँ दर्ज |
 | [64-pilot-sthiti-62.md](64-pilot-sthiti-62.md) | Pilot की स्थिति — तैयारी आगे, शुरुआत नहीं, users 0 |
+| [65-audit10-band.md](65-audit10-band.md) | दसवीं सुरक्षा जाँच का इलाज — Medium और Low canonical |
+| [66-sdk-ci-laal-se-hara.md](66-sdk-ci-laal-se-hara.md) | SDK compile CI — लाल run, इलाज, हरा सबूत बाकी |
+| [67-board-single-flight.md](67-board-single-flight.md) | Board की ठंडी शुरुआत — भीड़ का single-flight इलाज |
+| [68-pilot-sthiti.md](68-pilot-sthiti.md) | Pilot की हालत — तैयारी पूरी, शुरुआत बाकी, users 0 |
 
 ## भाषा और ईमानदारी का नियम
 

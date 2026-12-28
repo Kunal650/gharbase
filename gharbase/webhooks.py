@@ -798,7 +798,9 @@ def _clean_str_list(value, *, what: str, pattern: re.Pattern,
     out: list[str] = []
     for item in value:
         if not isinstance(item, str) or not pattern.match(item):
-            raise WebhookError(f"{what} sahi nahi hai: {item!r}")
+            # Fuzz round 8 (Task 352): never repr the item into the
+            # error -- a huge/poisoned item made an unbounded message.
+            raise WebhookError(f"{what} sahi nahi hai.")
         if item not in out:
             out.append(item)
     return out
@@ -1065,7 +1067,9 @@ class WebhookService:
     def _validate_config(name, events, tables, fields):
         if not isinstance(name, str) or not name.strip() \
                 or len(name.strip()) > MAX_NAME_LENGTH \
-                or any(ord(c) < 0x20 or c in _SPOOF_CHARS
+                or any(ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f
+                       or 0xd800 <= ord(c) <= 0xdfff
+                       or c in _SPOOF_CHARS
                        for c in name):
             raise WebhookError("Webhook naam sahi nahi hai.")
         if events is None:

@@ -486,7 +486,13 @@ def verify_password(password: str, stored: str, *,
 
 def _token_hash(token: str) -> str:
     """SHA-256 hex digest under which a session/setup token is stored."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    # Fuzz round 8 (Task 352): a lone-surrogate token (JSON body /
+    # internal caller) crashed validate/revoke with
+    # UnicodeEncodeError. surrogatepass hashes it to a digest that
+    # simply never matches a stored token; legit ASCII tokens hash
+    # exactly as before.
+    return hashlib.sha256(
+        token.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _normalize_email(email: str, *, strict: bool = True) -> str:
@@ -1494,6 +1500,10 @@ class AuthService:
         path, and a challenge minted before it must not mint a fresh
         session after it. Returns sessions removed (challenges are
         not counted, keeping the HTTP response shape)."""
+        # Fuzz round 8 (Task 352): an absurd user_id (list/None/str)
+        # crashed sqlite binding; it simply owns no sessions.
+        if isinstance(user_id, bool) or not isinstance(user_id, int):
+            return 0
         with self._lock:
             cursor = self._conn.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,)

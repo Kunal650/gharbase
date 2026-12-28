@@ -71,17 +71,17 @@ class DemoLoadTest(unittest.TestCase):
         # 286 tile+plywood+glass-safe+crockery,
         # 292 mithai+dairy-safe+tent+sanitary,
         # 303 chai+juice-safe+photo-safe+computer-safe,
-        # 334 dry-fruit+namkeen+icecream-safe+key-making-safe.
+        # 334 dry-fruit+namkeen+icecream-safe+key-making-safe,
+        # 353 bangle+agarbatti+plastic-goods+umbrella-safe.
         self.assertEqual(
             sorted(self.loaded),
-            ["bag-shop", "bakery", "bedding-shop", "book-shop", "car-wash", "carpet-shop", "chai-stall", "clinic-appointment", "clothing-store", "coaching-institute", "computer-shop-safe",
+            ["agarbatti-shop", "bag-shop", "bakery", "bangle-shop", "bedding-shop", "book-shop", "car-wash", "carpet-shop", "chai-stall", "clinic-appointment", "clothing-store", "coaching-institute", "computer-shop-safe",
              "courier-safe", "crockery-shop", "curtain-shop", "cycle-shop", "dairy-shop-safe", "dry-fruit-shop", "electronics-safe", "florist", "furniture-shop", "gift-shop", "glass-shop-safe", "gym",
              "hardware-store", "helmet-shop-safe", "icecream-shop-safe", "jewellery-safe", "juice-shop-safe", "key-making-shop-safe",
              "kirana-dukaan", "laundry", "library", "mithai-shop", "mobile-recharge-shop", "musical-shop-safe", "namkeen-shop", "ngo",
-             "ngo-donor-register", "optical-safe", "paint-shop",
-             "pet-shop-safe", "pharmacy-safe", "photo-studio-safe", "plywood-shop", "pooja-samagri-shop", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
+             "ngo-donor-register", "optical-safe", "paint-shop", "pet-shop-safe", "pharmacy-safe", "photo-studio-safe", "plastic-goods-shop", "plywood-shop", "pooja-samagri-shop", "printing-press", "repair-shop", "restaurant-dhaba", "salon",
              "sanitary-shop", "school",
-             "school-attendance", "shoe-store", "sports-shop", "stationery-shop", "tailor", "tent-shop", "tile-shop", "toy-shop-safe", "tuition-home", "utensils-shop", "watch-shop-safe"])
+             "school-attendance", "shoe-store", "sports-shop", "stationery-shop", "tailor", "tent-shop", "tile-shop", "toy-shop-safe", "tuition-home", "umbrella-shop-safe", "utensils-shop", "watch-shop-safe"])
 
     def test_seed_counts_visible_to_admin(self):
         for name, (schema, seed) in self.loaded.items():
@@ -108,7 +108,9 @@ class DemoLoadTest(unittest.TestCase):
                   "tile_items", "ply_items", "glass_items", "crock_items",
                   "mithai_items", "dairy_items", "tent_items", "sanitary_items",
                   "chai_items", "juice_items", "photo_items", "comp_items",
-                  "dryfruit_items", "namkeen_items", "icecream_items", "keymake_items"}
+                  "dryfruit_items", "namkeen_items", "icecream_items", "keymake_items",
+                  "bangle_items", "agarbatti_items", "plasticgoods_items",
+                  "umbrella_items"}
         for name, (schema, seed) in self.loaded.items():
             for table in schema["tables"]:
                 if table["name"] in public:

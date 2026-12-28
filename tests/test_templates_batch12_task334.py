@@ -2,7 +2,7 @@
 """Task 334: dry-fruit-shop + namkeen-shop + icecream-shop-safe + key-making-shop-safe.
 
 Proves the four new templates load into the real TableAPI alongside the
-existing fifty-eight (sixty-two total, table names coexist), relations are
+existing fifty-eight (sixty-six total, table names coexist), relations are
 restrict references, the item lists are the only new public catalogues,
 member-read tables carry no personal data, and supplier phone, stock,
 orders and counter totals stay admin-only. None has a customer table;
@@ -139,14 +139,14 @@ class Batch12TemplateTest(unittest.TestCase):
                         self.assertEqual(col["type"], "int",
                                          f"{tpl}.{table['name']}")
 
-    def test_all_sixty_two_templates_coexist(self):
+    def test_all_sixty_six_templates_coexist(self):
         api = TableAPI(":memory:")
         names = []
         for tpl in sorted((REPO / "templates").iterdir()):
             if (tpl / "schema.json").is_file():
                 load_template(api, tpl.name)
                 names.append(tpl.name)
-        self.assertEqual(len(names), 62)
+        self.assertEqual(len(names), 66)
         api.close()
 
 

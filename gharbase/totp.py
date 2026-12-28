@@ -160,6 +160,11 @@ def otpauth_uri(secret_b32: str, account: str,
 def generate_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> list[str]:
     """Shown-once recovery codes, grouped XXXX-XXXX-XXXX for copying
     onto paper. Only hashes of these are ever stored."""
+    # Fuzz round 8 (Task 352): an absurd count generated unbounded
+    # codes (CPU/memory); a float/str/bool crashed untyped.
+    if isinstance(count, bool) or not isinstance(count, int) \
+            or not (0 <= count <= 64):
+        raise ValueError("Recovery code count sahi nahi hai.")
     codes = []
     for _ in range(count):
         raw = "".join(secrets.choice(_RECOVERY_ALPHABET)

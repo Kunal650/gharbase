@@ -399,14 +399,44 @@ def _normalise_header(header: str) -> str:
     return re.sub(r"[\s\-]+", "_", header.strip().casefold())
 
 
+def _checked_columns(columns) -> list[dict]:
+    """Fuzz round 8 (Task 352): absurd column shapes (None, strings,
+    non-dict rows, non-string names) crashed suggest/validate with
+    Type/AttributeError. They refuse as a typed mapping error."""
+    if not isinstance(columns, (list, tuple)) or len(columns) > 512:
+        raise _fatal("csv_bad_mapping", "Columns must be a list.",
+                     "Column mapping sahi nahi hai.",
+                     "Column mapping sahi nahi hai.")
+    for col in columns:
+        if not isinstance(col, dict) \
+                or not isinstance(col.get("name"), str) \
+                or not col["name"]:
+            raise _fatal("csv_bad_mapping",
+                         "Every column needs a name.",
+                         "Column mapping sahi nahi hai.",
+                         "Column mapping sahi nahi hai.")
+    return list(columns)
+
+
+def _checked_headers(headers) -> list[str]:
+    if not isinstance(headers, (list, tuple)) or len(headers) > 512 \
+            or any(not isinstance(h, str) for h in headers):
+        raise _fatal("csv_bad_mapping", "Headers must be text.",
+                     "Column mapping sahi nahi hai.",
+                     "Column mapping sahi nahi hai.")
+    return list(headers)
+
+
 def _importable_columns(columns: list[dict]) -> list[dict]:
     """Columns a CSV may write: writable and not hidden. Ever."""
-    return [c for c in columns if c.get("writable") and not c.get("hidden")]
+    return [c for c in _checked_columns(columns)
+            if c.get("writable") and not c.get("hidden")]
 
 
 def suggest_mapping(headers: list[str], columns: list[dict]) -> dict:
     """header -> column name or None (ignore). Exact normalised match
     only — no fuzzy guessing with someone's data."""
+    headers = _checked_headers(headers)
     by_norm = {_normalise_header(c["name"]): c["name"]
                for c in _importable_columns(columns)}
     mapping: dict[str, Optional[str]] = {}
@@ -429,6 +459,8 @@ def _validate_mapping(mapping: Any, headers: list[str],
         raise _fatal("csv_bad_mapping", "Mapping must be an object.",
                      "Column mapping सही नहीं है।",
                      "Column mapping sahi nahi hai.")
+    headers = _checked_headers(headers)
+    columns = _checked_columns(columns)
     importable = {c["name"]: c for c in _importable_columns(columns)}
     all_columns = {c["name"]: c for c in columns}
     clean: dict[str, Optional[str]] = {h: None for h in headers}

@@ -37,7 +37,10 @@ canonical v36, Tasks 307-308 —
 (21 findings: 0 Critical, 0 High, 7 Medium, 14 Low; Mediums
 fixed in canonical v39, Tasks 331-332; Lows fixed in
 canonical v40, Task 339 —
-`docs/audits/AUDIT10.md`). None is an external
+`docs/audits/AUDIT10.md`), and Wave 44 Task 348 Audit11
+(23 findings: 0 Critical, 0 High, 7 Medium, 16 Low; findings
+open in canonical v41, fixes Wave 45 —
+`docs/audits/AUDIT11.md`). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is
 currently supported for real-world deployment. Do not run it with
