@@ -28,8 +28,9 @@ Medium शून्य नहीं है — यही साफ़ बात 
 ## क्या बाकी है
 
 - 7 Medium का इलाज Wave 45 Tasks 356–357 में बना और
-  अब canonical v42 में है — Medium बंद हैं। 16 Low
-  अभी खुले हैं; उनका इलाज बाकी है।
+  अब canonical v42 में है — Medium बंद हैं। 16 Low का
+  इलाज Wave 46 Task 364 में बना और canonical v43 में
+  है — Audit11 पूरा बंद है।
 - Launch gate अभी भी 24 में 17 पास, 7 बाकी है
   (guide 39)। Task-100 अब भी BLOCKED है।
 - Users 0, Revenue ₹0, Cost ₹0 — board पर यही सच है।

@@ -530,7 +530,17 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)  # Audit6 L4: naive = UTC
         else:
-            dt = dt.astimezone(timezone.utc)
+            try:
+                dt = dt.astimezone(timezone.utc)
+            except OverflowError:
+                # Audit11 data-L5: 0001-01-01T00:00+14:00 and
+                # 9999-12-31T23:59-14:00 are legal-shaped but
+                # overflow the representable UTC range; that is
+                # a client validation error, not a 500.
+                raise ValidationError(
+                    f"column {col_name!r} expects an ISO-8601 "
+                    "datetime within the representable range"
+                ) from None
         return dt.isoformat(timespec="microseconds")
     if col_type == "json":
         if _json_depth_exceeded(value):
@@ -2542,6 +2552,34 @@ class TableAPI:
                 "breakdown": breakdown,
             }
 
+    def _visible_child_count(self, ref_table, ref_col_name, rid, actor,
+                             total):
+        """Audit11 data-L6: children the deleter may actually read.
+
+        Admins and readers of a shared (owner_only=False) table see
+        every child; readers of an owner-only table see only their
+        own; actors who cannot read the child table see none. The
+        delete response must not exact-count other owners' rows.
+        """
+        if actor.is_admin:
+            return total
+        try:
+            child_meta = self._load_table(ref_table, self._conn)
+        except Exception:
+            return 0
+        if not self._can_read(child_meta, actor):
+            return 0
+        if not child_meta["owner_only"]:
+            return total
+        try:
+            return self._conn.execute(
+                f"SELECT COUNT(*) FROM {_quote(ref_table)} "
+                f"WHERE {_quote(ref_col_name)} = ? "
+                f"AND \"owner_id\" = ?",
+                (rid, actor.user_id)).fetchone()[0]
+        except sqlite3.Error:
+            return 0
+
     def delete(self, name: str, row_id: Any, actor: Actor,
                effects_out: list | None = None,
                force: bool = False) -> bool:
@@ -2606,6 +2644,9 @@ class TableAPI:
                         force_groups.append({
                             "table": ref_table, "column": ref_col.name,
                             "action": "force_nullified", "count": total,
+                            "visible_count": self._visible_child_count(
+                                ref_table, ref_col.name, rid, actor,
+                                total),
                             "sample": [(k["id"], k["owner_id"])
                                        for k in kids]})
                 if required_counts:
@@ -2670,6 +2711,8 @@ class TableAPI:
                     set_null_groups.append({
                         "table": ref_table, "column": ref_col.name,
                         "action": "set_null", "count": total,
+                        "visible_count": self._visible_child_count(
+                            ref_table, ref_col.name, rid, actor, total),
                         "sample": [(k["id"], k["owner_id"])
                                    for k in kids]})
             doomed = self._conn.execute(
@@ -2780,12 +2823,32 @@ class TableAPI:
                 # children individually (count=1 each), the rest as
                 # one summary entry per group.
                 for group in set_null_groups + force_groups:
+                    # Audit11 data-L6: split the group's visible
+                    # count across sample/summary so callers can
+                    # report only what the deleter may read; exact
+                    # "count" stays for audit/admin paths.
+                    visible_left = group.get("visible_count",
+                                             group["count"])
                     for kid, owner in group["sample"]:
+                        # Attribute visibility to the right sample
+                        # rows: all-visible groups, own-only groups
+                        # and unreadable groups are distinguishable
+                        # from visible_count vs count + owner.
+                        if group.get("visible_count", group["count"]) \
+                                >= group["count"]:
+                            vis = 1
+                        elif visible_left > 0 and \
+                                owner == actor.user_id:
+                            vis = 1
+                        else:
+                            vis = 0
+                        visible_left -= vis
                         effects_out.append({
                             "table": group["table"],
                             "column": group["column"], "row_id": kid,
                             "owner_id": owner,
-                            "action": group["action"], "count": 1})
+                            "action": group["action"], "count": 1,
+                            "visible_count": vis})
                     rest = group["count"] - len(group["sample"])
                     if rest > 0:
                         effects_out.append({
@@ -2793,6 +2856,7 @@ class TableAPI:
                             "column": group["column"], "row_id": None,
                             "owner_id": None,
                             "action": group["action"], "count": rest,
+                            "visible_count": visible_left,
                             "truncated": True})
             return True
 

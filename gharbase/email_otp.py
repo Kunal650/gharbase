@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import os
 import re
 import secrets
@@ -234,6 +235,10 @@ class OutboxTransport:
     name = "outbox"
 
     def __init__(self, outbox_dir: str | Path):
+        # Fuzz round 9 (Task 368): an int/None path crashed Path()
+        # untyped instead of the config refusal.
+        if not isinstance(outbox_dir, (str, Path)) or not str(outbox_dir):
+            raise EmailConfigError("Outbox folder sahi nahi hai.")
         self.outbox_dir = Path(outbox_dir)
         # Audit3 L5: never follow a symlinked outbox -- its target
         # would be chmodded and receive live-code mail. Fail closed.
@@ -328,9 +333,33 @@ class SmtpConfig:
                 f"use_ssl={self.use_ssl!r})")
 
     def validate(self) -> None:
-        _clean_header(self.host, "SMTP host", 255)
-        if not (1 <= int(self.port) <= 65535):
+        # Fuzz round 9: port="587"/587.5/True, timeout=NaN/-1/inf/str,
+        # username=123 and use_ssl="yes" all validated, then would
+        # crash or silently misbehave at send time. Types first.
+        try:
+            self.host = _clean_header(self.host, "SMTP host", 255)
+        except EmailError as exc:
+            raise EmailConfigError(str(exc)) from None
+        if isinstance(self.port, bool) \
+                or not isinstance(self.port, int) \
+                or not (1 <= self.port <= 65535):
             raise EmailConfigError("SMTP port sahi nahi hai.")
+        if isinstance(self.timeout_seconds, bool) \
+                or not isinstance(self.timeout_seconds, (int, float)) \
+                or not math.isfinite(self.timeout_seconds) \
+                or not (0 < self.timeout_seconds <= 300):
+            raise EmailConfigError("SMTP timeout sahi nahi hai.")
+        if not isinstance(self.username, str) \
+                or len(self.username) > MAX_EMAIL_LENGTH:
+            raise EmailConfigError("SMTP username sahi nahi hai.")
+        try:
+            self.username.encode("utf-8")
+        except UnicodeEncodeError:
+            raise EmailConfigError(
+                "SMTP username sahi nahi hai.") from None
+        if not isinstance(self.use_ssl, bool) \
+                or not isinstance(self.use_starttls, bool):
+            raise EmailConfigError("SMTP TLS setting sahi nahi hai.")
         # Audit3 L7: same single-bare-address rule as every transport.
         self.sender = _validate_sender(self.sender)
         if bool(self.username) != bool(self.password):
@@ -420,6 +449,14 @@ def transport_from_env(env: Mapping[str, str], outbox_dir: str | Path):
     GHARBASE_EMAIL_TRANSPORT=smtp AND GHARBASE_SMTP_HOST is set.
     Anything else named is a config error, never a silent fallback.
     """
+    # Fuzz round 9: env=None / non-string values crashed .get/.strip
+    # untyped; misconfiguration must refuse as EmailConfigError.
+    if not isinstance(env, Mapping):
+        raise EmailConfigError("Email environment sahi nahi hai.")
+    for _key, _value in env.items():
+        if _value is not None and not isinstance(_value, str):
+            raise EmailConfigError(
+                "Email environment value sahi nahi hai.")
     kind = (env.get("GHARBASE_EMAIL_TRANSPORT") or "outbox").strip().lower()
     if kind == "outbox":
         return OutboxTransport(outbox_dir)

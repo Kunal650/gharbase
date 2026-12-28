@@ -132,7 +132,10 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Audit7 M2: control chars in actor/target forged incident-card lines
 # (unauthenticated via the login-failure actor label). They are
 # flattened to spaces on write and again on card export (old rows).
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# Fuzz round 9 (Task 368): lone surrogates crashed utf-8
+# encode in _entry_hash; flatten like other controls.
+_CONTROL_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 
 
 def _flatten_controls(value: str) -> str:
@@ -187,7 +190,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
 
 
 def _redact_string(value: str) -> str:
-    out = value[:MAX_STR_LEN]
+    out = _flatten_controls(value[:MAX_STR_LEN])
     for pattern, replacement in _VALUE_PATTERNS:
         out = pattern.sub(replacement, out)
     return out
@@ -294,15 +297,26 @@ def _iso(ts_epoch: float) -> str:
 
 def _parse_ts(value: Any) -> float:
     """Accept epoch seconds or an ISO-8601 string; return epoch."""
+    # Fuzz round 9: NaN/inf/huge timestamps silently matched
+    # nothing (or OverflowError); refuse typed, bounded 1970-2100.
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
+        epoch = float(value) if abs(value) <= 4102444800 else None
+        if epoch is None or not math.isfinite(epoch) or epoch < 0:
+            raise ValueError("bad timestamp")
+        return epoch
     if isinstance(value, str):
         text = value.strip().replace("Z", "+00:00")
-        dt = datetime.fromisoformat(text)
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            raise ValueError("bad timestamp") from None
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return dt.timestamp()
-    raise ValueError(f"bad timestamp: {value!r}")
+        epoch = dt.timestamp()
+        if not (0 <= epoch <= 4102444800):
+            raise ValueError("bad timestamp")
+        return epoch
+    raise ValueError("bad timestamp")
 
 
 def _entry_hash(prev_hash: str, fields: dict) -> str:
@@ -436,10 +450,12 @@ class AuditLog:
         if not isinstance(action, str) or not _ACTION_RE.fullmatch(action):
             raise ValueError(f"bad action: {action!r} "
                              "(expected dotted lowercase, e.g. 'admin.login')")
-        if result not in RESULTS:
+        if not isinstance(result, str) or result not in RESULTS:
             raise ValueError(f"bad result: {result!r} "
                              f"(expected one of {sorted(RESULTS)})")
         if ip:
+            if not isinstance(ip, str):
+                raise ValueError(f"bad ip: {ip!r}")
             try:
                 ip = str(ipaddress.ip_address(ip.strip()))
             except ValueError:
@@ -451,6 +467,8 @@ class AuditLog:
             raise ValueError(f"bad request_id: {request_id!r}")
         target = _flatten_controls(
             _redact_string(str(target or "")))[:MAX_TARGET_LEN]
+        if details is not None and not isinstance(details, dict):
+            raise ValueError("details must be a dict")
         clean_details = redact(details or {})
         details_json = json.dumps(clean_details, sort_keys=True,
                                   ensure_ascii=False, allow_nan=False)
@@ -534,6 +552,22 @@ class AuditLog:
                 or isinstance(offset, bool) \
                 or not isinstance(offset, int):
             raise ValueError("limit/offset must be ints")
+        # Fuzz round 9: non-string filters crashed .replace/sqlite
+        # encode untyped; offset=10**30 overflowed SQLite INTEGER.
+        for _value in (actor, action, result, ip, request_id,
+                       target_contains):
+            if _value is not None and not isinstance(_value, str):
+                raise ValueError("audit filters must be strings")
+            if isinstance(_value, str):
+                if len(_value) > 512:
+                    raise ValueError("audit filter too long")
+                try:
+                    _value.encode("utf-8")
+                except UnicodeEncodeError:
+                    raise ValueError(
+                        "audit filters must be encodable") from None
+        if offset > 1_000_000_000:
+            raise ValueError("offset too large")
         limit = max(1, min(limit, MAX_QUERY_LIMIT))
         offset = max(0, offset)
         where, params = [], []

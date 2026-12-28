@@ -3836,6 +3836,25 @@ el("report-run-btn").addEventListener("click", function () {
       })();
     }).catch(function (e) { handleErr(e, true); });
 });
+/* Audit11 L3: password headers travel base64url(UTF-8) in the -B64
+   form. A plain X-Admin-Password / X-Backup-Password header is
+   Latin-1 only -- fetch() cannot even construct it for a Devanagari
+   password, and the server would see mojibake. The server still
+   accepts the plain form for other clients. */
+function passwordHeaderB64(pw) {
+  var bin;
+  if (window.TextEncoder) {
+    var bytes = new TextEncoder().encode(pw);
+    bin = "";
+    for (var i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+  } else {
+    bin = unescape(encodeURIComponent(pw));
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
 /* Download via fetch (not a bare link) so a refused download shows the
    trilingual error envelope instead of a raw JSON page. The confirm
    repeats the honest warning: backups are NOT encrypted. */
@@ -3849,7 +3868,7 @@ function downloadBackup(name) {
     if (!pw) return;
     fetch("/api/v1/backup/" + encodeURIComponent(name) + "/download",
         { method: "GET", credentials: "same-origin",
-          headers: { "X-Admin-Password": pw } })
+          headers: { "X-Admin-Password-B64": passwordHeaderB64(pw) } })
     .then(function (response) {
       if (!response.ok) {
         return response.json().catch(function () { return null; })
@@ -3879,12 +3898,17 @@ function restoreApi(path, file, confirmRestore, adminPassword) {
   if (token) headers["X-CSRF-Token"] = token;
   if (confirmRestore) headers["X-Confirm-Restore"] = "RESTORE";
   /* Audit8 M1: the actual restore (not verify) also needs the
-     admin's own password, as a header like X-Backup-Password. */
-  if (adminPassword) headers["X-Admin-Password"] = adminPassword;
+     admin's own password, as a header like X-Backup-Password.
+     Audit11 L3: -B64 encoded form so Devanagari passwords work. */
+  if (adminPassword) {
+    headers["X-Admin-Password-B64"] = passwordHeaderB64(adminPassword);
+  }
   /* Encrypted (.gbenc) restore: password in a header, never in the
      URL, never stored. Plain .zip ignores it server-side. */
   var restorePassword = el("restore-password").value;
-  if (restorePassword) headers["X-Backup-Password"] = restorePassword;
+  if (restorePassword) {
+    headers["X-Backup-Password-B64"] = passwordHeaderB64(restorePassword);
+  }
   return fetch(path, { method: "POST", headers: headers,
                        credentials: "same-origin", body: file })
     .then(function (response) {

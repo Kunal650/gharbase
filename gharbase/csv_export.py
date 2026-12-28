@@ -58,6 +58,21 @@ def export_columns(described_columns: Sequence[dict], *,
     not see. ``owner_id`` is admin-only here (a member's own rows all
     carry their own id; other owners' ids are not theirs to export).
     """
+    # Fuzz round 9 (Task 368): None/str/missing-name shapes crashed
+    # untyped; described columns are a list of dicts with str names.
+    if not isinstance(is_admin, bool):
+        raise ValueError("is_admin must be a bool")
+    if not isinstance(described_columns, (list, tuple)):
+        raise ValueError("described_columns must be a list")
+    for col in described_columns:
+        if not isinstance(col, dict) \
+                or not isinstance(col.get("name"), str) \
+                or not col["name"] or len(col["name"]) > 256:
+            raise ValueError("described column needs a name")
+        try:
+            col["name"].encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("described column needs a name") from None
     names = ["id"]
     if is_admin:
         names.append("owner_id")
@@ -76,6 +91,32 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     the render before every supplied row was written; the caller
     compares against the table total for the final word.
     """
+    # Fuzz round 9: columns="title" rendered one column per char,
+    # None/dict/str rows and NaN/str caps crashed untyped, and a
+    # lone-surrogate cell crashed utf-8 encode. Validate shapes;
+    # surrogate cells export as U+FFFD instead of a 500.
+    if not isinstance(columns, (list, tuple)) or not columns \
+            or len(columns) > 512 or any(
+                not isinstance(c, str) or not c or len(c) > 256
+                for c in columns):
+        raise ValueError("columns must be a non-empty list of names")
+    for c in columns:
+        try:
+            c.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("column name not encodable") from None
+    if isinstance(rows, (dict, str, bytes)) or rows is None:
+        raise ValueError("rows must be an iterable of dicts")
+    try:
+        row_iter = iter(rows)
+    except TypeError:
+        raise ValueError("rows must be an iterable of dicts") from None
+    if isinstance(max_rows, bool) or not isinstance(max_rows, int) \
+            or not (0 <= max_rows <= 1_000_000):
+        raise ValueError("max_rows sahi nahi hai")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) \
+            or not (64 <= max_bytes <= 256 * 1024 * 1024):
+        raise ValueError("max_bytes sahi nahi hai")
     # Audit6 data-M3: rows may be a lazy page generator; accumulate
     # encoded line chunks only, bounded by max_bytes, instead of a
     # full StringIO plus a full encode copy of it.
@@ -91,7 +132,9 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     # BOM (3 bytes) + header already written; count bytes, not chars,
     # because Hindi text is 3 bytes per Devanagari code point.
     size = 3 + len(header)
-    for row in rows:
+    for row in row_iter:
+        if not isinstance(row, dict):
+            raise ValueError("rows must be dicts")
         if exported >= max_rows:
             truncated = True
             break
@@ -99,7 +142,7 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
         csv.writer(line_io, lineterminator="\r\n",
                    quoting=csv.QUOTE_MINIMAL).writerow(
             [formula_safe_cell(row.get(c)) for c in columns])
-        line = line_io.getvalue().encode("utf-8")
+        line = line_io.getvalue().encode("utf-8", "replace")
         if size + len(line) > max_bytes:
             truncated = True
             break

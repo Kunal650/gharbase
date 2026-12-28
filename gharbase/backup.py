@@ -934,10 +934,39 @@ def verify_backup(
         # manifest is even trusted.
         seen: set[str] = set()
         seen_folded: set[str] = set()
+        directory_entries: list[str] = []
         for info in infos:
             name = info.filename
             if name.endswith("/"):
-                _check_safe_relpath(name[:-1], "archive directory entry")
+                # Audit11 L4: directory entries used to be
+                # path-checked then skipped -- not counted, not
+                # symlink-checked, not required to be in the
+                # manifest -- so a planted symlink-typed dir
+                # (link-dir/ -> /etc) verified clean and a manual
+                # extraction could honour it before writing the
+                # manifest files under it. Refuse symlink/non-dir
+                # types and data-carrying dir entries here; the
+                # manifest-membership check runs below once the
+                # manifest directories are validated.
+                entry = _check_safe_relpath(
+                    name[:-1], "archive directory entry")
+                mode = (info.external_attr >> 16) & 0o170000
+                if _is_symlink_entry(info) \
+                        or mode not in (0, 0o040000):
+                    raise UnsafePathError(
+                        f"archive directory entry is not a plain "
+                        f"directory (symlink or special file): "
+                        f"{name!r}")
+                if info.file_size != 0:
+                    raise TamperedBackupError(
+                        f"archive directory entry carries data: "
+                        f"{name!r}")
+                if fold_restore_path(entry) in seen_folded:
+                    raise TamperedBackupError(
+                        "archive entries collide case-insensitively: "
+                        f"{name!r}")
+                seen_folded.add(fold_restore_path(entry))
+                directory_entries.append(entry)
                 continue
             _check_safe_relpath(name, "archive entry")
             if _is_symlink_entry(info):
@@ -976,6 +1005,19 @@ def verify_backup(
                 "manifest directories collide case-insensitively")
         for directory in directories:
             _check_safe_relpath(directory, "manifest directory")
+        # Audit11 L4 (cont.): every archive directory entry must
+        # be listed in the manifest -- either as the manifest
+        # directory itself or in its payload form data/<dir>
+        # (payload files live under data/<restore_path>). Anything
+        # else is unlisted archive content and refuses, exactly
+        # like an unlisted file.
+        allowed_directories = set(directories) | {
+            "data/" + directory for directory in directories}
+        for entry in directory_entries:
+            if entry not in allowed_directories:
+                raise TamperedBackupError(
+                    f"archive directory entry not listed in "
+                    f"manifest directories: {entry!r}")
         skipped = manifest.get("skipped_non_regular", [])
         if not isinstance(skipped, list):
             raise TamperedBackupError(

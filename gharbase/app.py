@@ -101,6 +101,8 @@ upload-restore by design (rate.db is not backed up).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextvars
 import hashlib
 import hmac
@@ -235,6 +237,41 @@ _PUBLIC_KNOWN_METHODS = {
     "/api/v1/board": ("GET", "HEAD"),
     "/api/v1/setup/status": ("GET",),
 }
+
+
+# Audit11 L3: HTTP header values are Latin-1 on the wire, so a
+# Devanagari (or any non-Latin-1) password in X-Admin-Password /
+# X-Backup-Password arrives as mojibake and can never verify -- and a
+# browser fetch() cannot even construct such a header. The encoded
+# form X-Admin-Password-B64 / X-Backup-Password-B64 carries base64url
+# of the password's UTF-8 bytes (padding optional). The plain header
+# keeps working for Latin-1 passwords / existing clients; when the
+# -B64 header is present it wins, and a malformed encoding decodes to
+# "" (fail closed as a wrong password, never a 500, never a fallback
+# to the plain copy -- two different proofs in one request is exactly
+# the ambiguity the duplicate-header refusal exists to kill).
+_B64_PASSWORD_HEADER_RE = re.compile(r"[A-Za-z0-9_-]+={0,2}\Z")
+
+
+def _decode_b64_password_header(value) -> str:
+    """base64url(UTF-8 password) header -> password, "" if malformed."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    # Passwords cap at 1024 chars; 8192 base64 chars is generous
+    # headroom and keeps a junk header from doing real work.
+    if not text or len(text) > 8192 \
+            or _B64_PASSWORD_HEADER_RE.fullmatch(text) is None:
+        return ""
+    padded = text + "=" * (-len(text) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (binascii.Error, ValueError):
+        return ""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
 
 
 def _public_doc_etag(data: bytes) -> str:
@@ -2899,6 +2936,16 @@ def _make_handler(app: GharBaseApp):
             return {"account_fp": hashlib.sha256(
                 label.encode("utf-8")).hexdigest()[:16]}
 
+        def _password_header(self, name: str):
+            """Password from ``name`` or its ``name-B64`` encoded form
+            (Audit11 L3). None when neither header is present; the
+            -B64 form wins when present, malformed encoding -> ""
+            (wrong-password shape, fail closed)."""
+            encoded = self.headers.get(name + "-B64")
+            if encoded is not None:
+                return _decode_b64_password_header(encoded)
+            return self.headers.get(name)
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
@@ -2918,13 +2965,15 @@ def _make_handler(app: GharBaseApp):
             (capped, Audit8 L2). The password rides in the JSON
             body's ``admin_password`` or, on routes with no JSON
             body (DELETE, GET export/download, restore-from-upload
-            binary), the X-Admin-Password header; ``supplied``
+            binary), the X-Admin-Password header (or its
+            X-Admin-Password-B64 base64url-UTF-8 form, Audit11 L3,
+            for non-Latin-1 passwords); ``supplied``
             carries it explicitly where the caller already read it
             from the header."""
             # Only admin_password: on user-create, "password" is the
             # NEW user's password and must never double as step-up.
             if supplied is None:
-                supplied = self.headers.get("X-Admin-Password")
+                supplied = self._password_header("X-Admin-Password")
                 if supplied is None:
                     supplied = body.get("admin_password", "")
             try:
@@ -3072,8 +3121,15 @@ def _make_handler(app: GharBaseApp):
                 # Duplicate Host/Origin = proxy/app disagreement shape.
                 # Audit2 Low 1/15: same for Authorization/Cookie/
                 # X-CSRF-Token/Content-Type (first/last-wins ambiguity).
+                # Audit11 L5: the step-up / confirm / filename headers
+                # were first-wins -- same disagreement shape (which
+                # password proof did the proxy see?), refuse duplicates
+                # of those too, including the -B64 encoded forms.
                 for name in ("Host", "Origin", "Authorization", "Cookie",
-                             "X-CSRF-Token", "Content-Type"):
+                             "X-CSRF-Token", "Content-Type",
+                             "X-Admin-Password", "X-Admin-Password-B64",
+                             "X-Backup-Password", "X-Backup-Password-B64",
+                             "X-Confirm-Restore", "X-Filename"):
                     if len(self.headers.get_all(name) or []) > 1:
                         self.close_connection = True
                         raise _err(400, "bad_request",
@@ -3480,22 +3536,41 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
-                    with app._write_lock:
-                        new_token = app.auth.change_password(
-                            user["id"], body.get("current_password", ""),
-                            body.get("new_password", ""),
-                            keep_session_token=token,
-                            ip=self._client_ip(),
-                            user_agent=self.headers.get("User-Agent", ""))
-                        # Keys are credentials too: a password change
-                        # (suspected compromise) evicts them all.
-                        keys_revoked = app.api_keys.revoke_all_for_owner(
-                            str(user["id"]),
-                            actor=KeyActor(user_id=str(user["id"]),
-                                           is_admin=user["role"] == "admin"))
+                    # Audit11 L1: NO pre-charge here. This used to
+                    # spend credential_change before the proof, so a
+                    # stolen session could burn that bucket with
+                    # empty/wrong proofs elsewhere and then block
+                    # the real admin's password change (the eviction
+                    # act) for up to an hour. A correct current
+                    # password must always get through; guessing is
+                    # bounded by auth's step-up lockout (Audit9 M2,
+                    # change_password draws on it), and a FAILED
+                    # proof charges credential_change after the fact
+                    # so failure spam still spends the guessing
+                    # budget -- it just can never gate a success.
+                    try:
+                        with app._write_lock:
+                            new_token = app.auth.change_password(
+                                user["id"], body.get("current_password", ""),
+                                body.get("new_password", ""),
+                                keep_session_token=token,
+                                ip=self._client_ip(),
+                                user_agent=self.headers.get("User-Agent", ""))
+                            # Keys are credentials too: a password change
+                            # (suspected compromise) evicts them all.
+                            keys_revoked = app.api_keys.revoke_all_for_owner(
+                                str(user["id"]),
+                                actor=KeyActor(user_id=str(user["id"]),
+                                               is_admin=user["role"] == "admin"))
+                    except StepUpFailed:
+                        try:
+                            app.rate_check(
+                                "credential_change",
+                                ip=self._client_ip(),
+                                user_id=user["id"])
+                        except ApiError:
+                            pass  # bucket full: original 401 stands
+                        raise
                     app.audit_event(user["email"], "auth.password_change",
                                     "success", target=f"user:{user['id']}",
                                     details={"api_keys_revoked":
@@ -3527,7 +3602,13 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     self._read_body(cfg.max_body_bytes)
-                    app.rate_check("credential_change",
+                    # Audit11 L1: own eviction bucket, NOT
+                    # credential_change -- a burned guessing bucket
+                    # must never block evicting a stolen session.
+                    # This bucket cannot be burned cheaply: every
+                    # logout-all revokes the caller's session too,
+                    # so repeat charges need fresh logins.
+                    app.rate_check("credential_eviction",
                                    ip=self._client_ip(),
                                    user_id=user["id"])
                     removed = app.auth.revoke_all_sessions(user["id"])
@@ -3746,6 +3827,21 @@ def _make_handler(app: GharBaseApp):
                                        "Cannot deactivate the last "
                                        "active admin.")
                         with app._write_lock:
+                            # Audit11 L4: the check above is only a
+                            # fast path -- it ran outside the lock, so
+                            # two admins deactivating each other at
+                            # once could both pass it and leave zero
+                            # active admins. Re-judge on fresh state
+                            # inside the lock, atomically with the
+                            # deactivation itself.
+                            fresh = app.auth.get_user(target_id)
+                            if fresh is not None \
+                                    and fresh["role"] == "admin" \
+                                    and fresh["is_active"] \
+                                    and app.auth.count_active_admins() <= 1:
+                                raise _err(409, "conflict",
+                                           "Cannot deactivate the last "
+                                           "active admin.")
                             updated = app.auth.set_user_active(
                                 target_id, False)
                             keys_revoked = \
@@ -4745,14 +4841,30 @@ def _make_handler(app: GharBaseApp):
                                              {e["table"]
                                               for e in nulled})})
 
+                        # Audit11 data-L6: non-admins get counts
+                        # only for children they may read; exact
+                        # totals stay in the audit log / admin
+                        # force path. effects_published/truncated
+                        # must not oracle other owners either.
+                        if user.get("role") == "admin":
+                            visible_effects = effects
+                            children_nullified = sum(
+                                e.get("count", 1) for e in effects)
+                        else:
+                            visible_effects = [
+                                e for e in effects
+                                if e.get("visible_count", 0) > 0]
+                            children_nullified = sum(
+                                e.get("visible_count", 0)
+                                for e in effects)
                         result = {"deleted": True, "id": row_id,
-                                  "children_nullified": sum(
-                                      e.get("count", 1)
-                                      for e in effects),
-                                  "effects_published": len(effects),
+                                  "children_nullified":
+                                      children_nullified,
+                                  "effects_published":
+                                      len(visible_effects),
                                   "effects_truncated": any(
                                       e.get("truncated")
-                                      for e in effects)}
+                                      for e in visible_effects)}
                         if force:
                             # Task 156: dashboard shows the audit
                             # facts (same numbers audit-logged).
@@ -5078,7 +5190,7 @@ def _make_handler(app: GharBaseApp):
                 try:
                     summary = app.verify_uploaded_backup(
                         upload,
-                        password=self.headers.get("X-Backup-Password"))
+                        password=self._password_header("X-Backup-Password"))
                 finally:
                     upload.unlink(missing_ok=True)
                 log.info("backup restore verify ok admin_id=%s "
@@ -5106,13 +5218,13 @@ def _make_handler(app: GharBaseApp):
                 # the possibly huge upload is read.
                 self._require_step_up(
                     user, {}, "backup.restore",
-                    supplied=self.headers.get("X-Admin-Password", ""))
+                    supplied=self._password_header("X-Admin-Password") or "")
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
                     result = app.restore_uploaded_backup(
                         upload, admin_id=user["id"],
-                        password=self.headers.get("X-Backup-Password"))
+                        password=self._password_header("X-Backup-Password"))
                 finally:
                     upload.unlink(missing_ok=True)
                 return self._ok(200, {"restore": result}, started,
@@ -5159,7 +5271,7 @@ def _make_handler(app: GharBaseApp):
                                user_id=user["id"])
                 self._require_step_up(
                     user, {}, "backup.download", target=rest[1],
-                    supplied=self.headers.get("X-Admin-Password", ""))
+                    supplied=self._password_header("X-Admin-Password") or "")
                 # _backup_path is the jail: strict name pattern, resolved
                 # parent must be backups/ itself (symlink escape denied).
                 path = app._backup_path(rest[1])
@@ -5267,20 +5379,48 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True, admin=True)
                 app.rate_check("job_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
+                # Audit11 L2: backup acts via the jobs route spend
+                # the same backup_manage bucket as the backup route
+                # itself -- job_manage alone (30/min) let a stolen
+                # session churn/prune manual backups far faster
+                # than POST /backup allows (10/hour).
+                if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
+                    app.rate_check("backup_manage",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])
                 body = self._read_json()
+                if rest[1] == "backup.create" \
+                        and isinstance(body, dict):
+                    # Never let a step-up password ride into jobs.db.
+                    body.pop("admin_password", None)
                 # Audit9 M3: enqueueing backup.scheduled with a
                 # lowered retention prunes on run -- the same
                 # destructive act as lowering it on the schedule
                 # route, so it needs the same step-up. The password
                 # never enters the job payload.
+                # Audit11 L2: mirror the schedule route's FULL
+                # destructive judgement, including retention below
+                # the scheduled_count already on disk (count >
+                # retention after a data-dir copy / jobs.db loss
+                # pruned history session-only via this route) and
+                # the has-row nuance; ill-typed / out-of-range
+                # values fall through to the job's own validation
+                # and prune nothing, exactly as on the schedule
+                # route they fall through to its 400.
                 if rest[1] == BACKUP_SCHEDULE_JOB:
+                    _status = app.backup_schedule_status()
                     _ret = body.get("retention",
                                     BACKUP_RETENTION_DEFAULT) \
                         if isinstance(body, dict) else None
-                    if isinstance(_ret, int) \
-                            and not isinstance(_ret, bool) \
-                            and _ret < app.backup_schedule_status(
-                            )["retention"]:
+                    _has_row = app._backup_schedule_row() is not None
+                    _destructive = (
+                        isinstance(_ret, int)
+                        and not isinstance(_ret, bool)
+                        and 1 <= _ret <= BACKUP_RETENTION_MAX
+                        and ((_has_row
+                              and _ret < _status["retention"])
+                             or _ret < _status["scheduled_count"]))
+                    if _destructive:
                         self._require_step_up(
                             user, body, "backup.schedule",
                             target=BACKUP_SCHEDULE_NAME,
@@ -5635,7 +5775,7 @@ def _make_handler(app: GharBaseApp):
                 # backup download. Query/verify stay session-only.
                 self._require_step_up(
                     user, {}, "audit.export",
-                    supplied=self.headers.get("X-Admin-Password", ""))
+                    supplied=self._password_header("X-Admin-Password") or "")
                 blob = app.audit.export_json(caller_role=user["role"],
                                              actor=user["email"])
                 return self._send(

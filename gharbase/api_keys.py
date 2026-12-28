@@ -129,7 +129,9 @@ MAX_NAME_CHARS = 100
 _ACTIONS = ("read", "write", "admin")
 # Hierarchy: a stronger action implies the weaker ones in the same reach.
 _ACTION_RANK = {"read": 1, "write": 2, "admin": 3}
-_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Fuzz round 9 (Task 368): unbounded table reach stored a
+# 100k-char scope; real table names cap at 63 chars.
+_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _LOOKUP_RE = re.compile(r"^[0-9a-f]{16}$")
 
 # Dummy hash compared against for unknown/malformed keys (timing shape).
@@ -260,10 +262,16 @@ def normalize_scopes(scopes: Iterable[str]) -> tuple:
     ``<table>`` matches ``^[A-Za-z_][A-Za-z0-9_]*$``.
     Returns a sorted, de-duplicated tuple of canonical ``action:reach``.
     """
-    if isinstance(scopes, (str, bytes)) or scopes is None:
+    if isinstance(scopes, (str, bytes, dict)) or scopes is None:
+        # dict would silently iterate its keys -- not a scope list.
         raise ValidationError("scopes must be an iterable of scope strings")
+    try:
+        iterator = iter(scopes)
+    except TypeError:
+        raise ValidationError(
+            "scopes must be an iterable of scope strings") from None
     out = set()
-    for i, raw in enumerate(scopes):
+    for i, raw in enumerate(iterator):
         if i >= 1000:  # bound work on hostile/huge input before dedupe
             raise ValidationError("too many scopes")
         if not isinstance(raw, str):

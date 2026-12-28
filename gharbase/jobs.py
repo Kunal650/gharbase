@@ -181,6 +181,17 @@ _SNAPSHOT_COLS = ("id, name, status, attempts, max_retries, "
                   "timeout_seconds, run_at, created_at, finished_at, "
                   "last_error")
 _SNAPSHOT_COLS_WITH_PAYLOAD = _SNAPSHOT_COLS + ", payload_json, result_json"
+# Audit11 L3: dead_letter() materialised every dead row with its
+# full last_error (a poisoned/restored jobs.db: 200 rows x 100 KB
+# errors = 20 MB in the admin view). Rows are capped like
+# list_jobs and last_error is substr-truncated in SQL to the same
+# 500 chars the failure paths themselves store.
+_DEAD_LETTER_ERROR_CHARS = 500
+_SNAPSHOT_COLS_DEAD = _SNAPSHOT_COLS.replace(
+    "last_error",
+    f"substr(last_error, 1, {_DEAD_LETTER_ERROR_CHARS}) AS last_error")
+_SNAPSHOT_COLS_DEAD_WITH_PAYLOAD = \
+    _SNAPSHOT_COLS_DEAD + ", payload_json, result_json"
 
 
 class JobError(ValueError):
@@ -480,11 +491,18 @@ class PersistentJobQueue:
         try:
             encoded = json.dumps(payload, ensure_ascii=False,
                                  allow_nan=False)
-        except (TypeError, ValueError, RecursionError) as exc:
+            # Audit11 L1: a lone-surrogate key/value (JSON body
+            # "\ud800") dumps fine with ensure_ascii=False but
+            # cannot encode as UTF-8; the encode used to sit
+            # outside this try and escape as raw
+            # UnicodeEncodeError instead of a typed JobError.
+            encoded_bytes = encoded.encode("utf-8")
+        except (TypeError, ValueError, RecursionError,
+                UnicodeEncodeError) as exc:
             # Audit6 L12: a ~10,000-deep payload raised raw
             # RecursionError out of enqueue.
             raise JobError(f"payload is not JSON-serializable: {exc}") from exc
-        if len(encoded.encode("utf-8")) > self._max_payload_bytes:
+        if len(encoded_bytes) > self._max_payload_bytes:
             raise JobError("payload exceeds size cap")
         return encoded
 
@@ -665,18 +683,27 @@ class PersistentJobQueue:
                 (job_id,)).fetchone()
             return self._snapshot(row, include_payload) if row else None
 
-    def dead_letter(self, *,
+    def dead_letter(self, limit: int = 200, *,
                     include_payload: bool = False) -> list[dict]:
         """Jobs that exhausted retries, oldest first. Persisted and
         kept visible for the admin dashboard; never silently discarded
-        and never rerun."""
+        and never rerun.
+
+        Audit11 L3: at most ``limit`` rows (clamped to 1..200 like
+        ``list_jobs``) and ``last_error`` truncated in SQL, so a
+        poisoned/restored jobs.db cannot make the admin view load
+        every dead row's full error text into memory."""
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise JobError(f"limit must be an int, got {limit!r}")
+        limit = max(1, min(limit, 200))
         with self._lock:
             self._ensure_open()
-            cols = (_SNAPSHOT_COLS_WITH_PAYLOAD if include_payload
-                    else _SNAPSHOT_COLS)
+            cols = (_SNAPSHOT_COLS_DEAD_WITH_PAYLOAD if include_payload
+                    else _SNAPSHOT_COLS_DEAD)
             rows = self._conn.execute(
                 f"SELECT {cols} FROM jobs WHERE status='dead' "
-                "ORDER BY finished_at, id").fetchall()
+                "ORDER BY finished_at, id LIMIT ?",
+                (limit,)).fetchall()
             return [self._snapshot(r, include_payload) for r in rows]
 
     def counts(self) -> dict:

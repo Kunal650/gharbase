@@ -90,10 +90,14 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [66-sdk-ci-laal-se-hara.md](66-sdk-ci-laal-se-hara.md) | SDK compile CI — लाल run, इलाज, हरा सबूत बाकी |
 | [67-board-single-flight.md](67-board-single-flight.md) | Board की ठंडी शुरुआत — भीड़ का single-flight इलाज |
 | [68-pilot-sthiti.md](68-pilot-sthiti.md) | Pilot की हालत — तैयारी पूरी, शुरुआत बाकी, users 0 |
-| [69-audit11-pardarshita.md](69-audit11-pardarshita.md) | ग्यारहवीं सुरक्षा जाँच (Audit11) — 0C/0H/7M/16L, Medium canonical, Low बाकी |
+| [69-audit11-pardarshita.md](69-audit11-pardarshita.md) | ग्यारहवीं सुरक्षा जाँच (Audit11) — 0C/0H/7M/16L, Medium+Low canonical |
 | [70-sdk-ci-ilaaj.md](70-sdk-ci-ilaaj.md) | SDK compile इलाज canonical — सबूत हरी CI run ही होगी |
-| [71-templates-66.md](71-templates-66.md) | Templates अब 66 — चार नए, customer data की मनाही वही |
+| [71-templates-66.md](71-templates-66.md) | Templates 66 canonical, अब 70 — चार नए, customer data की मनाही वही |
 | [72-pilot-sthiti.md](72-pilot-sthiti.md) | Pilot की स्थिति — तैयारी आगे, शुरुआत नहीं, users 0 |
+| [73-audit11-ilaaj.md](73-audit11-ilaaj.md) | ग्यारहवीं सुरक्षा जाँच का इलाज — 7 Medium + 16 Low canonical |
+| [74-sdk-ci-ruby.md](74-sdk-ci-ruby.md) | SDK compile CI — Ruby IPv6 loopback गलती, हरी run बाकी |
+| [75-single-flight-canonical.md](75-single-flight-canonical.md) | Board single-flight canonical — ठंडी भीड़ में एक regeneration |
+| [76-pilot-sthiti.md](76-pilot-sthiti.md) | Pilot की हालत — तैयारी आगे, शुरुआत बाकी, users 0 |
 
 ## भाषा और ईमानदारी का नियम
 

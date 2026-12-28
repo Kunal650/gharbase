@@ -960,8 +960,12 @@ module GharBase
 
     # Loopback per Audit4 M3: localhost, 127.0.0.0/8, ::1.
     def loopback_host?(hostname)
+      # Ruby URI#host keeps IPv6 brackets ("[::1]"); strip them
+      # (JS/PHP SDKs do the same) before comparing.
       host = hostname.to_s.strip.downcase.sub(/\.\z/, "")
-      return true if host == "localhost" || host == "::1"
+                     .sub(/\A\[(.*)\]\z/, '\1')
+      return true if host == "localhost" || host == "::1" ||
+                     host == "0:0:0:0:0:0:0:1"
 
       parts = host.split(".")
       parts.length == 4 && parts[0] == "127" &&
@@ -1005,7 +1009,10 @@ module GharBase
         raise bad.call("userinfo nahi chalega")
       end
 
-      host = uri.host.to_s.downcase
+      # URI#hostname strips IPv6 brackets; URI#host keeps them,
+      # which broke the loopback check for http://[::1] (CI).
+      host = (uri.respond_to?(:hostname) ? uri.hostname : uri.host)
+             .to_s.downcase.sub(/\A\[(.*)\]\z/, '\1')
       raise bad.call("host khali hai") if host.empty?
       raise bad.call("host sahi nahi hai") if host.include?("%")
       unless uri.path.nil? || uri.path.empty? || uri.path == "/"
@@ -1282,7 +1289,9 @@ module GharBase
     end
 
     def http_for(uri, timeout: @timeout)
-      http = Net::HTTP.new(uri.host, uri.port)
+      address = (uri.respond_to?(:hostname) ? uri.hostname : uri.host)
+                .to_s.sub(/\A\[(.*)\]\z/, '\1')
+      http = Net::HTTP.new(address, uri.port)
       if uri.scheme == "https"
         http.use_ssl = true
         http.verify_mode = OpenSSL::SSL::VERIFY_PEER

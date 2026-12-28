@@ -4,7 +4,8 @@ Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294;
 round 5 Wave 40 Task 317;
 round 6 Wave 42 Task 336;
 round 7 Wave 43 Task 344;
-round 8 Wave 44 Task 352)
+round 8 Wave 44 Task 352;
+round 9 Wave 46 Task 368)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -715,6 +716,25 @@ SEEDS: dict[str, list[bytes]] = {
         b'{"enabled":true,"cadence":["daily"]}',
         b'{"enabled":false,"weekday":99}',
         b'[1,2]', b"",
+    ],
+    "totp_uri_hotp": [
+        b"JBSWY3DPEHPK3PXP|a@example.com|GharBase",
+        b"bad secret|a|GharBase", b"|", b"",
+    ],
+    "smtp_config": [
+        b"smtp.example.com|587|15", b"h|nope|nan", b"", b"h\r\nX: y|587|15",
+    ],
+    "session_policy": [
+        b"100|1000|10", b"nan|inf|0", b"", b"-1|0|99",
+    ],
+    "scope_parse": [
+        b"read:notes", b"admin", b"read:Bad Table", b"", b"write:*",
+    ],
+    "audit_query": [
+        b"admin|login|success", b"a|bad action|ok", b"", b"x|y|z",
+    ],
+    "csv_render": [
+        b"title,qty", b"=cmd,secret", b"", b"a" * 200,
     ],
 
 }
@@ -2758,6 +2778,278 @@ def _target_backup_schedule(data: bytes, app) -> str:
 
 
 
+def _target_totp_uri_hotp(data: bytes) -> str:
+    from gharbase.totp import (counter_at, decode_secret_b32, hotp,
+                               match_totp_counter, otpauth_uri)
+    secret = b"12345678901234567890"
+    counters = [1, 0, -1, 1.5, True, 2 ** 64, "1", None]
+    digits_v = [6, 8, 0, -1, 100000, True, "6", None]
+    digests = ["sha1", "sha256", "nope", 123, None, ""]
+    periods = [30, 1, 0, -30, float("nan"), float("inf"), "30", True]
+    times = [1000.0, 0, -100.0, float("nan"), float("inf"), "1000", True]
+    windows = [1, 0, -1, 10000, True, 1.5, "1"]
+    counter = counters[data[0] % len(counters)] if data else 1
+    digits = digits_v[data[1] % len(digits_v)] if len(data) > 1 else 6
+    digest = digests[data[2] % len(digests)] if len(data) > 2 else "sha1"
+    try:
+        code = hotp(secret, counter, digits=digits, digest=digest)
+    except ValueError:
+        code = None
+    if code is not None:
+        if counter not in (1, 0) or digits not in (6, 8) \
+                or digest not in ("sha1", "sha256"):
+            raise Crash("absurd hotp inputs accepted")
+        if len(code) != digits or not code.isdigit():
+            raise Crash("hotp code out of shape")
+    for bad_secret in ("secretsecret", None, 123, b"", b"short"):
+        try:
+            hotp(bad_secret, 1)
+        except ValueError:
+            pass
+        else:
+            raise Crash(f"absurd hotp secret accepted: {bad_secret!r:.40}")
+    period = periods[data[3] % len(periods)] if len(data) > 3 else 30
+    at_time = times[data[4] % len(times)] if len(data) > 4 else 1000.0
+    try:
+        centre = counter_at(at_time, period=period)
+    except ValueError:
+        centre = None
+    if centre is not None and (period not in (30, 1)
+                               or at_time not in (1000.0, 0)):
+        raise Crash("absurd counter_at inputs accepted")
+    window = windows[data[5] % len(windows)] if len(data) > 5 else 1
+    matched = match_totp_counter(secret, "123456", 1000.0,
+                                 window=window)  # never raises/hangs
+    if window not in (1, 0) and matched is not None:
+        raise Crash("absurd match window matched")
+    accounts = ["a@example.com", "", None, 123, "a\ud800b", "a" * 5000]
+    issuers = ["GharBase", "", None, 123, "x\ud800", "y" * 5000]
+    secrets_b32 = ["JBSWY3DPEHPK3PXP", "!!!bad!!!", "", None, 123,
+                   "A" * 100000]
+    account = accounts[data[6] % len(accounts)] if len(data) > 6 \
+        else accounts[0]
+    issuer = issuers[data[7] % len(issuers)] if len(data) > 7 else issuers[0]
+    secret_b32 = secrets_b32[data[8] % len(secrets_b32)] \
+        if len(data) > 8 else secrets_b32[0]
+    try:
+        uri = otpauth_uri(secret_b32, account, issuer=issuer)
+    except ValueError:
+        uri = None
+    if uri is not None:
+        uri.encode("ascii")  # authenticator URI must be sendable
+        if account != accounts[0] or issuer != issuers[0] \
+                or secret_b32 != secrets_b32[0]:
+            raise Crash("absurd otpauth inputs accepted")
+    try:
+        raw = decode_secret_b32(secret_b32)
+    except ValueError:
+        raw = None
+    if raw is not None and not (10 <= len(raw) <= 64):
+        raise Crash("decoded TOTP secret out of bounds")
+    return "totp-ok" if code else "totp-refused"
+
+
+def _target_smtp_config(data: bytes, tmpdir: Path) -> str:
+    from gharbase.email_otp import (EmailConfigError, SmtpConfig,
+                                    transport_from_env)
+    hosts = ["smtp.example.com", "", None, 123, "h\ud800", "h\r\nX: y",
+             "h" * 5000]
+    ports = [587, 465, 0, 65536, "587", 587.5, True, None, 10 ** 30]
+    timeouts = [15.0, 1, 0, -1, float("nan"), float("inf"), "15",
+                None, True, 10 ** 30]
+    usernames = ["", "user@example.com", 123, None, "u\ud800"]
+    flags = [True, False, "yes", "no", 1, 0, None]
+    host = hosts[data[0] % len(hosts)] if data else hosts[0]
+    port = ports[data[1] % len(ports)] if len(data) > 1 else 587
+    timeout = timeouts[data[2] % len(timeouts)] if len(data) > 2 else 15.0
+    username = usernames[data[3] % len(usernames)] if len(data) > 3 else ""
+    starttls = flags[data[4] % len(flags)] if len(data) > 4 else True
+    config = SmtpConfig(host=host, port=port, timeout_seconds=timeout,
+                        username=username,
+                        password="x" if username else "",
+                        use_starttls=starttls, use_ssl=False)
+    try:
+        config.validate()
+    except EmailConfigError:
+        config = None
+    if config is not None:
+        if host != hosts[0] or port not in (587, 465) \
+                or timeout not in (15.0, 1) \
+                or username not in ("", "user@example.com") \
+                or starttls not in (True, False):
+            raise Crash("absurd SMTP config accepted")
+    envs = [{}, None, {"GHARBASE_EMAIL_TRANSPORT": 123},
+            {"GHARBASE_EMAIL_TRANSPORT": "smtp",
+             "GHARBASE_SMTP_HOST": 123},
+            {"GHARBASE_EMAIL_TRANSPORT": "smtp",
+             "GHARBASE_SMTP_HOST": "smtp.example.com",
+             "GHARBASE_SMTP_PORT": "587.5"},
+            {"GHARBASE_EMAIL_TRANSPORT": "carrier-pigeon"}]
+    env = envs[data[5] % len(envs)] if len(data) > 5 else {}
+    try:
+        transport = transport_from_env(env, tmpdir / "outbox")
+    except EmailConfigError:
+        transport = None
+    if transport is not None and env != {}:
+        raise Crash("absurd SMTP env accepted")
+    return "smtp-ok" if config else "smtp-refused"
+
+
+def _target_session_policy(data: bytes) -> str:
+    from gharbase.rate_limit import SessionPolicy
+    idles = [100.0, 3600.0, 0, -1, float("nan"), float("inf"), "100",
+             True, 10 ** 30]
+    absolutes = [1000.0, 86400.0, 0, -1, float("nan"), float("inf"),
+                 "1000", True]
+    throttles = [10.0, 0, -1, 100.0, float("nan"), "10", True]
+    idle = idles[data[0] % len(idles)] if data else 100.0
+    absolute = absolutes[data[1] % len(absolutes)] if len(data) > 1 \
+        else 1000.0
+    throttle = throttles[data[2] % len(throttles)] if len(data) > 2 \
+        else 10.0
+    try:
+        policy = SessionPolicy(idle_seconds=idle,
+                               absolute_seconds=absolute,
+                               touch_throttle_seconds=throttle)
+    except ValueError:
+        policy = None
+    if policy is not None and (idle not in (100.0, 3600.0)
+                               or absolute not in (1000.0, 86400.0)
+                               or throttle not in (10.0, 0)):
+        raise Crash("absurd session policy accepted")
+    good = SessionPolicy(idle_seconds=100.0, absolute_seconds=1000.0,
+                         touch_throttle_seconds=10.0)
+    times = [10.0, 0.0, float("nan"), float("inf"), float("-inf"),
+             "10", True, None, 10 ** 30]
+    created = times[data[3] % len(times)] if len(data) > 3 else 0.0
+    seen = times[data[4] % len(times)] if len(data) > 4 else 0.0
+    now = times[data[5] % len(times)] if len(data) > 5 else 10.0
+    try:
+        decision = good.evaluate(created_at=created, last_seen_at=seen,
+                                 now=now)
+    except ValueError:
+        decision = None
+    if decision is not None and decision.valid:
+        if created not in (0.0, 10.0) or seen not in (0.0, 10.0) \
+                or now not in (10.0, 0.0) or created > now \
+                or seen > now:
+            raise Crash("absurd session times evaluated valid")
+    return "session-policy-ok" if policy else "session-policy-refused"
+
+
+def _target_scope_parse(data: bytes) -> str:
+    from gharbase.api_keys import (ValidationError, has_scope,
+                                   normalize_scopes)
+    variants = [["read:notes"], ["admin"], ["write:*", "read:notes"],
+                "read:notes", None, [123], ["read:Bad Table"],
+                ["read:" + "a" * 100000], ["read:notes:extra"],
+                {"read:notes": 1}, ["read:notes"] * 5000, []]
+    scopes = variants[data[0] % len(variants)] if data else variants[0]
+    try:
+        clean = normalize_scopes(scopes)
+    except ValidationError:
+        clean = None
+    if clean is not None:
+        if scopes not in (variants[0], variants[1], variants[2]):
+            raise Crash("absurd scopes accepted")
+        if any(len(scope) > 80 for scope in clean):
+            raise Crash("normalised scope unbounded")
+    tables = ["notes", None, "Bad Table", "a" * 100000, 123, ["notes"]]
+    table = tables[data[1] % len(tables)] if len(data) > 1 else "notes"
+    try:
+        allowed = has_scope(["read:notes"], "read", table)
+    except ValidationError:
+        allowed = None
+    if allowed and table != "notes":
+        raise Crash("absurd scope table allowed")
+    return "scope-ok" if clean else "scope-refused"
+
+
+def _target_audit_query(data: bytes, log) -> str:
+    actors = [None, "admin", 123, ["admin"], "a\ud800", "a" * 5000]
+    targets = [None, "x", 123, ["x"], "\ud800", "%_\\"]
+    sinces = [None, 0, "2026-12-28", float("nan"), float("inf"),
+              "not-a-date", 10 ** 400, True, ["2026"]]
+    offsets = [0, 1, -1, 10 ** 30, "0", True, 1.5]
+    actor = actors[data[0] % len(actors)] if data else None
+    target = targets[data[1] % len(targets)] if len(data) > 1 else None
+    since = sinces[data[2] % len(sinces)] if len(data) > 2 else None
+    offset = offsets[data[3] % len(offsets)] if len(data) > 3 else 0
+    try:
+        result = log.query(caller_role="admin", actor=actor,
+                           target_contains=target, since=since,
+                           offset=offset)
+    except ValueError:
+        result = None
+    if result is not None:
+        if actor not in (None, "admin") or target not in (None, "x", "%_\\") \
+                or since not in (None, 0, "2026-12-28") \
+                or offset not in (0, 1, -1):
+            raise Crash("absurd audit query accepted")
+        if result["total"] < 0 or len(result["events"]) > 50:
+            raise Crash("audit query result out of shape")
+    append_actors = ["admin", "", None, 123, "a\ud800", "a\nb"]
+    details_v = [None, {}, {"k": "v"}, {"k": "\ud800"}, "x", [1],
+                 {"k": float("nan")}]
+    append_actor = append_actors[data[4] % len(append_actors)] \
+        if len(data) > 4 else "admin"
+    details_idx = data[5] % len(details_v) if len(data) > 5 else 0
+    details = details_v[details_idx]
+    try:
+        event = log.append(actor=append_actor, action="fuzz.probe",
+                           result="success", details=details)
+    except ValueError:
+        event = None
+    if event is not None:
+        if append_actor not in ("admin", "a\nb", "a\ud800") \
+                or details_idx not in (0, 1, 2, 3, 6):
+            raise Crash("absurd audit append accepted")
+        json.dumps(event, ensure_ascii=False).encode("utf-8")
+    return "audit-ok" if result else "audit-refused"
+
+
+def _target_csv_render(data: bytes) -> str:
+    from gharbase.csv_export import export_columns, render_csv
+    columns_v = [["title", "qty"], "title", None, [123, None],
+                 ["a\ud800"], ["=cmd"], ["a"] * 5000]
+    rows_v = [[{"title": "kitab", "qty": 2}], None, {"title": "x"},
+              ["x"], [{"title": "\ud800", "qty": 1}],
+              [{"title": "=cmd", "qty": float("nan")}]]
+    caps = [(100, 100000), (0, 100000), (-1, 100000),
+            (float("nan"), 100000), ("5", 100000), (100, -1),
+            (100, 10), (True, 100000)]
+    columns = columns_v[data[0] % len(columns_v)] if data else columns_v[0]
+    rows = rows_v[data[1] % len(rows_v)] if len(data) > 1 else rows_v[0]
+    max_rows, max_bytes = caps[data[2] % len(caps)] \
+        if len(data) > 2 else caps[0]
+    try:
+        rendered = render_csv(columns, rows, max_rows=max_rows,
+                              max_bytes=max_bytes)
+    except ValueError:
+        rendered = None
+    if rendered is not None:
+        if columns not in (columns_v[0], columns_v[5]) \
+                or rows not in (rows_v[0], rows_v[4], rows_v[5]) \
+                or (max_rows, max_bytes) not in (caps[0], caps[1]):
+            raise Crash("absurd CSV render inputs accepted")
+        if len(rendered["body"]) > max(max_bytes, 3) \
+                and not rendered["truncated"]:
+            raise Crash("CSV render exceeded byte cap unflagged")
+        rendered["body"].decode("utf-8")
+    described_v = [[{"name": "title"}], None, "title", [{}],
+                   [{"name": 123}], [{"name": "a\ud800"}]]
+    described = described_v[data[3] % len(described_v)] \
+        if len(data) > 3 else described_v[0]
+    try:
+        names = export_columns(described, is_admin=False)
+    except ValueError:
+        names = None
+    if names is not None and described != described_v[0]:
+        raise Crash("absurd export columns accepted")
+    return "csv-render-ok" if rendered else "csv-render-refused"
+
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -3045,6 +3337,29 @@ def _build_targets(names):
         closers.append(app.close)
         targets["backup_schedule"] = (
             lambda data, app=app: _target_backup_schedule(data, app), ())
+
+    if "totp_uri_hotp" in names:
+        targets["totp_uri_hotp"] = (_target_totp_uri_hotp, ())
+    if "smtp_config" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-smtp-")
+        closers.append(tmp.cleanup)
+        targets["smtp_config"] = (
+            lambda data, tmp=tmp: _target_smtp_config(data, Path(tmp.name)),
+            ())
+    if "session_policy" in names:
+        targets["session_policy"] = (_target_session_policy, ())
+    if "scope_parse" in names:
+        targets["scope_parse"] = (_target_scope_parse, ())
+    if "audit_query" in names:
+        from gharbase.audit_log import AuditLog
+        log = AuditLog(":memory:")
+        closers.append(log.close)
+        log.append(actor="admin", action="login", result="success",
+                   target="x")
+        targets["audit_query"] = (
+            lambda data, log=log: _target_audit_query(data, log), ())
+    if "csv_render" in names:
+        targets["csv_render"] = (_target_csv_render, ())
     return targets, closers
 
 

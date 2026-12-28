@@ -370,6 +370,12 @@ class GharBaseClientTest < Minitest::Test
                  GharBase::Client.new("http://localhost:8765").base_url
     assert_equal "http://[::1]:8765",
                  GharBase::Client.new("http://[::1]:8765").base_url
+    assert_equal "http://[0:0:0:0:0:0:0:1]:8765",
+                 GharBase::Client.new(
+                   "http://[0:0:0:0:0:0:0:1]:8765").base_url
+    assert_raises(GharBase::ValidationError) do
+      GharBase::Client.new("http://[2001:db8::1]:8765")
+    end
   end
 
   # Audit4 M1: logout / MFA-required clear the API key.

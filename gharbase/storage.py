@@ -178,12 +178,29 @@ _ORPHAN_FILE_GRACE_SECONDS = 3600  # Audit9 data-L5, like tmp/ sweep
 
 # Inner entries with these extensions make a plain .zip upload unsafe to
 # hand to any downstream extractor/server, so the archive is rejected.
+# Audit11 data-L1: macro-enabled / legacy Office formats and Windows
+# script, shortcut and installer payloads rode through the zip route
+# even though direct upload refuses them by allowlist. .pptx/.odt/.rtf
+# are refused too: unlike inner .docx/.xlsx they get no part scan, and
+# each can carry embedded objects / macros / external content.
 _DANGEROUS_INNER_EXTENSIONS = {
     ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".php",
     ".phtml", ".py", ".pyc", ".sh", ".bash", ".zsh", ".exe", ".dll",
     ".com", ".bat", ".cmd", ".ps1", ".vbs", ".jar", ".war", ".jsp",
     ".asp", ".aspx", ".rb", ".pl", ".cgi", ".zip", ".tar", ".gz",
     ".7z", ".rar",
+    # Macro-enabled and legacy/template Office formats.
+    ".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".potm", ".ppsm",
+    ".sldm", ".xlam", ".xla", ".xlsb", ".vsdm", ".doc", ".xls",
+    ".ppt", ".dot", ".xlt", ".pot", ".pps", ".vsd", ".accdb",
+    ".accde", ".mdb", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+    # Script / shortcut / installer / executable payloads.
+    ".hta", ".lnk", ".url", ".scf", ".msi", ".msp", ".msm", ".apk",
+    ".ipa", ".dmg", ".pkg", ".deb", ".rpm", ".appimage", ".scr",
+    ".wsf", ".wsh", ".jse", ".vbe", ".reg", ".inf", ".cpl",
+    ".gadget", ".application", ".appref-ms", ".xbap", ".psm1",
+    ".chm", ".mht", ".mhtml", ".swf", ".xap", ".crx", ".ocx",
+    ".sys", ".drv", ".elf", ".run", ".command",
 }
 
 # Active-content signatures that must never pass as a text file, however
@@ -196,6 +213,56 @@ _ACTIVE_TEXT_MARKERS = (
     "<?php",
     "<%",
 )
+# Audit11 data-L4: active HTML shapes beyond full documents/scripts --
+# embedding/form/media elements, event-handler attributes inside a
+# tag, and javascript:/vbscript:/data:text/html link targets. Plain
+# markdown stays allowed: <details>/<video>/<audio>/<img>/<a> without
+# a handler, https links, and prose/code mentions of words such as
+# "onerror" or "javascript:" outside a tag/link target are not active
+# shapes. (A literal <script>/<iframe> spelled out in a code block is
+# still refused, as <script> always was: the scan is content-based.)
+_ACTIVE_TEXT_TAGS = {
+    "iframe", "object", "embed", "form", "base", "meta", "link",
+    "style", "math", "frame", "frameset", "applet", "isindex",
+    "annotation-xml", "mglyph", "malignmark",
+}
+_ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
+_ACTIVE_HANDLER_RE = re.compile(
+    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on(?:abort|activate|"
+    r"afterprint|animationend|animationiteration|animationstart|"
+    r"auxclick|beforeprint|beforetoggle|beforeunload|blur|cancel|"
+    r"canplay|canplaythrough|change|click|close|contextmenu|copy|"
+    r"cut|dblclick|drag|dragend|dragenter|dragleave|dragover|"
+    r"dragstart|drop|durationchange|emptied|ended|error|focus|"
+    r"focusin|focusout|formdata|gotpointercapture|hashchange|"
+    r"input|invalid|keydown|keypress|keyup|load|loadeddata|"
+    r"loadedmetadata|loadstart|lostpointercapture|message|"
+    r"mousedown|mouseenter|mouseleave|mousemove|mouseout|"
+    r"mouseover|mouseup|offline|online|pagehide|pageshow|paste|"
+    r"pause|play|playing|pointercancel|pointerdown|pointerenter|"
+    r"pointerleave|pointermove|pointerout|pointerover|pointerup|"
+    r"popstate|progress|ratechange|reset|resize|scroll|search|"
+    r"seeked|seeking|select|show|stalled|storage|submit|suspend|"
+    r"timeupdate|toggle|touchcancel|touchend|touchmove|"
+    r"touchstart|transitionend|unload|volumechange|waiting|"
+    r"wheel)\s*=")
+_ACTIVE_ATTR_SCHEME_RE = re.compile(
+    r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
+    r"(?:javascript|vbscript)\s*:"
+    r"|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
+    r"data\s*:\s*text/html")
+_ACTIVE_MD_LINK_RE = re.compile(
+    r"\]\(\s*<?\s*(?:javascript|vbscript)\s*:"
+    r"|\]\(\s*<?\s*data\s*:\s*text/html"
+    r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
+    r"(?:javascript|vbscript)\s*:"
+    r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
+    r"data\s*:\s*text/html"
+    r"|<[ \t]*(?:javascript|vbscript)\s*:", re.MULTILINE)
+# One tag is scanned quote-aware up to this many characters; the
+# chunk-overlap tail matches it so a tag split across chunks is
+# still seen whole.
+_MAX_ACTIVE_TAG_CHARS = 16384
 
 # Unicode category Cc is exactly U+0000-U+001F and U+007F-U+009F.
 # Tab/CR/LF/FF are the only Cc characters allowed in a text upload, so
@@ -204,8 +271,6 @@ _ACTIVE_TEXT_MARKERS = (
 # made text uploads run at ~1 MB/s in the Task 47 load smoke).
 _FORBIDDEN_CONTROL_RE = re.compile(
     "[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
-_ACTIVE_TEXT_RE = re.compile(
-    "|".join(re.escape(m) for m in _ACTIVE_TEXT_MARKERS))
 
 # Audit6 L3: active-content markers inside OOXML/PDF. Entry-name
 # fragments (casefolded) that mean embedded objects / ActiveX /
@@ -214,6 +279,14 @@ _OOXML_ACTIVE_FRAGMENTS = (
     "vbaproject", "/embeddings/", "embeddings/", "/activex/",
     "activex/", "oleobject", "externallinks/", "/externallinks",
     "attachedtemplate",
+    # Audit11 data-L3: external-data parts. connections/queryTables
+    # refresh from outside databases/files; a pivotCache definition
+    # can carry an external connection/consolidation that cannot be
+    # told from an internal pivot by entry name, so pivotCache parts
+    # are refused fail-closed like externalLinks. macrosheets are
+    # Excel 4.0 macro sheets; afchunk is an altChunk HTML import.
+    "querytables/", "/querytables", "pivotcache/", "/pivotcache",
+    "macrosheets/", "/macrosheets", "afchunk",
 )
 # Relationship types that may legitimately be external; every other
 # TargetMode="External" rel (attached template, OLE object, linked
@@ -240,12 +313,62 @@ _MAX_RELS_BYTES = 256 * 1024
 # archive are capped like inner CSV/text.
 _MAX_REL_TAG_BYTES = 4096
 _MAX_RELS_TOTAL_BYTES = 1024 * 1024
+# Audit11 data-L3: sheet/document XML bodies are scanned for DDE
+# formulas and remote field instructions, in formula/field context
+# only -- the same words in ordinary document/cell text stay
+# allowed. Total XML bytes scanned per top-level upload are capped
+# (shared across inner .docx/.xlsx in a .zip, so many small inner
+# documents cannot amplify the scan); past the cap the document is
+# refused, never scan-skipped. sharedStrings/styles/theme parts
+# are not scanned: they carry cell text, not formulas/fields.
+_MAX_OOXML_XML_TOTAL_BYTES = 16 * 1024 * 1024
+_OOXML_XML_PART_RE = re.compile(
+    r"^(?:word/(?:glossary/)?[^/]+\.xml"
+    r"|xl/(?:workbook\.xml|worksheets/[^/]+\.xml"
+    r"|chartsheets/[^/]+\.xml|dialogsheets/[^/]+\.xml"
+    r"|charts/[^/]+\.xml|tables/[^/]+\.xml))$")
+# Opening tags whose text content is a formula (sheet/chart/table/
+# defined-name) or a field instruction (Word), plus fldChar field
+# boundaries and altChunk imports. Optional namespace prefix.
+_OOXML_CONTENT_TAG_RE = re.compile(
+    r"<(?:[\w.-]+:)?(instrText|fldSimple|fldChar|altChunk|f|"
+    r"formula1|formula2|formula|definedName|"
+    r"calculatedColumnFormula|totalsRowFormula)\b",
+    re.IGNORECASE)
+_MAX_OOXML_TAG_CHARS = 16384
+_MAX_OOXML_CONTENT_CHARS = 65536
+_OOXML_CLOSE_RES: dict = {}
+_OOXML_ATTR_RE = re.compile(
+    r"""([\w:.-]+)\s*=\s*["']([^"']*)["']""")
+_FIELD_DDE_RE = re.compile(r"\bDDE(?:AUTO)?\b", re.IGNORECASE)
+_FIELD_REMOTE_TARGET_RE = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*://|(?:https?|ftp|file):|\\\\"
+    r"|[a-z]:[\\/]|\.\.[\\/]|(?:^|[\s\"'])/(?:[\w.-]+/))",
+    re.IGNORECASE)
+_FORMULA_ACTIVE_FN_RE = re.compile(
+    r"\b(?:DDE(?:AUTO)?|WEBSERVICE|RTD|CALL|REGISTER(?:\.ID)?"
+    r"|SQL\.REQUEST)\s*\(", re.IGNORECASE)
+_FORMULA_EXTERNAL_BOOK_RE = re.compile(
+    r"\[[^\]]+\.(?:xlsx|xlsm|xlsb|xls|csv|ods)\]", re.IGNORECASE)
 # PDF active-content dictionary keys (JavaScript / launch actions /
 # rich media / embedded files). Plain /OpenAction page navigation
-# without these stays allowed.
+# without these stays allowed, as do click-only /URI link actions
+# and plain /AcroForm fill-in fields.
+# Audit11 data-L2: /AA additional-actions (auto open/close/field
+# triggers), form submit/import/reset, remote/embedded goto, XFA
+# forms, movie/sound/rendition media and hide/OCG-state actions are
+# the same active class. /Trans and /Thread are only refused as
+# action types (/S/Trans, /S/Thread): a page /Trans transition dict
+# and a catalog /Thread article dict are plain document features.
+# An /OpenAction that directly runs a URI action is auto-open
+# phoning home, unlike a clicked link annotation.
 _PDF_ACTIVE_RE = re.compile(
-    rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?)"
-    rb"(?![A-Za-z0-9])")
+    rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
+    rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
+    rb"Movie|Sound|Rendition|Hide|SetOCGState)"
+    rb"(?![A-Za-z0-9])"
+    rb"|/S\s*/(Trans|Thread)(?![A-Za-z0-9])"
+    rb"|/OpenAction\s*<<[^>]{0,200}?/S\s*/URI(?![A-Za-z0-9])")
 # Audit10 data-M3: PDF name objects may hex-escape any byte as
 # #XX (core syntax; readers resolve it), so /Java#53cript and
 # /J#53 are the JavaScript/JS keys spelled past the raw scan.
@@ -256,8 +379,10 @@ _PDF_ACTIVE_RE = re.compile(
 # limit -- this scan never decompresses.
 _PDF_HEX_ESCAPE_RE = re.compile(rb"#([0-9A-Fa-f]{2})")
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
-# marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk.
-_PDF_SCAN_TAIL = 128
+# marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk, and the
+# scoped /OpenAction.../S/URI shape spans up to ~230 bytes (x3 when
+# hex-escaped), so the tail covers both split across chunks.
+_PDF_SCAN_TAIL = 1024
 # Audit10 data-M3: XML character/named references in .rels
 # attribute values (TargetMode="Exter&#110;al" is valid XML and
 # Word decodes it), decoded before the external check.
@@ -292,6 +417,226 @@ def _xml_unescape_value(value: str) -> str:
     value = _XML_CHAR_REF_RE.sub(char_ref, value)
     return _XML_NAMED_REF_RE.sub(
         lambda m: _XML_NAMED_REFS[m.group(1)], value)
+
+
+_HTML_NAMED_REFS = {"tab": "\t", "newline": "\n", "colon": ":",
+                    "amp": " ", "lt": " ", "gt": " ",
+                    "quot": " ", "apos": " "}
+_HTML_NAMED_REF_RE = re.compile(
+    r"&(tab|newline|colon|amp|lt|gt|quot|apos);")
+
+
+def _html_decode_for_scan(value: str) -> str:
+    """Decode character references inside one tag for the active
+    scan (Audit11 data-L4): href="&#106;avascript:..." and
+    on&#99;lick= are decoded by browsers. Decoded <>"'& become
+    spaces -- a reference inside an attribute value never ends the
+    attribute or the tag when a browser parses it, so it must not
+    do so here either."""
+    def char_ref(match):
+        code = int(match.group(1), 16) if match.group(1) \
+            else int(match.group(2), 10)
+        if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+            return "\ufffd"
+        char = chr(code)
+        return " " if char in "<>\"'&" else char
+    value = _XML_CHAR_REF_RE.sub(char_ref, value)
+    return _HTML_NAMED_REF_RE.sub(
+        lambda m: _HTML_NAMED_REFS[m.group(1)], value)
+
+
+_TAG_END_RE = re.compile(
+    r"""(?:[^>"']++|"[^"]*+"|'[^']*+')*+>""")
+
+
+def _tag_end(text: str, start: int, limit: int) -> int:
+    """Index of the '>' closing a tag scanned from ``start``
+    (just past the tag name), quote-aware, or ``limit`` when it
+    does not close within the bound. Possessive quantifiers keep
+    the match linear on crafted quote soup (Python 3.11+)."""
+    match = _TAG_END_RE.match(text, start, limit)
+    return match.end() - 1 if match else limit
+
+
+def _text_has_active(window: str) -> bool:
+    """Active HTML/script shapes in one lowercased text window
+    (Audit11 data-L4). Tag walk is linear: the search position
+    only moves forward, each tag is scanned quote-aware up to
+    _MAX_ACTIVE_TAG_CHARS, and an over-long/unclosed tag advances
+    the position past the scanned span instead of rescanning it."""
+    if any(marker in window for marker in _ACTIVE_TEXT_MARKERS):
+        return True
+    if _ACTIVE_MD_LINK_RE.search(window):
+        return True
+    pos = 0
+    while True:
+        match = _ACTIVE_TAG_START_RE.search(window, pos)
+        if match is None:
+            return False
+        if match.group(1) in _ACTIVE_TEXT_TAGS:
+            return True
+        limit = min(len(window), match.start()
+                    + _MAX_ACTIVE_TAG_CHARS)
+        i = _tag_end(window, match.end(), limit)
+        raw_tag = window[match.start():i]
+        # Fast path: no entity, handler name or active scheme
+        # substring means this tag cannot match either rule.
+        if "on" in raw_tag or "javascript" in raw_tag \
+                or "vbscript" in raw_tag or "data" in raw_tag \
+                or "&" in raw_tag:
+            tag = _html_decode_for_scan(raw_tag) \
+                if "&" in raw_tag else raw_tag
+            # Browsers strip tab/CR/LF inside a URL scheme.
+            compact = tag.replace("\t", "").replace("\r", "") \
+                .replace("\n", "")
+            if _ACTIVE_ATTR_SCHEME_RE.search(compact):
+                return True
+            # Event handlers count only outside quoted attribute
+            # values: alt="onerror=x" is a caption, not a handler.
+            unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', '""', tag)
+            if _ACTIVE_HANDLER_RE.search(unquoted):
+                return True
+        # Past this tag when it closed; past the scanned span
+        # when it did not (unclosed/over-long), never backwards.
+        pos = i + 1 if i < limit else limit
+        if pos <= match.start():  # pragma: no cover - progress guard
+            pos = match.start() + 1
+
+
+def _field_instruction_has_active(instruction: str) -> bool:
+    """One Word field instruction (Audit11 data-L3): DDE/DDEAUTO
+    fields always; INCLUDETEXT/INCLUDEPICTURE/LINK/IMPORT/RD/
+    SUBDOCUMENT only with a remote/absolute target, so a local
+    relative include and ordinary PAGE/TOC/HYPERLINK/REF fields
+    stay allowed. The same words in document text never reach
+    here -- only instrText/fldSimple content does."""
+    text = _xml_unescape_value(instruction).strip()
+    if _FIELD_DDE_RE.search(text):
+        return True
+    first = re.match(r"([A-Za-z]+)\b", text)
+    if first and first.group(1).upper() in (
+            "INCLUDETEXT", "INCLUDEPICTURE", "LINK", "IMPORT",
+            "RD", "SUBDOCUMENT"):
+        return bool(_FIELD_REMOTE_TARGET_RE.search(
+            text[first.end():]))
+    return False
+
+
+def _formula_has_active(content: str) -> bool:
+    """One spreadsheet formula (Audit11 data-L3): DDE pipe
+    references, external-workbook references and remote/COM
+    functions. Pipe inside a quoted string, a structured-reference
+    bracket, or a plain single-quoted sheet name ('a|b'!A1) is
+    data, not DDE."""
+    # Fast path: no pipe/bracket/entity and no active-function
+    # name substring means an ordinary formula.
+    lowered = content.lower()
+    if "|" not in content and "[" not in content \
+            and "&" not in content and not any(
+                name in lowered for name in (
+                    "dde", "webservice", "rtd", "call",
+                    "register", "sql.request")):
+        return False
+    text = _xml_unescape_value(content).strip()
+    if text.startswith("="):
+        text = text[1:]
+    no_strings = re.sub(r'"(?:[^"]|"")*"', '""', text)
+    if _FORMULA_ACTIVE_FN_RE.search(no_strings):
+        return True
+    if _FORMULA_EXTERNAL_BOOK_RE.search(no_strings):
+        return True
+    if "|" not in no_strings:
+        return False
+    stripped = re.sub(r"\[[^\]]*\]", "[]", no_strings)
+    stripped = re.sub(r"'[^'\s/\\:]*\|[^'\s/\\:]*'!",
+                      "Sheet!", stripped)
+    return "|" in stripped
+
+
+def _ooxml_xml_has_active(text: str) -> bool:
+    """Active formula/field content in one OOXML XML part
+    (Audit11 data-L3). Bounded, linear walk: each opening tag is
+    scanned quote-aware up to _MAX_OOXML_TAG_CHARS and each
+    formula/field content up to _MAX_OOXML_CONTENT_CHARS; a tag
+    or content that does not close within its bound refuses
+    (never silently skipped, never rescanned quadratically).
+    Word fields are reconstructed across split instrText runs
+    via fldChar begin/separate/end."""
+    pos = 0
+    field_stack: list[list] = []  # [instruction, separated]
+    standalone: list[str] = []
+    while True:
+        match = _OOXML_CONTENT_TAG_RE.search(text, pos)
+        if match is None:
+            break
+        name = match.group(1).casefold()
+        limit = min(len(text), match.start()
+                    + _MAX_OOXML_TAG_CHARS)
+        i = _tag_end(text, match.end(), limit)
+        if i >= limit:
+            return True  # unclosed/oversized tag: refuse
+        attrs = {}
+        if name in ("fldsimple", "fldchar"):
+            attrs = {key.rsplit(":", 1)[-1].casefold():
+                     _xml_unescape_value(value)
+                     for key, value in _OOXML_ATTR_RE.findall(
+                         text[match.end():i])}
+        self_closing = text[match.end():i].rstrip().endswith("/")
+        pos = i + 1
+        if name == "altchunk":
+            return True
+        if name == "fldsimple":
+            if _field_instruction_has_active(attrs.get("instr", "")):
+                return True
+            continue
+        if name == "fldchar":
+            kind = attrs.get("fldchartype", "").casefold()
+            if kind == "begin":
+                field_stack.append(["", False])
+            elif kind == "separate" and field_stack:
+                field_stack[-1][1] = True
+            elif kind == "end" and field_stack:
+                instruction, _separated = field_stack.pop()
+                if _field_instruction_has_active(instruction):
+                    return True
+            continue
+        if self_closing:
+            continue
+        close_re = _OOXML_CLOSE_RES.get(name)
+        if close_re is None:
+            close_re = re.compile(
+                r"</(?:[\w.-]+:)?" + re.escape(name) + r"\s*>",
+                re.IGNORECASE)
+            _OOXML_CLOSE_RES[name] = close_re
+        close = close_re.search(
+            text, pos, min(len(text),
+                           pos + _MAX_OOXML_CONTENT_CHARS + 64))
+        if close is None:
+            return True  # unclosed/oversized content: refuse
+        content = text[pos:close.start()]
+        pos = close.end()
+        if name == "instrtext":
+            if field_stack:
+                if not field_stack[-1][1]:
+                    field_stack[-1][0] += content
+                    if len(field_stack[-1][0]) \
+                            > _MAX_OOXML_CONTENT_CHARS:
+                        return True
+            else:
+                standalone.append(content)
+                if _field_instruction_has_active(content):
+                    return True
+        elif _formula_has_active(content):
+            return True
+    for instruction, _separated in field_stack:
+        if _field_instruction_has_active(instruction):
+            return True
+    # Bare instrText runs with no fldChar structure (not how Word
+    # writes fields) may still split one instruction across runs.
+    if len(standalone) > 1 and _field_instruction_has_active(
+            "".join(standalone)):
+        return True
+    return False
 
 
 class StorageError(Exception):
@@ -1028,8 +1373,9 @@ class UploadJail:
             with open(path, "rb") as handle:
                 if self._pdf_stream_has_active(handle):
                     raise ValidationError(
-                        "PDF contains JavaScript or embedded-file "
-                        "actions; active PDFs are not allowed")
+                        "PDF contains JavaScript, auto-action, "
+                        "form-submit or embedded-file actions; "
+                        "active PDFs are not allowed")
         elif extension in _TEXT_EXTENSIONS:
             self._validate_text(path)
             if extension == ".csv":
@@ -1070,14 +1416,15 @@ class UploadJail:
                     raise ValidationError(
                         "text file contains control characters"
                     )
-                # Scan with an overlap tail so a marker split across
-                # chunk boundaries is still caught.
+                # Scan with an overlap tail so a marker/tag split
+                # across chunk boundaries is still caught
+                # (Audit11 data-L4: tail covers one whole tag).
                 window = (tail + text).lower()
-                if _ACTIVE_TEXT_RE.search(window):
+                if _text_has_active(window):
                     raise ValidationError(
                         "active HTML/SVG/script content is not allowed"
                     )
-                tail = window[-32:]
+                tail = window[-_MAX_ACTIVE_TAG_CHARS:]
         try:
             decoder.decode(b"", final=True)
         except UnicodeDecodeError:
@@ -1372,6 +1719,10 @@ class UploadJail:
     @staticmethod
     def _ooxml_active_entry(name: str) -> bool:
         folded = name.casefold()
+        # Audit11 data-L3: xl/connections.xml (external DB/file
+        # connections) by exact part name, wherever it sits.
+        if folded.rsplit("/", 1)[-1] == "connections.xml":
+            return True
         return any(fragment in folded
                    for fragment in _OOXML_ACTIVE_FRAGMENTS)
 
@@ -1459,10 +1810,21 @@ class UploadJail:
                 return True
         return False
 
-    def _validate_ooxml_parts(self, archive, entries) -> None:
+    def _validate_ooxml_parts(self, archive, entries,
+                              xml_budget=None) -> None:
         """Audit6 L3: refuse OLE/ActiveX/externalLinks entries and
         external relationships in a direct .docx/.xlsx (the old
-        check refused only vbaProject macros)."""
+        check refused only vbaProject macros).
+
+        Audit11 data-L3: also refuse external-data parts
+        (connections/queryTables/pivotCache/macrosheets) and scan
+        sheet/document XML bodies for DDE formulas and remote
+        field instructions. ``xml_budget`` is a one-element list
+        of remaining scanned-XML bytes shared across inner
+        documents in one top-level upload; a fresh budget is used
+        when the caller does not supply one."""
+        if xml_budget is None:
+            xml_budget = [_MAX_OOXML_XML_TOTAL_BYTES]
         rels_total = 0
         for entry in entries:
             if entry.is_dir():
@@ -1471,6 +1833,26 @@ class UploadJail:
                 raise UnsafeArchiveError(
                     "document contains embedded objects or external "
                     f"links: {entry.filename!r}")
+            if _OOXML_XML_PART_RE.match(entry.filename.casefold()):
+                # Charge before decompressing; past the cap the
+                # document is refused, never scan-skipped.
+                xml_budget[0] -= entry.file_size
+                if xml_budget[0] < 0:
+                    raise UnsafeArchiveError(
+                        "too much document XML to validate safely; "
+                        "split the document")
+                try:
+                    raw = archive.read(entry)
+                except (OSError, RuntimeError,
+                        zipfile.BadZipFile):
+                    raise UnsafeArchiveError(
+                        "unreadable document part: "
+                        f"{entry.filename!r}") from None
+                text = self._decode_rels_bytes(raw)
+                if text is None or _ooxml_xml_has_active(text):
+                    raise UnsafeArchiveError(
+                        "document contains a DDE formula or remote "
+                        f"field instruction: {entry.filename!r}")
             if _RELS_ENTRY_RE.search(entry.filename.casefold()):
                 if entry.file_size > _MAX_RELS_BYTES:
                     raise UnsafeArchiveError(
@@ -1547,7 +1929,7 @@ class UploadJail:
                     window = overlap + chunk
                     if _pdf_window_has_active(window):
                         raise UnsafeArchiveError(
-                            "JavaScript PDF inside archive: "
+                            "active-action PDF inside archive: "
                             f"{entry.filename!r}")
                     overlap = window[-_PDF_SCAN_TAIL:]
                     tail = (tail + chunk)[-2048:]
@@ -1606,9 +1988,9 @@ class UploadJail:
                     if _FORBIDDEN_CONTROL_RE.search(text):
                         return "control"
                     window = (active_tail + text).lower()
-                    if _ACTIVE_TEXT_RE.search(window):
+                    if _text_has_active(window):
                         return "active"
-                    active_tail = window[-32:]
+                    active_tail = window[-_MAX_ACTIVE_TAG_CHARS:]
                     pending += text
                     while "\n" in pending:
                         line, pending = pending.split("\n", 1)
@@ -1629,14 +2011,17 @@ class UploadJail:
                 return "script"
             if _FORBIDDEN_CONTROL_RE.search(pending):
                 return "control"
-            if _ACTIVE_TEXT_RE.search(
-                    (active_tail + pending).lower()):
+            # Streaming windows already scanned tail+chunk; the
+            # final segment alone covers any decoder-flush tail
+            # without splicing file end onto file start.
+            if _text_has_active(pending.lower()):
                 return "active"
             return check_line(pending)
         return None
 
     def _validate_inner_ooxml(self, archive, entry,
-                              extension: str = ".docx") -> None:
+                              extension: str = ".docx",
+                              xml_budget=None) -> None:
         """Audit6 L3 + Audit9 data-L3: a .docx/.xlsx inside a .zip
         gets the same checks as a direct upload -- PK magic,
         required parts, no macro/active/external parts (bounded
@@ -1668,7 +2053,8 @@ class UploadJail:
                         f"content is not a real {extension} "
                         f"document inside archive: "
                         f"{entry.filename!r}")
-                self._validate_ooxml_parts(inner, inner_entries)
+                self._validate_ooxml_parts(inner, inner_entries,
+                                           xml_budget)
         except UnsafeArchiveError:
             raise
         except (zipfile.BadZipFile, OSError, RuntimeError):
@@ -1710,6 +2096,9 @@ class UploadJail:
             # the entry is decompressed; split the archive instead.
             scanned_inner_bytes = 0
             max_scanned_inner = 4 * self.max_file_bytes
+            # Audit11 data-L3: one scanned-XML budget for the
+            # whole upload, shared by inner documents in a .zip.
+            xml_budget = [_MAX_OOXML_XML_TOTAL_BYTES]
             for entry in entries:
                 name = entry.filename
                 if (
@@ -1851,7 +2240,8 @@ class UploadJail:
                             # inside a zip = same refusal as
                             # direct upload.
                             self._validate_inner_ooxml(
-                                archive, entry, inner_ext)
+                                archive, entry, inner_ext,
+                                xml_budget)
                         elif inner_ext == ".pdf":
                             self._validate_inner_pdf(archive, entry)
                         else:
@@ -1903,7 +2293,8 @@ class UploadJail:
                 # Audit6 L3: OLE embeddings, ActiveX, externalLinks
                 # and external relationships (attachedTemplate...)
                 # are active content too, not only macros.
-                self._validate_ooxml_parts(archive, entries)
+                self._validate_ooxml_parts(archive, entries,
+                                           xml_budget)
             return entries
 
     # -- public API -----------------------------------------------------

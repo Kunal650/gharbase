@@ -127,7 +127,18 @@ PRESETS: dict[str, Rule] = {
     # Audit2 M1/M2: credential-management surfaces are rate-limited too,
     # so a stolen session cannot churn keys/passwords at machine speed.
     "api_key_manage": Rule(limit=30, window_seconds=60),      # create/rotate/revoke, per user + IP
-    "credential_change": Rule(limit=10, window_seconds=60 * 60),  # password change / logout-all / deactivate
+    "credential_change": Rule(limit=10, window_seconds=60 * 60),  # user create / deactivate / MFA acts (guessing surfaces)
+    # Audit11 L1: defensive eviction (logout-all) gets its OWN bucket.
+    # It used to share credential_change, which a stolen session could
+    # burn with 10 empty/wrong step-up proofs on other surfaces, then
+    # the real admin could not evict the thief for up to an hour.
+    # Logout-all revokes every session including the caller's, so this
+    # bucket cannot be burned without fresh logins (password + MFA);
+    # 30/hour is generous headroom, not a guessing budget. Password
+    # change is not pre-charged at all (app.py): a correct current
+    # password must never be blocked by a burned bucket, and guessing
+    # is bounded by auth's step-up lockout.
+    "credential_eviction": Rule(limit=30, window_seconds=60 * 60),  # logout-all only
     # Task 92: second-step MFA code guesses, per IP. On top of the
     # per-challenge attempt cap in auth (burned challenge = fresh
     # password login required).
@@ -474,13 +485,53 @@ class SessionPolicy:
     touch_throttle_seconds: float = 60.0
 
     def __post_init__(self) -> None:
-        if not (self.idle_seconds > 0 and self.absolute_seconds > 0):
+        # Fuzz round 9 (Task 368): inf/str/bool/huge durations were
+        # accepted (or crashed untyped); a session policy must be
+        # finite and sane (cap: one year, far above shipped 30 d).
+        for value in (self.idle_seconds, self.absolute_seconds,
+                      self.touch_throttle_seconds):
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or not math.isfinite(value):
+                raise ValueError("session policy seconds must be finite")
+        if not (0 < self.idle_seconds <= 366 * 86400
+                and 0 < self.absolute_seconds <= 366 * 86400):
             raise ValueError("idle/absolute seconds must be positive")
         if not (0 <= self.touch_throttle_seconds < self.idle_seconds):
             raise ValueError("touch throttle must be >= 0 and < idle_seconds")
 
     def evaluate(self, *, created_at: float, last_seen_at: float,
                  now: float) -> "SessionDecision":
+        # Fuzz round 9: NaN times made every comparison False, so a
+        # session evaluated VALID. Absurd/future-dated times fail
+        # closed (invalid), never raise into the auth path.
+        for value in (created_at, last_seen_at, now):
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or not math.isfinite(value) or value < 0 \
+                    or value > 4102444800:  # 2100-01-01 epoch bound
+                return SessionDecision(False, "absolute_expired",
+                                       False, 0.0, 0.0)
+        if created_at > now or last_seen_at > now:
+            # Merge v43 reconciliation: Task 56 requires a session
+            # to survive the machine clock moving back a day
+            # (old-laptop RTC drift), while fuzz round 9 requires
+            # absurd future-dated rows to fail closed. Bounded
+            # skew tolerance: at most one day, and never more
+            # than the policy's absolute lifetime. Within it,
+            # created/last-seen are clamped down to now for the
+            # deadline maths, so skew can never extend a session
+            # past idle/absolute measured from the clamped times
+            # (and should_touch stays False, so the stored row
+            # is not rewritten backwards).
+            skew = max(created_at, last_seen_at) - now
+            if skew > min(86400.0, self.absolute_seconds):
+                return SessionDecision(
+                    False, "absolute_expired", False,
+                    last_seen_at + self.idle_seconds,
+                    created_at + self.absolute_seconds)
+            created_at = min(created_at, now)
+            last_seen_at = min(last_seen_at, now)
         absolute_deadline = created_at + self.absolute_seconds
         idle_deadline = last_seen_at + self.idle_seconds
         if now >= absolute_deadline:

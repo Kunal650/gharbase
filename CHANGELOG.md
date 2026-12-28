@@ -22,6 +22,97 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 46 — Ruby IPv6 loopback CI fix (Task 370, 2026-12-28)
+
+### Fixed
+- Ruby SDK rejected `http://[::1]` as non-loopback (CI run
+  52205792459): Ruby `URI#host` keeps IPv6 brackets, so the
+  loopback comparison never matched. Host is now normalised via
+  `URI#hostname`/bracket-strip in base-URL parsing, the loopback
+  check, and the Net::HTTP address; expanded
+  `0:0:0:0:0:0:0:1` also counts as loopback (PHP parity).
+  Non-loopback IPv6 http still refused. Other SDKs checked:
+  JS/PHP already strip brackets, Dart/Go/Python hosts come
+  bracket-free — Ruby was the only broken one. CI not weakened;
+  compile proof still awaits the first green CI run after merge.
+
+## Wave 46 — Templates batch 14 (Task 369, 2026-12-28)
+
+### Added
+- Four India-shaped templates (70 total): masala-shop,
+  candle-shop-safe, yarn-shop, earthen-pot-shop. Each
+  has categories (member-read), a public item/price list,
+  admin-only suppliers (phone only there), stock, orders by code
+  and daily counter totals, with restrict relations, integer
+  paise, fake-labelled seed and a Hindi guide. No customer
+  table and no customer name/phone/address, health/allergy,
+  religious-belief, body-measurement or household record by
+  design; orders are identified by code only.
+
+## Wave 46 — Fuzzing round 9 (Task 368, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (TOTP URI/HOTP, SMTP config, session
+  policy, scope parsing, audit query, CSV render). Seed 368
+  x200/target: 1,200 runs, 740 crashes before fixes; 6,000/0 after
+  (seeds 368 and 42), rounds 1-8 regression 11,200/0.
+- TOTP: absurd digits/counter/digest/secret/period/time refused
+  typed, match window bounded (was an effective hang), otpauth URI
+  validates secret/account/issuer, decoded secret capped.
+- SMTP: port/timeout/username/TLS-flag types validated, env mapping
+  and non-string values refuse as EmailConfigError.
+- Session policy: finite bounded durations; NaN/future/huge times
+  evaluate invalid (fail closed) instead of valid.
+- Scopes: table reach capped at 63 chars, dict/non-iterable scopes
+  refused typed.
+- Audit: non-string/oversized filters and NaN/inf/huge timestamps
+  refused typed, offset bounded, surrogate actor/details flattened
+  instead of crashing utf-8 encode, details must be a dict.
+- CSV render: columns/rows/caps validated typed (columns="title"
+  no longer renders one column per char), surrogate cells export
+  as replacement instead of crashing.
+
+## Wave 46 — Load v15 milestone (Task 367, 2026-12-28)
+
+### Added
+- Load v15 on canonical v41 (`tools/load-v15/`): 2,275
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search/scan/quota/step-up/lockout exact. Cold
+  stampede shape gone: 25 simultaneous cold BOARD.md
+  requests all 200 in ~4.6/~3.3s shape (v12 smoke ~108s).
+  Shared-VM absolutes not quotable.
+
+## Wave 46 — Browser QA12 (Task 366, 2026-12-28)
+
+### Added
+- Browser QA12 (`tools/browser-qa/qa_browser12.py`):
+  headless Chromium 22/22 on canonical v41 — board
+  single-flight/rendered ledger, search, doc switch,
+  concurrent board/docs burst byte-identical, mobile
+  390px. No product bug found.
+
+## Wave 46 — Hindi guides 73-76 (Task 365, 2026-12-28)
+
+### Added
+- Hindi guides 73-76: Audit11 fixes (Mediums canonical since v42, Lows canonical here in v43), SDK compile CI Ruby IPv6 loopback failure and fix canonical here (compile still not proven, first green run is the proof), board single-flight canonical in
+  v41, pilot status (not started, users 0). Index rows 73-76 unioned after 69-72. **76 Hindi guides.**
+
+## Wave 46 — Audit11 Lows (Task 364, 2026-12-28)
+
+### Security
+- Audit11 Lows 16/16 fixed (canonical here in v43; **Audit11 now fully fixed canonical**)  (Auth 6, Data 6, Platform 4):
+  defensive eviction cannot be blocked by a burned credential
+  bucket; jobs-route backup acts mirror schedule judgements;
+  Devanagari passwords pass header step-up via base64url header;
+  last-admin guard atomic; duplicate step-up headers refused;
+  scrypt config cap consistent. Zip inner macro/exec formats,
+  PDF auto-action keys, OOXML part contents (DDE/connections/
+  fields) and text active-HTML shapes refused; datetime overflow
+  typed; delete counts only visible children. Lone surrogates
+  typed/sanitised (poisoned webhook delivery drops); webhook
+  DAG budget; dead-letter bounded; backup verify refuses
+  unlisted/symlink directory entries.
+
 ## Wave 45 — Load v14 milestone (Task 361, 2026-12-28)
 
 ### Added

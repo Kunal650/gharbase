@@ -606,6 +606,15 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
             raise _CellError(
                 f"{_shown(raw)} is out of range for column {_shown(col_name)}.",
                 f"{_shown(raw)} column {_shown(col_name)} की सीमा से बाहर है।")
+        if col_type == "reference" and number < 1:
+            # Audit11 data-L5: preview must not bless reference
+            # ids import will always reject (row ids start at 1);
+            # existence is still checked at insert time.
+            raise _CellError(
+                f"{_shown(raw)} is not a valid reference id for "
+                f"column {_shown(col_name)} (ids start at 1).",
+                f"{_shown(raw)} column {_shown(col_name)} के लिए सही "
+                f"reference id नहीं है (id 1 से शुरू होते हैं)।")
         return number
     if col_type == "real":
         value = _normalise_number(_ascii_digits(text), _GROUPED_REAL_RE)
@@ -658,7 +667,18 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
                 f"{_shown(raw)} column {_shown(col_name)} के लिए तारीख़ नहीं "
                 f"है (YYYY-MM-DD या DD/MM/YYYY लिखो)।")
         if dt.tzinfo is not None:
-            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            try:
+                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            except OverflowError:
+                # Audit11 data-L5: legal-shaped edge datetimes
+                # (0001-01-01+14:00 / 9999-12-31-14:00) overflow
+                # UTC conversion; report a row error in preview
+                # instead of crashing it.
+                raise _CellError(
+                    f"{_shown(raw)} is not a date for column "
+                    f"{_shown(col_name)} (out of range).",
+                    f"{_shown(raw)} column {_shown(col_name)} के लिए "
+                    f"तारीख़ सीमा से बाहर है।") from None
         return dt.isoformat(timespec="seconds")
     if col_type == "json":
         try:

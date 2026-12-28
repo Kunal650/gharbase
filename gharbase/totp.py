@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import math
 import hmac
 import secrets
 import struct
@@ -70,9 +71,14 @@ def decode_secret_b32(secret_b32: str) -> bytes:
     (bad alphabet, or under 10 bytes / 80 bits)."""
     if not isinstance(secret_b32, str):
         raise ValueError("TOTP secret sahi nahi hai.")
+    # Fuzz round 9 (Task 368): a megabyte of base32 decoded to a
+    # huge "secret" (unbounded work/memory). Real secrets here are
+    # 20 bytes; allow generous headroom, refuse the rest up front.
+    if len(secret_b32) > 512:
+        raise ValueError("TOTP secret sahi nahi hai.")
     cleaned = "".join(secret_b32.split()).replace("-", "").upper()
     cleaned = cleaned.rstrip("=")
-    if not cleaned:
+    if not cleaned or len(cleaned) > 128:
         raise ValueError("TOTP secret sahi nahi hai.")
     padded = cleaned + "=" * (-len(cleaned) % 8)
     try:
@@ -81,23 +87,61 @@ def decode_secret_b32(secret_b32: str) -> bytes:
         raise ValueError("TOTP secret sahi nahi hai.") from None
     if len(raw) < 10:
         raise ValueError("TOTP secret bahut chhota hai.")
+    if len(raw) > 64:
+        raise ValueError("TOTP secret sahi nahi hai.")
     return raw
+
+
+_DIGESTS = {"sha1": hashlib.sha1, "sha256": hashlib.sha256,
+            "sha512": hashlib.sha512}
+
+
+def _check_secret(secret) -> bytes:
+    # Fuzz round 9: str/None/empty secrets crashed hmac untyped (or
+    # silently minted codes from an empty key).
+    if not isinstance(secret, (bytes, bytearray)) \
+            or not (10 <= len(secret) <= 64):
+        raise ValueError("TOTP secret sahi nahi hai.")
+    return bytes(secret)
+
+
+def _check_digits(digits) -> int:
+    # digits=0/-1 produced nonsense codes; digits=100000 built a
+    # giant int/string (DoS shape).
+    if isinstance(digits, bool) or not isinstance(digits, int) \
+            or not (4 <= digits <= 10):
+        raise ValueError("TOTP digits sahi nahi hain.")
+    return digits
 
 
 def hotp(secret: bytes, counter: int, *, digits: int = DIGITS,
          digest: str = "sha1") -> str:
     """RFC 4226 HOTP: HMAC over the 8-byte big-endian counter,
     dynamic truncation, ``digits`` decimal digits, zero-padded."""
-    if counter < 0:
-        raise ValueError("counter negative nahi ho sakta.")
+    secret = _check_secret(secret)
+    digits = _check_digits(digits)
+    if isinstance(counter, bool) or not isinstance(counter, int) \
+            or not (0 <= counter < 2 ** 64):
+        raise ValueError("counter sahi nahi hai.")
+    if not isinstance(digest, str) or digest not in _DIGESTS:
+        raise ValueError("TOTP digest sahi nahi hai.")
     mac = hmac.new(secret, struct.pack(">Q", counter),
-                   getattr(hashlib, digest)).digest()
+                   _DIGESTS[digest]).digest()
     offset = mac[-1] & 0x0F
     binary = struct.unpack(">I", mac[offset:offset + 4])[0] & 0x7FFF_FFFF
     return str(binary % (10 ** digits)).zfill(digits)
 
 
 def counter_at(at_time: float, *, period: int = PERIOD_SECONDS) -> int:
+    # Fuzz round 9: period=0 divided by zero, NaN/inf/str times
+    # crashed untyped, negative period silently inverted counters.
+    if isinstance(period, bool) or not isinstance(period, int) \
+            or not (1 <= period <= 86400):
+        raise ValueError("TOTP period sahi nahi hai.")
+    if isinstance(at_time, bool) \
+            or not isinstance(at_time, (int, float)) \
+            or not math.isfinite(at_time) or at_time < 0:
+        raise ValueError("TOTP samay sahi nahi hai.")
     return int(at_time // period)
 
 
@@ -129,10 +173,20 @@ def match_totp_counter(secret: bytes, code: object, at_time: float, *,
     matching step). The caller stores the matched counter and refuses
     any counter <= the last accepted one, so a code can never be
     replayed inside its validity window."""
+    # Fuzz round 9: window=10**9 looped effectively forever (DoS);
+    # absurd shapes answer None like a wrong code, never raise/hang.
+    if isinstance(window, bool) or not isinstance(window, int) \
+            or not (0 <= window <= 10):
+        return None
+    try:
+        _check_secret(secret)
+        digits = _check_digits(digits)
+        centre = counter_at(at_time, period=period)
+    except ValueError:
+        return None
     cleaned = _normalize_code(code, digits)
     if cleaned is None:
         return None
-    centre = counter_at(at_time, period=period)
     matched: int | None = None
     for counter in range(centre - window, centre + window + 1):
         if counter < 0:
@@ -148,6 +202,19 @@ def otpauth_uri(secret_b32: str, account: str,
     """The otpauth:// URI authenticator apps parse. Shown as text
     (no QR library in stdlib); the secret inside it is the same
     shown-once secret, so the URI is exactly as sensitive."""
+    # Fuzz round 9: None/int account/issuer and lone surrogates
+    # crashed quote() untyped or minted a URI for "None"; a bad
+    # secret was embedded unchecked.
+    decode_secret_b32(secret_b32)  # validates; raises ValueError
+    for value in (account, issuer):
+        if not isinstance(value, str) or not value.strip() \
+                or len(value) > 254:
+            raise ValueError("otpauth account/issuer sahi nahi hai.")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(
+                "otpauth account/issuer sahi nahi hai.") from None
     label = quote(f"{issuer}:{account}", safe="")
     return (
         f"otpauth://totp/{label}"

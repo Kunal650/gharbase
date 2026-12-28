@@ -530,13 +530,119 @@ def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
 
 
 
-def _json_safe(value, _depth: int = 0):
-    """Audit7 L14: non-finite floats (NaN/Infinity) in a row value
-    were stored and delivered as literal ``NaN`` -- invalid JSON for
-    strict receivers. Replace them with None (honest null) at any
-    nesting depth; depth-capped so a poisoned payload cannot make
-    the sanitizer recurse forever."""
-    if _depth > 32:
+
+# Audit11 L2: _json_safe used to expand shared-reference DAGs
+# recursively with no node/size budget, so a tiny in-memory DAG
+# (d={"a":d,"b":d} x18, ~262k leaves) stalled enqueue for seconds
+# before the 64 KiB payload cap could fire. A bounded iterative
+# estimate walk now runs BEFORE any expansion: node visits and a
+# lower-bound encoded-size estimate (like jobs _validate_payload)
+# must both fit, or the whole value sanitises to None and the
+# caller truncates to id-only (enqueue) / drops (rebuild). The
+# estimate is a lower bound, so a legit payload that fits the cap
+# is never refused on estimate; the exact byte check after
+# json.dumps still decides. Depth >32 subtrees sanitise to None,
+# so the walk does not descend past them either.
+_JSON_SAFE_MAX_NODES = 40_000
+_JSON_SAFE_MAX_DEPTH = 32
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _clean_str(text: str) -> str:
+    """Audit11 L1: lone surrogates cannot encode as UTF-8; replace
+    them with U+FFFD so a fresh row value sanitises to strict,
+    encodable JSON instead of crashing the enqueue encode."""
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        return _SURROGATE_RE.sub("\ufffd", text)
+
+
+def _json_estimate_within_budget(value) -> bool:
+    """True iff the sanitised expansion of ``value`` fits the
+    node-visit and estimated-size budgets. Iterative and bails
+    as soon as either budget is exceeded, so shared-reference
+    DAGs cost O(budget), never O(expansion)."""
+    stack = [(value, 0)]
+    visits = 0
+    estimated = 0
+    while stack:
+        item, depth = stack.pop()
+        visits += 1
+        if visits > _JSON_SAFE_MAX_NODES:
+            return False
+        if depth > _JSON_SAFE_MAX_DEPTH:
+            estimated += 4  # sanitises to None; do not descend
+        elif isinstance(item, dict):
+            estimated += 2
+            for key, sub in item.items():
+                if isinstance(key, str):
+                    estimated += len(key) + 3
+                else:
+                    try:
+                        estimated += min(len(str(key)), 128) + 3
+                    except ValueError:
+                        estimated += 8  # "<key>" placeholder
+                if estimated > MAX_PAYLOAD_BYTES \
+                        or len(stack) > _JSON_SAFE_MAX_NODES:
+                    return False
+                stack.append((sub, depth + 1))
+        elif isinstance(item, (list, tuple)):
+            estimated += 2
+            for sub in item:
+                estimated += 1  # separator, lower bound
+                if estimated > MAX_PAYLOAD_BYTES \
+                        or len(stack) > _JSON_SAFE_MAX_NODES:
+                    return False
+                stack.append((sub, depth + 1))
+        elif isinstance(item, str):
+            estimated += len(item) + 2
+        elif isinstance(item, (bytes, bytearray)):
+            estimated += len(item) + 2
+        elif isinstance(item, bool) or item is None:
+            estimated += 4
+        elif isinstance(item, int):
+            estimated += max(1, item.bit_length() // 3)
+        elif isinstance(item, float):
+            estimated += 4
+        else:
+            estimated += 8
+        if estimated > MAX_PAYLOAD_BYTES:
+            return False
+    return True
+
+
+def _contains_surrogate(value) -> bool:
+    """Bounded iterative scan for lone surrogates in strings/keys
+    at sanitised depth (<=32). Used on stored deliveries: a
+    payload that cannot encode as stored is poisoned and drops,
+    it is never silently altered and sent (Audit11 L1)."""
+    stack = [(value, 0)]
+    visits = 0
+    while stack:
+        item, depth = stack.pop()
+        visits += 1
+        if visits > _JSON_SAFE_MAX_NODES:
+            return True  # unbounded shape: treat as poisoned
+        if depth > _JSON_SAFE_MAX_DEPTH:
+            continue
+        if isinstance(item, str):
+            if _SURROGATE_RE.search(item):
+                return True
+        elif isinstance(item, dict):
+            for key, sub in item.items():
+                if isinstance(key, str) \
+                        and _SURROGATE_RE.search(key):
+                    return True
+                stack.append((sub, depth + 1))
+        elif isinstance(item, (list, tuple)):
+            stack.extend((sub, depth + 1) for sub in item)
+    return False
+
+
+def _json_safe_inner(value, _depth: int):
+    if _depth > _JSON_SAFE_MAX_DEPTH:
         return None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
@@ -554,16 +660,35 @@ def _json_safe(value, _depth: int = 0):
         # bounded placeholder instead of raising on delivery.
         def _safe_key(k):
             if isinstance(k, str):
-                return k
+                return _clean_str(k)
             try:
-                return str(k)[:128]
+                return _clean_str(str(k)[:128])
             except ValueError:
                 return "<key>"
-        return {_safe_key(k): _json_safe(v, _depth + 1)
+        return {_safe_key(k): _json_safe_inner(v, _depth + 1)
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_json_safe(v, _depth + 1) for v in value]
+        return [_json_safe_inner(v, _depth + 1) for v in value]
+    if isinstance(value, str):
+        return _clean_str(value)
     return value
+
+
+def _json_safe(value, _depth: int = 0):
+    """Audit7 L14: non-finite floats (NaN/Infinity) in a row value
+    were stored and delivered as literal ``NaN`` -- invalid JSON for
+    strict receivers. Replace them with None (honest null) at any
+    nesting depth; depth-capped so a poisoned payload cannot make
+    the sanitizer recurse forever.
+
+    Audit11 L1/L2: lone surrogates sanitise to U+FFFD, and the
+    expansion is budget-checked before it happens -- a value whose
+    node-visit/estimated-size budget is exceeded sanitises to
+    None whole (never a silently cut subtree); callers turn that
+    into an honest id-only truncation or a drop."""
+    if _depth == 0 and not _json_estimate_within_budget(value):
+        return None
+    return _json_safe_inner(value, _depth)
 
 
 def verify_signature(secret_display: str, body: bytes, header: str,
@@ -1331,12 +1456,22 @@ class WebhookService:
                  table: str, data: dict, now: float,
                  audit_drop: bool = True) -> Optional[str]:
         delivery_id = uuid.uuid4().hex
+        # Audit11 L2: _json_safe budget-checks before expanding;
+        # None here means the row's expansion exceeds the payload
+        # budget (e.g. a shared-reference DAG) -- truncate to
+        # id-only on the estimate, exact-check after dumps below.
+        safe_data = _json_safe(data)
         payload = {"id": delivery_id, "event_id": event_id,
                    "event": event, "table": table,
-                   "created_at": _iso(now), "data": _json_safe(data)}
+                   "created_at": _iso(now),
+                   "data": safe_data if safe_data is not None
+                   else {"id": _json_safe(data.get("id"))}}
+        if safe_data is None:
+            payload["truncated"] = True
         blob = json.dumps(payload, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
-        if len(blob) > MAX_PAYLOAD_BYTES:
+        if len(blob) > MAX_PAYLOAD_BYTES \
+                and not payload.get("truncated"):
             # Never send a silently cut row: id + honest truncated flag.
             payload["data"] = {"id": _json_safe(data.get("id"))}
             payload["truncated"] = True
@@ -1671,14 +1806,22 @@ class WebhookService:
         Audit5 L2: poisoned stored rows return None (drop, send
         nothing) instead of crashing -- invalid events/tables/
         fields JSON, a non-dict payload, non-dict ``data``, or an
-        oversized stored payload."""
+        oversized stored payload.
+
+        Audit11 L1: a stored payload carrying a lone surrogate
+        ("\\ud800") crashed the final encode on every attempt, so
+        the row looped in 'sending' forever (stale-claim reclaim,
+        never dead/dropped). Fresh row values are sanitised at
+        enqueue, so a surrogate here means a poisoned/restored
+        row: drop it (return None), never alter-and-send, never
+        loop. Any other unencodable identity field drops too."""
         raw_payload = row["payload_json"]
         if isinstance(raw_payload, (str, bytes)) \
                 and len(raw_payload) > MAX_PAYLOAD_BYTES:
             return None
         try:
             payload = json.loads(raw_payload)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return None
         if not isinstance(payload, dict):
             return None
@@ -1700,9 +1843,13 @@ class WebhookService:
             # poisoned stored payload must not smuggle any out.
             base["data"] = {"message": "GharBase webhook test — "
                                        "sab theek hai."}
-            return json.dumps(base, ensure_ascii=False,
-                              allow_nan=False,
-                              separators=(",", ":")).encode("utf-8")
+            try:
+                return json.dumps(base, ensure_ascii=False,
+                                  allow_nan=False,
+                                  separators=(",", ":")).encode("utf-8")
+            except (ValueError, TypeError, RecursionError,
+                    UnicodeEncodeError):
+                return None
         events = _stored_str_list(row["ep_events"], cap=16,
                                   allowed=EVENTS)
         tables = _stored_str_list(row["ep_tables"], cap=MAX_TABLES,
@@ -1732,13 +1879,30 @@ class WebhookService:
                 continue
             if field_name in data:
                 kept[field_name] = data[field_name]
+        # Audit11 L1: surrogate in a kept field = poisoned stored
+        # payload; drop instead of crashing the encode forever.
+        # (A surrogate in a field no longer kept is simply not
+        # sent, like any other filtered-out value.)
+        if _contains_surrogate(kept):
+            return None
         # Audit7 L14: a stored payload may carry literal NaN
         # (json.loads accepts it); never re-emit it.
-        base["data"] = _json_safe(kept)
+        # Audit11 L2: None = over the expansion budget; a stored
+        # payload within the raw cap cannot legitimately trip it,
+        # so drop rather than send silently-cut data.
+        safe_kept = _json_safe(kept)
+        if safe_kept is None:
+            return None
+        base["data"] = safe_kept
         if payload.get("truncated") is True:
             base["truncated"] = True
-        return json.dumps(base, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
+        try:
+            return json.dumps(base, ensure_ascii=False,
+                              allow_nan=False,
+                              separators=(",", ":")).encode("utf-8")
+        except (ValueError, TypeError, RecursionError,
+                UnicodeEncodeError):
+            return None
 
     def _attempt(self, row, *,
                  deadline_seconds: Optional[float] = None) -> dict:

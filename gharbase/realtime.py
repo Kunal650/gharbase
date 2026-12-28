@@ -416,12 +416,21 @@ class EventBus:
         try:
             encoded = json.dumps(data, ensure_ascii=False,
                                  allow_nan=False)
-        except (TypeError, ValueError, RecursionError) as exc:
-            # Audit11 data-M4: deeply-nested payloads raised raw
-            # RecursionError past publish_row_event's stub
-            # fallback, 500ing a committed write and skipping
-            # hooks/webhooks. Typed refusal -> stub instead.
+            # Audit11 L1: a lone-surrogate row value dumps fine
+            # with ensure_ascii=False but cannot encode as UTF-8;
+            # the encode used to sit outside this try (after the
+            # snapshot) and escape raw, so publish_row_event's
+            # `except RealtimeError` stub fallback never ran and
+            # hooks/webhooks after it were skipped.
+            # Audit11 data-M4: deeply-nested payloads likewise
+            # raised raw RecursionError. Both are typed refusals
+            # here, so the stub fallback runs instead.
+            encoded_bytes = encoded.encode("utf-8")
+        except (TypeError, ValueError, RecursionError,
+                UnicodeEncodeError) as exc:
             raise RealtimeError(f"payload is not JSON-serializable: {exc}") from exc
+        if len(encoded_bytes) > self._max_payload_bytes:
+            raise RealtimeError("payload exceeds size cap")
         # Audit2 Low 6: snapshot the payload; later mutation of the
         # publisher's object must not change queued events.
         # Audit10 data-L3: subscribers share this one snapshot,
@@ -432,8 +441,6 @@ class EventBus:
         except RecursionError as exc:
             raise RealtimeError(
                 f"payload nested too deep: {exc}") from exc
-        if len(encoded.encode("utf-8")) > self._max_payload_bytes:
-            raise RealtimeError("payload exceeds size cap")
 
         with self._lock:
             targets = list(self._topics.get(topic, ()))

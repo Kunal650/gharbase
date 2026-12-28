@@ -364,6 +364,27 @@ EXPECTED_RELATIONS = {
         ("umbrella_stock", "item_id", "umbrella_items"),
         ("umbrella_stock", "supplier_id", "umbrella_suppliers"),
         ("umbrella_jobs", "item_id", "umbrella_items")},
+    # Task 369 additions.
+    "masala-shop": {
+        ("masala_items", "category_id", "masala_categories"),
+        ("masala_stock", "item_id", "masala_items"),
+        ("masala_stock", "supplier_id", "masala_suppliers"),
+        ("masala_jobs", "item_id", "masala_items")},
+    "candle-shop-safe": {
+        ("candle_items", "category_id", "candle_categories"),
+        ("candle_stock", "item_id", "candle_items"),
+        ("candle_stock", "supplier_id", "candle_suppliers"),
+        ("candle_jobs", "item_id", "candle_items")},
+    "yarn-shop": {
+        ("yarn_items", "category_id", "yarn_categories"),
+        ("yarn_stock", "item_id", "yarn_items"),
+        ("yarn_stock", "supplier_id", "yarn_suppliers"),
+        ("yarn_jobs", "item_id", "yarn_items")},
+    "earthen-pot-shop": {
+        ("mitti_items", "category_id", "mitti_categories"),
+        ("mitti_stock", "item_id", "mitti_items"),
+        ("mitti_stock", "supplier_id", "mitti_suppliers"),
+        ("mitti_jobs", "item_id", "mitti_items")},
 }
 
 

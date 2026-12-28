@@ -128,6 +128,14 @@ _SCRYPT_MAX_P = 8
 # is 32768*8*1; allow 4x headroom for a future parameter raise, refuse
 # a tampered row that would burn ~13x CPU per login.
 _SCRYPT_MAX_WORK = SCRYPT_N * SCRYPT_R * SCRYPT_P * 4
+# Audit11 L6: the largest scrypt_n AuthConfig may validate. At the
+# shipped r=8,p=1 the work cap above admits n=2**17, but scrypt then
+# needs ~128*n*r = 128 MiB, over SCRYPT_MAXMEM once overhead counts,
+# and hashlib raised a raw ValueError on first hash; n>=2**18 passed
+# validation only to fail hash_password's work cap. 2**16 (~64 MiB)
+# is the largest power of two the hasher + maxmem actually accept,
+# so validation and hashing now agree.
+_SCRYPT_MAX_CONFIG_N = 2**16
 _SCRYPT_MIN_SALT_BYTES = 16
 _SCRYPT_MAX_SALT_BYTES = 64
 
@@ -417,10 +425,19 @@ def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
         raise PasswordPolicyError(
             ["Password hashing parameters galat hain."])
     salt = secrets.token_bytes(SALT_BYTES)
-    derived = hashlib.scrypt(
-        password_bytes,
-        salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN, maxmem=SCRYPT_MAXMEM,
-    )
+    try:
+        derived = hashlib.scrypt(
+            password_bytes,
+            salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN,
+            maxmem=SCRYPT_MAXMEM,
+        )
+    except (ValueError, MemoryError, OverflowError):
+        # Audit11 L6: parameters inside the factor/work bounds can
+        # still exceed SCRYPT_MAXMEM (e.g. n=2**17,r=8 or
+        # n=2**16,r=16); that is a typed policy refusal, never a
+        # raw ValueError leaking out of the hasher.
+        raise PasswordPolicyError(
+            ["Password hashing parameters galat hain."]) from None
     return f"scrypt$n={n},r={r},p={p}${_b64encode(salt)}${_b64encode(derived)}"
 
 
@@ -583,10 +600,13 @@ class AuthConfig:
         # (or OOM) when a future caller/env wiring supplies it.
         if isinstance(self.scrypt_n, bool) \
                 or not isinstance(self.scrypt_n, int) \
-                or not (2 <= self.scrypt_n <= 2 ** 20) \
+                or not (2 <= self.scrypt_n <= _SCRYPT_MAX_CONFIG_N) \
                 or (self.scrypt_n & (self.scrypt_n - 1)) != 0:
+            # Audit11 L6: cap at what hash_password + SCRYPT_MAXMEM
+            # accept (2**16), not 2**20 -- a validated config must
+            # be a hashable config.
             raise ValueError(
-                "scrypt_n must be a power of two between 2 and 2**20")
+                "scrypt_n must be a power of two between 2 and 2**16")
         _ranges = {
             "session_ttl_seconds": (60, 366 * 86400),
             "admin_session_ttl_seconds": (60, 366 * 86400),

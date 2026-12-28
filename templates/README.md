@@ -26,8 +26,10 @@ computer-shop-safe in Task 303 (Wave 38),
 dry-fruit-shop + namkeen-shop + icecream-shop-safe +
 key-making-shop-safe in Task 334 (Wave 42),
 bangle-shop + agarbatti-shop + plastic-goods-shop +
-umbrella-shop-safe in Task 353 (Wave 44).
-Sixty-six ready-to-load templates with
+umbrella-shop-safe in Task 353 (Wave 44),
+masala-shop + candle-shop-safe + yarn-shop +
+earthen-pot-shop in Task 369 (Wave 46).
+Seventy ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -100,6 +102,10 @@ published; these are local files for boss verification.
 | `agarbatti-shop/` | agarbatti_categories, agarbatti_items→categories, agarbatti_suppliers, agarbatti_stock→items/suppliers, agarbatti_jobs→items, agarbatti_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or religious-belief record by design** |
 | `plastic-goods-shop/` | plasticgoods_categories, plasticgoods_items→categories, plasticgoods_suppliers, plasticgoods_stock→items/suppliers, plasticgoods_jobs→items, plasticgoods_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or household record by design** |
 | `umbrella-shop-safe/` | umbrella_categories, umbrella_items→categories, umbrella_suppliers, umbrella_stock→items/suppliers, umbrella_jobs→items, umbrella_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or travel/whereabouts record by design** |
+| `masala-shop/` | masala_categories, masala_items→categories, masala_suppliers, masala_stock→items/suppliers, masala_jobs→items, masala_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
+| `candle-shop-safe/` | candle_categories, candle_items→categories, candle_suppliers, candle_stock→items/suppliers, candle_jobs→items, candle_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or religious-belief record by design** |
+| `yarn-shop/` | yarn_categories, yarn_items→categories, yarn_suppliers, yarn_stock→items/suppliers, yarn_jobs→items, yarn_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or body-measurement record by design** |
+| `earthen-pot-shop/` | mitti_categories, mitti_items→categories, mitti_suppliers, mitti_stock→items/suppliers, mitti_jobs→items, mitti_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or household record by design** |
 
 Each template directory holds:
 

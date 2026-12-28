@@ -85,22 +85,47 @@ def strict_loads(line: str):
         raise ValueError("JSON nested too deeply") from None
 
 def read_entries(path: str) -> list[dict]:
-    """Read a JSONL file. Missing file -> []. Blank/invalid lines fail."""
-    if not os.path.exists(path):
+    """Read a JSONL file. Missing file -> []. Blank/invalid lines fail.
+
+    Audit11 L1: invalid UTF-8 bytes in the file raised raw
+    UnicodeDecodeError (tool CLIs tracebacked instead of refusing
+    cleanly); it is a ChainError like every other corrupt-chain
+    shape. A lone-surrogate JSON escape ("\\ud800") parses as a
+    string here and is refused typed by canonical()/verify_chain()
+    when the entry is hashed."""
+    if isinstance(path, str):
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ChainError(
+                f"chain path is not encodable: {exc}") from None
+    try:
+        exists = os.path.exists(path)
+    except (UnicodeEncodeError, ValueError) as exc:
+        raise ChainError(f"chain path is not encodable: {exc}") from None
+    if not exists:
         return []
     entries = []
-    with open(path, encoding="utf-8") as fh:
-        for line_no, line in enumerate(fh, start=1):
-            line = line.strip()
-            if not line:
-                raise ChainError(f"{path}:{line_no}: blank line in JSONL")
-            try:
-                obj = strict_loads(line)
-            except ValueError as exc:
-                raise ChainError(f"{path}:{line_no}: invalid JSON: {exc}") from exc
-            if not isinstance(obj, dict):
-                raise ChainError(f"{path}:{line_no}: line is not a JSON object")
-            entries.append(obj)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line_no, line in enumerate(fh, start=1):
+                line = line.strip()
+                if not line:
+                    raise ChainError(
+                        f"{path}:{line_no}: blank line in JSONL")
+                try:
+                    obj = strict_loads(line)
+                except ValueError as exc:
+                    raise ChainError(
+                        f"{path}:{line_no}: invalid JSON: {exc}") from exc
+                if not isinstance(obj, dict):
+                    raise ChainError(
+                        f"{path}:{line_no}: line is not a JSON object")
+                entries.append(obj)
+    except UnicodeDecodeError as exc:
+        raise ChainError(f"{path}: invalid UTF-8: {exc}") from None
+    except UnicodeEncodeError as exc:
+        raise ChainError(f"chain path is not encodable: {exc}") from None
     return entries
 
 
@@ -160,7 +185,19 @@ def append_line(path: str, entry: dict) -> None:
     appending straight onto it merged two JSON objects into one
     line and corrupted the chain unreadably. If the existing file
     is non-empty and does not end with a newline, write the missing
-    newline first so the new entry starts on its own line."""
+    newline first so the new entry starts on its own line.
+
+    Audit11 L1: canonicalise BEFORE touching the filesystem -- a
+    lone-surrogate entry refuses typed (ChainError) without
+    creating/truncating anything, and a surrogate path likewise
+    refuses typed instead of raw UnicodeEncodeError."""
+    line = canonical(entry)
+    if isinstance(path, str):
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ChainError(
+                f"chain path is not encodable: {exc}") from None
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
     prefix = ""
@@ -173,7 +210,7 @@ def append_line(path: str, entry: dict) -> None:
     except FileNotFoundError:
         pass
     with open(path, "a", encoding="utf-8") as fh:
-        fh.write(prefix + canonical(entry) + "\n")
+        fh.write(prefix + line + "\n")
         fh.flush()
         os.fsync(fh.fileno())
 
@@ -187,6 +224,12 @@ def file_lock(path: str):
     ``<path>.lock``. Blocking: a second writer waits, then re-reads
     the updated chain. The lock file itself is not part of the chain.
     """
+    if isinstance(path, str):
+        try:
+            path.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ChainError(
+                f"chain path is not encodable: {exc}") from None
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
     fh = open(path + ".lock", "a+")
