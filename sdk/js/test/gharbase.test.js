@@ -998,6 +998,11 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "http://127.0.0.1:8765#frag", "http://127.0.0.1:9@evil.example",
     "ftp://127.0.0.1:8765", "http://", "/app", "example.com",
     "http://127.0.0.1:8765 ", "http://127.0.0.1\\@evil.example",
+    // Audit15 L5: port 0, underscore host, double dot, empty
+    // authority (new URL() used to repair the last two forms).
+    "https://example.com:0", "https://exa_mple.com",
+    "https://example.com..", "https:///example.com",
+    "https:example.com",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),
@@ -1017,6 +1022,9 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     ["https://example.com", "https://example.com"],
     ["https://example.com/", "https://example.com"],
     ["http://127.0.0.1:8765///", "http://127.0.0.1:8765"],
+    // Audit15 L5: IDN punycoded; single trailing dot accepted.
+    ["https://münchen.de", "https://xn--mnchen-3ya.de"],
+    ["https://example.com.", "https://example.com."],
   ];
   for (const [input, expected] of good) {
     assert.equal(new GharBaseClient({ baseUrl: input }).baseUrl, expected);

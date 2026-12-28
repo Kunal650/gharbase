@@ -55,7 +55,8 @@ fixed in canonical v51, Task 419; Lows fixed in
 canonical v52, Task 423 —
 `docs/audits/AUDIT14.md`), and Wave 57 Task 431 Audit15
 (19 findings: 0 Critical, 0 High, 5 Medium, 14 Low; Mediums
-fixed in canonical v55, Task 435; Lows open —
+fixed in canonical v55, Task 435; Lows fixed in
+canonical v56, Task 439 —
 `docs/audits/AUDIT15.md`).
 None is an external
 audit, and no real

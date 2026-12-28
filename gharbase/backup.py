@@ -632,6 +632,39 @@ def _table_row_counts(conn: sqlite3.Connection) -> dict[str, int]:
     return counts
 
 
+def _scrub_snapshot_credentials(snapshot_path: Path,
+                                table_names) -> dict[str, int]:
+    """Audit15 platform L1: empty credential tables in a snapshot
+    COPY (live DB untouched) and return post-scrub row counts.
+
+    Main snapshot scrubs the session-shaped subset (API keys /
+    recovery codes ship and die at restore revocation). Auxiliary
+    snapshots have no restore-revocation path, so they scrub the
+    WHOLE credential set -- a stray copy.db must not ship live
+    session/API-key/TOTP rows in a plain backup. Credential-named
+    views / resurrecting triggers refuse typed before any DELETE
+    (Audit14 M1), and zero live rows are asserted after."""
+    conn = sqlite3.connect(str(snapshot_path))
+    try:
+        _refuse_credential_views_triggers(conn)
+        tables = _actual_table_names(conn)
+        for secret_table in table_names:
+            actual = tables.get(secret_table)
+            if actual is not None:
+                conn.execute(f"DELETE FROM {_quoted_ident(actual)}")
+                _assert_no_live_rows(conn, actual)
+        conn.commit()
+        return _table_row_counts(conn)
+    except BackupError:
+        raise
+    except sqlite3.Error as exc:
+        raise BackupError(
+            f"backup snapshot credential scrub failed, "
+            f"backup refused: {exc}") from exc
+    finally:
+        conn.close()
+
+
 def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
     """Consistent online backup via the sqlite3 backup API.
 
@@ -1034,6 +1067,12 @@ def create_backup(
                 continue
             aux_snapshot = tmp_dir / f"aux-snapshot-{index}.db"
             aux_counts = _snapshot_database(source, aux_snapshot)
+            if not include_secrets:
+                # Audit15 platform L1: scrub aux snapshots too --
+                # the whole credential set, since restore
+                # revocation only reaches the main DB.
+                aux_counts = _scrub_snapshot_credentials(
+                    aux_snapshot, sorted(_CREDENTIAL_TABLE_NAMES))
             payload[index] = (aux_snapshot, arcname, restore_rel)
             auxiliary_info.append({
                 "arcname": arcname,
@@ -1051,33 +1090,11 @@ def create_backup(
                 # Scrub live credential material from the snapshot COPY
                 # (the live DB is untouched): a restored/shared backup
                 # must not carry usable session or setup-token hashes.
-                conn = sqlite3.connect(str(snapshot_path))
-                try:
-                    # Audit14 platform M1: a credential-named view
-                    # or a resurrecting trigger evades the DELETE
-                    # below entirely; refuse before scrubbing.
-                    _refuse_credential_views_triggers(conn)
-                    # Audit13 platform M1: case-variant names
-                    # (Sessions, Setup_Tokens, ...) are the same
-                    # tables to SQLite; scrub by actual name.
-                    tables = _actual_table_names(conn)
-                    for secret_table in _SCRUB_TABLE_NAMES:
-                        actual = tables.get(secret_table)
-                        if actual is not None:
-                            conn.execute(
-                                f"DELETE FROM {_quoted_ident(actual)}")
-                            _assert_no_live_rows(conn, actual)
-                    conn.commit()
-                    row_counts = _table_row_counts(conn)
-                except sqlite3.Error as exc:
-                    # e.g. a RAISE(ABORT) delete trigger in the DB:
-                    # refuse cleanly, never ship an unscrubbed
-                    # snapshot or crash raw (Audit10 M1 class).
-                    raise BackupError(
-                        f"backup snapshot credential scrub failed, "
-                        f"backup refused: {exc}") from exc
-                finally:
-                    conn.close()
+                # Audit13 M1 case-variant names and Audit14 M1
+                # view/trigger refusal live in the helper; aux
+                # snapshots scrub the whole credential set (L1).
+                row_counts = _scrub_snapshot_credentials(
+                    snapshot_path, _SCRUB_TABLE_NAMES)
             database_info = {
                 "arcname": db_arcname,
                 "restore_path": db_restore_rel,

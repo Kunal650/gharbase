@@ -698,7 +698,7 @@ class ApiKeyService:
                     " AND name = 'users'").fetchone()
                 if _has_users is not None:
                     _owner_row = None
-                    if owner.isascii() and owner.isdigit():
+                    if owner.isascii() and owner.isdigit() and len(owner.lstrip("0") or "0") <= 18:
                         _owner_row = self._conn.execute(
                             "SELECT is_active FROM users WHERE id = ?",
                             (int(owner),)).fetchone()

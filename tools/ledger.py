@@ -387,6 +387,7 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
     by_id: dict[str, dict] = {}
     category_passed = {c: 0 for c in CATEGORY_BUDGETS}
     prev_date: str | None = None
+    prev_wave: int | None = None
     for entry in entries:
         _validate_fields(entry)
         # Audit14 L3: date_ist never goes backwards (same rule as
@@ -402,6 +403,16 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
                 f"(previous entry {prev_date}) — ledger dates "
                 "never regress (Audit14 L3)")
         prev_date = entry["date_ist"]
+        # Audit15 platform L3: wave never goes backwards either
+        # (ASSIGNED wave=57 then PASS wave=1 backdated wave
+        # attribution in weekly/board reporting). The shipped
+        # 668-entry ledger is non-decreasing in wave (verified).
+        if prev_wave is not None and entry["wave"] < prev_wave:
+            raise LedgerError(
+                f"{entry['entry_id']}: wave {entry['wave']} goes "
+                f"backwards (previous entry wave {prev_wave}) — "
+                "ledger waves never regress (Audit15 L3)")
+        prev_wave = entry["wave"]
         task = tasks.setdefault(entry["task_id"], TaskState(entry["task_id"]))
         event = entry["event"]
         if task.history and entry["attempt"] < task.attempt:

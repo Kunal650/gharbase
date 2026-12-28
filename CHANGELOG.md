@@ -22,6 +22,83 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 59 — Fuzzing round 20 (Task 440, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (scheduler stored times/names,
+  hooks materialise/payload, rate-limit Decision headers +
+  forwarded-IP list, jobs backoff/enqueue names, table
+  coerce/decode helpers, identity canonical IP). Absurd shapes
+  now refuse typed or fail closed: poisoned year-9999 stored
+  schedule times read as not-armed, absurd schedule/job names
+  refuse with bounded encodable errors instead of raw sqlite
+  binding errors, absurd hook caps/row-ids/depths refuse or
+  truncate clean, poisoned rate-limit Decisions emit bounded
+  non-negative headers and oversized forwarded lists are not
+  trusted, poisoned job attempts fail safe at the backoff cap,
+  absurd JSON floats and stored datetimes refuse typed, and
+  IP-shaped garbage / zone ids no longer split rate-limit
+  buckets. No check weakened. Merge v56 fix: the round-20
+  datetime "T" requirement broke documented date-only and
+  space-separator inputs (caught by the full app suite,
+  2050 tests, 1 error); input coercion accepts those forms
+  again, stored-form decode stays strict, pin added.
+
+## Wave 59 — Audit15 auth Low L1 (Task 439, 2026-12-28)
+
+### Fixed
+- Audit15 auth Low L1 fixed: `POST /api/v1/auth/users/<id>/`
+  `deactivate|activate|reset-mfa` with a 30-digit id overflowed
+  the SQLite bind in `auth.get_user` (500) instead of the
+  unknown-user 404. User ids are now judged before binding
+  (`_valid_user_id`: a real signed-64-bit AUTOINCREMENT shape;
+  bool/str/float no longer alias a user), so an absurd id behaves
+  exactly like an unknown one at every auth entry point
+  (get/set-active, session mint/revoke-all, MFA status/reset,
+  step-up proof — step-up still judged first on admin MFA
+  reset). Same shape on the API-key mint `owner_id`: an admin
+  minting for a digit owner past the user-id range now gets the
+  existing unknown-owner 400 instead of a 500, after step-up;
+  member cross-owner refusal unchanged. Real and zero-padded
+  ids act as before. No check weakened.
+
+## Wave 59 — Audit15 Data Lows (Task 439, 2026-12-28)
+
+### Security
+- Audit15 data Lows L1–L6 fixed: remote-fetch spreadsheet formulas
+  IMAGE/STOCKHISTORY/TRANSLATE refused like WEBSERVICE; PDF
+  FileAttachment annotations and /EF embedded-file dicts
+  refused like /EmbeddedFiles, including hex-escaped names;
+  zip inner .shtml/.htaccess refused like other active inner
+  entries; file preview reports the real 32-hex record id
+  instead of always 0; CSV JSON cells with duplicate object
+  keys refused typed instead of silently keeping the last
+  value; text `<a ping>` beacons refused like on* handlers.
+  Legitimate formulas, benign PDFs/zips/text and distinct-key
+  JSON still pass. No check weakened.
+
+## Wave 59 — Audit15 platform Lows (Task 439, 2026-12-28)
+
+### Security
+- Platform L1–L7 fixed (Mediums fixed in v55, Task 435): auxiliary
+  DB snapshots in `create_backup` now scrub the whole credential
+  set (sessions, API keys, TOTP, recovery/OTP tables) instead of
+  shipping live rows — aux DBs have no restore-revocation path, so
+  they scrub more than the main snapshot, whose contract is
+  unchanged; scanner and board mirror both block YAML block-scalar
+  credential values, Basic-auth headers, and Airtable/Square token
+  shapes (prefilter parity kept); ledger wave can no longer regress
+  in append, the tools fold or the board fold (shipped ledger
+  verified non-decreasing); a hook no longer runs concurrently
+  with its own timed-out zombie (next event skip-recorded
+  `skipped_busy`, FIFO preserved); JS+Python SDKs refuse port 0,
+  underscore and double-dot hosts (Python punycodes IDN origins
+  like JS; JS refuses empty-authority URLs); webhook validation
+  refuses empty userinfo and IPvFuture hosts, and the proxy no
+  longer allowlists double-dot Hosts (single trailing dot still
+  allowed); `backup_copy` lands manual-named sources under the
+  canonical pattern name (source-mtime stamp) so keep-N retention
+  counts and prunes them. No check weakened.
 ## Wave 58 — Fuzzing round 19 (Task 436, 2026-12-28)
 
 ### Fixed
@@ -45,7 +122,6 @@ Honesty notes that apply to every entry below:
 - Data M1: OOXML active scan extension-agnostic (content-type/rel/sniff/marker), renamed .dat DDE/DDEAUTO refused.
 - Platform M1: non-database entry restoring to gharbase.db refused in verify (CLI/encrypted/app).
 - Platform M2: credential-trigger detection normalises SQL comments + OR-clause forms.
-
 ## Wave 57 — Fuzzing round 18 (Task 432, 2026-12-28)
 
 ### Fixed

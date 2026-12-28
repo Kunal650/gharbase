@@ -254,6 +254,13 @@ _SECRET_SHAPES = [
     re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                r"\.[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
+    # Audit15 platform L2: mirror scanner YAML block-scalar,
+    # Basic-auth, Airtable and Square shapes (identical patterns;
+    # prefilters inserted at the same position below).
+    re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}"),
+    re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])"),
+    re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b"),
+    re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b"),
     # Audit13 platform M2: mirror scanner env-style arm (ALL-CAPS
     # prefix/suffix segments, no spaces around '=').
     # Audit14 platform M3: mirror scanner quoted-key (JSON/dict),
@@ -639,6 +646,12 @@ _SHAPE_PREFILTERS = [
     ("any", ("sbp_",)),
     ("any", ("eyJ",)),
     ("lower", ("bearer",)),
+    # Audit15 L2 shapes -- prefilters at the same position.
+    ("lower", ("api", "secret", "client", "password", "passwd",
+               "pwd", "token", "auth", "access", "private")),
+    ("lower", ("basic",)),
+    ("any", ("pat",)),
+    ("any", ("sq0atp-",)),
     ("lower", ("api", "secret", "client", "password", "passwd",
                "pwd", "token", "auth", "access", "private")),
     ("lower", ("api", "secret", "token", "auth", "access",
@@ -930,6 +943,7 @@ def _fold_ledger(entries: list[dict]) -> dict:
     tasks: dict[int, dict] = {}
     by_id: dict[str, dict] = {}
     prev_date: str | None = None
+    prev_wave: int | None = None
     for entry in entries:
         where = f"{LEDGER_FILENAME} entry {entry.get('entry_id', '?')}"
         # Audit4 board L2: field allowlist (unknown names never
@@ -988,6 +1002,16 @@ def _fold_ledger(entries: list[dict]) -> dict:
                 raise _corrupt(LEDGER_FILENAME,
                                f"{where}: {field_name} must be int "
                                f"1..{cap}")
+        # Audit15 platform L3: mirror tools/ledger.py -- wave
+        # never goes backwards across the chain (backdated wave
+        # attribution). Shipped ledger is non-decreasing (verified).
+        if prev_wave is not None and entry["wave"] < prev_wave:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: wave {entry['wave']} goes "
+                           f"backwards (previous entry wave "
+                           f"{prev_wave}) — ledger waves never "
+                           "regress (Audit15 L3)")
+        prev_wave = entry["wave"]
         for field_name, cap in (("role", 64), ("brief", 280),
                                 ("artifact", 512),
                                 ("source_check", 1024),

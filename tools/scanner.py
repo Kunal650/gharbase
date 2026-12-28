@@ -261,6 +261,21 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
                        r"\.[A-Za-z0-9_\-]{10,}\b")),
     ("bearer-token",
      re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}")),
+    # Audit15 platform L2: YAML block scalar under a credential
+    # key (value on the indented next line; the scanner's
+    # newline-joined variant keeps the indent as the separator,
+    # the board mirror matches the raw newline), Basic-auth
+    # header (Bearer was covered, Basic was not), Airtable PAT
+    # and Square access token shapes. Mirror in gharbase/board.py
+    # -- keep patterns identical, prefilters at same position.
+    ("yaml-block-scalar-secret",
+     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
+    ("basic-auth-credential",
+     re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")),
+    ("airtable-token",
+     re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b")),
+    ("square-token",
+     re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b")),
     # Audit13 platform M2: env-style names carry prefix/suffix
     # segments (MY_PASSWORD=..., DATABASE_PASSWORD=...,
     # APP_API_KEY=..., SECRET_KEY=...); \b alone missed all of

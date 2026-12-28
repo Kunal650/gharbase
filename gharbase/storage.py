@@ -293,6 +293,12 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".desktop", ".jnlp", ".epub", ".xps", ".vsdx", ".wasm", ".so",
     ".dylib", ".scpt", ".workflow", ".action", ".pub", ".one",
     ".msg",
+    # Audit15 data-L3: server-side-include HTML (.shtml, same
+    # class as .html) and Apache per-directory config
+    # (.htaccess -- the inner-extension extraction maps the
+    # dotfile basename to ".htaccess") rode through unscanned;
+    # either is active content to a downstream web server.
+    ".shtml", ".htaccess",
 }
 
 # Active-content signatures that must never pass as a text file, however
@@ -327,6 +333,15 @@ _ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
 # before this check, so alt="onerror=x" stays allowed).
 _ACTIVE_HANDLER_RE = re.compile(
     r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on[a-z][a-z0-9]*\s*=")
+# Audit15 data-L6: <a ping="https://..."> makes the browser POST
+# a beacon to the ping target on click -- tracking / SSRF-shaped
+# active content with no handler or script. A ping= attribute
+# inside any tag is refused like a handler (quoted values are
+# stripped before this check, so alt="ping=x" and prose ping=
+# outside a tag stay allowed; a valueless ping attribute beacons
+# nowhere and stays allowed).
+_ACTIVE_PING_RE = re.compile(
+    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)ping\s*=")
 # Audit14 data-L2: browsers strip tab/CR/LF inside a URL scheme,
 # so java<TAB>script: (literal, or an entity tab after decoding)
 # still runs. Scheme words below allow those controls between
@@ -621,7 +636,16 @@ _FIELD_REMOTE_TARGET_RE = re.compile(
     re.IGNORECASE)
 _FORMULA_ACTIVE_FN_RE = re.compile(
     r"\b(?:DDE(?:AUTO)?|WEBSERVICE|RTD|CALL|REGISTER(?:\.ID)?"
-    r"|SQL\.REQUEST|INDIRECT)\s*\(", re.IGNORECASE)
+    r"|SQL\.REQUEST|INDIRECT|IMAGE|STOCKHISTORY|TRANSLATE)"
+    r"\s*\(", re.IGNORECASE)
+# Audit15 data-L1: IMAGE(url), STOCKHISTORY(...) and
+# TRANSLATE(...) fetch from the network / a remote service at
+# calc time, the same remote-fetch class as WEBSERVICE above
+# (including _xlfn. spellings, \b after the dot). The names in
+# quoted strings / structured references stay data: strings are
+# stripped before this regex and a bracketed column carries no
+# "(". A user function merely containing a name (MyImage() has
+# no word boundary before IMAGE) is untouched.
 # Audit14 data-M2: INDIRECT builds its reference from text at
 # calc time (INDIRECT("[Book.xlsx]Sheet!A1"), INDIRECT(A1) with
 # the external reference sitting in a cell), so no static scan
@@ -670,8 +694,16 @@ _PDF_COMMENT = rb"%[^\r\n]*+(?:\r\n|[\r\n]|$)"
 _PDF_SEP = rb"(?:[ \t\n\r\f\v]|" + _PDF_COMMENT + rb")"
 _PDF_SEP_STAR = _PDF_SEP + rb"*"
 _PDF_SEP_PLUS = _PDF_SEP + rb"+"
+# Audit15 data-L2: a FileAttachment annotation / filespec
+# carrying an /EF embedded-file dict is an embedded file even
+# without the catalog /EmbeddedFiles name tree, so both names
+# refuse like EmbeddedFiles (raw and hex-escaped spellings).
+# Fail-closed tradeoff: a producer naming an unrelated resource
+# /EF is refused too; ordinary page/link/form PDFs carry
+# neither name.
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
+    rb"FileAttachment|EF|"
     rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
     rb"Movie|Sound|Rendition|Hide|SetOCGState)"
     rb"(?![A-Za-z0-9])"
@@ -738,6 +770,7 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     _PDF_SLASH + rb"(?:"
     + b"|".join(_pdf_word_pattern(name) for name in (
         b"JavaScript", b"JS", b"Launch", b"RichMedia", b"AA",
+        b"FileAttachment", b"EF",
         b"SubmitForm", b"ImportData", b"ResetForm", b"GoToR",
         b"GoToE", b"GoTo3DView", b"XFA", b"Movie", b"Sound",
         b"Rendition", b"Hide", b"SetOCGState"))
@@ -1316,13 +1349,16 @@ def _text_has_active(window: str) -> bool:
         # in the decoded, compacted tag means it cannot match
         # either rule.
         if "on" in compact or "javascript" in compact \
-                or "vbscript" in compact or "data" in compact:
+                or "vbscript" in compact or "data" in compact \
+                or "ping" in compact:
             if _ACTIVE_ATTR_SCHEME_RE.search(compact):
                 return True
             # Event handlers count only outside quoted attribute
             # values: alt="onerror=x" is a caption, not a handler.
+            # Audit15 data-L6: ping= beacons judged the same way.
             unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', '""', tag)
-            if _ACTIVE_HANDLER_RE.search(unquoted):
+            if _ACTIVE_HANDLER_RE.search(unquoted) \
+                    or _ACTIVE_PING_RE.search(unquoted):
                 return True
         # Past this tag when it closed; past the scanned span
         # when it did not (unclosed/over-long), never backwards.
@@ -1380,7 +1416,8 @@ def _formula_has_active(content: str) -> bool:
             and "&" not in content and not any(
                 name in lowered for name in (
                     "dde", "webservice", "rtd", "call",
-                    "register", "sql.request", "indirect")):
+                    "register", "sql.request", "indirect",
+                    "image", "stockhistory", "translate")):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):

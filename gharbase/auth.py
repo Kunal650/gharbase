@@ -715,6 +715,22 @@ def verify_password(password: str, stored: str, *,
     return False
 
 
+def _valid_user_id(user_id: object) -> bool:
+    """Audit15 auth L1: a user id that can exist AND bind in SQLite.
+
+    ``users.id`` is an AUTOINCREMENT INTEGER (signed 64-bit), so a
+    parsed 30-digit id from ``/auth/users/<id>/deactivate`` overflowed
+    the SQLite bind (OverflowError -> HTTP 500) instead of simply
+    being no such user (404). Bool/str/float shapes are likewise not
+    user ids (True used to alias user 1 through the bind). Every
+    user-id entry point below judges this BEFORE binding; an invalid
+    id behaves exactly like an unknown one. Same shape as jobs.get.
+    """
+    return not isinstance(user_id, bool) \
+        and isinstance(user_id, int) \
+        and 1 <= user_id <= 2 ** 63 - 1
+
+
 def _token_hash(token: str) -> str:
     """SHA-256 hex digest under which a session/setup token is stored."""
     # Fuzz round 8 (Task 352): a lone-surrogate token (JSON body /
@@ -1334,6 +1350,8 @@ class AuthService:
             return user
 
     def get_user(self, user_id: int) -> Optional[dict]:
+        if not _valid_user_id(user_id):  # Audit15 L1: 404, never 500
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM users WHERE id = ?", (user_id,)
@@ -1361,6 +1379,8 @@ class AuthService:
         keys on deactivation; reactivation never revives sessions or
         keys (both are deleted/revoked, not suspended).
         """
+        if not _valid_user_id(user_id):  # Audit15 L1
+            return None
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
@@ -1731,6 +1751,8 @@ class AuthService:
         transaction (no commit here), so callers that must mint
         atomically with another write (MFA challenge consumption,
         Audit9 L4) can do both in one BEGIN IMMEDIATE."""
+        if not _valid_user_id(user_id):  # Audit15 L1: no such user
+            raise InvalidCredentials()
         row = self._conn.execute(
             "SELECT role, is_active FROM users WHERE id = ?", (user_id,)
         ).fetchone()
@@ -1816,7 +1838,8 @@ class AuthService:
         not counted, keeping the HTTP response shape)."""
         # Fuzz round 8 (Task 352): an absurd user_id (list/None/str)
         # crashed sqlite binding; it simply owns no sessions.
-        if isinstance(user_id, bool) or not isinstance(user_id, int):
+        # Audit15 L1: a huge int overflowed the bind the same way.
+        if not _valid_user_id(user_id):
             return 0
         with self._lock:
             cursor = self._conn.execute(
@@ -1877,6 +1900,8 @@ class AuthService:
     # -- TOTP MFA (Task 92) --------------------------------------------------
 
     def _mfa_row(self, user_id: int):
+        if not _valid_user_id(user_id):  # Audit15 L1
+            return None
         return self._conn.execute(
             "SELECT * FROM mfa_totp WHERE user_id = ?", (user_id,)
         ).fetchone()
@@ -1898,6 +1923,10 @@ class AuthService:
         """Enrolment state for the dashboard. Never carries the secret.
         An expired pending enrolment is purged here too (Audit3 L1),
         so status never advertises a dead activation path."""
+        if not _valid_user_id(user_id):  # Audit15 L1: no enrolment
+            return {"enabled": False, "pending": False,
+                    "pending_expires_at": None, "confirmed_at": None,
+                    "recovery_codes_remaining": 0}
         with self._lock:
             row = self._purge_expired_pending_locked(user_id, self._now())
             self._conn.commit()
@@ -2041,6 +2070,8 @@ class AuthService:
         Raises StepUpFailed (or RateLimited, Audit9 M2); returns
         the user row snapshot. Every caller is an in-session
         password proof, never login."""
+        if not _valid_user_id(user_id):  # Audit15 L1: no account
+            raise StepUpFailed()
         now = self._now()
         with self._lock:
             row = self._conn.execute(
@@ -2381,7 +2412,11 @@ class AuthService:
         enrolment, codes and challenges and revokes sessions; the
         password is never revealed or changed. Caller must authorise
         admin and audit-log loudly. False if nothing to reset."""
+        # Step-up first (unchanged); only then does an absurd target
+        # id (Audit15 L1) read as "nothing to reset", never overflow.
         self._verify_user_password(admin_id, admin_password)
+        if not _valid_user_id(user_id):
+            return False
         if admin_id == user_id:
             with self._lock:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3

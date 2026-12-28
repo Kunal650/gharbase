@@ -509,7 +509,14 @@ def _reject_constant(name: str) -> Any:
 
 
 def _finite_float(text: str) -> float:
-    value = float(text)
+    # Fuzz round 20: absurd shapes (None/list/bytes, 5000-digit
+    # text) raised raw TypeError; JSON numbers are bounded text.
+    if not isinstance(text, str) or len(text) > 64:
+        raise ValueError("non-finite JSON number")
+    try:
+        value = float(text)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("non-finite JSON number") from None
     if not math.isfinite(value):  # 1e999 -> inf (Audit6 data-M1)
         raise ValueError("non-finite JSON number")
     return value
@@ -548,6 +555,13 @@ def _json_depth_exceeded(value: Any) -> bool:
 
 def _coerce(col_type: str, value: Any, col_name: str) -> Any:
     """Validate a client value and return the SQLite-storable form."""
+    # Fuzz round 20: an absurd column name made every refusal
+    # message unbounded/unencodable; names in errors are bounded.
+    if not isinstance(col_name, str) or len(col_name) > 128:
+        col_name = repr(col_name).encode(
+            "utf-8", "replace").decode("utf-8")[:80]
+    if not isinstance(col_type, str) or len(col_type) > 64:
+        raise ValidationError("unknown column type")
     if col_type == "text":
         if not isinstance(value, str):
             raise ValidationError(f"column {col_name!r} expects text")
@@ -606,6 +620,10 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         if isinstance(value, datetime):
             dt = value
         elif isinstance(value, str):
+            # Merge v56 fix: fuzz20's "T" requirement broke the
+            # documented date-only (YYYY-MM-DD) and space-separator
+            # input forms; the regex already bounds the shape and
+            # fromisoformat below rejects impossible dates.
             if not _ISO_DATETIME_RE.match(value):
                 raise ValidationError(
                     f"column {col_name!r} expects an ISO-8601 datetime "
@@ -656,7 +674,7 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         if len(encoded) > MAX_JSON_LEN:
             raise ValidationError(f"column {col_name!r} JSON too large")
         return encoded
-    raise ValidationError(f"unknown column type {col_type!r}")  # unreachable
+    raise ValidationError("unknown column type")  # unreachable
 
 
 def _decode(col_type: str, value: Any) -> Any:
@@ -689,6 +707,19 @@ def _decode(col_type: str, value: Any) -> Any:
         if _SURROGATE_RE.search(value):
             raise ValidationError(
                 f"stored {col_type} value has invalid characters")
+        if col_type == "datetime":
+            # Fuzz round 20: a poisoned stored datetime
+            # ("9999-99-99") was emitted verbatim downstream.
+            # Stored form is the coerce() ISO shape with offset;
+            # anything else fails clean like other poisoned cells.
+            if "T" not in value or not _ISO_DATETIME_RE.match(value):
+                raise ValidationError(
+                    "stored datetime value is not ISO-8601")
+            try:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValidationError(
+                    "stored datetime value is not ISO-8601") from None
         return value
     if col_type in ("int", "reference"):
         if isinstance(value, bool) or not isinstance(value, int) \
@@ -706,7 +737,7 @@ def _decode(col_type: str, value: Any) -> Any:
         if not math.isfinite(number):
             raise ValidationError("stored real value is not finite")
         return number
-    raise ValidationError(f"unknown column type {col_type!r}")
+    raise ValidationError("unknown column type")
 
 
 # --------------------------------------------------------------------------

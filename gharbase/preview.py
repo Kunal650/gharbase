@@ -406,9 +406,21 @@ def preview_metadata(record, handle: BinaryIO) -> dict:
     ext = _safe_text(getattr(record, "extension", ""), 32).lower()
     size = _safe_size(record, handle)
     record_id = getattr(record, "id", None)
+    # Audit15 data-L4: FileRecord.id is a 32-hex string
+    # (secrets.token_hex(16)); the int-only check reported every
+    # real preview id as 0. A well-formed 32-hex id passes
+    # through, an int id keeps working, and anything else
+    # (poisoned/restored row) still reports 0, never raw.
+    if isinstance(record_id, str) and re.fullmatch(
+            r"[0-9a-fA-F]{32}", record_id):
+        safe_id = record_id
+    elif isinstance(record_id, int) \
+            and not isinstance(record_id, bool):
+        safe_id = record_id
+    else:
+        safe_id = 0
     base = {
-        "id": record_id if isinstance(record_id, int)
-        and not isinstance(record_id, bool) else 0,
+        "id": safe_id,
         "original_name": _safe_text(
             getattr(record, "original_name", "")),
         "extension": ext,

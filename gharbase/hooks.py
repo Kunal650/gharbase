@@ -24,9 +24,14 @@ Security rules (the whole point of this module):
   never undoes the row write. dispatch() itself never raises.
 - Per-hook order: events for one hook run serially in dispatch
   order (one FIFO worker per hook; different hooks run in
-  parallel up to ``max_concurrent``). A timed-out hook is the one
-  exception -- its zombie thread cannot be killed, so the next
-  event may start while the zombie still runs.
+  parallel up to ``max_concurrent``). Audit15 platform L4: a
+  timed-out hook's zombie thread cannot be killed, so -- like
+  jobs' retry-while-zombie exclusion -- the next event for the
+  SAME hook is recorded ``skipped_busy`` while that zombie is
+  alive instead of running concurrently with itself (completion
+  order could invert). Events are best-effort: skipped, not
+  queued behind a possibly-forever zombie; once the zombie
+  returns, later events run normally, still in dispatch order.
 - Timeout is a wall-time cap enforced by joining a daemon thread.
   A Python thread cannot be forcibly killed (same honest limit as
   jobs): a timed-out hook may keep running and may still produce
@@ -165,6 +170,10 @@ class HookRegistry:
                         "skipped_busy": 0, "skipped_recursion": 0,
                         "skipped_unregistered": 0, "queued": 0}
         self._zombies: set[threading.Thread] = set()
+        # Audit15 L4: per-hook zombie threads (by name, so a
+        # re-registered hook cannot run beside its predecessor's
+        # zombie either).
+        self._hook_zombies: dict[str, set[threading.Thread]] = {}
         self._max_concurrent = max_concurrent
         # Merge v15: one FIFO queue + worker per hook, so a hook
         # sees its events in dispatch order (created before
@@ -178,6 +187,11 @@ class HookRegistry:
     # -- registration (operator code only) ------------------------------
     @staticmethod
     def _materialise(value, cap: int, what: str) -> list:
+        # Fuzz round 20: an absurd cap (10**30) crashed islice raw;
+        # caps are small registration bounds, anything else refuses.
+        if isinstance(cap, bool) or not isinstance(cap, int) \
+                or not (0 <= cap <= 100000):
+            raise HookError(f"{what} cap sahi nahi hai")
         if isinstance(value, (str, bytes)):
             raise HookError(f"{what} must be a non-empty sequence")
         try:
@@ -468,7 +482,21 @@ class HookRegistry:
             raw = row.get("id")
         except Exception:
             return None
-        if raw is None or type(raw) in (str, int, float, bool):
+        if raw is None or type(raw) is bool:
+            return raw
+        if type(raw) is int:
+            # Fuzz round 20: a >4300-digit id crashed str() in the
+            # receipt/audit path; row ids are SQLite ints.
+            return raw if -(2 ** 63) <= raw <= 2 ** 63 - 1 else None
+        if type(raw) is float:
+            return raw if math.isfinite(raw) else None
+        if type(raw) is str:
+            if len(raw) > 512:
+                return None
+            try:
+                raw.encode("utf-8")
+            except UnicodeEncodeError:
+                return None
             return raw
         try:
             copied = copy.deepcopy(raw)
@@ -512,10 +540,24 @@ class HookRegistry:
             actor_text = str(actor or "")[:128]
         except Exception:  # Audit6 L3: hostile __str__ must not raise
             actor_text = ""
-        return {"event": event, "table": table, "row": payload_row,
+        # Fuzz round 20: surrogate actor text flowed unencodable
+        # into audit/JSON, and absurd table/event/depth labels were
+        # kept verbatim. Payload labels are bounded encodable text;
+        # a bad depth token fails closed at 1 (skipped_recursion).
+        actor_text = actor_text.encode(
+            "utf-8", "replace").decode("utf-8")
+        table_text = table if type(table) is str \
+            and len(table) <= 128 else ""
+        event_text = event if type(event) is str \
+            and len(event) <= 64 else ""
+        depth_value = depth if isinstance(depth, int) \
+            and not isinstance(depth, bool) \
+            and 0 <= depth <= 1000 else 1
+        return {"event": event_text, "table": table_text,
+                "row": payload_row,
                 "row_truncated": truncated,
                 "actor": actor_text,
-                "depth": depth,
+                "depth": depth_value,
                 "ts": time.time()}
 
     def _run_one(self, hook: _Hook, base: dict) -> dict:
@@ -523,6 +565,20 @@ class HookRegistry:
         result = self._result(hook, base, "ok")
         if getattr(self._local, "depth", 0) >= 1:
             result["status"] = "skipped_recursion"
+            return self._finish(result, started)
+        # Audit15 L4: never run a hook concurrently with its own
+        # timed-out zombie (jobs' zombie-retry exclusion, hooks
+        # edition). Skip-record; FIFO order is preserved because
+        # this worker is the hook's only dispatcher.
+        with self._lock:
+            alive = {t for t in self._hook_zombies.get(hook.name, ())
+                     if t.is_alive()}
+            if alive:
+                self._hook_zombies[hook.name] = alive
+            else:
+                self._hook_zombies.pop(hook.name, None)
+        if alive:
+            result["status"] = "skipped_busy"
             return self._finish(result, started)
         if not self._slots.acquire(blocking=False):
             result["status"] = "skipped_busy"
@@ -556,6 +612,8 @@ class HookRegistry:
             result["status"] = "timeout"
             with self._lock:
                 self._zombies.add(thread)
+                self._hook_zombies.setdefault(
+                    hook.name, set()).add(thread)
         elif "error_type" in outcome:
             result["status"] = "error"
             result["error_type"] = outcome["error_type"]

@@ -880,6 +880,10 @@ class SdkTestCase(unittest.TestCase):
             "ftp://127.0.0.1:8765", "http://", "example.com",
             "http://127.0.0.1:8765 ", "http://127.0.0.1\\@evil.example",
             "http://evil.example", "http://192.168.1.5:8765", "",
+            # Audit15 L5: port 0, underscore host, double dot,
+            # empty authority.
+            "https://example.com:0", "https://exa_mple.com",
+            "https://example.com..", "https:///example.com",
         ]
         for bad in bad_urls:
             with self.assertRaises(ValidationError) as ctx:
@@ -892,6 +896,10 @@ class SdkTestCase(unittest.TestCase):
             ("https://example.com", "https://example.com"),
             ("https://example.com/", "https://example.com"),
             ("http://127.0.0.1:8765///", "http://127.0.0.1:8765"),
+            # Audit15 L5: IDN punycoded like JS; single trailing
+            # dot stays accepted.
+            ("https://münchen.de", "https://xn--mnchen-3ya.de"),
+            ("https://example.com.", "https://example.com."),
         ]
         for given, expected in good:
             client = GharBaseClient(given)

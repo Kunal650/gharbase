@@ -148,6 +148,30 @@ def _parse_base_url(base_url):
         raise bad("host khali hai")
     if "%" in host:
         raise bad("host sahi nahi hai")
+    # Audit15 platform L5: nonsense shapes both SDKs accepted --
+    # port 0 (never connectable), underscore host (not a DNS
+    # name), trailing double dot. Refuse typed at construction.
+    if port == 0:
+        raise bad("port 0 nahi chalega")
+    if "_" in host:
+        raise bad("host me underscore nahi chalega")
+    if host.endswith(".."):
+        raise bad("host sahi nahi hai")
+    if not host.isascii():
+        # Audit15 L5: IDN origin punycoded like the JS SDK
+        # (münchen.de -> xn--mnchen-3ya.de) instead of keeping a
+        # verbatim origin that fails later at connect/header
+        # encoding. Stdlib idna codec; refusal stays typed.
+        trailing_dot = host.endswith(".")
+        labels = host.removesuffix(".").split(".")
+        try:
+            host = ".".join(
+                label.encode("idna").decode("ascii")
+                for label in labels)
+        except (UnicodeError, ValueError):
+            raise bad("host sahi nahi hai") from None
+        if trailing_dot:
+            host += "."
     if parsed.path.strip("/"):
         raise bad("path nahi chalega")
     if scheme == "http" and not _is_loopback_host(host):

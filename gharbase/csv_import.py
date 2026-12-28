@@ -830,16 +830,43 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
                     f"तारीख़ सीमा से बाहर है।") from None
         return dt.isoformat(timespec="seconds")
     if col_type == "json":
+        # Audit15 data-L5: duplicate object keys silently kept
+        # the last value, so preview/import could bless a cell
+        # whose meaning depends on the reader. Refuse typed
+        # (keys are compared after JSON string decoding, so
+        # an escaped spelling of the same key refuses too),
+        # at any nesting depth.
+        def _no_duplicate_keys(pairs):
+            obj = {}
+            for key, item in pairs:
+                if key in obj:
+                    raise ValueError(
+                        f"duplicate JSON key {key!r}")
+                obj[key] = item
+            return obj
+
         try:
             # Audit6 data-M1: bare json.loads accepts NaN/Infinity
             # (and 1e999 -> inf); stored, they poison every later
             # API response with invalid JSON. Reject all spellings.
             value = json.loads(
                 text,
+                object_pairs_hook=_no_duplicate_keys,
                 parse_constant=lambda name: (_ for _ in ()).throw(
                     ValueError(f"non-standard JSON constant {name}")),
                 parse_float=_finite_json_float)
-        except (ValueError, RecursionError):
+        except ValueError as exc:
+            if str(exc).startswith("duplicate JSON key"):
+                raise _CellError(
+                    f"{_shown(raw)} JSON has a duplicate key for "
+                    f"column {_shown(col_name)}.",
+                    f"{_shown(raw)} column {_shown(col_name)} के "
+                    f"लिए JSON में एक ही key दो बार है।") from None
+            raise _CellError(
+                f"{_shown(raw)} is not valid JSON for column {_shown(col_name)}.",
+                f"{_shown(raw)} column {_shown(col_name)} के लिए सही JSON "
+                f"नहीं है।") from None
+        except RecursionError:
             raise _CellError(
                 f"{_shown(raw)} is not valid JSON for column {_shown(col_name)}.",
                 f"{_shown(raw)} column {_shown(col_name)} के लिए सही JSON "

@@ -15,7 +15,8 @@ round 15 Wave 54 Task 420;
 round 16 Wave 55 Task 424;
 round 17 Wave 56 Task 428;
 round 18 Wave 57 Task 432;
-round 19 Wave 58 Task 436)
+round 19 Wave 58 Task 436;
+round 20 Wave 59 Task 440)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -807,6 +808,12 @@ SEEDS: dict[str, list[bytes]] = {
     "api_key_scope_hash": [b"admin", b"read", b"bad", b""],
     "app_disk_full_chain": [b"enospc", b"cycle", b"deep", b""],
     "realtime_cap_name": [b"ok", b"huge", b"bad-name", b""],
+    "scheduler_stored_names": [b"ok", b"poisoned", b"huge", b""],
+    "hooks_materialise_payload": [b"ok", b"huge-id", b"surrogate", b""],
+    "rate_decision_client_ip": [b"ok", b"xff", b"absurd", b""],
+    "jobs_backoff_enqueue_names": [b"ok", b"poisoned", b"huge", b""],
+    "table_coerce_decode_helpers": [b"ok", b"absurd", b"huge", b""],
+    "identity_canonical_ip": [b"ok", b"mapped", b"zone", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -5683,6 +5690,181 @@ def _target_realtime_cap_name(data: bytes) -> str:
     return "realtime-cap-name-ok"
 
 
+def _target_scheduler_stored_names(data: bytes) -> str:
+    from datetime import datetime, timezone
+    from gharbase.jobs import PersistentJobQueue
+    from gharbase.scheduler import (PersistentScheduler, SchedulerError,
+                                    _parse_stored)
+    now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+    if _parse_stored("2026-12-29T07:00:00+00:00", now) is None:
+        raise Crash("legit stored time refused")
+    for value in (None, 123, True, "9999-12-31T23:59:59+00:00",
+                  "1969-12-31T23:59:59+00:00", "x" * 1000, "\ud800"):
+        if _parse_stored(value, now) is not None:
+            raise Crash("absurd stored time armed")
+    if _parse_stored("2026-12-29T07:00:00+00:00", None) is not None:
+        raise Crash("absurd frame armed")
+    queue = PersistentJobQueue(":memory:")
+    try:
+        queue.register("job", lambda payload: None)
+        sched = PersistentScheduler(queue)
+        for name in (None, 123, ["x"], {"x": 1}, "a" * 100000,
+                     "\ud800"):
+            for call in (lambda n=name: sched.set_enabled(n, True),
+                         lambda n=name: sched.remove_schedule(n),
+                         lambda n=name: sched._check_common(n, "job")):
+                try:
+                    call()
+                except SchedulerError as exc:
+                    str(exc).encode("utf-8")
+                    if len(str(exc)) > 500:
+                        raise Crash("scheduler error unbounded")
+                else:
+                    raise Crash("absurd schedule name accepted")
+    finally:
+        queue.close()
+    return "scheduler-stored-checked"
+
+
+def _target_hooks_materialise_payload(data: bytes) -> str:
+    from gharbase.hooks import HookError, HookRegistry
+    if HookRegistry._materialise(["insert"], 64, "events") != ["insert"]:
+        raise Crash("legit materialise refused")
+    for cap in (None, "5", 1.5, True, -1, 10 ** 30):
+        try:
+            HookRegistry._materialise([1], cap, "events")
+        except HookError:
+            pass
+        else:
+            raise Crash("absurd materialise cap accepted")
+    if HookRegistry._copy_row_id({"id": 7}) != 7:
+        raise Crash("legit row id refused")
+    for raw in (10 ** 5000, "\ud800", float("nan"), float("inf"),
+                "x" * 100000):
+        if HookRegistry._copy_row_id({"id": raw}) is not None:
+            raise Crash("absurd row id kept")
+    payload = HookRegistry._event_payload(
+        "notes", "insert", {"id": 10 ** 5000, "x": "y" * 100000},
+        "\ud800" * 200, 10 ** 30)
+    if payload["row"] != {"id": None} or not payload["row_truncated"]:
+        raise Crash("oversize payload id not truncated clean")
+    payload["actor"].encode("utf-8")
+    if not isinstance(payload["depth"], int) \
+            or not (0 <= payload["depth"] <= 1000):
+        raise Crash("absurd payload depth kept")
+    payload = HookRegistry._event_payload(None, 123, {"id": 1}, None, "x")
+    if not isinstance(payload["table"], str) \
+            or not isinstance(payload["event"], str):
+        raise Crash("absurd payload labels kept")
+    return "hooks-materialise-checked"
+
+
+def _target_rate_decision_client_ip(data: bytes) -> str:
+    from gharbase.rate_limit import Decision, client_ip
+    good = Decision(False, 3, 0, 30, 1893456000.0).headers()
+    if good.get("Retry-After") != "30" \
+            or good.get("X-RateLimit-Limit") != "3":
+        raise Crash("legit decision headers changed")
+    for decision in (Decision(False, 10 ** 5000, -1, -5, float("inf")),
+                     Decision(False, "x", None, float("nan"),
+                              float("nan")),
+                     Decision(True, 3, 10 ** 5000, 0, -10 ** 30)):
+        headers = decision.headers()
+        for value in headers.values():
+            if not isinstance(value, str) or len(value) > 32 \
+                    or not value.lstrip("-").isdigit():
+                raise Crash("absurd decision header emitted")
+        if int(headers.get("Retry-After", "0")) < 0:
+            raise Crash("negative Retry-After emitted")
+    if client_ip("127.0.0.1", "203.0.113.9", trusted_proxy=True) \
+            != "203.0.113.9":
+        raise Crash("legit forwarded ip refused")
+    huge_xff = ",".join(["203.0.113.9"] * 10000)
+    if client_ip("127.0.0.1", huge_xff, trusted_proxy=True) \
+            != "127.0.0.1":
+        raise Crash("unbounded forwarded list trusted")
+    return "rate-decision-checked"
+
+
+def _target_jobs_backoff_enqueue_names(data: bytes) -> str:
+    from gharbase.jobs import JobError, PersistentJobQueue
+    queue = PersistentJobQueue(":memory:")
+    try:
+        queue.register("job", lambda payload: None)
+        if not (0 < queue._backoff(1) <= queue._backoff(3)):
+            raise Crash("legit backoff changed")
+        for attempts in (None, "x", 1.5, True, float("nan"), -5,
+                         10 ** 30):
+            value = queue._backoff(attempts)
+            if not isinstance(value, (int, float)) \
+                    or not (0 < value <= 86400):
+                raise Crash("absurd backoff not fail-safe bounded")
+        for name in (None, 123, ["job"], "j" * 100000, "\ud800"):
+            try:
+                queue.enqueue(name, {})
+            except JobError as exc:
+                str(exc).encode("utf-8")
+                if len(str(exc)) > 500:
+                    raise Crash("enqueue error unbounded")
+            else:
+                raise Crash("absurd job name enqueued")
+    finally:
+        queue.close()
+    return "jobs-backoff-checked"
+
+
+def _target_table_coerce_decode_helpers(data: bytes) -> str:
+    from gharbase.table_api import (ValidationError, _coerce, _decode,
+                                    _finite_float)
+    if _coerce("int", 7, "qty") != 7 or _decode("int", 7) != 7:
+        raise Crash("legit coerce/decode refused")
+    if _finite_float("1.5") != 1.5:
+        raise Crash("legit finite float refused")
+    for value in (None, "x", "1e999", b"1.5", ["1.5"], "9" * 5000):
+        try:
+            _finite_float(value)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd finite float accepted")
+    for value in ("9999-99-99", "x", "2026-13-01T00:00:00+00:00",
+                  "2026-01-01", 123):
+        try:
+            _decode("datetime", value)
+        except ValidationError:
+            pass
+        else:
+            raise Crash("absurd stored datetime emitted")
+    stored = _coerce("datetime", "2026-01-01T07:00:00Z", "at")
+    if _decode("datetime", stored) != stored:
+        raise Crash("legit stored datetime refused")
+    try:
+        _coerce("int", "x", "c" * 100000)
+    except ValidationError as exc:
+        if len(str(exc)) > 500:
+            raise Crash("coerce error unbounded")
+    else:
+        raise Crash("absurd coerce accepted")
+    return "table-coerce-checked"
+
+
+def _target_identity_canonical_ip(data: bytes) -> str:
+    from gharbase.identity import canonical_ip
+    if canonical_ip("127.0.0.1") != "127.0.0.1":
+        raise Crash("legit ip refused")
+    if canonical_ip("::ffff:198.51.100.7") != "198.51.100.7":
+        raise Crash("mapped ip not folded")
+    if canonical_ip("unknown") != "unknown":
+        raise Crash("sane label refused")
+    if canonical_ip("fe80::1%eth0") != canonical_ip("fe80::1%eth1"):
+        raise Crash("zone id split the bucket")
+    for value in ("010.0.0.1", "0177.0.0.1", "999.1.1.1",
+                  "1.2.3.4.5", "::ffff:999.1.1.1", "fe80::1%"):
+        if canonical_ip(value) != "":
+            raise Crash("ip-shaped garbage kept as bucket")
+    return "identity-ip-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -6159,6 +6341,24 @@ def _build_targets(names):
     if "realtime_cap_name" in names:
         targets["realtime_cap_name"] = (
             _target_realtime_cap_name, ())
+    if "scheduler_stored_names" in names:
+        targets["scheduler_stored_names"] = (
+            _target_scheduler_stored_names, ())
+    if "hooks_materialise_payload" in names:
+        targets["hooks_materialise_payload"] = (
+            _target_hooks_materialise_payload, ())
+    if "rate_decision_client_ip" in names:
+        targets["rate_decision_client_ip"] = (
+            _target_rate_decision_client_ip, ())
+    if "jobs_backoff_enqueue_names" in names:
+        targets["jobs_backoff_enqueue_names"] = (
+            _target_jobs_backoff_enqueue_names, ())
+    if "table_coerce_decode_helpers" in names:
+        targets["table_coerce_decode_helpers"] = (
+            _target_table_coerce_decode_helpers, ())
+    if "identity_canonical_ip" in names:
+        targets["identity_canonical_ip"] = (
+            _target_identity_canonical_ip, ())
     return targets, closers
 
 

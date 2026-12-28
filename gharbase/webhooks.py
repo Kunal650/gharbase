@@ -430,7 +430,10 @@ def validate_webhook_url(url) -> ParsedUrl:
         raise WebhookError(
             "Webhook URL https:// se shuru hona chahiye.",
             code="webhook_invalid_url")
-    if parts.username or parts.password:
+    # Audit15 platform L6: empty userinfo (https://@host/x) has
+    # username == "" (falsy) and slipped the no-userinfo rule;
+    # any "@" in the authority is userinfo, empty or not.
+    if "@" in parts.netloc or parts.username or parts.password:
         raise WebhookError(
             "Webhook URL me username/password nahi chalega.",
             code="webhook_invalid_url")
@@ -465,6 +468,15 @@ def validate_webhook_url(url) -> ParsedUrl:
         ip = ipaddress.ip_address(host_raw)
     except ValueError:
         ip = None
+    # Audit15 platform L6: a bracketed host that is not an IP
+    # literal is an IPvFuture literal ([v1.fe80::]) -- urlsplit
+    # hands it back as a "hostname" that can never resolve and
+    # gets bracketed again in display/Host. Refuse at validate
+    # time; likewise any colon-bearing unbracketed host.
+    if ip is None and (":" in host_raw
+                       or parts.netloc.startswith("[")):
+        raise WebhookError("Webhook host sahi nahi hai.",
+                           code="webhook_invalid_url")
     if ip is not None:
         if not is_public_ip(host_raw):
             raise WebhookError(

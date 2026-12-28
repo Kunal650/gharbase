@@ -77,9 +77,21 @@ def canonical_ip(value) -> str:
     if len(text) > 64 or any(
             ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in text):
         return ""
+    # Fuzz round 20 (Task 440): a zone id ("%eth0") split one
+    # client into per-interface buckets, and IP-shaped garbage
+    # ("010.0.0.1" leading-zero, "999.1.1.1") passed through as a
+    # distinct label bucket. Zone is interface, not identity:
+    # fold it away. IP-shaped text that does not parse is no-IP
+    # (""); only non-IP labels like "unknown" pass through.
+    base, sep, zone = text.partition("%")
+    if sep and (not zone or len(zone) > 32):
+        return ""
     try:
-        parsed = ipaddress.ip_address(text)
+        parsed = ipaddress.ip_address(base if sep else text)
     except ValueError:
+        if re.fullmatch(r"[0-9A-Fa-f:.%]+", text) and \
+                ("." in text or ":" in text):
+            return ""
         return text
     mapped = getattr(parsed, "ipv4_mapped", None)
     if mapped is not None:

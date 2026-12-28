@@ -199,14 +199,36 @@ class Decision:
         return 200 if self.allowed else 429
 
     def headers(self) -> dict[str, str]:
-        """Headers for the HTTP layer. Retry-After only on a 429."""
+        """Headers for the HTTP layer. Retry-After only on a 429.
+
+        Fuzz round 20 (Task 440): a poisoned Decision (inf/NaN
+        reset, >4300-digit limit, negative retry) crashed headers()
+        raw or emitted a negative Retry-After. Header values are
+        bounded non-negative ints; absurd fields clamp, never raise
+        into the HTTP layer."""
+        def _bounded(value, cap):
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or value != value:
+                return 0
+            if value <= 0:
+                return 0
+            return cap if value > cap else int(value)
         h = {
-            "X-RateLimit-Limit": str(self.limit),
-            "X-RateLimit-Remaining": str(self.remaining),
-            "X-RateLimit-Reset": str(int(math.ceil(self.reset_at))),
+            "X-RateLimit-Limit": str(_bounded(self.limit, 10 ** 9)),
+            "X-RateLimit-Remaining": str(
+                _bounded(self.remaining, 10 ** 9)),
+            "X-RateLimit-Reset": str(
+                _bounded(math.ceil(self.reset_at)
+                         if isinstance(self.reset_at, (int, float))
+                         and not isinstance(self.reset_at, bool)
+                         and self.reset_at == self.reset_at
+                         and abs(self.reset_at) != float("inf")
+                         else 0, 4102444800)),
         }
         if not self.allowed:
-            h["Retry-After"] = str(self.retry_after_seconds)
+            h["Retry-After"] = str(
+                _bounded(self.retry_after_seconds, 31622400))
         return h
 
 
@@ -279,8 +301,14 @@ def client_ip(remote_addr: str, x_forwarded_for: Optional[str] = None,
     except ValueError:
         peer_is_loopback = False
     if trusted_proxy and peer_is_loopback \
-            and isinstance(x_forwarded_for, str) and x_forwarded_for:
+            and isinstance(x_forwarded_for, str) and x_forwarded_for \
+            and len(x_forwarded_for) <= 4096:
+        # Fuzz round 20: an unbounded forwarded list was split and
+        # parsed entry by entry (100k entries ~1s); a real proxy
+        # chain is a handful of hops. Oversized = trust none.
         entries = [e.strip() for e in x_forwarded_for.split(",")]
+        if len(entries) > 32:
+            return canonical_ip(remote_addr)
         try:
             parsed = [canonical_ip(str(ipaddress.ip_address(e)))
                       for e in entries]

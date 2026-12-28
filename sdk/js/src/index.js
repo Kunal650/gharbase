@@ -406,6 +406,10 @@ function parseBaseUrl(baseUrl) {
   if (baseUrl.includes("?") || baseUrl.includes("#")) {
     throw bad("query/fragment nahi chalega");
   }
+  // Audit15 platform L5: require the literal scheme:// form --
+  // new URL() silently repairs "https:///example.com" and
+  // "https:example.com" into a host the Python SDK refuses.
+  if (!/^https?:\/\/[^/]/i.test(baseUrl)) throw bad("scheme:// chahiye");
   let url;
   try { url = new URL(baseUrl); } catch { throw bad("URL parse nahi hua"); }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -419,6 +423,15 @@ function parseBaseUrl(baseUrl) {
   if (!/^\/*$/.test(url.pathname)) {
     throw bad("path nahi chalega");
   }
+  // Audit15 platform L5: port 0 (never connectable), underscore
+  // host (not a DNS name) and trailing double dot are refused
+  // typed at construction, matching the Python SDK. (IDN hosts
+  // are already punycoded by new URL().)
+  if (url.port === "0") throw bad("port 0 nahi chalega");
+  if (url.hostname.includes("_")) {
+    throw bad("host me underscore nahi chalega");
+  }
+  if (url.hostname.endsWith("..")) throw bad("host sahi nahi hai");
   const scheme = url.protocol.slice(0, -1);
   if (scheme === "http" && !isLoopbackHost(url.hostname)) {
     throw new ValidationError(

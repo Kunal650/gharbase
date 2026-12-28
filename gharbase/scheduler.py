@@ -64,17 +64,35 @@ class SchedulerError(ValueError):
     pass
 
 
+def _short_name(value) -> str:
+    """Bounded encodable repr for error messages (fuzz round 20:
+    a 100k-char or surrogate name made the refusal itself huge /
+    unencodable)."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = "<unprintable>"
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 def _parse_stored(value: Optional[str], frame: datetime) -> Optional[datetime]:
     """Parse a stored ISO datetime, aligning naive/aware with the
     tick's frame by wall time (never raises on a tz-kind mismatch)."""
     # Fuzz round 10: a poisoned stored value (non-str, bad ISO,
     # absurd offset) raised raw TypeError/ValueError out of tick
     # helpers; unparseable stored times read as "not armed".
-    if not isinstance(value, str) or len(value) > 64:
+    if not isinstance(value, str) or len(value) > 64 \
+            or not isinstance(frame, datetime):
         return None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
+        return None
+    # Fuzz round 20: a poisoned year-9999 (or pre-1970) next_run
+    # armed a schedule that effectively never fires and poisoned
+    # tick arithmetic; stored times outside 1970..2100 read as
+    # "not armed" like other unparseable values.
+    if not (1970 <= parsed.year <= 2100):
         return None
     if (parsed.tzinfo is None) != (frame.tzinfo is None):
         parsed = parsed.replace(tzinfo=frame.tzinfo)
@@ -99,10 +117,12 @@ class PersistentScheduler:
     def _check_common(self, name: str, job_name: str) -> None:
         # Audit8 L8: non-str name hit the regex as a raw TypeError.
         if not isinstance(name, str) or not _NAME_RE.match(name):
-            raise SchedulerError(f"invalid schedule name {name!r}")
+            raise SchedulerError(
+                f"invalid schedule name {_short_name(name)}")
         if job_name not in self._queue.registered_names():
             raise SchedulerError(
-                f"job {job_name!r} is not admin-registered; refusing to schedule"
+                f"job {_short_name(job_name)} is not "
+                "admin-registered; refusing to schedule"
             )
 
     def _validate_payload(self, payload: Optional[dict]) -> str:
@@ -282,6 +302,12 @@ class PersistentScheduler:
         # Audit8 L8: a truthy string silently enabled the schedule.
         if not isinstance(enabled, bool):
             raise SchedulerError("enabled must be a bool")
+        # Fuzz round 20: a list/dict name hit sqlite binding raw
+        # (ProgrammingError); names are bounded text or refused.
+        if not isinstance(name, str) or len(name) > 128 \
+                or any(0xD800 <= ord(c) <= 0xDFFF for c in name):
+            raise SchedulerError(
+                f"unknown schedule {_short_name(name)}")
         queue = self._queue
         with queue._lock:
             queue._ensure_open()
@@ -289,16 +315,22 @@ class PersistentScheduler:
                 "UPDATE schedules SET enabled=? WHERE name=?",
                 (1 if enabled else 0, name))
             if cur.rowcount == 0:
-                raise SchedulerError(f"unknown schedule {name!r}")
+                raise SchedulerError(
+                    f"unknown schedule {_short_name(name)}")
 
     def remove_schedule(self, name: str) -> None:
+        if not isinstance(name, str) or len(name) > 128 \
+                or any(0xD800 <= ord(c) <= 0xDFFF for c in name):
+            raise SchedulerError(
+                f"unknown schedule {_short_name(name)}")
         queue = self._queue
         with queue._lock:
             queue._ensure_open()
             cur = queue._conn.execute(
                 "DELETE FROM schedules WHERE name=?", (name,))
             if cur.rowcount == 0:
-                raise SchedulerError(f"unknown schedule {name!r}")
+                raise SchedulerError(
+                    f"unknown schedule {_short_name(name)}")
 
     def list_schedules(self, *, include_payload: bool = False) -> list[dict]:
         """Audit2 Low 8: payloads redacted by default, like jobs

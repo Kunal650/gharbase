@@ -6013,6 +6013,32 @@ def _make_handler(app: GharBaseApp):
                                      "never_expires": bool(_never),
                                      "long_lived": bool(_long_lived),
                                      "high_rate": bool(_high_rate)})
+                    # Audit15 L1 (same shape, other entry point): an
+                    # admin minting for a 30-digit owner_id reached
+                    # create_key's owner-exists check, whose int()
+                    # bind overflowed SQLite (500). A digit owner
+                    # past the signed-64-bit user-id range is simply
+                    # no existing user -- the same 400 create_key
+                    # gives a merely-unknown owner. Judged AFTER the
+                    # step-up above, and admin-only (a member's
+                    # cross-owner mint already refuses 403 inside
+                    # create_key before that check), so no refusal
+                    # shape or ordering changes.
+                    _owner_raw = kwargs.get("owner_id")
+                    if user["role"] == "admin" and isinstance(
+                            _owner_raw, str):
+                        _owner_digits = _owner_raw.strip()
+                        if _owner_digits.isascii() \
+                                and _owner_digits.isdigit():
+                            _owner_canon = _owner_digits.lstrip("0")
+                            if len(_owner_canon) > 19 or (
+                                    len(_owner_canon) == 19
+                                    and _owner_canon
+                                    > "9223372036854775807"):
+                                raise _err(
+                                    400, "validation",
+                                    "owner_id must be an existing "
+                                    "active user")
                     created = app.api_keys.create_key(
                         KeyActor(user_id=str(user["id"]),
                                  is_admin=user["role"] == "admin"),

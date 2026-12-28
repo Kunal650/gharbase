@@ -5,7 +5,11 @@ Operator khud destination folder chunta hai (CLI --to). Tool:
 - copy ke baad SHA-256 hash mila kar verify karta hai — hash na mile to
   aadhi copy hata kar Hindi me saaf failure deta hai;
 - destination me retention: sirf gharbase-backup-*.zip/.gbenc naam wali
-  purani copies me se naye N rakhta hai, baaki files ko haath nahi lagata;
+  purani copies me se naye N rakhta hai, baaki files ko haath nahi lagata.
+  Audit15 L7: source ka naam pattern se na mile (my-backup.zip) to copy
+  gharbase-backup-<source-mtime-stamp>.zip/.gbenc naam se jaati hai,
+  taaki woh bhi keep-N me gini aur prune ho -- manual-naam copies
+  retention se bahar badhti nahi rehti;
 - symlink care: source/destination ke kisi bhi parent component mein
   symlink ho to bhi mana (Audit6 L8) — copy chupke se kahin aur
   nahi jayegi; asli raasta dijiye;
@@ -146,8 +150,24 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
 
     src_resolved = src.resolve()
     dest_resolved = dest.resolve()
-    final = dest_resolved / src.name
-    if final == src_resolved:
+    # Audit15 platform L7: a non-pattern source name (my-backup.zip)
+    # used to land under that name and escape keep-N retention
+    # forever (never counted, never pruned). Land it under the
+    # canonical pattern instead, stamped with the source mtime
+    # (capped at now, so a future-dated source cannot mint a
+    # future-dated copy retention then refuses to prune; the
+    # stamp is deterministic, so re-copying the same unchanged
+    # source is already_present, not a fresh duplicate).
+    if _COPY_NAME_RE.match(src.name):
+        dest_name = src.name
+    else:
+        stamp_at = min(src_resolved.stat().st_mtime,
+                       datetime.now(timezone.utc).timestamp())
+        stamp = datetime.fromtimestamp(
+            stamp_at, timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        dest_name = f"gharbase-backup-{stamp}{src.suffix.lower()}"
+    final = dest_resolved / dest_name
+    if final == src_resolved or dest_resolved == src_resolved.parent:
         raise BackupCopyError(
             "दूसरा folder वही है जहाँ backup पहले से है — copy का "
             "कोई मतलब नहीं। USB या दूसरी disk का folder चुनिए।",
@@ -180,7 +200,7 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
                     f"tightened: {exc}") from exc
         else:
             raise BackupCopyError(
-                f"दूसरे folder में '{src.name}' नाम की अलग file "
+                f"दूसरे folder में '{dest_name}' नाम की अलग file "
                 "पहले से है — उसे मिटाकर ऊपर नहीं लिखा जाएगा। "
                 "नाम बदलिए या वह file हटाकर फिर कोशिश कीजिए। "
                 "असली backup सुरक्षित है।",
@@ -219,7 +239,7 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
                     already = True
                 else:
                     raise BackupCopyError(
-                        f"Dusre folder mein '{src.name}' naam ki "
+                        f"Dusre folder mein '{dest_name}' naam ki "
                         "alag file aa gayi hai — use mitakar upar "
                         "nahi likha gaya. Asli backup surakshit hai.",
                         "A different file appeared at destination; "

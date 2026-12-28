@@ -224,6 +224,15 @@ _SNAPSHOT_COLS_DEAD_WITH_PAYLOAD = \
     _SNAPSHOT_COLS_DEAD + ", payload_json, result_json"
 
 
+def _short_job_name(value) -> str:
+    """Bounded encodable repr for errors (fuzz round 20)."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = "<unprintable>"
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 class JobError(ValueError):
     """Invalid registration/enqueue, a cap was exceeded, or the
     database is already owned by a live process."""
@@ -645,12 +654,16 @@ class PersistentJobQueue:
                 "to the scheduler)")
         # Audit6 L12: unhashable name raised raw TypeError.
         if not isinstance(name, str):
-            raise JobError(f"unknown job {name!r}: not admin-registered")
+            raise JobError(
+                f"unknown job {_short_job_name(name)}: "
+                "not admin-registered")
         with self._lock:
             self._ensure_open()
             reg = self._registry.get(name)
             if reg is None:
-                raise JobError(f"unknown job {name!r}: not admin-registered")
+                raise JobError(
+                f"unknown job {_short_job_name(name)}: "
+                "not admin-registered")
             retries = reg.max_retries if max_retries is None else max_retries
             # Audit5 M3: a per-enqueue override may only lower the
             # registered retry cap, never raise it — the registered
@@ -661,7 +674,8 @@ class PersistentJobQueue:
                     or not (0 <= retries <= reg.max_retries):
                 raise JobError(
                     f"max_retries must be an int in "
-                    f"[0, {reg.max_retries}] (registered cap for {name!r})")
+                    f"[0, {reg.max_retries}] (registered cap for "
+                    f"{_short_job_name(name)})")
             now = self._clock()
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -874,7 +888,13 @@ class PersistentJobQueue:
         # attempts is 1-based count of failures so far: base, 2*base, 4*base...
         # Exponent clamped (Audit5 M3): a poisoned attempts value must
         # never make this raise OverflowError or wait forever.
-        exponent = max(0, min(int(attempts) - 1, 62))
+        # Fuzz round 20: a poisoned attempts value ("x", NaN, bool)
+        # raised raw ValueError out of process_due; absurd attempts
+        # fail safe at the cap, never crash the worker loop.
+        if isinstance(attempts, bool) \
+                or not isinstance(attempts, int):
+            return float(self._backoff_cap)
+        exponent = max(0, min(attempts - 1, 62))
         return min(self._backoff_cap, self._backoff_base * (2 ** exponent))
 
     def _run_with_timeout(self, func: JobFunc, payload: dict,

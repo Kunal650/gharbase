@@ -77,7 +77,14 @@ def _normalise_hostname(name: str) -> str | None:
     """Lowercase + IDNA-normalise a hostname, or None if invalid."""
     if not isinstance(name, str):  # fuzz round 12: never AttributeError
         return None
-    name = name.strip().rstrip(".").lower()
+    name = name.strip().lower()
+    # Audit15 platform L6: one trailing dot is the FQDN root and
+    # stays allowed; a double trailing dot (example.com..) is a
+    # Host no browser/proxy sends for that origin and must not
+    # be stripped wholesale into an allowlist match.
+    if name.endswith(".."):
+        return None
+    name = name.removesuffix(".")
     if not name or len(name) > 253:
         return None
     # IP literal (v4 or v6 without brackets)?
