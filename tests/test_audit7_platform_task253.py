@@ -247,9 +247,11 @@ class M6RateLimitTest(unittest.TestCase):
                                 cookie, csrf)
         self.assertEqual(status, 429, parsed)
 
-        # Jobs enqueue likewise.
+        # Jobs enqueue likewise (Audit12 L11: step-up required;
+        # the second call is rate-limited before step-up).
         status, _, parsed = req(
-            "POST", "/api/v1/jobs/sessions.cleanup", {}, cookie, csrf)
+            "POST", "/api/v1/jobs/sessions.cleanup",
+            {"admin_password": "Tr7!kQ9mzW2xLp8s"}, cookie, csrf)
         self.assertEqual(status, 202, parsed)
         status, _, parsed = req(
             "POST", "/api/v1/jobs/sessions.cleanup", {}, cookie, csrf)

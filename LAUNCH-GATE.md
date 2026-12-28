@@ -226,8 +226,15 @@ branches (Audit12 Medium fixes Tasks 381-382, final re-audit,
 Hindi guides 81-84, browser QA14, load v17) into this
 canonical v45 tree, appended Wave 48 PASS 381-386 (Tasks 379
 and 380 uncounted, no PASS entries), and synced ledger/board
-to 300/10,000 with Blocked: 1. Audit12 Mediums are fixed here;
-the 18 Lows are still open.
+to 300/10,000 with Blocked: 1. Audit12 Mediums were fixed there;
+the 18 Lows were still open.
+Task 395 (Wave 50, uncounted routine merge) merged the Wave 49
+branches (Audit12 Lows Task 389, Hindi guides 85-88, browser
+QA15, load v18, fuzzing round 11, 4-template batch to 78
+templates) into this canonical v46 tree, appended Wave 49 PASS
+389-394 (Tasks 387 and 388 uncounted, no PASS entries), and
+synced ledger/board to 306/10,000 with Blocked: 1. Audit12 is
+fully fixed here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -316,8 +323,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (300/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 387; Task 100
+- [x] Board block matches the ledger+books (306/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 395; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

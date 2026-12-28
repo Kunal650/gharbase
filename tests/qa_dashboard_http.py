@@ -540,7 +540,8 @@ def main():
               and d["zombie_count"] == 0, d)
         check("schedules omit payload",
               all("payload" not in x for x in d["schedules"]), d["schedules"])
-        s, _, p, _ = c.req("POST", "/api/v1/jobs/sessions.cleanup", {})
+        s, _, p, _ = c.req("POST", "/api/v1/jobs/sessions.cleanup",
+                       {"admin_password": PASSWORD})  # Audit12 L11
         check("enqueue registered job 202", s == 202 and p["data"]["job_id"], (s, p))
         job_id = p["data"]["job_id"]
         s, _, p, _ = c.req("GET", f"/api/v1/jobs/{job_id}")

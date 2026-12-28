@@ -24,7 +24,7 @@ Audit12 canonical v42 पर चली और **0 Critical ·
 ## हालत और नियम
 
 - Medium इलाज Wave 48 Tasks 381–382 में बना और
-  canonical v45 में है। 18 Low अभी खुले हैं।
+  canonical v45 में है। 18 Low का इलाज Task 389 में हुआ और canonical v46 में है — Audit12 पूरी बंद है।
 - पिछली जाँचों (Audit1–11) की कमी दोबारा नहीं गिनी
   गई; Audit11 पूरा canonical में बंद है (guide 73)।
 - कोई सुरक्षा guarantee नहीं। Launch gate 17/24 पर

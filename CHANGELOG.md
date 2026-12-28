@@ -22,6 +22,108 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 49 — Templates batch 16 (Task 394, 2026-12-28)
+
+### Added
+- Four India-shaped templates (78 total): kite-shop,
+  soap-shop-safe, towel-shop, rope-shop. Each
+  has categories (member-read), a public item/price list,
+  admin-only suppliers (phone only there), stock, orders by code
+  and daily counter totals, with restrict relations, integer
+  paise, fake-labelled seed and a Hindi guide. No customer
+  table and no customer name/phone/address, child/event/guest,
+  health/allergy/skin, household or body-measurement record by
+  design; orders are identified by code only.
+
+## Wave 49 — Fuzzing round 11 (Task 393, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (http_parse, schedule_summary,
+  api_key_lifecycle, auth_config_policy, task_ledger_fold,
+  sdk_client_parse); first run 895 crashes / 1,200. Typed/fail-closed
+  fixes: huge/non-string Content-Length and plain-digit-only int
+  query/row-id parsing, If-None-Match shape, report-schedule
+  `daily_at` type, poisoned backup-manifest summary, API-key
+  expiry/ttl/prune/list-offset bounds and poisoned-expiry
+  fail-closed, AuthConfig tunable shape checks, ledger fold/counts
+  absurd containers (incl. missing `entry_id` KeyError), and Python
+  SDK retry/timeout/id/filename/cookie-path absurd shapes. No check
+  weakened; int query/row-id spellings like `1_0`/`+5`/`-3` are now
+  refused like Content-Length already was.
+
+## Wave 49 — Load v18 milestone (Task 392, 2026-12-28)
+
+### Added
+- Load v18 on canonical v44 (`tools/load-v18/`): 2,395
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search totals, scan budget, quota race
+  (50x201 + 200x413), extended step-up and lockout
+  (10x401 + 40x429) exact; fuzz10 preview metadata 20/20
+  and table-coerce refusals 20/20 under load.
+
+## Wave 49 — Browser QA15 (Task 391, 2026-12-28)
+
+### Added
+- Browser QA15 (`tools/browser-qa/qa_browser15.py` +
+  REPORT-task391.md): 24/24 on canonical v44 — Audit12
+  recorded in the rendered ledger, file preview panel,
+  typed-table valid row plus absurd-value refusals at the
+  API layer, board 294, mobile 390px. No product bug found.
+
+## Wave 49 — Hindi guides 85-88 (Task 390, 2026-12-28)
+
+### Added
+- Hindi guides 85-88: Audit12 fix status (6 Mediums
+  canonical since v45, 18 Lows canonical in v46 — Audit12
+  fully fixed in canonical), SDK CI Ruby IPv6 loopback fix
+  canonical since v43 with green-CI compile proof still
+  owed, templates 74 canonical in v44 and 78 in v46 with
+  the same no-customer-data rule, and pilot status (not
+  started, users 0, no outreach). Index rows 85-88 unioned
+  after 81-84 at merge; **88 Hindi guides**.
+
+## Wave 49 — Audit12 Lows 18/18 (Task 389, 2026-12-28)
+
+### Security
+- Merged into canonical v46 at Task 395; with the Mediums
+  canonical since v45, Audit12 is fully fixed in canonical.
+  Auth L1–L11: weak-password
+  setup attempts no longer burn the signup bucket; denied
+  API-key exports no longer burn the owner's session export
+  bucket; recovery-code regeneration evicts other sessions and
+  pending MFA challenges; pending MFA enrolment dies on password
+  change/deactivation; password policy folds leet/digit-tail
+  common variants and refuses control/format characters
+  (ZWJ/ZWNJ exempt); passwords NFC-normalised at hash/verify
+  with legacy exact-spelling fallback + migration rehash;
+  member can rotate own admin-scoped key with scopes preserved
+  (no widening); failing API-key audit hook no longer orphans
+  or double-lives keys; malformed-email logins throttled in the
+  library; SMTP/OTP-secret/API-key-verify/RateLimiter typed
+  validation; jobs deliver/prune/cleanup kinds need step-up and
+  the password never rides into the job payload.
+- Data L1–L6: unique-but-not-indexed columns scan-exempt only
+  for eq/in/is_null (range/sort charge unless indexed);
+  txt/md/csv formula scans share one lead-junk class;
+  bidi/zero-width spoofing characters stripped from
+  display/download filenames and refused in zip entry names
+  and CSV headers (ZWNJ/ZWJ kept); CSV preview rejects
+  lone-surrogate JSON cells matching import; CSV delimiter
+  detection quotes only at cell start over the first logical
+  header record; PDF active-content scan matches hex-escaped
+  markers with an escape-tolerant regex instead of per-`#XX`
+  Python normalisation (refusals preserved).
+- Platform L1: the secret scanner's joined re-scan also runs
+  on comment-stripped variants (block comments under
+  first-close and nested readings; `//`/`#` line comments in
+  token-glued or quoted-concatenation position) in addition to
+  the original text, so comment-split secrets no longer scan
+  clean and secrets inside comments still block.
+- New regression suites: `test_audit12_auth_lows_task389`
+  (23 tests), `test_audit12_data_lows_task389` (20),
+  `test_audit12_platform_lows_task389` (14). Audit12 Mediums
+  are separate branch work (Tasks 381–382), not in this tree.
+
 ## Wave 48 — Load v17 milestone (Task 386, 2026-12-28)
 
 ### Added

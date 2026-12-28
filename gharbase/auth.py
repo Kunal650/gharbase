@@ -44,7 +44,13 @@ wave1/task05-security.md (section 3.1-3.3, 3.7):
   without burning scrypt.
 - Password policy for non-experts: minimum 10 characters, paste and long
   Hindi/Hinglish passphrases allowed, no forced symbol/rotation rules;
-  common passwords, the project name and the email local-part rejected.
+  common passwords (incl. leetspeak/digit-tail variants, Audit12 L5),
+  the project name and the email local-part rejected; control/format
+  characters refused (ZWJ/ZWNJ exempt for Indic passphrases).
+  Passwords are NFC-normalised at hash and verify (Audit12 L6) so
+  NFC/NFD spellings are one password; a pre-fix non-NFC hash still
+  verifies with its exact old spelling and is migrated to NFC on
+  that login.
 - TOTP MFA (Task 92): opt-in per user, RFC 6238 via totp.py. A
   correct password for an MFA user mints NO session -- only a
   short-lived, hashed, attempt-capped challenge token; the session
@@ -282,6 +288,69 @@ def _normalize_for_policy(password: str) -> str:
         _HOMOGLYPHS).lower()
 
 
+# Audit12 L5: leetspeak folding for the deny-list / banned-word checks.
+# ``P@ssw0rd12345`` and ``gh4rb4se-2026`` must match the plain spellings
+# they imitate; exact-match alone let both through.
+_LEET = str.maketrans({
+    "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
+    "8": "b", "@": "a", "$": "s", "€": "e", "+": "t", "!": "i",
+    "|": "i",
+})
+
+
+def _leet_fold(text: str) -> str:
+    return text.translate(_LEET)
+
+
+def _common_password_hit(lowered: str) -> bool:
+    """True if ``lowered`` (already policy-normalised) is a common
+    password, a leet spelling of one, or either with a predictable
+    trailing digit/symbol tail (``india12345``, ``cricket2026!``).
+    Exact-candidate matching only: a real passphrase that merely
+    contains such a word among others is not refused by this check."""
+    folded = _leet_fold(lowered)
+    candidates = {lowered, folded}
+    # Strip-then-fold as well as fold-then-strip: ``sunsh1ne2026``
+    # only reaches ``sunshine`` if the digit tail comes off before
+    # the ``1`` folds to ``i``.
+    for cand in (lowered, folded):
+        stripped = cand.rstrip("0123456789!@#$%^&*._-")
+        if stripped:
+            candidates.add(stripped)
+            candidates.add(_leet_fold(stripped))
+    if candidates & _COMMON_PASSWORDS:
+        return True
+    # Compare tails-stripped candidates against tails-stripped list
+    # entries (india123 -> india), so a longer digit tail on the same
+    # predictable base does not evade the list.
+    bases = {entry.rstrip("0123456789") for entry in _COMMON_PASSWORDS}
+    return bool(candidates & bases)
+
+
+# Audit12 L5: control/format characters make a password untypeable in
+# header step-up and most clients (self-lockout) and invisible padding
+# fakes length. ZWJ/ZWNJ are exempt: they are meaningful joiners in
+# Devanagari/Indic passphrases, not padding.
+_FORMAT_ALLOWED = {"\u200c", "\u200d"}
+
+
+def _control_format_problems(password: str) -> list[str]:
+    for ch in password:
+        if ch in _FORMAT_ALLOWED:
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return ["Password me chhupa/control character mat rakho; "
+                    "sirf type ho sakne wale akshar rakho."]
+    return []
+
+
+def _nfc(password: str) -> str:
+    """Audit12 L6: canonical composition for hashing/policy, so the
+    visually identical NFC/NFD spellings (café, Devanagari nukta
+    forms) are one password across keyboards/devices."""
+    return unicodedata.normalize("NFC", password)
+
+
 def _low_entropy_problems(password: str) -> list[str]:
     """Audit2 Low 2: reject predictable shapes length alone misses --
     few distinct characters, repeated patterns, keyboard/alphabet
@@ -330,6 +399,9 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     problems: list[str] = []
     if not isinstance(password, str) or not password:
         return ["Password khaali nahi ho sakta."]
+    # Audit12 L6: judge the NFC form that will actually be hashed.
+    password = _nfc(password)
+    problems.extend(_control_format_problems(password))
     if len(password) < MIN_PASSWORD_LENGTH:
         problems.append(
             f"Password kam se kam {MIN_PASSWORD_LENGTH} character ka rakho "
@@ -338,15 +410,17 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     if len(password) > MAX_PASSWORD_LENGTH:
         problems.append(f"Password {MAX_PASSWORD_LENGTH} character se lamba nahi ho sakta.")
     lowered = _normalize_for_policy(password.strip())
-    if lowered in _COMMON_PASSWORDS:
+    # Audit12 L5: leet spellings fold before every deny check.
+    folded = _leet_fold(lowered)
+    if _common_password_hit(lowered):
         problems.append("Ye password bahut common hai, kuch alag rakho.")
-    if any(word in lowered for word in _PROJECT_WORDS + ("password",)):
+    if any(word in folded for word in _PROJECT_WORDS + ("password",)):
         problems.append("Password me project ka naam mat rakho.")
     if isinstance(email, str) and email:
         # Fuzz round 5 (Task 317): a non-string email crashed the
         # policy check raw; it simply contributes no local-part.
         local = email.strip().lower().split("@", 1)[0]
-        if local and len(local) >= 3 and local in lowered:
+        if local and len(local) >= 3 and local in folded:
             problems.append("Password me apna email wala naam mat rakho.")
     if len(set(password)) == 1:
         problems.append("Ek hi character baar-baar wala password mat rakho.")
@@ -364,12 +438,15 @@ def check_strong_password(password: str) -> list[str]:
     problems: list[str] = []
     if not isinstance(password, str) or not password:
         return ["Admin password khaali nahi ho sakta."]
+    password = _nfc(password)  # Audit12 L6, as in check_password_policy
+    problems.extend(_control_format_problems(password))
     if len(password) < 12:
         problems.append("Admin password kam se kam 12 character ka rakho.")
     lowered = _normalize_for_policy(password.strip())
-    if lowered in _COMMON_PASSWORDS:
+    if _common_password_hit(lowered):
         problems.append("Ye password bahut common hai, kuch alag rakho.")
-    if any(w in lowered for w in _PROJECT_WORDS + ("admin", "password")):
+    if any(w in _leet_fold(lowered)
+           for w in _PROJECT_WORDS + ("admin", "password")):
         problems.append("Admin password me 'admin'/'password'/project ka "
                         "naam mat rakho.")
     if len(set(password)) == 1:
@@ -412,7 +489,9 @@ def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
         raise PasswordPolicyError(
             ["Password khaali nahi ho sakta."])
     try:
-        password_bytes = password.encode("utf-8")
+        # Audit12 L6: hash the NFC form; verify_password NFCs too, so
+        # NFC/NFD spellings of the same password both log in.
+        password_bytes = _nfc(password).encode("utf-8")
     except UnicodeEncodeError:
         raise PasswordPolicyError(
             ["Password sahi nahi hai."]) from None
@@ -490,15 +569,34 @@ def verify_password(password: str, stored: str, *,
     if parsed[0] < SCRYPT_MIN_PRODUCTION_N and not allow_weak_params:
         return False
     n, r, p, salt, expected = parsed
-    try:
-        derived = hashlib.scrypt(
-            password.encode("utf-8"),
-            salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN,
-            maxmem=SCRYPT_MAXMEM,
-        )
-    except (ValueError, MemoryError):
-        return False
-    return hmac.compare_digest(derived, expected)
+
+    def _matches(candidate: str) -> bool:
+        try:
+            derived = hashlib.scrypt(
+                candidate.encode("utf-8"),
+                salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN,
+                maxmem=SCRYPT_MAXMEM,
+            )
+        except (ValueError, MemoryError, UnicodeEncodeError):
+            return False
+        return hmac.compare_digest(derived, expected)
+
+    # Audit12 L6: verify the NFC form (what hash_password stores).
+    # One-time legacy effect: a hash minted before this fix from a
+    # non-NFC spelling stores the raw bytes, so the NFC spelling
+    # alone would lock that user out. When the presented spelling is
+    # itself non-NFC and the NFC form fails, fall back to the exact
+    # presented bytes -- the old spelling still works, and
+    # authenticate() rehashes to NFC on that login (migration), after
+    # which every spelling works. A wrong non-NFC guess costs one
+    # extra scrypt under the caller's semaphore; that is the price
+    # of not locking legacy users out.
+    normalized = _nfc(password)
+    if _matches(normalized):
+        return True
+    if normalized != password:
+        return _matches(password)
+    return False
 
 
 def _token_hash(token: str) -> str:
@@ -518,6 +616,12 @@ def _normalize_email(email: str, *, strict: bool = True) -> str:
     normalized = email.strip().lower()
     if len(normalized) > MAX_EMAIL_LENGTH:
         raise AuthError("Email sahi nahi hai.")
+    try:
+        normalized.encode("utf-8")
+    except UnicodeEncodeError:
+        # Audit12 L9/L10: a lone-surrogate identifier is malformed,
+        # never a raw encode crash at the sqlite bind.
+        raise AuthError("Email sahi nahi hai.") from None
     if not strict:
         # Legacy-login lookup only (authenticate): an account created
         # before Audit6 L6 must not be locked out by the new shape.
@@ -620,10 +724,12 @@ class AuthConfig:
         }
         for _name, (_lo, _hi) in _ranges.items():
             _value = getattr(self, _name)
+            # Fuzz11: bound-compare first; isfinite(huge int) raised
+            # OverflowError instead of the typed ValueError.
             if isinstance(_value, bool) \
                     or not isinstance(_value, (int, float)) \
-                    or not math.isfinite(_value) \
-                    or not (_lo <= _value <= _hi):
+                    or not (_lo <= _value <= _hi) \
+                    or not math.isfinite(_value):
                 raise ValueError(
                     f"{_name} must be finite and {_lo}..{_hi}")
         if self.max_lockout_seconds < self.base_lockout_seconds:
@@ -648,20 +754,27 @@ class AuthConfig:
             raise ValueError("rate-limit thresholds must be >= 1")
         if self.max_sessions_per_user < 1:
             raise ValueError("max_sessions_per_user must be >= 1")
-        if not (1 <= self.scrypt_max_concurrent <= 16):
-            raise ValueError("scrypt_max_concurrent must be 1..16")
-        if not (0 < self.scrypt_queue_timeout_seconds <= 60):
-            raise ValueError("scrypt_queue_timeout_seconds must be (0, 60]")
-        if not (30 <= self.mfa_challenge_ttl_seconds <= 900):
-            raise ValueError("mfa_challenge_ttl_seconds must be 30..900")
-        if not (1 <= self.mfa_max_attempts <= 10):
-            raise ValueError("mfa_max_attempts must be 1..10")
-        if not (60 <= self.mfa_pending_ttl_seconds <= 3600):
-            raise ValueError("mfa_pending_ttl_seconds must be 60..3600")
-        if not (60 <= self.mfa_code_lockout_seconds <= 86400):
-            raise ValueError("mfa_code_lockout_seconds must be 60..86400")
-        if not (1 <= self.mfa_recovery_code_count <= 20):
-            raise ValueError("mfa_recovery_code_count must be 1..20")
+        # Fuzz11: every remaining tunable gets the same typed shape
+        # check (non-numeric/bool/huge raised Type/OverflowError).
+        if not isinstance(self.allow_test_scrypt_params, bool):
+            raise ValueError("allow_test_scrypt_params must be a bool")
+        for _name, _lo, _hi, _int_only in (
+                ("scrypt_max_concurrent", 1, 16, True),
+                ("scrypt_queue_timeout_seconds", 0, 60, False),
+                ("mfa_challenge_ttl_seconds", 30, 900, False),
+                ("mfa_max_attempts", 1, 10, True),
+                ("mfa_pending_ttl_seconds", 60, 3600, False),
+                ("mfa_code_lockout_seconds", 60, 86400, False),
+                ("mfa_recovery_code_count", 1, 20, True)):
+            _value = getattr(self, _name)
+            _ok = not isinstance(_value, bool) and (
+                isinstance(_value, int) if _int_only
+                else isinstance(_value, (int, float)))
+            _in = _ok and ((_lo < _value <= _hi)
+                           if _name == "scrypt_queue_timeout_seconds"
+                           else (_lo <= _value <= _hi))
+            if not _in or not math.isfinite(_value):
+                raise ValueError(f"{_name} must be {_lo}..{_hi}")
         # Constructing the policies validates idle/absolute/throttle.
         self.session_policy("admin")
         self.session_policy("user")
@@ -1001,6 +1114,22 @@ class AuthService:
                 return False
             return True
 
+    def first_admin_setup_problems(self, email: str,
+                                   password: str) -> list[str]:
+        """Audit12 L1: the email/policy problems create_first_admin
+        would raise, WITHOUT touching the setup token or hashing.
+        The HTTP layer calls this only after setup_token_valid() and
+        spends the scarce signup bucket only when this is empty, so
+        weak-password typos with the real token cannot burn the
+        5/hour budget and lock setup past the token's own TTL. Junk
+        tokens never reach this (no policy oracle for them)."""
+        try:
+            normalized = _normalize_email(email)
+        except AuthError as exc:
+            return [str(exc)]
+        return check_password_policy(password, normalized) \
+            + check_strong_password(password)
+
     def _check_setup_token_locked(self, setup_token: str) -> str:
         """Validate setup state; caller holds _lock. Returns token hash."""
         if not self.needs_first_admin_setup():
@@ -1113,11 +1242,18 @@ class AuthService:
                     "DELETE FROM sessions WHERE user_id = ?", (user_id,)
                 )
                 # Pending second-step challenges die too (Task 92);
-                # the MFA enrolment itself stays, so reactivation
-                # does not silently downgrade the account.
+                # the ACTIVE MFA enrolment itself stays, so
+                # reactivation does not silently downgrade the
+                # account. Audit12 L4: a PENDING enrolment dies --
+                # its secret was shown to whoever began it, and
+                # deactivate/reactivate must not keep that standing
+                # activation path alive.
                 self._conn.execute(
                     "DELETE FROM mfa_challenges WHERE user_id = ?",
                     (user_id,))
+                self._conn.execute(
+                    "DELETE FROM mfa_totp WHERE user_id = ?"
+                    " AND status = 'pending'", (user_id,))
             self._conn.commit()
             row = self._conn.execute(
                 "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -1190,9 +1326,16 @@ class AuthService:
             self._conn.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,))
             # Task 92: challenges minted on the old password die with
-            # it. The MFA enrolment itself survives a password change.
+            # it. The ACTIVE MFA enrolment survives a password
+            # change; Audit12 L4: a PENDING enrolment does not -- it
+            # was begun under the old credential, and confirming it
+            # with the new password would activate a secret shown
+            # to whoever held the old one.
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+            self._conn.execute(
+                "DELETE FROM mfa_totp WHERE user_id = ?"
+                " AND status = 'pending'", (user_id,))
             # Audit9 L4 (same race class): mint the rotated session
             # inside this transaction, not after commit, so an
             # eviction landing in between cannot be outlived by the
@@ -1219,8 +1362,11 @@ class AuthService:
             (f"ipacct:{ip}:{email}", cfg.max_failed_attempts),
             (f"ip:{ip}", cfg.max_failed_attempts_per_ip),
         ]
-        return [(hashlib.sha256(k.encode("utf-8")).hexdigest(), t)
-                for k, t in raw]
+        # Audit12 L9: surrogatepass so a lone-surrogate identifier
+        # hashes to a bucket instead of crashing the throttle.
+        return [(hashlib.sha256(
+            k.encode("utf-8", "surrogatepass")).hexdigest(), t)
+            for k, t in raw]
 
     def _throttle_window_expired(self, row, threshold: int,
                                  now: float) -> bool:
@@ -2024,9 +2170,18 @@ class AuthService:
             self._conn.commit()
 
     def regenerate_recovery_codes(self, user_id: int, password: str,
-                                  code: object) -> list[str]:
+                                  code: object,
+                                  keep_session_token: Optional[str] = None
+                                  ) -> list[str]:
         """Fresh recovery-code set (password + valid code required);
-        every old code dies, used or not. Plaintext returned once."""
+        every old code dies, used or not. Plaintext returned once.
+
+        Audit12 L3: regeneration is an eviction act (codes may have
+        leaked), so -- mirroring confirm/disable -- every OTHER
+        session and every pending MFA challenge dies with the old
+        codes. The caller's session survives only when named via
+        ``keep_session_token``; library callers who name none lose
+        all sessions (fail closed, like confirm)."""
         self._verify_user_password(user_id, password)
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
@@ -2042,6 +2197,20 @@ class AuthService:
                 self._conn.commit()  # persist the attempt count
                 raise
             codes = self._mint_recovery_codes_locked(user_id, now)
+            # Audit12 L3 (see docstring): evict other sessions and
+            # all pending challenges in the same transaction.
+            self._conn.execute(
+                "DELETE FROM mfa_challenges WHERE user_id = ?",
+                (user_id,))
+            if keep_session_token:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?"
+                    " AND token_hash != ?",
+                    (user_id, _token_hash(keep_session_token)))
+            else:
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?",
+                    (user_id,))
             self._conn.commit()
             return codes
 
@@ -2281,8 +2450,32 @@ class AuthService:
             # Task 59: through the semaphore too -- this path was the
             # unbounded parallel-scrypt hole Task 50 recorded. A busy
             # refusal here is identical to a known-account busy refusal.
-            self._verify(password if isinstance(password, str) else "",
-                         self._dummy_hash)
+            # Audit12 L9: malformed identifiers go through the SAME
+            # throttle admission/recording as real ones (namespaced
+            # label, shared pure-IP key) BEFORE the dummy verify --
+            # previously they burned unthrottled scrypt forever for
+            # direct library callers. RateLimited past the threshold
+            # is identical to the wrong-password lockout.
+            bad_ip = canonical_ip(ip or "unknown")[:64]
+            label = "malformed:" + (
+                email.strip().lower()[:MAX_EMAIL_LENGTH]
+                if isinstance(email, str) else "")
+            with self._lock:
+                admitted = self._admit_login(label, bad_ip, self._now())
+            try:
+                self._verify(
+                    password if isinstance(password, str) else "",
+                    self._dummy_hash)
+            except BaseException:
+                with self._lock:
+                    self._release_login(admitted)
+                raise
+            with self._lock:
+                try:
+                    self._record_login_failure(
+                        label, bad_ip, self._now())
+                finally:
+                    self._release_login(admitted)
             raise InvalidCredentials() from None
         ip = canonical_ip(ip or "unknown")[:64]  # Audit6 L11
         # Phase 1 (lock, brief): throttle admission + snapshot the row.
@@ -2312,7 +2505,16 @@ class AuthService:
             upgraded_hash = None
             if verified and snapshot is not None:
                 parsed = _parse_stored_hash(stored)
-                if parsed is not None and parsed[0] < self.config.scrypt_n:
+                # Audit12 L6: also rehash when the presented spelling
+                # is non-NFC -- if it verified via the legacy raw
+                # fallback, this migrates the stored hash to NFC so
+                # every spelling works from now on; if it verified
+                # via NFC, the rehash is a harmless same-password
+                # refresh. _hash NFCs, so the new hash is canonical.
+                if parsed is not None and (
+                        parsed[0] < self.config.scrypt_n
+                        or (isinstance(password, str)
+                            and _nfc(password) != password)):
                     upgraded_hash = self._hash(password)
         except BaseException:
             with self._lock:

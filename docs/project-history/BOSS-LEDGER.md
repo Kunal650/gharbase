@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **306 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **303 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -407,10 +407,18 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 392 | QA engineer | Load v18 milestone | wave49/task392-load18/ | PASS (load v18, zero 5xx) | 2026-12-28 |
 | 393 | QA engineer | Fuzzing round 11 | wave49/task393-fuzz11/ | PASS (fuzz11, 2 fixed) | 2026-12-28 |
 | 394 | Template engineer | 4 templates batch16 | wave49/task394-templates/ | PASS (78 templates) | 2026-12-28 |
-| 395 | Merge engineer | Merge v46 (UNCOUNTED) | wave50/task395-merge-v46/ | RUNNING | 2026-12-28 |
-| 396 | QA engineer | Clean-clone v46 (UNCOUNTED) | wave50/task396-clean-clone/ | RUNNING | 2026-12-28 |
-| 397 | Auditor | Audit13 scope + run | wave50/task397-audit13/ | RUNNING | 2026-12-28 |
-| 398 | Docs writer | Hindi guide 89-92 | wave50/task398-docs/ | RUNNING | 2026-12-28 |
-| 399 | QA engineer | Browser QA16 | wave50/task399-browser16/ | RUNNING | 2026-12-28 |
-| 400 | QA engineer | Load v19 milestone | wave50/task400-load19/ | RUNNING | 2026-12-28 |
-| 401 | Auditor | Padding Audit 4 | wave50/task401-padding/ | RUNNING | 2026-12-28 |
+| 395 | Merge engineer | Merge v46 (UNCOUNTED) | wave50/task395-merge-v46/ | DONE-UNCOUNTED (canonical v46 board 306) | 2026-12-28 |
+| 396 | QA engineer | Clean-clone v46 (UNCOUNTED) | wave50/task396-clean-clone/ | DONE-UNCOUNTED (v45 39/39, 19/19) | 2026-12-28 |
+| 397 | Auditor | Audit13 scope + run | wave50/task397-audit13/ | PASS (Audit13 0C/0H/9M/27L) | 2026-12-28 |
+| 398 | Docs writer | Hindi guide 89-92 | wave50/task398-docs/ | DONE-UNCOUNTED (formula cap, guides 89-92) | 2026-12-28 |
+| 399 | QA engineer | Browser QA16 | wave50/task399-browser16/ | DONE-UNCOUNTED (formula cap, QA16 31/31) | 2026-12-28 |
+| 400 | QA engineer | Load v19 milestone | wave50/task400-load19/ | DONE-UNCOUNTED (formula cap, load v19) | 2026-12-28 |
+| 401 | Auditor | Padding Audit 4 | wave50/task401-padding/ | PASS (Padding Audit 4, 5 de-counts) | 2026-12-28 |
+## Padding Audit 4 de-counts (2026-12-28)
+Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh). Wave50 formula tasks 398/399/400 will be DONE-UNCOUNTED. Caps: docs/load/browser/templates <=1 counted per 3 waves; re-audit counts only on canonical closure; next padding audit Task 500.
+| 402 | Merge engineer | Merge v47 (UNCOUNTED) | wave51/task402-merge-v47/ | RUNNING | 2026-12-28 |
+| 403 | QA engineer | Clean-clone v47 (UNCOUNTED) | wave51/task403-clean-clone/ | RUNNING | 2026-12-28 |
+| 404 | Security engineer | Audit13 auth+data Mediums fix | wave51/task404-fix1/ | RUNNING | 2026-12-28 |
+| 405 | Security engineer | Audit13 platform Mediums fix | wave51/task405-fix2/ | RUNNING | 2026-12-28 |
+| 406 | Auditor | Gate milestone check (CI+phone) | wave51/task406-gate/ | RUNNING | 2026-12-28 |
+| 407 | QA engineer | Fuzzing round 12 | wave51/task407-fuzz12/ | RUNNING | 2026-12-28 |

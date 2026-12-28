@@ -6,7 +6,8 @@ round 6 Wave 42 Task 336;
 round 7 Wave 43 Task 344;
 round 8 Wave 44 Task 352;
 round 9 Wave 46 Task 368;
-round 10 Wave 47 Task 377)
+round 10 Wave 47 Task 377;
+round 11 Wave 49 Task 393)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -744,6 +745,12 @@ SEEDS: dict[str, list[bytes]] = {
     "identity_ip": [b"127.0.0.1", b"::ffff:198.51.100.7", b"unknown", b""],
     "report_outbox": [b"daily", b"weekly", b"bad-sender", b"bad-report"],
     "table_coerce": [b"text", b"int", b"json", b"bool"],
+    "http_parse": [b"10|1", b"1_0|+5", b"99999999999|2", b""],
+    "schedule_summary": [b"daily|08:00", b"weekly|25:99", b"bad", b""],
+    "api_key_lifecycle": [b"ok", b"huge-expiry", b"prune", b"list"],
+    "auth_config_policy": [b"ok", b"nan", b"huge", b"weak"],
+    "task_ledger_fold": [b"empty", b"bad", b"pass", b"counts"],
+    "sdk_client_parse": [b"retry", b"base", b"id", b"page"],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -3276,6 +3283,290 @@ def _target_table_coerce(data: bytes) -> str:
     return "coerce-ok"
 
 
+def _target_http_parse(data: bytes) -> str:
+    from gharbase.app import (ApiError, _decode_b64_password_header,
+                               _if_none_match_matches, _int_query,
+                               _public_doc_etag, _row_id,
+                               _strict_content_length)
+    etag = _public_doc_etag(b"kitab")
+    headers = [None, "*", [etag], ["W/" + etag], [123], [None], 123,
+               "x", ["\ud800"], [etag + ", *"]]
+    value = headers[data[0] % len(headers)] if data else [etag]
+    matched = _if_none_match_matches(value, etag)  # never raises
+    if matched and value not in ("*", [etag], ["W/" + etag],
+                                 [etag + ", *"]):
+        raise Crash(f"absurd If-None-Match matched: {value!r:.60}")
+    lengths = [None, "10", " 10 ", "1_0", "+10", "9" * 5000, 123,
+               b"10", "\ud800", "", "-1", "0"]
+    raw = lengths[data[1] % len(lengths)] if len(data) > 1 else "10"
+    parsed = _strict_content_length(raw)  # int or None, never raises
+    if parsed is not None and raw not in (None, "10", " 10 ", "0"):
+        raise Crash(f"absurd Content-Length accepted: {raw!r:.60}")
+    queries = [{}, {"a": ["5"]}, {"a": ["1_0"]}, {"a": ["+5"]},
+               {"a": [123]}, {"a": [None]}, {"a": "5"}, None,
+               {"a": ["9" * 5000]}, {"a": ["-3"]}, {"a": [True]}]
+    query = queries[data[2] % len(queries)] if len(data) > 2 else {}
+    try:
+        number = _int_query(query, "a", 7)
+    except ApiError:
+        number = None
+    if number is not None and query not in ({}, {"a": ["5"]},
+                                           {"a": [None]}):
+        raise Crash(f"absurd int query accepted: {query!r:.60}")
+    row_ids = ["1", "x", None, 123, "1_0", "+5", "-3", " 5 ",
+               "9" * 5000, "", True]
+    raw_id = row_ids[data[3] % len(row_ids)] if len(data) > 3 else "1"
+    try:
+        row_id = _row_id(raw_id)
+    except ApiError:
+        row_id = None
+    if row_id is not None and raw_id != "1":
+        raise Crash(f"absurd row id accepted: {raw_id!r:.60}")
+    b64s = [None, 123, "YQ", "YQ==", "####", "\ud800", "A" * 9000]
+    decoded = _decode_b64_password_header(
+        b64s[data[4] % len(b64s)] if len(data) > 4 else "YQ")
+    if decoded not in ("", "a"):
+        raise Crash("absurd b64 password header decoded")
+    return "http-parse-ok"
+
+
+def _target_schedule_summary(data: bytes) -> str:
+    from gharbase.app import ApiError, GharBaseApp
+    settings = [{"enabled": True},
+                {"enabled": True, "cadence": "weekly",
+                 "daily_at": "08:00", "weekday": 1, "retention": 7},
+                {"enabled": True, "daily_at": 123},
+                {"enabled": True, "daily_at": None},
+                {"enabled": True, "cadence": ["daily"]},
+                None, {}, {"enabled": "yes"},
+                {"enabled": True, "retention": 10 ** 400}]
+    value = settings[data[0] % len(settings)] if data else settings[0]
+    try:
+        cleaned = GharBaseApp._validate_report_settings(value)
+    except ApiError:
+        cleaned = None
+    if cleaned is not None and value not in settings[:2]:
+        raise Crash(f"absurd report settings accepted: {value!r:.60}")
+    retentions = [1, 7, 0, -1, True, "7", 10 ** 400, None]
+    retention = retentions[data[1] % len(retentions)] \
+        if len(data) > 1 else 7
+    try:
+        kept = GharBaseApp._validate_retention(retention)
+    except ApiError:
+        kept = None
+    if kept is not None and retention not in (1, 7):
+        raise Crash("absurd retention accepted")
+    manifests = [
+        {"file_count": 2, "total_bytes": 100,
+         "created_at": "2026-12-28",
+         "database": {"row_counts": {"notes": 3}}},
+        {}, None,
+        {"file_count": "x", "total_bytes": None, "created_at": 123,
+         "database": "x"},
+        {"file_count": 10 ** 400, "total_bytes": -1,
+         "created_at": "\ud800",
+         "database": {"row_counts": {"t": "x"}}},
+        {"file_count": 1, "total_bytes": 1, "created_at": "x",
+         "database": {"row_counts": []}},
+    ]
+    manifest = manifests[data[2] % len(manifests)] \
+        if len(data) > 2 else manifests[0]
+    try:
+        summary = GharBaseApp._backup_summary(manifest)
+        json.dumps(summary, allow_nan=False).encode("utf-8")
+    except ApiError:
+        summary = None
+    if summary is not None and manifest is not manifests[0]:
+        raise Crash(f"absurd manifest summarised: {manifest!r:.60}")
+    return "schedule-ok" if cleaned else "schedule-refused"
+
+
+def _target_api_key_lifecycle(data: bytes, service, admin) -> str:
+    from gharbase.api_keys import (ApiKeyError, ApiKeyInfo, Actor)
+    expiries = [None, 1893456000.0, "x", float("nan"), float("inf"),
+                10 ** 400, -1, True]
+    expiry = expiries[data[0] % len(expiries)] if data else None
+    try:
+        created = service.create_key(admin, "fuzz11", ["read:notes"],
+                                     expires_at=expiry)
+        made = True
+    except ApiKeyError:
+        made = False
+    if made and expiry not in (None, 1893456000.0):
+        raise Crash(f"absurd expiry accepted: {expiry!r:.60}")
+    for bad_actor in (None, "admin", 123):
+        try:
+            service.create_key(bad_actor, "fuzz11", ["read:notes"])
+            raise Crash("absurd actor created a key")
+        except ApiKeyError:
+            pass
+    limits = [10, None, "x", 10 ** 400, -1, 1.5, True, 0]
+    limit = limits[data[1] % len(limits)] if len(data) > 1 else 10
+    try:
+        listed = service.list_keys(admin, limit=limit)
+    except ApiKeyError:
+        listed = None
+    # int limits clamp by design; absurd types must refuse, and an
+    # absurd offset must not reach SQLite as an OverflowError.
+    if listed is not None and not isinstance(limit, int):
+        raise Crash(f"absurd list limit accepted: {limit!r:.60}")
+    try:
+        service.list_keys(admin, limit=10, offset=10 ** 400)
+        raise Crash("absurd list offset accepted")
+    except ApiKeyError:
+        pass
+    nows = [None, 1893456000.0, "x", 10 ** 400, float("nan"), True]
+    now = nows[data[2] % len(nows)] if len(data) > 2 else None
+    try:
+        pruned = service.prune_revoked_keys(now=now)
+    except ApiKeyError:
+        pruned = None
+    if pruned is not None and now not in (None, 1893456000.0):
+        raise Crash(f"absurd prune now accepted: {now!r:.60}")
+    info = ApiKeyInfo(id="k", owner_id="1", name="n", prefix="p",
+                      scopes=(), created_at=0.0, expires_at="x",
+                      revoked_at=None, last_used_at=None,
+                      rate_limit_per_minute=10)
+    for probe_now in (None, "x", float("nan"), 10 ** 400, True):
+        if info.is_expired(now=probe_now) is not True:
+            raise Crash("poisoned expiry not fail-closed expired")
+    try:
+        Actor(None)
+        raise Crash("absurd actor id accepted")
+    except ApiKeyError:
+        pass
+    return "api-key-ok" if made else "api-key-refused"
+
+
+def _target_auth_config_policy(data: bytes) -> str:
+    import dataclasses
+    from gharbase.auth import (AuthConfig, check_password_policy,
+                               check_strong_password)
+    fields = [f.name for f in dataclasses.fields(AuthConfig)
+              if f.name != "now_fn"]
+    field = fields[data[0] % len(fields)] if data else fields[0]
+    values = ["x", float("nan"), float("inf"), 10 ** 400, None, -1,
+              True, 0]
+    value = values[data[1] % len(values)] if len(data) > 1 else "x"
+    try:
+        AuthConfig(**{field: value}).validate()
+        accepted = True
+    except ValueError:
+        accepted = False
+    # Only documented defaults-shaped values may pass: the boolean
+    # test flag, and a zero touch-throttle.
+    allowed = (field == "allow_test_scrypt_params"
+               and value in (True, False)) or (
+               field == "session_touch_throttle_seconds" and value == 0)
+    if accepted and not allowed:
+        raise Crash(f"absurd AuthConfig accepted: {field}={value!r:.40}")
+    passwords = [None, 123, "", "x" * 100000, "\ud800" * 20,
+                 "password123", "Kitab!23456-lambi-line"]
+    password = passwords[data[2] % len(passwords)] \
+        if len(data) > 2 else passwords[-1]
+    for fn in (check_password_policy, check_strong_password):
+        problems = fn(password)  # never raises, bounded strings
+        if not isinstance(problems, list) or len(problems) > 20:
+            raise Crash("password policy output out of shape")
+        for problem in problems:
+            if not isinstance(problem, str) or len(problem) > 300:
+                raise Crash("password problem unbounded")
+            problem.encode("utf-8")
+    return "auth-config-ok" if accepted else "auth-config-refused"
+
+
+def _target_task_ledger_fold(data: bytes) -> str:
+    import task_ledger
+    from task_ledger import TaskLedgerError, TaskState
+    entry_sets = [[], None, "x", [None], [{}],
+                  [{"task_id": "x"}],
+                  [{"task_id": 1, "event": "PASS"}],
+                  [{"task_id": 1, "event": "ASSIGNED",
+                    "date_ist": "2026-12-28", "boss": "Muse",
+                    "category": "Core platform", "wave": 1,
+                    "attempt": 1, "role": "r", "brief": "b",
+                    "entry_id": "L-000001"}]]
+    entries = entry_sets[data[0] % len(entry_sets)] if data else []
+    try:
+        tasks = task_ledger.fold(entries)
+    except TaskLedgerError:
+        tasks = None
+    if tasks is not None and entries not in ([], entry_sets[-1]):
+        raise Crash(f"absurd ledger folded: {entries!r:.60}")
+    count_inputs = [{}, None, "x", [], {1: TaskState(1)},
+                    {1: TaskState(1, state="PASS",
+                                     category="Core platform")},
+                    {1: "nope"}, {1: TaskState(1, state="BOGUS")},
+                    {1: TaskState(1, wave="x")}]
+    count_input = count_inputs[data[1] % len(count_inputs)] \
+        if len(data) > 1 else {}
+    try:
+        result = task_ledger.counts(count_input)
+        json.dumps(result, allow_nan=False)
+    except TaskLedgerError:
+        result = None
+    if result is not None and count_input not in count_inputs[:1] + \
+            count_inputs[4:6]:
+        raise Crash(f"absurd counts input accepted: {count_input!r:.60}")
+    return "ledger-fold-ok" if tasks is not None else "ledger-refused"
+
+
+def _target_sdk_client_parse(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.client import (_check_id, _check_pagination,
+                                     _check_table, _check_timeout,
+                                     _cookie_path_matches,
+                                     _parse_base_url, _safe_filename,
+                                     clamp_sse_retry)
+    from gharbase_sdk.errors import ValidationError
+    retries = [None, "x", float("nan"), float("inf"), 10 ** 400, -1,
+               0, True, 1000, 10 ** 9]
+    retry = retries[data[0] % len(retries)] if data else 1000
+    clamped = clamp_sse_retry(retry)  # server-controlled: never raises
+    if not isinstance(clamped, int) or not (250 <= clamped <= 30000):
+        raise Crash(f"sse retry out of clamp: {clamped!r:.60}")
+    timeouts = [15.0, "x", float("nan"), 10 ** 400, -1, True, None]
+    timeout = timeouts[data[1] % len(timeouts)] if len(data) > 1 else 15.0
+    try:
+        checked = _check_timeout(timeout)
+    except ValidationError:
+        checked = None
+    if checked is not None and timeout != 15.0:
+        raise Crash(f"absurd timeout accepted: {timeout!r:.60}")
+    ids = ["1", 123, None, "\ud800", "x" * 5000, "", True, 1.5]
+    raw_id = ids[data[2] % len(ids)] if len(data) > 2 else "1"
+    try:
+        checked_id = _check_id(raw_id)
+        checked_id.encode("utf-8")
+    except ValidationError:
+        checked_id = None
+    if checked_id is not None and raw_id not in ("1", 123):
+        raise Crash(f"absurd sdk id accepted: {raw_id!r:.60}")
+    names = ["kitab.txt", None, 123, "../etc/passwd", "\ud800.txt",
+             "x" * 5000, ""]
+    name = names[data[3] % len(names)] if len(data) > 3 else names[0]
+    safe = _safe_filename(name)
+    if safe is not None:
+        safe.encode("utf-8")
+        if "/" in safe or len(safe) > 255:
+            raise Crash(f"unsafe filename kept: {safe!r:.60}")
+    if safe is not None and name in (None, 123, ""):
+        raise Crash(f"absurd filename accepted: {name!r:.60}")
+    for cookie_path, request_path in ((None, None), (123, "/x"),
+                                      ("/api", "/api/x"), ("/", "/x")):
+        matched = _cookie_path_matches(cookie_path, request_path)
+        if matched and (cookie_path, request_path) not in (
+                ("/api", "/api/x"), ("/", "/x")):
+            raise Crash("absurd cookie path matched")
+    try:
+        _check_table("notes")
+        _parse_base_url("http://127.0.0.1")
+        _check_pagination(10, 0)
+    except ValidationError:
+        raise Crash("legit sdk values refused")
+    return "sdk-parse-ok"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -3617,6 +3908,24 @@ def _build_targets(names):
         targets["report_outbox"] = (_target_report_outbox, ())
     if "table_coerce" in names:
         targets["table_coerce"] = (_target_table_coerce, ())
+
+    if "http_parse" in names:
+        targets["http_parse"] = (_target_http_parse, ())
+    if "schedule_summary" in names:
+        targets["schedule_summary"] = (_target_schedule_summary, ())
+    if "api_key_lifecycle" in names:
+        from gharbase.api_keys import Actor as _KeyActor, ApiKeyService
+        service = ApiKeyService(":memory:")
+        closers.append(service.close)
+        targets["api_key_lifecycle"] = (
+            lambda data, service=service: _target_api_key_lifecycle(
+                data, service, _KeyActor("1", is_admin=True)), ())
+    if "auth_config_policy" in names:
+        targets["auth_config_policy"] = (_target_auth_config_policy, ())
+    if "task_ledger_fold" in names:
+        targets["task_ledger_fold"] = (_target_task_ledger_fold, ())
+    if "sdk_client_parse" in names:
+        targets["sdk_client_parse"] = (_target_sdk_client_parse, ())
     return targets, closers
 
 

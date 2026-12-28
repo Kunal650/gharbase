@@ -492,8 +492,10 @@ class IntegrationTest(unittest.TestCase):
 
     def test_jobs_enqueue_registered_only(self):
         admin, _ = self.setup_admin()
+        # Audit12 L11: cleanup enqueue needs step-up.
         status, _, parsed, _ = admin.request(
-            "POST", "/api/v1/jobs/sessions.cleanup", {})
+            "POST", "/api/v1/jobs/sessions.cleanup",
+            {"admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 202, parsed)
         job_id = parsed["data"]["job_id"]
         # No shell/eval path: unregistered names are refused.

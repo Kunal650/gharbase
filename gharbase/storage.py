@@ -100,11 +100,13 @@ from typing import BinaryIO, Iterable, Optional, Union
 from urllib.parse import quote
 
 try:
-    from .csv_import import cell_is_formula
+    from .csv_import import (FORMULA_LEAD_JUNK, SPOOFING_CHARS_RE,
+                             cell_is_formula)
     from .identity import (canonical_owner_id, chmod_sqlite_files,
                            prepare_private_sqlite)
 except ImportError:  # standalone module use (copied out of the package)
-    from csv_import import cell_is_formula
+    from csv_import import (FORMULA_LEAD_JUNK, SPOOFING_CHARS_RE,
+                            cell_is_formula)
     from identity import (canonical_owner_id, chmod_sqlite_files,
                           prepare_private_sqlite)
 
@@ -382,12 +384,64 @@ _PDF_ACTIVE_RE = re.compile(
 # Audit10 data-M3: PDF name objects may hex-escape any byte as
 # #XX (core syntax; readers resolve it), so /Java#53cript and
 # /J#53 are the JavaScript/JS keys spelled past the raw scan.
-# Windows are normalised by decoding every #XX before matching
-# (fail-closed: a literal "#53" in page text also decodes, which
-# can only refuse a file whose text already spells a marker).
+# Audit12 data-L6: match markers with a hex-escape-TOLERANT regex
+# instead of normalising the whole window. The old code ran a
+# Python lambda + bytes.fromhex for every #XX in every window, so
+# a PDF filled with "#41" repeats cost seconds per MB even with
+# no marker present. Here every marker byte may be spelled
+# literally or as its #XX escape (hex digits either case), the
+# whitespace runs and the /OpenAction body accept escaped bytes
+# too, and the trailing lookahead also blocks an escaped
+# alphanumeric (/JS#41 is the name JSA, not JS) -- exactly the
+# shapes whole-window normalisation refused, at C regex speed.
+# Fail-closed as before: a literal "#53" in page text can only
+# refuse a file whose text already spells a marker.
 # Dictionaries inside compressed object streams remain a known
 # limit -- this scan never decompresses.
-_PDF_HEX_ESCAPE_RE = re.compile(rb"#([0-9A-Fa-f]{2})")
+def _pdf_char_pattern(byte: int) -> bytes:
+    """One marker byte, literal or as its #XX hex escape."""
+    hexpat = "".join(
+        char if char.isdigit() else f"[{char}{char.lower()}]"
+        for char in f"{byte:02X}")
+    return (rb"(?:" + re.escape(bytes([byte]))
+            + rb"|#" + hexpat.encode("ascii") + rb")")
+
+
+def _pdf_word_pattern(word: bytes) -> bytes:
+    return b"".join(_pdf_char_pattern(byte) for byte in word)
+
+
+_PDF_SLASH = _pdf_char_pattern(0x2F)  # /
+_PDF_WS = rb"(?:[ \t\n\r\f\v]|#(?:09|0[AaBbCcDd]|20))*"
+# One normalised body byte that is not ">": a literal byte other
+# than >/#, a # that starts no valid escape, or a valid escape
+# decoding to something other than > (#3E).
+_PDF_BODY_UNIT = (rb"(?:[^>#]|#(?![0-9A-Fa-f]{2})"
+                  rb"|#(?!3[Ee])[0-9A-Fa-f]{2})")
+# Trailing name character: literal alphanumeric, or an escape
+# decoding to one (0-9 = 30-39, A-Z = 41-5A, a-z = 61-7A).
+_PDF_NOT_ALNUM = (
+    rb"(?![A-Za-z0-9]"
+    rb"|#(?:3[0-9]|4[1-9A-Fa-f]|5[0-9Aa]|6[1-9A-Fa-f]|7[0-9Aa]))")
+_PDF_ACTIVE_ESCAPED_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"JavaScript", b"JS", b"Launch", b"RichMedia", b"AA",
+        b"SubmitForm", b"ImportData", b"ResetForm", b"GoToR",
+        b"GoToE", b"GoTo3DView", b"XFA", b"Movie", b"Sound",
+        b"Rendition", b"Hide", b"SetOCGState"))
+    + rb"|" + _pdf_word_pattern(b"EmbeddedFile")
+    + _pdf_char_pattern(0x73) + rb"?"  # optional s, either spelling
+    + rb")" + _PDF_NOT_ALNUM
+    + rb"|" + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
+    + _PDF_SLASH + rb"(?:"
+    + _pdf_word_pattern(b"Trans") + rb"|"
+    + _pdf_word_pattern(b"Thread") + rb")" + _PDF_NOT_ALNUM
+    + rb"|" + _PDF_SLASH + _pdf_word_pattern(b"OpenAction")
+    + _PDF_WS + _pdf_char_pattern(0x3C) + _pdf_char_pattern(0x3C)
+    + _PDF_BODY_UNIT + rb"{0,200}?"
+    + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
+    + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
 # marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk, and the
 # scoped /OpenAction.../S/URI shape spans up to ~230 bytes (x3 when
@@ -403,15 +457,21 @@ _XML_NAMED_REF_RE = re.compile(r"&(amp|lt|gt|quot|apos);")
 
 
 def _pdf_window_has_active(window: bytes) -> bool:
-    """Active-content keys in one PDF scan window, with PDF name
-    hex-escapes normalised first (Audit10 data-M3)."""
+    """Active-content keys in one PDF scan window. Raw markers
+    match first; hex-escaped spellings (Audit10 data-M3) match
+    via the escape-tolerant regex, only when a # is present at
+    all (Audit12 data-L6: no per-#XX Python normalisation)."""
+    # Every marker starts with a slash, literal or hex-escaped
+    # (#2F); a window with neither cannot match either regex, so
+    # "#41"-filled windows skip both scans at memchr speed.
+    if b"/" not in window and b"#2F" not in window \
+            and b"#2f" not in window:
+        return False
     if _PDF_ACTIVE_RE.search(window):
         return True
     if b"#" not in window:
         return False
-    normalised = _PDF_HEX_ESCAPE_RE.sub(
-        lambda m: bytes.fromhex(m.group(1).decode("ascii")), window)
-    return _PDF_ACTIVE_RE.search(normalised) is not None
+    return _PDF_ACTIVE_ESCAPED_RE.search(window) is not None
 
 
 def _xml_unescape_value(value: str) -> str:
@@ -738,6 +798,11 @@ def _sanitise_display_name(original_name: str) -> tuple[str, str]:
     if "\x00" in original_name:
         raise ValidationError("filename contains a null byte")
     name = unicodedata.normalize("NFC", original_name)
+    # Audit12 data-L3: strip bidi-control / zero-width spoofing
+    # characters (``report<U+202E>gnp.txt`` renders as an
+    # extension-spoofed name in save dialogs); ZWNJ/ZWJ are kept
+    # for Indic text, as preview does.
+    name = SPOOFING_CHARS_RE.sub("", name)
     # Strip any directory part, POSIX or Windows style.
     name = name.replace("\\", "/").rsplit("/", 1)[-1]
     # Remove control characters (incl. CR/LF: header-injection defence)
@@ -1461,11 +1526,12 @@ class UploadJail:
     # the same lead junk cell_is_formula strips. +/- cells are
     # captured to the next delimiter and judged by the shared
     # predicate, so signed numbers stay allowed.
+    # Audit12 data-L2: lead junk is the ONE shared class from
+    # csv_import (FORMULA_LEAD_JUNK), the same set cell_is_formula
+    # strips -- no narrower local copy. Kept as a pattern string so
+    # the Audit12 data-M3 multiline twin below shares it exactly.
     _CSV_FORMULA_PATTERN = (
-        r"(?:^|[,;\t|])[\"']?"
-        r"[ \x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\u00ad"
-        r"\u00a0\u1680\u2000-\u200f\u2028\u2029\u202a-\u202f"
-        r"\u205f\u2060-\u2064\u2066-\u2069\u3000]*[\"']?"
+        r"(?:^|[,;\t|])[\"']?" + FORMULA_LEAD_JUNK + r"*[\"']?"
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")
     _CSV_FORMULA_RE = re.compile(_CSV_FORMULA_PATTERN)
     # Audit12 data-M3: multiline twin for the inner-zip bulk
@@ -1670,9 +1736,12 @@ class UploadJail:
                 "CSV contains a spreadsheet formula cell "
                 "(=, +, -, @, |); formula injection is not allowed")
 
+    # Audit12 data-L2: same shared lead-junk class as the CSV
+    # regex and cell_is_formula (NBSP, word-joiner, ideographic
+    # space etc. no longer slip a formula cell into .txt/.md).
+    # Pattern string kept for the Audit12 data-M3 multiline twin.
     _TXT_FORMULA_PATTERN = (
-        r'(?:^|[,;\t|])["\']?[ \t\r\x0c\x0b\ufeff\u00ad'
-        r'\u200b-\u200f\u202a-\u202e]*([=@|])')
+        r"(?:^|[,;\t|])[\"']?" + FORMULA_LEAD_JUNK + r"*([=@|])")
     _TXT_FORMULA_RE = re.compile(_TXT_FORMULA_PATTERN)
     _TXT_FORMULA_RE_ML = re.compile(
         _TXT_FORMULA_PATTERN, re.MULTILINE)
@@ -2205,6 +2274,11 @@ class UploadJail:
                     or "\\" in name
                     or name.startswith("/")
                     or re.match(r"^[A-Za-z]:", name)
+                    # Audit12 data-L3: bidi/zero-width spoofing in
+                    # an entry name (extension spoof in extract
+                    # listings); ZWNJ/ZWJ stay allowed. Once per
+                    # entry name, not per path part (deep paths).
+                    or SPOOFING_CHARS_RE.search(name)
                 ):
                     raise UnsafeArchiveError(f"unsafe entry name: {name!r}")
                 parts = name.split("/")
@@ -2680,8 +2754,13 @@ class UploadJail:
             raise NotFoundError("file not found")
         inline = ALLOWED_EXTENSIONS[record.extension][1]
         disposition = "inline" if inline else "attachment"
+        # Audit12 data-L3: never emit bidi/zero-width spoofing
+        # characters in a download filename, including names
+        # stored before the upload-side strip existed.
+        display_name = SPOOFING_CHARS_RE.sub(
+            "", record.original_name) or ("file" + record.extension)
         ascii_name = (
-            record.original_name.encode("ascii", "ignore")
+            display_name.encode("ascii", "ignore")
             .decode("ascii")
             .replace('"', "_")
             .replace("\\", "_")
@@ -2693,7 +2772,7 @@ class UploadJail:
             "Content-Length": str(record.size),
             "Content-Disposition": (
                 f'{disposition}; filename="{ascii_name}"; '
-                f"filename*=UTF-8''{quote(record.original_name)}"
+                f"filename*=UTF-8''{quote(display_name)}"
             ),
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",

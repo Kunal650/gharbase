@@ -236,7 +236,20 @@ class ApiKeyInfo:
     def is_expired(self, now: Optional[float] = None) -> bool:
         if self.expires_at is None:
             return False
-        return (time.time() if now is None else now) >= self.expires_at
+        # Fuzz11: a poisoned stored expiry / absurd now fails closed
+        # (expired), never a TypeError in an auth path.
+        moment = time.time() if now is None else now
+        if isinstance(moment, bool) \
+                or not isinstance(moment, (int, float)) \
+                or isinstance(self.expires_at, bool) \
+                or not isinstance(self.expires_at, (int, float)):
+            return True
+        try:
+            return not (math.isfinite(moment)
+                        and math.isfinite(self.expires_at)) \
+                or moment >= self.expires_at
+        except OverflowError:
+            return True
 
 
 @dataclass(frozen=True)
@@ -334,7 +347,12 @@ def _has_admin_scope(scopes: tuple) -> bool:
 # --------------------------------------------------------------------------
 
 def _hash_key(raw_key: str) -> str:
-    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    # Audit12 L10: surrogatepass -- a lone-surrogate presented key
+    # hashes to a digest that simply never matches (generic
+    # InvalidApiKey from verify), never a raw UnicodeEncodeError.
+    # Legit ASCII keys hash exactly as before.
+    return hashlib.sha256(
+        raw_key.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _parse_key(raw_key) -> Optional[str]:
@@ -419,7 +437,14 @@ class ApiKeyService:
 
     def _emit_audit(self, event: str, info: ApiKeyInfo, actor: Actor,
                     result: str = "success") -> None:
-        if self._audit is not None:
+        # Audit12 L8: a fallible audit hook must never orphan a live
+        # key (create raised after insert, raw key never returned)
+        # or double-live a rotation. Mirror EmailOtpService._audit:
+        # hook errors are swallowed; the credential operation --
+        # already committed -- stands and its result is returned.
+        if self._audit is None:
+            return
+        try:
             self._audit({
                 "event": event,
                 "result": result,
@@ -431,6 +456,8 @@ class ApiKeyService:
                 "actor_is_admin": actor.is_admin,
                 "at": self._now(),
             })
+        except Exception:
+            pass  # audit must not break the credential operation
 
     @staticmethod
     def _row_to_info(row: sqlite3.Row) -> ApiKeyInfo:
@@ -489,10 +516,42 @@ class ApiKeyService:
         ``expires_at`` (epoch seconds) is an alternative to ``ttl_seconds``.
         ``_replacing_key_id`` is internal (rotation): that key is about
         to be revoked, so it does not count against the active cap.
+        Audit12 L7: scope PRESERVATION on rotation lives only in
+        _create_key, reachable solely from rotate_key after it has
+        verified the old key is live, visible to the actor, and being
+        replaced with identical scopes -- public create can never
+        preserve (or widen into) admin scopes.
         """
+        return self._create_key(
+            actor, name, scopes, owner_id=owner_id, env=env,
+            ttl_seconds=ttl_seconds, expires_at=expires_at,
+            rate_limit_per_minute=rate_limit_per_minute,
+            _replacing_key_id=_replacing_key_id)
+
+    def _create_key(self, actor: Actor, name: str,
+                    scopes: Iterable[str], *,
+                    owner_id: Optional[str] = None,
+                    env: str = "live",
+                    ttl_seconds=...,
+                    expires_at: Optional[float] = None,
+                    rate_limit_per_minute: int = (
+                        DEFAULT_RATE_LIMIT_PER_MINUTE),
+                    _replacing_key_id: Optional[str] = None,
+                    _preserve_existing_scopes: bool = False
+                    ) -> CreatedApiKey:
+        # Fuzz11: absurd actor is a typed refusal, not AttributeError
+        # (public create_key delegates here, so both paths are covered).
+        if not isinstance(actor, Actor):
+            raise ValidationError("actor sahi nahi hai")
         if not isinstance(name, str) or not name.strip():
             raise ValidationError("name must be a non-empty string")
         name = name.strip()
+        try:
+            name.encode("utf-8")
+        except UnicodeEncodeError:
+            # Audit12 L10 bundle: typed refusal, not a raw sqlite
+            # encode crash on insert.
+            raise ValidationError("name must be valid text") from None
         if len(name) > MAX_NAME_CHARS:
             raise ValidationError(f"name too long (max {MAX_NAME_CHARS} chars)")
         if env not in ("live", "test"):
@@ -509,8 +568,15 @@ class ApiKeyService:
         if owner != actor.user_id and not actor.is_admin:
             raise PermissionDenied("you can only create keys for yourself")
         if _has_admin_scope(canonical) and not actor.is_admin:
-            raise PermissionDenied(
-                "only an admin can create an admin-scoped key")
+            # Audit12 L7: the ONLY non-admin path is rotate_key
+            # preserving the exact scopes of the owner's own live
+            # key (identical scopes, clamped rate/TTL -- no
+            # widening). Anything else is still refused.
+            if not (_preserve_existing_scopes
+                    and owner == actor.user_id
+                    and _replacing_key_id):
+                raise PermissionDenied(
+                    "only an admin can create an admin-scoped key")
 
         now = self._now()
         if expires_at is not None and ttl_seconds is not ...:
@@ -522,8 +588,11 @@ class ApiKeyService:
             # stores NaN as NULL (= never expires), so a member could
             # mint an immortal key with ttl/expires_at = NaN. Only a
             # finite expiry (or explicit None, admin-only) is valid.
+            # Fuzz11: bound-compare before isfinite/float -- a huge
+            # int raised OverflowError there instead of refusing.
             if isinstance(expires_at, bool) or not isinstance(
                     expires_at, (int, float)) \
+                    or not (0 < expires_at <= (1 << 38)) \
                     or not math.isfinite(expires_at):
                 raise ValidationError(
                     "expires_at must be a finite epoch time or None")
@@ -533,8 +602,8 @@ class ApiKeyService:
         else:
             if isinstance(ttl_seconds, bool) or not isinstance(
                     ttl_seconds, (int, float)) \
-                    or not math.isfinite(ttl_seconds) \
-                    or ttl_seconds <= 0:
+                    or not (0 < ttl_seconds <= 100 * 366 * 86400) \
+                    or not math.isfinite(ttl_seconds):
                 raise ValidationError(
                     "ttl_seconds must be positive and finite, or None")
             expiry = now + float(ttl_seconds)
@@ -787,6 +856,11 @@ class ApiKeyService:
 
     def prune_revoked_keys(self, now: Optional[float] = None) -> int:
         """Delete revoked keys older than retention (+rate events)."""
+        if now is not None and (isinstance(now, bool)
+                                or not isinstance(now, (int, float))
+                                or not (0 <= now <= (1 << 38))
+                                or not math.isfinite(now)):
+            raise ValidationError("now sahi nahi hai")
         cutoff = (self._now() if now is None else now) \
             - self.REVOKED_RETENTION_SECONDS
         with self._lock:
@@ -809,9 +883,12 @@ class ApiKeyService:
         """Own keys for a normal actor; admins may list any owner's, or
         all keys when ``owner_id`` is None. Audit7 L4: paginated
         (limit capped) and stale revoked rows pruned on list."""
+        if not isinstance(actor, Actor):
+            raise ValidationError("actor sahi nahi hai")
         if isinstance(limit, bool) or not isinstance(limit, int) \
                 or isinstance(offset, bool) \
-                or not isinstance(offset, int) or offset < 0:
+                or not isinstance(offset, int) or offset < 0 \
+                or offset > 10 ** 12:
             raise ValidationError("limit/offset sahi nahi hai")
         limit = max(1, min(limit, self.LIST_MAX_LIMIT))
         if owner_id is not None:
@@ -937,20 +1014,24 @@ class ApiKeyService:
                     if not actor.is_admin:
                         expires_at = min(expires_at,
                                          now + MEMBER_MAX_TTL_SECONDS)
-                    created = self.create_key(
+                    # Audit12 L7: identical scopes preserved for the
+                    # owner (no widening); rate/expiry clamped above.
+                    created = self._create_key(
                         actor, old.name, old.scopes, owner_id=old.owner_id,
                         env=env, expires_at=expires_at,
                         rate_limit_per_minute=rate,
-                        _replacing_key_id=key_id)
+                        _replacing_key_id=key_id,
+                        _preserve_existing_scopes=True)
                 else:
                     # Never-expiring survives rotation only for an admin
                     # actor (M1); a member gets the default finite TTL.
                     ttl = (None if actor.is_admin else DEFAULT_TTL_SECONDS)
-                    created = self.create_key(
+                    created = self._create_key(
                         actor, old.name, old.scopes, owner_id=old.owner_id,
                         env=env, ttl_seconds=ttl,
                         rate_limit_per_minute=rate,
-                        _replacing_key_id=key_id)
+                        _replacing_key_id=key_id,
+                        _preserve_existing_scopes=True)
             except BaseException:
                 # Mint failed: un-claim so the old key stays live.
                 self._conn.execute(

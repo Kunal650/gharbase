@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import math
 import os
 import re
@@ -157,6 +158,44 @@ def _validate_sender(sender: str) -> str:
             "From ek hi bare email address hona chahiye "
             "(display name / kai address nahi chalenge).")
     return normalized
+
+
+def _validate_smtp_host(host: str) -> str:
+    """Audit12 L10: an SMTP host is a hostname or IP literal, not
+    free text -- ``smtp example.com`` validated before and failed
+    late/raw at connect time. Single-label intranet names and a
+    trailing-dot FQDN keep working; IDNA names normalise to their
+    ASCII form (what TLS hostname verification expects). Returns
+    the normalised host."""
+    try:
+        cleaned = _clean_header(host, "SMTP host", 255)
+    except EmailError as exc:
+        raise EmailConfigError(str(exc)) from None
+    candidate = cleaned.strip()
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        pass
+    name = candidate.rstrip(".").lower()
+    if not name or len(name) > 253 or ".." in name:
+        raise EmailConfigError("SMTP host sahi nahi hai.")
+    labels = []
+    for label in name.split("."):
+        if not label or len(label) > 63:
+            raise EmailConfigError("SMTP host sahi nahi hai.")
+        try:
+            ascii_label = label.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            raise EmailConfigError("SMTP host sahi nahi hai.") from None
+        if not _DOMAIN_LABEL_RE.match(ascii_label):
+            raise EmailConfigError("SMTP host sahi nahi hai.")
+        labels.append(ascii_label)
+    if all(label.isdigit() for label in labels):
+        # A malformed IPv4 literal (999.1.1.1), not a hostname.
+        raise EmailConfigError("SMTP host sahi nahi hai.")
+    return ".".join(labels)
 
 
 # -- Hindi templates -------------------------------------------------------
@@ -336,10 +375,8 @@ class SmtpConfig:
         # Fuzz round 9: port="587"/587.5/True, timeout=NaN/-1/inf/str,
         # username=123 and use_ssl="yes" all validated, then would
         # crash or silently misbehave at send time. Types first.
-        try:
-            self.host = _clean_header(self.host, "SMTP host", 255)
-        except EmailError as exc:
-            raise EmailConfigError(str(exc)) from None
+        # Audit12 L10: host shape (hostname/IP), not just header-safe.
+        self.host = _validate_smtp_host(self.host)
         if isinstance(self.port, bool) \
                 or not isinstance(self.port, int) \
                 or not (1 <= self.port <= 65535):
@@ -357,6 +394,15 @@ class SmtpConfig:
         except UnicodeEncodeError:
             raise EmailConfigError(
                 "SMTP username sahi nahi hai.") from None
+        # Audit12 L10 bundle: a non-string / surrogate password
+        # validated (truthiness only) and crashed at login time.
+        if not isinstance(self.password, str):
+            raise EmailConfigError("SMTP password sahi nahi hai.")
+        try:
+            self.password.encode("utf-8")
+        except UnicodeEncodeError:
+            raise EmailConfigError(
+                "SMTP password sahi nahi hai.") from None
         if not isinstance(self.use_ssl, bool) \
                 or not isinstance(self.use_starttls, bool):
             raise EmailConfigError("SMTP TLS setting sahi nahi hai.")
@@ -541,6 +587,13 @@ class EmailOtpService:
         if not isinstance(secret, str) or len(secret) < 32:
             raise EmailConfigError(
                 "Server secret kam se kam 32 akshar ka hona chahiye.")
+        try:
+            secret.encode("utf-8")
+        except UnicodeEncodeError:
+            # Audit12 L10: lone-surrogate secret raised raw
+            # UnicodeEncodeError at HMAC key derivation.
+            raise EmailConfigError(
+                "Server secret sahi nahi hai.") from None
         for _name, _value, _lo, _hi in (
                 ("otp_ttl_seconds", otp_ttl_seconds, 60, 3600),
                 ("otp_max_attempts", otp_max_attempts, 1, 10),

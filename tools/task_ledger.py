@@ -101,6 +101,10 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
     impossible by construction, not by keeping two rule sets in
     sync by hand.
     """
+    # Fuzz11: absurd containers refuse typed, not TypeError.
+    if not isinstance(entries, list) or any(
+            not isinstance(e, dict) for e in entries):
+        raise TaskLedgerError("entries must be a list of objects")
     try:
         strict = _strict_ledger.fold(entries)
     except _strict_ledger.LedgerError as exc:
@@ -131,6 +135,17 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
 
 def counts(tasks: dict[int, TaskState]) -> dict:
     """Standing board counts, computed from folded state only."""
+    if not isinstance(tasks, dict) or any(
+            not isinstance(t, TaskState)
+            or t.state not in ("PASS", "RUNNING", "REWORK", "REJECT",
+                               "BLOCKED")
+            or (t.wave is not None and (isinstance(t.wave, bool)
+                                        or not isinstance(t.wave, int)
+                                        or not (0 <= t.wave <= 100000)))
+            or (t.category is not None
+                and not isinstance(t.category, str))
+            for t in tasks.values()):
+        raise TaskLedgerError("tasks must be folded TaskState values")
     by_state = {"PASS": 0, "RUNNING": 0, "REWORK": 0, "REJECT": 0,
                 "BLOCKED": 0}
     category_passed = {c: 0 for c in CATEGORY_BUDGETS}

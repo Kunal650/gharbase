@@ -406,6 +406,27 @@ EXPECTED_RELATIONS = {
         ("tokri_stock", "item_id", "tokri_items"),
         ("tokri_stock", "supplier_id", "tokri_suppliers"),
         ("tokri_jobs", "item_id", "tokri_items")},
+    # Task 394 additions.
+    "kite-shop": {
+        ("patang_items", "category_id", "patang_categories"),
+        ("patang_stock", "item_id", "patang_items"),
+        ("patang_stock", "supplier_id", "patang_suppliers"),
+        ("patang_jobs", "item_id", "patang_items")},
+    "soap-shop-safe": {
+        ("sabun_items", "category_id", "sabun_categories"),
+        ("sabun_stock", "item_id", "sabun_items"),
+        ("sabun_stock", "supplier_id", "sabun_suppliers"),
+        ("sabun_jobs", "item_id", "sabun_items")},
+    "towel-shop": {
+        ("gamchha_items", "category_id", "gamchha_categories"),
+        ("gamchha_stock", "item_id", "gamchha_items"),
+        ("gamchha_stock", "supplier_id", "gamchha_suppliers"),
+        ("gamchha_jobs", "item_id", "gamchha_items")},
+    "rope-shop": {
+        ("rassi_items", "category_id", "rassi_categories"),
+        ("rassi_stock", "item_id", "rassi_items"),
+        ("rassi_stock", "supplier_id", "rassi_suppliers"),
+        ("rassi_jobs", "item_id", "rassi_items")},
 }
 
 

@@ -40,6 +40,21 @@ Exemptions (Task 26, audit H3 + M1 — narrowed, fail-closed):
     hide a real key shape (private-key, AWS/GitHub/OpenAI/... tokens, JWT,
     bearer, connection strings, cards, PAN/Aadhaar/UPI, high-entropy):
     `_is_allowlisted` returns False for every other pattern by construction.
+
+Comment-split secrets (Audit12 platform L1): a key split by a comment
+(``sk-live-.../*x*/...``) evaded every per-line pattern and the
+quote/newline squashed re-scan. The joined re-scan therefore also runs
+on comment-stripped variants (block comments ``/* */``, ``<!-- -->``,
+``(* *)``, ``{- -}``, ``--[[ ]]`` under both first-close and nested
+readings, plus ``//`` / ``#`` line comments in token-adjacent or
+quoted-concatenation position). Stripping only ADDS variants; the
+original text is always scanned as-is, so a secret inside a comment
+still blocks and nothing is weakened. ``;`` / ``%`` line comments and
+triple-quoted strings are deliberately not stripped: they are
+statement terminators / format markers / string delimiters in ordinary
+code, and removing them to end-of-line would manufacture joins across
+unrelated lines. An unterminated block comment is left in place (in
+real code it comments out the rest of the file).
 """
 
 from __future__ import annotations
@@ -530,6 +545,136 @@ def _encoded_plain_segments(text: str):
                             seen.add(digest)
                             yield kind, window
 
+# Audit12 platform L1: comment syntaxes stripped for the joined
+# re-scan. Block comments strip wherever they appear (a space-flanked
+# one between quoted fragments -- "frag" /*x*/ + "frag" -- is the
+# concatenation shape; joining only happens where the surrounding
+# text was already adjacent or quote-joined, so ordinary comments
+# between spaced tokens cannot manufacture a key shape).
+_BLOCK_COMMENTS = (("/*", "*/"), ("<!--", "-->"), ("(*", "*)"),
+                   ("{-", "-}"), ("--[[", "]]"))
+_COMMENT_CANDIDATE_RE = re.compile(
+    r"/\*|<!--|\(\*|\{-|--\[\[|//|#")
+_BLOCK_BY_OPENER = dict(_BLOCK_COMMENTS)
+# Line comments strip only in split-secret position: glued to a
+# token/quote character, or after a quoted fragment / "+" whose
+# continuation on the next line starts with a quote or "+"
+# ("frag" // note\n+ "frag"). A markdown heading, a shebang, a
+# URL's "//" (colon before it) and an ordinary trailing comment
+# after spaced code are left alone, so stripping cannot join
+# unrelated lines across them.
+_LINE_GLUE_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "0123456789_-.\"'`")
+_LINE_GLUE_CHARS_HASH = _LINE_GLUE_CHARS | {":"}
+
+
+def _block_comment_end(text: str, start: int, opener: str,
+                       closer: str, nested: bool) -> int | None:
+    """Index just past the closer, or None if unterminated.
+
+    Linear scan via str.find; no regex backtracking on a file full
+    of openers with no closer."""
+    if not nested:
+        at = text.find(closer, start)
+        return None if at < 0 else at + len(closer)
+    depth = 1
+    i = start
+    while depth:
+        next_open = text.find(opener, i)
+        next_close = text.find(closer, i)
+        if next_close < 0:
+            return None
+        if 0 <= next_open < next_close:
+            depth += 1
+            i = next_open + len(opener)
+        else:
+            depth -= 1
+            i = next_close + len(closer)
+    return i
+
+
+def _before_context(out: list[str], pending: str) -> tuple[str, str]:
+    """(last emitted char, last non-space char on the current line).
+
+    Scans backwards only past trailing spaces/tabs, so a file full
+    of ``#`` candidates stays linear instead of re-joining the
+    emitted prefix for every one."""
+    last = ""
+    line_last = ""
+    for chunk in (pending, *reversed(out)):
+        if not chunk:
+            continue
+        if not last:
+            last = chunk[-1]
+        stripped = chunk.rstrip(" \t")
+        if stripped:
+            if stripped[-1] != "\n":
+                line_last = stripped[-1]
+            break
+        if "\n" in chunk:
+            break
+    return last, line_last
+
+
+def _line_comment_strippable(text: str, at: int, marker: str,
+                             last: str, line_last: str) -> bool:
+    """True if a // or # at ``at`` sits in split-secret position.
+
+    ``last`` / ``line_last`` describe the already-emitted text
+    (the original up to the marker, minus comments stripped
+    earlier); see _before_context."""
+    glue = _LINE_GLUE_CHARS_HASH if marker == "#" else _LINE_GLUE_CHARS
+    if last in glue:
+        return True
+    if line_last not in "\"'`+":
+        return False
+    newline = text.find("\n", at)
+    if newline < 0:
+        return False
+    following = text[newline + 1:].split("\n", 1)[0].lstrip(" \t")
+    return bool(following) and following[0] in "\"'`+"
+
+
+def _strip_comments(text: str, *, nested: bool) -> str:
+    """Text with comments removed (Audit12 platform L1).
+
+    Earliest opener wins, so a marker inside another comment is
+    consumed by that comment. Unterminated block comments and
+    line comments outside split-secret position stay verbatim.
+    Callers scan this IN ADDITION to the original text, never
+    instead of it."""
+    out: list[str] = []
+    i = 0
+    while True:
+        m = _COMMENT_CANDIDATE_RE.search(text, i)
+        if m is None:
+            out.append(text[i:])
+            return "".join(out)
+        marker = m.group(0)
+        if marker in _BLOCK_BY_OPENER:
+            end = _block_comment_end(
+                text, m.end(), marker, _BLOCK_BY_OPENER[marker],
+                nested)
+            if end is None:
+                out.append(text[i:m.end()])
+                i = m.end()
+                continue
+            out.append(text[i:m.start()])
+            i = end
+            continue
+        # Line comment: strip to (not including) the newline.
+        last, line_last = _before_context(out, text[i:m.start()])
+        if _line_comment_strippable(text, m.start(), marker,
+                                    last, line_last):
+            out.append(text[i:m.start()])
+            newline = text.find("\n", m.end())
+            i = len(text) if newline < 0 else newline
+            continue
+        out.append(text[i:m.end()])
+        i = m.end()
+
+
 def scan_text(text: str, source: str = "<text>", *,
               allow_exemptions: bool = True,
               allow_fixtures: bool = True) -> list[Finding]:
@@ -616,15 +761,35 @@ def scan_text(text: str, source: str = "<text>", *,
     # Audit8 L1: suppression keys on exact values (seen_exact),
     # not redactions.
     normalized = _normalize(text)
-    variants = [normalized.replace("\r", "").replace("\n", "")]
-    if "\n" in text or '"' in text or "'" in text:
-        squashed = re.sub(r"\n[ \t]*", "", normalized)
-        squashed = re.sub(r"""(["'`])\s*\+\s*\1""", "", squashed)
-        squashed = re.sub(r"""(["'`])\s+\1""", "", squashed)
-        squashed = re.sub(
-            r"(?<=[A-Za-z0-9_\-])[\"\'`]{1,2}(?=[A-Za-z0-9_\-])",
-            "", squashed)
-        variants.append(squashed.replace("\n", ""))
+
+    def _joined_variants(source_text: str) -> list[str]:
+        joined = [source_text.replace("\r", "").replace("\n", "")]
+        if "\n" in source_text or '"' in source_text \
+                or "'" in source_text:
+            squashed = re.sub(r"\n[ \t]*", "", source_text)
+            squashed = re.sub(r"""(["'`])\s*\+\s*\1""", "", squashed)
+            squashed = re.sub(r"""(["'`])\s+\1""", "", squashed)
+            squashed = re.sub(
+                r"(?<=[A-Za-z0-9_\-])[\"\'`]{1,2}(?=[A-Za-z0-9_\-])",
+                "", squashed)
+            joined.append(squashed.replace("\n", ""))
+        return joined
+
+    variants = _joined_variants(normalized)
+    # Audit12 platform L1: comment-split shapes. Both readings of a
+    # block comment are tried -- first-close (C/JS) and nested
+    # (Rust/Haskell/OCaml) -- because the scanner is
+    # language-agnostic and either reading can be the one that
+    # rejoins the secret. Identical results (the common case) are
+    # scanned once; a text with no strippable comment adds nothing.
+    if _COMMENT_CANDIDATE_RE.search(normalized):
+        stripped_variants = {
+            _strip_comments(normalized, nested=nested)
+            for nested in (False, True)}
+        for stripped in stripped_variants:
+            if stripped != normalized:
+                variants.extend(_joined_variants(stripped))
+    variants = list(dict.fromkeys(variants))
     seen = seen_exact | exempted_matches
     key_patterns = [(name, rx) for name, rx in _PATTERNS
                     if name not in _DIGIT_SHAPE_PATTERNS and name not in (

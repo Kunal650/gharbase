@@ -143,8 +143,12 @@ def read_entries(path: str) -> list[dict]:
 
 def verify_chain(entries: list[dict]) -> None:
     """Raise LedgerError if any entry was edited, deleted, or reordered."""
+    if not isinstance(entries, list):
+        raise LedgerError("entries must be a list")
     prev_hash = GENESIS_HASH
     for i, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise LedgerError(f"entry {i}: not an object")
         where = f"entry {i} ({entry.get('entry_id', '?')})"
         if type(entry.get("seq")) is not int or entry.get("seq") != i:
             raise LedgerError(f"{where}: seq is {entry.get('seq')!r}, expected {i} "
@@ -165,6 +169,13 @@ def verify_chain(entries: list[dict]) -> None:
 # --------------------------------------------------------------------------
 
 def _validate_fields(entry: dict) -> None:
+    # Fuzz11: fold() on un-chained entries used to KeyError on
+    # entry_id; every folded entry must carry a well-formed id.
+    if not isinstance(entry, dict):
+        raise LedgerError("ledger entry must be an object")
+    if not isinstance(entry.get("entry_id"), str) \
+            or not _ENTRY_ID_RE.match(entry["entry_id"]):
+        raise LedgerError("entry_id must be a well-formed ledger id")
     unknown = set(entry) - ALLOWED_FIELDS - RESERVED_FIELDS
     if unknown:
         raise LedgerError(
@@ -348,6 +359,8 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
     Raises LedgerError on: double standing PASS, correction pointing at a
     missing/other-task entry, or any invalid field.
     """
+    if not isinstance(entries, list):
+        raise LedgerError("entries must be a list")
     tasks: dict[int, TaskState] = {}
     by_id: dict[str, dict] = {}
     category_passed = {c: 0 for c in CATEGORY_BUDGETS}

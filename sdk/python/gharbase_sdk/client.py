@@ -62,8 +62,20 @@ SSE_RETRY_MAX_MS = 30_000
 
 
 def clamp_sse_retry(ms) -> int:
-    """Clamp a server SSE retry hint to 250..30000 ms (Audit4 M4)."""
-    return max(SSE_RETRY_MIN_MS, min(SSE_RETRY_MAX_MS, int(ms)))
+    """Clamp a server SSE retry hint to 250..30000 ms (Audit4 M4).
+
+    Fuzz11: the hint is server-controlled; absurd shapes (None,
+    text, NaN/inf, huge) clamp to the floor instead of raising
+    Type/Value/OverflowError into the SSE loop."""
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        return SSE_RETRY_MIN_MS
+    if isinstance(ms, float) and not math.isfinite(ms):
+        return SSE_RETRY_MIN_MS
+    if ms <= SSE_RETRY_MIN_MS:
+        return SSE_RETRY_MIN_MS
+    if ms >= SSE_RETRY_MAX_MS:
+        return SSE_RETRY_MAX_MS
+    return int(ms)
 
 
 def _check_cap(value, name) -> int:
@@ -75,8 +87,11 @@ def _check_cap(value, name) -> int:
 
 
 def _check_timeout(value, name="timeout") -> float:
+    # Fuzz11: bound-compare before isfinite/float (huge int raised
+    # OverflowError). A year is generous for any request timeout.
     if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value) or value <= 0:
+            or not (0 < value <= 366 * 86400) \
+            or not math.isfinite(value):
         raise ValidationError(
             f"{name} positive number hona chahiye / "
             f"{name} must be a positive finite number of seconds")
@@ -164,6 +179,10 @@ _COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
 def _cookie_path_matches(cookie_path, request_path) -> bool:
     """RFC 6265 path-match: /admin matches /admin/x, not /administrator."""
+    # Fuzz11: non-string paths never match (stored cookie junk).
+    if not isinstance(cookie_path, str) \
+            or not isinstance(request_path, str):
+        return False
     if not cookie_path or cookie_path == "/":
         return True
     if request_path == cookie_path:
@@ -197,13 +216,18 @@ def _safe_filename(name, fallback=None):
     """Audit4 L8: server filenames are untrusted. Return a bare
     basename (no directories/traversal, no control chars) so apps
     joining it to a folder cannot be escaped."""
-    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", str(name or ""))
+    if not isinstance(name, str):
+        return fallback
+    # Fuzz11: surrogates cannot reach the filesystem/JSON; bound
+    # the basename to a filesystem-safe length.
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "",
+                     name.encode("utf-8", "replace").decode("utf-8"))
     parts = [part for part in re.split(r"[\\/]+", cleaned)
              if part.strip()]
     base = parts[-1].strip().rstrip(". ") if parts else ""
     if not base or base in (".", ".."):
         return fallback
-    return base
+    return base[:255].rstrip(". ") or fallback
 
 
 @dataclass
@@ -224,10 +248,18 @@ def _check_table(table: str) -> str:
 
 
 def _check_id(value, what="id") -> str:
+    # Fuzz11: None used to become the literal id "None" and a
+    # surrogate raised UnicodeEncodeError from quote().
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValidationError(f"Invalid {what}: {value!r:.80}")
     text = str(value).strip()
-    if not text or "/" in text or "\\" in text or text in (".", ".."):
-        raise ValidationError(f"Invalid {what}: {value!r}")
-    return urllib.parse.quote(text, safe="")
+    if not text or len(text) > 512 or "/" in text or "\\" in text \
+            or text in (".", ".."):
+        raise ValidationError(f"Invalid {what}: {value!r:.80}")
+    try:
+        return urllib.parse.quote(text, safe="")
+    except UnicodeEncodeError:
+        raise ValidationError(f"Invalid {what}: {value!r:.80}") from None
 
 
 def _check_pagination(limit, offset):

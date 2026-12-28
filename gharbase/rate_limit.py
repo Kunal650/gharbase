@@ -205,7 +205,10 @@ class Decision:
 def _hash_key(key: str) -> str:
     if not isinstance(key, str) or not key or len(key) > 512:
         raise ValueError("bucket key must be a non-empty string of <=512 chars")
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+    # Audit12 L10: surrogatepass -- a lone-surrogate bucket key is a
+    # distinct bucket, never a raw UnicodeEncodeError.
+    return hashlib.sha256(
+        key.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def ip_key(surface: str, ip: str) -> str:
@@ -285,6 +288,22 @@ class RateLimiter:
             "CREATE TABLE IF NOT EXISTS rate_meta ("
             " key TEXT PRIMARY KEY, value REAL NOT NULL)")
 
+    def _now(self) -> float:
+        """Audit12 L10: a NaN/inf/non-numeric clock raised raw sqlite
+        IntegrityError (NaN binds as NULL) or poisoned every window.
+        Refuse typed (ValueError) before any DB write."""
+        raw = self._clock()
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError("clock must return a finite number")
+        try:
+            now = float(raw)
+        except (OverflowError, ValueError):
+            raise ValueError("clock must return a finite number") \
+                from None
+        if not math.isfinite(now):
+            raise ValueError("clock must return a finite number")
+        return now
+
     # -- core -----------------------------------------------------------
 
     def hit(self, key: str, rule: Rule) -> Decision:
@@ -307,8 +326,19 @@ class RateLimiter:
         """
         if not buckets:
             raise ValueError("check_many needs at least one bucket")
-        now = float(self._clock())
-        prepared = [(key, _hash_key(key), rule) for key, rule in buckets]
+        now = self._now()
+        # Audit12 L10 bundle: ill-typed buckets/rules refuse typed
+        # instead of AttributeError/TypeError mid-transaction.
+        prepared = []
+        for entry in buckets:
+            try:
+                key, rule = entry
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "buckets must be (key, Rule) pairs") from None
+            if not isinstance(rule, Rule):
+                raise ValueError("bucket rule must be a Rule")
+            prepared.append((key, _hash_key(key), rule))
         # Group constraints by bucket; dedupe identical (bucket, rule).
         groups: dict[str, tuple[str, list[Rule]]] = {}
         for key, bucket_hash, rule in prepared:
@@ -381,7 +411,9 @@ class RateLimiter:
 
     def peek(self, key: str, rule: Rule) -> Decision:
         """What ``hit`` would decide right now, without consuming a slot."""
-        now = float(self._clock())
+        if not isinstance(rule, Rule):
+            raise ValueError("bucket rule must be a Rule")
+        now = self._now()
         bucket_hash = _hash_key(key)
         with self._lock:
             count, oldest = self._conn.execute(
@@ -445,9 +477,21 @@ class RateLimiter:
         An explicit ``max_window_seconds`` still overrides.
         Returns rows deleted.
         """
+        # Audit12 L10: a negative/zero/NaN explicit window deleted
+        # EVERY event (silent budget reset). Only a finite positive
+        # window within the Rule cap may override.
+        if max_window_seconds is not None and (
+                isinstance(max_window_seconds, bool)
+                or not isinstance(max_window_seconds, (int, float))
+                or not (0 < max_window_seconds
+                        <= MAX_RULE_WINDOW_SECONDS)
+                or not math.isfinite(max_window_seconds)):
+            raise ValueError(
+                "max_window_seconds must be finite, positive and "
+                f"<= {MAX_RULE_WINDOW_SECONDS}")
         with self._lock:
             if max_window_seconds is not None:
-                window = max_window_seconds
+                window = float(max_window_seconds)
             else:
                 window = max(r.window_seconds
                              for r in PRESETS.values())
@@ -458,7 +502,7 @@ class RateLimiter:
                     window = max(window, float(row[0]))
             cur = self._conn.execute(
                 "DELETE FROM rate_events WHERE ts <= ?",
-                (float(self._clock()) - window,))
+                (self._now() - window,))
             return cur.rowcount
 
     def event_count(self) -> int:

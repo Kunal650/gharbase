@@ -84,7 +84,13 @@ class L1ComparisonAndSortBudget(unittest.TestCase):
         self.assertEqual(
             self.total(filters=[("code", "eq", "c1")]), 1)
         self.assertEqual(self.total(sort="title"), 5)
-        self.assertEqual(self.total(sort="-code"), 5)
+        # Audit12 data-L1: unique-but-not-indexed sort/range scan
+        # under owner filtering and now charge (eq above stays
+        # exempt); see test_audit12_data_lows_task389.py.
+        with self.assertRaises(ValidationError):
+            self.total(sort="-code")
+        with self.assertRaises(ValidationError):
+            self.total(filters=[("code", "gt", "c0")])
         self.assertEqual(self.total(sort="-id"), 5)
         # Owner-scoped timestamp sort rides (owner, created, id).
         self.assertEqual(self.total(sort="created_at"), 5)

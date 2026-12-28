@@ -30,8 +30,10 @@ umbrella-shop-safe in Task 353 (Wave 44),
 masala-shop + candle-shop-safe + yarn-shop +
 earthen-pot-shop in Task 369 (Wave 46),
 papad-shop + pickle-shop-safe + balloon-shop +
-basket-shop in Task 378 (Wave 47).
-Seventy-four ready-to-load templates with
+basket-shop in Task 378 (Wave 47),
+kite-shop + soap-shop-safe + towel-shop +
+rope-shop in Task 394 (Wave 49).
+Seventy-eight ready-to-load templates with
 fake, clearly-labelled seed data and Hindi guides. Nothing here is
 published; these are local files for boss verification.
 
@@ -112,6 +114,10 @@ published; these are local files for boss verification.
 | `pickle-shop-safe/` | achaar_categories, achaar_items→categories, achaar_suppliers, achaar_stock→items/suppliers, achaar_jobs→items, achaar_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/dietary record by design** |
 | `balloon-shop/` | balloon_categories, balloon_items→categories, balloon_suppliers, balloon_stock→items/suppliers, balloon_jobs→items, balloon_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or child/event/guest record by design** |
 | `basket-shop/` | tokri_categories, tokri_items→categories, tokri_suppliers, tokri_stock→items/suppliers, tokri_jobs→items, tokri_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or household record by design** |
+| `kite-shop/` | patang_categories, patang_items→categories, patang_suppliers, patang_stock→items/suppliers, patang_jobs→items, patang_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or child/event/guest record by design** |
+| `soap-shop-safe/` | sabun_categories, sabun_items→categories, sabun_suppliers, sabun_stock→items/suppliers, sabun_jobs→items, sabun_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or health/allergy/skin record by design** |
+| `towel-shop/` | gamchha_categories, gamchha_items→categories, gamchha_suppliers, gamchha_stock→items/suppliers, gamchha_jobs→items, gamchha_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or household/body-measurement record by design** |
+| `rope-shop/` | rassi_categories, rassi_items→categories, rassi_suppliers, rassi_stock→items/suppliers, rassi_jobs→items, rassi_counter_sales | items public-read/admin-write; categories member-read/admin-write; suppliers + stock + orders + counter totals admin-only; **no customer table, no customer name/phone/address or household record by design** |
 
 Each template directory holds:
 

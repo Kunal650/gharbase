@@ -287,8 +287,17 @@ def _if_none_match_matches(header_values, etag: str) -> bool:
     current representation; otherwise weak comparison of each listed
     entity-tag (a ``W/`` prefix is ignored). Malformed entries simply
     do not match -- the full body is served, never a wrong 304."""
-    for value in header_values or []:
-        for candidate in str(value).split(","):
+    # Fuzz11: a bare string is one header value (iterating it would
+    # match "*" by accident, char by char); non-string entries and
+    # non-list containers simply do not match.
+    if isinstance(header_values, str):
+        header_values = [header_values]
+    if not isinstance(header_values, (list, tuple)):
+        return False
+    for value in header_values:
+        if not isinstance(value, str):
+            continue
+        for candidate in value.split(","):
             candidate = candidate.strip()
             if candidate == "*":
                 return True
@@ -1514,7 +1523,8 @@ class GharBaseApp:
             raise _err(400, "report_schedule_invalid",
                        "cadence must be 'daily' or 'weekly'.")
         daily_at = settings.get("daily_at", "08:00")
-        if not _DAILY_AT_RE.match(daily_at or ""):
+        if not isinstance(daily_at, str) \
+                or not _DAILY_AT_RE.match(daily_at):
             raise _err(400, "report_schedule_invalid",
                        "daily_at must be 'HH:MM' 24h, e.g. '08:00'.")
         weekday = settings.get("weekday", 0)
@@ -1811,13 +1821,44 @@ class GharBaseApp:
     def _backup_summary(manifest: dict) -> dict:
         # Audit2 M17: warn BEFORE restore that no API key survives it,
         # so the admin is not surprised afterwards.
+        # Fuzz11: a poisoned manifest (restored/hand-crafted archive)
+        # must refuse typed, not KeyError/AttributeError into a 500,
+        # and counts must be bounded ints, created_at a bounded str.
+        database = manifest.get("database") if isinstance(
+            manifest, dict) else None
+        row_counts = database.get("row_counts", {}) if isinstance(
+            database, dict) else None
+        if not isinstance(manifest, dict) \
+                or isinstance(manifest.get("file_count"), bool) \
+                or not isinstance(manifest.get("file_count"), int) \
+                or not (0 <= manifest["file_count"] <= 10 ** 7) \
+                or isinstance(manifest.get("total_bytes"), bool) \
+                or not isinstance(manifest.get("total_bytes"), int) \
+                or not (0 <= manifest["total_bytes"] <= 2 ** 63 - 1) \
+                or not isinstance(manifest.get("created_at"), str) \
+                or len(manifest["created_at"]) > 64 \
+                or not isinstance(row_counts, dict) \
+                or len(row_counts) > 10000 \
+                or any(not isinstance(k, str) or len(k) > 128
+                       or isinstance(v, bool)
+                       or not isinstance(v, int)
+                       or not (0 <= v <= 2 ** 63 - 1)
+                       for k, v in row_counts.items()):
+            raise _err(400, "backup_invalid",
+                       "Backup manifest shape sahi nahi hai.")
+        try:
+            manifest["created_at"].encode("utf-8")
+            for _k in row_counts:
+                _k.encode("utf-8")
+        except UnicodeEncodeError:
+            raise _err(400, "backup_invalid",
+                       "Backup manifest shape sahi nahi hai.") from None
         return {"ok": True,
                 "file_count": manifest["file_count"],
                 "total_bytes": manifest["total_bytes"],
                 "created_at": manifest["created_at"],
                 "encrypted": False,
-                "database_row_counts": (manifest.get("database") or {})
-                                       .get("row_counts", {}),
+                "database_row_counts": row_counts,
                 "api_keys_revoked_on_restore": True,
                 "mfa_recovery_codes_revoked_on_restore": True,
                 **MFA_RESTORE_WARNING,
@@ -2494,8 +2535,13 @@ def _strict_content_length(raw):
     differently -- refuse them all. Returns int or None if malformed."""
     if raw is None:
         return 0
+    if not isinstance(raw, str):
+        return None
     text = raw.strip()
-    if not _CONTENT_LENGTH_RE.match(text):
+    # Fuzz11: a 5000-digit header matched the regex and int() raised
+    # ValueError (int max-str-digits) into a 500. 19 digits covers
+    # every real body; longer is malformed, refused as 400.
+    if len(text) > 19 or not _CONTENT_LENGTH_RE.match(text):
         return None
     return int(text)
 
@@ -2954,7 +3000,8 @@ def _make_handler(app: GharBaseApp):
             if not label:
                 return {}
             return {"account_fp": hashlib.sha256(
-                label.encode("utf-8")).hexdigest()[:16]}
+                label.encode("utf-8", "surrogatepass")
+            ).hexdigest()[:16]}
 
         def _password_header(self, name: str):
             """Password from ``name`` or its ``name-B64`` encoded form
@@ -3399,7 +3446,20 @@ def _make_handler(app: GharBaseApp):
                     # (still before the scrypt hash).
                     _token_ok = app.auth.setup_token_valid(
                         body.get("setup_token", ""))
-                    if _token_ok:
+                    # Audit12 L1: a valid token + weak password (or
+                    # malformed email) must not burn the 5/hour signup
+                    # bucket -- five typos locked setup past the
+                    # token's own 1h TTL. Policy is judged first
+                    # (only for the real token, so junk gets no
+                    # oracle); a policy refusal spends the junk
+                    # bucket instead, and create_first_admin below
+                    # still raises the proper error/audit path with
+                    # no scrypt burned.
+                    _policy_ok = _token_ok and not \
+                        app.auth.first_admin_setup_problems(
+                            body.get("email", ""),
+                            body.get("password", ""))
+                    if _policy_ok:
                         app.rate_check("signup", ip=self._client_ip())
                     else:
                         # Audit6 M2: unauthenticated junk is rated on
@@ -3763,9 +3823,12 @@ def _make_handler(app: GharBaseApp):
                                    user_id=user["id"])
                     try:
                         with app._write_lock:
+                            # Audit12 L3: keep only this session;
+                            # other sessions + challenges evict.
                             codes = app.auth.regenerate_recovery_codes(
                                 user["id"], body.get("password", ""),
-                                body.get("code", ""))
+                                body.get("code", ""),
+                                keep_session_token=token)
                     except Exception:
                         app.audit_event(
                             user["email"],
@@ -3775,7 +3838,8 @@ def _make_handler(app: GharBaseApp):
                     app.audit_event(
                         user["email"], "auth.mfa_recovery_regenerate",
                         "success", target=f"user:{user['id']}",
-                        details={"old_codes_revoked": True})
+                        details={"old_codes_revoked": True,
+                                 "other_sessions_revoked": True})
                     return self._ok(200, {
                         "recovery_codes": codes,
                         "warning_hinglish": (
@@ -4353,6 +4417,21 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
+                    # Audit12 L2: judge table read permission BEFORE
+                    # charging csv_export -- denied key exports used
+                    # to burn the owner's session export budget
+                    # (30/hour) without reading anything. The probe
+                    # is still rated upstream (per-key budget in
+                    # verify / api_user for sessions) and denied
+                    # attempts still audit. The bucket stays
+                    # per-owner aggregate for exports that pass, so
+                    # many keys cannot multiply the export ceiling.
+                    try:
+                        app.tables.describe_table(name, actor)
+                    except PermissionDenied:
+                        app.audit_event(user["email"], "data.export",
+                                        "denied", target=f"table:{name}")
+                        raise
                     app.rate_check("csv_export", ip=self._client_ip(),
                                    user_id=user["id"])  # Audit3 V-2
                     # Audit6 data-M3: page through rows encoding one
@@ -4421,8 +4500,10 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
-                    app.rate_check("csv_export", ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit12 L2: csv_export is charged inside the
+                    # try below, after describe + first page prove
+                    # read permission -- denied exports must not
+                    # burn the owner's session export budget.
                     # Audit6 data-M3: render_csv consumes a lazy
                     # page generator and stops pulling pages once
                     # its byte/row cap is hit.
@@ -4448,6 +4529,11 @@ def _make_handler(app: GharBaseApp):
                         # surface here, not inside the renderer.
                         pages = _export_pages()
                         first = next(pages, None)
+                        # Permission proven; now spend the export
+                        # budget (Audit12 L2, see above).
+                        app.rate_check("csv_export",
+                                       ip=self._client_ip(),
+                                       user_id=user["id"])
                         rendered = render_csv(
                             export_columns(desc["columns"],
                                            is_admin=actor.is_admin),
@@ -5502,6 +5588,29 @@ def _make_handler(app: GharBaseApp):
                                      "via": "job_enqueue"})
                     if isinstance(body, dict):
                         body.pop("admin_password", None)
+                # Audit12 L11: deliver/prune/cleanup kinds were
+                # session-only while backup/report got step-up
+                # judgements. webhooks.deliver forces immediate
+                # delivery to configured endpoints (webhook test
+                # already needs step-up); the prunes/cleanup delete
+                # delivery history, used-OTP/outbox files, rate
+                # events and expired sessions/throttle rows. A
+                # stolen admin session alone must not enqueue them.
+                # (Scheduled/internal enqueues bypass this route and
+                # are unaffected; backup.create keeps its existing
+                # bucket-only judgement.)
+                if rest[1] in ("webhooks.deliver", "webhooks.prune",
+                               "email_otp.prune", "rate_limit.prune",
+                               "sessions.cleanup"):
+                    self._require_step_up(
+                        user, body if isinstance(body, dict) else {},
+                        "job.enqueue", target=f"job:{rest[1]}",
+                        details={"name": rest[1],
+                                 "via": "job_enqueue"})
+                # Never let a step-up password ride into jobs.db,
+                # whatever kind was enqueued.
+                if isinstance(body, dict):
+                    body.pop("admin_password", None)
                 job_id = app.jobs.enqueue(rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
                                 target=f"job:{job_id}",
@@ -5876,21 +5985,39 @@ def _make_handler(app: GharBaseApp):
     return Handler
 
 
+def _plain_non_negative_int(raw) -> int | None:
+    """Fuzz11: only plain decimal digits, like _strict_content_length.
+    int() also accepts ``1_0``, ``+5``, ``-3``, surrounding space and
+    non-string shapes -- refuse them all, bounded to SQLite range."""
+    if not isinstance(raw, str) or not raw or len(raw) > 19 \
+            or not raw.isascii() or not raw.isdigit():
+        return None
+    value = int(raw)
+    return value if value <= 2 ** 63 - 1 else None
+
+
 def _int_query(query: dict, key: str, default: int) -> int:
-    raw = (query.get(key) or [None])[0]
+    if not isinstance(query, dict):
+        raise _err(400, "validation", f"{key} must be an integer.")
+    values = query.get(key)
+    if not values:
+        return default
+    if not isinstance(values, (list, tuple)):
+        raise _err(400, "validation", f"{key} must be an integer.")
+    raw = values[0]
     if raw is None:
         return default
-    try:
-        return int(raw)
-    except ValueError:
-        raise _err(400, "validation", f"{key} must be an integer.") from None
+    value = _plain_non_negative_int(raw)
+    if value is None:
+        raise _err(400, "validation", f"{key} must be an integer.")
+    return value
 
 
 def _row_id(raw: str) -> int:
-    try:
-        return int(raw)
-    except ValueError:
-        raise _err(404, "not_found", "Row not found.") from None
+    value = _plain_non_negative_int(raw)
+    if value is None:
+        raise _err(404, "not_found", "Row not found.")
+    return value
 
 
 def _key_info_dict(info) -> dict:

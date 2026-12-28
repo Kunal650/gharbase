@@ -3487,8 +3487,12 @@ class TableAPI:
         (their indexes are (owner, ts, id)), so a global
         timestamp filter/sort still scans. User columns: indexed
         columns have both (owner, col, id) and (col, id, owner)
-        indexes, and a unique column's B-tree seeks/orders even
-        when not indexed."""
+        indexes, so every op seeks/orders. Audit12 data-L1: a
+        unique-but-not-indexed column's B-tree only seeks point
+        lookups (eq/in/is_null); under owner filtering it cannot
+        seek a range or order the owner partition (owner index
+        scan + temp B-tree sort), so range ops and sorts on it
+        charge the scan budget unless it is also indexed."""
         if op == "ne":
             return False
         if col_name in ("id", "owner_id"):
@@ -3496,7 +3500,11 @@ class TableAPI:
         if col_name in ("created_at", "updated_at"):
             return not actor.is_admin and bool(meta["owner_only"])
         col = meta["by_name"].get(col_name)
-        return bool(col is not None and (col.indexed or col.unique))
+        if col is None:
+            return False
+        if col.indexed:
+            return True
+        return bool(col.unique and op in ("eq", "in", "is_null"))
 
     def _check_aggregate_scan_budget(
             self, conn, meta: dict, actor: Actor, filters,

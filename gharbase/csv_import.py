@@ -59,6 +59,8 @@ __all__ = [
     "coerce_cell",
     "formula_safe_cell",
     "cell_is_formula",
+    "FORMULA_LEAD_JUNK",
+    "SPOOFING_CHARS_RE",
 ]
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -114,9 +116,23 @@ _DATE_FORMATS = (
 # C0/C1-ish controls and BOM. Audit6 L9: zero-width and bidi-control
 # prefixes count as lead junk too (defence in depth; whether Excel
 # executes after them was not proven, display spoofing is real).
-_FORMULA_LEAD_RE = re.compile(
-    r"^[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad"
-    r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069]+")
+# Audit12 data-L2: ONE shared lead-junk class. The storage CSV/TXT
+# formula regexes import this exact class instead of keeping their
+# own narrower copies (NBSP / word-joiner / ideographic-space
+# prefixes were refused as .csv but stored as .txt/.md).
+FORMULA_LEAD_JUNK = (
+    r"[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad"
+    r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069]")
+_FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
+# Audit12 data-L3: bidi-control / zero-width spoofing characters,
+# the same set preview.py strips from preview text (Audit6 L9).
+# ZWNJ/ZWJ (U+200C/U+200D) are kept: Hindi/Indic text needs them
+# for correct conjunct rendering and they cannot reorder text.
+# Shared by CSV header validation here and filename / archive
+# entry-name handling in storage.py.
+SPOOFING_CHARS_RE = re.compile(
+    "[\u00ad\u200b\u200e\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff]")
 
 
 def _shown(value: Any, limit: int = 50) -> str:
@@ -155,28 +171,74 @@ def _ascii_digits(text: str) -> str:
 # Parsing
 # ----------------------------------------------------------------------
 
-def _detect_delimiter(header_line: str) -> str:
-    """Audit6 L6(a): count delimiters OUTSIDE quoted header cells
-    only -- ``"a,b,c";d`` is a 2-column semicolon file, not comma.
-    Doubled quotes inside a quoted cell are escapes, not closers."""
+def _scan_header_record(text: str, start: int = 0):
+    """Scan one logical CSV record from ``start``.
+
+    Returns ``(end, counts)``: ``end`` is the offset of the record
+    terminator (or ``len(text)``) and ``counts`` the delimiter
+    counts outside quoted cells. Audit12 data-L5: a quote opens a
+    quoted cell ONLY at a cell start (record start or right after
+    a candidate delimiter), exactly as the csv module parses it --
+    a quote inside a cell (``a"b;c``) is literal text and must not
+    toggle quote state and hide the real delimiter. Doubled
+    quotes inside a quoted cell are escapes, not closers. A
+    newline inside a quoted cell is part of the record, so a
+    multiline quoted header is one logical record."""
     counts = {delim: 0 for delim in _DELIMITERS}
     in_quotes = False
-    i = 0
-    while i < len(header_line):
-        ch = header_line[i]
-        if ch == '"':
-            if in_quotes and header_line[i + 1:i + 2] == '"':
-                i += 2
-                continue
-            in_quotes = not in_quotes
-        elif not in_quotes and ch in counts:
+    at_cell_start = True
+    i = start
+    while i < len(text):
+        ch = text[i]
+        if in_quotes:
+            if ch == '"':
+                if text[i + 1:i + 2] == '"':
+                    i += 2
+                    continue
+                in_quotes = False
+                at_cell_start = False
+        elif ch == '"' and at_cell_start:
+            in_quotes = True
+            at_cell_start = False
+        elif ch in counts:
             counts[ch] += 1
+            at_cell_start = True
+        elif ch in "\r\n":
+            break
+        elif ch == "\ufeff" and at_cell_start:
+            pass  # BOM before a quoted first cell: still cell start
+        else:
+            at_cell_start = False
         i += 1
+    return i, counts
+
+
+def _detect_delimiter(header_record: str) -> str:
+    """Audit6 L6(a): count delimiters OUTSIDE quoted header cells
+    only -- ``"a,b,c";d`` is a 2-column semicolon file, not comma.
+    ``header_record`` is the first LOGICAL record (Audit12
+    data-L5), which may span physical lines inside quotes."""
+    _, counts = _scan_header_record(header_record)
     best, best_count = ",", 0
     for delim in _DELIMITERS:
         if counts[delim] > best_count:
             best, best_count = delim, counts[delim]
     return best
+
+
+def _first_logical_record(text: str) -> str:
+    """First non-blank logical record of ``text`` ("" if none).
+
+    Leading blank physical lines are skipped (the reader skips
+    them too); the record itself may span lines inside a quoted
+    header cell (Audit12 data-L5)."""
+    offset = 0
+    for line in io.StringIO(text):
+        if line.strip():
+            end, _ = _scan_header_record(text, offset)
+            return text[offset:end]
+        offset += len(line)
+    return ""
 
 
 def _validate_headers(headers: list[str]) -> None:
@@ -193,6 +255,19 @@ def _validate_headers(headers: list[str]) -> None:
             f"Ek header bahut lamba hai (zyada se zyada "
             f"{MAX_HEADER_CHARS} akshar). Pehli line me column "
             f"ke naam chhote rakho.")
+    if any(SPOOFING_CHARS_RE.search(h) for h in headers):
+        # Audit12 data-L3: bidi/zero-width spoofing characters in a
+        # header (``name<U+202E>``) render deceptively in the import
+        # mapping UI; refuse instead of silently renaming. ZWNJ/ZWJ
+        # stay allowed (Indic conjuncts).
+        raise _fatal(
+            "csv_bad_header",
+            "A header contains hidden direction/zero-width "
+            "characters. Retype the column names in the first row.",
+            "Header में छिपे हुए direction/zero-width अक्षर हैं। "
+            "पहली line में column के नाम फिर से लिखो।",
+            "Header me chhipe hue direction/zero-width akshar "
+            "hain. Pehli line me column ke naam phir se likho.")
     if len(headers) > MAX_IMPORT_HEADERS:
         raise _fatal(
             "csv_too_wide",
@@ -274,12 +349,11 @@ def parse_csv_bytes(data: bytes) -> dict:
     # (valid + shape-error) and skipped blank rows are each capped
     # at MAX_IMPORT_ROWS while scanning; memory stays bounded by
     # the caps, never by the physical line count.
-    first = ""
-    for ln in io.StringIO(text):
-        if ln.strip():
-            first = ln
-            break
-    if not first:
+    # Audit12 data-L5: detect over the first LOGICAL record, not
+    # the first physical line -- a quoted header cell may contain
+    # newlines (``"a\nb";c`` is a semicolon file).
+    first = _first_logical_record(text)
+    if not first.strip():
         raise _fatal("csv_empty", "The CSV file has no header row.",
                      "CSV फ़ाइल में header वाली पहली line नहीं है।",
                      "CSV file me header wali pehli line nahi hai.")
@@ -698,12 +772,26 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
         # Audit11 data-M4: mirror the table API's JSON depth cap
         # (MAX_JSON_DEPTH = 100 in table_api) so preview blesses
         # exactly what import will accept. Iterative walk.
+        # Audit12 data-L4: same walk rejects lone surrogates
+        # (``{"x":"\ud800"}``) in keys and values -- table _coerce
+        # refuses them at insert, so preview must not bless them.
+        # A valid surrogate PAIR parses to one character and stays
+        # allowed.
         stack = [(value, 0)]
         while stack:
             item, depth = stack.pop()
-            if isinstance(item, dict):
+            if isinstance(item, str):
+                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in item):
+                    raise _CellError(
+                        f"{_shown(raw)} JSON has invalid characters "
+                        f"for column {_shown(col_name)}.",
+                        f"{_shown(raw)} column {_shown(col_name)} के "
+                        f"लिए JSON में ग़लत अक्षर हैं।")
+            elif isinstance(item, dict):
                 if depth >= 100:
                     break
+                for key in item:
+                    stack.append((key, depth + 1))
                 stack.extend((v, depth + 1) for v in item.values())
             elif isinstance(item, list):
                 if depth >= 100:
