@@ -572,9 +572,12 @@ class PersistentJobQueue:
         payload_json = self._validate_payload(payload)
         # Audit2 Low 7: inf would park a queue slot forever; nan used
         # to surface as a raw sqlite IntegrityError.
+        # Fuzz round 10: math.isfinite(10**400) OverflowErrors;
+        # bound-compare first (ints compare exactly, nan fails
+        # every comparison and is caught by the != itself check).
         if isinstance(delay_seconds, bool) or \
                 not isinstance(delay_seconds, (int, float)) or \
-                not math.isfinite(delay_seconds) or delay_seconds < 0 \
+                delay_seconds != delay_seconds or delay_seconds < 0 \
                 or delay_seconds > MAX_DELAY_SECONDS:
             raise JobError(
                 "delay_seconds must be a finite number in "
@@ -676,6 +679,11 @@ class PersistentJobQueue:
             include_payload: bool = False) -> Optional[dict]:
         with self._lock:
             self._ensure_open()  # Audit6 L12: was raw ProgrammingError
+            # Fuzz round 10: absurd ids (huge int) OverflowErrored
+            # in SQLite binding; they are simply not found.
+            if isinstance(job_id, bool) or not isinstance(job_id, int) \
+                    or not (1 <= job_id <= 2 ** 63 - 1):
+                return None
             cols = (_SNAPSHOT_COLS_WITH_PAYLOAD if include_payload
                     else _SNAPSHOT_COLS)
             row = self._conn.execute(
@@ -752,7 +760,9 @@ class PersistentJobQueue:
         # REAL < TEXT type ordering; NaN/inf/text refuse now.
         if isinstance(before_ts, bool) \
                 or not isinstance(before_ts, (int, float)) \
-                or not math.isfinite(before_ts):
+                or before_ts != before_ts \
+                or before_ts in (math.inf, -math.inf) \
+                or not (-(10 ** 15) <= before_ts <= 10 ** 15):
             raise JobError("before_ts must be a finite number")
         return float(before_ts)
 
@@ -976,7 +986,8 @@ class PersistentJobQueue:
         # and stored finished_at=inf (invalid JSON downstream); NaN
         # claimed nothing silently. Refuse non-finite clocks cleanly.
         if isinstance(now, bool) or not isinstance(now, (int, float)) \
-                or not math.isfinite(now):
+                or now != now or now in (math.inf, -math.inf) \
+                or not (-(10 ** 15) <= now <= 10 ** 15):
             raise JobError("process_due now must be a finite number")
         ran = 0
         while True:

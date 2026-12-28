@@ -22,6 +22,84 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 47 — Templates batch 15 (Task 378, 2026-12-28)
+
+### Added
+- Four India-shaped templates (74 total): papad-shop,
+  pickle-shop-safe, balloon-shop, basket-shop. Each
+  has categories (member-read), a public item/price list,
+  admin-only suppliers (phone only there), stock, orders by code
+  and daily counter totals, with restrict relations, integer
+  paise, fake-labelled seed and a Hindi guide. No customer
+  table and no customer name/phone/address, health/allergy,
+  child/event/guest or household record by
+  design; orders are identified by code only.
+
+## Wave 47 — Fuzzing round 10 (Task 377, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (preview metadata, jobs enqueue,
+  scheduler daily, identity IP, report outbox, table coerce/decode).
+  Typed-error leaks and nonsense acceptance fixed: poisoned preview
+  record fields sanitised, surrogate job payloads and huge
+  delay/prune/process numbers refuse as `JobError`, poisoned stored
+  schedule times read as unarmed, absurd IP labels fold to "",
+  report render/outbox validate (outbox body is regenerated, never
+  caller text), and poisoned stored column values fail clean on
+  decode instead of decoding nonsense. Seed 377 x200/target:
+  1,200 runs, 767 crashes before fixes; 6,000/0 after
+  (seeds 377 and 42), rounds 1-9 regression in the branch.
+
+## Wave 47 — Load v16 milestone (Task 376, 2026-12-28)
+
+### Added
+- Load v16 on canonical v42 (`tools/load-v16/`): 2,315
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search totals, scan budget, quota race
+  (50x201 + 200x413), extended step-up and lockout
+  (10x401 + 40x429) exact. Audit11 data Mediums measured
+  under load: depth-500 JSON and namespace-prefixed
+  external-rel DOCX refused 20/20. Shared-VM absolutes
+  not quotable.
+
+## Wave 47 — Browser QA13 (Task 375, 2026-12-28)
+
+### Added
+- Browser QA13 (`tools/browser-qa/qa_browser13.py`):
+  headless Chromium 24/24 on canonical v42 — Audit11
+  Mediums in the real UI (depth-150 JSON row refused
+  with Hindi error in place, permission widening
+  step-up 401/401/200, prefixed-rel DOCX refused,
+  mobile 390px). No product bug found.
+
+## Wave 47 — Hindi guides 77-80 (Task 374, 2026-12-28)
+
+### Added
+- Hindi guides 77-80 (`docs/hi/`): Audit11 closure state
+  (7 Mediums canonical v42, 16 Lows canonical since
+  v43 — Audit11 fully fixed), SDK compile CI Ruby
+  IPv6-loopback fix canonical since v43 (compile still
+  unproven until first green CI run), templates 70
+  canonical since v43 (74 here), pilot status (not
+  started, users 0, no outreach). Index rows 77-80
+  unioned after 73-76. **80 Hindi guides.**
+  Merge-pending wording synced at merge.
+
+## Wave 47 — Audit12 (Task 373, 2026-12-28)
+
+### Security
+- Audit12 on canonical v42 (`docs/audits/AUDIT12.md`):
+  **0 Critical, 0 High, 6 Medium, 18 Low** new findings,
+  recorded open. Mediums: API-key rate ceiling per-key
+  only with step-up judgement ignoring rate, MFA
+  second-step IP bucket burnable by unauthenticated junk,
+  authenticated 403/CSRF failures unrated and unaudited;
+  OOXML external-rel scan evaded by further valid XML
+  spellings, `search_hi` many-small-rows per-row cost
+  uncharged, inner-zip text validation quadratic on
+  short lines. Fixes are Wave 48 work; nothing here
+  unblocks the launch gate (17/24, Task 100 BLOCKED).
+
 ## Wave 46 — Ruby IPv6 loopback CI fix (Task 370, 2026-12-28)
 
 ### Fixed

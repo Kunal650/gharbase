@@ -339,18 +339,48 @@ def _archive_preview(handle: BinaryIO, extension: str) -> dict:
                 "note": "archive listing could not be read"}
 
 
+def _safe_text(value, cap: int = 512) -> str:
+    # Fuzz round 10: a poisoned/restored record row must not crash
+    # preview or emit unencodable JSON (surrogates, controls, huge).
+    if not isinstance(value, str):
+        return ""
+    text = "".join(ch for ch in value
+                   if ch not in "\r\n" and ord(ch) >= 0x20
+                   and not 0xD800 <= ord(ch) <= 0xDFFF)
+    return _SPOOF_RE.sub("", text)[:cap]
+
+
+def _safe_size(record, handle: BinaryIO) -> int:
+    size = getattr(record, "size", None)
+    if isinstance(size, int) and not isinstance(size, bool) \
+            and 0 <= size <= 10 ** 12:
+        return size
+    try:
+        handle.seek(0, 2)
+        actual = handle.tell()
+        handle.seek(0)
+        return actual if isinstance(actual, int) and actual >= 0 else 0
+    except Exception:
+        return 0
+
+
 def preview_metadata(record, handle: BinaryIO) -> dict:
     """Preview facts for one jailed file. ``record`` is a FileRecord;
     ``handle`` an open binary stream positioned anywhere."""
+    ext = _safe_text(getattr(record, "extension", ""), 32).lower()
+    size = _safe_size(record, handle)
+    record_id = getattr(record, "id", None)
     base = {
-        "id": record.id,
-        "original_name": record.original_name,
-        "extension": record.extension,
-        "content_type": record.content_type,
-        "size": record.size,
-        "created_at": record.created_at,
+        "id": record_id if isinstance(record_id, int)
+        and not isinstance(record_id, bool) else 0,
+        "original_name": _safe_text(
+            getattr(record, "original_name", "")),
+        "extension": ext,
+        "content_type": _safe_text(
+            getattr(record, "content_type", ""), 128),
+        "size": size,
+        "created_at": _safe_text(getattr(record, "created_at", ""), 64),
     }
-    ext = record.extension
     if ext in _IMAGE_EXTS:
         handle.seek(0)
         head = handle.read(HEAD_BYTES)
@@ -364,13 +394,13 @@ def preview_metadata(record, handle: BinaryIO) -> dict:
                 **parsed}
     if ext in _TEXT_EXTS:
         return {**base, "preview_available": True, "kind": "text",
-                **_text_preview(handle, record.size)}
+                **_text_preview(handle, size)}
     if ext == ".csv":
         return {**base, "preview_available": True, "kind": "csv",
-                **_csv_preview(handle, record.size)}
+                **_csv_preview(handle, size)}
     if ext == ".pdf":
         return {**base, "preview_available": True, "kind": "pdf",
-                **_pdf_preview(handle, record.size)}
+                **_pdf_preview(handle, size)}
     if ext in _ARCHIVE_EXTS:
         return {**base, "preview_available": True, "kind": "archive",
                 **_archive_preview(handle, ext)}

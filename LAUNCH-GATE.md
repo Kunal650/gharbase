@@ -214,6 +214,13 @@ templates, Ruby IPv6 loopback CI fix Task 370) into this
 canonical v43 tree, appended Wave 46 PASS 364-370 (Tasks 362
 and 363 uncounted, no PASS entries), and synced ledger/board to
 288/10,000 with Blocked: 1. Audit11 is fully fixed here.
+Task 379 (Wave 48, uncounted routine merge) merged the Wave 47
+branches (Audit12 0C/0H/6M/18L findings open, Hindi guides
+77-80, browser QA13, load v16, fuzzing round 10, 4-template
+batch to 74 templates) into this canonical v44 tree, appended
+Wave 47 PASS 373-378 (Tasks 371 and 372 uncounted, no PASS
+entries), and synced ledger/board to 294/10,000 with
+Blocked: 1. Audit12 findings are open here.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -302,8 +309,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (288/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 371; Task 100
+- [x] Board block matches the ledger+books (294/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 379; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

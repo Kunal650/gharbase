@@ -98,6 +98,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [74-sdk-ci-ruby.md](74-sdk-ci-ruby.md) | SDK compile CI — Ruby IPv6 loopback गलती, हरी run बाकी |
 | [75-single-flight-canonical.md](75-single-flight-canonical.md) | Board single-flight canonical — ठंडी भीड़ में एक regeneration |
 | [76-pilot-sthiti.md](76-pilot-sthiti.md) | Pilot की हालत — तैयारी आगे, शुरुआत बाकी, users 0 |
+| [77-audit11-band.md](77-audit11-band.md) | ग्यारहवीं सुरक्षा जाँच का इलाज — Medium+Low canonical |
+| [78-sdk-ci-ruby-ilaaj.md](78-sdk-ci-ruby-ilaaj.md) | SDK compile CI — Ruby इलाज canonical, हरा सबूत बाकी |
+| [79-templates-70.md](79-templates-70.md) | Templates 70 canonical, अब 74 — चार नए, customer data की मनाही वही |
+| [80-pilot-sthiti.md](80-pilot-sthiti.md) | Pilot की हालत — तैयारी आगे, शुरुआत बाकी, users 0 |
 
 ## भाषा और ईमानदारी का नियम
 

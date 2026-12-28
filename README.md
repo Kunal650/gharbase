@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 288 / 10,000 (2.88%)
+Tasks passed: 294 / 10,000 (2.94%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 370, Wave 46, including 17 padding-audit
+entries through Task 378, Wave 47, including 17 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -181,8 +181,11 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 371 canonical merge v43 (Wave 47, uncounted
-routine merge): Wave 46 branches (Audit11 Lows Task 364,
+This tree is the Task 379 canonical merge v44 (Wave 48, uncounted
+routine merge): Wave 47 branches (Audit12 0C/0H/6M/18L findings
+open, Hindi guides 77-80, browser QA13, load v16, fuzzing round
+10, 4-template batch to 74 templates) merged into the Task 371
+merge v43, which merged the Wave 46 branches (Audit11 Lows Task 364,
 Hindi guides 73-76, browser QA12, load v15, fuzzing round 9,
 4-template batch to 70 templates, Ruby IPv6 loopback CI fix
 Task 370) merged into the Task 362 merge v42, which merged
@@ -258,7 +261,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(288/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
+(294/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -306,6 +309,9 @@ in canonical. Audit11 (Wave 44 Task 348: 0 Critical / 0 High /
 in this tree (Tasks 356-357, final re-audit
 `docs/audits/AUDIT11-FINAL-REAUDIT.md`); the 16 Lows are fixed
 in this tree (Task 364); Audit11 is fully fixed in canonical.
+Audit12 (Wave 47 Task 373: 0 Critical / 0 High / 6 Medium /
+18 Low, `docs/audits/AUDIT12.md`) findings are open in this
+tree; fixes are Wave 48 work.
 Board
 ledger search (Task 232) and the quota dashboard card
 (Task 248) are in this tree. The gate re-check 4 (Task 295)
@@ -388,7 +394,9 @@ pushed repo).
   14 Low, Mediums fixed Tasks 331-332, Lows fixed Task 339, see `docs/audits/AUDIT10.md`; and
   Wave 44 Task 348 Audit11: 0 Critical / 0 High / 7 Medium /
   16 Low, Mediums fixed Tasks 356-357 and Lows fixed Task 364,
-  see `docs/audits/AUDIT11.md`). None is an external audit. This is
+  see `docs/audits/AUDIT11.md`; and
+  Wave 47 Task 373 Audit12: 0 Critical / 0 High / 6 Medium /
+  18 Low, findings open, see `docs/audits/AUDIT12.md`). None is an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura
   cloud", never shorten to "GBase"); the GitHub repository

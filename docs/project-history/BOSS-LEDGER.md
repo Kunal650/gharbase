@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **294 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **300 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -391,11 +391,19 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 376 | QA engineer | Load v16 milestone | wave47/task376-load16/ | PASS (load v16, zero 5xx) | 2026-12-28 |
 | 377 | QA engineer | Fuzzing round 10 | wave47/task377-fuzz10/ | PASS (fuzz10, 2 fixed) | 2026-12-28 |
 | 378 | Template engineer | 4 templates batch12 | wave47/task378-templates/ | PASS (74 templates) | 2026-12-28 |
-| 379 | Merge engineer | Merge v44 (UNCOUNTED) | wave48/task379-merge-v44/ | RUNNING | 2026-12-28 |
-| 380 | QA engineer | Clean-clone v44 (UNCOUNTED) | wave48/task380-clean-clone/ | RUNNING | 2026-12-28 |
-| 381 | Security engineer | Audit12 auth Mediums fix | wave48/task381-fix1/ | RUNNING | 2026-12-28 |
-| 382 | Security engineer | Audit12 data Mediums fix | wave48/task382-fix2/ | RUNNING | 2026-12-28 |
-| 383 | Auditor | Audit12 final re-audit | wave48/task383-final/ | RUNNING | 2026-12-28 |
-| 384 | Docs writer | Hindi guide 81-84 | wave48/task384-docs/ | RUNNING | 2026-12-28 |
-| 385 | QA engineer | Browser QA14 | wave48/task385-browser14/ | RUNNING | 2026-12-28 |
-| 386 | QA engineer | Load v17 milestone | wave48/task386-load17/ | RUNNING | 2026-12-28 |
+| 379 | Merge engineer | Merge v44 (UNCOUNTED) | wave48/task379-merge-v44/ | DONE-UNCOUNTED (canonical v44 board 294) | 2026-12-28 |
+| 380 | QA engineer | Clean-clone v44 (UNCOUNTED) | wave48/task380-clean-clone/ | DONE-UNCOUNTED (v43 39/39, timing flakes) | 2026-12-28 |
+| 381 | Security engineer | Audit12 auth Mediums fix | wave48/task381-fix1/ | PASS (Audit12 auth Mediums) | 2026-12-28 |
+| 382 | Security engineer | Audit12 data Mediums fix | wave48/task382-fix2/ | PASS (Audit12 data Mediums) | 2026-12-28 |
+| 383 | Auditor | Audit12 final re-audit | wave48/task383-final/ | PASS (Audit12 Mediums 6/6 branch) | 2026-12-28 |
+| 384 | Docs writer | Hindi guide 81-84 | wave48/task384-docs/ | PASS (Hindi guides 81-84) | 2026-12-28 |
+| 385 | QA engineer | Browser QA14 | wave48/task385-browser14/ | PASS (browser QA14 26/26) | 2026-12-28 |
+| 386 | QA engineer | Load v17 milestone | wave48/task386-load17/ | PASS (load v17, zero 5xx) | 2026-12-28 |
+| 387 | Merge engineer | Merge v45 (UNCOUNTED) | wave49/task387-merge-v45/ | RUNNING | 2026-12-28 |
+| 388 | QA engineer | Clean-clone v45 (UNCOUNTED) | wave49/task388-clean-clone/ | RUNNING | 2026-12-28 |
+| 389 | Security engineer | Audit12 Lows batch | wave49/task389-lows/ | RUNNING | 2026-12-28 |
+| 390 | Docs writer | Hindi guide 85-88 | wave49/task390-docs/ | RUNNING | 2026-12-28 |
+| 391 | QA engineer | Browser QA15 | wave49/task391-browser15/ | RUNNING | 2026-12-28 |
+| 392 | QA engineer | Load v18 milestone | wave49/task392-load18/ | RUNNING | 2026-12-28 |
+| 393 | QA engineer | Fuzzing round 11 | wave49/task393-fuzz11/ | RUNNING | 2026-12-28 |
+| 394 | Template engineer | 4 templates batch16 | wave49/task394-templates/ | RUNNING | 2026-12-28 |

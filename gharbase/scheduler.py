@@ -67,9 +67,15 @@ class SchedulerError(ValueError):
 def _parse_stored(value: Optional[str], frame: datetime) -> Optional[datetime]:
     """Parse a stored ISO datetime, aligning naive/aware with the
     tick's frame by wall time (never raises on a tz-kind mismatch)."""
-    if value is None:
+    # Fuzz round 10: a poisoned stored value (non-str, bad ISO,
+    # absurd offset) raised raw TypeError/ValueError out of tick
+    # helpers; unparseable stored times read as "not armed".
+    if not isinstance(value, str) or len(value) > 64:
         return None
-    parsed = datetime.fromisoformat(value)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
     if (parsed.tzinfo is None) != (frame.tzinfo is None):
         parsed = parsed.replace(tzinfo=frame.tzinfo)
     return parsed
@@ -222,7 +228,9 @@ class PersistentScheduler:
         after start_at); without it, the first tick arms it."""
         # Audit8 L8: non-str daily_at was a raw TypeError.
         if not isinstance(daily_at, str) or not _DAILY_RE.match(daily_at):
-            raise SchedulerError(f"daily_at must be 'HH:MM' 24h (got {daily_at!r})")
+            # Fuzz round 10: repr of a huge/surrogate value made
+            # the error itself unbounded/unencodable.
+            raise SchedulerError("daily_at must be 'HH:MM' 24h")
         self._add(name, job_name, payload, daily_at=daily_at,
                   start_at=start_at)
 
@@ -234,7 +242,7 @@ class PersistentScheduler:
         identical schedule already existed (state preserved)."""
         # Audit8 L8: non-str daily_at was a raw TypeError.
         if not isinstance(daily_at, str) or not _DAILY_RE.match(daily_at):
-            raise SchedulerError(f"daily_at must be 'HH:MM' 24h (got {daily_at!r})")
+            raise SchedulerError("daily_at must be 'HH:MM' 24h")
         return self._add(name, job_name, payload, daily_at=daily_at,
                          ensure=True)
 
@@ -355,10 +363,18 @@ class PersistentScheduler:
     # -- firing -------------------------------------------------------------
     @staticmethod
     def _next_daily(after: datetime, at: dtime) -> datetime:
+        # Fuzz round 10: absurd after/at raised raw AttributeError,
+        # and 9999-12-31 + 1 day OverflowErrored.
+        if not isinstance(after, datetime) or not isinstance(at, dtime):
+            raise SchedulerError("next_daily needs datetime + time")
         candidate = after.replace(hour=at.hour, minute=at.minute,
                                   second=0, microsecond=0)
         if candidate <= after:
-            candidate += timedelta(days=1)
+            try:
+                candidate += timedelta(days=1)
+            except OverflowError:
+                raise SchedulerError(
+                    "next daily run is out of range") from None
         return candidate
 
     def _tick_one(self, name: str, now: datetime):

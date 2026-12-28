@@ -385,6 +385,27 @@ EXPECTED_RELATIONS = {
         ("mitti_stock", "item_id", "mitti_items"),
         ("mitti_stock", "supplier_id", "mitti_suppliers"),
         ("mitti_jobs", "item_id", "mitti_items")},
+    # Task 378 additions.
+    "papad-shop": {
+        ("papad_items", "category_id", "papad_categories"),
+        ("papad_stock", "item_id", "papad_items"),
+        ("papad_stock", "supplier_id", "papad_suppliers"),
+        ("papad_jobs", "item_id", "papad_items")},
+    "pickle-shop-safe": {
+        ("achaar_items", "category_id", "achaar_categories"),
+        ("achaar_stock", "item_id", "achaar_items"),
+        ("achaar_stock", "supplier_id", "achaar_suppliers"),
+        ("achaar_jobs", "item_id", "achaar_items")},
+    "balloon-shop": {
+        ("balloon_items", "category_id", "balloon_categories"),
+        ("balloon_stock", "item_id", "balloon_items"),
+        ("balloon_stock", "supplier_id", "balloon_suppliers"),
+        ("balloon_jobs", "item_id", "balloon_items")},
+    "basket-shop": {
+        ("tokri_items", "category_id", "tokri_categories"),
+        ("tokri_stock", "item_id", "tokri_items"),
+        ("tokri_stock", "supplier_id", "tokri_suppliers"),
+        ("tokri_jobs", "item_id", "tokri_items")},
 }
 
 

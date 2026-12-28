@@ -159,10 +159,17 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     are copied out of it (never a filename)."""
     if cadence not in CADENCES:
         raise ValueError(f"cadence must be one of {CADENCES}")
+    # Fuzz round 10: absurd now raised raw AttributeError /
+    # OverflowError (year 1 minus a day).
+    if now is not None and not isinstance(now, datetime):
+        raise ValueError("now must be a datetime")
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    period_start = now - timedelta(hours=PERIOD_HOURS[cadence])
+    try:
+        period_start = now - timedelta(hours=PERIOD_HOURS[cadence])
+    except OverflowError:
+        raise ValueError("now is out of range") from None
     start_iso = period_start.isoformat(timespec="microseconds")
 
     tables, skipped = [], 0
@@ -257,57 +264,106 @@ def _human_bytes(n) -> str:
     return f"{n:.1f} GB"
 
 
+def _safe_count(value) -> int:
+    """Fuzz round 10: counts from a poisoned report dict rendered
+    as 400-digit numbers / nan / raw strings. Anything that is not
+    a sane non-negative int reads as 0."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= 10 ** 12 else 0
+
+
+def _safe_report_text(value, cap: int = 128) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = "".join(ch for ch in value
+                   if ord(ch) >= 0x20 and not 0xD800 <= ord(ch) <= 0xDFFF)
+    return text[:cap]
+
+
+def _section(report: dict, key: str) -> dict:
+    value = report.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+
 def render_report_hi(report: dict) -> str:
     """Devanagari summary. Counts only -- this text is what lands in
     the dashboard and the local outbox, so it carries no PII either."""
-    cadence_hi = "रोज़ की" if report["cadence"] == "daily" \
-        else "हफ़्ते की"
-    period_hi = "पिछले 24 घंटे" if report["cadence"] == "daily" \
-        else "पिछले 7 दिन"
+    # Fuzz round 10: a malformed/poisoned report dict raised raw
+    # KeyError/TypeError or rendered huge/surrogate text. Missing
+    # sections read as zero; absurd counts/text are sanitised.
+    if not isinstance(report, dict):
+        raise ValueError("report must be a dict")
+    cadence = report.get("cadence")
+    cadence_hi = "रोज़ की" if cadence == "daily" else "हफ़्ते की"
+    period_hi = "पिछले 24 घंटे" if cadence == "daily" else "पिछले 7 दिन"
+    totals = _section(report, "totals")
     lines = [
         f"GharBase — {cadence_hi} रिपोर्ट",
-        f"समय: {period_hi} (बनी: {report['generated_at']})",
+        f"समय: {period_hi} (बनी: "
+        f"{_safe_report_text(report.get('generated_at'), 64)})",
         "",
-        f"तालिकाएँ: {report['totals']['tables']} · कुल rows: "
-        f"{report['totals']['rows']} · नए rows: "
-        f"{report['totals']['new_rows']} · बदले rows: "
-        f"{report['totals']['updated_rows']}",
+        f"तालिकाएँ: {_safe_count(totals.get('tables'))} · कुल rows: "
+        f"{_safe_count(totals.get('rows'))} · नए rows: "
+        f"{_safe_count(totals.get('new_rows'))} · बदले rows: "
+        f"{_safe_count(totals.get('updated_rows'))}",
     ]
-    for table in report["tables"]:
+    tables = report.get("tables")
+    if isinstance(tables, list):
+        for table in tables[:MAX_TABLES_IN_REPORT]:
+            if not isinstance(table, dict):
+                continue
+            lines.append(
+                f"- {_safe_report_text(table.get('name'), 64)}: कुल "
+                f"{_safe_count(table.get('total_rows'))}, "
+                f"नए {_safe_count(table.get('new_rows'))}, बदले "
+                f"{_safe_count(table.get('updated_rows'))}")
+    skipped = _safe_count(report.get("tables_skipped"))
+    if skipped:
         lines.append(
-            f"- {table['name']}: कुल {table['total_rows']}, "
-            f"नए {table['new_rows']}, बदले {table['updated_rows']}")
-    if report["tables_skipped"]:
-        lines.append(
-            f"({report['tables_skipped']} तालिका रिपोर्ट में नहीं आई — "
+            f"({skipped} तालिका रिपोर्ट में नहीं आई — "
             "नाम/ढांचा जाँच में नहीं उतरा।)")
-    users, files, jobs = report["users"], report["files"], report["jobs"]
+    users = _section(report, "users")
+    files = _section(report, "files")
+    jobs = _section(report, "jobs")
     lines += [
         "",
-        f"Users: कुल {users['total']} (चालू {users['active']}, "
-        f"admin {users['admins']}, नए {users['new_in_period']})",
-        f"फ़ाइलें: कुल {files['total']} "
-        f"({_human_bytes(files['total_bytes'])}), "
-        f"नई {files['new_in_period']}",
-        f"Jobs: लाइन में {jobs['queued']}, चल रहे {jobs['running']}, "
-        f"पूरे {jobs['done']}, हार गए {jobs['dead']}",
+        f"Users: कुल {_safe_count(users.get('total'))} (चालू "
+        f"{_safe_count(users.get('active'))}, "
+        f"admin {_safe_count(users.get('admins'))}, नए "
+        f"{_safe_count(users.get('new_in_period'))})",
+        f"फ़ाइलें: कुल {_safe_count(files.get('total'))} "
+        f"({_human_bytes(files.get('total_bytes'))}), "
+        f"नई {_safe_count(files.get('new_in_period'))}",
+        f"Jobs: लाइन में {_safe_count(jobs.get('queued'))}, चल रहे "
+        f"{_safe_count(jobs.get('running'))}, "
+        f"पूरे {_safe_count(jobs.get('done'))}, हार गए "
+        f"{_safe_count(jobs.get('dead'))}",
     ]
-    backup = report["backup"]
-    if backup["last_backup_age_hours"] is None:
+    backup = _section(report, "backup")
+    age = backup.get("last_backup_age_hours")
+    if isinstance(age, bool) or not isinstance(age, (int, float)) \
+            or age != age or age in (float("inf"), float("-inf")) \
+            or not (0 <= age <= 10 ** 6):
+        age = None
+    if age is None:
         backup_line = "Backup: अभी कोई scheduled backup नहीं बना है।"
     else:
         backup_line = (
             f"Backup: आख़िरी scheduled backup "
-            f"{backup['last_backup_age_hours']} घंटे पहले बना "
-            f"({_human_bytes(backup['last_backup_size_bytes'])}), "
-            f"रखे हुए {backup['scheduled_count']}।")
+            f"{age} घंटे पहले बना "
+            f"({_human_bytes(backup.get('last_backup_size_bytes'))}), "
+            f"रखे हुए {_safe_count(backup.get('scheduled_count'))}।")
     lines.append(backup_line)
+    next_run = _safe_report_text(backup.get("next_run"), 64)
+    failures = _safe_count(backup.get("recent_failures"))
     lines.append(
-        "Backup schedule: " + ("चालू" if backup["schedule_enabled"]
+        "Backup schedule: " + ("चालू" if backup.get("schedule_enabled")
                                else "बंद")
-        + (f", अगला {backup['next_run']}" if backup["next_run"] else "")
-        + f"। हाल की backup गलतियाँ: {backup['recent_failures']}।")
-    if backup["recent_failures"]:
+        + (f", अगला {next_run}" if next_run else "")
+        + f"। हाल की backup गलतियाँ: {failures}।")
+    if failures:
         lines.append("चेतावनी: backup में गलती हुई है — dashboard के "
                      "Backup पेज पर वजह देखो।")
     lines += [
@@ -642,6 +698,21 @@ def read_report(reports_dir: Path, filename: str) -> dict | None:
 def outbox_message(*, sender: str, to: str, report: dict) -> EmailMessage:
     """Local-outbox copy. Caller writes it with OutboxTransport --
     never SMTP -- so a report cannot leave the machine by itself."""
+    # Fuzz round 10: absurd sender/to/report built a message with
+    # "From: None", header injection, or raw UnicodeEncodeError /
+    # KeyError. Refuse cleanly with ValueError.
+    for label, addr in (("sender", sender), ("to", to)):
+        if not isinstance(addr, str) or not addr.strip() \
+                or len(addr) > 254 or "@" not in addr or any(
+                    ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF
+                    for c in addr):
+            raise ValueError(f"{label} must be a plain email address")
+    # Only a schema-valid summary may be mailed, and the body is
+    # the regenerated text_hi -- never caller-supplied text.
+    clean = validate_report(report)
+    if clean is None:
+        raise ValueError("report is not a valid summary report")
+    report = clean
     cadence_hi = "रोज़ की" if report["cadence"] == "daily" \
         else "हफ़्ते की"
     msg = EmailMessage()

@@ -5,7 +5,8 @@ round 5 Wave 40 Task 317;
 round 6 Wave 42 Task 336;
 round 7 Wave 43 Task 344;
 round 8 Wave 44 Task 352;
-round 9 Wave 46 Task 368)
+round 9 Wave 46 Task 368;
+round 10 Wave 47 Task 377)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -737,6 +738,12 @@ SEEDS: dict[str, list[bytes]] = {
         b"title,qty", b"=cmd,secret", b"", b"a" * 200,
     ],
 
+    "preview_meta": [b".png|ok", b".pdf|ok", b".txt|ok", b".zip|ok"],
+    "jobs_enqueue": [b"ok", b"surrogate", b"huge-delay", b"huge-id"],
+    "scheduler_daily": [b"02:30", b"25:99", b"none", b"max-date"],
+    "identity_ip": [b"127.0.0.1", b"::ffff:198.51.100.7", b"unknown", b""],
+    "report_outbox": [b"daily", b"weekly", b"bad-sender", b"bad-report"],
+    "table_coerce": [b"text", b"int", b"json", b"bool"],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -1752,7 +1759,9 @@ def _target_identity(data: bytes) -> str:
     ip = canonical_ip(text)
     if canonical_ip(ip) != ip:
         raise Crash("IP canonicalisation not idempotent")
-    if canonical_ip(None) != "" or canonical_ip(123) != "123":
+    # Round 10: non-string labels fold to "" (str() of a huge int
+    # raised; surrogate labels were unencodable downstream).
+    if canonical_ip(None) != "" or canonical_ip(123) != "":
         raise Crash("canonical_ip non-string contract broken")
     return "owner-ok" if owner else "owner-refused"
 
@@ -3050,6 +3059,223 @@ def _target_csv_render(data: bytes) -> str:
 
 
 
+# --- Round 10 (Task 377) targets -------------------------------------
+def _target_preview_meta(data: bytes) -> str:
+    import io as _io
+    import struct as _struct
+    from types import SimpleNamespace
+    from gharbase.preview import preview_metadata
+    contents = {
+        ".png": b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR"
+                + _struct.pack(">II", 100, 200) + b"\x08\x02\x00\x00\x00"
+                + b"\x00" * 4,
+        ".jpg": b"\xff\xd8\xff\xc0\x00\x11\x08\x00\x64\x00\xc8\x03"
+                + b"\x00" * 9 + b"\xff\xd9",
+        ".txt": "नमस्ते दुनिया\nline2".encode(),
+        ".csv": b"title,qty\nkitab,2\n",
+        ".pdf": b"%PDF-1.4\n1 0 obj<</Title(Kitab)>>endobj",
+        ".zip": b"PK\x03\x04" + b"\x00" * 26,
+        ".exe": b"MZ" + b"\x00" * 30,
+    }
+    exts = list(contents) + [None, 123, ".PNG", ""]
+    ext = exts[data[0] % len(exts)] if data else ".png"
+    content = contents.get(ext, b"kitab")
+    if len(data) > 3:
+        content = data[3:3 + 512] if data[3] % 3 == 0 else content
+    sizes = [len(content), 0, -1, 10 ** 400, None, "x", float("nan"),
+             float("inf"), True, 2.5]
+    size = sizes[data[1] % len(sizes)] if len(data) > 1 else len(content)
+    names = ["kitab" + (ext if isinstance(ext, str) else ""), "x\ud800",
+             None, 123, "a" * 5000, "x\r\nSet-Cookie: evil"]
+    name = names[data[2] % len(names)] if len(data) > 2 else names[0]
+    record = SimpleNamespace(id=1, original_name=name, extension=ext,
+                             content_type="application/octet-stream",
+                             size=size, created_at="2026-12-28")
+    out = preview_metadata(record, _io.BytesIO(content))  # never raises
+    json.dumps(out, allow_nan=False).encode("utf-8")
+    if not isinstance(out.get("size"), int) or isinstance(
+            out.get("size"), bool) or out["size"] < 0:
+        raise Crash(f"preview size out of shape: {out.get('size')!r:.60}")
+    if not isinstance(out.get("original_name"), str) or \
+            len(out["original_name"]) > 512:
+        raise Crash("preview original_name out of shape")
+    return "preview-ok"
+
+
+def _target_jobs_enqueue(data: bytes, queue) -> str:
+    from gharbase.jobs import JobError
+    payloads = [{"x": 1}, {"x": "\ud800"}, {"x": 10 ** 5000}, None,
+                [], {"x": float("nan")}, {"\ud800": 1}]
+    delays = [0, -1, float("nan"), float("inf"), 10 ** 400, "5", True]
+    payload = payloads[data[0] % len(payloads)] if data else payloads[0]
+    delay = delays[data[1] % len(delays)] if len(data) > 1 else 0
+    try:
+        job_id = queue.enqueue("noop", payload, delay_seconds=delay)
+    except JobError:
+        job_id = None
+    if job_id is not None and (payload not in (payloads[0], None)
+                               or delay != 0):
+        raise Crash("absurd job enqueue accepted")
+    for absurd_id in (None, "x", -1, 10 ** 400, True, 1.5):
+        if queue.get(absurd_id) is not None:  # never raises
+            raise Crash("absurd job id returned a job")
+    for fn in (queue.prune_done, queue.prune_dead):
+        try:
+            fn([0, None, "x", float("nan"), 10 ** 400][
+                data[2] % 5] if len(data) > 2 else 0)
+        except JobError:
+            pass
+    try:
+        queue.process_due([None, "x", float("nan"), 10 ** 400][
+            data[3] % 4] if len(data) > 3 else None)
+    except JobError:
+        pass
+    return "jobs-ok" if job_id else "jobs-refused"
+
+
+def _target_scheduler_daily(data: bytes, scheduler, counter) -> str:
+    from datetime import datetime, time, timezone
+    from gharbase.scheduler import (PersistentScheduler, SchedulerError,
+                                   _parse_stored)
+    counter[0] += 1
+    ats = ["02:30", "25:99", None, 123, "x\ud800", "2:30", "02:30:99",
+           "x" * 5000]
+    at = ats[data[0] % len(ats)] if data else ats[0]
+    try:
+        scheduler.add_daily(f"fuzz10-{counter[0]}", "noop", at)
+        added = True
+    except SchedulerError as exc:
+        str(exc).encode("utf-8")
+        if len(str(exc)) > 300:
+            raise Crash("scheduler error message unbounded")
+        added = False
+    if added and at != "02:30":
+        raise Crash(f"absurd daily_at accepted: {at!r:.60}")
+    stored = [None, 123, "x\ud800", "9999-99-99",
+              "2026-01-01T00:00:00+99:99", "2026-01-01T00:00:00"]
+    value = stored[data[1] % len(stored)] if len(data) > 1 else stored[-1]
+    parsed = _parse_stored(value, datetime.now(timezone.utc))
+    if parsed is not None and value != stored[-1]:
+        raise Crash(f"absurd stored time parsed: {value!r:.60}")
+    afters = [datetime(2026, 12, 28, tzinfo=timezone.utc),
+              datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc),
+              None, "x"]
+    after = afters[data[2] % len(afters)] if len(data) > 2 else afters[0]
+    try:
+        nxt = PersistentScheduler._next_daily(after, time(0, 0))
+    except SchedulerError:
+        nxt = None
+    if nxt is not None and after is not afters[0]:
+        raise Crash("absurd next_daily computed")
+    return "scheduler-ok" if added else "scheduler-refused"
+
+
+def _target_identity_ip(data: bytes) -> str:
+    from gharbase.identity import canonical_ip
+    values = ["127.0.0.1", "::ffff:198.51.100.7", "2001:0db8::1",
+              "unknown", "", None, 123, True, 1.5, 10 ** 5000,
+              "x\ud800", "a" * 5000, "1.2.3.4\r\nX: y", " 10.0.0.1 "]
+    value = values[data[0] % len(values)] if data else values[0]
+    out = canonical_ip(value)  # never raises
+    if not isinstance(out, str) or len(out) > 64:
+        raise Crash(f"canonical_ip out of shape: {out!r:.80}")
+    out.encode("utf-8")
+    if any(ord(c) < 32 for c in out):
+        raise Crash("canonical_ip carries controls")
+    expected = {"127.0.0.1": "127.0.0.1",
+                "::ffff:198.51.100.7": "198.51.100.7",
+                "2001:0db8::1": "2001:db8::1", "unknown": "unknown",
+                "": "", " 10.0.0.1 ": "10.0.0.1"}
+    if value in expected and out != expected[value]:
+        raise Crash(f"canonical_ip({value!r}) = {out!r}")
+    if value not in expected and out != "":
+        raise Crash(f"absurd ip label kept: {value!r:.60} -> {out!r:.60}")
+    return "ip-ok"
+
+
+def _target_report_outbox(data: bytes) -> str:
+    import copy
+    from gharbase.reports import outbox_message, render_report_hi
+    base = {"kind": "summary", "cadence": "daily",
+            "generated_at": "2026-12-28T00:00:00+00:00",
+            "period_start": "2026-12-27T00:00:00+00:00",
+            "period_hours": 24,
+            "tables": [], "tables_skipped": 0,
+            "totals": {"tables": 0, "rows": 0, "new_rows": 0,
+                       "updated_rows": 0},
+            "users": {"total": 0, "active": 0, "admins": 0,
+                      "new_in_period": 0},
+            "files": {"total": 0, "total_bytes": 0, "new_in_period": 0},
+            "jobs": {"queued": 0, "running": 0, "done": 0, "dead": 0},
+            "backup": {"schedule_enabled": False,
+                       "schedule_cadence": None, "next_run": None,
+                       "scheduled_count": 0,
+                       "last_backup_age_hours": None,
+                       "last_backup_size_bytes": None,
+                       "recent_failures": 0},
+            "text_hi": "hi"}
+    variants = [base, None, {}, {"cadence": "daily"},
+                {**copy.deepcopy(base),
+                 "totals": {"rows": 10 ** 400, "tables": 0,
+                            "new_rows": 0, "updated_rows": 0}},
+                {**copy.deepcopy(base),
+                 "tables": [{"name": "x\ud800", "total_rows": "a",
+                             "new_rows": 0, "updated_rows": 0}]},
+                {**copy.deepcopy(base), "text_hi": "hi\ud800"}]
+    report = variants[data[0] % len(variants)] if data else base
+    senders = ["a@b.c", None, "x\ud800@y.z", "a\r\nBcc: e@x.y", 123]
+    sender = senders[data[1] % len(senders)] if len(data) > 1 else senders[0]
+    try:
+        text = render_report_hi(report)
+    except ValueError:
+        text = None
+    if text is not None:
+        text.encode("utf-8")
+        if len(text) > 20000:
+            raise Crash("rendered report unbounded")
+    try:
+        msg = outbox_message(sender=sender, to="a@b.c", report=report)
+        raw = msg.as_string()
+    except ValueError:
+        raw = None
+    if raw is not None:
+        raw.encode("utf-8")
+        if sender != "a@b.c":
+            raise Crash("absurd outbox message built")
+        # Caller text_hi is never mailed: body is regenerated from
+        # validated counts, so a poisoned text_hi cannot appear.
+        if "\ud800" in raw:
+            raise Crash("poisoned report text reached outbox")
+        if "\nBcc:" in raw:
+            raise Crash("outbox header injection")
+    return "report-ok" if raw else "report-refused"
+
+
+def _target_table_coerce(data: bytes) -> str:
+    from gharbase.table_api import ValidationError, _coerce, _decode
+    types = ["text", "int", "real", "bool", "datetime", "json",
+             "reference", "nope", None, 123]
+    values = [None, True, 1, 1.5, float("nan"), float("inf"),
+              10 ** 400, "x", "2026-01-01", "\ud800", [], {}, b"x",
+              "1e999", 0]
+    col_type = types[data[0] % len(types)] if data else "text"
+    value = values[data[1] % len(values)] if len(data) > 1 else "x"
+    try:
+        coerced = _coerce(col_type, value, "c")
+        json.dumps(coerced, allow_nan=False).encode("utf-8")
+    except ValidationError:
+        coerced = None
+    try:
+        decoded = _decode(col_type, value)
+        json.dumps(decoded, allow_nan=False).encode("utf-8")
+    except ValidationError:
+        decoded = None
+    if col_type == "bool" and decoded is not None and \
+            value not in (True, 1, 0):
+        raise Crash(f"absurd stored bool decoded: {value!r:.60}")
+    return "coerce-ok"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -3360,6 +3586,37 @@ def _build_targets(names):
             lambda data, log=log: _target_audit_query(data, log), ())
     if "csv_render" in names:
         targets["csv_render"] = (_target_csv_render, ())
+
+    if "preview_meta" in names:
+        targets["preview_meta"] = (_target_preview_meta, ())
+    if "jobs_enqueue" in names:
+        from gharbase.jobs import PersistentJobQueue
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-jobs-")
+        closers.append(tmp.cleanup)
+        queue = PersistentJobQueue(str(Path(tmp.name) / "jobs.db"))
+        queue.register("noop", lambda payload: None)
+        closers.append(queue.close)
+        targets["jobs_enqueue"] = (
+            lambda data, queue=queue: _target_jobs_enqueue(data, queue), ())
+    if "scheduler_daily" in names:
+        from gharbase.jobs import PersistentJobQueue
+        from gharbase.scheduler import PersistentScheduler
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-daily-")
+        closers.append(tmp.cleanup)
+        queue = PersistentJobQueue(str(Path(tmp.name) / "jobs.db"))
+        queue.register("noop", lambda payload: None)
+        closers.append(queue.close)
+        scheduler = PersistentScheduler(queue)
+        counter = [0]
+        targets["scheduler_daily"] = (
+            lambda data, scheduler=scheduler, counter=counter:
+            _target_scheduler_daily(data, scheduler, counter), ())
+    if "identity_ip" in names:
+        targets["identity_ip"] = (_target_identity_ip, ())
+    if "report_outbox" in names:
+        targets["report_outbox"] = (_target_report_outbox, ())
+    if "table_coerce" in names:
+        targets["table_coerce"] = (_target_table_coerce, ())
     return targets, closers
 
 

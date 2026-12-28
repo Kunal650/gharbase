@@ -65,11 +65,18 @@ def canonical_ip(value) -> str:
     OTP buckets cannot split across representations of one client.
     Non-IP labels (``"unknown"``, ``""``) pass through stripped --
     callers that must refuse garbage validate separately."""
+    # Fuzz round 10: str() of a >4300-digit int raised, and a
+    # surrogate/control/overlong label flowed into rate-limit keys,
+    # audit rows and headers unencodable. Absurd labels fold to ""
+    # (callers already treat "" as no-IP); sane labels pass through.
     if not isinstance(value, str):
-        return "" if value is None else str(value)
+        return ""
     text = value.strip()
     if not text:
         return text
+    if len(text) > 64 or any(
+            ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in text):
+        return ""
     try:
         parsed = ipaddress.ip_address(text)
     except ValueError:

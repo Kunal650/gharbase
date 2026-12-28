@@ -567,17 +567,51 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
 def _decode(col_type: str, value: Any) -> Any:
     if value is None:
         return None
+    # Fuzz round 10: poisoned stored values decoded nonsense --
+    # bool("x") is True, a non-str json cell raised raw TypeError,
+    # surrogate text/datetime re-emitted unencodable, huge/non-finite
+    # numerics broke strict JSON downstream. Fail clean instead.
     if col_type == "bool":
-        return bool(value)
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int) and value in (0, 1):
+            return bool(value)
+        raise ValidationError("stored bool value is not 0/1")
     if col_type == "json":
+        if not isinstance(value, (str, bytes, bytearray)):
+            raise ValidationError(
+                "stored JSON value is not valid strict JSON")
         try:
             return _strict_json_loads(value)
-        except (ValueError, RecursionError):
+        except (ValueError, RecursionError, UnicodeDecodeError):
             # Pre-fix poisoned row ({"v": NaN}): fail with a clean
             # validation error, never emit invalid JSON downstream.
             raise ValidationError(
                 "stored JSON value is not valid strict JSON") from None
-    return value
+    if col_type in ("text", "datetime"):
+        if not isinstance(value, str):
+            raise ValidationError(f"stored {col_type} value is not text")
+        if _SURROGATE_RE.search(value):
+            raise ValidationError(
+                f"stored {col_type} value has invalid characters")
+        return value
+    if col_type in ("int", "reference"):
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (-(2 ** 63) <= value <= 2 ** 63 - 1):
+            raise ValidationError(f"stored {col_type} value is not an int")
+        return value
+    if col_type == "real":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValidationError("stored real value is not a number")
+        try:
+            number = float(value)
+        except OverflowError:
+            raise ValidationError(
+                "stored real value is not finite") from None
+        if not math.isfinite(number):
+            raise ValidationError("stored real value is not finite")
+        return number
+    raise ValidationError(f"unknown column type {col_type!r}")
 
 
 # --------------------------------------------------------------------------
