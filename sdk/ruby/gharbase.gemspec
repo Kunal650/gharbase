@@ -11,6 +11,7 @@ Gem::Specification.new do |spec|
     "Standard-library-only Ruby client for a self-hosted GharBase " \
     "server: cookie+CSRF auth with MFA, tables, Hindi search_hi, " \
     "files, CSV, webhooks and SSE realtime."
+  spec.authors = ["Kunal650"]
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.0"
   spec.files = Dir["lib/**/*.rb", "README.md"]

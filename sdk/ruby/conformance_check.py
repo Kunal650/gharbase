@@ -126,6 +126,8 @@ gemspec = (HERE / "gharbase.gemspec").read_text(encoding="utf-8")
 check("static zero gem deps",
       "add_dependency" not in gemspec
       and "add_runtime_dependency" not in gemspec)
+check("static gemspec authors non-empty (gem build gate)",
+      re.search(r'spec\.authors\s*=\s*\[\s*"[^"]+"', gemspec) is not None)
 check("static TLS verify peer",
       "OpenSSL::SSL::VERIFY_PEER" in client_src
       and "VERIFY_NONE" not in client_src)

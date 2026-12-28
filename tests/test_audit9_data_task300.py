@@ -41,13 +41,19 @@ class SearchHiLinearM1(unittest.TestCase):
     def test_long_needle_indexed_and_fallback_fast(self):
         api = make_api()
         try:
-            # 300 indexed rows; only 200 carry the fallback column
-            # so its visible bytes stay inside the 2 MiB budget.
+            # Audit13 data-M4: the original 300-row shape now
+            # charges ~16x for the 1,000-char needle and is
+            # refused by the scan budget (see
+            # test_audit13_data_task404). 30 rows keep the same
+            # long-needle exactness/linearity proof inside the
+            # needle-factored budget; only 20 carry the fallback
+            # column so its visible bytes stay inside both the
+            # 2 MiB fallback budget and the factored charge.
             api.insert_many(
                 "samaan",
                 [{"name": "a" * 10000, "plain": "a" * 10000}
-                 for _ in range(200)]
-                + [{"name": "a" * 10000} for _ in range(100)],
+                 for _ in range(20)]
+                + [{"name": "a" * 10000} for _ in range(10)],
                 RAM, return_ids_only=True)
             start = time.monotonic()
             # Owner-scoped shadow verify (was 47 s LIKE quadratic).
@@ -58,7 +64,7 @@ class SearchHiLinearM1(unittest.TestCase):
             self.assertEqual(total(api, "plain", "a" * 999 + "b"), 0)
             self.assertLess(time.monotonic() - start, 5)
             # A real long needle still matches exactly.
-            self.assertEqual(total(api, "name", "a" * 999), 300)
+            self.assertEqual(total(api, "name", "a" * 999), 30)
         finally:
             api.close()
 

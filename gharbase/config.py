@@ -105,6 +105,22 @@ def validate_bind(config: Config, *, has_strong_admin: bool = False) -> None:
     (AuthService.has_strong_admin) -- never from this config file
     (Task 24 audit H2/M6: a hand-edited config cannot open the gate).
     """
+    # Fuzz round 12 (Task 407): absurd config shapes (non-Config,
+    # None/int/surrogate host, string/huge port, truthy-string debug)
+    # passed the gate whenever a strong admin existed and crashed
+    # later at bind time. Validate shape first, typed refusal.
+    if not isinstance(config, Config) \
+            or not isinstance(config.host, str) or not config.host \
+            or len(config.host) > 253 or any(
+                ord(c) <= 32 or 127 <= ord(c) <= 159
+                or 0xD800 <= ord(c) <= 0xDFFF for c in config.host) \
+            or isinstance(config.port, bool) \
+            or not isinstance(config.port, int) \
+            or not (0 <= config.port <= 65535) \
+            or not isinstance(config.debug, bool):
+        raise ConfigError(
+            "Config host/port/debug sahi nahi hai — file theek karo. "
+            "/ Invalid bind configuration.")
     if is_loopback_host(config.host):
         return
     if config.debug:

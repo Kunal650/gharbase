@@ -289,12 +289,26 @@ _OOXML_ACTIVE_FRAGMENTS = (
     # Excel 4.0 macro sheets; afchunk is an altChunk HTML import.
     "querytables/", "/querytables", "pivotcache/", "/pivotcache",
     "macrosheets/", "/macrosheets", "afchunk",
+    # Audit13 data-M2: ribbon customisation (macro callbacks),
+    # web-extension task panes (external add-ins) and pivot
+    # tables (bound to a pivot cache that may refresh from an
+    # external source) are refused fail-closed by part name;
+    # renamed parts are caught by the element scan in
+    # _ooxml_xml_has_active (customUI / webextension /
+    # pivotTableDefinition elements, wherever they sit).
+    "customui/", "/customui", "webextensions/", "/webextensions",
+    "pivottables/", "/pivottables",
 )
 # Relationship types that may legitimately be external; every other
 # TargetMode="External" rel (attached template, OLE object, linked
 # image/package, external workbook link) is refused.
 _OOXML_EXTERNAL_OK = ("/hyperlink",)
-_RELS_ENTRY_RE = re.compile(r"(^|/)_rels/[^/]+\.rels$")
+# Audit13 data-M1: the package-root relationships part is
+# "_rels/.rels" -- the old [^/]+\.rels shape never matched it,
+# so root rels (where an external attachedTemplate / office
+# document target lives) would have gone unscanned once the
+# entry-name check stopped refusing dotfiles.
+_RELS_ENTRY_RE = re.compile(r"(^|/)_rels/(?:\.rels|[^/]+\.rels)$")
 # Audit11 data-M1: a namespace-prefixed tag (<r:Relationship>,
 # valid XML for the relationships namespace, resolved by Word /
 # Excel parsers) evaded the unprefixed-only walk. The prefix is
@@ -331,22 +345,44 @@ _MAX_RELS_TOTAL_BYTES = 1024 * 1024
 # allowed. Total XML bytes scanned per top-level upload are capped
 # (shared across inner .docx/.xlsx in a .zip, so many small inner
 # documents cannot amplify the scan); past the cap the document is
-# refused, never scan-skipped. sharedStrings/styles/theme parts
-# are not scanned: they carry cell text, not formulas/fields.
+# refused, never scan-skipped.
+# Audit13 data-M2: the scan used to be keyed to conventional part
+# paths (word/*.xml, xl/worksheets/*.xml, ...), but OPC part URIs
+# need not sit there -- a DDE field in custom/main.xml (declared
+# the main part in [Content_Types].xml) or a formula in
+# xl/custom/sheet1.xml was accepted unscanned. Every *.xml part
+# is now scanned under the same budget, wherever it sits; that
+# includes sharedStrings/styles/theme/[Content_Types].xml, whose
+# ordinary content carries no formula/field tags, so legitimate
+# packages still pass (a large sharedStrings part now counts
+# against the 16 MiB budget and can refuse past it -- fail
+# closed, never scan-skipped).
 _MAX_OOXML_XML_TOTAL_BYTES = 16 * 1024 * 1024
-_OOXML_XML_PART_RE = re.compile(
-    r"^(?:word/(?:glossary/)?[^/]+\.xml"
-    r"|xl/(?:workbook\.xml|worksheets/[^/]+\.xml"
-    r"|chartsheets/[^/]+\.xml|dialogsheets/[^/]+\.xml"
-    r"|charts/[^/]+\.xml|tables/[^/]+\.xml))$")
+_OOXML_XML_PART_RE = re.compile(r"\.xml$")
 # Opening tags whose text content is a formula (sheet/chart/table/
 # defined-name) or a field instruction (Word), plus fldChar field
-# boundaries and altChunk imports. Optional namespace prefix.
+# boundaries and altChunk imports, plus the Audit13 data-M2
+# fail-closed active elements in _OOXML_REFUSE_TAGS below.
+# Optional namespace prefix.
 _OOXML_CONTENT_TAG_RE = re.compile(
     r"<(?:" + _XML_PREFIX + r":)?(instrText|fldSimple|fldChar|altChunk|f|"
     r"formula1|formula2|formula|definedName|"
-    r"calculatedColumnFormula|totalsRowFormula)\b",
+    r"calculatedColumnFormula|totalsRowFormula|"
+    r"connectString|customUI|webextension|pivotTableDefinition|"
+    r"pivotCacheDefinition|attachedTemplate)\b",
     re.IGNORECASE)
+# Audit13 data-M2: fail-closed active elements, refused on sight
+# in any XML part (see _OOXML_CONTENT_TAG_RE comment above the
+# pattern): mailMerge connectString (remote data source),
+# customUI (ribbon macro callbacks such as onAction),
+# webextension (external add-in pane), pivotTableDefinition /
+# pivotCacheDefinition (external-refresh pivot machinery) and
+# attachedTemplate. A renamed part cannot dodge these.
+_OOXML_REFUSE_TAGS = frozenset({
+    "altchunk", "connectstring", "customui", "webextension",
+    "pivottabledefinition", "pivotcachedefinition",
+    "attachedtemplate",
+})
 _MAX_OOXML_TAG_CHARS = 16384
 _MAX_OOXML_CONTENT_CHARS = 65536
 _OOXML_CLOSE_RES: dict = {}
@@ -360,8 +396,13 @@ _FIELD_REMOTE_TARGET_RE = re.compile(
 _FORMULA_ACTIVE_FN_RE = re.compile(
     r"\b(?:DDE(?:AUTO)?|WEBSERVICE|RTD|CALL|REGISTER(?:\.ID)?"
     r"|SQL\.REQUEST)\s*\(", re.IGNORECASE)
-_FORMULA_EXTERNAL_BOOK_RE = re.compile(
-    r"\[[^\]]+\.(?:xlsx|xlsm|xlsb|xls|csv|ods)\]", re.IGNORECASE)
+# Audit13 data-M3: external-workbook bracket spans are judged by
+# the linear scan in _formula_has_active, not by a
+# \[[^\]]+\.(?:xlsx|...)\] regex -- that pattern retries from
+# every "[" and scans to end-of-content looking for "]", so a
+# 60k-"[" formula (522-byte .xlsx) took 7.6 s to validate.
+_FORMULA_EXTERNAL_BOOK_EXTS = (
+    ".xlsx", ".xlsm", ".xlsb", ".xls", ".csv", ".ods")
 # PDF active-content dictionary keys (JavaScript / launch actions /
 # rich media / embedded files). Plain /OpenAction page navigation
 # without these stays allowed, as do click-only /URI link actions
@@ -613,14 +654,68 @@ def _formula_has_active(content: str) -> bool:
     no_strings = re.sub(r'"(?:[^"]|"")*"', '""', text)
     if _FORMULA_ACTIVE_FN_RE.search(no_strings):
         return True
-    if _FORMULA_EXTERNAL_BOOK_RE.search(no_strings):
-        return True
-    if "|" not in no_strings:
+    # Audit13 data-M3: one linear pass over bracket spans. Each
+    # span runs from a "[" to the next "]" (the same leftmost,
+    # non-overlapping spans the old re.sub stripped, and the
+    # only spans an external-book match could use, since
+    # [^\]]+ cannot cross a "]"). A span whose content ends in
+    # a workbook extension with at least one character before
+    # the dot is an external-book reference ([Book.xlsx],
+    # [[Book.xlsx] -- the inner "[" is span content, as before;
+    # [.xlsx] alone is not). Spans are replaced by "[]" for the
+    # pipe check, so a structured-reference pipe stays data.
+    # The search position only moves forward: a run of "["
+    # with no "]" costs one find, not one rescan per bracket.
+    parts: list[str] = []
+    pos = 0
+    while True:
+        start = no_strings.find("[", pos)
+        if start < 0:
+            parts.append(no_strings[pos:])
+            break
+        end = no_strings.find("]", start + 1)
+        if end < 0:
+            parts.append(no_strings[pos:])
+            break
+        span = no_strings[start + 1:end].casefold()
+        if any(span.endswith(ext) and len(span) > len(ext)
+               for ext in _FORMULA_EXTERNAL_BOOK_EXTS):
+            return True
+        parts.append(no_strings[pos:start])
+        parts.append("[]")
+        pos = end + 1
+    stripped = "".join(parts)
+    if "|" not in stripped:
         return False
-    stripped = re.sub(r"\[[^\]]*\]", "[]", no_strings)
-    stripped = re.sub(r"'[^'\s/\\:]*\|[^'\s/\\:]*'!",
-                      "Sheet!", stripped)
-    return "|" in stripped
+    # A plain single-quoted sheet name ('a|b'!A1) is data, not
+    # DDE. Linear scan for the old
+    # '[^'\s/\\:]*\|[^'\s/\\:]*'! shape, which backtracked
+    # quadratically over "'a|a|a|..." runs (same Audit13 data-M3
+    # class): each candidate segment lies between consecutive
+    # quotes (or ends at a disallowed character), so segments
+    # partition the text and no span is rescanned.
+    parts = []
+    pos = 0
+    while True:
+        start = stripped.find("'", pos)
+        if start < 0:
+            parts.append(stripped[pos:])
+            break
+        end = start + 1
+        while end < len(stripped) and stripped[end] not in "'/\\:" \
+                and not stripped[end].isspace():
+            end += 1
+        if (end < len(stripped) and stripped[end] == "'"
+                and "|" in stripped[start + 1:end]
+                and end + 1 < len(stripped)
+                and stripped[end + 1] == "!"):
+            parts.append(stripped[pos:start])
+            parts.append("Sheet!")
+            pos = end + 2
+        else:
+            parts.append(stripped[pos:start + 1])
+            pos = start + 1
+    return "|" in "".join(parts)
 
 
 def _ooxml_xml_has_active(text: str) -> bool:
@@ -653,7 +748,7 @@ def _ooxml_xml_has_active(text: str) -> bool:
                          text[match.end():i])}
         self_closing = text[match.end():i].rstrip().endswith("/")
         pos = i + 1
-        if name == "altchunk":
+        if name in _OOXML_REFUSE_TAGS:
             return True
         if name == "fldsimple":
             if _field_instruction_has_active(attrs.get("instr", "")):
@@ -1933,7 +2028,7 @@ class UploadJail:
                 raise UnsafeArchiveError(
                     "document contains embedded objects or external "
                     f"links: {entry.filename!r}")
-            if _OOXML_XML_PART_RE.match(entry.filename.casefold()):
+            if _OOXML_XML_PART_RE.search(entry.filename.casefold()):
                 # Charge before decompressing; past the cap the
                 # document is refused, never scan-skipped.
                 xml_budget[0] -= entry.file_size
@@ -1951,8 +2046,10 @@ class UploadJail:
                 text = self._decode_rels_bytes(raw)
                 if text is None or _ooxml_xml_has_active(text):
                     raise UnsafeArchiveError(
-                        "document contains a DDE formula or remote "
-                        f"field instruction: {entry.filename!r}")
+                        "document contains active content (DDE "
+                        "formula, remote field instruction, "
+                        "mail-merge / ribbon / add-in / pivot "
+                        f"element): {entry.filename!r}")
             if _RELS_ENTRY_RE.search(entry.filename.casefold()):
                 if entry.file_size > _MAX_RELS_BYTES:
                     raise UnsafeArchiveError(
@@ -2295,7 +2392,16 @@ class UploadJail:
                 for part in parts:
                     if not part:
                         continue  # trailing slash of a directory entry
-                    if (part != part.strip(" .")
+                    # Audit13 data-M1: a leading dot is a dotfile
+                    # (the OOXML package root "_rels/.rels", a
+                    # plain zip's ".gitignore"), not a hostile
+                    # name -- the old strip(" .") comparison
+                    # refused every real .docx/.xlsx. Leading
+                    # space and trailing dot/space (silently
+                    # stripped by Windows) still refuse, as do
+                    # "." / ".." components above.
+                    if (part.startswith(" ")
+                            or part.endswith((" ", "."))
                             or any(ch in '<>:"|?*' for ch in part)
                             or any(unicodedata.category(ch) == "Cc"
                                    for ch in part)

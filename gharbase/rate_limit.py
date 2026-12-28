@@ -38,6 +38,7 @@ import hashlib
 import ipaddress
 import math
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -169,7 +170,7 @@ PRESETS: dict[str, Rule] = {
     # NAT is never locked out by a prober; 60/min matches api_anon.
     "auth_failure": Rule(limit=60, window_seconds=60),
     # Audit7 M2: denied-audit appends are capped per IP + action
-    # (app.py charges "denied_audit:<action>" with this rule), so
+    # (app.py charges "denied_audit.<action>" with this rule), so
     # unauthenticated junk cannot grow the hash-chained audit log
     # one row per request. First denials still record.
     "denied_audit": Rule(limit=5, window_seconds=10 * 60),
@@ -211,20 +212,47 @@ def _hash_key(key: str) -> str:
         key.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+# Fuzz round 12 (Task 407): absurd surfaces/users/routes minted
+# unbounded or colliding bucket keys (None surface -> "None:ip:",
+# a 400-digit user id, route None crashed raw). Keys are hashed
+# before storage, but cardinality/collision is the point of a key.
+_SURFACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def _check_surface(surface: str) -> str:
+    if not isinstance(surface, str) or not _SURFACE_RE.match(surface):
+        raise ValueError("rate-limit surface sahi nahi hai")
+    return surface
+
+
 def ip_key(surface: str, ip: str) -> str:
     # Audit6 L11: canonical form, one bucket per client.
-    return f"{surface}:ip:{canonical_ip(ip)}"
+    return f"{_check_surface(surface)}:ip:{canonical_ip(ip)}"
 
 
 def user_key(surface: str, user_id: object) -> str:
-    return f"{surface}:user:{user_id}"
+    if isinstance(user_id, bool) or not isinstance(user_id, (int, str)) \
+            or (isinstance(user_id, int)
+                and not (-(2 ** 63) <= user_id <= 2 ** 63 - 1)) \
+            or (isinstance(user_id, str) and (
+                not user_id or len(user_id) > 64 or any(
+                    ord(c) < 32 or 127 <= ord(c) <= 159
+                    or 0xD800 <= ord(c) <= 0xDFFF or c == ":"
+                    for c in user_id))):
+        raise ValueError("rate-limit user id sahi nahi hai")
+    return f"{_check_surface(surface)}:user:{user_id}"
 
 
 def route_key(surface: str, route: str) -> str:
     """Per-route bucket. Pass the route *template* (``/api/tables/{name}``),
     never a raw path with ids in it -- raw paths explode bucket cardinality
     and let an attacker mint a fresh bucket per id."""
-    return f"{surface}:route:{route.split('?', 1)[0]}"
+    if not isinstance(route, str) or not route.startswith("/") \
+            or len(route) > 256 or any(
+                ord(c) <= 32 or 127 <= ord(c) <= 159
+                or 0xD800 <= ord(c) <= 0xDFFF for c in route):
+        raise ValueError("rate-limit route sahi nahi hai")
+    return f"{_check_surface(surface)}:route:{route.split('?', 1)[0]}"
 
 
 def client_ip(remote_addr: str, x_forwarded_for: Optional[str] = None,
@@ -243,7 +271,8 @@ def client_ip(remote_addr: str, x_forwarded_for: Optional[str] = None,
             canonical_ip(remote_addr)).is_loopback
     except ValueError:
         peer_is_loopback = False
-    if trusted_proxy and peer_is_loopback and x_forwarded_for:
+    if trusted_proxy and peer_is_loopback \
+            and isinstance(x_forwarded_for, str) and x_forwarded_for:
         entries = [e.strip() for e in x_forwarded_for.split(",")]
         try:
             parsed = [canonical_ip(str(ipaddress.ip_address(e)))

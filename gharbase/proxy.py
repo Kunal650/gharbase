@@ -74,6 +74,8 @@ class ProxyConfigError(ValueError):
 
 def _normalise_hostname(name: str) -> str | None:
     """Lowercase + IDNA-normalise a hostname, or None if invalid."""
+    if not isinstance(name, str):  # fuzz round 12: never AttributeError
+        return None
     name = name.strip().rstrip(".").lower()
     if not name or len(name) > 253:
         return None
@@ -101,9 +103,19 @@ def normalise_allowed_hosts(hosts) -> tuple[str, ...]:
     """
     if isinstance(hosts, str):
         hosts = [h for h in hosts.replace(",", " ").split() if h]
+    elif hosts is None:
+        hosts = []
+    elif not isinstance(hosts, (list, tuple)):
+        # Fuzz round 12: an int/dict allowlist crashed iteration or
+        # silently coerced entries (None -> host "none"); refuse typed.
+        raise ProxyConfigError(
+            "Allowed hosts galat hai / invalid allowed hosts")
     result: list[str] = []
-    for raw in hosts or []:
-        entry = str(raw).strip()
+    for raw in hosts:
+        if not isinstance(raw, str):
+            raise ProxyConfigError(
+                f"Allowed host galat hai / invalid allowed host: {raw!r}")
+        entry = raw.strip()
         if not entry:
             continue
         if any(ch in entry for ch in "/*@?#\\ \t"):
@@ -156,7 +168,9 @@ def split_host_port(host_header: str) -> tuple[str | None, int | None]:
     Returns (None, None) for anything malformed. A bare IPv6 literal
     without brackets is malformed in a Host header and is refused.
     """
-    value = (host_header or "").strip()
+    if not isinstance(host_header, str):  # fuzz round 12
+        return None, None
+    value = host_header.strip()
     if not value or any(ch in value for ch in " \t/@?#\\"):
         return None, None
     if value.startswith("["):
@@ -201,6 +215,10 @@ def host_allowed(host_header: str, allowed_hosts: tuple[str, ...]) -> bool:
         return False
     if hostname in LOOPBACK_HOSTNAMES:
         return True
+    if isinstance(allowed_hosts, str):
+        allowed_hosts = (allowed_hosts,)
+    if not isinstance(allowed_hosts, (list, tuple)):
+        return False  # fuzz round 12: absurd allowlist, fail closed
     for entry in allowed_hosts:
         entry_host, entry_port = split_host_port(entry)
         if entry_host == hostname and \

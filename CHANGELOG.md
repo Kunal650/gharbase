@@ -22,6 +22,134 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 51 — Ruby gemspec authors fix (Task 408, 2026-12-28)
+
+### Fixed
+- `sdk/ruby/gharbase.gemspec` now declares
+  `spec.authors = ["Kunal650"]` (matching the LICENSE copyright
+  line). Without it, CI's "Build the gem" step failed with
+  `Gem::InvalidSpecificationException: authors may not be empty`
+  even though Ruby syntax-check and unit tests passed — the last
+  known blocker to a fully green CI run. The Ruby conformance
+  harness now statically checks authors is non-empty so this
+  cannot regress silently. No email invented, nothing published
+  to RubyGems; compile/run proof still awaits the first green
+  CI run after merge + push.
+
+## Wave 51 — Fuzzing round 12 (Task 407, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (email template/message, proxy host
+  parsing, rate-limit keys, CSV cell coercion, config bind shape,
+  board rendering). Absurd shapes now refuse typed or fail closed:
+  template code/minutes validated (surrogate/CR-LF code crashed
+  utf-8 encode), non-string Host/allowlist entries no longer crash
+  or coerce to host "none", rate-limit surfaces/users/routes are
+  bounded (no colliding/unbounded bucket keys), non-string or
+  lone-surrogate CSV cells refuse as row errors, absurd bind
+  config shapes refuse before the public-bind gate, and a
+  non-dict/absurd "ok" board refuses instead of crashing.
+  Behaviour change: rate-limit key helpers raise ValueError on
+  absurd surface/user/route; shipped callers pass fixed surfaces.
+  Merge fix (Task 409): the denied-audit caller charged a
+  colon surface (`denied_audit:<action>`) the new validation
+  refused, silently skipping denied-audit appends; renamed to
+  `denied_audit.<action>` so the cap and audit trail work again.
+
+## Wave 51 — Audit13 platform Mediums (Task 405, 2026-12-28)
+
+### Security
+- Audit13 platform M1: backup scrub and restore credential
+  revocation now match credential tables case-insensitively
+  (`Sessions`, `Api_Keys`, `Mfa_Totp`, ...), including
+  case-variant columns; ordinary data and the live DB are
+  untouched by the scrub.
+- Audit13 platform M2: scanner and board now flag env-style
+  prefixed credential assignments (`MY_PASSWORD=`,
+  `DATABASE_PASSWORD=`, `APP_API_KEY=`, `SECRET_KEY=`,
+  `export ...`) via an ALL-CAPS/no-spaces arm. Documented
+  tradeoff: spaced/lowercase prefixed names stay clean so
+  code fixtures are not flagged; controls (secretary,
+  tokenizer, monkey, token_count) stay clean.
+- Audit13 platform M3: board normalisation now matches the
+  scanner step-for-step (HTML-entity and percent decode,
+  escapes, NFD/combining-strip, NFKC, invisible-strip,
+  Devanagari-digit translation), so encoded secrets no
+  longer pass the board fold; plain Hindi prose stays clean.
+- First delivery was sent back REWORK (one scanner finding in
+  its own new test file); fixed on attempt 2, recorded in the
+  ledger as REWORK then PASS.
+
+## Wave 51 — Audit13 data Mediums M1–M5 fix (Task 404, 2026-12-28)
+
+### Security
+- M1: real .docx/.xlsx uploads work again — dotfile entry
+  components (the package root `_rels/.rels`, a plain zip's
+  `.gitignore`) are allowed, while leading-space, trailing
+  dot/space and `.`/`..` components still refuse. Root
+  package relationships are now scanned like every other
+  `.rels` part, so an external attachedTemplate in
+  `_rels/.rels` refuses.
+- M2: the OOXML active-content scan covers every `*.xml`
+  part under the existing 16 MiB scanned-XML budget, not
+  only conventional paths — DDE fields/formulas in
+  `custom/main.xml`, `word/sub/`, `xl/custom/` or
+  `xl/worksheets/sub/` refuse. Mail-merge `connectString`,
+  `customUI` (ribbon macro callbacks), web-extension task
+  panes, pivot tables/caches and `attachedTemplate`
+  elements refuse fail-closed by part name and by element,
+  so renamed parts cannot dodge. Legitimate packages
+  (styles/settings/sharedStrings, DDE as document prose,
+  structured references) still pass; a very large
+  sharedStrings part now counts against the XML budget.
+- M3: formula bracket scan is linear (single span pass;
+  the `'a|b'!` sheet-name strip too) — a 60,000-`[` formula
+  validates in milliseconds instead of 7.6 s, and
+  external-workbook references still refuse.
+- M4: contains/search/search_hi scan charges multiply by
+  a per-needle length factor `1 + len(needle)//64`
+  (reference-picker query too). Needles under 64 chars
+  charge exactly as before; a 1,000-char needle charges
+  16x and the Audit13 probe shape is refused. The Audit9
+  long-needle test shape was shrunk honestly to stay
+  inside the factored budget.
+- M5: reference columns are always indexed — exempt from
+  the 8-column auto-index budget, the explicit-index cap
+  and an `indexed=False` opt-out (hidden references too) —
+  so delete/force-delete-preview probes seek instead of
+  scanning child tables under the writer lock. Existing
+  databases migrate on open: the registry flag flips and
+  the indexes build once, idempotently, including for
+  restored backups.
+- Tests: `test_audit13_data_task404` (25). No check
+  weakened; refusals stay typed with the same Hindi
+  budget-error shape. Merged into canonical v48 at Task 409;
+  users 0, revenue ₹0, cost ₹0.
+
+## Wave 51 — Audit13 auth M1 fix (Task 404, 2026-12-28)
+
+### Security
+- API-key aggregate rate ceiling is now scope-aware (Audit13 auth
+  M1): it was MAX(rate) over all live keys regardless of scope, so
+  an unused high-rate read key lifted write throughput past the
+  authorised write ceiling (member shape ~6,000 write/min, no
+  step-up). Per-owner class (read/write/admin) and table-reach
+  windows are now capped at the highest rate among live
+  same-environment keys authorised for that class/reach; one event
+  row charges per-key + class + reach windows. Hierarchy is
+  preserved (write implies read, admin implies both, same reach),
+  so a write/admin key's rate still counts toward the read
+  ceiling, while a read key's never counts toward write/admin and
+  a per-table key never lifts another table's reach. Scope-denied
+  probes charge the strongest class the presenting key could
+  exercise on that reach (never the target class), authenticate-
+  only verify charges the key's strongest scope, and a `gb_test_`
+  key no longer lifts live ceilings. Pre-existing rate-event rows
+  gain scope tags by in-place migration; legacy untagged rows
+  count against every window until they age out (<=60s,
+  fail-closed). Audit12 M1 behaviour (>600/min mint/rotate
+  step-up, per-owner aggregate) is preserved.
+
 ## Wave 50 — Padding Audit 4 (Task 401, 2026-12-28)
 
 ### Changed

@@ -638,6 +638,16 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
     Empty cells are handled by the caller (default/None/required).
     Raises _CellError with English + Hindi reasons.
     """
+    # Fuzz round 12 (Task 407): non-string raw/type/name crashed raw
+    # (len(None)); a lone-surrogate text cell was accepted and later
+    # crashed utf-8 encode. Refuse typed, without echoing the value.
+    if not isinstance(raw, str) or not isinstance(col_type, str) \
+            or not isinstance(col_name, str) or len(col_name) > 128 \
+            or any(0xD800 <= ord(c) <= 0xDFFF
+                   for c in raw + col_name):
+        raise _CellError(
+            "Cell value is not valid text.",
+            "ख़ाने की value सही text नहीं है।")
     if len(raw) > MAX_CELL_CHARS:
         raise _CellError(
             f"Cell is too long (max {MAX_CELL_CHARS:,} characters).",

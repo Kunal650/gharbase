@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **307 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **309 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -423,7 +423,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 406 | Auditor | Gate milestone check (CI+phone) | wave51/task406-gate/ | DONE-UNCOUNTED (gate 17/24, Ruby gemspec fix found) | 2026-12-28 |
 | 407 | QA engineer | Fuzzing round 12 | wave51/task407-fuzz12/ | PASS (fuzz12, 2 fixed) | 2026-12-28 |
 | 408 | SDK engineer | Ruby gemspec authors fix | wave51/task408-ruby-gemspec/ | PASS (Ruby gemspec authors) | 2026-12-28 |
-| 409 | Merge engineer | Merge v48 (UNCOUNTED) | wave52/task409-merge-v48/ | RUNNING | 2026-12-28 |
-| 410 | QA engineer | Clean-clone v48 (UNCOUNTED) | wave52/task410-clean-clone/ | RUNNING | 2026-12-28 |
-| 411 | Security engineer | Audit13 Lows batch | wave52/task411-lows/ | RUNNING | 2026-12-28 |
-| 412 | QA engineer | Fuzzing round 13 | wave52/task412-fuzz13/ | RUNNING | 2026-12-28 |
+| 409 | Merge engineer | Merge v48 (UNCOUNTED) | wave52/task409-merge-v48/ | DONE-UNCOUNTED (canonical v48 board 307) | 2026-12-28 |
+| 410 | QA engineer | Clean-clone v48 (UNCOUNTED) | wave52/task410-clean-clone/ | DONE-UNCOUNTED (v47, stale ever-count test) | 2026-12-28 |
+| 411 | Security engineer | Audit13 Lows batch | wave52/task411-lows/ | PASS (Audit13 Lows 27/27) | 2026-12-28 |
+| 412 | QA engineer | Fuzzing round 13 | wave52/task412-fuzz13/ | PASS (fuzz13, 2 fixed) | 2026-12-28 |
+| 413 | Merge engineer | Merge v49 (UNCOUNTED) | wave53/task413-merge-v49/ | RUNNING | 2026-12-28 |
+| 414 | QA engineer | Clean-clone v49 (UNCOUNTED) | wave53/task414-clean-clone/ | RUNNING | 2026-12-28 |
+| 415 | Auditor | Audit14 scope + run | wave53/task415-audit14/ | RUNNING | 2026-12-28 |
+| 416 | QA engineer | Fuzzing round 14 | wave53/task416-fuzz14/ | RUNNING | 2026-12-28 |

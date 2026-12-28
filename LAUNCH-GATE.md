@@ -241,8 +241,17 @@ Task 401) plus uncounted formula-cap artifacts (Hindi guides
 89-92, browser QA16, load v19) into this canonical v47 tree,
 appended PASS 397 + 401 and 5 de-count CORRECTION entries
 (Tasks 309, 328, 340, 358, 383), and synced ledger/board to
-303/10,000 with Blocked: 1, Rejected: 22. Audit13 findings are
-open here; no gate box is ticked by this merge.
+303/10,000 with Blocked: 1, Rejected: 22. Audit13 findings were
+open there; no gate box was ticked by that merge.
+Task 409 (Wave 52, uncounted routine merge) merged the Wave 51
+counted branches (Audit13 Mediums fixed Tasks 404-405, with a
+recorded REWORK on 405 attempt 1; fuzzing round 12 Task 407;
+Ruby gemspec authors fix Task 408) into this canonical v48 tree,
+appended PASS 404, 405, 407, 408 (Tasks 402, 403 and 406
+uncounted, no PASS entries), and synced ledger/board to
+307/10,000 with Blocked: 1, Rejected: 22. Audit13 Mediums are
+fixed here; the 27 Lows are open; no gate box is ticked by
+this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -331,8 +340,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (303/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 402; Task 100
+- [x] Board block matches the ledger+books (307/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 409; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

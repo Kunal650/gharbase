@@ -751,6 +751,12 @@ SEEDS: dict[str, list[bytes]] = {
     "auth_config_policy": [b"ok", b"nan", b"huge", b"weak"],
     "task_ledger_fold": [b"empty", b"bad", b"pass", b"counts"],
     "sdk_client_parse": [b"retry", b"base", b"id", b"page"],
+    "email_template_msg": [b"otp", b"bad-code", b"huge", b""],
+    "proxy_host_parse": [b"example.com", b"[::1]:80", b"bad:port", b""],
+    "rate_key_rule": [b"login", b"route", b"huge-user", b""],
+    "csv_cell_coerce": [b"int", b"text", b"json", b"bool"],
+    "config_bind_shape": [b"loopback", b"public", b"bad-host", b""],
+    "board_render_inr": [b"ok", b"bad", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -3567,6 +3573,215 @@ def _target_sdk_client_parse(data: bytes) -> str:
     return "sdk-parse-ok"
 
 
+def _target_email_template_msg(data: bytes) -> str:
+    from gharbase.email_otp import EmailError, _build_message, render_template
+    codes = ["123456", "", None, 123456, "\ud800", "x" * 5000,
+             "12\r\nBcc: x", True]
+    code = codes[data[0] % len(codes)] if data else "123456"
+    minutes_list = [10, 0, -1, None, "10", float("nan"), 10 ** 400, True]
+    minutes = minutes_list[data[1] % len(minutes_list)] \
+        if len(data) > 1 else 10
+    try:
+        subject, body = render_template("otp", code=code, minutes=minutes)
+        subject.encode("utf-8"); body.encode("utf-8")
+        rendered = True
+    except EmailError:
+        rendered = False
+    if rendered and (code not in ("123456", "") or minutes != 10):
+        raise Crash(f"absurd template values rendered: {code!r:.40} {minutes!r:.40}")
+    subjects = ["Kitab", "", None, 123, "\ud800", "x" * 5000, "a\r\nb"]
+    subject = subjects[data[2] % len(subjects)] if len(data) > 2 else "Kitab"
+    bodies = ["namaste", "", None, 123, "\ud800", "x" * 200000]
+    body = bodies[data[3] % len(bodies)] if len(data) > 3 else "namaste"
+    try:
+        msg = _build_message(sender="a@example.com", to="b@example.com",
+                             subject=subject, body=body)
+        str(msg).encode("utf-8")
+        built = True
+    except EmailError:
+        built = False
+    if built and (subject != "Kitab" or body not in ("namaste", "")):
+        raise Crash("absurd message built")
+    return "email-template-ok" if rendered else "email-template-refused"
+
+
+def _target_proxy_host_parse(data: bytes) -> str:
+    from gharbase.proxy import (ProxyConfigError, host_allowed,
+                                normalise_allowed_hosts, split_host_port)
+    hosts = ["example.com", "example.com:443", "[::1]:80", None, 123,
+             "", "\ud800", "example.com:99999", "a:b:c", "x" * 5000,
+             True, b"example.com"]
+    host = hosts[data[0] % len(hosts)] if data else "example.com"
+    hostname, port = split_host_port(host)  # never raises
+    if hostname is not None and host not in hosts[:3]:
+        raise Crash(f"absurd host parsed: {host!r:.60}")
+    allowed_inputs = [("example.com",), (), None, "example.com", 123,
+                      (None,), (123,), ("\ud800",), ("EXAMPLE.com.",)]
+    allowed = allowed_inputs[data[1] % len(allowed_inputs)] \
+        if len(data) > 1 else ("example.com",)
+    matched = host_allowed(host, allowed)  # never raises, fail closed
+    if matched and not (host in hosts[:3] and allowed in
+                        allowed_inputs[:1] + allowed_inputs[3:4] +
+                        allowed_inputs[8:]):
+        # loopback host always matches by design (local health checks)
+        if host != "[::1]:80":
+            raise Crash(f"absurd host allowed: {host!r:.40} {allowed!r:.40}")
+    lists = [["example.com"], [], None, "example.com", 123, [None],
+             [123], ["\ud800"], ["*.example.com"], [True]]
+    value = lists[data[2] % len(lists)] if len(data) > 2 else ["example.com"]
+    try:
+        normalised = normalise_allowed_hosts(value)
+    except ProxyConfigError:
+        normalised = None
+    if normalised is not None and value not in (["example.com"], [],
+                                                None, "example.com"):
+        raise Crash(f"absurd allowed hosts accepted: {value!r:.60}")
+    return "proxy-host-ok" if hostname else "proxy-host-refused"
+
+
+def _target_rate_key_rule(data: bytes) -> str:
+    from gharbase.rate_limit import Rule, client_ip, ip_key, route_key, user_key
+    surfaces = ["login", "", None, 123, "\ud800", "x" * 5000, "a:b", True]
+    surface = surfaces[data[0] % len(surfaces)] if data else "login"
+    keys = []
+    for fn, arg in ((ip_key, "127.0.0.1"), (user_key, 7),
+                    (route_key, "/api/tables/{name}")):
+        try:
+            key = fn(surface, arg)
+            key.encode("utf-8")
+            keys.append(key)
+        except ValueError:
+            keys.append(None)
+    if any(k is not None for k in keys) and surface != "login":
+        raise Crash(f"absurd surface keyed: {surface!r:.60}")
+    users = [7, "7", None, "", "\ud800", 10 ** 400, True, 1.5, "x" * 5000]
+    user = users[data[1] % len(users)] if len(data) > 1 else 7
+    try:
+        ukey = user_key("login", user)
+        ukey.encode("utf-8")
+    except ValueError:
+        ukey = None
+    if ukey is not None and user not in (7, "7"):
+        raise Crash(f"absurd user keyed: {user!r:.60}")
+    routes = ["/api/x", "/api/x?q=1", None, 123, "", "\ud800",
+              "x" * 5000, True]
+    route = routes[data[2] % len(routes)] if len(data) > 2 else "/api/x"
+    try:
+        rkey = route_key("login", route)
+        rkey.encode("utf-8")
+    except ValueError:
+        rkey = None
+    if rkey is not None and route not in routes[:2]:
+        raise Crash(f"absurd route keyed: {route!r:.60}")
+    remotes = ["127.0.0.1", None, 123, "\ud800", "", True]
+    remote = remotes[data[3] % len(remotes)] if len(data) > 3 else "127.0.0.1"
+    forwarded = [None, "198.51.100.7", 123, "\ud800", ""]
+    fwd = forwarded[data[4] % len(forwarded)] if len(data) > 4 else None
+    ip = client_ip(remote, fwd, trusted_proxy=True)  # never raises
+    if ip and remote != "127.0.0.1":
+        raise Crash("absurd remote produced client ip")
+    return "rate-key-ok" if keys[0] else "rate-key-refused"
+
+
+def _target_csv_cell_coerce(data: bytes) -> str:
+    from gharbase.csv_import import _CellError, coerce_cell
+    types = ["int", "text", "real", "bool", "json", "datetime",
+             "reference", None, 123, "bogus", "\ud800"]
+    col_type = types[data[0] % len(types)] if data else "int"
+    raws = ["7", "kitab", "1.5", "haan", '{"a":1}', "2026-12-27",
+            None, 123, "", "\ud800", "x" * 20000, True, float("nan")]
+    raw = raws[data[1] % len(raws)] if len(data) > 1 else "7"
+    names = ["qty", None, 123, "\ud800", "x" * 5000]
+    name = names[data[2] % len(names)] if len(data) > 2 else "qty"
+    try:
+        value = coerce_cell(col_type, raw, name)
+        if isinstance(value, str):
+            value.encode("utf-8")
+        coerced = True
+    except _CellError as exc:
+        str(exc).encode("utf-8")
+        coerced = False
+    legit = {("int", "7"), ("reference", "7"), ("real", "7"),
+             ("real", "1.5"), ("bool", "haan"), ("json", '{"a":1}'),
+             ("json", "7"), ("json", "1.5"),
+             ("datetime", "2026-12-27")} | {
+        ("text", r) for r in raws[:6] + [""]}  # text keeps any string
+    if coerced and (col_type, raw) not in legit:
+        raise Crash(f"absurd cell coerced: {col_type!r:.30} {raw!r:.40}")
+    return "csv-cell-ok" if coerced else "csv-cell-refused"
+
+
+def _target_config_bind_shape(data: bytes) -> str:
+    from pathlib import Path
+    from gharbase.config import Config, ConfigError, validate_bind
+    hosts = ["127.0.0.1", "localhost", "0.0.0.0", None, 123, "",
+             "\ud800", "x" * 5000, True, "exam ple.com"]
+    host = hosts[data[0] % len(hosts)] if data else "127.0.0.1"
+    ports = [8765, 0, -1, 99999, None, "8765", True, 1.5, 10 ** 400]
+    port = ports[data[1] % len(ports)] if len(data) > 1 else 8765
+    debugs = [False, True, None, "yes", 1]
+    debug = debugs[data[2] % len(debugs)] if len(data) > 2 else False
+    config = Config(Path("/tmp"), host=host, port=port, debug=debug)
+    try:
+        validate_bind(config, has_strong_admin=True)
+        accepted = True
+    except ConfigError:
+        accepted = False
+    # loopback + debug is legit; public + debug refuses by design
+    legit = host in hosts[:3] and port in (8765, 0) and (
+        debug is False or host in hosts[:2])
+    if accepted and not legit:
+        raise Crash(f"absurd bind accepted: {host!r:.40} {port!r:.30} {debug!r}")
+    for bad in (None, "x", 123):
+        try:
+            validate_bind(bad, has_strong_admin=True)
+            raise Crash("absurd config accepted")
+        except ConfigError:
+            pass
+    return "config-bind-ok" if accepted else "config-bind-refused"
+
+
+def _target_board_render_inr(data: bytes) -> str:
+    from gharbase.board import BoardSourceError, format_inr, render_board_md
+    amounts = [0, 150, -5, None, "x", 1.5, float("nan"), 10 ** 400, True]
+    amount = amounts[data[0] % len(amounts)] if data else 0
+    try:
+        rendered_inr = format_inr(amount)
+        rendered_inr.encode("utf-8")
+    except BoardSourceError:
+        rendered_inr = None
+    if rendered_inr is not None and amount not in (0, 150, -5):
+        raise Crash(f"absurd amount formatted: {amount!r:.40}")
+    ok_board = {
+        "status": "ok", "tasks_passed": 1, "tasks_total": 10000,
+        "first_attempt_pass_rate": 1.0, "users": 0,
+        "revenue_paise": 0, "cost_paise": 0, "net_paise": 0,
+        "tasks_running": 0, "tasks_rework": 0, "tasks_rejected": 0,
+        "tasks_blocked": 1, "updated": "2026-12-28",
+        "ledger_entries": 2, "ledger_head": "abc",
+        "books_entries": 1, "books_head": "def",
+        "categories": [{"category": "Core", "passed": 1, "budget": 10}],
+        "uncategorised_passed": 0,
+    }
+    boards = [ok_board, None, {}, "x", 123,
+              {**ok_board, "tasks_passed": "x"},
+              {**ok_board, "tasks_passed": 10 ** 400},
+              {**ok_board, "categories": "x"},
+              {**ok_board, "categories": [None]},
+              {**ok_board, "users": "\ud800"},
+              {**ok_board, "first_attempt_pass_rate": "x"}]
+    board = boards[data[1] % len(boards)] if len(data) > 1 else ok_board
+    try:
+        md = render_board_md(board)
+        md.encode("utf-8")
+        rendered = True
+    except BoardSourceError:
+        rendered = False
+    if rendered and board is not ok_board:
+        raise Crash("absurd board rendered")
+    return "board-render-ok" if rendered else "board-render-refused"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -3926,6 +4141,18 @@ def _build_targets(names):
         targets["task_ledger_fold"] = (_target_task_ledger_fold, ())
     if "sdk_client_parse" in names:
         targets["sdk_client_parse"] = (_target_sdk_client_parse, ())
+    if "email_template_msg" in names:
+        targets["email_template_msg"] = (_target_email_template_msg, ())
+    if "proxy_host_parse" in names:
+        targets["proxy_host_parse"] = (_target_proxy_host_parse, ())
+    if "rate_key_rule" in names:
+        targets["rate_key_rule"] = (_target_rate_key_rule, ())
+    if "csv_cell_coerce" in names:
+        targets["csv_cell_coerce"] = (_target_csv_cell_coerce, ())
+    if "config_bind_shape" in names:
+        targets["config_bind_shape"] = (_target_config_bind_shape, ())
+    if "board_render_inr" in names:
+        targets["board_render_inr"] = (_target_board_render_inr, ())
     return targets, closers
 
 

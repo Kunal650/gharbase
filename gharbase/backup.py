@@ -366,6 +366,23 @@ def _sha256_stream(fh) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
+def _actual_table_names(conn: sqlite3.Connection) -> dict[str, str]:
+    """Lowercase name -> actual table name (Audit13 platform M1).
+
+    SQLite identifiers are ASCII case-insensitive, so a DB carrying
+    ``Sessions`` / ``Api_Keys`` (other tooling, a crafted backup) is
+    read by the app as ``sessions`` / ``api_keys``. Credential
+    scrub/revocation must therefore look tables up case-insensitively
+    or the exact-name gate silently skips live credential rows.
+    (SQLite cannot hold two tables differing only by case.)"""
+    return {name.lower(): name for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def _quoted_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
 def _table_row_counts(conn: sqlite3.Connection) -> dict[str, int]:
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' "
@@ -680,12 +697,16 @@ def create_backup(
                 # must not carry usable session or setup-token hashes.
                 conn = sqlite3.connect(str(snapshot_path))
                 try:
-                    tables = {r[0] for r in conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'")}
+                    # Audit13 platform M1: case-variant names
+                    # (Sessions, Setup_Tokens, ...) are the same
+                    # tables to SQLite; scrub by actual name.
+                    tables = _actual_table_names(conn)
                     for secret_table in ("sessions", "setup_tokens",
                                          "mfa_challenges"):
-                        if secret_table in tables:
-                            conn.execute(f'DELETE FROM "{secret_table}"')
+                        actual = tables.get(secret_table)
+                        if actual is not None:
+                            conn.execute(
+                                f"DELETE FROM {_quoted_ident(actual)}")
                     conn.commit()
                     row_counts = _table_row_counts(conn)
                 except sqlite3.Error as exc:
@@ -1422,22 +1443,30 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
             f"restored database cannot be opened for credential "
             f"revocation: {exc}") from exc
     try:
-        tables = {r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "api_keys" in tables:
-            cols = {r[1] for r in
-                    conn.execute("PRAGMA table_info(api_keys)")}
-            if "revoked_at" in cols:
+        # Audit13 platform M1: table (and column) names match
+        # case-insensitively, exactly as SQLite resolves them --
+        # Api_Keys / Sessions / Mfa_Totp must not slip past.
+        tables = _actual_table_names(conn)
+
+        def actual_cols(actual: str) -> set[str]:
+            return {r[1].lower() for r in conn.execute(
+                f"PRAGMA table_info({_quoted_ident(actual)})")}
+
+        api_keys = tables.get("api_keys")
+        if api_keys is not None:
+            if "revoked_at" in actual_cols(api_keys):
                 counts["api_keys_revoked"] = conn.execute(
-                    "UPDATE api_keys SET revoked_at = ?"
-                    " WHERE revoked_at IS NULL",
+                    f"UPDATE {_quoted_ident(api_keys)}"
+                    " SET revoked_at = ? WHERE revoked_at IS NULL",
                     (time.time(),)).rowcount
             else:
                 counts["api_keys_revoked"] = conn.execute(
-                    "DELETE FROM api_keys").rowcount
+                    f"DELETE FROM {_quoted_ident(api_keys)}").rowcount
             conn.commit()
-        if "api_key_rate_events" in tables:
-            conn.execute("DELETE FROM api_key_rate_events")
+        rate_events = tables.get("api_key_rate_events")
+        if rate_events is not None:
+            conn.execute(
+                f"DELETE FROM {_quoted_ident(rate_events)}")
             conn.commit()
         for table in ("sessions", "setup_tokens", "mfa_challenges",
                       # Audit3 M3: recovery codes never survive.
@@ -1447,26 +1476,28 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
                       # them must not resurrect a used OTP either
                       # (encrypted path already cleared these).
                       "otp_codes", "otp_issues"):
-            if table in tables:
-                cur = conn.execute(f'DELETE FROM "{table}"')
+            actual = tables.get(table)
+            if actual is not None:
+                cur = conn.execute(
+                    f"DELETE FROM {_quoted_ident(actual)}")
                 if table == "mfa_recovery_codes":
                     counts["mfa_recovery_codes_revoked"] = cur.rowcount
                 conn.commit()
-        if "mfa_totp" in tables:
-            cols = {r[1] for r in
-                    conn.execute("PRAGMA table_info(mfa_totp)")}
-            if {"status", "last_counter"} <= cols:
+        mfa_totp = tables.get("mfa_totp")
+        if mfa_totp is not None:
+            quoted = _quoted_ident(mfa_totp)
+            if {"status", "last_counter"} <= actual_cols(mfa_totp):
                 counts["mfa_enrolments_restored"] = conn.execute(
-                    "SELECT COUNT(*) FROM mfa_totp"
+                    f"SELECT COUNT(*) FROM {quoted}"
                     " WHERE status = 'active'").fetchone()[0]
                 conn.execute(
-                    "DELETE FROM mfa_totp WHERE status != 'active'")
+                    f"DELETE FROM {quoted} WHERE status != 'active'")
                 conn.execute(
-                    "UPDATE mfa_totp SET last_counter ="
+                    f"UPDATE {quoted} SET last_counter ="
                     " MAX(last_counter, ?) WHERE status = 'active'",
                     (int(time.time()) // 30,))
             else:
-                conn.execute("DELETE FROM mfa_totp")
+                conn.execute(f"DELETE FROM {quoted}")
             conn.commit()
     except sqlite3.Error as exc:
         raise BackupError(

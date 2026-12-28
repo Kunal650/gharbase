@@ -37,7 +37,16 @@ Python standard library only (``sqlite3``, ``hashlib``, ``hmac``,
 - Per-key rate limiting: sliding 60-second window, SQLite-backed so it
   survives restart, default 600 requests/minute (task05 section 3.7
   generated-API key limit). There is deliberately **no "unlimited"**
-  setting: the limit must be a positive integer.
+  setting: the limit must be a positive integer. The owner's keys also
+  share scope-aware aggregate windows (Audit12 M1, Audit13 auth M1):
+  throughput for an action class / table reach is capped at the
+  highest rate among live same-environment keys authorised for that
+  class / reach, so minting more keys -- or holding an unused
+  high-rate key of a weaker or different-reach scope -- never raises
+  it. Hierarchy: write implies read and admin implies both, within
+  the same reach (see ``has_scope``), so a write/admin key's rate
+  legitimately counts toward the read ceiling; a read key's never
+  counts toward write/admin.
 - Actor-based caps (Audit2 M1): a member minting their own keys is
   capped at 600/minute, a finite TTL of at most 365 days (never-expiring
   keys are admin-only), and 10 active keys per owner. An admin actor is
@@ -420,12 +429,37 @@ class ApiKeyService:
                     ON api_keys(owner_id);
                 CREATE TABLE IF NOT EXISTS api_key_rate_events (
                     key_id TEXT NOT NULL REFERENCES api_keys(id),
-                    ts REAL NOT NULL
+                    ts REAL NOT NULL,
+                    scope_class TEXT,
+                    scope_table TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_rate_events_key_ts
                     ON api_key_rate_events(key_id, ts);
                 """
             )
+            # Audit13 auth M1 migration: pre-existing DBs have the
+            # two-column rate-events table. Add the scope tag columns
+            # in place; legacy rows keep NULL scope_class and are
+            # counted against every aggregate window until they age
+            # out (<=60s, fail-closed) in _consume_rate_limit.
+            _rate_cols = {r[1] for r in self._conn.execute(
+                "PRAGMA table_info(api_key_rate_events)")}
+            for _col in ("scope_class", "scope_table"):
+                if _col not in _rate_cols:
+                    try:
+                        self._conn.execute(
+                            "ALTER TABLE api_key_rate_events"
+                            f" ADD COLUMN {_col} TEXT")
+                    except sqlite3.OperationalError:
+                        # A concurrent instance migrated first; only
+                        # swallow it if the column is really there.
+                        _now_cols = {r[1] for r in self._conn.execute(
+                            "PRAGMA table_info(api_key_rate_events)")}
+                        if _col not in _now_cols:
+                            raise
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_rate_events_scope_ts"
+                " ON api_key_rate_events(scope_class, scope_table, ts)")
             self._conn.commit()
         chmod_sqlite_files(db_path)  # M9: DB + sidecars 0600
 
@@ -709,12 +743,17 @@ class ApiKeyService:
         Raises :class:`InvalidApiKey` (generic) for malformed / unknown /
         wrong-secret / revoked / expired, :class:`ScopeDenied` if
         ``action``/``table`` is outside the key's scopes, and
-        :class:`RateLimited` when the per-key sliding window (or the
-        per-owner aggregate window, Audit12 M1) is full.
+        :class:`RateLimited` when the per-key sliding window (or a
+        per-owner scope-aware aggregate window, Audit12 M1 /
+        Audit13 auth M1) is full.
         Audit6 L2: a scope-denied probe CONSUMES the per-key rate
         budget (and stamps last_used_at) -- scope-oracle churn is
-        not free. On success updates ``last_used_at`` and returns
-        the key metadata.
+        not free. It is charged to the strongest scope class the
+        presenting key could actually exercise on that reach (or a
+        separate ``denied`` class when it could exercise none), so
+        a stolen read key cannot burn the owner's write window with
+        denied probes. On success updates ``last_used_at`` and
+        returns the key metadata.
         """
         prefix = _parse_key(raw_key)
         candidate_hash = _hash_key(raw_key) if isinstance(raw_key, str) else _DUMMY_HASH
@@ -766,8 +805,11 @@ class ApiKeyService:
 
             info = self._row_to_info(row)
             if consume_rate_limit:
-                self._consume_rate_limit(row["id"], row["owner_id"],
-                                         row["rate_limit_per_minute"], now)
+                self._consume_rate_limit(
+                    row["id"], row["owner_id"],
+                    row["rate_limit_per_minute"], now,
+                    scopes=info.scopes, action=action, table=table,
+                    prefix=row["prefix"])
             if action is not None and not has_scope(info.scopes, action, table):
                 if consume_rate_limit:
                     # Persist the consumed slot + last-used stamp
@@ -786,52 +828,201 @@ class ApiKeyService:
             info = self._row_to_info(self._get_row(row["id"]))
             return info
 
+    @staticmethod
+    def _rate_scope_class(scopes: tuple, action: Optional[str],
+                          table: Optional[str]) -> str:
+        """Scope class an attempt is charged to (Audit13 auth M1).
+
+        - Allowed attempt: the requested ``action`` -- the class
+          actually exercised. A write key reading charges ``read``;
+          an admin key writing charges ``write``.
+        - Scope-denied attempt: the strongest class the presenting
+          key could exercise on this reach (read key probing write
+          charges ``read``), or ``denied`` when it could exercise
+          none there (per-table mismatch) or the action/table is
+          invalid. A denied probe never charges a class the key
+          cannot exercise, so it cannot burn that class's window.
+        - ``action=None`` (authenticate-only; the caller may still
+          ``authorize()`` afterwards): the strongest scope rank the
+          key holds anywhere, so verify()+authorize() cannot route
+          write throughput around the write window via a read tag.
+        """
+        if action is not None:
+            try:
+                if has_scope(scopes, action, table):
+                    return action
+                for cand in ("admin", "write", "read"):
+                    if has_scope(scopes, cand, table):
+                        return cand
+            except ValidationError:
+                pass  # invalid action/table: charged as denied below,
+                # then verify() re-raises via has_scope as before
+            return "denied"
+        best = "read"
+        for scope in scopes:
+            if not isinstance(scope, str):
+                continue  # poisoned stored scope: no rank credit
+            s_action = scope.partition(":")[0]
+            if _ACTION_RANK.get(s_action, 0) > _ACTION_RANK[best]:
+                best = s_action
+        return best
+
+    def _aggregate_ceilings(self, owner_id: str, scope_class: str,
+                            table: Optional[str], env_prefix: str,
+                            limit: int, now: float) -> tuple:
+        """(class_ceiling, reach_ceiling) for one aggregate attempt.
+
+        Class ceiling: highest rate among the owner's live
+        same-environment keys holding a scope of at least this
+        class's rank on any reach (write/admin imply read; admin
+        implies write). Reach ceiling: highest rate among live
+        same-environment keys authorised for this class on this
+        exact reach (``table=None`` = global reach only, matching
+        ``has_scope``). A read-only key therefore never raises the
+        write/admin ceilings, and a ``write:orders`` key never
+        raises the write-on-``customers`` reach ceiling. The
+        ``denied`` class and the no-qualifying-key fallback (only
+        reachable for authenticate-only per-table keys) cap at the
+        presenting key's own rate. Poisoned sibling rows (bad
+        scopes JSON / non-integer rate) are ignored for ceilings:
+        they cannot raise a ceiling, and one bad row must not lock
+        the owner out of every key.
+        """
+        if scope_class == "denied":
+            return limit, limit
+        need = _ACTION_RANK[scope_class]
+        class_ceiling = None
+        reach_ceiling = None
+        rows = self._conn.execute(
+            "SELECT prefix, scopes, rate_limit_per_minute FROM api_keys"
+            " WHERE owner_id = ? AND revoked_at IS NULL"
+            " AND (expires_at IS NULL OR expires_at > ?)",
+            (owner_id, now)).fetchall()
+        for row in rows:
+            prefix = row["prefix"]
+            if not isinstance(prefix, str) \
+                    or not prefix.startswith(env_prefix):
+                continue  # a gb_test_ key never lifts live ceilings
+            rate = row["rate_limit_per_minute"]
+            if isinstance(rate, bool) or not isinstance(rate, int) \
+                    or rate < 1:
+                continue
+            try:
+                key_scopes = normalize_scopes(json.loads(row["scopes"]))
+            except (ValueError, TypeError, ValidationError):
+                continue
+            if any(_ACTION_RANK[s.partition(":")[0]] >= need
+                   for s in key_scopes):
+                if class_ceiling is None or rate > class_ceiling:
+                    class_ceiling = rate
+            try:
+                if has_scope(key_scopes, scope_class, table):
+                    if reach_ceiling is None or rate > reach_ceiling:
+                        reach_ceiling = rate
+            except ValidationError:
+                pass  # invalid table: reach falls back below
+        return (limit if class_ceiling is None else class_ceiling,
+                limit if reach_ceiling is None else reach_ceiling)
+
     def _consume_rate_limit(self, key_id: str, owner_id: str,
-                            limit: int, now: float) -> None:
+                            limit: int, now: float, *,
+                            scopes: tuple = (),
+                            action: Optional[str] = None,
+                            table: Optional[str] = None,
+                            prefix: str = "") -> None:
         """Sliding-window consume. Caller must hold the lock, so the
         count-then-insert is atomic within this process; SQLite rows make
         the window survive restart.
 
         Audit12 M1: the per-key cap alone multiplied by key count
         (member 10 x 600/min, admin-actor 50 x 10,000/min) with no
-        aggregate ceiling. The owner's keys now ALSO share one
-        aggregate window capped at the highest rate among the
-        owner's live keys: minting more keys never raises total
-        throughput past the single highest authorised rate (a
-        >600/min rate itself needs step-up at mint/rotate, app.py).
-        One event row counts against both windows."""
+        aggregate ceiling. Audit13 auth M1: that aggregate ceiling
+        was scope-blind -- MAX(rate) over all live keys -- so an
+        unused high-rate read key lifted write throughput past the
+        authorised write ceiling. The owner's keys now share
+        scope-aware aggregate windows, all charged by the SAME one
+        event row (tagged with its scope class + table reach):
+
+        - per-key window, capped at the presenting key's rate;
+        - per-owner class window (all reaches), capped at the
+          highest rate among live same-environment keys authorised
+          for at least that class -- key count and weaker-scope
+          keys never raise total class throughput, and splitting
+          work across tables cannot multiply it either;
+        - per-owner reach window (this table, or global when
+          ``table=None``), capped at the highest rate among live
+          same-environment keys authorised for that class on that
+          reach -- a high-rate key for another table never raises
+          this reach's throughput.
+
+        A >600/min rate itself still needs step-up at mint/rotate
+        (app.py, Audit12 M1). Legacy pre-migration rows (NULL
+        scope_class) count against every window until they age out
+        (<=60s after upgrade, fail-closed)."""
+        scope_class = self._rate_scope_class(scopes, action, table)
+        # Only a well-formed table name is stored as the reach;
+        # anything else was already a ValidationError path in
+        # has_scope and is charged to the denied class above.
+        scope_table = table if isinstance(table, str) \
+            and _TABLE_RE.match(table) else None
+        env_prefix = next((p for p in KEY_PREFIXES
+                           if isinstance(prefix, str)
+                           and prefix.startswith(p)), "gb_live_")
         cutoff = now - RATE_WINDOW_SECONDS
         self._conn.execute(
             "DELETE FROM api_key_rate_events WHERE ts <= ?"
             " AND key_id IN (SELECT id FROM api_keys"
             " WHERE owner_id = ?)", (cutoff, owner_id))
+        # Same-owner, same-environment events in the window. Legacy
+        # NULL-tagged rows count everywhere (see docstring); their
+        # key's environment is unknown, so they are not env-filtered.
+        base = (" FROM api_key_rate_events e"
+                " JOIN api_keys k ON k.id = e.key_id"
+                " WHERE k.owner_id = ? AND e.ts > ?"
+                " AND (e.scope_class IS NULL"
+                "      OR substr(k.prefix, 1, ?) = ?)")
+        base_params = (owner_id, cutoff, len(env_prefix), env_prefix)
         count, oldest = self._conn.execute(
             "SELECT COUNT(*), MIN(ts) FROM api_key_rate_events"
             " WHERE key_id = ?", (key_id,)).fetchone()
-        agg_count, agg_oldest = self._conn.execute(
-            "SELECT COUNT(*), MIN(e.ts) FROM api_key_rate_events e"
-            " JOIN api_keys k ON k.id = e.key_id"
-            " WHERE k.owner_id = ?", (owner_id,)).fetchone()
-        ceiling = self._conn.execute(
-            "SELECT COALESCE(MAX(rate_limit_per_minute), ?)"
-            " FROM api_keys WHERE owner_id = ?"
-            " AND revoked_at IS NULL"
-            " AND (expires_at IS NULL OR expires_at > ?)",
-            (limit, owner_id, now)).fetchone()[0]
+        class_count, class_oldest = self._conn.execute(
+            "SELECT COUNT(*), MIN(e.ts)" + base
+            + " AND (e.scope_class IS NULL OR e.scope_class = ?)",
+            base_params + (scope_class,)).fetchone()
+        if scope_table is None:
+            reach_sql = (" AND (e.scope_class IS NULL"
+                         "      OR (e.scope_class = ?"
+                         "          AND e.scope_table IS NULL))")
+            reach_params = base_params + (scope_class,)
+        else:
+            reach_sql = (" AND (e.scope_class IS NULL"
+                         "      OR (e.scope_class = ?"
+                         "          AND e.scope_table = ?))")
+            reach_params = base_params + (scope_class, scope_table)
+        reach_count, reach_oldest = self._conn.execute(
+            "SELECT COUNT(*), MIN(e.ts)" + base + reach_sql,
+            reach_params).fetchone()
+        class_ceiling, reach_ceiling = self._aggregate_ceilings(
+            owner_id, scope_class, scope_table, env_prefix, limit, now)
         retry_after = None
-        if count >= limit:
-            retry_after = max(0.0, (oldest + RATE_WINDOW_SECONDS) - now)
-        if agg_count >= ceiling:
-            agg_retry = max(0.0, (agg_oldest + RATE_WINDOW_SECONDS) - now)
-            retry_after = agg_retry if retry_after is None \
-                else max(retry_after, agg_retry)
+        for seen, ceiling, first in (
+                (count, limit, oldest),
+                (class_count, class_ceiling, class_oldest),
+                (reach_count, reach_ceiling, reach_oldest)):
+            if seen >= ceiling:
+                wait = max(0.0, (first + RATE_WINDOW_SECONDS) - now) \
+                    if first is not None else RATE_WINDOW_SECONDS
+                retry_after = wait if retry_after is None \
+                    else max(retry_after, wait)
         if retry_after is not None:
             self._conn.commit()  # persist the prune
             raise RateLimited("api key rate limit exceeded",
                               retry_after=retry_after)
         self._conn.execute(
-            "INSERT INTO api_key_rate_events (key_id, ts) VALUES (?, ?)",
-            (key_id, now))
+            "INSERT INTO api_key_rate_events"
+            " (key_id, ts, scope_class, scope_table)"
+            " VALUES (?, ?, ?, ?)",
+            (key_id, now, scope_class, scope_table))
         # committed by verify() together with last_used_at
 
     @staticmethod

@@ -243,6 +243,16 @@ def render_template(name: str, *, app: str = "GharBase",
         raise EmailError(f"Template nahi mila: {name!r:.80}")
     subject, body = _TEMPLATES[name]
     app = _clean_header(app, "App naam", 80)
+    # Fuzz round 12 (Task 407): absurd code/minutes rendered raw --
+    # a lone surrogate crashed utf-8 encode, CR/LF forged body lines,
+    # None/NaN/huge minutes printed nonsense expiry text.
+    if not isinstance(code, str) or len(code) > 64 or any(
+            ord(c) < 32 or 127 <= ord(c) <= 159
+            or 0xD800 <= ord(c) <= 0xDFFF for c in code):
+        raise EmailError("Code sahi nahi hai.")
+    if isinstance(minutes, bool) or not isinstance(minutes, int) \
+            or not (1 <= minutes <= 10080):
+        raise EmailError("Minutes sahi nahi hai.")
     return (subject.format(app=app, code=code, minutes=minutes),
             body.format(app=app, code=code, minutes=minutes))
 

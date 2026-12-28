@@ -137,6 +137,13 @@ MAX_OFFSET = 1_000_000
 # columns (declared order; json and hidden columns are not auto-indexed).
 # Column(indexed=True/False) overrides per column; explicit indexes are
 # capped at MAX_INDEXED_COLUMNS because every index taxes each insert.
+# Audit13 data-M5: reference columns are the exception -- they are
+# ALWAYS indexed, exempt from the auto budget, the explicit cap
+# and an indexed=False opt-out. Delete / force-delete-preview
+# probe every referencing column (WHERE ref = ?) under the
+# writer lock; an unindexed reference (e.g. declared after 8
+# auto-indexed columns) turned each parent delete into a full
+# child-table scan queueing every other write behind it.
 # NOTE: `contains` (LIKE '%x%') can never use a B-tree index. Task 60 adds
 # an FTS5 trigram index for searchable text columns: for needles of 3+
 # characters the FTS index narrows candidates and the LIKE still verifies,
@@ -243,6 +250,29 @@ SHADOW_SCAN_WEIGHT = 2
 # cheaper, and pays SUBSTRING_ROW_BYTES per row per term.
 SEARCH_HI_ROW_BYTES = 1024
 SUBSTRING_ROW_BYTES = 128
+# Audit13 data-M4: the scan charge ignored needle length, but
+# instr() near-match cost grows with it -- a 1,000-char needle
+# over 3,200 rows x 9,900 chars took 3.97 s inside the budget
+# where a 3-char needle took 0.53 s at the same charge. Every
+# substring / search_hi verify charge therefore multiplies by
+# a per-needle factor 1 + len(needle)//64 (the Audit13 probe
+# shape now charges ~16x and is refused; a 1,000-char needle
+# is refused on far smaller tables too -- use an exact/indexed
+# filter for long phrases). Needles under 64 chars keep factor
+# 1, so ordinary short-needle charges are unchanged exactly.
+NEEDLE_FACTOR_CHARS = 64
+
+
+def _needle_scan_factor(needle: str) -> int:
+    """Audit13 data-M4 charge multiplier for one needle."""
+    return 1 + len(needle) // NEEDLE_FACTOR_CHARS
+
+
+def _needles_scan_factor(needles: Sequence[str]) -> int:
+    """Sum of per-needle factors: replaces a bare term/needle
+    count as a scan-charge multiplier (identical when every
+    needle is under NEEDLE_FACTOR_CHARS)."""
+    return sum(_needle_scan_factor(n) for n in needles)
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
 # order, scan the visible set just like substring filters do --
@@ -833,19 +863,49 @@ class TableAPI:
                             'WHERE "table_name" = ? AND "name" = ?',
                             (int(flag), name, col.name))
                 meta = self._load_table(name, self._conn)
+            # Audit13 data-M5: existing tables may carry reference
+            # columns stored unindexed (auto budget exhausted, or
+            # an old indexed=False opt-out). Flip the registry
+            # flag on open -- idempotent, runs every open like
+            # the rest of this migration, so a restored backup
+            # gains the index (built once by _ensure_indexes
+            # below) without a manual step, and describe_table
+            # reports indexed=True honestly from then on.
+            unindexed_refs = [c.name for c in meta["columns"]
+                              if c.type == "reference"
+                              and not c.indexed]
+            if unindexed_refs:
+                with self._conn:
+                    for col_name in unindexed_refs:
+                        self._conn.execute(
+                            'UPDATE "gb_columns" SET "indexed" = 1 '
+                            'WHERE "table_name" = ? AND "name" = ?',
+                            (name, col_name))
+                meta = self._load_table(name, self._conn)
             with self._conn:
                 self._ensure_indexes(meta)
 
     @staticmethod
     def _resolve_indexed(cols: Sequence[Column]) -> list[bool]:
-        explicit = sum(1 for c in cols if c.indexed is True)
+        # Audit13 data-M5: reference columns always index (see
+        # MAX_AUTO_INDEXED_COLUMNS comment) -- they consume
+        # neither the auto budget nor the explicit cap, and an
+        # indexed=False opt-out on a reference is overridden,
+        # because the delete probe needs the index whoever
+        # declared the schema. Hidden references index too:
+        # the probe runs regardless of visibility, and an index
+        # leaks nothing through the API.
+        explicit = sum(1 for c in cols
+                       if c.indexed is True and c.type != "reference")
         if explicit > MAX_INDEXED_COLUMNS:
             raise ValidationError(
                 f"too many indexed columns (max {MAX_INDEXED_COLUMNS})")
         budget = MAX_AUTO_INDEXED_COLUMNS  # explicit opt-ins are extra
         flags: list[bool] = []
         for col in cols:
-            if col.indexed is not None:
+            if col.type == "reference":
+                flags.append(True)
+            elif col.indexed is not None:
                 flags.append(bool(col.indexed))
             elif budget > 0 and col.type != "json" and not col.hidden:
                 flags.append(True)
@@ -867,7 +927,12 @@ class TableAPI:
         idx("_owner_created", '"owner_id", "created_at", "id"')
         idx("_owner_updated", '"owner_id", "updated_at", "id"')
         for col in meta["columns"]:
-            if not col.indexed:
+            # Audit13 data-M5 belt-and-braces: a reference column
+            # gets its indexes even if a tampered/legacy registry
+            # row still says indexed=0 (_migrate_indexes flips
+            # the flag on open; this keeps the delete probe
+            # indexed on every other path too).
+            if not col.indexed and col.type != "reference":
                 continue
             idx("_o_" + col.name, f'"owner_id", {_quote(col.name)}, "id"')
             if not col.unique:  # unique index already serves global lookup
@@ -3373,8 +3438,12 @@ class TableAPI:
                         "bina search ke list se chuno")
                 # Audit12 data-M2: per-row term, as in the
                 # aggregate budget (many small labels).
-                charge = (scan_bytes * SUBSTRING_SCAN_WEIGHT
-                          + visible * SUBSTRING_ROW_BYTES)
+                # Audit13 data-M4: needle-length factor, as in
+                # the aggregate budget (picker q is the same
+                # instr shape; query is capped at 200 chars).
+                charge = ((scan_bytes * SUBSTRING_SCAN_WEIGHT
+                           + visible * SUBSTRING_ROW_BYTES)
+                          * _needle_scan_factor(query))
                 if charge > MAX_AGGREGATE_SCAN_BYTES:
                     raise ValidationError(
                         "reference search: label text bahut bada "
@@ -3524,7 +3593,9 @@ class TableAPI:
           of the visible column bytes, weighed
           SUBSTRING_SCAN_WEIGHT (Audit11 data-M2: lower() copy
           + count/page double evaluation), plus
-          SUBSTRING_ROW_BYTES per visible row per term;
+          SUBSTRING_ROW_BYTES per visible row per term; mult is
+          the sum of per-needle length factors (Audit13
+          data-M4, _needles_scan_factor), not a bare term count;
         - ("candidates", col, ids, mult): FTS-narrowed contains/
           search verifies only these candidate rows' bytes,
           weighed the same, plus the per-row term;
@@ -3832,8 +3903,11 @@ class TableAPI:
         nothing across a boundary there and stays."""
         def charge_visible() -> None:
             if scan_charges is not None:
+                # Audit13 data-M4: needle-length factors, not a
+                # bare term count.
                 scan_charges.append(
-                    ("substring", col_name, len(terms)))
+                    ("substring", col_name,
+                     _needles_scan_factor(terms)))
         likes = []
         params: list[Any] = []
         for needle in terms:
@@ -3884,7 +3958,7 @@ class TableAPI:
         if scan_charges is not None:
             scan_charges.append(
                 ("candidates", col_name, tuple(candidate_ids),
-                 len(terms)))
+                 _needles_scan_factor(terms)))
         placeholders = ", ".join("?" for _ in candidate_ids)
         return (f'("id" IN ({placeholders}) AND {like_sql})',
                 candidate_ids + params)
@@ -3984,9 +4058,19 @@ class TableAPI:
                 # Audit9 data-L2: fallback folding is the priciest
                 # scan per byte; charge it weighted so mixing it
                 # with contains/search filters stays bounded too.
+                # Audit13 data-M4: scale by the average needle
+                # length factor (the flat 32x is not per-needle,
+                # so the average keeps short-needle charges
+                # unchanged while a long needle verifies dearer
+                # against every folded row).
+                all_needles = [n for needles in term_needles
+                               for n in needles]
+                avg_factor = max(
+                    1, _needles_scan_factor(all_needles)
+                    // max(1, len(all_needles)))
                 scan_charges.append(
                     ("visible", col_name,
-                     SEARCH_HI_FALLBACK_SCAN_WEIGHT))
+                     SEARCH_HI_FALLBACK_SCAN_WEIGHT * avg_factor))
             verifies = []
             verify_params: list[Any] = []
             for needles in term_needles:
@@ -4049,8 +4133,10 @@ class TableAPI:
                 params.extend([match, meta["name"], col_name]
                               + verify_params)
                 if scan_charges is not None:
+                    # Audit13 data-M4: needle-length factors.
                     scan_charges.append(
-                        ("hi_fts", col_name, match, len(eligible)))
+                        ("hi_fts", col_name, match,
+                         _needles_scan_factor(eligible)))
             if rest:
                 # No trigram for <3-char needles (or owner-scoped,
                 # Audit5 M1): verify on the shadow partition
@@ -4070,9 +4156,10 @@ class TableAPI:
                               + list(id_eq_values)
                               + verify_params)
                 if scan_charges is not None:
+                    # Audit13 data-M4: needle-length factors.
                     scan_charges.append(
                         ("shadow", col_name, owner_scoped,
-                         len(rest)))
+                         _needles_scan_factor(rest)))
             clauses.append("(" + " OR ".join(branches) + ")")
         return " AND ".join(clauses), params
 

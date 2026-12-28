@@ -46,8 +46,8 @@ canonical v43, Task 364 —
 fixed in canonical v45, Tasks 381-382; Lows fixed in
 canonical v46, Task 389 —
 `docs/audits/AUDIT12.md`), and Wave 50 Task 397 Audit13
-(36 findings: 0 Critical, 0 High, 9 Medium, 27 Low; findings
-open in canonical v47, fixes Wave 51 —
+(36 findings: 0 Critical, 0 High, 9 Medium, 27 Low; Mediums
+fixed in canonical v48, Tasks 404-405; Lows open —
 `docs/audits/AUDIT13.md`). None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

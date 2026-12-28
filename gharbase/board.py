@@ -57,6 +57,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import html
 import json
 import os
 import re
@@ -65,6 +66,7 @@ import threading
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote as _unquote
 
 TOTAL_TASKS = 10_000
 GENESIS_HASH = "0" * 64
@@ -221,14 +223,26 @@ _SECRET_SHAPES = [
     re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                r"\.[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
+    # Audit13 platform M2: mirror scanner env-style arm (ALL-CAPS
+    # prefix/suffix segments, no spaces around '=').
     re.compile(r"(?i)\b(?:api[_-]?key|secret|password|passwd|pwd|token|"
                r"auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+               r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
+               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|"
+               r"PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|"
+               r"PRIVATE[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+               r"(?:['\"][^'\"]{8,}['\"]"
+               r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"),
     re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
-               r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"),
+               r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"
+               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|TOKEN|"
+               r"AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|"
+               r"SIGNING[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+               r"['\"]?[0-9a-f]{32,}['\"]?"),
     re.compile(r"\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:[^/\s:@]{4,}@"),
     re.compile(r"\b[A-Za-z]{5}[\s\-]?[0-9]{4}[\s\-]?[A-Za-z]\b"),
     re.compile(r"(?<!\d)[2-9][0-9]{3}[ \-]?[0-9]{4}[ \-]?[0-9]{4}(?!\d)"),
@@ -260,11 +274,22 @@ _BOARD_ESCAPE_RE = re.compile(
     r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2}))")
 
 
+_BOARD_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
 def _board_normalize(text: str) -> str:
-    """Audit8 M7: same decoding the scanner applies -- string
-    escapes, soft-hyphen/combining inserts, NFKC -- so a shape
-    the scanner blocks cannot enter via the board fold."""
+    """Audit8 M7 + Audit13 platform M3: same decoding the scanner
+    applies -- HTML entities, percent-encoding (both up to triple,
+    for double-encoded shapes), string escapes, soft-hyphen/
+    combining inserts, NFKC, Devanagari digits -- so a shape the
+    scanner blocks cannot enter via the board fold. Keep step-for-
+    step with tools/scanner.py ``_normalize``."""
     out = text
+    for _ in range(3):  # double-encoded entities / percent escapes
+        decoded = _unquote(html.unescape(out))
+        if decoded == out:
+            break
+        out = decoded
     for _ in range(3):
         def repl(m):
             code = int(next(g for g in m.groups() if g), 16)
@@ -276,7 +301,8 @@ def _board_normalize(text: str) -> str:
     out = unicodedata.normalize("NFD", out)
     out = _BOARD_COMBINING_RE.sub("", out)
     out = unicodedata.normalize("NFKC", out)
-    return _BOARD_INVISIBLE_RE.sub("", out)
+    return _BOARD_INVISIBLE_RE.sub(
+        "", out).translate(_BOARD_DEVANAGARI_DIGITS)
 
 
 _B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+")
@@ -1354,12 +1380,62 @@ def render_board_md(board: dict) -> str:
 
     Refuses an unavailable board: a corrupt source generates nothing.
     """
-    if board.get("status") != "ok":
-        detail = (board.get("error") or {}).get("detail", "unavailable")
+    # Fuzz round 12 (Task 407): a non-dict board crashed raw and an
+    # "ok" board with absurd field types rendered nonsense/crashed.
+    # Validate the shape the renderer dereferences, typed refusal.
+    if not isinstance(board, dict):
         raise BoardSourceError(
-            (board.get("error") or {}).get("code", "board_source_corrupt"),
-            (board.get("error") or {}).get("file", LEDGER_FILENAME),
+            "board_source_corrupt", LEDGER_FILENAME,
+            "refusing to render BOARD.md: unavailable")
+    if board.get("status") != "ok":
+        error = board.get("error")
+        error = error if isinstance(error, dict) else {}
+        detail = error.get("detail")
+        detail = detail if isinstance(detail, str) and len(detail) <= 300 \
+            and all(not (0xD800 <= ord(c) <= 0xDFFF) for c in detail) \
+            else "unavailable"
+        code = error.get("code")
+        filename = error.get("file")
+        raise BoardSourceError(
+            code if isinstance(code, str) and code else "board_source_corrupt",
+            filename if isinstance(filename, str) and filename
+            else LEDGER_FILENAME,
             f"refusing to render BOARD.md: {detail}")
+    _int_fields = ("tasks_passed", "tasks_total", "users", "tasks_running",
+                   "tasks_rework", "tasks_rejected", "tasks_blocked",
+                   "ledger_entries", "books_entries",
+                   "uncategorised_passed")
+    _str_fields = ("updated", "books_head")
+    _rate = board.get("first_attempt_pass_rate")
+    _categories = board.get("categories")
+    if any(isinstance(board.get(f), bool)
+           or not isinstance(board.get(f), int)
+           or not (0 <= board[f] <= 10 ** 12) for f in _int_fields) \
+            or any(not isinstance(board.get(f), str)
+                   or len(board[f]) > 128
+                   or any(0xD800 <= ord(c) <= 0xDFFF or ord(c) < 32
+                          for c in board[f]) for f in _str_fields) \
+            or not (board.get("ledger_head") is None
+                    or (isinstance(board.get("ledger_head"), str)
+                        and len(board["ledger_head"]) <= 128)) \
+            or not (_rate is None or (isinstance(_rate, (int, float))
+                    and not isinstance(_rate, bool)
+                    and _rate == _rate and 0 <= _rate <= 1)) \
+            or not isinstance(_categories, list) \
+            or len(_categories) > 1000 or any(
+                not isinstance(row, dict)
+                or not isinstance(row.get("category"), str)
+                or len(row["category"]) > 128
+                or any(0xD800 <= ord(c) <= 0xDFFF or ord(c) < 32
+                       for c in row["category"])
+                or any(isinstance(row.get(f), bool)
+                       or not isinstance(row.get(f), int)
+                       or not (0 <= row[f] <= 10 ** 12)
+                       for f in ("passed", "budget"))
+                for row in _categories):
+        raise BoardSourceError(
+            "board_source_corrupt", LEDGER_FILENAME,
+            "refusing to render BOARD.md: unavailable")
     passed, total = board["tasks_passed"], board["tasks_total"]
     pct = passed / total * 100 if total else 0.0
     pct_str = ("%.4f" % pct).rstrip("0").rstrip(".") + "%"

@@ -78,7 +78,7 @@ from urllib.parse import unquote as _unquote
 # M1: 39 of 42 findings); it is allowed by exact domain only — subdomains,
 # lookalikes (fakeexample.in) and suffix tricks (example.in.evil.com) still
 # block. Trade-off, recorded: a real mailbox @example.in would be missed;
-# fixtures must use this domain, real addresses must never be written here.
+    # fixtures must use this domain, real addresses must never be written here.
 ALLOWED_EMAIL_DOMAINS = ("example.invalid", "example.com", "example.org",
                          "example.net", "example.in")
 # Reserved TLDs (RFC 2606/6761): cannot be real, deliverable addresses.
@@ -157,13 +157,26 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
                        r"\.[A-Za-z0-9_\-]{10,}\b")),
     ("bearer-token",
      re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}")),
+    # Audit13 platform M2: env-style names carry prefix/suffix
+    # segments (MY_PASSWORD=..., DATABASE_PASSWORD=...,
+    # APP_API_KEY=..., SECRET_KEY=...); \b alone missed all of
+    # those (_ is a word character). The widened arm is ALL-CAPS
+    # with no spaces around '=' -- the .env shape -- so code
+    # fixtures (ADMIN_PASSWORD = "fake...", server_secret=...)
+    # stay clean; the bare-name arm is unchanged.
     ("credential-assignment",
      re.compile(r"(?i)\b(?:api[_-]?key|secret|password|passwd|pwd|token|"
                 r"auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                 r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                 # Unquoted value (audit2 M13) must mix letters+digits,
-                # so code like `password: password` / `api_key=api_key`
+                # so code like `password: password` / `api_key=<redacted>`
                 # and prose like `password = lost-backup` stay clean.
+                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|"
+                r"PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|"
+                r"PRIVATE[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+                r"(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
@@ -171,7 +184,11 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("labelled-hex-secret",
      re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                 r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
-                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?")),
+                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|TOKEN|"
+                r"AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|"
+                r"SIGNING[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+                r"['\"]?[0-9a-f]{32,}['\"]?")),
     ("connection-string-password",
      re.compile(r"\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:[^/\s:@]{4,}@")),
     # Indian PII shapes (privacy line, wave1/task04-transparency.md §8)

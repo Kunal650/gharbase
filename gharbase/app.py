@@ -2966,7 +2966,7 @@ def _make_handler(app: GharBaseApp):
                 limit=5, window_seconds=10 * 60)
             try:
                 decision = app.limiter.check_request(
-                    f"denied_audit:{action}", ip=self._client_ip(),
+                    f"denied_audit.{action}", ip=self._client_ip(),
                     user_id=user_id, rule=rule)
             except Exception:
                 return False
