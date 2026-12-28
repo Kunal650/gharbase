@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 319 / 10,000 (3.19%)
+Tasks passed: 321 / 10,000 (3.21%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -276,7 +276,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(319/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
+(321/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -338,7 +338,8 @@ Task 415: 0 Critical / 0 High / 6 Medium / 12 Low,
 tree (Task 419); the 12 Lows are fixed in this tree
 (Task 423); Audit14 is fully fixed in canonical. Audit15 (Wave 57
 Task 431: 0 Critical / 0 High / 5 Medium / 14 Low,
-`docs/audits/AUDIT15.md`) findings are open. Padding Audit 4 (Task 401)
+`docs/audits/AUDIT15.md`) Mediums are fixed in this
+tree (Task 435); the 14 Lows are open. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Board
 ledger search (Task 232) and the quota dashboard card
@@ -432,7 +433,7 @@ pushed repo).
   0 Critical / 0 High / 6 Medium / 12 Low, Mediums fixed
   Task 419, Lows fixed Task 423, see `docs/audits/AUDIT14.md`;
   and Wave 57 Task 431 Audit15: 0 Critical / 0 High / 5 Medium /
-  14 Low, findings open, see `docs/audits/AUDIT15.md`). None is
+  14 Low, Mediums fixed Task 435, Lows open, see `docs/audits/AUDIT15.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

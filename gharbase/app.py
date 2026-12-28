@@ -693,17 +693,25 @@ def is_disk_full_error(exc: BaseException) -> bool:
     is full") with no errno; file writes raise OSError(ENOSPC).
     Task 56: both must reach the user as one honest Hindi message.
     """
-    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC,
-                                                 errno.EDQUOT):
-        return True
-    if isinstance(exc, sqlite3.OperationalError):
-        msg = str(exc).lower()
-        if "disk is full" in msg or "database or disk is full" in msg:
+    # Fuzz round 19: walk iteratively with a seen-set -- a cyclic
+    # or 3000-deep cause chain recursed to RecursionError inside
+    # the error handler itself, and non-exception shapes crashed
+    # on __cause__. Absurd shapes are simply not disk-full.
+    seen: set[int] = set()
+    current = exc
+    while isinstance(current, BaseException) \
+            and id(current) not in seen and len(seen) < 10000:
+        seen.add(id(current))
+        if isinstance(current, OSError) and current.errno in (
+                errno.ENOSPC, errno.EDQUOT):
             return True
-    # A layer below may have wrapped/masked it; walk the chain.
-    cause = exc.__cause__ or exc.__context__
-    return cause is not None and cause is not exc and \
-        is_disk_full_error(cause)
+        if isinstance(current, sqlite3.OperationalError):
+            msg = str(current).lower()
+            if "disk is full" in msg \
+                    or "database or disk is full" in msg:
+                return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def disk_full_error() -> ApiError:
@@ -3079,6 +3087,39 @@ def _make_handler(app: GharBaseApp):
                            "Login required.", "Pehle login karo.")
             return fresh
 
+        def _revalidate_actor_locked(self, user: dict,
+                                     *, admin: bool = False) -> dict:
+            """Audit15 auth M2: _revalidate_session_locked for routes
+            that resolve the caller through _actor (webhooks, backup,
+            table permissions), which returns no token. Session
+            callers revalidate the cookie session; API-key callers
+            (table permissions only) revalidate that the key itself
+            is still live -- password change / deactivation revoke
+            keys under the same _write_lock, so a key revoked by an
+            eviction that serialised first refuses here instead of
+            widening on stale proof. Caller holds app._write_lock.
+            Returns the fresh user row."""
+            if getattr(self, "_key_scopes", None) is not None:
+                key_id = getattr(self, "_key_id", None)
+                try:
+                    info = app.api_keys.get_key(
+                        KeyActor(user_id=str(user["id"]),
+                                 is_admin=True), key_id)
+                except Exception:
+                    raise _err(401, "invalid_api_key",
+                               "Invalid API key.") from None
+                fresh = app.auth.get_user(user["id"])
+                if info.revoked_at is not None \
+                        or (info.expires_at is not None
+                            and info.expires_at <= time.time()) \
+                        or fresh is None or not fresh["is_active"] \
+                        or (admin and fresh["role"] != "admin"):
+                    raise _err(401, "invalid_api_key",
+                               "Invalid API key.")
+                return fresh
+            return self._revalidate_session_locked(
+                self._session_token(), user, admin=admin)
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
@@ -3864,6 +3905,11 @@ def _make_handler(app: GharBaseApp):
                     # password/code.
                     try:
                         with app._write_lock:
+                            # Audit15 auth M2: revalidate inside
+                            # the lock -- an evicted session enrols
+                            # nothing, password proof or not.
+                            user = self._revalidate_session_locked(
+                                token, user)
                             enrolment = app.auth.begin_mfa_enrolment(
                                 user["id"], body.get("password", ""))
                     except Exception:
@@ -3891,6 +3937,9 @@ def _make_handler(app: GharBaseApp):
                     # password/code.
                     try:
                         with app._write_lock:
+                            # Audit15 auth M2: see enrol above.
+                            user = self._revalidate_session_locked(
+                                token, user)
                             confirmed = app.auth.confirm_mfa_enrolment(
                                 user["id"], body.get("code", ""),
                                 password=body.get("password", ""),
@@ -3922,6 +3971,10 @@ def _make_handler(app: GharBaseApp):
                     # password/code.
                     try:
                         with app._write_lock:
+                            # Audit15 auth M2: see enrol above --
+                            # an evicted session cannot strip MFA.
+                            user = self._revalidate_session_locked(
+                                token, user)
                             app.auth.disable_mfa(
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
@@ -3948,6 +4001,11 @@ def _make_handler(app: GharBaseApp):
                     # charged best-effort after the proof attempt.
                     try:
                         with app._write_lock:
+                            # Audit15 auth M2: revalidate inside
+                            # the lock -- fresh recovery codes are
+                            # never delivered to an evicted session.
+                            user = self._revalidate_session_locked(
+                                token, user)
                             # Audit12 L3: keep only this session;
                             # other sessions + challenges evict.
                             codes = app.auth.regenerate_recovery_codes(
@@ -3996,10 +4054,27 @@ def _make_handler(app: GharBaseApp):
                         raise _err(404, "not_found", "User not found.")
                     try:
                         with app._write_lock:
+                            # Audit15 auth M2: revalidate the
+                            # acting admin inside the lock, and
+                            # revoke the target's keys in the SAME
+                            # hold (was a second lock acquisition
+                            # an eviction could interleave with).
+                            user = self._revalidate_session_locked(
+                                token, user, admin=True)
                             existed = app.auth.admin_reset_mfa(
                                 target_id, admin_id=user["id"],
                                 admin_password=body.get("password", ""),
                                 code=body.get("code"))
+                            # Audit7 L1: MFA reset is a credential-
+                            # eviction act -- target API keys die
+                            # too, like password change /
+                            # deactivation.
+                            keys_revoked = \
+                                app.api_keys.revoke_all_for_owner(
+                                    str(target_id),
+                                    actor=KeyActor(
+                                        user_id=str(user["id"]),
+                                        is_admin=True))
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4007,16 +4082,6 @@ def _make_handler(app: GharBaseApp):
                             user["email"], "auth.mfa_admin_reset",
                             "failure", target=f"user:{target_id}")
                         raise
-                    # Audit7 L1: MFA reset is a credential-eviction
-                    # act -- target API keys die too, like password
-                    # change / deactivation.
-                    with app._write_lock:
-                        keys_revoked = \
-                            app.api_keys.revoke_all_for_owner(
-                                str(target_id),
-                                actor=KeyActor(
-                                    user_id=str(user["id"]),
-                                    is_admin=True))
                     self._charge_best_effort(
                         "credential_change", user)
                     app.audit_event(
@@ -4056,48 +4121,56 @@ def _make_handler(app: GharBaseApp):
                     target = app.auth.get_user(target_id)
                     if target is None:
                         raise _err(404, "not_found", "User not found.")
-                    if not (rest[3] == "deactivate"
-                            and target_id == user["id"]):
-                        # Audit7 M1 (admin targets) + Audit9 L6 (every
-                        # target): locking out / reviving ANY user --
-                        # sessions + API keys revoked on deactivate,
-                        # login restored on activate -- needs the
-                        # acting admin's password, not just a
-                        # (possibly stolen) session. Self-deactivate
-                        # is refused outright below and performs no
-                        # act, so it needs no step-up to refuse.
-                        self._require_step_up(
-                            user, body, f"user.{rest[3]}",
-                            target=f"user:{target_id}",
-                            failure_surface="credential_change")
-                        self._charge_best_effort(
-                            "credential_change", user)
-                    if rest[3] == "deactivate":
-                        if target_id == user["id"]:
-                            raise _err(400, "validation",
-                                       "You cannot deactivate yourself.",
-                                       "Khud ko band nahi kar sakte.")
-                        if target["role"] == "admin" and target["is_active"] \
-                                and app.auth.count_active_admins() <= 1:
-                            raise _err(409, "conflict",
-                                       "Cannot deactivate the last "
-                                       "active admin.")
-                        with app._write_lock:
-                            # Audit11 L4: the check above is only a
-                            # fast path -- it ran outside the lock, so
+                    # Audit15 auth M2: revalidate + step-up + act
+                    # all inside _write_lock (the Audit14 pattern).
+                    # The step-up used to run before/outside the
+                    # lock, so a request that proved the password
+                    # and then paused still deactivated/activated
+                    # after the acting session was evicted.
+                    keys_revoked = 0
+                    with app._write_lock:
+                        user = self._revalidate_session_locked(
+                            token, user, admin=True)
+                        target = app.auth.get_user(target_id)
+                        if target is None:
+                            raise _err(404, "not_found",
+                                       "User not found.")
+                        if not (rest[3] == "deactivate"
+                                and target_id == user["id"]):
+                            # Audit7 M1 (admin targets) + Audit9 L6
+                            # (every target): locking out / reviving
+                            # ANY user -- sessions + API keys revoked
+                            # on deactivate, login restored on
+                            # activate -- needs the acting admin's
+                            # password, not just a (possibly stolen)
+                            # session. Self-deactivate is refused
+                            # outright below and performs no act, so
+                            # it needs no step-up to refuse.
+                            self._require_step_up(
+                                user, body, f"user.{rest[3]}",
+                                target=f"user:{target_id}",
+                                failure_surface="credential_change")
+                            self._charge_best_effort(
+                                "credential_change", user)
+                        if rest[3] == "deactivate":
+                            if target_id == user["id"]:
+                                raise _err(
+                                    400, "validation",
+                                    "You cannot deactivate yourself.",
+                                    "Khud ko band nahi kar sakte.")
+                            # Audit11 L4: re-judge the last-admin
+                            # rule on fresh state inside the lock,
+                            # atomically with the deactivation, so
                             # two admins deactivating each other at
-                            # once could both pass it and leave zero
-                            # active admins. Re-judge on fresh state
-                            # inside the lock, atomically with the
-                            # deactivation itself.
-                            fresh = app.auth.get_user(target_id)
-                            if fresh is not None \
-                                    and fresh["role"] == "admin" \
-                                    and fresh["is_active"] \
-                                    and app.auth.count_active_admins() <= 1:
-                                raise _err(409, "conflict",
-                                           "Cannot deactivate the last "
-                                           "active admin.")
+                            # once cannot leave zero active admins.
+                            if target["role"] == "admin" \
+                                    and target["is_active"] \
+                                    and app.auth.count_active_admins() \
+                                    <= 1:
+                                raise _err(
+                                    409, "conflict",
+                                    "Cannot deactivate the last "
+                                    "active admin.")
                             updated = app.auth.set_user_active(
                                 target_id, False)
                             keys_revoked = \
@@ -4106,21 +4179,23 @@ def _make_handler(app: GharBaseApp):
                                     actor=KeyActor(
                                         user_id=str(user["id"]),
                                         is_admin=True))
-                        app.audit_event(user["email"], "user.deactivate",
-                                        "success",
-                                        target=f"user:{target_id}",
-                                        details={"api_keys_revoked":
-                                                 keys_revoked})
+                        else:
+                            updated = app.auth.set_user_active(
+                                target_id, True)
+                    if rest[3] == "deactivate":
+                        app.audit_event(
+                            user["email"], "user.deactivate", "success",
+                            target=f"user:{target_id}",
+                            details={"api_keys_revoked": keys_revoked})
                         return self._ok(200, {
                             "user": updated,
                             "api_keys_revoked": keys_revoked}, started)
-                    with app._write_lock:
-                        updated = app.auth.set_user_active(target_id, True)
-                    app.audit_event(user["email"], "user.activate",
-                                    "success", target=f"user:{target_id}",
-                                    details={"note":
-                                             "sessions and api keys stay "
-                                             "revoked; user logs in fresh"})
+                    app.audit_event(
+                        user["email"], "user.activate", "success",
+                        target=f"user:{target_id}",
+                        details={"note":
+                                 "sessions and api keys stay "
+                                 "revoked; user logs in fresh"})
                     return self._ok(200, {"user": updated}, started)
                 if rest == ["auth", "users"] and method == "POST":
                     user, token = self._require_admin()
@@ -4388,12 +4463,14 @@ def _make_handler(app: GharBaseApp):
                     self._charge_auth_failure()  # Audit6 L2
                     raise _err(401, "invalid_api_key", "Invalid API key.")
                 self._key_scopes = info.scopes  # Audit3 R-1
+                self._key_id = info.id  # Audit15 M2 revalidation
                 is_admin = (owner["role"] == "admin"
                             and has_scope(info.scopes, "admin", key_table))
                 actor = Actor(user_id=str(owner["id"]),
                               role="admin" if is_admin else "member")
                 return owner, actor
             self._key_scopes = None
+            self._key_id = None
             user, token = (self._require_admin() if admin
                            else self._require_user())
             if mutating:
@@ -4474,45 +4551,41 @@ def _make_handler(app: GharBaseApp):
                     # the write lock let a session-only no-op PATCH
                     # (judged against the old, wide rules) land
                     # after a concurrent narrowing and silently
-                    # re-widen with no password. Now the current
-                    # rules are re-read and judged under the same
-                    # lock that applies the change; only the
-                    # password proof itself (scrypt) runs outside
-                    # the lock, and after proving, the loop
-                    # re-judges against whatever rules are current
-                    # then -- a narrowing that landed meanwhile
-                    # makes the retry a widening the proof covers,
-                    # while an unproved request can never slip
-                    # past a narrowing.
-                    _proved = False
-                    while True:
-                        with app._write_lock:
-                            _cur = app.tables.describe_table(
-                                name, actor)
-                            _widening = (
-                                _wider(body.get("read_rule"),
-                                       _cur["read_rule"])
-                                or _wider(body.get("write_rule"),
-                                          _cur["write_rule"])
-                                or (body.get("owner_only") is False
-                                    and _cur["owner_only"]))
-                            if not _widening or _proved \
-                                    or actor.role != "admin":
-                                # Non-admin actors fall through to
-                                # set_permissions' 403, never a
-                                # step-up prompt their password
-                                # cannot satisfy.
-                                desc = app.tables.set_permissions(
-                                    name, actor,
-                                    read_rule=body.get("read_rule"),
-                                    write_rule=body.get("write_rule"),
-                                    owner_only=body.get("owner_only"))
-                                break
-                        self._require_step_up(
-                            user, body, "permission.change",
-                            target=f"table:{name}",
-                            details={"widening": True})
-                        _proved = True
+                    # re-widen with no password.
+                    # Audit15 auth M2: the password proof now also
+                    # runs INSIDE the lock, after revalidating the
+                    # acting session/key -- previously the proof
+                    # ran outside and a request paused after proving
+                    # still widened after its session/key was
+                    # evicted. One hold now covers revalidate +
+                    # judge + step-up + apply, so no narrowing or
+                    # eviction can interleave at all.
+                    with app._write_lock:
+                        user = self._revalidate_actor_locked(
+                            user, admin=(actor.role == "admin"))
+                        if getattr(self, "_key_scopes", None) is None:
+                            actor = app.actor_for_user(user)
+                        _cur = app.tables.describe_table(name, actor)
+                        _widening = (
+                            _wider(body.get("read_rule"),
+                                   _cur["read_rule"])
+                            or _wider(body.get("write_rule"),
+                                      _cur["write_rule"])
+                            or (body.get("owner_only") is False
+                                and _cur["owner_only"]))
+                        if _widening and actor.role == "admin":
+                            self._require_step_up(
+                                user, body, "permission.change",
+                                target=f"table:{name}",
+                                details={"widening": True})
+                        # Non-admin actors fall through to
+                        # set_permissions' 403, never a step-up
+                        # prompt their password cannot satisfy.
+                        desc = app.tables.set_permissions(
+                            name, actor,
+                            read_rule=body.get("read_rule"),
+                            write_rule=body.get("write_rule"),
+                            owner_only=body.get("owner_only"))
                     # Task 74 (audit M16): established SSE streams for
                     # this table end now; clients reconnect through
                     # the subscribe-time check under the new rules.
@@ -5538,9 +5611,28 @@ def _make_handler(app: GharBaseApp):
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
-                    result = app.restore_uploaded_backup(
-                        upload, admin_id=user["id"],
-                        password=self._password_header("X-Backup-Password"))
+                    # Audit15 auth M2: the pre-upload proof above
+                    # only gates reading the body. The upload read
+                    # itself is a long pause window, so revalidate
+                    # the session AND re-prove the password inside
+                    # _write_lock immediately before the restore
+                    # (which takes the same RLock internally): an
+                    # eviction that landed during the upload
+                    # refuses here instead of restoring on stale
+                    # proof. The lock is not held during the upload
+                    # read itself, so eviction is never blocked by
+                    # a slow body.
+                    with app._write_lock:
+                        user = self._revalidate_actor_locked(
+                            user, admin=True)
+                        self._require_step_up(
+                            user, {}, "backup.restore",
+                            supplied=self._password_header(
+                                "X-Admin-Password") or "",
+                            failure_surface="backup_proof")
+                        result = app.restore_uploaded_backup(
+                            upload, admin_id=user["id"],
+                            password=self._password_header("X-Backup-Password"))
                 finally:
                     upload.unlink(missing_ok=True)
                 return self._ok(200, {"restore": result}, started,
@@ -5568,13 +5660,20 @@ def _make_handler(app: GharBaseApp):
                 # must never double as step-up).
                 # Audit13 L1: failed proof -> backup_proof bucket;
                 # correct proof never gated by a burned bucket.
-                self._require_step_up(user, body, "backup.restore",
-                                      target=rest[1],
-                                      failure_surface="backup_proof")
-                self._charge_best_effort("backup_proof", user)
-                return self._ok(201, {"restore": app.restore_backup_file(
-                    rest[1], actor=user["email"],
-                    password=body.get("password"))}, started)
+                # Audit15 auth M2: revalidate + step-up + restore
+                # inside _write_lock (Audit14 pattern).
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(
+                        user, body, "backup.restore", target=rest[1],
+                        failure_surface="backup_proof")
+                    self._charge_best_effort("backup_proof", user)
+                    restored = app.restore_backup_file(
+                        rest[1], actor=user["email"],
+                        password=body.get("password"))
+                return self._ok(201, {"restore": restored},
+                                started)
             if len(rest) == 3 and rest[2] == "download" and method == "GET":
                 self._check_origin_rated("backup.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False, admin=True)
@@ -5589,15 +5688,28 @@ def _make_handler(app: GharBaseApp):
                 # backup; failed proofs now spend the separate
                 # backup_proof bucket after the fact, and a correct
                 # proof is never bucket-gated.
-                self._require_step_up(
-                    user, {}, "backup.download", target=rest[1],
-                    supplied=self._password_header("X-Admin-Password") or "",
-                    failure_surface="backup_proof")
-                self._charge_best_effort("backup_proof", user)
-                # _backup_path is the jail: strict name pattern, resolved
-                # parent must be backups/ itself (symlink escape denied).
-                path = app._backup_path(rest[1])
-                return self._send_backup_download(path, user, started)
+                # Audit15 auth M2: revalidate + step-up + stream
+                # inside _write_lock, so the whole-DB download
+                # either completes before an eviction serialises
+                # or is refused after it -- never streams to a
+                # session evicted after its proof. (Trade-off,
+                # accepted: a slow download client holds the write
+                # lock, as restore/create already do.)
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(
+                        user, {}, "backup.download", target=rest[1],
+                        supplied=self._password_header(
+                            "X-Admin-Password") or "",
+                        failure_surface="backup_proof")
+                    self._charge_best_effort("backup_proof", user)
+                    # _backup_path is the jail: strict name pattern,
+                    # resolved parent must be backups/ itself
+                    # (symlink escape denied).
+                    path = app._backup_path(rest[1])
+                    return self._send_backup_download(
+                        path, user, started)
             raise _err(404, "not_found", "Route not found.")
 
         def _send_backup_download(self, path, user, started):
@@ -5933,16 +6045,24 @@ def _make_handler(app: GharBaseApp):
                 # Audit7 M1: revoking ANOTHER owner's key (locking
                 # a responder admin out) needs step-up; own keys
                 # stay session-only (defensive revocation).
-                _existing = app.api_keys.get_key(
-                    KeyActor(user_id=str(user["id"]),
-                             is_admin=user["role"] == "admin"), rest[1])
-                if str(_existing.owner_id) != str(user["id"]):
-                    self._require_step_up(
-                        user, body, "api_key.revoke",
-                        target=f"key:{rest[1]}")
-                info = app.api_keys.revoke_key(
-                    KeyActor(user_id=str(user["id"]),
-                             is_admin=user["role"] == "admin"), rest[1])
+                # Audit15 auth M2: revalidate + fresh key judgement
+                # + step-up + revoke inside _write_lock, so an
+                # evicted session revokes nothing (cross-owner or
+                # own) on stale proof.
+                with app._write_lock:
+                    user = self._revalidate_session_locked(token, user)
+                    _existing = app.api_keys.get_key(
+                        KeyActor(user_id=str(user["id"]),
+                                 is_admin=user["role"] == "admin"),
+                        rest[1])
+                    if str(_existing.owner_id) != str(user["id"]):
+                        self._require_step_up(
+                            user, body, "api_key.revoke",
+                            target=f"key:{rest[1]}")
+                    info = app.api_keys.revoke_key(
+                        KeyActor(user_id=str(user["id"]),
+                                 is_admin=user["role"] == "admin"),
+                        rest[1])
                 return self._ok(200, {"api_key": _key_info_dict(info)},
                                 started)
             if len(rest) == 3 and rest[2] == "rotate" and method == "POST":
@@ -6028,15 +6148,22 @@ def _make_handler(app: GharBaseApp):
                 # Audit8 M1: a webhook is a future-data exfil
                 # endpoint -- creating one needs the acting
                 # admin's own password, not a stolen session.
-                self._require_step_up(user, body, "webhook.create")
-                endpoint, secret = app.webhooks.create_endpoint(
-                    body.get("name", ""), body.get("url", ""),
-                    events=body.get("events"),
-                    tables=body.get("tables"),
-                    fields=body.get("fields"),
-                    # Audit4 L3: honoured at insert, never briefly on.
-                    enabled=body.get("enabled", True),
-                    actor=user["email"])
+                # Audit15 auth M2: revalidate + step-up + create
+                # inside _write_lock -- a request paused after
+                # proving the old password no longer mints an
+                # enabled endpoint after eviction/password change.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(user, body, "webhook.create")
+                    endpoint, secret = app.webhooks.create_endpoint(
+                        body.get("name", ""), body.get("url", ""),
+                        events=body.get("events"),
+                        tables=body.get("tables"),
+                        fields=body.get("fields"),
+                        # Audit4 L3: honoured at insert, never briefly on.
+                        enabled=body.get("enabled", True),
+                        actor=user["email"])
                 return self._ok(201, {
                     "webhook": endpoint,
                     "signing_secret": secret,
@@ -6071,16 +6198,21 @@ def _make_handler(app: GharBaseApp):
                 # endpoint back on needs step-up. Rename-only and
                 # disable stay session-only (closing the tap is
                 # never blocked).
-                if (any(k in allowed for k in
-                        ("url", "events", "tables", "fields"))
-                        or allowed.get("enabled") is True):
-                    self._require_step_up(
-                        user, body, "webhook.update",
-                        target=f"webhook:{rest[1]}")
-                return self._ok(200, {
-                    "webhook": app.webhooks.update_endpoint(
-                        rest[1], actor=user["email"], **allowed)},
-                    started)
+                # Audit15 auth M2: revalidate (+ step-up where
+                # required) + update inside _write_lock; even
+                # rename/disable refuse an evicted session.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    if (any(k in allowed for k in
+                            ("url", "events", "tables", "fields"))
+                            or allowed.get("enabled") is True):
+                        self._require_step_up(
+                            user, body, "webhook.update",
+                            target=f"webhook:{rest[1]}")
+                    updated = app.webhooks.update_endpoint(
+                        rest[1], actor=user["email"], **allowed)
+                return self._ok(200, {"webhook": updated}, started)
             if len(rest) == 2 and method == "DELETE":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_optional_json()
@@ -6091,11 +6223,17 @@ def _make_handler(app: GharBaseApp):
                 # step-up (admin_password body or X-Admin-Password
                 # header), like create. (PATCH disable stays
                 # session-only: closing the tap is never blocked.)
-                self._require_step_up(
-                    user, body, "webhook.delete",
-                    target=f"webhook:{rest[1]}")
-                return self._ok(200, app.webhooks.delete_endpoint(
-                    rest[1], actor=user["email"]), started)
+                # Audit15 auth M2: revalidate + step-up + delete
+                # inside _write_lock.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(
+                        user, body, "webhook.delete",
+                        target=f"webhook:{rest[1]}")
+                    deleted = app.webhooks.delete_endpoint(
+                        rest[1], actor=user["email"])
+                return self._ok(200, deleted, started)
             if len(rest) == 3 and rest[2] == "rotate-secret" \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
@@ -6104,11 +6242,17 @@ def _make_handler(app: GharBaseApp):
                                user_id=user["id"])
                 # Audit9 L6: rotation mints a shown-once secret and
                 # kills the old one -- step-up, not session-only.
-                self._require_step_up(
-                    user, body, "webhook.rotate",
-                    target=f"webhook:{rest[1]}")
-                endpoint, secret = app.webhooks.rotate_secret(
-                    rest[1], actor=user["email"])
+                # Audit15 auth M2: revalidate + step-up + rotate
+                # inside _write_lock -- the shown-once secret is
+                # never minted for an evicted session.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(
+                        user, body, "webhook.rotate",
+                        target=f"webhook:{rest[1]}")
+                    endpoint, secret = app.webhooks.rotate_secret(
+                        rest[1], actor=user["email"])
                 return self._ok(200, {
                     "webhook": endpoint, "signing_secret": secret,
                     "warning_en": "Shown once only. The old secret "
@@ -6127,14 +6271,22 @@ def _make_handler(app: GharBaseApp):
                 # Audit9 L6: a test ping makes the server call an
                 # admin-chosen URL on demand -- step-up, so a stolen
                 # session cannot use it as an SSRF-ish oracle.
-                self._require_step_up(
-                    user, body, "webhook.test",
-                    target=f"webhook:{rest[1]}")
-                delivery_id = app.webhooks.enqueue_test(
-                    rest[1], actor=user["email"])
-                # One bounded attempt now so the admin sees the
-                # result; failures stay in the outbox for retry.
-                result = app.webhooks.deliver_one(delivery_id)
+                # Audit15 auth M2: revalidate + step-up + enqueue
+                # + the one bounded attempt inside _write_lock, so
+                # an evicted session cannot make the server call
+                # the endpoint on stale proof.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    self._require_step_up(
+                        user, body, "webhook.test",
+                        target=f"webhook:{rest[1]}")
+                    delivery_id = app.webhooks.enqueue_test(
+                        rest[1], actor=user["email"])
+                    # One bounded attempt now so the admin sees
+                    # the result; failures stay in the outbox for
+                    # retry.
+                    result = app.webhooks.deliver_one(delivery_id)
                 return self._ok(202, {"delivery": result}, started)
             raise _err(404, "not_found", "Route not found.")
 
@@ -6160,11 +6312,19 @@ def _make_handler(app: GharBaseApp):
                 # is exfiltration-shaped -- step-up via the
                 # X-Admin-Password header (GET has no body), like
                 # backup download. Query/verify stay session-only.
-                self._require_step_up(
-                    user, {}, "audit.export",
-                    supplied=self._password_header("X-Admin-Password") or "")
-                blob = app.audit.export_json(caller_role=user["role"],
-                                             actor=user["email"])
+                # Audit15 auth M2: revalidate + step-up + export
+                # generation inside _write_lock; the blob is
+                # materialised under the lock and only sent after
+                # it, so an evicted session exports nothing.
+                with app._write_lock:
+                    user = self._revalidate_session_locked(
+                        token, user, admin=True)
+                    self._require_step_up(
+                        user, {}, "audit.export",
+                        supplied=self._password_header(
+                            "X-Admin-Password") or "")
+                    blob = app.audit.export_json(
+                        caller_role=user["role"], actor=user["email"])
                 return self._send(
                     200, blob.encode("utf-8"),
                     "application/json; charset=utf-8", started,

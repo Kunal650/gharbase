@@ -348,7 +348,14 @@ def has_scope(scopes: Iterable[str], action: str, table: Optional[str] = None) -
 
 
 def _has_admin_scope(scopes: tuple) -> bool:
-    return any(s.startswith("admin:") for s in scopes)
+    # Fuzz round 19: absurd scope shapes (None/str/non-str items)
+    # are not admin, never a raw TypeError/AttributeError on the
+    # mint path. Canonical scopes are a bounded tuple of str.
+    if not isinstance(scopes, (tuple, list)) \
+            or len(scopes) > MAX_SCOPES_PER_KEY:
+        return False
+    return any(isinstance(s, str) and s.startswith("admin:")
+               for s in scopes)
 
 
 # --------------------------------------------------------------------------
@@ -359,7 +366,10 @@ def _hash_key(raw_key: str) -> str:
     # Audit12 L10: surrogatepass -- a lone-surrogate presented key
     # hashes to a digest that simply never matches (generic
     # InvalidApiKey from verify), never a raw UnicodeEncodeError.
-    # Legit ASCII keys hash exactly as before.
+    # Legit ASCII keys hash exactly as before. Fuzz round 19:
+    # non-text/overlong keys refuse typed, never AttributeError.
+    if not isinstance(raw_key, str) or len(raw_key) > 4096:
+        raise ValueError("api key sahi nahi hai")
     return hashlib.sha256(
         raw_key.encode("utf-8", "surrogatepass")).hexdigest()
 
@@ -763,7 +773,11 @@ class ApiKeyService:
         returns the key metadata.
         """
         prefix = _parse_key(raw_key)
-        candidate_hash = _hash_key(raw_key) if isinstance(raw_key, str) else _DUMMY_HASH
+        # Fuzz round 19: overlong presented keys take the dummy
+        # hash path (generic InvalidApiKey), never _hash_key's
+        # typed refusal leaking as a 500.
+        candidate_hash = _hash_key(raw_key) if isinstance(
+            raw_key, str) and len(raw_key) <= 4096 else _DUMMY_HASH
         now = self._now()
         with self._lock:
             row = None

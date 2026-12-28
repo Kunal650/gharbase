@@ -84,6 +84,7 @@ from array import array
 from bisect import bisect_left, bisect_right
 import hashlib
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -97,7 +98,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Iterable, Optional, Union
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 try:
     from .csv_import import (FORMULA_LEAD_JUNK, SPOOFING_CHARS_RE,
@@ -427,7 +428,7 @@ _REL_START_RE = re.compile(
     r"<(?:" + _XML_PREFIX + r":)?Relationship\b", re.IGNORECASE)
 _REL_ATTR_RE = re.compile(
     r"""(?<![\w.-])(?:""" + _XML_PREFIX +
-    r""":)?(Type|TargetMode)\s*=\s*["']([^"']*)["']""",
+    r""":)?(Type|TargetMode|Target)\s*=\s*["']([^"']*)["']""",
     re.IGNORECASE)
 _MAX_RELS_BYTES = 256 * 1024
 # Audit9 data-M4: the old <Relationship\b[^>]*> findall was
@@ -458,6 +459,95 @@ _MAX_RELS_TOTAL_BYTES = 1024 * 1024
 # closed, never scan-skipped).
 _MAX_OOXML_XML_TOTAL_BYTES = 16 * 1024 * 1024
 _OOXML_XML_PART_RE = re.compile(r"\.xml$")
+# Audit15 data-M1: that extension gate was the whole scan
+# decision, so a part renamed off .xml (xl/worksheets/
+# sheet1.dat declared worksheet+xml, word/main.dat carrying a
+# DDEAUTO field) was accepted unscanned, and the .rels /
+# active-entry checks were name-gated the same way. OPC
+# parsers resolve a part by its declared content type in
+# [Content_Types].xml and by the relationship type that
+# targets it, not by its file name, so the scan now resolves
+# both, extension-agnostically:
+#   * an active declared content type or relationship type
+#     (OLE/ActiveX/VBA/macro/external-link/connections/
+#     queryTable/pivot/customUI/webextension/altChunk/
+#     attachedTemplate/control...) refuses whatever the part
+#     is named;
+#   * a part is XML-scanned (_ooxml_xml_has_active plus the
+#     external/active relationship check) when ANY signal
+#     says XML: .xml/.rels/.vml/.svg name, a declared +xml
+#     (or relationships/VML/customXml) content type, a
+#     relationship type that targets an XML part, a missing
+#     declaration with XML-shaped content, or XML sniffed
+#     from the bytes themselves (UTF-8/16/32);
+#   * every remaining (binary-declared) part still gets an
+#     active-marker scan (refuse-tag / DDE formula / field /
+#     external-rel shapes and executable/OLE magic), lenient
+#     about unclosed benign shapes so legitimate media --
+#     whose bytes may contain stray "<f>" or prose mentions
+#     of DDEAUTO -- is not false-refused.
+# Every part read for this charges the scanned-XML budget
+# above before decompression, binary media included; past
+# the cap the document is refused, never scan-skipped. The
+# trade is a package with more than 16 MiB of uncompressed
+# parts in total (large embedded media) refusing fail-closed
+# instead of being waved through unscanned.
+# Fragments are matched on the alphanumeric-compacted type,
+# so macroEnabled / externalLink / ctrlProps spellings and
+# separator variants all land on the same fragment.
+_OOXML_ACTIVE_CONTENT_TYPE_FRAGMENTS = (
+    "vba", "macro", "oleobject", "embedding", "activex",
+    "externallink", "connection", "querytable", "pivotcache",
+    "pivottable", "attachedtemplate", "customui",
+    "webextension", "altchunk", "afchunk", "ctrlprop",
+    "controlprop", "formcontrol", "ddelink", "sheetbinary",
+    "binarymain", "ribbon", "taskpane",
+)
+# Declared types that are active by themselves in a document
+# package: an HTML/MHTML part is an altChunk import however
+# it is named, and script/executable types have no
+# legitimate OOXML part. (image/svg+xml is NOT here: modern
+# Word embeds SVG images legitimately; it is XML-scanned
+# like every other +xml part, script element included in
+# the refuse vocabulary below.)
+_OOXML_ACTIVE_CONTENT_TYPES = frozenset({
+    "text/html", "application/xhtml+xml", "message/rfc822",
+    "text/javascript", "application/javascript",
+    "application/x-msdownload", "application/x-executable",
+    "application/x-msdos-program",
+})
+# Relationship-type tails (compacted) that mean an active
+# part, whatever the target is named and whether the target
+# is internal or external. "package" is exact: the embedded
+# package relationship, not the package/ namespace segment
+# every relationship type carries.
+_OOXML_ACTIVE_REL_FRAGMENTS = (
+    "vba", "macro", "oleobject", "embedding", "activex",
+    "attachedtemplate", "externallink", "connection",
+    "querytable", "pivotcache", "pivottable", "customui",
+    "webextension", "altchunk", "afchunk", "ctrlprop",
+    "control", "ddelink", "ribbon", "taskpane",
+)
+# Relationship tails whose target is legitimately binary
+# media/font/settings/certificate data. Every other
+# relationship type (worksheet, officeDocument, styles,
+# header, chart, customXml, and any unknown/custom type)
+# marks its target as an XML part for scanning, fail-closed:
+# a custom relationship to a binary part gets the XML scan,
+# and only a part no signal calls XML falls to the binary
+# marker scan. Hyperlink targets are not package parts.
+_OOXML_BINARY_REL_TAILS = frozenset({
+    "image", "font", "printersettings", "thumbnail", "media",
+    "video", "audio", "certificate", "hyperlink",
+})
+# Binary-part magic that is never legitimate document media:
+# a Windows executable, an ELF binary, an OLE compound file
+# (embedded OLE/VBA persistence) or a script shebang,
+# whatever content type the part declares.
+_OOXML_BINARY_ACTIVE_MAGICS = (
+    b"MZ", b"\x7fELF", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+    b"#!",
+)
 # Opening tags whose text content is a formula (sheet/chart/table/
 # defined-name) or a field instruction (Word), plus fldChar field
 # boundaries and altChunk imports, plus the Audit13 data-M2 /
@@ -475,7 +565,12 @@ _OOXML_CONTENT_TAG_RE = re.compile(
     r"oleObjects|oleObject|activeXControl|controls|control|"
     r"externalReferences|externalReference|externalLinks|"
     r"externalLink|connections|connection|queryTables|queryTable|"
-    r"mailMerge|ddeItems|ddeItem|ddeLink|ocx)\b",
+    r"mailMerge|ddeItems|ddeItem|ddeLink|ocx|"
+    # Audit15 data-M1: HTML active elements (altChunk import
+    # payload / script-bearing SVG image part). No legitimate
+    # OOXML XML vocabulary uses these local names; Word's
+    # OLE wrapper is <w:object>, already an embedding shape.
+    r"script|iframe|embed|object|form|base|meta)\b",
     re.IGNORECASE)
 # Audit13 data-M2: fail-closed active elements, refused on sight
 # in any XML part (see _OOXML_CONTENT_TAG_RE comment above the
@@ -511,6 +606,8 @@ _OOXML_REFUSE_TAGS = frozenset({
     "externallinks", "externallink", "connections",
     "connection", "querytables", "querytable", "mailmerge",
     "ddeitems", "ddeitem", "ddelink", "ocx",
+    "script", "iframe", "embed", "object", "form", "base",
+    "meta",
 })
 _MAX_OOXML_TAG_CHARS = 16384
 _MAX_OOXML_CONTENT_CHARS = 65536
@@ -1507,6 +1604,489 @@ def _ooxml_xml_has_active(text: str) -> bool:
     if len(standalone) > 1 and _field_instruction_has_active(
             "".join(standalone)):
         return True
+    return False
+
+
+# ------------------------------------------------------------------
+# Audit15 data-M1: extension-agnostic OOXML part resolution.
+# Declared content types ([Content_Types].xml Default/Override)
+# and relationship types decide what a part is; the file name
+# is only one signal among several. See the constants above
+# _OOXML_ACTIVE_CONTENT_TYPE_FRAGMENTS for the policy.
+
+def _ooxml_compact(value: str) -> str:
+    """Alphanumeric-compacted casefold, so macroEnabled,
+    external-link and ctrlProps spellings compare equal."""
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
+def _ooxml_content_type_base(content_type: str) -> str:
+    return content_type.split(";", 1)[0].strip().casefold()
+
+
+def _ooxml_content_type_active(content_type: str) -> bool:
+    base = _ooxml_content_type_base(content_type)
+    if base in _OOXML_ACTIVE_CONTENT_TYPES:
+        return True
+    # Embedded-package part type (...officedocument.package);
+    # the relationships type (...-package.relationships+xml)
+    # must not match, so this is a suffix check, not a
+    # "package" fragment.
+    if base.endswith((".package", "/package")):
+        return True
+    compact = _ooxml_compact(base)
+    return any(fragment in compact for fragment in
+               _OOXML_ACTIVE_CONTENT_TYPE_FRAGMENTS)
+
+
+def _ooxml_content_type_is_xml(content_type: str) -> bool:
+    base = _ooxml_content_type_base(content_type)
+    return (base.endswith("+xml")
+            or base in ("application/xml", "text/xml")
+            or base.endswith(("vmldrawing", "customxml"))
+            or "relationships" in base)
+
+
+def _ooxml_content_type_is_rels(content_type: str) -> bool:
+    return "relationships" in _ooxml_content_type_base(
+        content_type)
+
+
+def _ooxml_rel_tail(rel_type: str) -> str:
+    tail = rel_type.strip().split("#", 1)[0] \
+        .split("?", 1)[0].rstrip("/")
+    return _ooxml_compact(tail.rsplit("/", 1)[-1])
+
+
+def _ooxml_rel_type_active(rel_type: str) -> bool:
+    tail = _ooxml_rel_tail(rel_type)
+    if tail == "package":
+        return True
+    return any(fragment in tail for fragment in
+               _OOXML_ACTIVE_REL_FRAGMENTS)
+
+
+def _ooxml_rel_type_is_xml(rel_type: str) -> bool:
+    return _ooxml_rel_tail(rel_type) not in \
+        _OOXML_BINARY_REL_TAILS
+
+
+def _ooxml_part_key(name: str) -> str:
+    """Match key for a part name / Override PartName /
+    relationship target: percent-decoded, root-relative,
+    casefolded. OPC part URIs are percent-encoded and
+    Office resolves them case-insensitively on Windows, so
+    sheet%31.dat and Sheet1.DAT are the same part here,
+    fail-closed."""
+    key = unquote(name).replace("\\", "/").strip()
+    while key.startswith("./"):
+        key = key[2:]
+    return key.lstrip("/").casefold()
+
+
+_CONTENT_TYPE_TAG_RE = re.compile(
+    r"<(?:" + _XML_PREFIX + r":)?(Default|Override)\b",
+    re.IGNORECASE)
+
+
+def _ooxml_parse_content_types(text: str):
+    """(defaults, overrides) from one [Content_Types].xml:
+    extension -> [content types], part key -> [content
+    types]. Every declaration is kept, duplicates included:
+    OPC forbids conflicting duplicates, and a parser that
+    honours the second Override must not find a scan that
+    only honoured the first, so a part resolves to ALL its
+    candidate types and any active/XML candidate counts.
+    None when a Default/Override tag does not close within
+    the tag bound (fail-closed, never guessed)."""
+    defaults: dict[str, list[str]] = {}
+    overrides: dict[str, list[str]] = {}
+    pos = 0
+    while True:
+        match = _CONTENT_TYPE_TAG_RE.search(text, pos)
+        if match is None:
+            return defaults, overrides
+        limit = min(len(text),
+                    match.start() + _MAX_OOXML_TAG_CHARS)
+        i = _tag_end(text, match.end(), limit)
+        if i >= limit:
+            return None
+        attrs = {key.rsplit(":", 1)[-1].casefold():
+                 _xml_unescape_value(value).strip()
+                 for key, value in _OOXML_ATTR_RE.findall(
+                     text[match.end():i])}
+        pos = i + 1
+        content_type = attrs.get("contenttype", "")
+        if not content_type:
+            continue
+        if match.group(1).casefold() == "default":
+            extension = attrs.get("extension", "") \
+                .lstrip(".").casefold()
+            if extension:
+                defaults.setdefault(extension, []) \
+                    .append(content_type)
+        else:
+            part_name = attrs.get("partname", "")
+            if part_name:
+                overrides.setdefault(
+                    _ooxml_part_key(part_name), []) \
+                    .append(content_type)
+
+
+def _ooxml_declared_types(name: str, defaults, overrides):
+    """All candidate declared content types for one part:
+    every matching Override plus the Default for its
+    extension. Empty = missing declaration, which never
+    exempts the part (sniff/marker scan still runs)."""
+    candidates = list(overrides.get(_ooxml_part_key(name), ()))
+    basename = name.rsplit("/", 1)[-1]
+    if "." in basename:
+        extension = basename.rpartition(".")[2].casefold()
+        if extension:
+            candidates.extend(defaults.get(extension, ()))
+    return candidates
+
+
+def _ooxml_rel_tags(text: str):
+    """Yield each ``<Relationship ...>`` tag via the bounded,
+    quote-aware walk (Audit9 data-M4); yield None once when
+    a tag does not close within _MAX_REL_TAG_BYTES."""
+    pos = 0
+    while True:
+        match = _REL_START_RE.search(text, pos)
+        if match is None:
+            return
+        start = match.start()
+        limit = min(len(text), start + _MAX_REL_TAG_BYTES)
+        quote = ""
+        i = match.end()
+        while i < limit:
+            ch = text[i]
+            if quote:
+                if ch == quote:
+                    quote = ""
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            i += 1
+        if i >= limit:
+            yield None
+            return
+        yield text[start:i + 1]
+        pos = i + 1
+
+
+def _ooxml_parse_rels(text: str):
+    """[(type, target, target_mode)] for every Relationship
+    tag in one part's text, attribute values entity-decoded
+    as an XML reader presents them. None when a tag does
+    not close within the bound. Parsed from ANY part, not
+    only name-shaped .rels parts: a renamed relationships
+    part is still a relationships part."""
+    rels = []
+    for tag in _ooxml_rel_tags(text):
+        if tag is None:
+            return None
+        attrs = {key.casefold(): _xml_unescape_value(value)
+                 .strip()
+                 for key, value in _REL_ATTR_RE.findall(tag)}
+        rels.append((attrs.get("type", ""),
+                     attrs.get("target", ""),
+                     attrs.get("targetmode", "")))
+    return rels
+
+
+def _ooxml_text_rels_refuse(text: str) -> bool:
+    """External/active relationship check for one XML part,
+    whatever it is named (Audit15 data-M1): an active
+    relationship type refuses internal or external, and a
+    non-hyperlink TargetMode="External" relationship
+    refuses; an unclosed/oversized Relationship tag
+    refuses rather than being skipped."""
+    rels = _ooxml_parse_rels(text)
+    if rels is None:
+        return True
+    for rel_type, _target, target_mode in rels:
+        if _ooxml_rel_type_active(rel_type):
+            return True
+        if target_mode.casefold() == "external" and not any(
+                rel_type.casefold().endswith(ok)
+                for ok in _OOXML_EXTERNAL_OK):
+            return True
+    return False
+
+
+def _ooxml_rel_target_keys(source_name: str, target: str):
+    """Part keys an internal relationship target may resolve
+    to. The OPC-correct base (the folder containing the
+    source part; the parent of a _rels folder) plus the
+    source folder and package root as fail-closed extra
+    readings, so a renamed relationships part whose source
+    part is unknown still marks its target."""
+    cleaned = unquote(target).replace("\\", "/").strip()
+    cleaned = cleaned.split("#", 1)[0]
+    if not cleaned:
+        return []
+    if cleaned.startswith("/"):
+        candidates = [cleaned.lstrip("/")]
+    else:
+        folder = source_name.rsplit("/", 1)[0] \
+            if "/" in source_name else ""
+        bases = []
+        if folder.casefold() == "_rels":
+            bases.append("")
+        elif folder.casefold().endswith("/_rels"):
+            bases.append(folder[:-len("/_rels")])
+        bases.extend([folder, ""])
+        candidates = []
+        for base in bases:
+            joined = f"{base}/{cleaned}" if base else cleaned
+            candidates.append(posixpath.normpath(joined))
+    keys = []
+    for candidate in candidates:
+        if candidate and candidate != "." and not (
+                candidate == ".."
+                or candidate.startswith("../")):
+            key = candidate.casefold()
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def _ooxml_sniffs_xml(raw: bytes) -> bool:
+    """XML-shaped bytes, whatever the part declares: an
+    optional BOM / whitespace then '<' opening a tag, PI,
+    comment or DOCTYPE, in UTF-8/16/32 spellings. A binary
+    part that sniffs XML is XML-scanned in full; legitimate
+    media magic (PNG/JPEG/GIF/BMP/TIFF/EMF/font) never
+    starts this way."""
+    head = raw[:1024]
+    text = None
+    # UTF-16 without BOM whose first character is whitespace
+    # or '<': the null-byte pattern decides the encoding,
+    # as an XML reader would autodetect it.
+    if len(head) >= 4 and head[1] == 0 and head[3] == 0 \
+            and head[0] in b" \t\r\n<":
+        text = head.decode("utf-16-le", errors="replace")
+    elif len(head) >= 4 and head[0] == 0 and head[2] == 0 \
+            and head[1] in b" \t\r\n<":
+        text = head.decode("utf-16-be", errors="replace")
+    else:
+        for cut in (0, 1, 2, 3):
+            # A truncated UTF-16/32 head can end mid-character;
+            # retry shorter rather than calling it binary.
+            text = _decode_ooxml_bytes(
+                head[:len(head) - cut] if cut else head)
+            if text is not None:
+                break
+    if text is None:
+        return False
+    stripped = text.lstrip("\ufeff \t\r\n")
+    return (len(stripped) >= 2 and stripped[0] == "<"
+            and (stripped[1].isalpha()
+                 or stripped[1] in "?!"))
+
+
+def _decode_ooxml_bytes(raw: bytes):
+    """Decode one OOXML part honouring its XML encoding
+    (BOM or leading-"<" null pattern selects UTF-16/32;
+    otherwise UTF-8 with replacement). None = undecodable
+    in its declared-by-shape encoding, refuse if the part
+    is XML by any signal. (The .rels decoder this was
+    generalised from keeps its name on UploadJail.)"""
+    if raw.startswith((codecs.BOM_UTF32_LE,
+                       codecs.BOM_UTF32_BE)):
+        encoding = "utf-32"
+    elif raw.startswith((codecs.BOM_UTF16_LE,
+                         codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"
+    elif raw.startswith(b"<\x00\x00\x00"):
+        encoding = "utf-32-le"
+    elif raw.startswith(b"\x00\x00\x00<"):
+        encoding = "utf-32-be"
+    elif raw.startswith(b"<\x00"):
+        encoding = "utf-16-le"
+    elif raw.startswith(b"\x00<"):
+        encoding = "utf-16-be"
+    else:
+        return raw.decode("utf-8", errors="replace")
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+
+
+# Marker keywords gating the binary-part walk: a part with
+# none of these (in UTF-8 or UTF-16 spelling) cannot carry
+# a refuse-tag / formula / field / relationship marker.
+_OOXML_MARKER_KEYWORDS = (
+    b"<f", b"instrtext", b"fldsimple", b"fldchar",
+    b"definedname", b"formula", b"relationship",
+    b"oleobject", b"activex", b"externallink",
+    b"connection", b"querytable", b"mailmerge", b"customui",
+    b"webextension", b"pivot", b"attachedtemplate",
+    b"altchunk", b"connectstring", b"control", b"ocx",
+    b"script", b"iframe", b"embed", b"object", b"dde",
+    b"<base", b"<meta", b"<form",
+)
+
+
+def _ooxml_marker_text_has_active(text: str) -> bool:
+    """Active-marker scan for a binary-declared part's text
+    reading (Audit15 data-M1). Same vocabulary as
+    _ooxml_xml_has_active, but lenient about shapes that
+    are only suspicious in a part a parser would read as
+    XML: an unclosed benign "<f>SUM(A1:A9)" or a stray
+    "<Relationship" in media bytes does not refuse, while
+    a positively identified marker does -- a refuse-tag
+    opening, a DDE/external formula or field instruction
+    (closed, or the segment up to the next tag when
+    unclosed), a split fldChar field, or an external/active
+    Relationship tag. Prose mentions (DDEAUTO, oleObject
+    as words, no tag shape) stay allowed, so legitimate
+    media text chunks pass. Total close-search work is
+    capped; marker soup past the cap refuses fail-closed
+    instead of rescanning quadratically."""
+    if not isinstance(text, str):
+        return True  # fail closed, as the XML scan
+    pos = 0
+    work = 0
+    work_cap = 8 * len(text) + _MAX_OOXML_CONTENT_CHARS
+    field_stack: list[list] = []
+    standalone: list[str] = []
+    while True:
+        match = _OOXML_CONTENT_TAG_RE.search(text, pos)
+        if match is None:
+            break
+        name = match.group(1).casefold()
+        if name in _OOXML_REFUSE_TAGS:
+            return True
+        limit = min(len(text),
+                    match.start() + _MAX_OOXML_TAG_CHARS)
+        i = _tag_end(text, match.end(), limit)
+        closed = i < limit
+        tag_text = text[match.end():i if closed else limit]
+        attrs = {}
+        if name in ("fldsimple", "fldchar"):
+            attrs = {key.rsplit(":", 1)[-1].casefold():
+                     _xml_unescape_value(value)
+                     for key, value in _OOXML_ATTR_RE.findall(
+                         tag_text)}
+        self_closing = tag_text.rstrip().endswith("/")
+        pos = i + 1 if closed else match.end()
+        if name == "fldsimple":
+            if _field_instruction_has_active(
+                    attrs.get("instr", "")):
+                return True
+            continue
+        if name == "fldchar":
+            kind = attrs.get("fldchartype", "").casefold()
+            if kind == "begin":
+                field_stack.append(["", False])
+            elif kind == "separate" and field_stack:
+                field_stack[-1][1] = True
+            elif kind == "end" and field_stack:
+                instruction, _separated = field_stack.pop()
+                if _field_instruction_has_active(instruction):
+                    return True
+            continue
+        if self_closing or not closed:
+            continue
+        close_re = _OOXML_CLOSE_RES.get(name)
+        if close_re is None:
+            close_re = re.compile(
+                r"</(?:" + _XML_PREFIX + r":)?"
+                + re.escape(name) + r"\s*>",
+                re.IGNORECASE)
+            _OOXML_CLOSE_RES[name] = close_re
+        search_end = min(len(text),
+                         pos + _MAX_OOXML_CONTENT_CHARS + 64)
+        close = close_re.search(text, pos, search_end)
+        work += (close.end() - pos if close is not None
+                 else search_end - pos)
+        if work > work_cap:
+            return True  # marker soup: fail closed
+        if close is not None:
+            content = text[pos:close.start()]
+            pos = close.end()
+        else:
+            # Unclosed in binary bytes: judge the segment up
+            # to the next tag (a DDE formula/field there is
+            # a marker; a benign one is media noise), then
+            # keep scanning after the opening tag.
+            nxt = text.find("<", pos, search_end)
+            content = text[pos:nxt if nxt >= 0 else search_end]
+        if name == "instrtext":
+            if field_stack:
+                if not field_stack[-1][1]:
+                    field_stack[-1][0] += content
+                    if len(field_stack[-1][0]) \
+                            > _MAX_OOXML_CONTENT_CHARS:
+                        return True
+            else:
+                standalone.append(content)
+                if _field_instruction_has_active(content):
+                    return True
+        elif _formula_has_active(content):
+            return True
+    for instruction, _separated in field_stack:
+        if _field_instruction_has_active(instruction):
+            return True
+    if len(standalone) > 1 and _field_instruction_has_active(
+            "".join(standalone)):
+        return True
+    # Relationship markers: lenient about an unclosed tag
+    # (judge the attributes inside the bounded segment),
+    # strict about what they declare.
+    pos = 0
+    while True:
+        match = _REL_START_RE.search(text, pos)
+        if match is None:
+            return False
+        limit = min(len(text),
+                    match.start() + _MAX_REL_TAG_BYTES)
+        i = _tag_end(text, match.end(), limit)
+        segment = text[match.start():i if i < limit else limit]
+        attrs = {key.casefold(): _xml_unescape_value(value)
+                 .strip()
+                 for key, value in _REL_ATTR_RE.findall(segment)}
+        rel_type = attrs.get("type", "")
+        if _ooxml_rel_type_active(rel_type):
+            return True
+        if attrs.get("targetmode", "").casefold() \
+                == "external" and not any(
+                    rel_type.casefold().endswith(ok)
+                    for ok in _OOXML_EXTERNAL_OK):
+            return True
+        pos = i + 1 if i < limit else match.end()
+
+
+def _ooxml_binary_has_active(raw: bytes) -> bool:
+    """Active-marker scan for a part no signal calls XML
+    (Audit15 data-M1): executable/OLE/script magic, then
+    the marker walk over the UTF-8 reading and, when the
+    bytes carry UTF-16 spellings of a marker keyword, the
+    UTF-16LE/BE readings. Legitimate media (image/font/
+    printer-settings/thumbnail bytes, prose text chunks,
+    stray benign tag shapes) passes."""
+    if raw.startswith(_OOXML_BINARY_ACTIVE_MAGICS):
+        return True
+    lowered = raw.lower()
+    if any(keyword in lowered
+           for keyword in _OOXML_MARKER_KEYWORDS):
+        if _ooxml_marker_text_has_active(
+                raw.decode("utf-8", errors="replace")):
+            return True
+    if b"\x00" in raw:
+        for encoding in ("utf-16-le", "utf-16-be"):
+            if any(keyword.decode("ascii").encode(encoding)
+                   in lowered
+                   for keyword in _OOXML_MARKER_KEYWORDS):
+                if _ooxml_marker_text_has_active(
+                        raw.decode(encoding,
+                                   errors="replace")):
+                    return True
     return False
 
 
@@ -2666,161 +3246,223 @@ class UploadJail:
 
     @staticmethod
     def _iter_rel_tags(text: str):
-        """Yield each ``<Relationship ...>`` tag via a bounded,
-        quote-aware walk (Audit9 data-M4); yield None once when a
-        tag does not close within _MAX_REL_TAG_BYTES, so the
-        caller refuses instead of guessing. Linear: the search
-        position only moves forward, and a ``>`` inside a quoted
-        attribute value no longer ends the tag early (the old
-        regex could miss TargetMode after such a value)."""
-        pos = 0
-        while True:
-            match = _REL_START_RE.search(text, pos)
-            if match is None:
-                return
-            start = match.start()
-            limit = min(len(text), start + _MAX_REL_TAG_BYTES)
-            quote = ""
-            i = match.end()
-            while i < limit:
-                ch = text[i]
-                if quote:
-                    if ch == quote:
-                        quote = ""
-                elif ch in "\"'":
-                    quote = ch
-                elif ch == ">":
-                    break
-                i += 1
-            if i >= limit:
-                yield None
-                return
-            yield text[start:i + 1]
-            pos = i + 1
+        """Bounded, quote-aware Relationship-tag walk
+        (Audit9 data-M4); see _ooxml_rel_tags."""
+        yield from _ooxml_rel_tags(text)
 
     @staticmethod
     def _decode_rels_bytes(raw: bytes) -> Optional[str]:
-        """Decode a .rels part honouring its XML encoding
-        (Audit10 data-M3): a UTF-16 part (valid XML, declared in
-        the prolog) decoded as UTF-8-with-replacement hid every
-        tag from the walk. BOM or the leading-"<" null-byte
-        pattern (with or without a prolog, Audit12 data-M1)
-        selects UTF-16/32; anything else is UTF-8 with
-        replacement, as before. None = undecodable, refuse."""
-        if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
-            encoding = "utf-32"
-        elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-            encoding = "utf-16"
-        elif raw.startswith(b"<\x00\x00\x00"):
-            encoding = "utf-32-le"
-        elif raw.startswith(b"\x00\x00\x00<"):
-            encoding = "utf-32-be"
-        elif raw.startswith(b"<\x00"):
-            # Audit12 data-M1: UTF-16LE without BOM *and* without
-            # an XML prolog is still autodetected as UTF-16 by
-            # XML readers (the "<\0" pattern); the old check
-            # required the "<?xml" null pattern, so a prolog-less
-            # UTF-16 .rels decoded as UTF-8 replacement text and
-            # hid every tag. Same for BE below.
-            encoding = "utf-16-le"
-        elif raw.startswith(b"\x00<"):
-            encoding = "utf-16-be"
-        else:
-            return raw.decode("utf-8", errors="replace")
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            return None
+        """Decode a part honouring its XML encoding
+        (Audit10 data-M3 / Audit12 data-M1); see
+        _decode_ooxml_bytes. None = undecodable, refuse."""
+        return _decode_ooxml_bytes(raw)
 
     @classmethod
     def _ooxml_rels_refuse(cls, read_entry) -> bool:
-        """True when a .rels part declares a non-hyperlink external
-        relationship (attached template, OLE, external link...).
-        ``read_entry()`` returns the part bytes (already capped)."""
+        """True when a relationships part declares an active
+        relationship type or a non-hyperlink external
+        relationship (attached template, OLE, external
+        link...). ``read_entry()`` returns the part bytes
+        (already capped)."""
         try:
             text = cls._decode_rels_bytes(read_entry())
         except (OSError, RuntimeError, zipfile.BadZipFile):
             return True  # unreadable rels: refuse, do not guess
         if text is None:
             return True  # undecodable rels: refuse, do not guess
-        for tag in cls._iter_rel_tags(text):
-            if tag is None:
-                return True  # unclosed/oversized tag: refuse
-            # Audit10 data-M3: attribute values are entity-decoded
-            # (TargetMode="Exter&#110;al") and stripped before
-            # comparison, as an XML reader would present them.
-            attrs = {k.casefold(): _xml_unescape_value(v).strip()
-                     for k, v in _REL_ATTR_RE.findall(tag)}
-            if attrs.get("targetmode", "").casefold() != "external":
-                continue
-            rel_type = attrs.get("type", "").casefold()
-            if not any(rel_type.endswith(ok)
-                       for ok in _OOXML_EXTERNAL_OK):
-                return True
-        return False
+        return _ooxml_text_rels_refuse(text)
 
     def _validate_ooxml_parts(self, archive, entries,
                               xml_budget=None) -> None:
-        """Audit6 L3: refuse OLE/ActiveX/externalLinks entries and
-        external relationships in a direct .docx/.xlsx (the old
-        check refused only vbaProject macros).
+        """Audit6 L3: refuse OLE/ActiveX/externalLinks entries
+        and external relationships in a direct .docx/.xlsx
+        (the old check refused only vbaProject macros).
 
         Audit11 data-L3: also refuse external-data parts
-        (connections/queryTables/pivotCache/macrosheets) and scan
-        sheet/document XML bodies for DDE formulas and remote
-        field instructions. ``xml_budget`` is a one-element list
-        of remaining scanned-XML bytes shared across inner
-        documents in one top-level upload; a fresh budget is used
-        when the caller does not supply one."""
+        (connections/queryTables/pivotCache/macrosheets) and
+        scan sheet/document XML bodies for DDE formulas and
+        remote field instructions.
+
+        Audit15 data-M1: none of that is name-gated any more.
+        A part is resolved by its declared content types in
+        [Content_Types].xml (Default + every Override) and by
+        the relationship types targeting it, as an OPC parser
+        resolves it: an active declared/relationship type
+        refuses under any name; a part any signal calls XML
+        (name, declared type, relationship type, missing
+        declaration with XML-shaped bytes, or sniffed XML)
+        gets the full active-element + external/active
+        relationship scan; every other part gets the binary
+        active-marker scan. ``xml_budget`` is a one-element
+        list of remaining scanned bytes shared across inner
+        documents in one top-level upload; every part read
+        here charges it before decompression, binary media
+        included, and past the cap the document is refused,
+        never scan-skipped. A fresh budget is used when the
+        caller does not supply one."""
         if xml_budget is None:
             xml_budget = [_MAX_OOXML_XML_TOTAL_BYTES]
-        rels_total = 0
-        for entry in entries:
-            if entry.is_dir():
-                continue
+        parts = [entry for entry in entries
+                 if not entry.is_dir()]
+        for entry in parts:
             if self._ooxml_active_entry(entry.filename):
                 raise UnsafeArchiveError(
-                    "document contains embedded objects or external "
-                    f"links: {entry.filename!r}")
-            if _OOXML_XML_PART_RE.search(entry.filename.casefold()):
-                # Charge before decompressing; past the cap the
-                # document is refused, never scan-skipped.
+                    "document contains embedded objects or "
+                    f"external links: {entry.filename!r}")
+        raws: dict[int, bytes] = {}
+        texts: dict[int, Optional[str]] = {}
+
+        def read_part(index: int, entry) -> bytes:
+            if index not in raws:
+                # Charge before decompressing; past the cap
+                # the document is refused, never scan-skipped.
                 xml_budget[0] -= entry.file_size
                 if xml_budget[0] < 0:
                     raise UnsafeArchiveError(
-                        "too much document XML to validate safely; "
-                        "split the document")
+                        "too much document XML to validate "
+                        "safely; split the document")
                 try:
-                    raw = archive.read(entry)
+                    raws[index] = archive.read(entry)
                 except (OSError, RuntimeError,
                         zipfile.BadZipFile):
                     raise UnsafeArchiveError(
                         "unreadable document part: "
                         f"{entry.filename!r}") from None
-                text = self._decode_rels_bytes(raw)
-                if text is None or _ooxml_xml_has_active(text):
-                    raise UnsafeArchiveError(
-                        "document contains active content (DDE "
-                        "formula, remote field instruction, "
-                        "OLE / control / external-link / "
-                        "mail-merge / ribbon / add-in / pivot "
-                        f"element): {entry.filename!r}")
-            if _RELS_ENTRY_RE.search(entry.filename.casefold()):
+            return raws[index]
+
+        def part_text(index: int, entry) -> Optional[str]:
+            if index not in texts:
+                texts[index] = _decode_ooxml_bytes(
+                    read_part(index, entry))
+            return texts[index]
+
+        # Declared content types, from every root
+        # [Content_Types].xml spelling present (duplicates
+        # union, fail-closed). A content-types part that
+        # cannot be decoded/parsed refuses: guessing its
+        # declarations is how a renamed part hid.
+        defaults: dict[str, list[str]] = {}
+        overrides: dict[str, list[str]] = {}
+        for index, entry in enumerate(parts):
+            if _ooxml_part_key(entry.filename) \
+                    != "[content_types].xml":
+                continue
+            text = part_text(index, entry)
+            parsed = (_ooxml_parse_content_types(text)
+                      if text is not None else None)
+            if parsed is None:
+                raise UnsafeArchiveError(
+                    "unreadable document content types: "
+                    f"{entry.filename!r}")
+            for extension, types in parsed[0].items():
+                defaults.setdefault(extension, []) \
+                    .extend(types)
+            for part_key, types in parsed[1].items():
+                overrides.setdefault(part_key, []) \
+                    .extend(types)
+        declared = [
+            _ooxml_declared_types(entry.filename, defaults,
+                                  overrides)
+            for entry in parts]
+        for entry, types in zip(parts, declared):
+            if any(_ooxml_content_type_active(content_type)
+                   for content_type in types):
+                raise UnsafeArchiveError(
+                    "document contains embedded objects or "
+                    "external links (active part type): "
+                    f"{entry.filename!r}")
+        # Read every part once, charged to the budget; the
+        # cache is therefore bounded by the budget itself.
+        for index, entry in enumerate(parts):
+            read_part(index, entry)
+        # Relationship types by target part, parsed from any
+        # part carrying Relationship tags -- a renamed
+        # relationships part, or relationships smuggled into
+        # a document part, still mark their targets. The
+        # keyword gate keeps ordinary media out of the decode.
+        rel_types: dict[str, list[str]] = {}
+        for index, entry in enumerate(parts):
+            raw = raws[index]
+            if b"relationship" not in raw.lower() and not any(
+                    "relationship".encode(encoding)
+                    in raw.lower()
+                    for encoding in ("utf-16-le", "utf-16-be")):
+                continue
+            text = part_text(index, entry)
+            if text is None:
+                continue  # scan phase refuses if XML-signalled
+            rels = _ooxml_parse_rels(text)
+            if rels is None:
+                continue  # scan phase refuses the unclosed tag
+            for rel_type, target, target_mode in rels:
+                if target_mode.casefold() == "external":
+                    continue
+                for key in _ooxml_rel_target_keys(
+                        entry.filename, target):
+                    rel_types.setdefault(key, []) \
+                        .append(rel_type)
+        rels_total = 0
+        for index, entry in enumerate(parts):
+            types = declared[index]
+            targeting = rel_types.get(
+                _ooxml_part_key(entry.filename), [])
+            if any(_ooxml_rel_type_active(rel_type)
+                   for rel_type in targeting):
+                raise UnsafeArchiveError(
+                    "document contains embedded objects or "
+                    "external links (active relationship): "
+                    f"{entry.filename!r}")
+            folded = entry.filename.casefold()
+            is_rels = bool(_RELS_ENTRY_RE.search(folded)) \
+                or any(_ooxml_content_type_is_rels(
+                    content_type) for content_type in types)
+            if is_rels:
                 if entry.file_size > _MAX_RELS_BYTES:
                     raise UnsafeArchiveError(
-                        "document relationship part is too large")
-                # Audit9 data-M4: cap total rels bytes scanned
-                # per archive, not only per part.
+                        "document relationship part is too "
+                        "large")
+                # Audit9 data-M4: cap total rels bytes
+                # scanned per archive, not only per part.
                 rels_total += entry.file_size
                 if rels_total > _MAX_RELS_TOTAL_BYTES:
                     raise UnsafeArchiveError(
-                        "too much relationship data in document "
-                        "to validate safely")
-                if self._ooxml_rels_refuse(
-                        lambda e=entry: archive.read(e)):
+                        "too much relationship data in "
+                        "document to validate safely")
+            if raws[index].startswith(
+                    _OOXML_BINARY_ACTIVE_MAGICS):
+                raise UnsafeArchiveError(
+                    "document contains active content in a "
+                    f"binary part: {entry.filename!r}")
+            basename = folded.rsplit("/", 1)[-1]
+            xml_signal = (
+                _OOXML_XML_PART_RE.search(folded)
+                or basename.endswith((".rels", ".vml", ".svg"))
+                or any(_ooxml_content_type_is_xml(
+                    content_type) for content_type in types)
+                or any(_ooxml_rel_type_is_xml(rel_type)
+                       for rel_type in targeting)
+                or _ooxml_sniffs_xml(raws[index]))
+            if xml_signal:
+                text = part_text(index, entry)
+                if text is None \
+                        or _ooxml_xml_has_active(text):
                     raise UnsafeArchiveError(
-                        "document contains an external relationship "
-                        "(attached template / OLE / external link)")
+                        "document contains active content "
+                        "(DDE formula, remote field "
+                        "instruction, OLE / control / "
+                        "external-link / mail-merge / ribbon "
+                        "/ add-in / pivot element): "
+                        f"{entry.filename!r}")
+                if _ooxml_text_rels_refuse(text):
+                    raise UnsafeArchiveError(
+                        "document contains an external or "
+                        "active relationship (attached "
+                        "template / OLE / external link): "
+                        f"{entry.filename!r}")
+            elif _ooxml_binary_has_active(raws[index]):
+                raise UnsafeArchiveError(
+                    "document contains active content in a "
+                    f"binary part: {entry.filename!r}")
 
     @staticmethod
     def _magic_matches(extension: str, head: bytes) -> bool:

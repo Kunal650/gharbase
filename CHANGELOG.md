@@ -22,6 +22,30 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 58 — Fuzzing round 19 (Task 436, 2026-12-28)
+
+### Fixed
+- Fuzz round 19 (6 new targets: totp_code_normalize,
+  preview_archive_text, webhook_retry_after, api_key_scope_hash,
+  app_disk_full_chain, realtime_cap_name): typed-error leaks
+  (preview orientation/archive/text helpers, webhook retry-after
+  huge-int/clock, api-key scope/hash helpers, disk-full cause
+  chain recursion on cyclic/deep chains, realtime cap error
+  name) and nonsense acceptance (totp digits=True/6.0/huge,
+  absurd realtime caps) now refuse typed or fail closed. Legit
+  codes, previews, retry-after, scopes, disk-full verdicts and
+  caps unchanged. No check weakened.
+
+## Wave 58 — Audit15 Mediums fix (Task 435, 2026-12-28)
+
+### Security
+
+- Auth M1: duplicate user-create no longer leaks open write transaction (rollback; BEGIN inside try).
+- Auth M2: step-up acts (webhooks, deactivate/activate, MFA, backup restore/download, audit export, table widening, cross-owner revoke) hold write lock across session revalidation + step-up + act.
+- Data M1: OOXML active scan extension-agnostic (content-type/rel/sniff/marker), renamed .dat DDE/DDEAUTO refused.
+- Platform M1: non-database entry restoring to gharbase.db refused in verify (CLI/encrypted/app).
+- Platform M2: credential-trigger detection normalises SQL comments + OR-clause forms.
+
 ## Wave 57 — Fuzzing round 18 (Task 432, 2026-12-28)
 
 ### Fixed

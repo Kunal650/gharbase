@@ -440,13 +440,74 @@ _SCRUB_TABLE_NAMES = ("sessions", "setup_tokens", "mfa_challenges")
 # A trigger body that writes a credential table, wherever the
 # trigger itself is attached (trigger SQL cannot use dynamic table
 # names, so the target always appears literally -- bare, quoted
-# with "/`/[], or schema-qualified).
+# with "/`/[/' (SQLite accepts a single-quoted table name in a
+# trigger body), or schema-qualified).
+# Audit15 platform M2: SQL comments are token separators too, so
+# INSERT/**/INTO sessions, INSERT OR/**/IGNORE INTO sessions and
+# DELETE/**/FROM sessions evaded the \s+ separators below, as did
+# the comment-free UPDATE OR IGNORE sessions (no OR-clause was
+# allowed for UPDATE). _normalise_trigger_sql folds every comment
+# to a space before matching, and the pattern allows the
+# OR <conflict-clause> form for both INSERT and UPDATE.
 _CREDENTIAL_WRITE_RE = re.compile(
     r"\b(?:insert\s+(?:or\s+\w+\s+)?into|replace\s+into"
-    r"|delete\s+from|update)\s*"
-    r"(?:[\"`\[]?\w+[\"`\]]?\s*\.\s*)?[\"`\[]?"
-    r"(?:" + "|".join(sorted(_CREDENTIAL_TABLE_NAMES)) + r")\b",
+    r"|delete\s+from|update(?:\s+or\s+\w+)?)\s*"
+    r"(?:[\"'`\[]?\w+[\"'`\]]?\s*\.\s*)?[\"'`\[]?"
+    r"(?:" + "|".join(sorted(_CREDENTIAL_TABLE_NAMES)) + r")\b"
+    # sessions.notes names table notes in schema sessions, not
+    # the credential table -- not a credential write.
+    r"(?![\"'`\]]?\s*\.)",
     re.IGNORECASE)
+
+
+def _normalise_trigger_sql(sql: str) -> str:
+    """Fold SQL comments to spaces for credential-write matching.
+
+    Audit15 platform M2: a comment between any two tokens
+    (``INSERT/**/INTO``, ``UPDATE/**/OR/**/IGNORE/**/sessions``,
+    a ``--`` line comment before the target) is whitespace to
+    SQLite, so it must be whitespace to the matcher too. String
+    literals and quoted identifiers are copied verbatim -- a
+    ``/*`` inside ``'...'`` opens no comment, and a single-quoted
+    table name (``INSERT INTO 'sessions'``) stays visible to the
+    pattern. An unterminated comment (impossible in stored,
+    SQLite-validated trigger SQL) folds to a space to the end.
+    """
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            out.append(" ")
+            i = n if end < 0 else end + 2
+        elif sql.startswith("--", i):
+            end = sql.find("\n", i + 2)
+            out.append(" ")
+            i = n if end < 0 else end
+        elif ch in ("'", '"', "`"):
+            # Literal / quoted identifier: copy through the
+            # closing quote, honouring the doubled-quote escape.
+            j = i + 1
+            while j < n:
+                if sql[j] == ch:
+                    if sql.startswith(ch * 2, j):
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+        elif ch == "[":
+            end = sql.find("]", i + 1)
+            j = n if end < 0 else end + 1
+            out.append(sql[i:j])
+            i = j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def _refuse_credential_views_triggers(conn: sqlite3.Connection) -> None:
@@ -467,7 +528,15 @@ def _refuse_credential_views_triggers(conn: sqlite3.Connection) -> None:
     the same refusal the RAISE(ABORT) trigger already produced
     (Audit10), now before the first DELETE instead of mid-way.
     The app itself creates no view or trigger on these tables
-    (FTS/audit triggers write their own tables and pass)."""
+    (FTS/audit triggers write their own tables and pass).
+
+    Audit15 platform M2: trigger SQL is comment-normalised
+    before matching (comments are token separators to SQLite),
+    and the write pattern allows the OR <conflict-clause> forms,
+    so INSERT/**/INTO / UPDATE OR IGNORE shapes refuse too --
+    they previously survived scrub/revocation unfired and
+    resurrected a live session on the first ordinary delete
+    from their table after restore."""
     views = sorted(
         name for (name,) in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'view'")
@@ -481,7 +550,8 @@ def _refuse_credential_views_triggers(conn: sqlite3.Connection) -> None:
             "SELECT name, tbl_name, sql FROM sqlite_master "
             "WHERE type = 'trigger'")
         if tbl_name.lower() in _CREDENTIAL_TABLE_NAMES
-        or (sql and _CREDENTIAL_WRITE_RE.search(sql)))
+        or (sql and _CREDENTIAL_WRITE_RE.search(
+            _normalise_trigger_sql(sql))))
     if bad:
         raise BackupError(
             "trigger(s) on/writing credential tables in database, "
@@ -1231,6 +1301,11 @@ def verify_backup(
     *.db/*.sqlite3) are also integrity-checked here, with row
     counts against the manifest where recorded, so verify alone
     catches a corrupt or WAL-truncated auxiliary database.
+
+    Audit15 platform M1: a non-database entry restoring to the
+    canonical gharbase.db (folded) refuses here, so no restore
+    path can land live credentials where revocation -- which
+    follows the manifest database entry -- never reaches.
     """
     zip_path = Path(zip_path)
     if not zip_path.is_file():
@@ -1509,6 +1584,35 @@ def verify_backup(
             raise TamperedBackupError(
                 "manifest lists a database entry but has no "
                 "'database' block")
+
+        # Audit15 platform M1: only the manifest database entry
+        # may restore to the canonical gharbase.db -- the exact
+        # file the app opens as its main DB. An auxiliary/plain
+        # entry landing there (decoy database block pointing at
+        # other.db, or no database block at all) evaded restore
+        # revocation, which revokes only database_path: CLI and
+        # encrypted restore reported sessions_revoked while the
+        # restored gharbase.db kept live sessions/API keys.
+        # Refuse here, in verify, so every restore path (CLI,
+        # encrypted, app upload -- all verify/restore through
+        # this function) refuses before anything is written and
+        # no report can claim a revocation that did not happen.
+        # Folded comparison: GHARBASE.DB is the same file on
+        # case-insensitive filesystems. A database entry itself
+        # may restore to gharbase.db (the normal shape) or to a
+        # custom name (revocation follows database_path); a
+        # nested sub/gharbase.db is not the canonical file.
+        database_arc = database.get("arcname") \
+            if isinstance(database, dict) else None
+        for arcname, entry in expected.items():
+            if arcname != database_arc and fold_restore_path(
+                    entry["restore_path"]) == "gharbase.db":
+                raise TamperedBackupError(
+                    f"manifest entry {arcname!r} restores to "
+                    f"{entry['restore_path']!r}, the canonical "
+                    "database path, but is not the manifest "
+                    "database entry; refusing (restore revocation "
+                    "would not reach it)")
 
         # Audit14 platform M2: auxiliary DB snapshots recorded by
         # create_backup; validate the block like the main database

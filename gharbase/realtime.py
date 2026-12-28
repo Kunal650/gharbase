@@ -64,9 +64,14 @@ def _validate_cap(name: str, value: int) -> int:
     unbounded the queue/payload cap; float caps (2.5 subscribers)
     and bool/str shapes likewise refuse typed instead of
     half-working or crashing raw."""
+    # Fuzz round 19: absurd caps (10**30) silently unbounded the
+    # bus, and an absurd name made the refusal itself unencodable
+    # or unbounded. Name is sanitised for the message only.
     if isinstance(value, bool) or not isinstance(value, int) \
-            or value < 1:
-        raise RealtimeError(f"{name} must be an int >= 1")
+            or not (1 <= value <= 10_000_000):
+        safe = name if isinstance(name, str) and len(name) <= 64 \
+            and all(32 <= ord(c) < 127 for c in name) else "cap"
+        raise RealtimeError(f"{safe} must be an int in 1..10000000")
     return value
 
 

@@ -1283,6 +1283,13 @@ class AuthService:
                  0 if check_strong_password(password) else 1, now, now),
             )
         except sqlite3.IntegrityError:
+            # Audit15 auth M1: roll back before converting -- the
+            # failed INSERT opened an implicit write transaction;
+            # leaving it open held the DB write lock against every
+            # other connection and made the next BEGIN IMMEDIATE
+            # (login / step-up admission) fail raw (500) until some
+            # later committing auth write happened to clear it.
+            self._conn.rollback()
             raise UserAlreadyExists("Is email se account pehle se hai.") from None
         # Audit7 L6: failures against a not-yet-created email record
         # throttle rows (enumeration resistance); creating the
@@ -1313,10 +1320,17 @@ class AuthService:
         # session validation); caller already authorised this action.
         password_hash = self._hash(password)
         with self._lock:
-            user = self._insert_user(email, password, role=role,
-                                     now=self._now(),
-                                     password_hash=password_hash)
-            self._conn.commit()
+            try:
+                user = self._insert_user(email, password, role=role,
+                                         now=self._now(),
+                                         password_hash=password_hash)
+                self._conn.commit()
+            except BaseException:
+                # Audit15 auth M1: no path out of create_user may
+                # leak an open write transaction (duplicate email
+                # above all -- see _insert_user).
+                self._conn.rollback()
+                raise
             return user
 
     def get_user(self, user_id: int) -> Optional[dict]:
@@ -1551,8 +1565,12 @@ class AuthService:
         reserve identically."""
         keys = self._throttle_keys(email, ip)
         reservation_id = uuid.uuid4().hex
-        self._conn.execute("BEGIN IMMEDIATE")
         try:
+            # Audit15 auth M1: BEGIN inside the try, so a BEGIN
+            # failure (e.g. a transaction leaked by an earlier bug)
+            # rolls that transaction back instead of leaving the
+            # write lock held for every later attempt.
+            self._conn.execute("BEGIN IMMEDIATE")
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
             for key_hash, threshold in keys:
@@ -1929,8 +1947,11 @@ class AuthService:
         threshold = cfg.max_failed_attempts
         key_hash = self._stepup_key(user_id)
         reservation_id = uuid.uuid4().hex
-        self._conn.execute("BEGIN IMMEDIATE")
         try:
+            # Audit15 auth M1: BEGIN inside the try (see
+            # _admit_login) -- a failed BEGIN rolls back instead
+            # of leaking the write lock.
+            self._conn.execute("BEGIN IMMEDIATE")
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
             row = self._conn.execute(
@@ -1971,8 +1992,10 @@ class AuthService:
         cfg = self.config
         threshold = cfg.max_failed_attempts
         key_hash = self._stepup_key(user_id)
-        self._conn.execute("BEGIN IMMEDIATE")
         try:
+            # Audit15 auth M1: BEGIN inside the try (see
+            # _admit_login).
+            self._conn.execute("BEGIN IMMEDIATE")
             if success:
                 self._conn.execute(
                     "DELETE FROM login_throttle WHERE key_hash = ?",

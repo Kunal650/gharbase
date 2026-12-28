@@ -79,6 +79,8 @@ def _png(head: bytes) -> Optional[dict]:
 
 def _jpeg_orientation(head: bytes) -> Optional[int]:
     """EXIF orientation only (1-8); nothing else is read from EXIF."""
+    if not isinstance(head, (bytes, bytearray)):
+        return None  # fuzz round 19
     idx = head.find(b"Exif\x00\x00")
     if idx < 0:
         return None
@@ -205,9 +207,19 @@ _IMAGE_PARSERS = {".png": _png, ".jpg": _jpeg, ".jpeg": _jpeg,
 
 
 def _text_preview(handle: BinaryIO, size: int) -> dict:
-    handle.seek(0)
-    raw = handle.read(TEXT_READ_BYTES)
-    text = raw.decode("utf-8-sig", errors="replace")
+    # Fuzz round 19: absurd handle/size shapes preview as empty
+    # text, never AttributeError/TypeError out of preview.
+    try:
+        handle.seek(0)
+        raw = handle.read(TEXT_READ_BYTES)
+    except Exception:
+        raw = b""
+    if not isinstance(raw, (bytes, bytearray)):
+        raw = b""
+    if isinstance(size, bool) or not isinstance(size, int) \
+            or size < 0:
+        size = len(raw)
+    text = bytes(raw).decode("utf-8-sig", errors="replace")
     # Control characters (other than tab/newline) never reach the UI.
     text = "".join(ch for ch in text
                    if ch in "\t\n\r" or ord(ch) >= 0x20)
@@ -341,16 +353,19 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
 
 
 def _archive_preview(handle: BinaryIO, extension: str) -> dict:
+    # Fuzz round 19: absurd extension/handle shapes report the
+    # honest unreadable-archive note with a bounded safe format.
+    fmt = _safe_text(extension, 32).lstrip(".")[:32]
     try:
         with zipfile.ZipFile(handle) as archive:
             entries = archive.infolist()
             return {
-                "format": extension.lstrip("."),
+                "format": fmt,
                 "entry_count": len(entries),
                 "uncompressed_bytes": sum(e.file_size for e in entries),
             }
-    except (zipfile.BadZipFile, OSError, RuntimeError):
-        return {"format": extension.lstrip("."),
+    except Exception:
+        return {"format": fmt,
                 "entry_count": None,
                 "note": "archive listing could not be read"}
 

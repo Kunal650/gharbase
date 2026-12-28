@@ -14,7 +14,8 @@ round 14 Wave 53 Task 416;
 round 15 Wave 54 Task 420;
 round 16 Wave 55 Task 424;
 round 17 Wave 56 Task 428;
-round 18 Wave 57 Task 432)
+round 18 Wave 57 Task 432;
+round 19 Wave 58 Task 436)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -800,6 +801,12 @@ SEEDS: dict[str, list[bytes]] = {
     "build_public_render": [b"ok", b"bad-date", b"huge", b""],
     "identity_sqlite_files": [b"ok", b"memory", b"absurd", b""],
     "backup_aux_sqlite": [b"jobs.db", b"plain", b"absurd", b""],
+    "totp_code_normalize": [b"123456", b"bad-digits", b"huge", b""],
+    "preview_archive_text": [b".zip|ok", b"bad-ext", b"text", b""],
+    "webhook_retry_after": [b"30", b"date", b"huge", b""],
+    "api_key_scope_hash": [b"admin", b"read", b"bad", b""],
+    "app_disk_full_chain": [b"enospc", b"cycle", b"deep", b""],
+    "realtime_cap_name": [b"ok", b"huge", b"bad-name", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -5488,6 +5495,192 @@ def _target_backup_aux_sqlite(data: bytes) -> str:
         else:
             raise Crash("absurd zip info accepted")
     return "backup-aux-sqlite-checked"
+def _target_totp_code_normalize(data: bytes) -> str:
+    from gharbase.totp import _check_digits, _check_secret, _normalize_code
+    codes = ["123456", "123 456", "123-456", "1", None, 123456, True,
+             b"123456", "\ud80012345", "1" * 100000, "", "१२३४५६"]
+    digits_list = [6, 4, 10, True, 6.0, "6", None, 0, -1, 100000,
+                   float("nan")]
+    code = _pick(data, codes, 0)
+    digits = _pick(data, digits_list, 1)
+    out = _normalize_code(code, digits)
+    if out is not None:
+        if not isinstance(digits, int) or isinstance(digits, bool) \
+                or not (4 <= digits <= 10) or len(out) != digits \
+                or not out.isascii() or not out.isdigit():
+            raise Crash(f"absurd totp code accepted: {out!r:.40} "
+                        f"digits={digits!r}")
+    for fn, values in ((_check_digits, digits_list),
+                       (_check_secret, [b"x" * 20, b"", None, "x" * 20,
+                                        123, b"x" * 10000])):
+        value = _pick(data, values, 2)
+        try:
+            checked = fn(value)
+        except ValueError:
+            checked = None
+        if checked is not None and fn is _check_digits and \
+                not (4 <= checked <= 10):
+            raise Crash("absurd digits accepted")
+    if _normalize_code("123 456", 6) != "123456":
+        raise Crash("legit totp code refused")
+    return "totp-code-normalize-ok"
+
+
+def _target_preview_archive_text(data: bytes) -> str:
+    import io as _io
+    from gharbase.preview import (_archive_preview, _csv_preview,
+                                  _jpeg_orientation, _text_preview)
+    heads = [b"Exif\x00\x00II*\x00\x08\x00\x00\x00\x00\x00",
+             b"junk", None, 123, "Exif", bytearray(b"Exif\x00\x00MM")]
+    orient = _jpeg_orientation(_pick(data, heads, 0))
+    if orient is not None and not (1 <= orient <= 8):
+        raise Crash(f"absurd orientation: {orient!r}")
+    exts = [".zip", ".docx", None, 123, b".zip", "\ud800",
+            "." * 10000, "", ".ZIP"]
+    ext = _pick(data, exts, 1)
+    arch = _archive_preview(_io.BytesIO(b"not a zip"), ext)
+    if not isinstance(arch, dict):
+        raise Crash("archive preview not dict")
+    fmt = arch.get("format")
+    if not isinstance(fmt, str) or len(fmt) > 32:
+        raise Crash(f"absurd archive format: {fmt!r:.40}")
+    fmt.encode("utf-8")
+    handles = [_io.BytesIO(b"kitab,2\nchai,1\n"), None,
+               _io.StringIO("kitab"), _io.BytesIO(b"\xff\xfe" * 100)]
+    sizes = [14, 0, None, "x", float("nan"), -1, 10 ** 30, True]
+    handle = _pick(data, handles, 2)
+    size = _pick(data, sizes, 3)
+    for fn in (_text_preview, _csv_preview):
+        # fresh BytesIO each call so seek state is not the variable
+        h = _io.BytesIO(b"kitab,2\nchai,1\n") \
+            if isinstance(handle, _io.BytesIO) else handle
+        out = fn(h, size)
+        if not isinstance(out, dict) or not isinstance(
+                out.get("text"), str):
+            raise Crash("text preview shape absurd")
+        out["text"].encode("utf-8")
+        if len(out["text"]) > 4000:
+            raise Crash("text preview unbounded")
+    legit = _text_preview(_io.BytesIO(b"kitab"), 5)
+    if legit["text"] != "kitab":
+        raise Crash("legit text preview refused")
+    return "preview-archive-text-ok"
+
+
+def _target_webhook_retry_after(data: bytes) -> str:
+    from gharbase.webhooks import _parse_retry_after, _valid_cap
+    raws = ["30", "0", "-5", "99999", 30, 10 ** 400, float("inf"),
+            float("nan"), None, True, [], "Wed, 01 Jan 2031 "
+            "00:00:00 GMT", "garbage", "1e999", "\ud800"]
+    nows = [0, 1893456000, None, "x", float("nan"), float("inf"),
+            -10 ** 30, True]
+    raw = _pick(data, raws, 0)
+    now = _pick(data, nows, 1)
+    out = _parse_retry_after(raw, now)
+    if out is not None and not (0 <= out <= 3600):
+        raise Crash(f"retry-after out of clamp: {out!r}")
+    cap = _pick(data, [0, 1, 10000, 10001, -1, None, True, "x",
+                       float("nan")], 2)
+    if _valid_cap(cap) and not (0 <= cap <= 10000):
+        raise Crash("absurd webhook cap accepted")
+    if _parse_retry_after("30", 0) != 30.0:
+        raise Crash("legit retry-after refused")
+    return "webhook-retry-after-ok"
+
+
+def _target_api_key_scope_hash(data: bytes) -> str:
+    from gharbase.api_keys import _has_admin_scope, _hash_key
+    scope_sets = [("admin:users",), ("read:notes",), (), None,
+                  "admin:users", [123], [b"admin:x"], 123,
+                  ("read:x", None), ["x"] * 10000]
+    scopes = _pick(data, scope_sets, 0)
+    out = _has_admin_scope(scopes)
+    if not isinstance(out, bool):
+        raise Crash("admin scope verdict not bool")
+    if out and scopes != ("admin:users",):
+        raise Crash(f"absurd scopes judged admin: {scopes!r:.40}")
+    raws = ["gb_live_abc.secret", "", None, 123, b"x", "\ud800",
+            "x" * 100000]
+    raw = _pick(data, raws, 1)
+    try:
+        digest = _hash_key(raw)
+    except ValueError:
+        digest = None
+    if digest is not None and (len(digest) != 64 or
+                               any(c not in "0123456789abcdef"
+                                   for c in digest)):
+        raise Crash("key hash shape absurd")
+    if not _has_admin_scope(("admin:users",)) or \
+            _has_admin_scope(("read:notes",)):
+        raise Crash("legit scope verdict wrong")
+    return "api-key-scope-hash-ok"
+
+
+def _target_app_disk_full_chain(data: bytes) -> str:
+    import errno as _errno
+    import sqlite3 as _sqlite3
+    from gharbase.app import is_disk_full_error
+    kind = _pick(data, ["enospc", "sqlite", "plain", "none", "str",
+                        "self", "cycle", "deep", "wrapped"], 0)
+    if kind == "enospc":
+        exc = OSError(_errno.ENOSPC, "full")
+        expect = True
+    elif kind == "sqlite":
+        exc = _sqlite3.OperationalError("database or disk is full")
+        expect = True
+    elif kind == "wrapped":
+        exc = RuntimeError("wrap")
+        exc.__cause__ = OSError(_errno.EDQUOT, "quota")
+        expect = True
+    elif kind == "self":
+        exc = ValueError("x")
+        exc.__cause__ = exc
+        expect = False
+    elif kind == "cycle":
+        exc = ValueError("x")
+        other = ValueError("y")
+        exc.__cause__ = other
+        other.__cause__ = exc
+        expect = False
+    elif kind == "deep":
+        exc = cur = ValueError("0")
+        for i in range(3000):
+            nxt = ValueError(str(i))
+            cur.__cause__ = nxt
+            cur = nxt
+        expect = False
+    elif kind == "none":
+        exc, expect = None, False
+    elif kind == "str":
+        exc, expect = "disk is full", False
+    else:
+        exc, expect = ValueError("plain"), False
+    out = is_disk_full_error(exc)
+    if out is not expect:
+        raise Crash(f"disk-full verdict {out!r} != {expect!r} "
+                    f"for {kind}")
+    return "app-disk-full-chain-ok"
+
+
+def _target_realtime_cap_name(data: bytes) -> str:
+    from gharbase.realtime import RealtimeError, _validate_cap
+    names = ["max_queue", None, 123, "\ud800", "x" * 100000, ""]
+    values = [1, 100, 100000, 0, -1, None, True, 2.5, float("nan"),
+              10 ** 30, "10"]
+    name = _pick(data, names, 0)
+    value = _pick(data, values, 1)
+    try:
+        out = _validate_cap(name, value)
+    except RealtimeError as exc:
+        str(exc).encode("utf-8")
+        if len(str(exc)) > 512:
+            raise Crash("cap error unbounded")
+        out = None
+    if out is not None and not (1 <= out <= 10000000):
+        raise Crash(f"absurd realtime cap accepted: {out!r}")
+    if _validate_cap("max_queue", 100) != 100:
+        raise Crash("legit cap refused")
+    return "realtime-cap-name-ok"
 
 
 def _build_targets(names):
@@ -5948,6 +6141,24 @@ def _build_targets(names):
     if "backup_aux_sqlite" in names:
         targets["backup_aux_sqlite"] = (
             _target_backup_aux_sqlite, ())
+    if "totp_code_normalize" in names:
+        targets["totp_code_normalize"] = (
+            _target_totp_code_normalize, ())
+    if "preview_archive_text" in names:
+        targets["preview_archive_text"] = (
+            _target_preview_archive_text, ())
+    if "webhook_retry_after" in names:
+        targets["webhook_retry_after"] = (
+            _target_webhook_retry_after, ())
+    if "api_key_scope_hash" in names:
+        targets["api_key_scope_hash"] = (
+            _target_api_key_scope_hash, ())
+    if "app_disk_full_chain" in names:
+        targets["app_disk_full_chain"] = (
+            _target_app_disk_full_chain, ())
+    if "realtime_cap_name" in names:
+        targets["realtime_cap_name"] = (
+            _target_realtime_cap_name, ())
     return targets, closers
 
 

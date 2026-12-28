@@ -153,7 +153,14 @@ def totp_at(secret: bytes, at_time: float, *, period: int = PERIOD_SECONDS,
 
 
 def _normalize_code(code: object, digits: int) -> str | None:
-    if not isinstance(code, str):
+    # Fuzz round 19: digits=True/6.0 matched len() by equality and a
+    # 100k-digit code normalised whole; absurd shapes are a wrong
+    # code (None), never an accepted one.
+    try:
+        digits = _check_digits(digits)
+    except ValueError:
+        return None
+    if not isinstance(code, str) or len(code) > 64:
         return None
     cleaned = "".join(code.split()).replace("-", "")
     # Audit5 L1: Unicode digits pass isdigit() but crash

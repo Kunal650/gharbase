@@ -312,7 +312,7 @@ class TestDelivery(WebhookBase):
         data = self.root / "data"
         data.mkdir()
         (data / "webhooks.db").write_bytes(b"fake")
-        (data / "gharbase.db").write_bytes(b"fake")
+        (data / "notes.txt").write_bytes(b"fake")  # Audit15 M1: stray gharbase.db now refuses backup
         archive = self.root / "backup.zip"
         create_backup(data, None, archive)
         with zipfile.ZipFile(archive) as zf:

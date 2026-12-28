@@ -251,10 +251,14 @@ def _parse_retry_after(raw, now: float) -> Optional[float]:
     (retry soon, never instantly/never negative)."""
     if raw is None or isinstance(raw, bool):
         return None
-    if isinstance(raw, (int, float)):
-        value = float(raw)
-        return min(3600.0, max(0.0, value)) \
-            if math.isfinite(value) else None
+    if isinstance(raw, int):
+        # Fuzz round 19: float(10**400) raised OverflowError raw;
+        # clamp by comparison, no conversion of absurd ints.
+        return 3600.0 if raw > 3600 else 0.0 if raw < 0 \
+            else float(raw)
+    if isinstance(raw, float):
+        return min(3600.0, max(0.0, raw)) \
+            if math.isfinite(raw) else None
     if not isinstance(raw, str) or len(raw) > 200:
         return None
     text = raw.strip()
@@ -275,6 +279,9 @@ def _parse_retry_after(raw, now: float) -> Optional[float]:
         return None
     if when.tzinfo is None:  # HTTP-date is GMT; naive means UTC
         when = when.replace(tzinfo=timezone.utc)
+    if isinstance(now, bool) or not isinstance(now, (int, float)) \
+            or not math.isfinite(now):
+        return None  # fuzz round 19: absurd clock, no raw TypeError
     try:
         delta = when.timestamp() - now
     except (OverflowError, OSError, ValueError):
