@@ -470,6 +470,10 @@ def _b64encode(raw: bytes) -> str:
 
 
 def _b64decode(text: str) -> bytes:
+    # Fuzz round 14: non-text/overlong input leaked AttributeError
+    # or decoded unbounded; salt/hash segments are small by shape.
+    if not isinstance(text, str) or len(text) > 8192:
+        raise ValueError("bad base64 segment")
     return base64.b64decode(text.encode("ascii"), validate=True)
 
 
@@ -521,6 +525,8 @@ def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
 
 
 def _parse_stored_hash(stored: str) -> Optional[tuple[int, int, int, bytes, bytes]]:
+    if not isinstance(stored, str) or len(stored) > 4096:
+        return None
     try:
         scheme, params, salt_b64, hash_b64 = stored.split("$")
         if scheme != "scrypt":
@@ -606,6 +612,8 @@ def _token_hash(token: str) -> str:
     # UnicodeEncodeError. surrogatepass hashes it to a digest that
     # simply never matches a stored token; legit ASCII tokens hash
     # exactly as before.
+    if not isinstance(token, str):
+        raise ValueError("token must be text")
     return hashlib.sha256(
         token.encode("utf-8", "surrogatepass")).hexdigest()
 

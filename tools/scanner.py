@@ -136,6 +136,8 @@ class Finding:
 
 
 def _redact(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("redact needs text")
     head = value[:4] if len(value) > 8 else ""
     return f"{head}***({len(value)} chars)"
 
@@ -241,6 +243,11 @@ _PURE_HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
 
 
 def _luhn_ok(digits: str) -> bool:
+    # Fuzz round 14: empty/non-digit/non-text was True or a raw
+    # ValueError/TypeError; a card check fails closed.
+    if not isinstance(digits, str) or not digits.isascii() \
+            or not digits.isdigit() or not 13 <= len(digits) <= 19:
+        return False
     total, alt = 0, False
     for ch in reversed(digits):
         d = int(ch)
@@ -252,6 +259,10 @@ def _luhn_ok(digits: str) -> bool:
 
 
 def _shannon_entropy(s: str) -> float:
+    if not isinstance(s, str):
+        raise ValueError("entropy needs text")
+    if not s:
+        return 0.0
     counts: dict[str, int] = {}
     for ch in s:
         counts[ch] = counts.get(ch, 0) + 1
@@ -293,9 +304,14 @@ _KNOWN_PATTERNS = frozenset(name for name, _ in _PATTERNS) | {
 def _is_allowlisted(pattern: str, matched: str) -> bool:
     """Exact-value fixture allowlist. False for every key/token shape, so
     this mechanism cannot hide a real credential even if mis-edited."""
-    if pattern not in _ALLOWLISTABLE_PATTERNS:
+    # Fuzz round 14: absurd pattern/matched shapes fail closed
+    # (False), never IndexError/AttributeError.
+    if not isinstance(pattern, str) or not isinstance(matched, str) \
+            or pattern not in _ALLOWLISTABLE_PATTERNS:
         return False
     if pattern == "email-address":
+        if "@" not in matched:
+            return False
         domain = matched.rsplit("@", 1)[1].lower()
         return domain in ALLOWED_EMAIL_DOMAINS or \
             domain.endswith(_RESERVED_EMAIL_SUFFIXES)
@@ -319,7 +335,7 @@ def _exemption_for_line(line: str) -> tuple[str, int] | None:
     Valid = exactly one marker, naming a known pattern, with a reason of
     at least 3 words. Anything else (bare marker, reason-only old form,
     unknown pattern, two markers) exempts nothing — fail closed."""
-    if line.count(_ALLOW_MARKER) != 1:
+    if not isinstance(line, str) or line.count(_ALLOW_MARKER) != 1:
         return None
     m = _ALLOW_RE.search(line)
     if not m or m.group(1) not in _KNOWN_PATTERNS:

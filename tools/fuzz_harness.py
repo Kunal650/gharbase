@@ -8,7 +8,9 @@ round 8 Wave 44 Task 352;
 round 9 Wave 46 Task 368;
 round 10 Wave 47 Task 377;
 round 11 Wave 49 Task 393;
-round 13 Wave 52 Task 412)
+round 12 Wave 51 Task 407;
+round 13 Wave 52 Task 412;
+round 14 Wave 53 Task 416)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -764,6 +766,12 @@ SEEDS: dict[str, list[bytes]] = {
     "ledger_entry_id": [b"1", b"0", b"-1", b"huge"],
     "csv_header_helpers": [b"Title,qty", b"bad", b"surrogate", b""],
     "report_helpers": [b"1024|7", b"huge|huge", b"nan|0", b""],
+    "audit_hash_ts": [b"iso", b"parse", b"hash", b"admin"],
+    "enc_header_parse": [b"ok", b"dup", b"short-stream", b"weak"],
+    "storage_name_owner": [b"kitab.txt", b"../x.png", b"CON.txt", b""],
+    "table_identifier": [b"notes", b"sqlite_x", b"Bad-Name", b""],
+    "scanner_exemption": [b"clean", b"allow", b"luhn", b"entropy"],
+    "auth_stored_hash": [b"ok", b"huge-salt", b"email", b"token"],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -3978,6 +3986,328 @@ def _target_report_helpers(data: bytes) -> str:
     return "report-helpers-ok"
 
 
+def _target_audit_hash_ts(data: bytes) -> str:
+    from gharbase.audit_log import (PermissionDenied, _entry_hash, _iso,
+                                    _parse_ts, _require_admin)
+    stamps = [0, 1700000000, -1, 4102444801, float("nan"),
+              float("inf"), "x", None, True, 10 ** 400]
+    stamp = stamps[data[0] % len(stamps)] if data else 0
+    try:
+        rendered = _iso(stamp)
+        rendered.encode("utf-8")
+    except ValueError:
+        rendered = None
+    if rendered is not None and stamp not in (0, 1700000000):
+        raise Crash(f"absurd epoch rendered: {stamp!r:.40}")
+    values = [0, 1700000000, "2026-12-28T00:00:00Z",
+              "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00",
+              float("nan"), None, True, "x" * 5000, "2026-13-40"]
+    value = values[data[1] % len(values)] if len(data) > 1 else 0
+    try:
+        epoch = _parse_ts(value)
+    except ValueError:
+        epoch = None
+    if epoch is not None and not (0 <= epoch <= 4102444800):
+        raise Crash("parsed epoch out of bounds")
+    field_sets = [{"a": 1}, {"a": "\ud800"}, {"a": float("nan")},
+                  {1: "x"}, None, "x", {"a": 10 ** 5000},
+                  {"deep": {"b": [1, None]}}]
+    fields = field_sets[data[2] % len(field_sets)] if len(data) > 2 \
+        else field_sets[0]
+    prevs = ["0" * 64, None, 123, "\ud800", "x" * 5000]
+    prev = prevs[data[3] % len(prevs)] if len(data) > 3 else prevs[0]
+    try:
+        digest = _entry_hash(prev, fields)
+    except ValueError:
+        digest = None
+    if digest is not None and (fields not in (field_sets[0],
+                                               field_sets[-1])
+                               or prev != prevs[0]):
+        raise Crash("absurd audit hash accepted")
+    for role in ("admin", "member", None, 123, ["admin"]):
+        try:
+            _require_admin(role)
+        except PermissionDenied:
+            if role == "admin":
+                raise Crash("admin refused")
+        else:
+            if role != "admin":
+                raise Crash(f"non-admin accepted: {role!r}")
+    return "audit-hash-checked"
+
+
+def _target_enc_header_parse(data: bytes) -> str:
+    import base64 as _b64
+    import io
+    import json as _json
+    import struct as _struct
+    from gharbase.encrypted_backup import (EncryptedBackupError, MAGIC,
+                                           _check_password_strength,
+                                           _derive_key, _read_header)
+    salt = _b64.b64encode(b"s" * 32).decode()
+    stream = _b64.b64encode(b"h" * 24).decode()
+    good = {"format": "gharbase-encrypted-backup", "version": 1,
+            "cipher": "libsodium-secretstream-xchacha20poly1305",
+            "kdf": {"name": "scrypt", "n": 32768, "r": 8, "p": 1,
+                    "salt_b64": salt},
+            "chunk_plaintext_bytes": 65536,
+            "stream_header_b64": stream}
+    variants = [good,
+                {**good, "stream_header_b64":
+                 _b64.b64encode(b"h").decode()},
+                {**good, "stream_header_b64":
+                 _b64.b64encode(b"h" * 4096).decode()},
+                {**good, "kdf": {**good["kdf"], "salt_b64":
+                                 _b64.b64encode(b"s" * 4096).decode()}},
+                {**good, "extra": {"deep": [1, 2]}},
+                None, "x", {}]
+    header = variants[data[0] % len(variants)] if data else good
+    raw = _json.dumps(header).encode()
+    blob = MAGIC + _struct.pack(">I", len(raw)) + raw
+    if len(data) > 1 and data[1] % 7 == 3:
+        # Duplicate-key header: strict parsers refuse, never last-wins.
+        text = raw.decode()
+        raw = ('{"version": 999, ' + text[1:]).encode()
+        blob = MAGIC + _struct.pack(">I", len(raw)) + raw
+        header = "dup"
+    try:
+        parsed, _raw = _read_header(io.BytesIO(blob))
+    except EncryptedBackupError:
+        parsed = None
+    if parsed is not None and header not in (good, variants[4]):
+        raise Crash("absurd enc header accepted")
+    passwords = ["sahi-lamba-password-123!", "short", None, 123,
+                 "\ud800" + "x" * 20, "a" * 100000, "password1234"]
+    password = passwords[data[2] % len(passwords)] if len(data) > 2 \
+        else passwords[0]
+    try:
+        _check_password_strength(password)
+        strong = True
+    except EncryptedBackupError:
+        strong = False
+    if strong and password != passwords[0]:
+        raise Crash("absurd backup password accepted")
+    for args in [(passwords[0], b"s" * 32, 2, 1, 1),
+                 ("\ud800x", b"s" * 32, 2, 1, 1),
+                 (passwords[0], "salt", 2, 1, 1),
+                 (passwords[0], b"s" * 32, 3, 1, 1),
+                 (passwords[0], b"s" * 32, 2 ** 30, 8, 1),
+                 (None, b"s" * 32, 2, 1, 1)]:
+        try:
+            key = _derive_key(*args)
+        except EncryptedBackupError:
+            key = None
+        if key is not None and args[2] != 2:
+            raise Crash("absurd scrypt params derived")
+    return "enc-header-checked"
+
+
+def _target_storage_name_owner(data: bytes) -> str:
+    from gharbase.storage import (NotFoundError, ValidationError,
+                                  _sanitise_display_name,
+                                  _validate_file_id, _validate_owner)
+    names = ["kitab.txt", "../../etc/x.png", "..\\..\\x.png",
+             "CON.txt", "CON .txt", "\ud800kitab.txt", "a" * 500 + ".txt",
+             None, 123, "", ".txt", "x.html ", "x.txt\x00y",
+             "report\u202egnp.txt", "x." + "t" * 500]
+    name = names[data[0] % len(names)] if data else names[0]
+    try:
+        display, ext = _sanitise_display_name(name)
+        display.encode("utf-8")
+    except ValidationError:
+        display = None
+    if display is not None:
+        if len(display) > 200 or "/" in display or "\\" in display \
+                or "\x00" in display:
+            raise Crash(f"unsafe display name: {display!r:.60}")
+    owners = [1, "1", "01", 0, -1, None, "x", "\ud800", 10 ** 100,
+              True, 1.5, " 1 "]
+    owner = owners[data[1] % len(owners)] if len(data) > 1 else 1
+    try:
+        canon = _validate_owner(owner)
+    except ValidationError:
+        canon = None
+    if canon is not None:
+        # "x"/" 1 "/huge-but-<10^128 ints are legit canonical
+        # owners by design (identity.py); invariant is bounded,
+        # encodable, idempotent.
+        canon.encode("utf-8")
+        if len(canon) > 128 or _validate_owner(canon) != canon:
+            raise Crash(f"owner canon not idempotent: {canon!r:.40}")
+    ids = ["a" * 32, "../metadata", None, 123, "A" * 32, "a" * 31,
+           "a" * 5000, "\ud800" * 32]
+    fid = ids[data[2] % len(ids)] if len(data) > 2 else ids[0]
+    try:
+        ok_id = _validate_file_id(fid)
+    except NotFoundError:
+        ok_id = None
+    if ok_id is not None and fid != ids[0]:
+        raise Crash("absurd file id accepted")
+    return "storage-name-checked"
+
+
+def _target_table_identifier(data: bytes) -> str:
+    from gharbase.table_api import (ValidationError, _needle_scan_factor,
+                                    _needles_scan_factor, _quote,
+                                    _strict_json_loads,
+                                    _validate_identifier)
+    names = ["notes", "a" * 63, "a" * 64, "Bad", "1abc", "sqlite_x",
+             "gb_reserved", None, 123, "\ud800abc", "a-b", ""]
+    name = names[data[0] % len(names)] if data else names[0]
+    kinds = ["table", None, 123, "\ud800", "x" * 5000]
+    kind = kinds[data[1] % len(kinds)] if len(data) > 1 else "table"
+    try:
+        ok_name = _validate_identifier(name, kind)
+        ok_name.encode("utf-8")
+    except ValidationError as exc:
+        str(exc).encode("utf-8")  # refusal must be loggable
+        ok_name = None
+    if ok_name is not None and name not in ("notes", "a" * 63):
+        raise Crash(f"absurd identifier accepted: {name!r:.40}")
+    for ident in ("notes", 'a"b', None, 123, "a\nb", "\ud800"):
+        try:
+            quoted = _quote(ident)
+            quoted.encode("utf-8")
+        except ValidationError:
+            quoted = None
+        if quoted is not None and ident not in ("notes", 'a"b'):
+            raise Crash(f"absurd quote accepted: {ident!r:.40}")
+    needles = ["kitab", "", "x" * 100000, None, 123, b"kitab"]
+    needle = needles[data[2] % len(needles)] if len(data) > 2 \
+        else needles[0]
+    try:
+        factor = _needle_scan_factor(needle)
+    except ValidationError:
+        factor = None
+    if factor is not None and factor != 1 + len(needle) // 64:
+        raise Crash("needle factor wrong")
+    for group in (["a", "b"], "ab", None, [None], [123], []):
+        try:
+            total = _needles_scan_factor(group)
+        except ValidationError:
+            total = None
+        if total is not None and group not in (["a", "b"], []):
+            raise Crash("absurd needle group charged")
+    for text in ('{"a": 1}', '{"a": NaN}', '{"a": 1e999}', None, 123,
+                 b'{"a": 1}', "[" * 5000):
+        try:
+            _strict_json_loads(text)
+        except ValueError:
+            pass
+        else:
+            if text != '{"a": 1}':
+                raise Crash("absurd strict JSON accepted")
+    return "identifier-checked"
+
+
+def _target_scanner_exemption(data: bytes) -> str:
+    import scanner as sc
+    marker = "scan" + "-allow:"
+    lines = ["clean line",
+             f"x {marker} india-mobile fake demo fixture reason",
+             f"x {marker} unknown-pattern fake demo fixture reason",
+             f"x {marker} india-mobile short",
+             f"{marker} india-mobile a b c {marker} email-address a b c",
+             None, 123, b"x", "\ud800 " + marker + " india-mobile a b c"]
+    line = lines[data[0] % len(lines)] if data else lines[0]
+    try:
+        exemption = sc._exemption_for_line(line)
+    except ValueError:
+        exemption = None
+    if exemption is not None and line not in (lines[1], lines[8]):
+        raise Crash("absurd exemption accepted")
+    pairs = [("email-address", "a@example.com"),
+             ("email-address", "no-at-sign"),
+             ("email-address", None),
+             ("india-mobile", "9000000001"),
+             ("india-mobile", None),
+             ("github-token", "ghp_" + "A" * 36),
+             (None, "x"), (123, "x"), ("india-mobile", 123)]
+    pattern, matched = pairs[data[1] % len(pairs)] if len(data) > 1 \
+        else pairs[0]
+    try:
+        allowed = sc._is_allowlisted(pattern, matched)
+    except ValueError:
+        allowed = False
+    if allowed and (pattern, matched) not in (pairs[0], pairs[3]):
+        raise Crash("absurd allowlist hit")
+    for digits in (("4" + "1" * 15), "", "abc", None, 123,
+                   "4" * 100000, "\ud800"):
+        try:
+            ok = sc._luhn_ok(digits)
+        except ValueError:
+            ok = False
+        if ok and digits != ("4" + "1" * 15):
+            raise Crash(f"absurd luhn ok: {digits!r:.40}")
+    for text in ("kitab", "", None, 123, "a" * 100000):
+        try:
+            entropy = sc._shannon_entropy(text)
+        except ValueError:
+            entropy = None
+        if entropy is not None and not (0 <= entropy <= 32):
+            raise Crash("entropy out of range")
+    for value in ("abcdef123456", "short", None, 123, "\ud800" * 20):
+        try:
+            redacted = sc._redact(value)
+            redacted.encode("utf-8")
+        except ValueError:
+            redacted = None
+        if redacted is not None and value in (None, 123):
+            raise Crash("absurd redact accepted")
+    return "scanner-exemption-checked"
+
+
+def _target_auth_stored_hash(data: bytes) -> str:
+    from gharbase.auth import (AuthError, _b64decode, _normalize_email,
+                               _parse_stored_hash, _token_hash)
+    import base64 as _b64
+    salt = _b64.b64encode(b"s" * 16).decode()
+    digest = _b64.b64encode(b"d" * 32).decode()
+    good = f"scrypt$n=16384,r=8,p=1${salt}${digest}"
+    stored_values = [good, None, 123, "", "scrypt$n=3,r=8,p=1$"
+                     + salt + "$" + digest,
+                     "scrypt$n=" + "9" * 5000 + ",r=8,p=1$"
+                     + salt + "$" + digest,
+                     "scrypt$n=16384,r=8,p=1$" + "A" * 100000
+                     + "$" + digest,
+                     "scrypt$n=16384,r=8,p=1$" + salt + "$"
+                     + "A" * 100000,
+                     "bcrypt$n=16384,r=8,p=1$" + salt + "$" + digest,
+                     good + "$extra", "\ud800"]
+    stored = stored_values[data[0] % len(stored_values)] if data \
+        else good
+    parsed = _parse_stored_hash(stored) \
+        if isinstance(stored, str) else None
+    if parsed is not None and stored != good:
+        raise Crash("absurd stored hash parsed")
+    for bad in (None, 123, b"AAAA", "\ud800", "!!!", "A" * 100000):
+        try:
+            raw = _b64decode(bad)
+        except ValueError:
+            raw = None
+        if raw is not None and len(raw) > 4096:
+            raise Crash("absurd b64 decoded unbounded")
+    emails = ["a@example.com", "A@EXAMPLE.COM", None, 123,
+              "\ud800@example.com", "a" * 300 + "@example.com",
+              "a..b@example.com", "a@example", "a b@example.com"]
+    email = emails[data[1] % len(emails)] if len(data) > 1 else emails[0]
+    try:
+        normalized = _normalize_email(email)
+        normalized.encode("utf-8")
+    except AuthError:
+        normalized = None
+    if normalized is not None and email not in emails[:2]:
+        raise Crash(f"absurd email accepted: {email!r:.40}")
+    for token in ("abc", "", None, 123, b"abc", "\ud800", "x" * 100000):
+        try:
+            hashed = _token_hash(token)
+        except ValueError:
+            hashed = None
+        if hashed is not None and token in (None, 123, b"abc"):
+            raise Crash("absurd token hashed")
+    return "stored-hash-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -4361,6 +4691,18 @@ def _build_targets(names):
         targets["csv_header_helpers"] = (_target_csv_header_helpers, ())
     if "report_helpers" in names:
         targets["report_helpers"] = (_target_report_helpers, ())
+    if "audit_hash_ts" in names:
+        targets["audit_hash_ts"] = (_target_audit_hash_ts, ())
+    if "enc_header_parse" in names:
+        targets["enc_header_parse"] = (_target_enc_header_parse, ())
+    if "storage_name_owner" in names:
+        targets["storage_name_owner"] = (_target_storage_name_owner, ())
+    if "table_identifier" in names:
+        targets["table_identifier"] = (_target_table_identifier, ())
+    if "scanner_exemption" in names:
+        targets["scanner_exemption"] = (_target_scanner_exemption, ())
+    if "auth_stored_hash" in names:
+        targets["auth_stored_hash"] = (_target_auth_stored_hash, ())
     return targets, closers
 
 

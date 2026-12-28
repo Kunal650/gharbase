@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **311 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **313 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -431,7 +431,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 414 | QA engineer | Clean-clone v49 (UNCOUNTED) | wave53/task414-clean-clone/ | DONE-UNCOUNTED (v48 39/39, 19/19) | 2026-12-28 |
 | 415 | Auditor | Audit14 scope + run | wave53/task415-audit14/ | PASS (Audit14 0C/0H/6M/12L) | 2026-12-28 |
 | 416 | QA engineer | Fuzzing round 14 | wave53/task416-fuzz14/ | PASS (fuzz14, 2 fixed) | 2026-12-28 |
-| 417 | Merge engineer | Merge v50 (UNCOUNTED) | wave54/task417-merge-v50/ | RUNNING | 2026-12-28 |
-| 418 | QA engineer | Clean-clone v50 (UNCOUNTED) | wave54/task418-clean-clone/ | RUNNING | 2026-12-28 |
-| 419 | Security engineer | Audit14 Mediums fix | wave54/task419-fix/ | RUNNING | 2026-12-28 |
-| 420 | QA engineer | Fuzzing round 15 | wave54/task420-fuzz15/ | RUNNING | 2026-12-28 |
+| 417 | Merge engineer | Merge v50 (UNCOUNTED) | wave54/task417-merge-v50/ | DONE-UNCOUNTED (canonical v50 board 311) | 2026-12-28 |
+| 418 | QA engineer | Clean-clone v50 (UNCOUNTED) | wave54/task418-clean-clone/ | DONE-UNCOUNTED (v49, board timing timeouts) | 2026-12-28 |
+| 419 | Security engineer | Audit14 Mediums fix | wave54/task419-fix/ | PASS (Audit14 Mediums 6/6) | 2026-12-28 |
+| 420 | QA engineer | Fuzzing round 15 | wave54/task420-fuzz15/ | PASS (fuzz15, 2 fixed) | 2026-12-28 |
+| 421 | Merge engineer | Merge v51 (UNCOUNTED) | wave55/task421-merge-v51/ | RUNNING | 2026-12-28 |
+| 422 | QA engineer | Clean-clone v51 (UNCOUNTED) | wave55/task422-clean-clone/ | RUNNING | 2026-12-28 |
+| 423 | Security engineer | Audit14 Lows fix | wave55/task423-lows/ | RUNNING | 2026-12-28 |
+| 424 | QA engineer | Fuzzing round 16 | wave55/task424-fuzz16/ | RUNNING | 2026-12-28 |

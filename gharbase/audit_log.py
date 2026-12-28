@@ -291,6 +291,13 @@ class VerifyResult:
 # ---------------------------------------------------------------------------
 
 def _iso(ts_epoch: float) -> str:
+    # Fuzz round 14: absurd epochs (None/str/NaN/huge/bool) leaked
+    # TypeError/OverflowError from fromtimestamp. Same 1970-2100
+    # bound _parse_ts accepts, refused typed.
+    if isinstance(ts_epoch, bool) \
+            or not isinstance(ts_epoch, (int, float)) \
+            or not 0 <= ts_epoch <= 4102444800:
+        raise ValueError("bad timestamp")
     return datetime.fromtimestamp(ts_epoch, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
 
@@ -320,10 +327,24 @@ def _parse_ts(value: Any) -> float:
 
 
 def _entry_hash(prev_hash: str, fields: dict) -> str:
-    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"),
-                           ensure_ascii=False)
-    return hashlib.sha256(
-        (prev_hash + "\n" + canonical).encode("utf-8")).hexdigest()
+    # Fuzz round 14: non-dict/surrogate/NaN/int-key fields and a
+    # non-text prev_hash leaked TypeError/UnicodeEncodeError (or
+    # hashed a non-strict-JSON canonical form). Refuse typed; the
+    # hash of every legit entry is unchanged.
+    if not isinstance(prev_hash, str) \
+            or not re.fullmatch(r"[0-9a-f]{64}", prev_hash) \
+            or not isinstance(fields, dict) \
+            or any(not isinstance(k, str) for k in fields):
+        raise ValueError("bad audit entry hash input")
+    try:
+        canonical = json.dumps(fields, sort_keys=True,
+                               separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False)
+        payload = (prev_hash + "\n" + canonical).encode("utf-8")
+    except (ValueError, TypeError, RecursionError,
+            UnicodeEncodeError) as exc:
+        raise ValueError("bad audit entry hash input") from exc
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _require_admin(caller_role: Any) -> None:
@@ -665,8 +686,11 @@ class AuditLog:
                 "request_id": row["request_id"],
                 "details_json": row["details_json"],
             }
-            if not hmac.compare_digest(
-                    _entry_hash(row["prev_hash"], fields), row["entry_hash"]):
+            try:
+                recomputed = _entry_hash(row["prev_hash"], fields)
+            except ValueError:
+                recomputed = ""
+            if not hmac.compare_digest(recomputed, row["entry_hash"]):
                 return VerifyResult(
                     False, row["seq"], len(checkpoints),
                     first_bad_seq=row["seq"],

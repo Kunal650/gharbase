@@ -266,6 +266,8 @@ NEEDLE_FACTOR_CHARS = 64
 
 def _needle_scan_factor(needle: str) -> int:
     """Audit13 data-M4 charge multiplier for one needle."""
+    if not isinstance(needle, str):
+        raise ValidationError("search needle must be text")
     return 1 + len(needle) // NEEDLE_FACTOR_CHARS
 
 
@@ -273,6 +275,8 @@ def _needles_scan_factor(needles: Sequence[str]) -> int:
     """Sum of per-needle factors: replaces a bare term/needle
     count as a scan-charge multiplier (identical when every
     needle is under NEEDLE_FACTOR_CHARS)."""
+    if not isinstance(needles, (list, tuple)):
+        raise ValidationError("search needles must be a list")
     return sum(_needle_scan_factor(n) for n in needles)
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
@@ -460,16 +464,32 @@ class Column:
 
 
 def _validate_identifier(name: Any, kind: str) -> str:
+    # Fuzz round 14: ascii() in messages -- a surrogate name/kind
+    # made the refusal itself unencodable when logged.
+    label = kind if isinstance(kind, str) and kind.isalpha() \
+        and len(kind) <= 32 else "identifier"
     if not isinstance(name, str) or not IDENTIFIER_RE.match(name):
         raise ValidationError(
-            f"invalid {kind} name {name!r}: must match ^[a-z][a-z0-9_]{{0,62}}$")
+            f"invalid {label} name {ascii(name)}: "
+            "must match ^[a-z][a-z0-9_]{0,62}$")
     if name.startswith(RESERVED_PREFIX) or name.startswith("sqlite_"):
-        raise ValidationError(f"{kind} name {name!r} is reserved")
+        raise ValidationError(f"{label} name {ascii(name)} is reserved")
     return name
 
 
 def _quote(identifier: str) -> str:
-    """Double-quote an identifier that has ALREADY passed the allowlist."""
+    """Double-quote an identifier that has ALREADY passed the allowlist.
+
+    Fuzz round 14: defence in depth -- a non-text/control/surrogate
+    identifier refuses typed instead of crashing or reaching SQL.
+    Internal generated names (gb_idx_..., fts tables) pass; embedded
+    double quotes stay escaped exactly as before.
+    """
+    if not isinstance(identifier, str) or not identifier \
+            or len(identifier) > 128 \
+            or any(ord(c) < 32 or ord(c) == 127
+                   or 0xD800 <= ord(c) <= 0xDFFF for c in identifier):
+        raise ValidationError("invalid SQL identifier")
     return '"' + identifier.replace('"', '""') + '"'
 
 
@@ -494,8 +514,13 @@ def _finite_float(text: str) -> float:
 
 def _strict_json_loads(text: str) -> Any:
     """json.loads that refuses NaN/Infinity in every spelling."""
-    return json.loads(text, parse_constant=_reject_constant,
-                      parse_float=_finite_float)
+    if not isinstance(text, str):
+        raise ValueError("JSON text must be text")
+    try:
+        return json.loads(text, parse_constant=_reject_constant,
+                          parse_float=_finite_float)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None
 
 
 def _json_depth_exceeded(value: Any) -> bool:

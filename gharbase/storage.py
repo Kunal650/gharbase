@@ -1160,6 +1160,12 @@ def _sanitise_display_name(original_name: str) -> tuple[str, str]:
         raise ValidationError("filename is required")
     if "\x00" in original_name:
         raise ValidationError("filename contains a null byte")
+    try:
+        original_name.encode("utf-8")
+    except UnicodeEncodeError:
+        # Fuzz round 14: a lone-surrogate filename survived
+        # sanitising as an unencodable display name.
+        raise ValidationError("filename is not valid text") from None
     name = unicodedata.normalize("NFC", original_name)
     # Audit12 data-L3: strip bidi-control / zero-width spoofing
     # characters (``report<U+202E>gnp.txt`` renders as an

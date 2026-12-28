@@ -107,6 +107,10 @@ def _redact(value: str) -> str:
 
 
 def _luhn_ok(digits: str) -> bool:
+    # Fuzz round 14: mirror scanner fail-closed shape.
+    if not isinstance(digits, str) or not digits.isascii() \
+            or not digits.isdigit() or not 13 <= len(digits) <= 19:
+        return False
     total, alt = 0, False
     for ch in reversed(digits):
         d = int(ch)

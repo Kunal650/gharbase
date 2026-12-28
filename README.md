@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 309 / 10,000 (3.09%)
+Tasks passed: 311 / 10,000 (3.11%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -276,13 +276,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(309/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
+(311/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v48 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v49 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -332,7 +332,10 @@ in this tree (Task 389); Audit12 is fully fixed in canonical.
 Audit13 (Wave 50 Task 397: 0 Critical / 0 High / 9 Medium /
 27 Low, `docs/audits/AUDIT13.md`) Mediums are fixed in this
 tree (Tasks 404-405); the 27 Lows are fixed in this tree
-(Task 411); Audit13 is fully fixed in canonical. Padding Audit 4 (Task 401)
+(Task 411); Audit13 is fully fixed in canonical. Audit14 (Wave 53
+Task 415: 0 Critical / 0 High / 6 Medium / 12 Low,
+`docs/audits/AUDIT14.md`) findings are open; fixes are Wave 54
+work. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Board
 ledger search (Task 232) and the quota dashboard card

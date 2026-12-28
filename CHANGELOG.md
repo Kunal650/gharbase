@@ -22,6 +22,37 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 53 — Audit14 (Task 415, 2026-12-28)
+
+### Security
+- Audit14 recorded in `docs/audits/AUDIT14.md`: Critical 0,
+  High 0, Medium 6, Low 12 = 18 new findings (auth 0/0/1/3,
+  data 0/0/2/4, platform 0/0/3/5) on canonical v48. Findings
+  are **open**; fixes are Wave 54 work. Fix-first: platform M1
+  (resurrect-trigger/view credential tables evade backup scrub
+  and restore revocation), auth M1 (step-up credential mint
+  check-then-act race), platform M2 (auxiliary DB WAL silently
+  lost in plain copy), data M2 (OOXML active-element vocabulary
+  narrower than part-name fragments). Audit13 is fully fixed
+  canonical (Mediums v48, Lows v49).
+
+## Wave 53 — Fuzzing round 14 (Task 416, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (audit hash/timestamp, encrypted-
+  backup header parse, storage display name/owner/file-id, table
+  identifier/quote/needle factor, scanner exemption helpers, auth
+  stored-hash/token). Absurd shapes now refuse typed or fail
+  closed: audit `_iso`/`_entry_hash` validate epoch/prev-hash/
+  fields (verify reports mismatch, never crashes), encrypted-
+  backup headers refuse duplicate keys and non-24-byte stream
+  headers and `_derive_key` validates password/salt/params,
+  lone-surrogate filenames refuse, identifier refusal messages
+  are always UTF-8 encodable and `_quote` validates its input,
+  scanner luhn/entropy/allowlist/exemption helpers fail closed
+  on absurd shapes, and auth base64/token helpers refuse
+  non-text/overlong input. No check weakened.
+
 ## Wave 52 — Audit13 Lows (Task 411, 2026-12-28)
 
 ### Fixed

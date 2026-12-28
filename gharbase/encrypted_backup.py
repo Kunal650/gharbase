@@ -239,8 +239,30 @@ def _state_buffer(lib):
 
 
 def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p,
-                          dklen=_KEY_BYTES, maxmem=256 * 1024 * 1024)
+    # Fuzz round 14: absurd password/salt/params leaked raw
+    # UnicodeEncodeError/TypeError/ValueError from scrypt. Bounds
+    # mirror the header caps; shipped params are inside them.
+    if not isinstance(password, str) or not password \
+            or len(password) > 1024 \
+            or not isinstance(salt, (bytes, bytearray)) \
+            or not 16 <= len(salt) <= 64 \
+            or any(isinstance(v, bool) or not isinstance(v, int)
+                   for v in (n, r, p)) \
+            or n < 2 or n > _MAX_SCRYPT_N or n & (n - 1) \
+            or not 1 <= r <= 32 or not 1 <= p <= 16 \
+            or n * r * p > _MAX_SCRYPT_WORK \
+            or 128 * n * r > _MAX_SCRYPT_MEMORY:
+        raise EncryptedBackupError(_HI_WRONG)
+    try:
+        password_bytes = password.encode("utf-8")
+    except UnicodeEncodeError:
+        raise EncryptedBackupError(_HI_WRONG) from None
+    try:
+        return hashlib.scrypt(password_bytes, salt=bytes(salt), n=n, r=r,
+                              p=p, dklen=_KEY_BYTES,
+                              maxmem=256 * 1024 * 1024)
+    except (ValueError, MemoryError, OverflowError) as exc:
+        raise EncryptedBackupError(_HI_WRONG) from exc
 
 
 _KEYBOARD_ROWS = ("1234567890", "qwertyuiop", "asdfghjkl",
@@ -313,7 +335,7 @@ def _check_password_strength(password: str) -> None:
             password.encode("utf-8")
         except UnicodeEncodeError:
             raise EncryptedBackupError(_HI_WEAK) from None
-    if not isinstance(password, str) \
+    if not isinstance(password, str) or len(password) > 1024 \
             or len(password.strip()) < MIN_PASSWORD_CHARS \
             or len(set(password.strip())) < 4 \
             or password.strip().lower() in _COMMON_PASSWORDS \
@@ -433,8 +455,18 @@ def _read_header(fh) -> tuple[dict, bytes]:
     header_json = fh.read(header_len)
     if len(header_json) != header_len:
         raise WrongPasswordError(_HI_WRONG)
+    def _no_dupes(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate header key")
+            obj[key] = value
+        return obj
     try:
-        header = json.loads(header_json.decode("utf-8"))
+        # Fuzz round 14: duplicate header keys were last-wins; a
+        # hostile header must refuse, never reinterpret.
+        header = json.loads(header_json.decode("utf-8"),
+                            object_pairs_hook=_no_dupes)
         if not isinstance(header, dict) \
                 or not isinstance(header.get("kdf"), dict):
             raise ValueError("shape")
@@ -452,7 +484,9 @@ def _read_header(fh) -> tuple[dict, bytes]:
                for v in (n, r, p, chunk_size)):
             raise ValueError("shape")
         if not isinstance(kdf["salt_b64"], str) \
-                or not isinstance(header["stream_header_b64"], str):
+                or len(kdf["salt_b64"]) > 128 \
+                or not isinstance(header["stream_header_b64"], str) \
+                or len(header["stream_header_b64"]) > 64:
             raise ValueError("shape")
         salt = base64.b64decode(kdf["salt_b64"], validate=True)
         stream_header = base64.b64decode(header["stream_header_b64"],
@@ -462,6 +496,10 @@ def _read_header(fh) -> tuple[dict, bytes]:
     if (n < 2**14 or n > _MAX_SCRYPT_N or n & (n - 1) or r < 1 or r > 32
             or p < 1 or p > 16 or len(salt) < 16 or len(salt) > 64
             or chunk_size < 1024 or chunk_size > 1024 * 1024
+            # Fuzz round 14: stream header is exactly libsodium's
+            # 24-byte secretstream header; any other length is a
+            # hostile/corrupt header, refused before init_pull.
+            or len(stream_header) != 24
             # Audit5 L8: combined work + memory, not just each knob.
             or n * r * p > _MAX_SCRYPT_WORK
             or 128 * n * r > _MAX_SCRYPT_MEMORY):
