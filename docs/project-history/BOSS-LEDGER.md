@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **317 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **319 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -443,7 +443,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 426 | QA engineer | Clean-clone v52 (UNCOUNTED) | wave56/task426-clean-clone/ | DONE-UNCOUNTED (v51, board timing) | 2026-12-28 |
 | 427 | Performance engineer | Board cold-fold perf fix | wave56/task427-board-perf/ | PASS (board fold 15.5s->~3.7s) | 2026-12-28 |
 | 428 | QA engineer | Fuzzing round 17 | wave56/task428-fuzz17/ | PASS (fuzz17, 2 fixed) | 2026-12-28 |
-| 429 | Merge engineer | Merge v53 (UNCOUNTED) | wave57/task429-merge-v53/ | RUNNING | 2026-12-28 |
-| 430 | QA engineer | Clean-clone v53 (UNCOUNTED) | wave57/task430-clean-clone/ | RUNNING | 2026-12-28 |
-| 431 | Auditor | Audit15 scope + run | wave57/task431-audit15/ | RUNNING | 2026-12-28 |
-| 432 | QA engineer | Fuzzing round 18 | wave57/task432-fuzz18/ | RUNNING | 2026-12-28 |
+| 429 | Merge engineer | Merge v53 (UNCOUNTED) | wave57/task429-merge-v53/ | DONE-UNCOUNTED (canonical v53 board 317) | 2026-12-28 |
+| 430 | QA engineer | Clean-clone v53 (UNCOUNTED) | wave57/task430-clean-clone/ | DONE-UNCOUNTED (v52, board timing) | 2026-12-28 |
+| 431 | Auditor | Audit15 scope + run | wave57/task431-audit15/ | PASS (Audit15 0C/0H/5M/14L) | 2026-12-28 |
+| 432 | QA engineer | Fuzzing round 18 | wave57/task432-fuzz18/ | PASS (fuzz18, 2 fixed) | 2026-12-28 |
+| 433 | Merge engineer | Merge v54 (UNCOUNTED) | wave58/task433-merge-v54/ | RUNNING | 2026-12-28 |
+| 434 | QA engineer | Clean-clone v54 (UNCOUNTED) | wave58/task434-clean-clone/ | RUNNING | 2026-12-28 |
+| 435 | Security engineer | Audit15 Mediums fix | wave58/task435-fix/ | RUNNING | 2026-12-28 |
+| 436 | QA engineer | Fuzzing round 19 | wave58/task436-fuzz19/ | RUNNING | 2026-12-28 |

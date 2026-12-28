@@ -12,7 +12,8 @@ round 12 Wave 51 Task 407;
 round 13 Wave 52 Task 412;
 round 14 Wave 53 Task 416;
 round 15 Wave 54 Task 420;
-round 16 Wave 55 Task 424)
+round 16 Wave 55 Task 424;
+round 17 Wave 56 Task 428)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -786,6 +787,12 @@ SEEDS: dict[str, list[bytes]] = {
     "realtime_freeze": [b"ok", b"deep", b"mutate", b""],
     "jobs_path_error": [b"ok", b"memory", b"bad-path", b""],
     "chain_anchor_render": [b"ok", b"bad-hash", b"escape", b""],
+    "app_etag_query": [b"ok", b"weak", b"huge", b""],
+    "backup_path_classify": [b"config.json", b"email.db", b"bad", b""],
+    "webhook_secret_derive": [b"ok", b"bad", b"huge", b""],
+    "report_render_helpers": [b"ok", b"bad", b"huge", b""],
+    "audit_redact_helpers": [b"ok", b"secret", b"deep", b""],
+    "auth_policy_helpers": [b"good", b"common", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -4822,6 +4829,358 @@ def _target_chain_anchor_render(data: bytes) -> str:
         else:
             raise Crash("absurd anchor check accepted")
     return "anchor-render-checked"
+def _target_app_etag_query(data: bytes) -> str:
+    from gharbase.app import (_decode_b64_password_header,
+                              _if_none_match_matches, _int_query,
+                              _plain_non_negative_int,
+                              _public_doc_etag, _row_id,
+                              _strict_content_length)
+    from gharbase.table_api import ValidationError
+    blobs = [b"kitab", b"", None, 123, "x", ["x"], True]
+    blob = _pick(data, blobs, 0)
+    try:
+        etag = _public_doc_etag(blob)
+    except (ValueError, ValidationError):
+        etag = None
+    if etag is not None:
+        if not isinstance(blob, (bytes, bytearray)):
+            raise Crash(f"absurd etag blob accepted: {blob!r:.40}")
+        if not (etag.startswith('"') and etag.endswith('"')
+                and len(etag) == 66):
+            raise Crash("etag shape wrong")
+    legit = _public_doc_etag(b"kitab")
+    headers = [[legit], ["W/" + legit], ["*"], "x", None, 123,
+               [123, None], [legit + ", \"other\""], ["\ud800"]]
+    header = _pick(data, headers, 1)
+    matched = _if_none_match_matches(header, legit)  # never raises
+    if not isinstance(matched, bool):
+        raise Crash("if-none-match not bool")
+    if matched and header not in headers[:3] + headers[7:8]:
+        raise Crash(f"absurd header matched: {header!r:.40}")
+    raws = ["10", "0", None, 123, "1_0", "+5", " 5 ", "9" * 5000,
+            "\ud800", "", True, "१२"]
+    raw = _pick(data, raws, 2)
+    for fn in (_strict_content_length, _plain_non_negative_int):
+        value = fn(raw)  # never raises
+        if value is not None and raw not in ("10", "0", None, " 5 "):
+            # content-length strips space; plain int does not
+            if not (fn is _strict_content_length and raw == " 5 "):
+                raise Crash(f"absurd int accepted: {raw!r:.40}")
+    queries = [{"limit": ["10"]}, {"limit": ["bad"]}, {}, None, 123,
+               {"limit": "10"}, {"limit": [None]}, {"limit": []},
+               {"\ud800": ["1"]}]
+    query = _pick(data, queries, 3)
+    try:
+        got = _int_query(query, "limit", 20)
+    except Exception as exc:  # ApiError is the typed refusal
+        if type(exc).__name__ != "ApiError":
+            raise
+        str(exc).encode("utf-8")
+        if len(str(exc)) > 512:
+            raise Crash("int query error unbounded")
+        got = None
+    if got is not None and query not in (queries[0], queries[2],
+                                         queries[6], queries[7],
+                                         queries[8]):
+        raise Crash(f"absurd query accepted: {query!r:.40}")
+    try:
+        row = _row_id(raw)
+    except Exception as exc:
+        if type(exc).__name__ != "ApiError":
+            raise
+        row = None
+    if row is not None and raw not in ("10", "0"):
+        raise Crash(f"absurd row id accepted: {raw!r:.40}")
+    pw_headers = ["a2l0YWI", "!!!", None, 123, "x" * 100000, "",
+                  "\ud800", "a2l0YWI="]
+    decoded = _decode_b64_password_header(_pick(data, pw_headers, 4))
+    if not isinstance(decoded, str) or len(decoded) > 1024:
+        raise Crash("b64 password unbounded/not str")
+    decoded.encode("utf-8")
+    if _public_doc_etag(b"kitab") != legit \
+            or _strict_content_length("10") != 10:
+        raise Crash("legit app helpers refused")
+    return "app-etag-query-ok"
+
+
+def _target_backup_path_classify(data: bytes) -> str:
+    import zipfile
+    from gharbase.backup import (_check_safe_relpath, _is_aux_db_name,
+                                 _is_symlink_entry, _is_utf8_encodable,
+                                 _quoted_ident, _recordable_path,
+                                 BackupError, UnsafePathError,
+                                 fold_restore_path,
+                                 is_runtime_restore_path,
+                                 is_secret_restore_path)
+    paths = ["config.json", "./email.db", "backups/x.zip", "notes.txt",
+             None, 123, "\ud800", "../x", "x" * 10000, "CON.txt",
+             "a:b", "jobs.db", "storage/tmp/x"]
+    path = _pick(data, paths, 0)
+    for fn in (fold_restore_path,):
+        folded = fn(path)  # never raises
+        if not isinstance(folded, str):
+            raise Crash("fold not str")
+        folded.encode("utf-8")
+    for fn in (is_runtime_restore_path, is_secret_restore_path,
+               _is_aux_db_name, _is_utf8_encodable):
+        if not isinstance(fn(path), bool):  # never raises
+            raise Crash(f"{fn.__name__} not bool")
+    try:
+        checked = _check_safe_relpath(path, _pick(
+            data, ["path", None, 123, "\ud800", "x" * 10000], 1))
+    except UnsafePathError as exc:
+        str(exc).encode("utf-8")
+        if len(str(exc)) > 1024:
+            raise Crash("safe relpath error unbounded")
+        checked = None
+    if checked is not None and path not in (
+            "config.json", "backups/x.zip", "notes.txt", "jobs.db",
+            "storage/tmp/x"):
+        raise Crash(f"absurd relpath accepted: {path!r:.40}")
+    idents = ["sessions", 'a"b', None, 123, "\ud800", "x" * 10000,
+              "", "a\x00b", True]
+    ident = _pick(data, idents, 2)
+    try:
+        quoted = _quoted_ident(ident)
+    except BackupError:
+        quoted = None
+    if quoted is not None:
+        if ident not in ("sessions", 'a"b'):
+            raise Crash(f"absurd ident quoted: {ident!r:.40}")
+        quoted.encode("utf-8")
+    try:
+        recorded = _recordable_path(path)
+    except BackupError:
+        recorded = None
+    if recorded is not None:
+        if not isinstance(path, str):
+            raise Crash("absurd path recorded")
+        if len(recorded) > 4096:
+            raise Crash("recorded path unbounded")
+        recorded.encode("utf-8")
+    infos = [zipfile.ZipInfo("x.txt"), None, 123, "x", object()]
+    info = _pick(data, infos, 3)
+    if isinstance(info, zipfile.ZipInfo):
+        info.external_attr = _pick(
+            data, [0, 0o120777 << 16, "x", None, True, 10 ** 30], 4)
+    if not isinstance(_is_symlink_entry(info), bool):  # never raises
+        raise Crash("symlink entry not bool")
+    if not is_secret_restore_path("config.json") \
+            or _quoted_ident("sessions") != '"sessions"':
+        raise Crash("legit backup classify refused")
+    return "backup-path-classify-ok"
+
+
+def _target_webhook_secret_derive(data: bytes) -> str:
+    from gharbase.webhooks import (WebhookError, _derive_secret_bytes,
+                                   _embedded_ipv4, _secret_display,
+                                   _secret_bytes_from_display,
+                                   is_public_ip, sign_payload)
+    secrets = ["server-secret-value", None, 123, True, b"x", ["x"],
+               "\ud800", "x" * 100000, ""]
+    secret = _pick(data, secrets, 0)
+    endpoint = _pick(data, ["ep1", None, 123, "\ud800", "x" * 10000], 1)
+    salt = _pick(data, ["nonce", None, 123, "\ud800", ""], 2)
+    try:
+        derived = _derive_secret_bytes(secret, endpoint, salt)
+    except WebhookError:
+        derived = None
+    if derived is not None and not (
+            isinstance(secret, str) and secret
+            and len(secret) <= 4096
+            and isinstance(endpoint, str) and endpoint
+            and len(endpoint) <= 256
+            and isinstance(salt, str) and salt and len(salt) <= 256):
+        raise Crash("absurd derive accepted")
+    raws = [bytes(range(32)), b"x", None, 123, "x", b"", True,
+            b"x" * 100000]
+    raw = _pick(data, raws, 3)
+    try:
+        display = _secret_display(raw)
+    except WebhookError:
+        display = None
+    if display is not None:
+        if raw not in (raws[0],):
+            raise Crash(f"absurd secret display: {raw!r:.40}")
+        if _secret_bytes_from_display(display) != raw:
+            raise Crash("secret display roundtrip broke")
+    displays = [_secret_display(bytes(range(32))), "whsec_x", None,
+                123, "whsec_" + "A" * 100000, "\ud800", ""]
+    disp = _pick(data, displays, 4)
+    decoded = _secret_bytes_from_display(disp)  # never raises
+    if decoded is not None and disp != displays[0]:
+        raise Crash("absurd display decoded")
+    try:
+        signed = sign_payload(disp, b"{}", 123)
+    except WebhookError:
+        signed = None
+    if signed is not None and disp != displays[0]:
+        raise Crash("absurd sign accepted")
+    ips = ["8.8.8.8", "127.0.0.1", None, 123, True, 2130706433,
+           10 ** 5000, "\ud800", "x" * 10000, b"8.8.8.8", ["8.8.8.8"]]
+    ip = _pick(data, ips, 5)
+    public = is_public_ip(ip)  # never raises
+    if not isinstance(public, bool):
+        raise Crash("is_public_ip not bool")
+    if public and ip != "8.8.8.8":
+        raise Crash(f"absurd ip public: {ip!r:.40}")
+    if _embedded_ipv4(ip) is not None:
+        raise Crash("absurd embedded ipv4")
+    if _derive_secret_bytes("s", "ep1", "n") != \
+            _derive_secret_bytes("s", "ep1", "n"):
+        raise Crash("derive not deterministic")
+    return "webhook-secret-derive-ok"
+
+
+def _target_report_render_helpers(data: bytes) -> str:
+    from gharbase.reports import (_human_bytes, _report_future_dated,
+                                  _report_stamp, _safe_count,
+                                  _safe_report_text, _section,
+                                  _validate_retention,
+                                  render_report_hi)
+    reports = [{"cadence": "daily", "totals": {"tables": 2}},
+               {}, None, 123, "x", {"totals": "bad"},
+               {"tables": [{"name": "\ud800", "total_rows": 10 ** 30}]},
+               {"backup": {"last_backup_age_hours": float("nan")}}]
+    report = _pick(data, reports, 0)
+    try:
+        text = render_report_hi(report)
+    except ValueError:
+        text = None
+    if text is not None:
+        if not isinstance(report, dict):
+            raise Crash("absurd report rendered")
+        text.encode("utf-8")
+        if len(text) > 8192:
+            raise Crash("report text unbounded")
+    section = _section(report, _pick(
+        data, ["totals", None, 123, "\ud800"], 1))  # never raises
+    if not isinstance(section, dict):
+        raise Crash("section not dict")
+    bases = ["gharbase-report-daily-20261228T010203.000000Z", "x",
+             None, 123, "\ud800", "x" * 10000, ""]
+    base = _pick(data, bases, 2)
+    stamp = _report_stamp(base)  # never raises
+    if not isinstance(stamp, str):
+        raise Crash("report stamp not str")
+    stamp.encode("utf-8")
+    if stamp and base != bases[0]:
+        raise Crash(f"absurd stamp: {base!r:.40}")
+    mtimes = [0, 4102444800, None, "x", float("nan"), True, 10 ** 30]
+    future = _report_future_dated(base, _pick(data, mtimes, 3))
+    if not isinstance(future, bool):  # never raises
+        raise Crash("future dated not bool")
+    retentions = [7, 1, 0, -1, None, "7", True, 10 ** 30,
+                  "\ud800", "x" * 10000]
+    retention = _pick(data, retentions, 4)
+    try:
+        kept = _validate_retention(retention)
+    except ValueError as exc:
+        str(exc).encode("utf-8")
+        if len(str(exc)) > 512:
+            raise Crash("retention error unbounded")
+        kept = None
+    if kept is not None and retention not in (7, 1):
+        raise Crash(f"absurd retention accepted: {retention!r:.40}")
+    caps = [128, 0, -1, None, "x", float("nan"), True, 10 ** 30]
+    safe = _safe_report_text("kitab", _pick(data, caps, 5))
+    if not isinstance(safe, str) or len(safe) > 128:
+        raise Crash("safe report text unbounded")
+    if _human_bytes(1024) != "1.0 KB" or _safe_count(3) != 3:
+        raise Crash("legit report helpers refused")
+    return "report-render-helpers-ok"
+
+
+def _target_audit_redact_helpers(data: bytes) -> str:
+    from gharbase.audit_log import (_flatten_controls, _redact_number,
+                                    _redact_string, redact)
+    values = ["kitab", "kitab secret text", None, 123, True, b"x",
+              ["x"], {"a": 1}, "\ud800", "x" * 100000, float("nan")]
+    value = _pick(data, values, 0)
+    flat = _flatten_controls(value)  # never raises
+    if not isinstance(flat, str):
+        raise Crash("flatten not str")
+    flat.encode("utf-8")
+    if flat and not isinstance(value, str):
+        raise Crash(f"absurd flatten kept: {value!r:.40}")
+    redacted = _redact_string(value)  # never raises
+    if not isinstance(redacted, str) or len(redacted) > 512:
+        raise Crash("redact string unbounded/not str")
+    redacted.encode("utf-8")
+    if redacted and not isinstance(value, str):
+        raise Crash(f"absurd redact string kept: {value!r:.40}")
+    numbers = [123, 9876543210, None, "x", True, float("nan"),
+               float("inf"), 10 ** 30, -5, b"x"]
+    number = _pick(data, numbers, 1)
+    hint = _pick(data, ["otp", "note", None, 123, "\ud800",
+                        "x" * 10000], 2)
+    out = _redact_number(number, hint)  # never raises
+    json.dumps(out, allow_nan=False)
+    if isinstance(number, bool) or not isinstance(
+            number, (int, float)):
+        if out != "[REDACTED]":
+            raise Crash(f"absurd number kept: {number!r:.40}")
+    depths = [0, 4, 5, None, "x", True, float("nan"), -1, 10 ** 30]
+    depth = _pick(data, depths, 3)
+    nested = {"pass" + "word": "hunter2-" + "value", "note": "kitab",
+              10 ** 5000: "x", "\ud800": "y"}
+    cleaned = redact(nested, _depth=depth, _key_hint=hint)
+    json.dumps(cleaned, allow_nan=False).encode("utf-8")
+    if "hunter2-" + "value" in json.dumps(cleaned):
+        raise Crash("secret survived redact")
+    if redact({"note": "kitab"}) != {"note": "kitab"}:
+        raise Crash("legit redact refused")
+    return "audit-redact-helpers-ok"
+
+
+def _target_auth_policy_helpers(data: bytes) -> str:
+    from gharbase.auth import (_common_password_hit,
+                               _control_format_problems, _leet_fold,
+                               _low_entropy_problems, _nfc,
+                               _normalize_for_policy)
+    values = ["MeriKitab#2026x", "password", "p@ssw0rd12345", None,
+              123, True, b"x", ["x"], {"a": 1}, "\ud800",
+              "x" * 100000, ""]
+    value = _pick(data, values, 0)
+    for fn in (_normalize_for_policy, _leet_fold, _nfc):
+        try:
+            out = fn(value)
+        except ValueError:
+            out = None
+        if out is not None:
+            if not isinstance(value, str) or len(value) > 4096:
+                raise Crash(f"absurd policy text accepted: "
+                            f"{value!r:.40}")
+            out.encode("utf-8")
+    try:
+        hit = _common_password_hit(value)
+    except ValueError:
+        hit = None
+    if hit is not None:
+        if not isinstance(hit, bool):
+            raise Crash("common hit not bool")
+        if hit and value not in ("password", "p@ssw0rd12345"):
+            raise Crash(f"absurd common hit: {value!r:.40}")
+        if not hit and value in ("password", "p@ssw0rd12345"):
+            raise Crash("common password missed")
+    for fn in (_control_format_problems, _low_entropy_problems):
+        try:
+            problems = fn(value)
+        except ValueError:
+            problems = None
+        if problems is not None:
+            if not isinstance(problems, list):
+                raise Crash("policy problems not list")
+            for problem in problems:
+                problem.encode("utf-8")
+                if len(problem) > 512:
+                    raise Crash("policy problem unbounded")
+            if not isinstance(value, str) and not problems:
+                raise Crash(f"absurd policy value clean: {value!r:.40}")
+    if _normalize_for_policy("RAM") != "ram" \
+            or not _common_password_hit("password"):
+        raise Crash("legit policy helpers refused")
+    return "auth-policy-helpers-ok"
 
 
 def _build_targets(names):
@@ -5247,6 +5606,23 @@ def _build_targets(names):
     if "chain_anchor_render" in names:
         targets["chain_anchor_render"] = (
             _target_chain_anchor_render, ())
+    if "app_etag_query" in names:
+        targets["app_etag_query"] = (_target_app_etag_query, ())
+    if "backup_path_classify" in names:
+        targets["backup_path_classify"] = (
+            _target_backup_path_classify, ())
+    if "webhook_secret_derive" in names:
+        targets["webhook_secret_derive"] = (
+            _target_webhook_secret_derive, ())
+    if "report_render_helpers" in names:
+        targets["report_render_helpers"] = (
+            _target_report_render_helpers, ())
+    if "audit_redact_helpers" in names:
+        targets["audit_redact_helpers"] = (
+            _target_audit_redact_helpers, ())
+    if "auth_policy_helpers" in names:
+        targets["auth_policy_helpers"] = (
+            _target_auth_policy_helpers, ())
     return targets, closers
 
 

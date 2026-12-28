@@ -22,6 +22,38 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 56 — Fuzzing round 17 (Task 428, 2026-12-28)
+
+### Fixed
+- Fuzz round 17 (6 new targets: app_etag_query,
+  backup_path_classify, webhook_secret_derive,
+  report_render_helpers, audit_redact_helpers,
+  auth_policy_helpers): typed-error leaks (etag hashlib,
+  backup classify/quoted-ident/recordable-path, webhook secret
+  display, report section/stamp/future-dated, audit
+  flatten/redact helpers, auth policy helpers) and nonsense
+  acceptance (unbounded b64 password/header lists, str() of
+  absurd webhook secret/IP, surrogate/huge error messages,
+  empty-string common-password hit, absurd redact depth) now
+  refuse typed or fail closed. Legit etags, backup paths,
+  webhook signing, reports, redaction and passwords unchanged.
+  No check weakened.
+
+## Wave 56 — Board cold-fold performance (Task 427, 2026-12-28)
+
+### Fixed
+- Board cold fold crossed the 10s board-HTTP test client timeout
+  under shared-VM load (measured ~26s in merge v51, 15.5s
+  isolated): every entry re-scanned repeated keys/values and ran
+  all 27 secret shapes over every unique text. Exact-semantics
+  speedups only -- plain-ASCII normalize fast path,
+  necessary-condition shape prefilters, bounded cache of
+  successful scans (failures never cached), cheaper encoded-run
+  bookkeeping, no duplicate base64url variant scan. Differential
+  check against the v51 module: identical verdicts on shape
+  examples, encoded secrets, ledger texts and fuzz mutations;
+  identical board. No check weakened, no timeout raised.
+
 ## Wave 55 — Fuzzing round 16 (Task 424, 2026-12-28)
 
 ### Fixed

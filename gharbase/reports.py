@@ -277,12 +277,22 @@ def _safe_count(value) -> int:
 def _safe_report_text(value, cap: int = 128) -> str:
     if not isinstance(value, str):
         return ""
-    text = "".join(ch for ch in value
-                   if ord(ch) >= 0x20 and not 0xD800 <= ord(ch) <= 0xDFFF)
+    # Fuzz round 17: an absurd cap crashed the slice / unbounded
+    # the text; clamp like the preview safe-text cap.
+    if isinstance(cap, bool) or not isinstance(cap, int):
+        cap = 128
+    cap = max(0, min(cap, 512))
+    text = "".join(ch for ch in value[:4096]
+                   if ord(ch) >= 0x20 and not 0x7F <= ord(ch) <= 0x9F
+                   and not 0xD800 <= ord(ch) <= 0xDFFF)
     return text[:cap]
 
 
 def _section(report: dict, key: str) -> dict:
+    # Fuzz round 17: a non-dict report / absurd key leaked
+    # AttributeError; a missing section reads as zero.
+    if not isinstance(report, dict) or not isinstance(key, str):
+        return {}
     value = report.get(key)
     return value if isinstance(value, dict) else {}
 
@@ -385,8 +395,9 @@ def _validate_retention(retention: int) -> int:
     below 1 instead of guessing what 0 meant."""
     if isinstance(retention, bool) or not isinstance(retention, int) \
             or not 1 <= retention <= 10000:
-        raise ValueError(
-            f"retention must be an int >= 1, got {retention!r}")
+        # Fuzz round 17: repr() of the absurd value made a
+        # surrogate/huge error message.
+        raise ValueError("retention must be an int between 1 and 10000")
     return retention
 
 
@@ -448,8 +459,16 @@ def write_report(reports_dir: Path, report: dict, *,
 def _report_stamp(base: str) -> str:
     """Timestamp portion of a report base name ('' if unparseable).
     Generated stamps (%Y%m%dT%H%M%S.%fZ) sort lexicographically."""
+    # Fuzz round 17: a non-text base leaked AttributeError and any
+    # 4-part name yielded a stamp; only the generated shape counts.
+    if not isinstance(base, str) or len(base) > 128:
+        return ""
     parts = base.split("-", 3)
-    return parts[3] if len(parts) == 4 else ""
+    if len(parts) != 4:
+        return ""
+    stamp = parts[3]
+    return stamp if re.fullmatch(
+        r"[0-9]{8}T[0-9]{6}(\.[0-9]{6})?Z", stamp) else ""
 
 
 def _report_future_dated(base: str, mtime: float) -> bool:
@@ -459,6 +478,11 @@ def _report_future_dated(base: str, mtime: float) -> bool:
     horizon = datetime.now(timezone.utc) + timedelta(days=2)
     stamp = _report_stamp(base)
     if stamp[:8].isdigit() and stamp[:8] > horizon.strftime("%Y%m%d"):
+        return True
+    # Fuzz round 17: an absurd mtime crashed the comparison; an
+    # unprovable mtime sinks like a future-dated plant.
+    if isinstance(mtime, bool) or not isinstance(mtime, (int, float)) \
+            or mtime != mtime or mtime in (float("inf"), float("-inf")):
         return True
     return mtime > horizon.timestamp()
 
@@ -501,7 +525,7 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
     # Audit6 L5: a negative/non-int limit sliced all-but-last.
     if isinstance(limit, bool) or not isinstance(limit, int) \
             or limit < 0:
-        raise ValueError(f"limit must be an int >= 0, got {limit!r}")
+        raise ValueError("limit must be an int >= 0")
     if reports_dir.is_symlink() or not reports_dir.is_dir():
         return []
     out = []
@@ -529,6 +553,8 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
 
 
 def _clean_int(value, *, cap: int = 10 ** 12) -> int | None:
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+        return None  # fuzz round 17: absurd cap crashed the compare
     if isinstance(value, bool) or not isinstance(value, int) \
             or not (0 <= value <= cap):
         return None
@@ -538,8 +564,12 @@ def _clean_int(value, *, cap: int = 10 ** 12) -> int | None:
 def _clean_str(value, *, cap: int = 64) -> str | None:
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > cap:
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
         return None
+    if not isinstance(value, str) or len(value) > cap \
+            or any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F
+                   or 0xD800 <= ord(c) <= 0xDFFF for c in value):
+        return None  # fuzz round 17: surrogate/control stored text
     return value
 
 

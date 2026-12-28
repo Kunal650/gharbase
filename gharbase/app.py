@@ -271,16 +271,22 @@ def _decode_b64_password_header(value) -> str:
     except (binascii.Error, ValueError):
         return ""
     try:
-        return raw.decode("utf-8")
+        decoded = raw.decode("utf-8")
     except UnicodeDecodeError:
         return ""
+    # Fuzz round 17: the header cap allowed ~6k decoded chars, past
+    # the 1024-char password cap every verifier enforces.
+    return decoded if len(decoded) <= 1024 else ""
 
 
 def _public_doc_etag(data: bytes) -> str:
     """Strong ETag for a public doc: quoted SHA-256 of the exact bytes
     served (Audit4 L4). Content-derived, so any regeneration changes
     it and identical bytes keep it across restarts."""
-    return '"' + hashlib.sha256(data).hexdigest() + '"'
+    # Fuzz round 17: a non-bytes doc leaked TypeError from hashlib.
+    if not isinstance(data, (bytes, bytearray)):
+        raise ValueError("public doc etag needs bytes")
+    return '"' + hashlib.sha256(bytes(data)).hexdigest() + '"'
 
 
 def _if_none_match_matches(header_values, etag: str) -> bool:
@@ -291,12 +297,16 @@ def _if_none_match_matches(header_values, etag: str) -> bool:
     # Fuzz11: a bare string is one header value (iterating it would
     # match "*" by accident, char by char); non-string entries and
     # non-list containers simply do not match.
+    # Fuzz round 17: an absurd etag / unbounded header list is a
+    # non-match (full body served), never a wrong 304 or a stall.
+    if not isinstance(etag, str) or not etag or len(etag) > 128:
+        return False
     if isinstance(header_values, str):
         header_values = [header_values]
     if not isinstance(header_values, (list, tuple)):
         return False
-    for value in header_values:
-        if not isinstance(value, str):
+    for value in header_values[:64]:
+        if not isinstance(value, str) or len(value) > 8192:
             continue
         for candidate in value.split(","):
             candidate = candidate.strip()
@@ -6193,19 +6203,26 @@ def _plain_non_negative_int(raw) -> int | None:
 
 
 def _int_query(query: dict, key: str, default: int) -> int:
-    if not isinstance(query, dict):
-        raise _err(400, "validation", f"{key} must be an integer.")
+    # Fuzz round 17: an absurd key interpolated into the error
+    # (surrogate/huge message) and an absurd default returned as-is.
+    label = key if isinstance(key, str) and key and len(key) <= 64 \
+        and all(not 0xD800 <= ord(c) <= 0xDFFF for c in key) else "value"
+    if isinstance(default, bool) or not isinstance(default, int) \
+            or not 0 <= default <= 2 ** 63 - 1:
+        raise _err(400, "validation", f"{label} must be an integer.")
+    if not isinstance(query, dict) or not isinstance(key, str):
+        raise _err(400, "validation", f"{label} must be an integer.")
     values = query.get(key)
     if not values:
         return default
     if not isinstance(values, (list, tuple)):
-        raise _err(400, "validation", f"{key} must be an integer.")
+        raise _err(400, "validation", f"{label} must be an integer.")
     raw = values[0]
     if raw is None:
         return default
     value = _plain_non_negative_int(raw)
     if value is None:
-        raise _err(400, "validation", f"{key} must be an integer.")
+        raise _err(400, "validation", f"{label} must be an integer.")
     return value
 
 

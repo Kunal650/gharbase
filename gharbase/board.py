@@ -337,6 +337,14 @@ def _board_normalize(text: str) -> str:
     if not isinstance(text, str):
         raise ValueError(
             f"board text must be text ({type(text).__name__})")
+    # Task 427 perf: exact fast path. Plain ASCII without any of
+    # the trigger characters (% percent, & entity, \\ escape,
+    # = quoted-printable) is a fixed point of every step below:
+    # unescape/unquote/escape/QP need their trigger, and NFD,
+    # combining-strip, NFKC, invisible-strip and the Devanagari
+    # digit map are all identity on ASCII. Semantics unchanged.
+    if text.isascii() and not any(c in text for c in "%&\\="):
+        return text
     # Fuzz round 16: lone surrogates become U+FFFD so normalised
     # scan text is always UTF-8 encodable.
     out = text.encode("utf-8", errors="replace").decode("utf-8")
@@ -394,14 +402,20 @@ def _encoded_gap_kind(gap: str):
         return None
     if gap in (" ", "\t", "  ", "   ", "    "):
         return "ws"
-    if _QP_GAP_RE.match(gap):
-        return "qp"
-    if _NEWLINE_GAP_RE.match(gap):
-        return "newline"
-    stripped = gap.strip(" ")
-    if stripped in ("-", ".", ",", "|", ":", ";", "_") \
-            and len(gap) <= len(stripped) + 2:
-        return stripped
+    # Task 427 perf: both newline shapes require a newline, and a
+    # space-padded single punctuation mark is at most 3 chars --
+    # skip the regexes/strip when neither can match.
+    if "\n" in gap:
+        if _QP_GAP_RE.match(gap):
+            return "qp"
+        if _NEWLINE_GAP_RE.match(gap):
+            return "newline"
+        return None
+    if len(gap) <= 3:
+        stripped = gap.strip(" ")
+        if stripped in ("-", ".", ",", "|", ":", ";", "_") \
+                and len(gap) <= len(stripped) + 2:
+            return stripped
     return None
 
 
@@ -426,36 +440,48 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
     uniform_len = len(chunks[0][2])
     uniform_strict = True
     irregular_ok = uniform_len >= irregular_min
+    # Task 427 perf: running total of chunk lengths in the open
+    # run, so a run shorter than min_total (most prose runs) is
+    # dropped without joining its chunks first. Same runs yielded.
+    run_total = uniform_len
 
-    def squashed(first: int, last: int):
-        if last < first:
+    def squashed(first: int, last: int, total: int):
+        if last < first or total < min_total:
             return None
-        joined = "".join(c[2] for c in chunks[first:last + 1])
-        return joined if len(joined) >= min_total else None
+        return "".join(c[2] for c in chunks[first:last + 1])
 
     for i in range(1, len(chunks)):
         gap = text[chunks[i - 1][1]:chunks[i][0]]
-        kind = _encoded_gap_kind(gap)
+        # Task 427 perf: inline the common gap shapes; the helper
+        # remains the reference for newline/QP/padded forms.
+        if gap in (" ", "\t", "  ", "   ", "    "):
+            kind = "ws"
+        elif len(gap) == 1 and gap in "-.,|:;_":
+            kind = gap
+        else:
+            kind = _encoded_gap_kind(gap)
         length = len(chunks[i][2])
         can_uniform = uniform_strict and 2 <= uniform_len <= 512 \
             and length <= uniform_len
         can_irregular = irregular_ok and kind in ("newline", "qp") \
             and irregular_min <= length <= 512
         if kind is None or not (can_uniform or can_irregular):
-            run = squashed(start, i - 1)
+            run = squashed(start, i - 1, run_total)
             if run is not None:
                 yield run
             start = i
             uniform_len = length
             uniform_strict = True
             irregular_ok = length >= irregular_min
+            run_total = length
             continue
+        run_total += length
         uniform_strict = uniform_strict and length == uniform_len
         irregular_ok = irregular_ok and kind in ("newline", "qp") \
             and length >= irregular_min
         if length < uniform_len and not irregular_ok:
             # Shorter final chunk of a uniform block: close here.
-            run = squashed(start, i)
+            run = squashed(start, i, run_total)
             if run is not None:
                 yield run
             start = i + 1
@@ -463,8 +489,9 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
                 uniform_len = len(chunks[start][2])
                 uniform_strict = True
                 irregular_ok = uniform_len >= irregular_min
+                run_total = uniform_len
     if start < len(chunks):
-        run = squashed(start, len(chunks) - 1)
+        run = squashed(start, len(chunks) - 1, run_total)
         if run is not None:
             yield run
 
@@ -501,28 +528,37 @@ def _encoded_plain_segments(text: str):
              ("base32", _B32_CHUNK_RE, 32, 4, 8),  # Audit13 L1
              ("hex", _HEX_CHUNK_RE, 40, 4, 2))
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
-        variants = (text, text.translate(_B64URL_TRANSLATE)) \
-            if kind == "base64" else (text,)
+        # Task 427 perf: a squashed run cannot exceed the text, so
+        # short texts cannot reach this spec's minimum. The
+        # base64url variant is byte-identical when the text has no
+        # '-'/'_' to translate -- scanning it again only re-found
+        # the same runs (deduped below anyway).
+        if len(text) < min_total:
+            continue
+        if kind == "base64" and ("-" in text or "_" in text):
+            variants = (text, text.translate(_B64URL_TRANSLATE))
+        else:
+            variants = (text,)
         for variant in variants:
             for squashed in _encoded_runs(
                     variant, chunk_re, min_total, irregular_min):
+                # Task 427 perf: same prose gates via C-level
+                # str predicates (chunks are ASCII alphabets, so
+                # isalpha/isdigit/islower/isupper partition exactly
+                # as the per-char any() scans did).
                 if kind == "base64":
-                    if not (any(c.isdigit() or c in "+/"
-                                for c in squashed)
-                            or (any(c.isupper() for c in squashed)
-                                and any(c.islower()
-                                        for c in squashed))):
-                        continue  # plain lowercase prose words
+                    if squashed.isalpha() and (squashed.islower()
+                                               or squashed.isupper()):
+                        continue  # plain single-case prose words
                 elif kind == "base32":
                     # Audit13 L1 prose gate, mirror of scanner:
                     # decode only digit-bearing or long uppercase
                     # runs; digit-free lowercase is prose-shaped.
-                    if not (any(c in "234567" for c in squashed)
-                            or (len(squashed) >= 40
-                                and squashed.isupper())):
+                    if squashed.isalpha() and not (
+                            len(squashed) >= 40
+                            and squashed.isupper()):
                         continue
-                elif not (any(c.isdigit() for c in squashed)
-                          and any(c.isalpha() for c in squashed)):
+                elif squashed.isalpha() or squashed.isdigit():
                     continue
                 for offset in range(offsets):
                     token = squashed[offset:]
@@ -553,15 +589,104 @@ def _encoded_plain_segments(text: str):
                             else (0,)
                         for at in starts:
                             window = plain[at:at + 4096]
-                            digest = hashlib.sha256(
-                                window.encode()).hexdigest()
-                            if digest in seen:
+                            # Task 427 perf: dedup on the window
+                            # itself instead of a SHA-256 of it.
+                            if window in seen:
                                 continue
-                            seen.add(digest)
+                            seen.add(window)
                             yield kind, window
 
+_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
+
+# Task 427 perf: necessary-condition prefilters parallel to
+# _SECRET_SHAPES. Each entry is None (always run the shape),
+# ("any", substrings) -- at least one literal must appear, every
+# match of that shape contains one -- ("lower", substrings) for
+# case-insensitive shapes, or ("digit",) when every match
+# contains a digit. A shape whose prefilter fails cannot match,
+# so skipping it changes nothing; shapes that pass run exactly
+# as before. If _SECRET_SHAPES ever grows past this table, the
+# extra shapes simply have no prefilter (always run) -- but a
+# shape inserted in the MIDDLE shifts every later prefilter
+# (Task 429 merge bug), so insert its prefilter at the same
+# position; test_board_perf_task427 pins the lengths equal.
+_SHAPE_PREFILTERS = [
+    ("any", ("PRIVATE KEY",)),
+    ("lower", ("age-secret-key-1",)),
+    ("any", ("AKIA", "ASIA")),
+    ("any", ("ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+             "github_pat_")),
+    ("any", ("sk-",)),
+    ("any", ("sk-ant-",)),
+    ("any", ("AIza",)),
+    ("any", ("xox",)),
+    ("any", ("k_live_",)),
+    ("any", ("rzp_",)),
+    ("any", ("glpat-",)),
+    ("any", ("npm_",)),
+    ("any", ("pypi-",)),
+    ("any", ("SG.",)),
+    ("any", (":AA",)),
+    ("any", ("SK",)),
+    # Audit14 L5 shapes (Task 423, merged v52) -- prefilters
+    # added at Task 429 merge so the table stays parallel;
+    # without them every later shape got the wrong prefilter.
+    ("any", ("hf_",)),
+    ("any", ("dop_v1_",)),
+    ("any", ("shpat_",)),
+    ("any", ("gsk_",)),
+    ("any", ("xai-",)),
+    ("any", ("sbp_",)),
+    ("any", ("eyJ",)),
+    ("lower", ("bearer",)),
+    ("lower", ("api", "secret", "client", "password", "passwd",
+               "pwd", "token", "auth", "access", "private")),
+    ("lower", ("api", "secret", "token", "auth", "access",
+               "private", "signing")),
+    ("any", ("://",)),
+    ("digit",),
+    ("digit",),
+    ("digit",),
+    ("any", ("@",)),
+    ("any", ("@",)),
+    ("digit",),
+]
+_DIGIT_RE = re.compile(r"\d")
+
+
+def _shape_may_match(index: int, text: str, lowered,
+                     has_digit) -> bool:
+    if index >= len(_SHAPE_PREFILTERS):
+        return True
+    prefilter = _SHAPE_PREFILTERS[index]
+    if prefilter is None:
+        return True
+    kind = prefilter[0]
+    if kind == "any":
+        return any(part in text for part in prefilter[1])
+    if kind == "lower":
+        return any(part in lowered for part in prefilter[1])
+    return has_digit
+
+
+def _scan_context(text: str):
+    """(lowered, has_digit) for prefilters, computed once."""
+    return text.lower(), _DIGIT_RE.search(text) is not None
+
+
+def _any_shape_matches(text: str) -> bool:
+    lowered, has_digit = _scan_context(text)
+    return any(
+        shape.search(text)
+        for index, shape in enumerate(_SECRET_SHAPES)
+        if _shape_may_match(index, text, lowered, has_digit))
+
+
 def _scan_shapes(text: str, filename: str, where: str) -> None:
-    for shape in _SECRET_SHAPES:
+    lowered, has_digit = _scan_context(text)
+    for index, shape in enumerate(_SECRET_SHAPES):
+        if not _shape_may_match(index, text, lowered, has_digit):
+            continue
         for m in shape.finditer(text):
             digits = re.sub(r"\D", "", m.group(0))
             if len(digits) == 12 and digits.startswith("91"):
@@ -578,8 +703,9 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
                 filename,
                 f"{where}: entry text matches a secret/PII "
                 "shape the tooling scanner blocks")
-    # Base64 of a key shape, one level (Audit8 M7).
-    for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", text):
+    # Base64 of a key shape, one level (Audit8 M7). Task 427:
+    # tokens are >=24 chars, so shorter texts cannot match.
+    for m in _B64_TOKEN_RE.finditer(text) if len(text) >= 24 else ():
         token = m.group(0)
         if len(token) % 4 == 1:
             continue
@@ -590,23 +716,46 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
         except (binascii.Error, UnicodeDecodeError, ValueError):
             continue
         if plain.isprintable() and plain != text:
-            for shape in _SECRET_SHAPES:
-                if shape.search(plain):
-                    raise _corrupt(
-                        filename,
-                        f"{where}: entry text matches a secret/PII "
-                        "shape the tooling scanner blocks")
+            if _any_shape_matches(plain):
+                raise _corrupt(
+                    filename,
+                    f"{where}: entry text matches a secret/PII "
+                    "shape the tooling scanner blocks")
     # Audit10 platform M3 + Audit11 platform M1 + Audit13 L1:
     # wrapped/grouped base64, base32 and hex of a key shape -- mirror of the scanner
     # pass, same printable-segment + shape gate.
     for _kind, plain in _encoded_plain_segments(text):
-        if plain != text:
-            for shape in _SECRET_SHAPES:
-                if shape.search(plain):
-                    raise _corrupt(
-                        filename,
-                        f"{where}: entry text matches a secret/PII "
-                        "shape the tooling scanner blocks")
+        if plain != text and _any_shape_matches(plain):
+            raise _corrupt(
+                filename,
+                f"{where}: entry text matches a secret/PII "
+                "shape the tooling scanner blocks")
+
+# Task 427 perf: _scan_shapes is a pure predicate on the
+# normalised text (filename/where only label the refusal), and a
+# ledger repeats the same keys and many values (boss, category,
+# role, dates) in every entry. Cache successful scans of
+# field-sized texts; failures raise before caching, so a refused
+# text is refused every time. Bounded: cleared when full, never
+# weakened. Concatenations (>1024 chars) are not cached.
+_SCAN_OK_CACHE: set[str] = set()
+_SCAN_OK_CACHE_LOCK = threading.Lock()
+_SCAN_OK_CACHE_MAX = 8192
+
+
+def _scan_normalised_cached(text: str, filename: str,
+                            where: str) -> None:
+    if len(text) <= 1024:
+        with _SCAN_OK_CACHE_LOCK:
+            if text in _SCAN_OK_CACHE:
+                return
+    _scan_shapes(text, filename, where)
+    if len(text) <= 1024:
+        with _SCAN_OK_CACHE_LOCK:
+            if len(_SCAN_OK_CACHE) >= _SCAN_OK_CACHE_MAX:
+                _SCAN_OK_CACHE.clear()
+            _SCAN_OK_CACHE.add(text)
+
 
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
     def walk(value, filename=filename, where=where):
@@ -647,13 +796,14 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
                     filename,
                     f"{where}: entry text field exceeds 1024 chars")
             all_texts.append(text)
-            _scan_shapes(_board_normalize(text), filename, where)
+            _scan_normalised_cached(_board_normalize(text),
+                                    filename, where)
     # Audit8 M7: secret split across fields (brief ends sk-AAAA,
     # reason starts BBBB) -- scan concatenations in entry order
     # and sorted-key order.
-    _scan_shapes(_board_normalize("".join(all_texts)),
-                 filename, where)
-    _scan_shapes(_board_normalize("".join(
+    _scan_normalised_cached(_board_normalize("".join(all_texts)),
+                            filename, where)
+    _scan_normalised_cached(_board_normalize("".join(
         t for k, v in entry.items()
         if k not in ("hash", "prev_hash", "artifact_sha256")
         for t in walk(v))), filename, where)
@@ -662,7 +812,8 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
         if key in ("hash", "prev_hash", "artifact_sha256"):
             continue
         by_key.extend(walk(entry[key]))
-    _scan_shapes(_board_normalize("".join(by_key)), filename, where)
+    _scan_normalised_cached(_board_normalize("".join(by_key)),
+                            filename, where)
 
 
 def _entry_hash(entry: dict) -> str:

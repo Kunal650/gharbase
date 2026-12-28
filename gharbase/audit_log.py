@@ -38,6 +38,7 @@ Honest limits (also in README.md):
 from __future__ import annotations
 
 import hashlib
+import itertools
 import hmac
 import ipaddress
 import json
@@ -139,7 +140,12 @@ _CONTROL_RE = re.compile(
 
 
 def _flatten_controls(value: str) -> str:
-    return _CONTROL_RE.sub(" ", value)
+    # Fuzz round 17: a non-text value leaked TypeError; absurd
+    # shapes flatten to nothing, long text is capped (callers
+    # slice to <=256 anyway).
+    if not isinstance(value, str):
+        return ""
+    return _CONTROL_RE.sub(" ", value[:8192])
 
 MAX_ACTOR_LEN = 128
 MAX_TARGET_LEN = 256
@@ -190,6 +196,8 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
 
 
 def _redact_string(value: str) -> str:
+    if not isinstance(value, str):
+        return ""  # fuzz round 17: absurd shape sanitises empty
     out = _flatten_controls(value[:MAX_STR_LEN])
     for pattern, replacement in _VALUE_PATTERNS:
         out = pattern.sub(replacement, out)
@@ -208,6 +216,13 @@ def _redact_number(value: int | float, key_hint: str = "") -> Any:
     regexes), so a phone/OTP passed as a number was stored verbatim.
     Non-finite floats are redacted too -- NaN/Infinity are not JSON
     and must never reach details_json."""
+    # Fuzz round 17: a bool/non-number or absurd key hint leaked
+    # AttributeError / was kept verbatim.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return REDACTED
+    if not isinstance(key_hint, str):
+        key_hint = ""
+    key_hint = key_hint[:128]
     if isinstance(value, float):
         return value if math.isfinite(value) else REDACTED
     # Fuzz round 4: str() of a >4300-digit int raises ValueError;
@@ -236,12 +251,24 @@ def redact(value: Any, _depth: int = 0, _key_hint: str = "") -> Any:
     too. Depth, list length and string length are capped so a
     caller cannot stuff the log.
     """
-    if _depth > MAX_DETAILS_DEPTH:
+    # Fuzz round 17: an absurd depth/hint crashed the compare or
+    # widened the depth cap; a huge dict materialised every item
+    # before the 50-key cap; str() of a huge int key crashed.
+    if isinstance(_depth, bool) or not isinstance(_depth, int) \
+            or _depth < 0 or _depth > MAX_DETAILS_DEPTH:
         return REDACTED
+    if not isinstance(_key_hint, str):
+        _key_hint = ""
     if isinstance(value, dict):
         out = {}
-        for key, item in list(value.items())[:50]:
-            raw_key = str(key)[:64]
+        for key, item in itertools.islice(value.items(), 50):
+            if isinstance(key, str):
+                raw_key = key[:64]
+            elif isinstance(key, int) and not isinstance(key, bool) \
+                    and key.bit_length() <= 64:
+                raw_key = str(key)
+            else:
+                raw_key = f"<{type(key).__name__}>"
             key_str = _redact_string(raw_key)
             if _SENSITIVE_KEY_RE.search(raw_key):
                 out[key_str] = REDACTED
@@ -257,8 +284,14 @@ def redact(value: Any, _depth: int = 0, _key_hint: str = "") -> Any:
         return value
     if isinstance(value, (int, float)):
         return _redact_number(value, _key_hint)
-    # Anything else: stringify, then scrub like free text.
-    return _redact_string(str(value))
+    if isinstance(value, (bytes, bytearray)):
+        return REDACTED  # str(b"...") scrubbing misses byte secrets
+    # Anything else: stringify bounded, then scrub like free text.
+    try:
+        text = str(value)
+    except Exception:
+        return REDACTED
+    return _redact_string(text[:MAX_STR_LEN])
 
 
 # ---------------------------------------------------------------------------

@@ -272,10 +272,16 @@ synced ledger/board to 313/10,000 with Blocked: 1, Rejected: 22.
 Audit14 Lows 12 were open there; no gate box was ticked.
 Task 425 (Wave 56, uncounted routine merge) merged the Wave 55
 counted branches (Audit14 Lows 12/12 fixed Task 423; fuzzing
-round 16 Task 424) into this canonical v52 tree, appended PASS
+round 16 Task 424) into the canonical v52 tree, appended PASS
 423, 424 (Tasks 421 and 422 uncounted, no PASS entries), and
 synced ledger/board to 315/10,000 with Blocked: 1, Rejected: 22.
-Audit14 is fully fixed here; no gate box is ticked by this merge.
+Audit14 is fully fixed there.
+Task 429 (Wave 57, uncounted routine merge) merged the Wave 56
+counted branches (board cold-fold performance fix Task 427;
+fuzzing round 17 Task 428) into this canonical v53 tree,
+appended PASS 427, 428 (Tasks 425 and 426 uncounted, no PASS
+entries), and synced ledger/board to 317/10,000 with Blocked: 1,
+Rejected: 22. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -364,8 +370,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (315/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 425; Task 100
+- [x] Board block matches the ledger+books (317/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 429; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

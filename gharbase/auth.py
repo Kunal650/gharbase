@@ -175,6 +175,9 @@ _COMMON_PASSWORDS = frozenset({
 })
 
 _PROJECT_WORDS = ("gharbase", "neenvcloud")
+_COMMON_BASES = frozenset(
+    base for entry in _COMMON_PASSWORDS
+    if (base := entry.rstrip("0123456789")))
 
 
 # --------------------------------------------------------------------------
@@ -284,6 +287,13 @@ _HOMOGLYPHS = str.maketrans({
 def _normalize_for_policy(password: str) -> str:
     """NFKC + homoglyph folding so fullwidth/Cyrillic evasions of a
     banned word (``gharb\u0430se12345``) match the plain spelling."""
+    # Fuzz round 17: a non-text/huge value leaked TypeError or did
+    # unbounded normalisation; a surrogate folds to nothing (the
+    # control-format check already refuses it in policy).
+    if not isinstance(password, str) or len(password) > 4096:
+        raise ValueError("password text sahi nahi hai")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in password):
+        return ""
     return unicodedata.normalize("NFKC", password).translate(
         _HOMOGLYPHS).lower()
 
@@ -305,6 +315,10 @@ _LEET_L = {**_LEET, ord("1"): "l", ord("!"): "l", ord("|"): "l"}
 
 
 def _leet_fold(text: str) -> str:
+    if not isinstance(text, str) or len(text) > 4096:
+        raise ValueError("password text sahi nahi hai")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in text):
+        return ""
     return text.translate(_LEET)
 
 
@@ -331,11 +345,17 @@ def _common_password_hit(lowered: str) -> bool:
     trailing digit/symbol tail (``india12345``, ``cricket2026!``).
     Exact-candidate matching only: a real passphrase that merely
     contains such a word among others is not refused by this check."""
+    if not isinstance(lowered, str) or len(lowered) > 4096:
+        raise ValueError("password text sahi nahi hai")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in lowered):
+        return False
     # Audit14 L3: both leet folds -- ``footba11`` only reaches
     # ``football`` when ``1`` folds to ``l``, ``sunsh1ne`` only when
     # it folds to ``i``.
     folds = (lowered, _leet_fold(lowered), lowered.translate(_LEET_L))
-    candidates = set(folds)
+    # Fuzz round 17: an empty candidate matched the empty base of
+    # an all-digit list entry, so "" was a "common password".
+    candidates = {c for c in folds if c}
     # Strip-then-fold as well as fold-then-strip: ``sunsh1ne2026``
     # only reaches ``sunshine`` if the digit tail comes off before
     # the ``1`` folds to ``i``.
@@ -370,8 +390,7 @@ def _common_password_hit(lowered: str) -> bool:
     # Compare tails-stripped candidates against tails-stripped list
     # entries (india123 -> india), so a longer digit tail on the same
     # predictable base does not evade the list.
-    bases = {entry.rstrip("0123456789") for entry in _COMMON_PASSWORDS}
-    return bool(candidates & bases)
+    return bool(candidates & _COMMON_BASES)
 
 
 # Audit12 L5: control/format characters make a password untypeable in
@@ -382,7 +401,9 @@ _FORMAT_ALLOWED = {"\u200c", "\u200d"}
 
 
 def _control_format_problems(password: str) -> list[str]:
-    for ch in password:
+    if not isinstance(password, str):
+        return ["Password sahi nahi hai."]
+    for ch in password[:4096]:
         if ch in _FORMAT_ALLOWED:
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
@@ -395,6 +416,11 @@ def _nfc(password: str) -> str:
     """Audit12 L6: canonical composition for hashing/policy, so the
     visually identical NFC/NFD spellings (café, Devanagari nukta
     forms) are one password across keyboards/devices."""
+    # Fuzz round 17: a non-text/huge/surrogate value leaked
+    # TypeError or normalised to unencodable text.
+    if not isinstance(password, str) or len(password) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in password):
+        raise ValueError("password text sahi nahi hai")
     return unicodedata.normalize("NFC", password)
 
 
@@ -402,6 +428,10 @@ def _low_entropy_problems(password: str) -> list[str]:
     """Audit2 Low 2: reject predictable shapes length alone misses --
     few distinct characters, repeated patterns, keyboard/alphabet
     sequences, mostly-spaces padding."""
+    if not isinstance(password, str):
+        return ["Password sahi nahi hai."]
+    if len(password) > 4096:
+        return ["Password bahut lamba hai."]
     problems = []
     stripped = password.strip()
     non_space = [c for c in password if not c.isspace()]
@@ -446,8 +476,17 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     problems: list[str] = []
     if not isinstance(password, str) or not password:
         return ["Password khaali nahi ho sakta."]
+    if len(password) > 4096:
+        return [f"Password {MAX_PASSWORD_LENGTH} character se "
+                "lamba nahi ho sakta."]
     # Audit12 L6: judge the NFC form that will actually be hashed.
-    password = _nfc(password)
+    # Fuzz round 17: a surrogate password refuses as a problem,
+    # never a crash from the bounded helpers.
+    try:
+        password = _nfc(password)
+    except ValueError:
+        return _control_format_problems(password) or \
+            ["Password sahi nahi hai."]
     problems.extend(_control_format_problems(password))
     if len(password) < MIN_PASSWORD_LENGTH:
         problems.append(
@@ -466,7 +505,7 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     if any(word in v for v in variants
            for word in _PROJECT_WORDS + ("password",)):
         problems.append("Password me project ka naam mat rakho.")
-    if isinstance(email, str) and email:
+    if isinstance(email, str) and email and len(email) <= 320:
         # Fuzz round 5 (Task 317): a non-string email crashed the
         # policy check raw; it simply contributes no local-part.
         local = email.strip().lower().split("@", 1)[0]
@@ -492,8 +531,19 @@ def check_strong_password(password: str) -> list[str]:
     problems: list[str] = []
     if not isinstance(password, str) or not password:
         return ["Admin password khaali nahi ho sakta."]
-    password = _nfc(password)  # Audit12 L6, as in check_password_policy
+    if len(password) > 4096:
+        return [f"Admin password {MAX_PASSWORD_LENGTH} character se "
+                "lamba nahi ho sakta."]
+    try:
+        password = _nfc(password)  # Audit12 L6, as check_password_policy
+    except ValueError:
+        return _control_format_problems(password) or \
+            ["Admin password sahi nahi hai."]
     problems.extend(_control_format_problems(password))
+    if len(password) > MAX_PASSWORD_LENGTH:
+        problems.append(
+            f"Admin password {MAX_PASSWORD_LENGTH} character se "
+            "lamba nahi ho sakta.")
     if len(password) < 12:
         problems.append("Admin password kam se kam 12 character ka rakho.")
     lowered = _normalize_for_policy(password.strip())
@@ -553,7 +603,7 @@ def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
         # Audit12 L6: hash the NFC form; verify_password NFCs too, so
         # NFC/NFD spellings of the same password both log in.
         password_bytes = _nfc(password).encode("utf-8")
-    except UnicodeEncodeError:
+    except (UnicodeEncodeError, ValueError):
         raise PasswordPolicyError(
             ["Password sahi nahi hai."]) from None
     if any(isinstance(v, bool) or not isinstance(v, int)
@@ -654,7 +704,10 @@ def verify_password(password: str, stored: str, *,
     # which every spelling works. A wrong non-NFC guess costs one
     # extra scrypt under the caller's semaphore; that is the price
     # of not locking legacy users out.
-    normalized = _nfc(password)
+    try:
+        normalized = _nfc(password)
+    except ValueError:
+        return False
     if _matches(normalized):
         return True
     if normalized != password:

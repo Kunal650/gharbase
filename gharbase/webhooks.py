@@ -364,8 +364,12 @@ _NAT64_LOCAL_USE_PREFIX = bytes([0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01])
 
 def is_public_ip(value: str) -> bool:
     """True only for a public unicast address (fail closed)."""
+    # Fuzz round 17: str() of an absurd value (huge int digit-limit
+    # crash, int-as-IP nonsense) -- only bounded text is an address.
+    if not isinstance(value, str) or len(value) > 64:
+        return False
     try:
-        ip = ipaddress.ip_address(str(value).strip())
+        ip = ipaddress.ip_address(value.strip())
     except ValueError:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and (
@@ -529,15 +533,29 @@ def default_resolver(host: str) -> list[str]:
 
 def _derive_secret_bytes(server_secret: str, endpoint_id: str,
                          salt: str) -> bytes:
+    # Fuzz round 17: str() of an absurd secret/endpoint/salt derived
+    # a predictable key from nonsense (or crashed on a surrogate);
+    # a poisoned stored row must refuse typed, never sign.
+    for value, cap in ((server_secret, 4096), (endpoint_id, 256),
+                       (salt, 256)):
+        if not isinstance(value, str) or not value \
+                or len(value) > cap \
+                or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+            raise WebhookError("Signing secret sahi nahi hai.")
     return hmac.new(
-        str(server_secret).encode("utf-8"),
+        server_secret.encode("utf-8"),
         f"webhook-signing:v1:{endpoint_id}:{salt}".encode("utf-8"),
         hashlib.sha256).digest()
 
 
 def _secret_display(raw: bytes) -> str:
-    return "whsec_" + base64.urlsafe_b64encode(raw).decode("ascii") \
-        .rstrip("=")
+    # Fuzz round 17: a non-bytes/tiny/huge raw leaked TypeError or
+    # displayed a forgeable secret; mirror the decode-side bounds.
+    if not isinstance(raw, (bytes, bytearray)) \
+            or not MIN_SECRET_BYTES <= len(raw) <= 64:
+        raise WebhookError("Signing secret sahi nahi hai.")
+    return "whsec_" + base64.urlsafe_b64encode(
+        bytes(raw)).decode("ascii").rstrip("=")
 
 
 _SECRET_BODY_RE = re.compile(r"^[A-Za-z0-9_\-]+\Z")
@@ -550,8 +568,9 @@ def _secret_bytes_from_display(display: str) -> Optional[bytes]:
     (empty) and any secret decoding to < MIN_SECRET_BYTES used to be
     accepted, making signatures trivially forgeable; junk characters
     base64 would silently ignore are refused too."""
-    if not isinstance(display, str) or not display.startswith("whsec_"):
-        return None
+    if not isinstance(display, str) or len(display) > 128 \
+            or not display.startswith("whsec_"):
+        return None  # fuzz round 17: unbounded body decode work
     body = display[len("whsec_"):]
     if not _SECRET_BODY_RE.match(body):
         return None
@@ -559,7 +578,7 @@ def _secret_bytes_from_display(display: str) -> Optional[bytes]:
         raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
     except (ValueError, TypeError):
         return None
-    if len(raw) < MIN_SECRET_BYTES:
+    if not MIN_SECRET_BYTES <= len(raw) <= 64:
         return None
     return raw
 
@@ -571,6 +590,7 @@ def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
     # crashed int() raw (or signed a header verify would refuse).
     # Only a real int in the shape verify_signature accepts.
     if raw is None or not isinstance(body, (bytes, bytearray)) \
+            or len(body) > 1024 * 1024 \
             or isinstance(timestamp, bool) \
             or not isinstance(timestamp, int) \
             or not 0 <= timestamp < 10 ** 20:

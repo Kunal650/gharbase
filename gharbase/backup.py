@@ -264,26 +264,33 @@ class UnsafePathError(BackupError):
 
 def _check_safe_relpath(path: str, what: str = "path") -> str:
     """Validate a POSIX-style relative path; return it unchanged or raise."""
-    if not isinstance(path, str) or not path:
-        raise UnsafePathError(f"{what} is empty or not a string: {path!r}")
+    # Fuzz round 17: an absurd what/path interpolated raw into the
+    # error (surrogate/huge message); label + shown path are bounded.
+    if not isinstance(what, str) or not what or len(what) > 64 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in what):
+        what = "path"
+    shown = ascii(path)[:200]
+    if not isinstance(path, str) or not path or len(path) > 4096:
+        raise UnsafePathError(
+            f"{what} is empty, not a string, or too long: {shown}")
     if "\x00" in path:
-        raise UnsafePathError(f"{what} contains a NUL byte: {path!r}")
+        raise UnsafePathError(f"{what} contains a NUL byte: {shown}")
     # Fuzz round 5: C0/C1/DEL controls (newline included) in an
     # archive path forge log/manifest lines on restore; no real
     # backup entry name carries them.
     if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in path):
         raise UnsafePathError(
-            f"{what} contains control characters: {path!r}")
+            f"{what} contains control characters: {shown}")
     if any(0xD800 <= ord(c) <= 0xDFFF for c in path):
         raise UnsafePathError(
-            f"{what} contains a lone surrogate: {path!r}")
+            f"{what} contains a lone surrogate: {shown}")
     if "\\" in path:
-        raise UnsafePathError(f"{what} contains a backslash: {path!r}")
+        raise UnsafePathError(f"{what} contains a backslash: {shown}")
     if path.startswith("/") or PurePosixPath(path).is_absolute():
-        raise UnsafePathError(f"{what} is absolute: {path!r}")
+        raise UnsafePathError(f"{what} is absolute: {shown}")
     # Windows drive letter, e.g. "C:/evil" or "C:evil".
     if len(path) >= 2 and path[1] == ":" and path[0].isalpha():
-        raise UnsafePathError(f"{what} has a drive letter: {path!r}")
+        raise UnsafePathError(f"{what} has a drive letter: {shown}")
     # Audit5 M1: check the RAW segments, not PurePosixPath parts --
     # PurePosixPath normalises "." and empty segments away, so
     # "./config.json", "a//b", "a/./b" and "a/" used to pass here
@@ -294,7 +301,7 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
     if any(part in ("..", ".", "") for part in path.split("/")):
         raise UnsafePathError(
             f"{what} is not a canonical relative path "
-            f"(empty, '.' or '..' segment): {path!r}")
+            f"(empty, '.' or '..' segment): {shown}")
     # Audit8 M2: Windows aliases must never verify as distinct
     # files -- trailing dot/space segments and ADS colons name the
     # same file as the plain spelling on Windows, and reserved
@@ -307,20 +314,25 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
         if part != part.rstrip(". "):
             raise UnsafePathError(
                 f"{what} has a trailing dot/space segment "
-                f"(Windows alias): {path!r}")
+                f"(Windows alias): {shown}")
         stem = unicodedata.normalize("NFC", part).split(".", 1)[0]
         stem = stem.rstrip(". ").casefold()
         if stem in _WINDOWS_RESERVED or (
                 len(stem) == 4 and stem[:3] in ("com", "lpt")
                 and stem[3] in "123456789\u00b9\u00b2\u00b3"):
             raise UnsafePathError(
-                f"{what} uses a Windows reserved name: {path!r}")
+                f"{what} uses a Windows reserved name: {shown}")
     return path
 
 
 def _is_symlink_entry(info: zipfile.ZipInfo) -> bool:
     # Unix file type lives in the high 16 bits of external_attr.
-    return (info.external_attr >> 16) & 0o170000 == 0o120000
+    # Fuzz round 17: an absurd info/attr leaked AttributeError;
+    # unprovable regularity refuses as if it were a symlink.
+    attr = getattr(info, "external_attr", None)
+    if isinstance(attr, bool) or not isinstance(attr, int) or attr < 0:
+        return True
+    return (attr >> 16) & 0o170000 == 0o120000
 
 
 # --------------------------------------------------------------------------
@@ -393,6 +405,12 @@ def _actual_table_names(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def _quoted_ident(name: str) -> str:
+    # Fuzz round 17: a non-text/surrogate/NUL/huge identifier leaked
+    # AttributeError or quoted into unencodable SQL; refuse typed.
+    if not isinstance(name, str) or not name or len(name) > 512 \
+            or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF
+                   for c in name):
+        raise BackupError("database identifier sahi nahi hai")
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -480,6 +498,10 @@ _AUX_DB_SUFFIXES = (".db", ".sqlite3", ".sqlite")
 
 
 def _is_aux_db_name(restore_rel: str) -> bool:
+    # Fuzz round 17: a non-text/surrogate name leaked AttributeError.
+    if not isinstance(restore_rel, str) or len(restore_rel) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
+        return False
     return restore_rel.casefold().endswith(_AUX_DB_SUFFIXES)
 
 
@@ -577,6 +599,8 @@ def _is_utf8_encodable(text: str) -> bool:
     """Audit13 L2: os.walk yields non-UTF-8 filenames with
     surrogateescape; such a name cannot go in the JSON manifest
     or a ZIP arcname (raw UnicodeEncodeError at write time)."""
+    if not isinstance(text, str):
+        return False  # fuzz round 17: absurd shape, not encodable
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -588,10 +612,20 @@ def _recordable_path(rel: str) -> str:
     """Manifest-safe spelling of a skipped path: the exact path
     when UTF-8 encodable, else its surrogateescape bytes shown
     as \\xNN escapes so the skip is recorded, never a crash."""
+    if not isinstance(rel, str):
+        # Fuzz round 17: a non-text path leaked AttributeError.
+        raise BackupError("recordable path sahi nahi hai")
     if _is_utf8_encodable(rel):
         out = rel
     else:
-        out = os.fsencode(rel).decode(
+        # Fuzz round 17: os.fsencode itself crashes on a lone
+        # surrogate outside the surrogateescape range; escape
+        # those first, keep DC80-DCFF byte escapes as before.
+        safe = "".join(
+            c if not 0xD800 <= ord(c) <= 0xDFFF
+            or 0xDC80 <= ord(c) <= 0xDCFF
+            else f"\\u{ord(c):04x}" for c in rel)
+        out = os.fsencode(safe).decode(
             "utf-8", errors="backslashreplace")
     # verify_backup bounds recorded skips at 4096 chars; a deeper
     # path must still record (truncated) rather than fail verify.
