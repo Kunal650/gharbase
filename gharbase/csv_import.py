@@ -145,7 +145,19 @@ def _shown(value: Any, limit: int = 50) -> str:
     Audit3 L5: messages must never echo a whole 10,000-char cell or
     a 100,000-char header back into the preview JSON.
     """
-    text = value if isinstance(value, str) else repr(value)
+    # Fuzz round 18 (Task 432): absurd limit crashed the compare;
+    # repr() of bytes/containers/huge ints echoed nonsense shapes.
+    if isinstance(limit, bool) or not isinstance(limit, int) \
+            or not (10 <= limit <= 200):
+        limit = 50
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, bool) or value is None \
+            or isinstance(value, (int, float)) \
+            and abs(value) < 10 ** 15:
+        text = repr(value)
+    else:
+        text = "<%s>" % type(value).__name__
     if len(text) > limit:
         text = text[:limit - 3] + "..."
     return repr(text)
@@ -168,6 +180,9 @@ def _fatal(code: str, en: str, hi: str, hinglish: str) -> CsvImportError:
 
 
 def _ascii_digits(text: str) -> str:
+    # Fuzz round 18 (Task 432): non-text crashed translate raw.
+    if not isinstance(text, str):
+        raise ValueError("digits must be text")
     return text.translate(_DEVANAGARI_DIGITS)
 
 
@@ -623,6 +638,11 @@ def _normalise_number(value: str, grouped_re: re.Pattern) -> Optional[str]:
     raises a row error instead of guessing (Audit3 L3). Plain
     numbers pass through unchanged for the caller's regex.
     """
+    # Fuzz round 18 (Task 432): non-text value / absurd pattern
+    # crashed raw instead of the caller's row-error path.
+    if not isinstance(value, str) \
+            or not isinstance(grouped_re, re.Pattern):
+        raise ValueError("grouped number must be text")
     if "," in value or " " in value:
         if not grouped_re.match(value):
             return None
@@ -631,20 +651,50 @@ def _normalise_number(value: str, grouped_re: re.Pattern) -> Optional[str]:
 
 
 def _finite_json_float(text: str) -> float:
+    # Fuzz round 18 (Task 432): float() silently accepted
+    # int/bool/bytes shapes a JSON parser never hands it.
+    if not isinstance(text, str) or len(text) > 128:
+        raise ValueError("JSON number must be bounded text")
     value = float(text)
     if not math.isfinite(value):
         raise ValueError("non-finite JSON number")
     return value
 
 
-def _sanitise_json(value: Any) -> Any:
+def _sanitise_json(value: Any, _depth: int = 0) -> Any:
+    """Strict-JSON-safe form; absurd shapes become None.
+
+    Fuzz round 18 (Task 432): unbounded recursion on deep/cyclic
+    poisoned cells raised RecursionError in the export path, and
+    surrogate strings / non-JSON keys survived to crash the
+    strict dump the caller does next."""
+    if _depth > 100:
+        return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
+    if isinstance(value, str):
+        return "".join(
+            "\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
+            for c in value)
     if isinstance(value, dict):
-        return {k: _sanitise_json(v) for k, v in value.items()}
+        out = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                key = str(key) if isinstance(
+                    key, (int, float, bool)) or key is None \
+                    else None
+                if key is None:
+                    continue
+            key = "".join(
+                "\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
+                for c in key)
+            out[key] = _sanitise_json(item, _depth + 1)
+        return out
     if isinstance(value, (list, tuple)):
-        return [_sanitise_json(v) for v in value]
-    return value
+        return [_sanitise_json(v, _depth + 1) for v in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return None
 
 
 def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
@@ -836,10 +886,28 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
 def _row_error(line: int, header: Optional[str],
                column: Optional[str], value: Optional[str],
                en: str, hi: str) -> dict:
-    shown = None if value is None else (
-        value if len(value) <= 50 else value[:47] + "...")
-    return {"row": line, "header": header, "column": column,
-            "value": shown, "message_en": en, "message_hi": hi}
+    # Fuzz round 18 (Task 432): absurd shapes crashed len() raw or
+    # emitted unencodable/non-text fields into the preview JSON.
+    # Legit callers pass surrogate/overlong CSV headers and cells,
+    # so those sanitise (truncate + U+FFFD) instead of raising;
+    # only the internal line/message shape refuses typed.
+    if isinstance(line, bool) or not isinstance(line, int) \
+            or line < 1 \
+            or not isinstance(en, str) or not isinstance(hi, str):
+        raise ValueError("row error fields are invalid")
+
+    def _clean(field):
+        if field is None:
+            return None
+        if not isinstance(field, str):
+            return "<%s>" % type(field).__name__
+        field = "".join(
+            "\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
+            for c in field)
+        return field if len(field) <= 50 else field[:47] + "..."
+    return {"row": line, "header": _clean(header),
+            "column": _clean(column), "value": _clean(value),
+            "message_en": en, "message_hi": hi}
 
 
 # ----------------------------------------------------------------------
@@ -852,6 +920,13 @@ def _sample_value(value: Any, depth: int = 0) -> Any:
     JSON strings likewise (bounded depth/items), so 5 sample
     rows x 64 mapped 10,000-char columns cannot build a
     multi-MB preview response. Import data is untouched."""
+    # Fuzz round 18 (Task 432): absurd depth crashed the compare;
+    # NaN/inf samples emitted invalid JSON downstream.
+    if isinstance(depth, bool) or not isinstance(depth, int) \
+            or not (0 <= depth <= 100):
+        raise ValueError("sample depth is invalid")
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if isinstance(value, str):
         if len(value) > PREVIEW_SAMPLE_CELL_CHARS:
             return value[:PREVIEW_SAMPLE_CELL_CHARS] + "…"

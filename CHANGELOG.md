@@ -22,6 +22,40 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 57 — Fuzzing round 18 (Task 432, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (config secret/validate, CSV
+  number/JSON/sample helpers, storage PDF graph helpers,
+  build_public render inputs, identity sqlite file helpers,
+  backup aux/sqlite classify). Absurd shapes now refuse typed
+  or fail closed: non-text/surrogate/overlong config secrets
+  count as weak and regenerate, absurd config shapes refuse
+  with bounded errors, deep/cyclic poisoned JSON cells sanitise
+  to a bounded strict form instead of recursing, PDF graph
+  helpers refuse non-bytes/absurd bounds, impossible board
+  dates and nonsense totals refuse typed, absurd sqlite paths
+  are a silent no-op instead of creating files named after
+  `str(value)` in the cwd, and backup classify helpers refuse
+  non-text names/paths typed. No check weakened.
+
+## Wave 57 — Audit15 (Task 431, 2026-12-28)
+
+### Security
+- Audit15 recorded in `docs/audits/AUDIT15.md`: Critical 0,
+  High 0, Medium 5, Low 14 = 19 new findings (auth 0/0/2/1,
+  data 0/0/1/6, platform 0/0/2/7) on canonical v52. Findings
+  are open; fixes are Wave 58 work. Fix-first: auth M1
+  (duplicate user-create 409 leaks an open write transaction,
+  login/step-up/MFA/API-key mint 500 until a committing write,
+  cleanup or restart), platform M1/M2 (auxiliary DB landing at
+  canonical `gharbase.db` evades restore revocation;
+  credential-write trigger detection evaded by SQL comments /
+  OR-clause, delete resurrects a live session post-restore),
+  auth M2 (step-up acts outside Audit14 revalidation complete
+  after eviction). Audit14 is fully fixed canonical (Mediums
+  v51, Lows v52).
+
 ## Wave 56 — Fuzzing round 17 (Task 428, 2026-12-28)
 
 ### Fixed

@@ -327,11 +327,13 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
 
 def _is_symlink_entry(info: zipfile.ZipInfo) -> bool:
     # Unix file type lives in the high 16 bits of external_attr.
-    # Fuzz round 17: an absurd info/attr leaked AttributeError;
-    # unprovable regularity refuses as if it were a symlink.
+    # Fuzz rounds 17+18: absurd info/attr shapes leaked raw errors;
+    # unprovable regularity refuses typed (merge v54 union: round 18
+    # BackupError + 32-bit bound kept over round 17 return-True).
     attr = getattr(info, "external_attr", None)
-    if isinstance(attr, bool) or not isinstance(attr, int) or attr < 0:
-        return True
+    if isinstance(attr, bool) or not isinstance(attr, int) \
+            or not (0 <= attr <= 0xFFFFFFFF):
+        raise BackupError("archive entry metadata is invalid")
     return (attr >> 16) & 0o170000 == 0o120000
 
 
@@ -369,6 +371,16 @@ def _open_regular_file(path: Path):
 def _sha256_file(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
+    # Fuzz round 18 (Task 432): absurd paths crashed open() raw
+    # (TypeError/UnicodeEncodeError past the BackupError contract).
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
+    if not isinstance(path, str) or not path or len(path) > 4096:
+        raise BackupError("database path is invalid")
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise BackupError("database path is invalid") from None
     with _open_regular_file(path) as fh:
         while True:
             chunk = fh.read(_CHUNK)
@@ -498,10 +510,12 @@ _AUX_DB_SUFFIXES = (".db", ".sqlite3", ".sqlite")
 
 
 def _is_aux_db_name(restore_rel: str) -> bool:
-    # Fuzz round 17: a non-text/surrogate name leaked AttributeError.
+    # Fuzz rounds 17+18: non-text/surrogate names crashed raw;
+    # refuse typed (merge v54 union: round 18 BackupError kept over
+    # round 17 return-False, round 17 surrogate check kept).
     if not isinstance(restore_rel, str) or len(restore_rel) > 4096 \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
-        return False
+        raise BackupError("restore path is invalid")
     return restore_rel.casefold().endswith(_AUX_DB_SUFFIXES)
 
 
@@ -514,6 +528,16 @@ def _looks_like_sqlite(path: Path) -> bool:
     file means committed rows may live only in the sidecar, so
     that shape must go through the snapshot API (and refuse if
     it cannot), never a plain copy that drops the WAL."""
+    # Fuzz round 18 (Task 432): absurd paths crashed open() raw
+    # (TypeError/UnicodeEncodeError past the BackupError contract).
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
+    if not isinstance(path, str) or not path or len(path) > 4096:
+        raise BackupError("database path is invalid")
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise BackupError("database path is invalid") from None
     with _open_regular_file(path) as fh:
         if fh.read(len(_SQLITE_HEADER)) == _SQLITE_HEADER:
             return True
@@ -600,7 +624,7 @@ def _is_utf8_encodable(text: str) -> bool:
     surrogateescape; such a name cannot go in the JSON manifest
     or a ZIP arcname (raw UnicodeEncodeError at write time)."""
     if not isinstance(text, str):
-        return False  # fuzz round 17: absurd shape, not encodable
+        return False  # fuzz rounds 17+18: absurd shape, not encodable
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:

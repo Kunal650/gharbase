@@ -333,6 +333,11 @@ _ACTIVE_HANDLER_RE = re.compile(
 # browsers and ends a markdown destination, so it is not allowed
 # inside the scheme word and prose stays allowed.
 def _scheme_pattern(word: str) -> str:
+    # Fuzz round 18 (Task 432): absurd words crashed join raw or
+    # built unbounded/surrogate patterns.
+    if not isinstance(word, str) or not word.isascii() \
+            or not word.isalpha() or not (1 <= len(word) <= 32):
+        raise ValidationError("scheme word is invalid")
     return r"[\t\r\n]*".join(word)
 
 
@@ -596,6 +601,10 @@ _PDF_ACTIVE_RE = re.compile(
 # limit -- this scan never decompresses.
 def _pdf_char_pattern(byte: int) -> bytes:
     """One marker byte, literal or as its #XX hex escape."""
+    # Fuzz round 18 (Task 432): absurd bytes crashed format raw.
+    if isinstance(byte, bool) or not isinstance(byte, int) \
+            or not (0 <= byte <= 255):
+        raise ValidationError("pdf marker byte is invalid")
     hexpat = "".join(
         char if char.isdigit() else f"[{char}{char.lower()}]"
         for char in f"{byte:02X}")
@@ -604,6 +613,11 @@ def _pdf_char_pattern(byte: int) -> bytes:
 
 
 def _pdf_word_pattern(word: bytes) -> bytes:
+    # Fuzz round 18 (Task 432): non-bytes/empty/huge words crashed
+    # or built unbounded patterns.
+    if not isinstance(word, (bytes, bytearray)) \
+            or not (1 <= len(word) <= 64):
+        raise ValidationError("pdf marker word is invalid")
     return b"".join(_pdf_char_pattern(byte) for byte in word)
 
 
@@ -737,6 +751,14 @@ def _pdf_dict_span(window: bytes, start: int):
     of judging a prefix (Audit14 data-L1). A dict truncated by
     the window end is not capped: the scan tail re-judges it in
     the next window."""
+    # Fuzz round 18 (Task 432): absurd window/start crashed raw
+    # (negative start indexed from the end).
+    if not isinstance(window, (bytes, bytearray)) \
+            or isinstance(start, bool) \
+            or not isinstance(start, int) \
+            or not (0 <= start <= len(window)):
+        raise ValidationError("pdf dict span is invalid")
+    window = bytes(window)
     limit = min(len(window), start + _PDF_DICT_SPAN_CAP)
     depth = 0
     i = start
@@ -773,6 +795,9 @@ def _pdf_dict_span(window: bytes, start: int):
 
 
 def _pdf_span_has_uri_action(span: bytes) -> bool:
+    if not isinstance(span, (bytes, bytearray)):
+        raise ValidationError("pdf span is invalid")
+    span = bytes(span)
     if _PDF_URI_ACTION_RE.search(span):
         return True
     return b"#" in span and \
@@ -785,6 +810,9 @@ def _pdf_next_refs(span: bytes) -> set:
     the span holds (Audit14 data-L1: the old 1024-byte array cap
     hid a late reference). Inline dict actions in the array are
     judged by the span URI search, not here."""
+    if not isinstance(span, (bytes, bytearray)):
+        raise ValidationError("pdf span is invalid")
+    span = bytes(span)
     refs = set()
     patterns = [_PDF_NEXT_RE]
     if b"#" in span:
@@ -948,6 +976,24 @@ def _pdf_window_openaction(window: bytes):
 
 def _pdf_openaction_reaches(refs, targets, next_edges) -> bool:
     """BFS from OpenAction targets through /Next edges."""
+    # Fuzz round 18 (Task 432): absurd graph shapes crashed raw;
+    # a string edge set iterated characters as object keys.
+    def _keys(value):
+        if not isinstance(value, (set, frozenset, list, tuple)) \
+                or len(value) > 100000 or any(
+                    not isinstance(k, tuple) or len(k) != 2
+                    or any(isinstance(n, bool)
+                           or not isinstance(n, int) or n < 0
+                           for n in k) for k in value):
+            raise ValidationError("pdf action graph is invalid")
+        return set(value)
+    refs = _keys(refs)
+    targets = _keys(targets)
+    if not isinstance(next_edges, dict) or len(next_edges) > 100000:
+        raise ValidationError("pdf action graph is invalid")
+    next_edges = {k: _keys(v) for k, v in
+                  ((_keys([k]).pop(), v)
+                   for k, v in next_edges.items())}
     seen = set()
     stack = list(refs)
     while stack:

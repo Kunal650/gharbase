@@ -62,7 +62,9 @@ class TestAppEtagQuery(unittest.TestCase):
 class TestBackupPathClassify(unittest.TestCase):
     def test_classify_absurd(self):
         for value in (None, 123, True, b"x", ["x"], "\ud800"):
-            self.assertFalse(_is_aux_db_name(value))
+            # merge v54: round 18 typed refusal kept over return-False
+            with self.assertRaises(BackupError):
+                _is_aux_db_name(value)
             self.assertFalse(_is_utf8_encodable(value))
         self.assertTrue(_is_aux_db_name("jobs.db"))
         self.assertTrue(is_secret_restore_path("config.json"))
@@ -91,7 +93,9 @@ class TestBackupPathClassify(unittest.TestCase):
         info.external_attr = 0o120777 << 16
         self.assertTrue(_is_symlink_entry(info))
         for bad in (None, 123, "x", object()):
-            self.assertTrue(_is_symlink_entry(bad))
+            # merge v54: round 18 typed refusal kept over return-True
+            with self.assertRaises(BackupError):
+                _is_symlink_entry(bad)
 
 
 class TestWebhookSecretDerive(unittest.TestCase):

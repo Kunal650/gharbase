@@ -87,13 +87,31 @@ def canonical_ip(value) -> str:
     return str(parsed)
 
 
+def _sqlite_path_text(db_path) -> str | None:
+    """Fuzz round 18 (Task 432): str(db_path) turned None/123/True
+    into real files named "None"/"123"/"True" in the cwd, and a
+    lone-surrogate path crashed os.path.exists raw. Only a
+    non-empty text/PathLike path is a path; anything else is a
+    silent no-op (these helpers are best-effort by design)."""
+    if isinstance(db_path, os.PathLike):
+        db_path = os.fspath(db_path)
+    if not isinstance(db_path, str) or not db_path \
+            or len(db_path) > 4096:
+        return None
+    try:
+        db_path.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return db_path
+
+
 def prepare_private_sqlite(db_path) -> None:
     """Create the DB file at 0600 before sqlite connects (audit M9), so
     WAL sidecars are born private too. Existing files are tightened.
     Best-effort on filesystems without POSIX modes; a missing parent
     directory is left for sqlite to report as before."""
-    path = str(db_path)
-    if path == ":memory:":
+    path = _sqlite_path_text(db_path)
+    if path is None or path == ":memory:":
         return
     try:
         if os.path.exists(path):
@@ -112,8 +130,8 @@ def chmod_sqlite_files(db_path) -> None:
     """Tighten DB + sidecars to 0600 (best-effort). Call after WAL is
     enabled and schema created, to cover sidecars created during init
     on a pre-existing loose-mode database."""
-    path = str(db_path)
-    if path == ":memory:":
+    path = _sqlite_path_text(db_path)
+    if path is None or path == ":memory:":
         return
     for suffix in ("", "-wal", "-shm", "-journal"):
         try:

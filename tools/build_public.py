@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+from datetime import date
 import sys
 import tempfile
 
@@ -58,8 +60,26 @@ def _board_line(c: dict, totals: dict) -> str:
 
 
 def _updated(entries: list[dict]) -> str:
-    return max((str(e.get("date_ist") or "—") for e in entries),
-               default="—")
+    # Fuzz round 18 (Task 432): absurd entries crashed raw, and
+    # int/surrogate/impossible dates rendered as the board date.
+    if not isinstance(entries, list) or any(
+            not isinstance(e, dict) for e in entries):
+        raise chain.ChainError("render inputs malformed")
+    dates = []
+    for entry in entries:
+        value = entry.get("date_ist")
+        if value is None:
+            continue
+        if not isinstance(value, str) \
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise chain.ChainError("render inputs malformed")
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise chain.ChainError(
+                "render inputs malformed") from None
+        dates.append(value)
+    return max(dates, default="—")
 
 
 def _check_render_inputs(entries, tasks, totals) -> None:
@@ -70,6 +90,29 @@ def _check_render_inputs(entries, tasks, totals) -> None:
             or not {"users", "revenue_paise", "cost_paise",
                     "net_paise", "entries"} <= set(totals):
         raise chain.ChainError("render inputs malformed")
+    # Fuzz round 18 (Task 432): absurd task keys/values and
+    # non-integer/negative totals rendered nonsense board numbers.
+    if any(isinstance(k, bool) or not isinstance(k, int)
+           or not (1 <= k <= 10000)
+           or not isinstance(v, ledger_mod.TaskState)
+           for k, v in tasks.items()):
+        raise chain.ChainError("render inputs malformed")
+    for field in ("users", "revenue_paise", "cost_paise", "entries"):
+        value = totals[field]
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (0 <= value <= 10 ** 15):
+            raise chain.ChainError("render inputs malformed")
+    net = totals["net_paise"]
+    if isinstance(net, bool) or not isinstance(net, int) \
+            or not (-(10 ** 15) <= net <= 10 ** 15):
+        raise chain.ChainError("render inputs malformed")
+    head = totals.get("head")
+    if head is not None and (not isinstance(head, str)
+                             or len(head) > 64
+                             or any(0xD800 <= ord(c) <= 0xDFFF
+                                    for c in head)):
+        raise chain.ChainError("render inputs malformed")
+    _updated(entries)  # date shapes refuse here, not mid-render
 
 
 def render_board(entries: list[dict], tasks: dict, totals: dict) -> str:

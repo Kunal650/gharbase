@@ -310,9 +310,16 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
 
 
 def _secret_is_weak(secret: str) -> bool:
-    """Audit7 L3: length-only accepted "a"*32 / 32 spaces."""
-    return (len(secret) < 32 or not secret.strip()
-            or len(set(secret)) < 8)
+    """Audit7 L3: length-only accepted "a"*32 / 32 spaces.
+
+    Fuzz round 18 (Task 432): a non-text / surrogate / absurdly
+    long secret crashed len()/strip() raw or was judged strong;
+    anything that is not a plausible generated secret is weak
+    (the caller regenerates it), never a crash."""
+    if not isinstance(secret, str) or not (32 <= len(secret) <= 4096) \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in secret):
+        return True
+    return (not secret.strip() or len(set(secret)) < 8)
 
 
 def _validate_config_values(config: Config) -> None:
@@ -320,7 +327,28 @@ def _validate_config_values(config: Config) -> None:
 
     Applies to file values AND host/port overrides alike, so a bad
     override cannot smuggle what a bad file cannot."""
+    # Fuzz round 18 (Task 432): absurd shapes (non-Config, missing
+    # data_dir, surrogate/overlong host, truthy-string debug, weak
+    # or non-text secret) validated clean and crashed later; the
+    # host/port error echoes were also unbounded. Typed refusal,
+    # no value echo.
+    if not isinstance(config, Config):
+        raise ConfigError("Config galat hai / invalid config")
+    if isinstance(config.data_dir, str) and config.data_dir:
+        config.data_dir = Path(config.data_dir)
+    if not isinstance(config.data_dir, Path) \
+            or not str(config.data_dir) \
+            or len(str(config.data_dir)) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF
+                   for c in str(config.data_dir)):
+        raise ConfigError("Data dir galat hai / invalid data_dir")
+    if not isinstance(config.debug, bool) \
+            or _secret_is_weak(config.secret):
+        raise ConfigError(
+            "Config galat hai / invalid debug or secret in config")
     if not isinstance(config.host, str) or not config.host.strip() \
+            or len(config.host) > 253 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in config.host) \
             or any(c.isspace() or ord(c) < 32
                    # Fuzz round 5: DEL/C1 controls and zero-width /
                    # bidi spoofing chars are not a host either.
@@ -328,10 +356,10 @@ def _validate_config_values(config: Config) -> None:
                    or c in "/\\\u200b\u200c\u200d\ufeff"
                            "\u202a\u202b\u202c\u202d\u202e"
                    for c in config.host):
-        raise ConfigError(f"Host galat hai / invalid host: {config.host!r}")
+        raise ConfigError("Host galat hai / invalid host")
     if isinstance(config.port, bool) or not isinstance(config.port, int) \
             or not (0 <= config.port <= 65535):
-        raise ConfigError(f"Port galat hai / invalid port: {config.port!r}")
+        raise ConfigError("Port galat hai / invalid port")
     if isinstance(config.max_body_bytes, bool) \
             or not isinstance(config.max_body_bytes, int) \
             or not (1 <= config.max_body_bytes <= MAX_BODY_BYTES_LIMIT):

@@ -13,7 +13,8 @@ round 13 Wave 52 Task 412;
 round 14 Wave 53 Task 416;
 round 15 Wave 54 Task 420;
 round 16 Wave 55 Task 424;
-round 17 Wave 56 Task 428)
+round 17 Wave 56 Task 428;
+round 18 Wave 57 Task 432)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -793,6 +794,12 @@ SEEDS: dict[str, list[bytes]] = {
     "report_render_helpers": [b"ok", b"bad", b"huge", b""],
     "audit_redact_helpers": [b"ok", b"secret", b"deep", b""],
     "auth_policy_helpers": [b"good", b"common", b"huge", b""],
+    "config_secret_validate": [b"ok", b"weak", b"surrogate", b""],
+    "csv_number_json_sample": [b"1,000", b"deep", b"nan", b""],
+    "storage_pdf_graph": [b"openaction", b"uri", b"absurd", b""],
+    "build_public_render": [b"ok", b"bad-date", b"huge", b""],
+    "identity_sqlite_files": [b"ok", b"memory", b"absurd", b""],
+    "backup_aux_sqlite": [b"jobs.db", b"plain", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -4922,9 +4929,14 @@ def _target_backup_path_classify(data: bytes) -> str:
             raise Crash("fold not str")
         folded.encode("utf-8")
     for fn in (is_runtime_restore_path, is_secret_restore_path,
-               _is_aux_db_name, _is_utf8_encodable):
+               _is_utf8_encodable):
         if not isinstance(fn(path), bool):  # never raises
             raise Crash(f"{fn.__name__} not bool")
+    try:  # merge v54: round 18 typed refusal for absurd names
+        if not isinstance(_is_aux_db_name(path), bool):
+            raise Crash("_is_aux_db_name not bool")
+    except BackupError:
+        pass
     try:
         checked = _check_safe_relpath(path, _pick(
             data, ["path", None, 123, "\ud800", "x" * 10000], 1))
@@ -4963,8 +4975,11 @@ def _target_backup_path_classify(data: bytes) -> str:
     if isinstance(info, zipfile.ZipInfo):
         info.external_attr = _pick(
             data, [0, 0o120777 << 16, "x", None, True, 10 ** 30], 4)
-    if not isinstance(_is_symlink_entry(info), bool):  # never raises
-        raise Crash("symlink entry not bool")
+    try:  # merge v54: round 18 typed refusal for absurd info
+        if not isinstance(_is_symlink_entry(info), bool):
+            raise Crash("symlink entry not bool")
+    except BackupError:
+        pass
     if not is_secret_restore_path("config.json") \
             or _quoted_ident("sessions") != '"sessions"':
         raise Crash("legit backup classify refused")
@@ -5181,6 +5196,298 @@ def _target_auth_policy_helpers(data: bytes) -> str:
             or not _common_password_hit("password"):
         raise Crash("legit policy helpers refused")
     return "auth-policy-helpers-ok"
+
+
+def _target_config_secret_validate(data: bytes) -> str:
+    from pathlib import Path as _P
+    from gharbase.config import (Config, ConfigError,
+                                 _secret_is_weak,
+                                 _validate_config_values)
+    strong = "Ab3!xY9zQwErTyUiOpAsDfGhJkLzXcVb"
+    if _secret_is_weak(strong):
+        raise Crash("strong secret judged weak")
+    for value in (None, 123, True, b"x" * 40, ["a"], "", "a" * 32,
+                  " " * 40, "x" * 100000, "\ud800" * 40):
+        if not _secret_is_weak(value):
+            raise Crash("absurd/weak secret accepted")
+    good = Config(data_dir=_P("/tmp"), secret=strong)
+    _validate_config_values(good)
+    bads = [None, "x", 123,
+            Config(data_dir=None, secret=strong),
+            Config(data_dir="", secret=strong),
+            Config(data_dir=_P("/tmp"), host="\ud800", secret=strong),
+            Config(data_dir=_P("/tmp"), host="x" * 1000,
+                   secret=strong),
+            Config(data_dir=_P("/tmp"), host="a b", secret=strong),
+            Config(data_dir=_P("/tmp"), port=10 ** 5000,
+                   secret=strong),
+            Config(data_dir=_P("/tmp"), debug="yes", secret=strong),
+            Config(data_dir=_P("/tmp"), secret=None),
+            Config(data_dir=_P("/tmp"), secret="weak"),
+            Config(data_dir=_P("/tmp"),
+                   request_timeout_seconds=float("inf"),
+                   secret=strong)]
+    for bad in bads:
+        try:
+            _validate_config_values(bad)
+        except ConfigError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 500:
+                raise Crash("config error unbounded")
+        else:
+            raise Crash("absurd config validated")
+    return "config-secret-checked"
+
+
+def _target_csv_number_json_sample(data: bytes) -> str:
+    from gharbase.csv_import import (_GROUPED_INT_RE, _ascii_digits,
+                                     _finite_json_float,
+                                     _normalise_number, _row_error,
+                                     _sample_value, _sanitise_json,
+                                     _shown)
+    if _ascii_digits("१००") != "100":
+        raise Crash("devanagari digits not folded")
+    if _normalise_number("1,00,000", _GROUPED_INT_RE) != "100000":
+        raise Crash("grouped number refused")
+    for value in (None, 123, True, b"1", ["1"]):
+        try:
+            _ascii_digits(value)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd ascii-digits accepted")
+        try:
+            _normalise_number(value, _GROUPED_INT_RE)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd grouped number accepted")
+    try:
+        _normalise_number("1,000", None)
+    except ValueError:
+        pass
+    else:
+        raise Crash("absurd grouping regex accepted")
+    if _finite_json_float("1.5") != 1.5:
+        raise Crash("finite float refused")
+    for value in (None, 123, True, b"1", "nan", "1e999", "x" * 5000):
+        try:
+            _finite_json_float(value)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd finite float accepted")
+    deep = {}
+    node = deep
+    for _ in range(2000):
+        node["a"] = {}
+        node = node["a"]
+    cyclic = []
+    cyclic.append(cyclic)
+    for value in (deep, cyclic, {1: float("nan")},
+                  {"x": float("inf")}, (float("nan"),),
+                  {"\ud800": 1}, {(1, 2): 3}):
+        cleaned = _sanitise_json(value)
+        # Export caller dumps the result strict: it must always be
+        # dumpable, encodable and bounded, never the absurd shape.
+        import json as _json
+        text = _json.dumps(cleaned, ensure_ascii=False,
+                           allow_nan=False)
+        text.encode("utf-8")
+        if len(text) > 10000:
+            raise Crash("sanitised json unbounded")
+    if _sanitise_json({"x": [1, float("nan")]}) != {"x": [1, None]}:
+        raise Crash("legit json sanitise changed")
+    sample = _sample_value({"x": "y" * 5000})
+    if len(sample["x"]) > 201:
+        raise Crash("sample unbounded")
+    for depth in (None, "x", True, -1, 10 ** 20, 1.5):
+        try:
+            _sample_value({"x": 1}, depth=depth)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd sample depth accepted")
+    if _sample_value(float("nan")) is not None:
+        raise Crash("nan sample emitted")
+    for value, limit in ((None, 50), (123, 50), (b"x", 50),
+                         ("x", None), ("x", -1), ("x", True),
+                         ("x", 10 ** 20), ("\ud800", 50)):
+        shown = _shown(value, limit)
+        shown.encode("utf-8")
+        if len(shown) > 60:
+            raise Crash("shown unbounded")
+    row = _row_error(1, "h", "c", "x" * 100, "en", "hi")
+    if len(row["value"]) > 50:
+        raise Crash("row error value unbounded")
+    cleaned = _row_error(1, "\ud800" * 100, 2, b"x", "e", "h")
+    for field in ("header", "column", "value"):
+        cleaned[field].encode("utf-8")
+        if len(cleaned[field]) > 50:
+            raise Crash("row error field unbounded")
+    for args in ((None, None, None, 123, "e", "h"),
+                 ("x", 1, 2, b"x", "e", "h"),
+                 (1, "h", "c", "x", None, None),
+                 (True, "h", "c", "x", "e", "h")):
+        try:
+            _row_error(*args)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd row error accepted")
+    return "csv-number-json-checked"
+
+
+def _target_storage_pdf_graph(data: bytes) -> str:
+    from gharbase.storage import (ValidationError,
+                                  _pdf_char_pattern, _pdf_dict_span,
+                                  _pdf_next_refs,
+                                  _pdf_openaction_reaches,
+                                  _pdf_span_has_uri_action,
+                                  _pdf_word_pattern, _scheme_pattern)
+    if "j" not in _scheme_pattern("javascript"):
+        raise Crash("scheme pattern broken")
+    if _pdf_next_refs(b"<< /Next 1 0 R >>") != {(1, 0)}:
+        raise Crash("next refs broken")
+    if not _pdf_openaction_reaches({(1, 0)}, {(2, 0)},
+                                   {(1, 0): {(2, 0)}}):
+        raise Crash("openaction reach broken")
+    calls = [
+        lambda: _scheme_pattern(None),
+        lambda: _scheme_pattern(123),
+        lambda: _scheme_pattern(""),
+        lambda: _scheme_pattern("x" * 1000),
+        lambda: _scheme_pattern("\ud800"),
+        lambda: _pdf_char_pattern(None),
+        lambda: _pdf_char_pattern("A"),
+        lambda: _pdf_char_pattern(-1),
+        lambda: _pdf_char_pattern(256),
+        lambda: _pdf_char_pattern(True),
+        lambda: _pdf_word_pattern(None),
+        lambda: _pdf_word_pattern("x"),
+        lambda: _pdf_word_pattern(b""),
+        lambda: _pdf_word_pattern(b"x" * 1000),
+        lambda: _pdf_dict_span(None, 0),
+        lambda: _pdf_dict_span("<<>>", 0),
+        lambda: _pdf_dict_span(b"<<>>", None),
+        lambda: _pdf_dict_span(b"<<>>", "x"),
+        lambda: _pdf_dict_span(b"<<>>", -5),
+        lambda: _pdf_dict_span(b"<<>>", True),
+        lambda: _pdf_span_has_uri_action(None),
+        lambda: _pdf_span_has_uri_action("x"),
+        lambda: _pdf_next_refs(None),
+        lambda: _pdf_next_refs("x"),
+        lambda: _pdf_openaction_reaches(None, None, None),
+        lambda: _pdf_openaction_reaches("x", "y", "z"),
+        lambda: _pdf_openaction_reaches({(1, 0)}, {(2, 0)},
+                                        {(1, 0): "x"}),
+    ]
+    for call in calls:
+        try:
+            call()
+        except ValidationError:
+            pass
+        else:
+            raise Crash("absurd pdf helper accepted")
+    span, capped = _pdf_dict_span(b"<< /URI (x) >>", 0)
+    if b"URI" not in span or capped:
+        raise Crash("legit dict span broken")
+    return "pdf-graph-checked"
+
+
+def _target_build_public_render(data: bytes) -> str:
+    import build_public as bp
+    import chain as _chain
+    if bp._updated([{"date_ist": "2026-12-28"}]) != "2026-12-28":
+        raise Crash("updated broken")
+    if bp._pct(1, 2) != "50%":
+        raise Crash("pct broken")
+    for entries in (None, "x", 123, [123], [{"date_ist": 123}],
+                    [{"date_ist": "\ud800"}],
+                    [{"date_ist": "9999-99-99"}],
+                    [{"date_ist": "2026-02-31"}],
+                    [{"date_ist": "x" * 100}]):
+        try:
+            bp._updated(entries)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd updated accepted")
+    totals = {"users": 0, "revenue_paise": 0, "cost_paise": 0,
+              "net_paise": 0, "entries": 0}
+    for entries, tasks, tot in (
+            (None, {}, totals), ([], None, totals),
+            ([], {}, None), ([123], {}, totals),
+            ([], {1: object()}, totals),
+            ([], {}, {**totals, "users": "x"}),
+            ([], {}, {**totals, "users": True}),
+            ([], {}, {**totals, "revenue_paise": -1}),
+            ([], {}, {**totals, "entries": 10 ** 30})):
+        try:
+            bp._check_render_inputs(entries, tasks, tot)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd render inputs accepted")
+    return "build-public-render-checked"
+
+
+def _target_identity_sqlite_files(data: bytes) -> str:
+    from gharbase.identity import (chmod_sqlite_files,
+                                   prepare_private_sqlite)
+    prepare_private_sqlite(":memory:")
+    chmod_sqlite_files(":memory:")
+    for value in (None, 123, True, b"/tmp/x.db", ["x"], "",
+                  "\ud800", "x" * 10000):
+        # Best-effort helpers: absurd shapes are a silent no-op,
+        # never a crash and never a file named after str(value).
+        prepare_private_sqlite(value)
+        chmod_sqlite_files(value)
+    return "identity-sqlite-checked"
+
+
+def _target_backup_aux_sqlite(data: bytes) -> str:
+    from pathlib import Path as _P
+    from gharbase.backup import (BackupError, _is_aux_db_name,
+                                 _is_symlink_entry, _is_utf8_encodable,
+                                 _looks_like_sqlite)
+    if not _is_aux_db_name("jobs.db"):
+        raise Crash("aux db name refused")
+    if _is_aux_db_name("kitab.txt"):
+        raise Crash("plain file judged aux db")
+    for value in (None, 123, True, b"jobs.db", ["jobs.db"]):
+        try:
+            _is_aux_db_name(value)
+        except BackupError:
+            pass
+        else:
+            raise Crash("absurd aux name accepted")
+    for value in (None, 123, True, b"x", ["x"]):
+        if _is_utf8_encodable(value):
+            raise Crash("absurd text judged encodable")
+    if not _is_utf8_encodable("kitab"):
+        raise Crash("legit text judged unencodable")
+    for value in (None, 123, True, ["x"], "\ud800", ""):
+        try:
+            _looks_like_sqlite(value)
+        except BackupError:
+            pass
+        else:
+            raise Crash("absurd sqlite path accepted")
+    try:
+        _looks_like_sqlite(_P("/nonexistent-gharbase-fuzz/x.db"))
+    except BackupError:
+        pass
+    else:
+        raise Crash("missing sqlite path accepted")
+    for info in (None, 123, "x", object()):
+        try:
+            _is_symlink_entry(info)
+        except BackupError:
+            pass
+        else:
+            raise Crash("absurd zip info accepted")
+    return "backup-aux-sqlite-checked"
 
 
 def _build_targets(names):
@@ -5623,6 +5930,24 @@ def _build_targets(names):
     if "auth_policy_helpers" in names:
         targets["auth_policy_helpers"] = (
             _target_auth_policy_helpers, ())
+    if "config_secret_validate" in names:
+        targets["config_secret_validate"] = (
+            _target_config_secret_validate, ())
+    if "csv_number_json_sample" in names:
+        targets["csv_number_json_sample"] = (
+            _target_csv_number_json_sample, ())
+    if "storage_pdf_graph" in names:
+        targets["storage_pdf_graph"] = (
+            _target_storage_pdf_graph, ())
+    if "build_public_render" in names:
+        targets["build_public_render"] = (
+            _target_build_public_render, ())
+    if "identity_sqlite_files" in names:
+        targets["identity_sqlite_files"] = (
+            _target_identity_sqlite_files, ())
+    if "backup_aux_sqlite" in names:
+        targets["backup_aux_sqlite"] = (
+            _target_backup_aux_sqlite, ())
     return targets, closers
 
 
