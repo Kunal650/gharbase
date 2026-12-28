@@ -286,7 +286,11 @@ def _is_patterned_password(text: str) -> bool:
 
     This is still a floor, not a strength meter: a short run
     inside a real passphrase (``sahi-password-123``) passes."""
-    s = "".join(text.casefold().split())
+    # Fuzz round 21 (Task 444): non-text crashed casefold raw;
+    # absurd shapes are judged patterned (weak), never accepted.
+    if not isinstance(text, str):
+        return True
+    s = "".join(text[:16384].casefold().split())
     if len(s) < MIN_PASSWORD_CHARS:
         return False
     # Bounded sample: a megabyte password must not turn the

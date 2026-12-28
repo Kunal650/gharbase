@@ -75,6 +75,17 @@ def _validate_cap(name: str, value: int) -> int:
     return value
 
 
+def _short_repr(value) -> str:
+    """Bounded, encodable repr for refusal messages (fuzz round 21:
+    a 10,000-char topic/event_type echoed whole into the error)."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = f"<{type(value).__name__}>"
+    return text.encode("utf-8", "backslashreplace").decode(
+        "utf-8")[:80]
+
+
 @dataclass(frozen=True)
 class Event:
     id: int
@@ -387,7 +398,7 @@ class EventBus:
         if not isinstance(topic, str) or not _TOPIC_RE.match(topic):
             raise RealtimeError(
                 "topic must match ^[a-z][a-z0-9_.-]{0,127}$ "
-                f"(got {topic!r})"
+                f"(got {_short_repr(topic)})"
             )
         return topic
 
@@ -396,7 +407,20 @@ class EventBus:
                   transform: Optional[Callable[[Event], Optional[Event]]] = None
                   ) -> Subscription:
         self.validate_topic(topic)
-        owner = str(owner_key) if owner_key is not None else None
+        # Fuzz round 21: owner_key was str()-ed blindly -- a list
+        # became its repr as a cap bucket, a surrogate/huge key
+        # polluted counts. Owner keys are short text ids.
+        if owner_key is not None and (
+                not isinstance(owner_key, str)
+                or not owner_key or len(owner_key) > 256):
+            raise RealtimeError("owner_key must be short text")
+        if owner_key is not None:
+            try:
+                owner_key.encode("utf-8")
+            except UnicodeEncodeError:
+                raise RealtimeError(
+                    "owner_key must be short text") from None
+        owner = owner_key
         with self._lock:
             if self._subscriber_count >= self._max_subscribers:
                 raise RealtimeError("subscriber cap reached")
@@ -422,6 +446,15 @@ class EventBus:
         streams end and clients reconnect through the subscribe-time
         permission check under the new rules, instead of streaming on
         under the old ones."""
+        # Fuzz round 21: non-text prefix crashed prefix + "." raw
+        # once any topic existed; absurd prefixes close nothing.
+        if not isinstance(prefix, str) or not prefix \
+                or len(prefix) > 128:
+            return 0
+        try:
+            prefix.encode("utf-8")
+        except UnicodeEncodeError:
+            return 0
         with self._lock:
             targets = [sub for topic, subs in self._topics.items()
                        if topic == prefix or topic.startswith(prefix + ".")
@@ -447,9 +480,14 @@ class EventBus:
 
     def subscriber_count(self, topic: Optional[str] = None,
                          owner_key: Optional[str] = None) -> int:
+        # Fuzz round 21: unhashable topic crashed dict lookup raw.
+        if owner_key is not None and not isinstance(owner_key, str):
+            return 0
+        if topic is not None and not isinstance(topic, str):
+            return 0
         with self._lock:
             if owner_key is not None:
-                return self._owner_counts.get(str(owner_key), 0)
+                return self._owner_counts.get(owner_key, 0)
             if topic is None:
                 return self._subscriber_count
             return len(self._topics.get(topic, ()))
@@ -475,7 +513,8 @@ class EventBus:
         self.validate_topic(topic)
         if not isinstance(event_type, str) \
                 or not _EVENT_TYPE_RE.match(event_type):
-            raise RealtimeError(f"invalid event_type {event_type!r}")
+            raise RealtimeError(
+                f"invalid event_type {_short_repr(event_type)}")
         try:
             encoded = json.dumps(data, ensure_ascii=False,
                                  allow_nan=False)

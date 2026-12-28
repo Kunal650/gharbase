@@ -382,10 +382,15 @@ class SmtpConfig:
 
 
     def __repr__(self) -> str:
-        return (f"SmtpConfig(host={self.host!r}, port={self.port!r}, "
-                f"sender={self.sender!r}, username={self.username!r}, "
-                f"password=<redacted>, use_starttls={self.use_starttls!r}, "
-                f"use_ssl={self.use_ssl!r})")
+        # Fuzz round 21 (Task 444): huge host/sender/username echoed
+        # whole into logs via repr; bound every field.
+        return (f"SmtpConfig(host={self.host!r:.80}, "
+                f"port={self.port!r:.20}, "
+                f"sender={self.sender!r:.80}, "
+                f"username={self.username!r:.80}, "
+                f"password=<redacted>, "
+                f"use_starttls={self.use_starttls!r:.20}, "
+                f"use_ssl={self.use_ssl!r:.20})")
 
     def validate(self) -> None:
         # Fuzz round 9: port="587"/587.5/True, timeout=NaN/-1/inf/str,

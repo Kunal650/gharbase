@@ -7,7 +7,7 @@ Known issues). Versioning rules: see `VERSIONING.md`.
 
 Honesty notes that apply to every entry below:
 
-- Everything so far happened on 2026-12-27/28, in waves of
+- Everything so far happened on 2026-12-27 to 2026-12-29, in waves of
   specialist agent-tasks under boss Muse, who re-ran test suites
   before recording each PASS. The public ledger
   (`public/LEDGER.md`) is the source of truth; this file summarises
@@ -21,6 +21,34 @@ Honesty notes that apply to every entry below:
   applied in Wave 11 Task 83 as the first public-release label;
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
+
+## Wave 60 — Fuzzing round 21 (Task 444, 2026-12-29)
+
+### Fixed
+- Fuzz round 21 (6 new targets: enc_pattern_password,
+  realtime_topic_event, hooks_register_name, jobs_register_name,
+  backup_copy_retention, email_smtp_env_config): typed-error leaks
+  (patterned-password non-text, backup-copy retention/future/
+  symlink/sha absurd shapes, realtime close-prefix/subscriber-count
+  absurd shapes) and nonsense acceptance (absurd owner_key/audit_fn,
+  retention keep=0/-1/True still deleting, unbounded topic/hook/job/
+  event-type error echoes, unbounded SMTP config repr) now refuse
+  typed or fail closed. Legit passwords, topics, hooks, jobs,
+  retention and SMTP config unchanged. No check weakened.
+
+## Wave 60 — Audit16 (Task 443, 2026-12-29)
+
+### Security
+- Audit16 recorded in `docs/audits/AUDIT16.md`: Critical 0,
+  High 0, Medium 6, Low 22 = 28 new findings (auth 0/0/3/4,
+  data 0/0/0/12, platform 0/0/3/6) on canonical v55. Findings
+  are open; fixes are Wave 61 work. Fix-first: platform M1
+  (encrypted restore empties a pre-existing destination on a
+  wrong password), auth M1/M2 (API-key verify write-transaction
+  leak; schedule/job step-up acts outside revalidation),
+  platform M2/M3 (audit redaction and scanner/board miss the
+  product's own `whsec_` / `gb_live_` / `gb_test_` shapes).
+  Audit15 is fully fixed canonical (Mediums v55, Lows v56).
 
 ## Wave 59 — Fuzzing round 20 (Task 440, 2026-12-28)
 

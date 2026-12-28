@@ -489,7 +489,7 @@ class PersistentJobQueue:
         max_retries: int = DEFAULT_MAX_RETRIES,
     ) -> None:
         if not isinstance(name, str) or not _NAME_RE.match(name):
-            raise JobError(f"invalid job name {name!r}")
+            raise JobError(f"invalid job name {name!r:.80}")
         if not callable(func):
             raise JobError("job func must be callable")
         if isinstance(timeout_seconds, bool) \

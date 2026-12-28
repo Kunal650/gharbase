@@ -16,7 +16,8 @@ round 16 Wave 55 Task 424;
 round 17 Wave 56 Task 428;
 round 18 Wave 57 Task 432;
 round 19 Wave 58 Task 436;
-round 20 Wave 59 Task 440)
+round 20 Wave 59 Task 440;
+round 21 Wave 60 Task 444)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -814,6 +815,12 @@ SEEDS: dict[str, list[bytes]] = {
     "jobs_backoff_enqueue_names": [b"ok", b"poisoned", b"huge", b""],
     "table_coerce_decode_helpers": [b"ok", b"absurd", b"huge", b""],
     "identity_canonical_ip": [b"ok", b"mapped", b"zone", b""],
+    "enc_pattern_password": [b"pattern", b"strong", b"absurd", b""],
+    "realtime_topic_event": [b"notes", b"bad-topic", b"huge", b""],
+    "hooks_register_name": [b"ok_hook", b"bad", b"huge", b""],
+    "jobs_register_name": [b"ok_job", b"bad", b"huge", b""],
+    "backup_copy_retention": [b"keep", b"future", b"absurd", b""],
+    "email_smtp_env_config": [b"smtp", b"outbox", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -5863,6 +5870,285 @@ def _target_identity_canonical_ip(data: bytes) -> str:
         if canonical_ip(value) != "":
             raise Crash("ip-shaped garbage kept as bucket")
     return "identity-ip-checked"
+def _bounded_error(exc) -> None:
+    text = str(exc)
+    text.encode("utf-8")
+    if len(text) > 512:
+        raise Crash(f"error message unbounded: {len(text)} chars")
+
+
+def _target_enc_pattern_password(data: bytes) -> str:
+    from gharbase.encrypted_backup import (_check_password_strength,
+                                           _is_patterned_password,
+                                           EncryptedBackupError)
+    values = ["MeriKitab#2026x", "abcdabcdabcd", "1234567890123",
+              None, 123, b"x" * 20, True, "", "x" * 100000,
+              "\ud800" * 20, ["x"], {"x": 1}]
+    value = _pick(data, values, 0)
+    patterned = _is_patterned_password(value)  # never raises
+    if not isinstance(patterned, bool):
+        raise Crash("patterned verdict not bool")
+    if patterned and value == "MeriKitab#2026x":
+        raise Crash("strong password judged patterned")
+    try:
+        _check_password_strength(value)
+        accepted = True
+    except EncryptedBackupError as exc:
+        _bounded_error(exc)
+        accepted = False
+    if accepted and value != "MeriKitab#2026x":
+        raise Crash(f"absurd/weak password accepted: {value!r:.40}")
+    if _is_patterned_password("abcdabcdabcd") is not True or \
+            _is_patterned_password("MeriKitab#2026x") is not False:
+        raise Crash("legit patterned verdict wrong")
+    return "enc-pattern-password-ok"
+
+
+def _target_realtime_topic_event(data: bytes) -> str:
+    from gharbase.realtime import Event, EventBus, RealtimeError, format_sse
+    topics = ["notes", None, 123, "\ud800", "x" * 10000, "",
+              "a/b", ["notes"]]
+    topic = _pick(data, topics, 0)
+    bus = EventBus()
+    try:
+        checked = bus.validate_topic(topic)
+    except RealtimeError as exc:
+        _bounded_error(exc)
+        checked = None
+    if checked is not None and topic != "notes":
+        raise Crash(f"absurd topic accepted: {topic!r:.40}")
+    sub = bus.subscribe("notes")
+    prefixes = ["notes", None, 123, ["x"], "\ud800", "x" * 10000]
+    prefix = _pick(data, prefixes, 1)
+    closed = bus.close_topic_prefix(prefix)  # never raises
+    if not isinstance(closed, int) or closed < 0:
+        raise Crash("close prefix count absurd")
+    if prefix != "notes" and closed:
+        raise Crash("absurd prefix closed subscriptions")
+    counts_topic = _pick(data, topics, 2)
+    count = bus.subscriber_count(topic=counts_topic)  # never raises
+    if not isinstance(count, int) or count < 0:
+        raise Crash("subscriber count absurd")
+    owners = [None, "user-1", 123, ["x"], "\ud800", "x" * 10000]
+    owner = _pick(data, owners, 3)
+    try:
+        other = EventBus().subscribe("notes", owner_key=owner)
+        other.close()
+        owner_ok = True
+    except RealtimeError as exc:
+        _bounded_error(exc)
+        owner_ok = False
+    if owner_ok and owner not in (None, "user-1"):
+        raise Crash(f"absurd owner_key accepted: {owner!r:.40}")
+    event_types = ["message", "bad type!", "x" * 10000, None, 123]
+    event_type = _pick(data, event_types, 4)
+    try:
+        bus.publish("notes", {}, event_type)
+        published = True
+    except RealtimeError as exc:
+        _bounded_error(exc)
+        published = False
+    if published and event_type != "message":
+        raise Crash("absurd event_type published")
+    events = [Event(id=1, topic="notes", type="message", data={},
+                    published_at=0.0),
+              None, 123,
+              Event(id="x", topic=None, type="m", data={},
+                    published_at="y")]
+    event = _pick(data, events, 5)
+    try:
+        frame = format_sse(event)
+    except RealtimeError as exc:
+        _bounded_error(exc)
+        frame = None
+    if frame is not None and not isinstance(event, Event):
+        raise Crash("absurd event formatted")
+    sub.close()
+    if bus.validate_topic("notes") != "notes":
+        raise Crash("legit topic refused")
+    return "realtime-topic-event-ok"
+
+
+def _target_hooks_register_name(data: bytes) -> str:
+    from gharbase.hooks import HookError, HookRegistry
+    names = ["ok_hook", None, 123, "\ud800", "x" * 10000, "",
+             "bad name!", ["ok_hook"]]
+    name = _pick(data, names, 0)
+    events = [None, ["row.created"], ["x" * 10000], "row.created",
+              [123], []]
+    tables = [None, ["notes"], ["x" * 10000], "notes", [123], []]
+    reg = HookRegistry()
+    try:
+        reg.register(name, lambda event: None,
+                     events=_pick(data, events, 1)
+                     if _pick(data, events, 1) is not None
+                     else ("row.created",),
+                     tables=_pick(data, tables, 2))
+        registered = True
+    except HookError as exc:
+        _bounded_error(exc)
+        registered = False
+    if registered and name != "ok_hook":
+        raise Crash(f"absurd hook name registered: {name!r:.40}")
+    audits = [None, lambda entry: None, "x", 123]
+    audit = _pick(data, audits, 3)
+    try:
+        HookRegistry(audit_fn=audit)
+        audit_ok = True
+    except HookError as exc:
+        _bounded_error(exc)
+        audit_ok = False
+    if audit_ok and audit not in (None,) and not callable(audit):
+        raise Crash("absurd audit_fn accepted")
+    legit = HookRegistry()
+    legit.register("ok_hook", lambda event: None)
+    if legit.registered_names() != ["ok_hook"]:
+        raise Crash("legit hook refused")
+    return "hooks-register-name-ok"
+
+
+def _target_jobs_register_name(data: bytes) -> str:
+    from gharbase.jobs import JobError, PersistentJobQueue
+    names = ["ok_job", None, 123, "\ud800", "x" * 10000, "",
+             "bad name!", ["ok_job"]]
+    name = _pick(data, names, 0)
+    timeouts = [5.0, None, "x", float("nan"), float("inf"), -1,
+                10 ** 30, True]
+    retries = [3, None, "x", float("nan"), -1, 10 ** 30, True, 2.5]
+    queue = PersistentJobQueue(":memory:")
+    try:
+        queue.register(name, lambda payload: None,
+                       timeout_seconds=_pick(data, timeouts, 1),
+                       max_retries=_pick(data, retries, 2))
+        registered = True
+    except JobError as exc:
+        _bounded_error(exc)
+        registered = False
+    if registered and name != "ok_job":
+        raise Crash(f"absurd job name registered: {name!r:.40}")
+    queue.register("legit_job", lambda payload: None)
+    if "legit_job" not in queue.registered_names():
+        raise Crash("legit job refused")
+    queue.close()
+    return "jobs-register-name-ok"
+
+
+def _target_backup_copy_retention(data: bytes) -> str:
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.backup_copy import (BackupCopyError, _apply_retention,
+                                      _is_future_dated, _sha256,
+                                      _symlink_component)
+    with _tempfile.TemporaryDirectory() as tmp:
+        dest = _Path(tmp)
+        for stamp in ("20260101T000000.000000Z",
+                      "20260102T000000.000000Z",
+                      "20260103T000000.000000Z"):
+            (dest / f"gharbase-backup-{stamp}.zip").write_bytes(b"x")
+        protect = dest / "gharbase-backup-20260103T000000.000000Z.zip"
+        keeps = [2, 1, 100, None, "x", float("nan"), True, 0, -1,
+                 10 ** 30]
+        keep = _pick(data, keeps, 0)
+        try:
+            pruned = _apply_retention(dest, keep, protect)
+            retained = True
+        except BackupCopyError as exc:
+            _bounded_error(exc)
+            pruned, retained = [], False
+        remaining = sorted(p.name for p in dest.iterdir())
+        if retained and keep not in (1, 2, 100):
+            raise Crash(f"absurd keep honoured: {keep!r}")
+        if retained and len(remaining) != min(keep, 3):
+            raise Crash(f"retention kept {len(remaining)} != {keep}")
+        if not retained and len(remaining) != 3:
+            raise Crash("refused retention still deleted files")
+        absurd = [None, 123, "x", dest, dest / "nope.zip"]
+        entry = _pick(data, absurd, 1)
+        future = _is_future_dated(entry)  # never raises
+        if not isinstance(future, bool):
+            raise Crash("future-dated verdict not bool")
+        if entry is not dest and not (
+                isinstance(entry, _Path) and entry.name == "nope.zip") \
+                and future is not True:
+            raise Crash("absurd entry not left alone")
+        try:
+            link = _symlink_component(entry, include_self=True)
+            link_ok = True
+        except BackupCopyError as exc:
+            _bounded_error(exc)
+            link, link_ok = None, False
+        if link_ok and not isinstance(entry, _Path):
+            raise Crash("absurd symlink path accepted")
+        try:
+            digest = _sha256(entry)
+            hash_ok = True
+        except BackupCopyError as exc:
+            _bounded_error(exc)
+            digest, hash_ok = None, False
+        except OSError:
+            digest, hash_ok = None, False
+        if hash_ok and not isinstance(entry, _Path):
+            raise Crash("absurd sha256 path accepted")
+        if hash_ok and (len(digest) != 64 or any(
+                c not in "0123456789abcdef" for c in digest)):
+            raise Crash("sha256 shape absurd")
+    return "backup-copy-retention-ok"
+
+
+def _target_email_smtp_env_config(data: bytes) -> str:
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.email_otp import (EmailConfigError, SmtpConfig,
+                                   transport_from_env)
+    ports = ["587", "99999", "9" * 5000, "-5", "x", "", " 587 "]
+    hosts = ["mail.example.com", "\ud800", "x" * 10000, "", None]
+    flags = ["1", "0", "maybe", "", None]
+    host = _pick(data, hosts, 0)
+    port = _pick(data, ports, 1)
+    flag = _pick(data, flags, 2)
+    env = {"GHARBASE_EMAIL_TRANSPORT": "smtp",
+           "GHARBASE_SMTP_HOST": host,
+           "GHARBASE_SMTP_PORT": port,
+           "GHARBASE_SMTP_STARTTLS": flag}
+    # None values are dropped like an unset variable would be.
+    env = {k: v for k, v in env.items() if v is not None}
+    with _tempfile.TemporaryDirectory() as tmp:
+        try:
+            transport = transport_from_env(env, _Path(tmp) / "outbox")
+            built = type(transport).__name__
+        except EmailConfigError as exc:
+            _bounded_error(exc)
+            built = None
+    legit_env = (host == "mail.example.com"
+                 and port in ("587", " 587 ", "")
+                 and flag in ("1", "0", "", None))
+    if built is not None and not legit_env:
+        raise Crash(f"absurd smtp env built transport: {built}")
+    timeouts = [15.0, None, "x", float("nan"), float("inf"), -1,
+                10 ** 30, True]
+    usernames = ["", "user", None, 123, "\ud800", "x" * 10000]
+    timeout = _pick(data, timeouts, 3)
+    username = _pick(data, usernames, 4)
+    try:
+        SmtpConfig(host="mail.example.com", port=587,
+                   sender="a@example.com", username=username,
+                   timeout_seconds=timeout).validate()
+        valid = True
+    except EmailConfigError as exc:
+        _bounded_error(exc)
+        valid = False
+    if valid and not (timeout == 15.0 and username in ("", "user")):
+        raise Crash("absurd smtp config validated")
+    SmtpConfig(host="mail.example.com", port=587,
+               sender="a@example.com").validate()
+    shown = repr(SmtpConfig(host="x" * 10000, port=587,
+                            sender="a@example.com",
+                            username="y" * 10000))
+    shown.encode("utf-8")
+    if len(shown) > 512:
+        raise Crash("smtp config repr unbounded")
+    return "email-smtp-env-config-ok"
+
 
 
 def _build_targets(names):
@@ -6359,6 +6645,24 @@ def _build_targets(names):
     if "identity_canonical_ip" in names:
         targets["identity_canonical_ip"] = (
             _target_identity_canonical_ip, ())
+    if "enc_pattern_password" in names:
+        targets["enc_pattern_password"] = (
+            _target_enc_pattern_password, ())
+    if "realtime_topic_event" in names:
+        targets["realtime_topic_event"] = (
+            _target_realtime_topic_event, ())
+    if "hooks_register_name" in names:
+        targets["hooks_register_name"] = (
+            _target_hooks_register_name, ())
+    if "jobs_register_name" in names:
+        targets["jobs_register_name"] = (
+            _target_jobs_register_name, ())
+    if "backup_copy_retention" in names:
+        targets["backup_copy_retention"] = (
+            _target_backup_copy_retention, ())
+    if "email_smtp_env_config" in names:
+        targets["email_smtp_env_config"] = (
+            _target_email_smtp_env_config, ())
     return targets, closers
 
 

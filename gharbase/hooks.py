@@ -153,6 +153,10 @@ class HookRegistry:
         if not isinstance(max_concurrent, int) or isinstance(
                 max_concurrent, bool) or not 1 <= max_concurrent <= 32:
             raise HookError("max_concurrent must be an int in 1..32")
+        # Fuzz round 21 (Task 444): a non-callable audit_fn was
+        # accepted at construction and only failed at dispatch.
+        if audit_fn is not None and not callable(audit_fn):
+            raise HookError("audit_fn must be callable or None")
         self._audit_fn = audit_fn
         self._hooks: dict[str, _Hook] = {}
         self._lock = threading.Lock()
@@ -208,7 +212,7 @@ class HookRegistry:
                  tables: Optional[Sequence[str]] = None,
                  timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
         if not isinstance(name, str) or not _NAME_RE.match(name):
-            raise HookError(f"bad hook name: {name!r}")
+            raise HookError(f"bad hook name: {name!r:.80}")
         if not callable(fn):
             raise HookError(
                 "hook must be a callable registered in code; "
@@ -223,7 +227,8 @@ class HookRegistry:
         if any(not isinstance(e, str) or e not in EVENTS
                for e in events_list):
             raise HookError(
-                f"unknown events: {[e for e in events_list if e not in EVENTS]!r}")
+                "unknown events: "
+                f"{[e for e in events_list if e not in EVENTS]!r:.80}")
         ev = frozenset(events_list)
         tbl = None
         if tables is not None:
@@ -233,7 +238,7 @@ class HookRegistry:
                 raise HookError("tables must be None or non-empty sequence")
             for t in tables_list:
                 if not isinstance(t, str) or not _TABLE_RE.match(t):
-                    raise HookError(f"bad table name: {t!r}")
+                    raise HookError(f"bad table name: {t!r:.80}")
             tbl = frozenset(tables_list)
         # Fuzz round 5 (Task 317): float(10**400) raised raw
         # OverflowError; range-check without converting first

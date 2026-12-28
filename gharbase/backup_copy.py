@@ -51,6 +51,12 @@ def _symlink_component(path: Path, *, include_self: bool) -> Path | None:
     Checking only the final component let ``linkparent/sub`` copy
     through a symlinked parent, against this module's own claim.
     The filesystem root/anchor is not a component."""
+    # Fuzz round 21 (Task 444): absurd path shapes crashed .parts
+    # raw; refuse typed like every other copy refusal.
+    if not isinstance(path, Path):
+        raise BackupCopyError(
+            "Backup raasta sahi nahi hai. Kuch copy nahi hua.",
+            "Backup path must be a filesystem path.")
     parts = path.parts
     current = Path(parts[0]) if parts else Path(".")
     start = 1 if path.is_absolute() else 0
@@ -63,6 +69,11 @@ def _symlink_component(path: Path, *, include_self: bool) -> Path | None:
 
 
 def _sha256(path: Path) -> str:
+    # Fuzz round 21: an int path was read as a raw fd number.
+    if not isinstance(path, Path):
+        raise BackupCopyError(
+            "Backup raasta sahi nahi hai. Kuch copy nahi hua.",
+            "Backup path must be a filesystem path.")
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
@@ -300,6 +311,10 @@ def _is_future_dated(entry: Path) -> bool:
     two days ahead (name stamp or mtime -- clock skew grace) is
     left completely alone: not counted toward ``keep``, never
     pruned by us."""
+    # Fuzz round 21: absurd entries crashed .name raw; anything
+    # unparseable is left completely alone (future-dated verdict).
+    if not isinstance(entry, Path):
+        return True
     horizon = datetime.now(timezone.utc) + timedelta(days=2)
     stamp = _name_stamp(entry.name)
     if stamp[:8].isdigit() and stamp[:8] > horizon.strftime("%Y%m%d"):
@@ -322,6 +337,14 @@ def _apply_retention(dest: Path, keep: int, protect: Path) -> list[str]:
     future-dated files neither count toward ``keep`` nor get
     pruned, so planted 2099 files cannot push the legit newest
     copy out."""
+    # Fuzz round 21: keep=0/-1/True sliced candidates nonsense-
+    # wise and still deleted; validate before touching anything.
+    if not isinstance(dest, Path) or not isinstance(protect, Path) \
+            or isinstance(keep, bool) or not isinstance(keep, int) \
+            or not 1 <= keep <= 100:
+        raise BackupCopyError(
+            "कितनी copies रखनी हैं, वह 1 से 100 के बीच होना चाहिए।",
+            "keep must be between 1 and 100.")
     candidates = []
     for entry in dest.iterdir():
         if entry.is_symlink() or not entry.is_file():
