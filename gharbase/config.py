@@ -85,17 +85,40 @@ class Config:
         }
 
 
-def is_loopback_host(host: str) -> bool:
-    # Fuzz round 5 (Task 317): a non-string host is non-loopback
-    # (safe side), never an AttributeError on the bind path.
+def normalise_loopback_host(host) -> str | None:
+    """Canonical loopback spelling, or None if not loopback.
+
+    Audit14 L4: the ONE loopback normaliser shared by the bind
+    gate (is_loopback_host below), proxy.host_allowed and the
+    app Host/Origin checks -- they used to disagree: "localhost."
+    and expanded "[0:0:...:1]" were allowed as a Host but refused
+    as a loopback bind. Accepts "localhost" with an optional
+    trailing dot (any case), a bracketed or bare loopback IP
+    literal in any spelling (expanded ::1, the whole 127/8), and
+    returns the canonical form ("localhost" / compressed IP).
+    Zone ids ("::1%lo") and IPv4-mapped forms are NOT loopback
+    here (fail closed; the peer check folds mapped forms itself).
+    A non-string is non-loopback, never an AttributeError
+    (fuzz round 5, Task 317)."""
     if not isinstance(host, str):
-        return False
-    if host.lower() == "localhost":
-        return True
+        return None
+    text = host.strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    if text.lower().rstrip(".") == "localhost" \
+            and text.count(".") <= 1:
+        return "localhost"
+    if "%" in text:
+        return None
     try:
-        return ipaddress.ip_address(host).is_loopback
+        parsed = ipaddress.ip_address(text)
     except ValueError:
-        return False  # unknown hostname is treated as non-loopback (safe side)
+        return None  # unknown hostname: non-loopback (safe side)
+    return str(parsed) if parsed.is_loopback else None
+
+
+def is_loopback_host(host: str) -> bool:
+    return normalise_loopback_host(host) is not None
 
 
 def validate_bind(config: Config, *, has_strong_admin: bool = False) -> None:

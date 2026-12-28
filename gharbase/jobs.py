@@ -111,6 +111,24 @@ def _canonical_db_path(db_path: str) -> str:
     ``<alias>.lock`` and bypassed the single-owner lock entirely.
     (Hardlink aliases still spell two realpaths -- documented
     residual; symlink aliases, the reported finding, are closed.)"""
+    # Fuzz round 16 (Task 424): absurd paths refuse typed --
+    # empty used to canonicalise to the cwd, bytes returned a
+    # bytes path that broke the lock/registry keying, and a
+    # surrogate path raised raw UnicodeEncodeError.
+    # Merge v52 fix: shipped callers pass pathlib.Path; accept
+    # os.PathLike (str-valued) while bytes/absurd still refuse.
+    if isinstance(db_path, os.PathLike):
+        db_path = os.fspath(db_path)
+    if not isinstance(db_path, str) or not db_path \
+            or len(db_path) > 4096 or "\x00" in db_path:
+        raise JobError(
+            f"jobs database path is invalid "
+            f"({type(db_path).__name__})")
+    try:
+        db_path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise JobError("jobs database path is not encodable") \
+            from None
     if db_path == ":memory:":
         return db_path
     return os.path.realpath(os.path.abspath(db_path))
@@ -268,8 +286,10 @@ def _safe_error_text(exc: BaseException) -> str:
     wedging that job in ``running`` and aborting the batch. Lone
     surrogates become U+FFFD; an exception whose __str__ itself
     raises records a placeholder instead of propagating."""
+    if not isinstance(exc, BaseException):
+        return "UnknownError: <unprintable exception>"
     try:
-        message = str(exc)
+        message = str(exc)[:2000]
     except BaseException:
         message = "<unprintable exception>"
     text = f"{type(exc).__name__}: {message}"

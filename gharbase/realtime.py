@@ -58,6 +58,18 @@ class RealtimeError(ValueError):
     """Raised for invalid topics/payloads or exceeded caps."""
 
 
+def _validate_cap(name: str, value: int) -> int:
+    """Audit14 L1: caps are ints >= 1, nothing else. NaN passed the
+    old ``< 1`` check (every NaN comparison is False) and silently
+    unbounded the queue/payload cap; float caps (2.5 subscribers)
+    and bool/str shapes likewise refuse typed instead of
+    half-working or crashing raw."""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 1:
+        raise RealtimeError(f"{name} must be an int >= 1")
+    return value
+
+
 @dataclass(frozen=True)
 class Event:
     id: int
@@ -107,15 +119,27 @@ class _FrozenList(list):
     sort = _immutable
 
 
-def _freeze_payload(value: Any) -> Any:
+_MAX_FREEZE_DEPTH = 200
+
+
+def _freeze_payload(value: Any, _depth: int = 0) -> Any:
     """Deep-freeze a JSON-decoded payload in place-shaped copies:
     containers become _FrozenDict/_FrozenList, scalars (incl.
-    the wide strings that dominate payload size) are shared."""
+    the wide strings that dominate payload size) are shared.
+
+    Fuzz round 16 (Task 424): absurdly deep/cyclic payloads
+    refuse typed (RealtimeError) at a depth cap instead of raw
+    RecursionError; publish() already turns that into its stub
+    fallback."""
+    if _depth > _MAX_FREEZE_DEPTH:
+        raise RealtimeError("payload nested too deep")
     if isinstance(value, dict):
         return _FrozenDict(
-            (key, _freeze_payload(item)) for key, item in value.items())
+            (key, _freeze_payload(item, _depth + 1))
+            for key, item in value.items())
     if isinstance(value, list):
-        return _FrozenList(_freeze_payload(item) for item in value)
+        return _FrozenList(
+            _freeze_payload(item, _depth + 1) for item in value)
     return value
 
 
@@ -166,7 +190,8 @@ class Subscription:
         # Per-subscriber filter/redaction, applied at publish time in
         # the publisher's thread. Must be fast and never block.
         self.transform = transform
-        self._queue: "queue.Queue[Event]" = queue.Queue(maxsize=max_queue)
+        self._queue: "queue.Queue[Event]" = queue.Queue(
+            maxsize=_validate_cap("max_queue", max_queue))
         self._closed = threading.Event()
         self.dropped_reason: Optional[str] = None
 
@@ -328,14 +353,17 @@ class EventBus:
         max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
         clock=time.time,
     ) -> None:
-        if (max_queue < 1 or max_subscribers < 1 or max_topics < 1
-                or max_subscribers_per_user < 1):
-            raise RealtimeError("caps must be >= 1")
-        self._max_queue = max_queue
-        self._max_subscribers = max_subscribers
-        self._max_subscribers_per_user = max_subscribers_per_user
-        self._max_topics = max_topics
-        self._max_payload_bytes = max_payload_bytes
+        # Audit14 L1: every cap (max_payload_bytes included -- it
+        # was not checked at all) is a finite int >= 1; NaN/inf/
+        # float/bool/str refuse typed. See _validate_cap.
+        self._max_queue = _validate_cap("max_queue", max_queue)
+        self._max_subscribers = _validate_cap(
+            "max_subscribers", max_subscribers)
+        self._max_subscribers_per_user = _validate_cap(
+            "max_subscribers_per_user", max_subscribers_per_user)
+        self._max_topics = _validate_cap("max_topics", max_topics)
+        self._max_payload_bytes = _validate_cap(
+            "max_payload_bytes", max_payload_bytes)
         self._clock = clock
         self._lock = threading.Lock()
         self._topics: dict[str, set[Subscription]] = {}

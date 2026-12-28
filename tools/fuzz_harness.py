@@ -11,7 +11,8 @@ round 11 Wave 49 Task 393;
 round 12 Wave 51 Task 407;
 round 13 Wave 52 Task 412;
 round 14 Wave 53 Task 416;
-round 15 Wave 54 Task 420)
+round 15 Wave 54 Task 420;
+round 16 Wave 55 Task 424)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -779,6 +780,12 @@ SEEDS: dict[str, list[bytes]] = {
     "webhook_json_safe": [b"ok", b"deep", b"surrogate", b""],
     "email_address_validate": [b"ok", b"bad", b"huge", b""],
     "backup_copy_names": [b"ok", b"bad", b"future", b""],
+    "storage_active_scan": [b"clean", b"script", b"huge-ref", b""],
+    "webhook_stored_lists": [b"ok", b"poisoned", b"huge", b""],
+    "board_normalize_scan": [b"clean", b"encoded", b"gap", b""],
+    "realtime_freeze": [b"ok", b"deep", b"mutate", b""],
+    "jobs_path_error": [b"ok", b"memory", b"bad-path", b""],
+    "chain_anchor_render": [b"ok", b"bad-hash", b"escape", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -4541,6 +4548,282 @@ def _target_backup_copy_names(data: bytes) -> str:
     return "backup-copy-names-ok"
 
 
+def _target_storage_active_scan(data: bytes) -> str:
+    from gharbase.storage import (ValidationError, _formula_has_active,
+                                  _field_instruction_has_active,
+                                  _html_decode_for_scan,
+                                  _ooxml_xml_has_active, _tag_end,
+                                  _text_has_active, _xml_unescape_value)
+    texts = ["kitab saaf hai", "<script>x</script>",
+             "&#" + "9" * 5000 + ";", "&#x" + "f" * 5000 + ";",
+             None, 123, b"x", True, ["x"], "\ud800",
+             "<a href='javascript:x'>y</a>", "DDEAUTO x"]
+    text = texts[data[0] % len(texts)] if data else texts[0]
+    for fn in (_xml_unescape_value, _html_decode_for_scan):
+        try:
+            out = fn(text)
+            out.encode("utf-8")
+        except ValidationError:
+            out = None
+        if out is not None and not isinstance(text, str):
+            raise Crash("absurd scan text decoded")
+    for fn in (_text_has_active, _field_instruction_has_active,
+               _formula_has_active, _ooxml_xml_has_active):
+        active = fn(text)
+        if not isinstance(active, bool):
+            raise Crash("active scan not bool")
+        if not isinstance(text, str) and not active:
+            raise Crash("absurd scan text judged clean")
+    if _text_has_active("<script>x</script>") is not True:
+        raise Crash("script tag missed")
+    if _text_has_active("kitab saaf hai") is not False:
+        raise Crash("clean text flagged")
+    bounds = [(0, 4), (None, 4), (0, None), (-5, 4), (0, -1),
+              (10 ** 20, 4), (0, 10 ** 20), (True, 4), (1.5, 4),
+              (4, 0)]
+    start, limit = bounds[data[1] % len(bounds)] if len(data) > 1 \
+        else bounds[0]
+    try:
+        end = _tag_end("abc>", start, limit)
+    except ValidationError:
+        end = None
+    if end is not None and not (0 <= end <= 4):
+        raise Crash(f"tag end out of bounds: {end}")
+    return "active-scan-checked"
+
+
+def _target_webhook_stored_lists(data: bytes) -> str:
+    import re as _re
+    from gharbase.webhooks import (MAX_ATTEMPTS, WebhookError,
+                                   _clean_str_list, _hidden_field_set,
+                                   _safe_attempts, _safe_iso,
+                                   _stored_str_list)
+    hidden_values = [None, ["secret_col"], "secret_col", 123,
+                     ["a", 1], {"a": 1}, ["\ud800"],
+                     ["x" * 5000], ["f%d" % i for i in range(1000)]]
+    hidden = hidden_values[data[0] % len(hidden_values)] if data \
+        else hidden_values[1]
+    fields = _hidden_field_set(hidden)
+    if hidden == ["secret_col"] and fields != {"secret_col"}:
+        raise Crash("legit hidden field lost")
+    if hidden not in (None, ["secret_col"]) and fields != {"*"}:
+        raise Crash(f"absurd hidden fields accepted: {fields!r:.60}")
+    stamps = [0, 1700000000, None, "x", True, float("nan"),
+              float("inf"), 10 ** 400, -10 ** 10, 4102444801]
+    stamp = stamps[data[1] % len(stamps)] if len(data) > 1 else 0
+    rendered = _safe_iso(stamp)
+    if rendered is not None and stamp not in (0, 1700000000):
+        raise Crash("absurd stored epoch rendered")
+    pattern = _re.compile(r"^[a-z]+$")
+    for cap in (3, None, "x", -1, True, float("nan")):
+        try:
+            cleaned = _clean_str_list(["a"], what="Events",
+                                      pattern=pattern, cap=cap)
+        except WebhookError:
+            cleaned = None
+        if cleaned is not None and cap != 3:
+            raise Crash("absurd clean-list cap accepted")
+        try:
+            stored = _stored_str_list('["a"]', cap=cap)
+        except WebhookError:
+            stored = None
+        if stored is not None and cap != 3:
+            raise Crash("absurd stored-list cap accepted")
+    for raw in ('["a"]', '["\\ud800"]', '["' + "x" * 5000 + '"]',
+                None, 123, '"a"', '["a",1]'):
+        stored = _stored_str_list(raw, cap=3)
+        if stored is not None and raw != '["a"]':
+            raise Crash("absurd stored list accepted")
+    rows = [{"attempts": 3}, {"attempts": "3"}, {"attempts": -5},
+            {"attempts": 10 ** 100}, {"attempts": float("nan")},
+            {"attempts": True}, {"attempts": 1.9}, None, {}]
+    row = rows[data[2] % len(rows)] if len(data) > 2 else rows[0]
+    attempts = _safe_attempts(row)
+    if row == {"attempts": 3} and attempts != 3:
+        raise Crash("legit attempts lost")
+    if row not in ({"attempts": 3}, {"attempts": -5}) \
+            and attempts != MAX_ATTEMPTS:
+        raise Crash(f"poisoned attempts not spent: {attempts}")
+    if not (0 <= attempts <= MAX_ATTEMPTS):
+        raise Crash("attempts out of bounds")
+    return "stored-lists-checked"
+
+
+def _target_board_normalize_scan(data: bytes) -> str:
+    from gharbase.board import (BoardSourceError, _board_normalize,
+                                _canonical, _check_date,
+                                _encoded_gap_kind, _md_escape,
+                                _strict_loads)
+    texts = ["kitab", "%73%65%63%72%65%74", "&#115;ecret",
+             None, 123, b"x", True, ["x"], "\ud800"]
+    text = texts[data[0] % len(texts)] if data else texts[0]
+    try:
+        normalized = _board_normalize(text)
+        normalized.encode("utf-8")
+    except (ValueError, BoardSourceError):
+        normalized = None
+    if normalized is not None and not isinstance(text, str):
+        raise Crash("absurd board text normalized")
+    if _board_normalize("%73ecret") != "secret":
+        raise Crash("encoded board text not decoded")
+    for gap in (" ", "-", None, 123, b"-", " " * 5000):
+        kind = _encoded_gap_kind(gap)
+        if kind is not None and gap not in (" ", "-"):
+            raise Crash("absurd gap kind accepted")
+    entries = [{"a": 1}, None, "x", {1: "x"},
+               {"a": float("nan")}, {"a": "\ud800"},
+               {"a": 10 ** 5000}, {"a": b"x"}]
+    entry = entries[data[1] % len(entries)] if len(data) > 1 \
+        else entries[0]
+    try:
+        canon = _canonical(entry)
+        canon.encode("utf-8")
+    except (ValueError, BoardSourceError):
+        canon = None
+    if canon is not None and entry != {"a": 1}:
+        raise Crash("absurd board entry canonicalised")
+    for line in ('{"a": 1}', None, 123, b'{"a": 1}',
+                 '{"a": NaN}', '{"a": 1, "a": 2}'):
+        try:
+            parsed = _strict_loads(line)
+        except ValueError:
+            parsed = None
+        if parsed is not None and line != '{"a": 1}':
+            raise Crash("absurd board JSON accepted")
+    for value in ("2026-12-28", "9999-12-31", None, 123,
+                  "2026-02-30"):
+        try:
+            checked = _check_date(value, "f.json", "entry 1")
+        except BoardSourceError:
+            checked = None
+        if checked is not None and value != "2026-12-28":
+            raise Crash("absurd board date accepted")
+    for value in (None, "a|b", 123, b"x", ["x"], {"a": 1},
+                  10 ** 5000, "\ud800"):
+        escaped = _md_escape(value)
+        escaped.encode("utf-8")
+        if value in (b"x", ["x"], {"a": 1}) and escaped != "—":
+            raise Crash("absurd md value stringified")
+    return "board-normalize-checked"
+
+
+def _target_realtime_freeze(data: bytes) -> str:
+    from gharbase.realtime import RealtimeError, _freeze_payload
+    deep = {}
+    cursor = deep
+    for _ in range(5000):
+        cursor["a"] = {}
+        cursor = cursor["a"]
+    values = [{"a": [1, {"b": 2}]}, [1, [2]], None, 123, "x",
+              deep, {"a": deep}]
+    value = values[data[0] % len(values)] if data else values[0]
+    try:
+        frozen = _freeze_payload(value)
+    except RealtimeError:
+        frozen = None
+    if frozen is not None and value in (deep, {"a": deep}):
+        raise Crash("absurd deep payload frozen")
+    frozen = _freeze_payload({"a": [1, 2]})
+    for mutate in (lambda: frozen.__setitem__("b", 1),
+                   lambda: frozen.update({"b": 1}),
+                   lambda: frozen["a"].append(3),
+                   lambda: frozen["a"].__iadd__([3])):
+        try:
+            mutate()
+        except TypeError:
+            pass
+        else:
+            raise Crash("frozen payload mutated")
+    if frozen != {"a": [1, 2]}:
+        raise Crash("frozen payload changed")
+    return "freeze-checked"
+
+
+def _target_jobs_path_error(data: bytes) -> str:
+    from gharbase.jobs import (JobError, _canonical_db_path,
+                               _safe_error_text,
+                               _zombie_registry_for)
+    paths = [":memory:", "jobs.db", None, 123, b"jobs.db", "",
+             "\ud800.db", "x" * 5000, True, ["x"], "a\x00b.db"]
+    path = paths[data[0] % len(paths)] if data else paths[1]
+    try:
+        canon = _canonical_db_path(path)
+        canon.encode("utf-8")
+    except JobError:
+        canon = None
+    if canon is not None and path not in (":memory:", "jobs.db"):
+        raise Crash("absurd jobs path canonicalised")
+    if _canonical_db_path(":memory:") != ":memory:":
+        raise Crash("memory path changed")
+    try:
+        registry = _zombie_registry_for(path)
+    except JobError:
+        registry = None
+    if registry is not None and path not in (":memory:", "jobs.db"):
+        raise Crash("absurd zombie registry opened")
+    class _BadStr(Exception):
+        def __str__(self):
+            raise RuntimeError("no")
+    for exc in (RuntimeError("x"), RuntimeError("\ud800"),
+                _BadStr(), None, 123, "x",
+                RuntimeError("x" * 100000)):
+        text = _safe_error_text(exc)
+        text.encode("utf-8")
+        if len(text) > 500:
+            raise Crash("error text unbounded")
+        if exc in (None, 123, "x") and "unprintable" not in text:
+            raise Crash("absurd error value rendered")
+    return "jobs-path-checked"
+
+
+def _target_chain_anchor_render(data: bytes) -> str:
+    import chain as _chain
+    entry_sets = [[], [{"hash": "a" * 64}], None, "x", [123],
+                  [{"hash": 123}], [{"hash": "\ud800"}],
+                  [{"hash": "x" * 5000}], [{"no": 1}]]
+    entries = entry_sets[data[0] % len(entry_sets)] if data \
+        else entry_sets[0]
+    try:
+        anchor = _chain.head_anchor(entries)
+    except _chain.ChainError:
+        anchor = None
+    if anchor is not None and entries not in entry_sets[:2]:
+        raise Crash("absurd anchor accepted")
+    chain_sets = [{"ledger": []}, None, [], {123: []},
+                  {"x": None}, {"\ud800": []},
+                  {"x": [{"hash": "\ud800"}]},
+                  {"ledger": [{"hash": "a" * 64}]}]
+    chains = chain_sets[data[1] % len(chain_sets)] \
+        if len(data) > 1 else chain_sets[0]
+    try:
+        rendered = _chain.render_anchors(chains)
+        rendered.encode("utf-8")
+    except _chain.ChainError:
+        rendered = None
+    if rendered is not None and chains not in (chain_sets[0],
+                                               chain_sets[-1]):
+        raise Crash("absurd anchors rendered")
+    for value in (None, "a|b", 123, b"x", ["x"], 10 ** 5000,
+                  "\ud800", "`code`"):
+        for fn in (_chain.md_escape, _chain.md_code_escape):
+            escaped = fn(value)
+            escaped.encode("utf-8")
+            if value in (b"x", ["x"]) and escaped != "—":
+                raise Crash("absurd chain md value stringified")
+    good = _chain.render_anchors({"ledger": []})
+    _chain.check_anchors(good, {"ledger": []})
+    for text, check in ((None, {}), ("{}", None),
+                        ('{"format": true}', {"ledger": []}),
+                        ('{"format": 1}', {123: []})):
+        try:
+            _chain.check_anchors(text, check)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd anchor check accepted")
+    return "anchor-render-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -4948,6 +5231,22 @@ def _build_targets(names):
         targets["email_address_validate"] = (_target_email_address_validate, ())
     if "backup_copy_names" in names:
         targets["backup_copy_names"] = (_target_backup_copy_names, ())
+    if "storage_active_scan" in names:
+        targets["storage_active_scan"] = (
+            _target_storage_active_scan, ())
+    if "webhook_stored_lists" in names:
+        targets["webhook_stored_lists"] = (
+            _target_webhook_stored_lists, ())
+    if "board_normalize_scan" in names:
+        targets["board_normalize_scan"] = (
+            _target_board_normalize_scan, ())
+    if "realtime_freeze" in names:
+        targets["realtime_freeze"] = (_target_realtime_freeze, ())
+    if "jobs_path_error" in names:
+        targets["jobs_path_error"] = (_target_jobs_path_error, ())
+    if "chain_anchor_render" in names:
+        targets["chain_anchor_render"] = (
+            _target_chain_anchor_render, ())
     return targets, closers
 
 

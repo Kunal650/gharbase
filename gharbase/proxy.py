@@ -59,6 +59,7 @@ from __future__ import annotations
 import ipaddress
 import re
 
+from .config import normalise_loopback_host
 from .identity import canonical_ip
 
 LOOPBACK_HOSTNAMES = ("127.0.0.1", "localhost", "::1")
@@ -213,7 +214,10 @@ def host_allowed(host_header: str, allowed_hosts: tuple[str, ...]) -> bool:
     hostname, port = split_host_port(host_header)
     if hostname is None:
         return False
-    if hostname in LOOPBACK_HOSTNAMES:
+    # Audit14 L4: shared loopback normaliser (config.py) -- the
+    # same judgement as the bind gate, incl. localhost. and
+    # expanded ::1 spellings split_host_port canonicalises.
+    if normalise_loopback_host(hostname) is not None:
         return True
     if isinstance(allowed_hosts, str):
         allowed_hosts = (allowed_hosts,)
@@ -278,6 +282,12 @@ def resolve_client_ip(peer_ip: str, headers, *,
         return canonical_ip(peer_ip)
     parsed = []
     for entry in entries:
+        if "%" in entry:
+            # Audit14 L4: a zone id (fe80::1%eth0) is interface
+            # spelling, not client identity -- returned verbatim
+            # it split throttle buckets per zone spelling.
+            # Distrust the whole header, like any malformed entry.
+            return canonical_ip(peer_ip)
         try:
             # Audit6 L11: fold IPv4-mapped forms so one client
             # cannot split throttle/rate buckets by spelling.
@@ -315,7 +325,6 @@ def validate_proxy_settings(*, trusted_proxy: bool, allowed_hosts,
     ``allow_unsafe_proxy_bind`` (CLI ``--allow-unsafe-proxy-bind``),
     accepting the firewall responsibility in writing on every start.
     """
-    from .config import is_loopback_host
     # Fuzz round 15: absurd flag/host/cert shapes refuse typed at
     # startup instead of truthiness-accepting "yes"/1/None.
     if not isinstance(trusted_proxy, bool) \
@@ -326,7 +335,7 @@ def validate_proxy_settings(*, trusted_proxy: bool, allowed_hosts,
         raise ProxyConfigError(
             "Proxy settings sahi nahi hain. Refusing absurd "
             "proxy settings.")
-    if trusted_proxy and not is_loopback_host(host) \
+    if trusted_proxy and normalise_loopback_host(host) is None \
             and not allow_unsafe_proxy_bind:
         raise ProxyConfigError(
             "Trusted-proxy mode ke saath bind sirf 127.0.0.1 (loopback) "

@@ -386,10 +386,31 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
     tasks: dict[int, TaskState] = {}
     by_id: dict[str, dict] = {}
     category_passed = {c: 0 for c in CATEGORY_BUDGETS}
+    prev_date: str | None = None
     for entry in entries:
         _validate_fields(entry)
+        # Audit14 L3: date_ist never goes backwards (same rule as
+        # tools/decisions.py) and attempt never regresses per
+        # task. ASSIGNED attempt=5 followed by PASS attempt=1
+        # dated 2020 folded clean and inflated the first-attempt
+        # pass rate to 1.0; both shapes now refuse. The shipped
+        # 652-entry ledger is monotonic in both (verified).
+        if prev_date is not None and entry["date_ist"] < prev_date:
+            raise LedgerError(
+                f"{entry['entry_id']}: date_ist "
+                f"{entry['date_ist']} goes backwards "
+                f"(previous entry {prev_date}) — ledger dates "
+                "never regress (Audit14 L3)")
+        prev_date = entry["date_ist"]
         task = tasks.setdefault(entry["task_id"], TaskState(entry["task_id"]))
         event = entry["event"]
+        if task.history and entry["attempt"] < task.attempt:
+            raise LedgerError(
+                f"task {task.task_id}: attempt "
+                f"{entry['attempt']} goes backwards (already at "
+                f"attempt {task.attempt}) — attempt regression "
+                "would inflate the first-attempt pass rate "
+                "(Audit14 L3)")
         task.history.append(entry["entry_id"])
         task.attempt = max(task.attempt, entry["attempt"])
         task.last_date = entry["date_ist"]

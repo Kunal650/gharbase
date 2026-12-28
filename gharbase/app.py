@@ -109,6 +109,7 @@ import hmac
 import errno
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -152,7 +153,7 @@ from .csv_import import (MAX_IMPORT_BYTES, CsvImportError,
                          preview_csv)
 from .csv_export import export_columns, render_csv
 from .config import (Config, is_loopback_host, load_or_create_config,
-                     validate_bind)
+                     normalise_loopback_host, validate_bind)
 from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
                        KeyNotLive, MEMBER_MAX_RATE_LIMIT_PER_MINUTE,
                        MEMBER_MAX_TTL_SECONDS, ScopeDenied,
@@ -720,6 +721,24 @@ class GharBaseApp:
                  public_dir: str | Path | None = None,
                  email_env: dict | None = None,
                  webhook_transport=None, webhook_resolver=None):
+        # Audit14 L1: SSE timing/cap knobs refuse typed BEFORE any
+        # file or socket is touched. NaN passed the old ``<= 0``
+        # check and silently disabled the revocation re-check
+        # (monotonic() >= NaN is always False); inf parked it
+        # forever; a float/NaN per-user cap unbounded the bus.
+        for _name, _value in (
+                ("heartbeat_seconds", heartbeat_seconds),
+                ("sse_reauthorize_seconds", sse_reauthorize_seconds)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value) or _value <= 0:
+                raise ValueError(
+                    f"{_name} must be a finite number > 0")
+        if isinstance(sse_max_subscribers_per_user, bool) \
+                or not isinstance(sse_max_subscribers_per_user, int) \
+                or sse_max_subscribers_per_user < 1:
+            raise ValueError(
+                "sse_max_subscribers_per_user must be an int >= 1")
         # Task 34 gate first: unsafe proxy settings refuse before any
         # file or socket is touched.
         self.allowed_hosts = validate_proxy_settings(
@@ -754,10 +773,6 @@ class GharBaseApp:
         self.backups_dir = self.data_dir / "backups"
         self.backups_dir.mkdir(parents=True, exist_ok=True)
         self.reports_dir = self.data_dir / "reports"
-        if sse_reauthorize_seconds <= 0:
-            raise ValueError("sse_reauthorize_seconds must be > 0")
-        if sse_max_subscribers_per_user < 1:
-            raise ValueError("sse_max_subscribers_per_user must be >= 1")
         self.heartbeat_seconds = heartbeat_seconds
         self.sse_reauthorize_seconds = sse_reauthorize_seconds
         self.sse_max_subscribers_per_user = sse_max_subscribers_per_user
@@ -3150,13 +3165,16 @@ def _make_handler(app: GharBaseApp):
                                "Host header is not an allowed host.")
                 return
             if is_loopback_host(cfg.host):
-                if hostname not in ("127.0.0.1", "localhost", "::1"):
+                # Audit14 L4: one shared loopback normaliser, so
+                # localhost. / expanded ::1 / 127.0.0.2 spellings
+                # judge identically here, in proxy.host_allowed
+                # and in the bind gate.
+                if normalise_loopback_host(hostname) is None:
                     raise _err(403, "host_not_allowed",
                                "Host header is not a loopback name.")
             elif cfg.host not in ("0.0.0.0", "::") and \
-                    hostname not in (split_host_port(cfg.host)[0],
-                                     "127.0.0.1",
-                                     "localhost", "::1"):
+                    hostname != split_host_port(cfg.host)[0] and \
+                    normalise_loopback_host(hostname) is None:
                 raise _err(403, "host_not_allowed",
                            "Host header does not match this server.")
 
@@ -3179,8 +3197,8 @@ def _make_handler(app: GharBaseApp):
                     or origin_host is None or origin_host != host_name \
                     or not port_ok:
                 raise _err(403, "csrf", "Cross-origin request refused.")
-            if self._via_trusted_proxy() and host_name not in \
-                    ("127.0.0.1", "localhost", "::1"):
+            if self._via_trusted_proxy() and \
+                    normalise_loopback_host(host_name) is None:
                 # Arrived through the TLS proxy for the public domain:
                 # the browser side must be HTTPS, and the proxy's own
                 # X-Forwarded-Proto (when sent) must agree.
@@ -5117,7 +5135,12 @@ def _make_handler(app: GharBaseApp):
                         # totals stay in the audit log / admin
                         # force path. effects_published/truncated
                         # must not oracle other owners either.
-                        if user.get("role") == "admin":
+                        # Audit14 L1: judge the ACTOR, not the
+                        # account role -- an admin-owned write-only
+                        # API key is a member actor (admin only with
+                        # an admin scope for this table) and must not
+                        # inherit the owner's exact totals.
+                        if actor.is_admin:
                             visible_effects = effects
                             children_nullified = sum(
                                 e.get("count", 1) for e in effects)

@@ -114,6 +114,7 @@ import ssl
 import threading
 import time
 import uuid
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -222,15 +223,66 @@ def _hidden_field_set(value) -> set:
     fail closed to {"*"} -- id only, never the hidden value."""
     if value is None:
         return set()
-    if isinstance(value, (str, bytes)):
+    if isinstance(value, (str, bytes, dict)):
         return {"*"}
+    # Fuzz round 16 (Task 424): bounded, encodable field names
+    # only -- an unbounded/surrogate hidden set is poisoned input,
+    # fail closed to {"*"} instead of honouring it.
     try:
-        items = set(value)
-    except TypeError:
-        return {"*"}
-    if not all(isinstance(item, str) for item in items):
+        items = set()
+        for item in value:
+            if len(items) > 256 or not isinstance(item, str) \
+                    or not item or len(item) > 128:
+                return {"*"}
+            item.encode("utf-8")
+            items.add(item)
+    except (TypeError, UnicodeEncodeError):
         return {"*"}
     return items
+
+def _parse_retry_after(raw, now: float) -> Optional[float]:
+    """Retry-After seconds, clamped to [0, 3600], or None.
+
+    Audit14 L2: RFC 9110 allows delay-seconds OR an HTTP-date;
+    only the numeric form was parsed, so a receiver asking
+    "retry after Wed, 01 Jan 2031 ..." was retried on plain
+    backoff (~33s). Both forms now clamp identically; a past
+    date yields 0, so the caller's backoff floor still applies
+    (retry soon, never instantly/never negative)."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        value = float(raw)
+        return min(3600.0, max(0.0, value)) \
+            if math.isfinite(value) else None
+    if not isinstance(raw, str) or len(raw) > 200:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        value = None
+    if value is not None:
+        return min(3600.0, max(0.0, value)) \
+            if math.isfinite(value) else None
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:  # HTTP-date is GMT; naive means UTC
+        when = when.replace(tzinfo=timezone.utc)
+    try:
+        delta = when.timestamp() - now
+    except (OverflowError, OSError, ValueError):
+        return None
+    if not math.isfinite(delta):
+        return None
+    return min(3600.0, max(0.0, delta))
+
 
 class WebhookError(Exception):
     """Refused/invalid webhook operation. ``code`` maps to HTTP."""
@@ -907,8 +959,12 @@ def _safe_iso(value) -> str | None:
     """ISO rendering that never raises on a poisoned stored value
     (Audit8 L5): non-number / NaN / out-of-range reads as None, so
     the admin can still list deliveries to inspect or clean up."""
+    # Fuzz round 16: bound before converting -- a huge stored int
+    # raised raw OverflowError from isfinite/fromtimestamp.
     if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value):
+            or not (0 <= value <= 4102444800):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
         return None
     try:
         return _iso(value)
@@ -916,8 +972,18 @@ def _safe_iso(value) -> str | None:
         return None
 
 
+def _valid_cap(cap) -> bool:
+    return isinstance(cap, int) and not isinstance(cap, bool) \
+        and 0 <= cap <= 10000
+
+
 def _clean_str_list(value, *, what: str, pattern: re.Pattern,
                     cap: int) -> list[str]:
+    # Fuzz round 16: absurd cap/pattern/what refuse typed, never
+    # raw TypeError or a bool/NaN cap silently passing.
+    if not _valid_cap(cap) or not isinstance(what, str) \
+            or not hasattr(pattern, "match"):
+        raise WebhookError("List sahi nahi hai.")
     if value is None:
         return []
     if not isinstance(value, (list, tuple)) or len(value) > cap:
@@ -943,6 +1009,8 @@ def _stored_str_list(raw, *, cap: int, pattern=None,
     caller must isolate that endpoint/delivery instead of crashing
     (or, worse, substring-matching events against a stored string).
     """
+    if not _valid_cap(cap):
+        return None
     if isinstance(raw, (str, bytes)) and len(raw) > 64 * 1024:
         return None
     try:
@@ -952,7 +1020,13 @@ def _stored_str_list(raw, *, cap: int, pattern=None,
     if not isinstance(value, list) or len(value) > cap:
         return None
     for item in value:
-        if not isinstance(item, str):
+        # Fuzz round 16: surrogate/overlong stored items are
+        # poisoned even with no pattern to catch them.
+        if not isinstance(item, str) or len(item) > 512:
+            return None
+        try:
+            item.encode("utf-8")
+        except UnicodeEncodeError:
             return None
         if allowed is not None and item not in allowed:
             return None
@@ -964,10 +1038,18 @@ def _stored_str_list(raw, *, cap: int, pattern=None,
 def _safe_attempts(row) -> int:
     """Stored attempts as an int; poisoned values count as spent
     (Audit5 L2) so the delivery dies instead of crashing _finish."""
+    # Fuzz round 16: only a sane stored int counts; bool/float/
+    # text/huge values are poisoned and count as spent, never
+    # honoured (a huge attempts value wedged retry arithmetic).
     try:
-        return max(0, int(row["attempts"]))
-    except (TypeError, ValueError, KeyError, IndexError):
+        attempts = row["attempts"]
+    except (TypeError, KeyError, IndexError):
         return MAX_ATTEMPTS
+    if isinstance(attempts, bool) or not isinstance(attempts, int):
+        return MAX_ATTEMPTS
+    if attempts < 0:
+        return 0
+    return min(attempts, MAX_ATTEMPTS)
 
 
 class WebhookService:
@@ -1623,11 +1705,21 @@ class WebhookService:
                 "event_id": event_id}
 
     def enqueue_test(self, endpoint_id: str, actor: str = "") -> str:
-        """Queue a webhook.test ping (no row data at all)."""
+        """Queue a webhook.test ping (no row data at all).
+
+        Audit14 L2: a DISABLED endpoint refuses typed here, at
+        enqueue time. It used to queue happily, deliver_one then
+        refused webhook_disabled, and the re-enable narrowing
+        silently dropped the pending ping -- the admin was told
+        "queued" for a ping that could never arrive."""
         self._require_enabled()
         now = self._clock()
         with self._lock:
             row = self._get_row(endpoint_id)
+            if not row["enabled"]:
+                raise WebhookError(
+                    "Ye webhook band hai; pehle chalu karo.",
+                    code="webhook_disabled")
             delivery_id = self._enqueue(
                 row, event_id=uuid.uuid4().hex, event=TEST_EVENT,
                 table="", now=now,
@@ -2085,12 +2177,8 @@ class WebhookService:
             error = f"http_{status_code}"
             raw_retry = (response.headers or {}).get("retry-after")
             if status_code in (429, 503) and raw_retry:
-                try:
-                    parsed_retry = float(raw_retry)
-                    retry_after = min(3600.0, max(0.0, parsed_retry)) \
-                        if math.isfinite(parsed_retry) else None
-                except (TypeError, ValueError):
-                    retry_after = None
+                # Audit14 L2: delay-seconds AND HTTP-date forms.
+                retry_after = _parse_retry_after(raw_retry, now)
         except WebhookError as exc:
             error = exc.code
         except WebhookTransportError as exc:

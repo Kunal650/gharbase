@@ -22,6 +22,90 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 55 — Fuzzing round 16 (Task 424, 2026-12-28)
+
+### Fixed
+- Six new seeded fuzz targets (storage active-scan helpers,
+  webhook stored lists/attempts, board normalize/canonical,
+  realtime payload freeze, jobs path/error text, chain anchor
+  render). Absurd shapes now refuse typed or fail closed: a
+  5000-digit decimal character reference no longer crashes the
+  upload active scan, non-text scan input is judged active,
+  poisoned webhook attempts/hidden fields/stored lists count as
+  spent or fail closed to id-only, board canonical/normalize
+  refuse non-encodable shapes, deep realtime payloads refuse
+  typed, empty/bytes/surrogate jobs paths refuse instead of
+  canonicalising to the cwd, and anchor heads/chain names must
+  be valid hex/names. No check weakened.
+
+## Wave 55 — Audit14 AUTH Lows (Task 423, 2026-12-28)
+
+### Fixed
+- Audit14 AUTH Lows 3/3 fixed: (L1) delete-effects
+  counts now judge `actor.is_admin`, not the account role, so an
+  admin-owned write-only API key gets only visible-children counts
+  (admin session / admin-scoped key keep exact totals); (L2)
+  `change_password` refuses new == current (NFC-compared) with a
+  typed `PasswordPolicyError` before any revocation, so sessions
+  and API keys survive the refusal; (L3) password policy deny
+  checks run against alnum-only folded variants with `1`/`!`/`|`
+  folded as both `i` and `l` (plus `2`/`6`/`9` leet), refusing
+  separator/leet evasions of common/project/admin words and the
+  email local-part in both member and strong policies, while real
+  passphrases containing those words among others still pass.
+  Regression suite `tests/test_audit14_auth_lows_task423.py` (6
+  tests). No check weakened.
+
+## Wave 55 — Audit14 data Lows (Task 423, 2026-12-28)
+
+### Fixed
+- Audit14 data Lows L1–L4 (recorded on v48, before the Audit13
+  Lows branch landed, so the headline shapes were already closed
+  in canonical; residual evasions confirmed on v50 are fixed):
+  L1 PDF /OpenAction URI — comments now parse as token
+  separators, hex-escaped /OpenAction and /Next names are
+  followed, long object-dict gaps and /Next arrays past 1024
+  bytes are judged, and an OpenAction-reachable action dict
+  padded past the 16 KiB span cap (or behind a separator gap
+  over 4 KiB) is refused fail-closed; plain page destinations,
+  GoTo dicts, click-only URI links and unreachable large dicts
+  stay allowed. L2 text active content — tab/CR/LF inside an
+  href or markdown scheme (literal or entity-encoded) is
+  refused; the tag scan now decodes/compacts before its
+  fast-path checks, and marquee onstart/onfinish/onbounce are
+  pinned under the generic on* handler rule; legit text and
+  markdown still pass. L3 reference picker limit+selected pin
+  and L4 export total recount were already fixed by Task 411
+  (pin inside the limit, skip_total export paging) and are now
+  pinned by regression tests, including picker visibility and a
+  one-COUNT export proof. No check weakened; trade: a legitimate
+  OpenAction/Next action dict over 16 KiB, or behind a separator
+  gap over 4 KiB, is refused.
+
+## Wave 55 — Audit14 platform Lows (Task 423, 2026-12-28)
+
+### Fixed
+- Audit14 platform Lows 5/5 fixed:
+  realtime/SSE caps and timing knobs refuse NaN/inf/float/bool
+  typed (EventBus incl. max_payload_bytes, Subscription,
+  app heartbeat/reauthorize/per-user cap, before disk is
+  touched); webhook test ping to a disabled endpoint refuses
+  `webhook_disabled` at enqueue instead of queueing then
+  silently dropping, and Retry-After HTTP-date form is parsed
+  and clamped like delay-seconds (past date keeps the backoff
+  floor); ledger fold (tools + runtime board) refuses per-task
+  attempt regression and global date_ist regression — the
+  shipped 652-entry ledger still verifies/checks clean
+  (311/10,000, 0 users, ₹0/₹0); one shared loopback normaliser
+  (localhost., expanded ::1, 127/8) for bind gate, Host and
+  Origin checks, and XFF zone ids distrust the whole header;
+  scanner + board gain Hugging Face / DigitalOcean / Shopify /
+  Groq / xAI / Supabase token shapes at realistic lengths.
+  Regression suite `tests/test_audit14_platform_lows_task423.py`
+  (19 tests) plus related realtime/webhook/ledger/board/proxy/
+  scanner suites green; scanner `--no-exemptions` clean on
+  changed files. No check weakened, no income claim.
+
 ## Wave 54 — Fuzzing round 15 (Task 420, 2026-12-28)
 
 ### Fixed
@@ -49,7 +133,7 @@ Honesty notes that apply to every entry below:
   scrub/restore with zero-live-rows verification; auxiliary SQLite
   DBs snapshotted via backup API (WAL no longer silently lost);
   scanner/board quoted-key/XML/:= credential assignments caught.
-  Audit14 Lows 12 still open.
+  Audit14 Lows 12 fixed in Wave 55 (Task 423).
 
 ## Wave 53 — Audit14 (Task 415, 2026-12-28)
 

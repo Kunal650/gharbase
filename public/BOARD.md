@@ -1,11 +1,11 @@
 # Honest Board — 10,000 Agents, Ek Cloud (GharBase)
 
-**313 / 10,000 tasks passed (3.13%) · 0 users · Revenue ₹0 · Cost ₹0**
+**315 / 10,000 tasks passed (3.15%) · 0 users · Revenue ₹0 · Cost ₹0**
 
 Running now: 0 · Rework: 0 · Rejected: 22 · Blocked: 1
 First-attempt pass rate: 99.7%
 Money: revenue ₹0 · cost ₹0 · net ₹0 · users 0 (all derived from `open-books.jsonl`, never typed)
-Updated: 2026-12-28 (IST) · Sources: `ledger.jsonl` (656 entries, head `e39de27ea3bb`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Updated: 2026-12-28 (IST) · Sources: `ledger.jsonl` (660 entries, head `126e4cd02ad2`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
 
 10,000 = total specialist agent-tasks in a public ledger, run in waves under Muse as boss — not 10,000 agents at once. A task counts only after boss verification (PASS). REWORK, REJECT and BLOCKED stay visible; corrections are new entries and can move the count down. Zeros are shown as zeros. No income is promised.
 
@@ -14,7 +14,7 @@ Updated: 2026-12-28 (IST) · Sources: `ledger.jsonl` (656 entries, head `e39de27
 | Category | Passed | Budget |
 |---|---:|---:|
 | Core platform | 34 | 1,200 |
-| Auth &amp; security | 33 | 800 |
+| Auth &amp; security | 34 | 800 |
 | Database &amp; query layer | 17 | 1,000 |
 | Storage &amp; files | 5 | 600 |
 | Realtime, queues, cron, functions | 9 | 1,000 |
@@ -22,7 +22,7 @@ Updated: 2026-12-28 (IST) · Sources: `ledger.jsonl` (656 entries, head `e39de27
 | SDKs | 15 | 1,000 |
 | Templates &amp; example apps | 28 | 800 |
 | Docs, tutorials, translations | 32 | 1,000 |
-| Tests, fuzzing, security audits | 90 | 1,000 |
+| Tests, fuzzing, security audits | 91 | 1,000 |
 | Deploy, backup, migration, ops | 22 | 800 |
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._

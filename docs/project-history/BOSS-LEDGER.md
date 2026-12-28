@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **315 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **317 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -439,7 +439,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 422 | QA engineer | Clean-clone v51 (UNCOUNTED) | wave55/task422-clean-clone/ | DONE-UNCOUNTED (v50 39/39, 19/19) | 2026-12-28 |
 | 423 | Security engineer | Audit14 Lows fix | wave55/task423-lows/ | PASS (Audit14 Lows 12/12) | 2026-12-28 |
 | 424 | QA engineer | Fuzzing round 16 | wave55/task424-fuzz16/ | PASS (fuzz16, 2 fixed) | 2026-12-28 |
-| 425 | Merge engineer | Merge v52 (UNCOUNTED) | wave56/task425-merge-v52/ | RUNNING | 2026-12-28 |
-| 426 | QA engineer | Clean-clone v52 (UNCOUNTED) | wave56/task426-clean-clone/ | RUNNING | 2026-12-28 |
-| 427 | Performance engineer | Board cold-fold perf fix | wave56/task427-board-perf/ | RUNNING | 2026-12-28 |
-| 428 | QA engineer | Fuzzing round 17 | wave56/task428-fuzz17/ | RUNNING | 2026-12-28 |
+| 425 | Merge engineer | Merge v52 (UNCOUNTED) | wave56/task425-merge-v52/ | DONE-UNCOUNTED (canonical v52 board 315) | 2026-12-28 |
+| 426 | QA engineer | Clean-clone v52 (UNCOUNTED) | wave56/task426-clean-clone/ | DONE-UNCOUNTED (v51, board timing) | 2026-12-28 |
+| 427 | Performance engineer | Board cold-fold perf fix | wave56/task427-board-perf/ | PASS (board fold 15.5s->~3.7s) | 2026-12-28 |
+| 428 | QA engineer | Fuzzing round 17 | wave56/task428-fuzz17/ | PASS (fuzz17, 2 fixed) | 2026-12-28 |
+| 429 | Merge engineer | Merge v53 (UNCOUNTED) | wave57/task429-merge-v53/ | RUNNING | 2026-12-28 |
+| 430 | QA engineer | Clean-clone v53 (UNCOUNTED) | wave57/task430-clean-clone/ | RUNNING | 2026-12-28 |
+| 431 | Auditor | Audit15 scope + run | wave57/task431-audit15/ | RUNNING | 2026-12-28 |
+| 432 | QA engineer | Fuzzing round 18 | wave57/task432-fuzz18/ | RUNNING | 2026-12-28 |

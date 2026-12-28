@@ -259,6 +259,11 @@ class TestFieldValidation(BooksCase):
 class TestWeeklyReport(BooksCase):
     def synthetic(self):
         ledger = make_ledger([
+            # Audit14 L3: ledger dates never regress, so the
+            # previous-week task is appended first, chronologically.
+            assigned(5, day="2026-12-14", brief="Earlier thing"),
+            task_entry(5, "PASS", day="2026-12-14",  # previous week
+                       artifact="wave1/t5.md"),
             assigned(1, brief="Build thing"),
             task_entry(1, "PASS", artifact="wave1/task01.md"),
             assigned(2, day="2026-12-23", brief="Second thing"),
@@ -269,9 +274,6 @@ class TestWeeklyReport(BooksCase):
             assigned(4, day="2026-12-24", brief="Fourth thing"),
             task_entry(4, "REJECT", day="2026-12-24",
                        reason="Padded micro-task, no real outcome"),
-            assigned(5, day="2026-12-14", brief="Earlier thing"),
-            task_entry(5, "PASS", day="2026-12-14",  # previous week
-                       artifact="wave1/t5.md"),
             assigned(6, day="2026-12-26", wave=2, brief="Next thing"),
         ])
         self.append(date="2026-12-23")  # in week: revenue ₹2,999

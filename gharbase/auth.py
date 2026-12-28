@@ -292,14 +292,37 @@ def _normalize_for_policy(password: str) -> str:
 # ``P@ssw0rd12345`` and ``gh4rb4se-2026`` must match the plain spellings
 # they imitate; exact-match alone let both through.
 _LEET = str.maketrans({
-    "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
-    "8": "b", "@": "a", "$": "s", "€": "e", "+": "t", "!": "i",
-    "|": "i",
+    "0": "o", "1": "i", "2": "z", "3": "e", "4": "a", "5": "s",
+    "6": "g", "7": "t", "8": "b", "9": "g", "@": "a", "$": "s",
+    "€": "e", "+": "t", "!": "i", "|": "i",
 })
+
+# Audit14 L3: ``1``/``!``/``|`` imitate ``l`` as readily as ``i``
+# (``kun41-...`` for the local-part ``kunal``), so the deny checks
+# also run against this alternate fold. Folding only one way let
+# the ``l`` spelling straight through.
+_LEET_L = {**_LEET, ord("1"): "l", ord("!"): "l", ord("|"): "l"}
 
 
 def _leet_fold(text: str) -> str:
     return text.translate(_LEET)
+
+
+def _policy_variants(lowered: str) -> set[str]:
+    """Spellings the deny checks judge (Audit14 L3).
+
+    The raw normalised text, both leet folds (``1`` as ``i`` and as
+    ``l``), and the alnum-only form of each: separators sprinkled
+    inside a banned word (``pass.word.12345``, ``p a s s w o r d 99``,
+    ``ghar.base.2026x``) must not hide it. The raw form stays in the
+    set so a literal email local-part containing digits/symbols is
+    still matched exactly, leet folding notwithstanding.
+    """
+    variants = {lowered, _leet_fold(lowered),
+                lowered.translate(_LEET_L)}
+    variants |= {"".join(c for c in v if c.isalnum())
+                 for v in tuple(variants)}
+    return variants
 
 
 def _common_password_hit(lowered: str) -> bool:
@@ -308,16 +331,40 @@ def _common_password_hit(lowered: str) -> bool:
     trailing digit/symbol tail (``india12345``, ``cricket2026!``).
     Exact-candidate matching only: a real passphrase that merely
     contains such a word among others is not refused by this check."""
-    folded = _leet_fold(lowered)
-    candidates = {lowered, folded}
+    # Audit14 L3: both leet folds -- ``footba11`` only reaches
+    # ``football`` when ``1`` folds to ``l``, ``sunsh1ne`` only when
+    # it folds to ``i``.
+    folds = (lowered, _leet_fold(lowered), lowered.translate(_LEET_L))
+    candidates = set(folds)
     # Strip-then-fold as well as fold-then-strip: ``sunsh1ne2026``
     # only reaches ``sunshine`` if the digit tail comes off before
     # the ``1`` folds to ``i``.
-    for cand in (lowered, folded):
-        stripped = cand.rstrip("0123456789!@#$%^&*._-")
-        if stripped:
-            candidates.add(stripped)
-            candidates.add(_leet_fold(stripped))
+    for cand in folds:
+        # Every partial tail strip, not just the whole run:
+        # ``footba11-2026`` merges the leet ``11`` (= ``ll``) into
+        # the digit tail, so only a partial strip reaches
+        # ``footba11``. Prefixes longer than any list entry can
+        # never match and are skipped, bounding the work.
+        tail = len(cand) - len(cand.rstrip("0123456789!@#$%^&*._-"))
+        prefixes = [cand[:len(cand) - cut]
+                    for cut in range(1, tail + 1)]
+        # One stray letter after the digit tail (``sunshine2026x``,
+        # the Audit14 L3 shape) is still just a tail; a whole extra
+        # word is a passphrase and stays allowed by this check.
+        core = cand.rstrip(
+            "abcdefghijklmnopqrstuvwxyz") if cand else cand
+        if core and len(cand) - len(core) == 1 and \
+                core[-1] in "0123456789!@#$%^&*._-":
+            prefixes.append(core.rstrip("0123456789!@#$%^&*._-"))
+            tail_core = len(core) - len(
+                core.rstrip("0123456789!@#$%^&*._-"))
+            prefixes += [core[:len(core) - cut]
+                         for cut in range(1, tail_core + 1)]
+        for prefix in prefixes:
+            if prefix and len(prefix) <= 32:
+                candidates.add(prefix)
+                candidates.add(_leet_fold(prefix))
+                candidates.add(prefix.translate(_LEET_L))
     if candidates & _COMMON_PASSWORDS:
         return True
     # Compare tails-stripped candidates against tails-stripped list
@@ -410,17 +457,24 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     if len(password) > MAX_PASSWORD_LENGTH:
         problems.append(f"Password {MAX_PASSWORD_LENGTH} character se lamba nahi ho sakta.")
     lowered = _normalize_for_policy(password.strip())
-    # Audit12 L5: leet spellings fold before every deny check.
-    folded = _leet_fold(lowered)
-    if _common_password_hit(lowered):
+    # Audit12 L5 + Audit14 L3: leet spellings (``1`` as ``i`` or
+    # ``l``) and separator-sprinkled spellings fold before every
+    # deny check, via the alnum-only variants.
+    variants = _policy_variants(lowered)
+    if any(_common_password_hit(v) for v in variants):
         problems.append("Ye password bahut common hai, kuch alag rakho.")
-    if any(word in folded for word in _PROJECT_WORDS + ("password",)):
+    if any(word in v for v in variants
+           for word in _PROJECT_WORDS + ("password",)):
         problems.append("Password me project ka naam mat rakho.")
     if isinstance(email, str) and email:
         # Fuzz round 5 (Task 317): a non-string email crashed the
         # policy check raw; it simply contributes no local-part.
         local = email.strip().lower().split("@", 1)[0]
-        if local and len(local) >= 3 and local in folded:
+        local_alnum = "".join(c for c in local if c.isalnum())
+        if local and len(local) >= 3 and (
+                any(local in v for v in variants)
+                or (len(local_alnum) >= 3
+                    and any(local_alnum in v for v in variants))):
             problems.append("Password me apna email wala naam mat rakho.")
     if len(set(password)) == 1:
         problems.append("Ek hi character baar-baar wala password mat rakho.")
@@ -443,9 +497,12 @@ def check_strong_password(password: str) -> list[str]:
     if len(password) < 12:
         problems.append("Admin password kam se kam 12 character ka rakho.")
     lowered = _normalize_for_policy(password.strip())
-    if _common_password_hit(lowered):
+    # Audit14 L3: same folded/alnum-only variants as the member
+    # policy, so separator/leet evasions refuse here too.
+    variants = _policy_variants(lowered)
+    if any(_common_password_hit(v) for v in variants):
         problems.append("Ye password bahut common hai, kuch alag rakho.")
-    if any(w in _leet_fold(lowered)
+    if any(w in v for v in variants
            for w in _PROJECT_WORDS + ("admin", "password")):
         problems.append("Admin password me 'admin'/'password'/project ka "
                         "naam mat rakho.")
@@ -1291,6 +1348,18 @@ class AuthService:
         # per-account step-up failure budget as every other
         # in-session password proof.
         snapshot = self._verify_user_password(user_id, current_password)
+        # Audit14 L2: new == current is not a change. Accepting it
+        # revoked every session/API key while the (possibly
+        # compromised) password itself stayed valid. Refuse before
+        # any hashing/update, so nothing is revoked on refusal.
+        # NFC-compare: hashing NFCs, so an NFD respelling of the
+        # same password is the same password.
+        if isinstance(new_password, str) and isinstance(
+                current_password, str) and \
+                _nfc(new_password) == _nfc(current_password):
+            raise PasswordPolicyError(
+                ["Naya password purane password se alag rakho; "
+                 "wahi password dobara mat rakho."])
         problems = check_password_policy(new_password, snapshot["email"])
         if problems:
             raise PasswordPolicyError(problems)

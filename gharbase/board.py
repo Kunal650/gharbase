@@ -175,8 +175,22 @@ def _corrupt(filename: str, detail: str) -> BoardSourceError:
 # --------------------------------------------------------------------------
 
 def _canonical(entry: dict) -> str:
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False)
+    # Fuzz round 16 (Task 424): mirror tools/chain.canonical --
+    # non-dict, int keys, NaN, surrogates and huge ints refuse
+    # typed instead of producing a form that cannot encode.
+    if not isinstance(entry, dict) or any(
+            not isinstance(k, str) for k in entry):
+        raise ValueError("board entry must be a JSON object")
+    try:
+        out = json.dumps(entry, sort_keys=True,
+                         separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False)
+        out.encode("utf-8")
+    except (ValueError, TypeError, RecursionError,
+            UnicodeEncodeError) as exc:
+        raise ValueError(
+            f"board entry is not canonicalisable: {exc}") from None
+    return out
 
 
 def _strict_loads(line: str):
@@ -190,6 +204,8 @@ def _strict_loads(line: str):
         return obj
     def no_constant(name):
         raise ValueError("non-standard JSON number")
+    if not isinstance(line, str):
+        raise ValueError("board JSON line must be text")
     try:
         return json.loads(line, object_pairs_hook=no_dupes,
                           parse_constant=no_constant)
@@ -226,6 +242,15 @@ _SECRET_SHAPES = [
     re.compile(r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b"),
     re.compile(r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{32,}\b"),
     re.compile(r"\bSK[0-9a-f]{32}\b"),
+    # Audit14 L5: mirror scanner's provider shapes (HF,
+    # DigitalOcean, Shopify, Groq, xAI, Supabase) at the same
+    # realistic lengths.
+    re.compile(r"\bhf_[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\bdop_v1_[0-9a-fA-F]{40,}\b"),
+    re.compile(r"\bshpat_[0-9a-fA-F]{24,}\b"),
+    re.compile(r"\bgsk_[A-Za-z0-9]{40,}\b"),
+    re.compile(r"\bxai-[A-Za-z0-9]{40,}\b"),
+    re.compile(r"\bsbp_[0-9a-fA-F]{32,}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                r"\.[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
@@ -309,7 +334,12 @@ def _board_normalize(text: str) -> str:
     Devanagari digits -- so a shape the scanner blocks cannot enter
     via the board fold. Keep step-for-step with tools/scanner.py
     ``_normalize``."""
-    out = text
+    if not isinstance(text, str):
+        raise ValueError(
+            f"board text must be text ({type(text).__name__})")
+    # Fuzz round 16: lone surrogates become U+FFFD so normalised
+    # scan text is always UTF-8 encodable.
+    out = text.encode("utf-8", errors="replace").decode("utf-8")
     for _ in range(3):  # double-encoded entities / percent escapes
         decoded = _unquote(html.unescape(out))
         if decoded == out:
@@ -360,6 +390,8 @@ def _encoded_gap_kind(gap: str):
     optionally space-padded) or quoted-printable soft breaks
     (``=\n``). Anything else (quotes, brackets, operators) breaks
     the run, so code/prose structure is not squashed wholesale."""
+    if not isinstance(gap, str) or len(gap) > 64:
+        return None
     if gap in (" ", "\t", "  ", "   ", "    "):
         return "ws"
     if _QP_GAP_RE.match(gap):
@@ -746,6 +778,7 @@ def _fold_ledger(entries: list[dict]) -> dict:
     _verify_chain(entries, "L", LEDGER_FILENAME)
     tasks: dict[int, dict] = {}
     by_id: dict[str, dict] = {}
+    prev_date: str | None = None
     for entry in entries:
         where = f"{LEDGER_FILENAME} entry {entry.get('entry_id', '?')}"
         # Audit4 board L2: field allowlist (unknown names never
@@ -772,6 +805,19 @@ def _fold_ledger(entries: list[dict]) -> dict:
                            f"{where}: date and date_ist disagree")
         _check_date(entry.get("date_ist") or entry.get("date"),
                     LEDGER_FILENAME, where)
+        # Audit14 L3: mirror tools/ledger.py -- date_ist never
+        # goes backwards across the chain (attempt regression
+        # is already refused below, Audit4 L1). A backdated
+        # PASS after a later ASSIGNED inflated the public
+        # first-attempt pass rate without refusal.
+        _entry_date = entry.get("date_ist") or entry.get("date")
+        if prev_date is not None and _entry_date < prev_date:
+            raise _corrupt(LEDGER_FILENAME,
+                           f"{where}: date_ist {_entry_date} "
+                           f"goes backwards (previous entry "
+                           f"{prev_date}) — ledger dates never "
+                           "regress (Audit14 L3)")
+        prev_date = _entry_date
         category = entry.get("category")
         if category is not None and (
                 not isinstance(category, str)
@@ -1604,7 +1650,16 @@ def _md_escape(text) -> str:
     audit2 M9/M13): no link/image syntax, no raw HTML or entities, no
     autolinked URL, no @mention, no #ref, no emphasis or heading
     spoof, no table break, no bidi/zero-width spoofing."""
-    out = str(text if text is not None else "—").translate(_MD_INVISIBLE)
+    # Fuzz round 16: absurd values (bytes/containers/huge ints)
+    # render as the placeholder, never str() nonsense or a raw
+    # int-digit-limit ValueError. Byte-identical with chain.py.
+    if text is None:
+        text = "—"
+    elif isinstance(text, bool) or isinstance(text, (int, float)):
+        text = str(text) if abs(text) < 10 ** 15 else "—"
+    elif not isinstance(text, str):
+        text = "—"
+    out = text.translate(_MD_INVISIBLE)
     out = out.encode("utf-8", errors="replace").decode("utf-8")
     out = out.replace("&", "&amp;")
     out = out.replace("\\", "\\\\")

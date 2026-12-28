@@ -326,19 +326,35 @@ _ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
 # before this check, so alt="onerror=x" stays allowed).
 _ACTIVE_HANDLER_RE = re.compile(
     r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on[a-z][a-z0-9]*\s*=")
+# Audit14 data-L2: browsers strip tab/CR/LF inside a URL scheme,
+# so java<TAB>script: (literal, or an entity tab after decoding)
+# still runs. Scheme words below allow those controls between
+# letters and before the colon; a space is not stripped by
+# browsers and ends a markdown destination, so it is not allowed
+# inside the scheme word and prose stays allowed.
+def _scheme_pattern(word: str) -> str:
+    return r"[\t\r\n]*".join(word)
+
+
+_JS_SCHEME = (r"(?:" + _scheme_pattern("javascript") + r"|"
+              + _scheme_pattern("vbscript") + r")[\t\r\n]*")
+_DATA_HTML_SCHEME = (_scheme_pattern("data") + r"[\t\r\n]*:"
+                     r"[\t\r\n]*" + _scheme_pattern("text")
+                     + r"[\t\r\n]*/[\t\r\n]*"
+                     + _scheme_pattern("html"))
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
     r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
-    r"(?:javascript|vbscript)\s*:"
+    + _JS_SCHEME + r"\s*:"
     r"|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
-    r"data\s*:\s*text/html")
+    + _DATA_HTML_SCHEME)
 _ACTIVE_MD_LINK_RE = re.compile(
-    r"\]\(\s*<?\s*(?:javascript|vbscript)\s*:"
-    r"|\]\(\s*<?\s*data\s*:\s*text/html"
+    r"\]\(\s*<?\s*" + _JS_SCHEME + r"\s*:"
+    r"|\]\(\s*<?\s*" + _DATA_HTML_SCHEME
+    + r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
+    + _JS_SCHEME + r"\s*:"
     r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
-    r"(?:javascript|vbscript)\s*:"
-    r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
-    r"data\s*:\s*text/html"
-    r"|<[ \t]*(?:javascript|vbscript)\s*:", re.MULTILINE)
+    + _DATA_HTML_SCHEME
+    + r"|<[ \t]*" + _JS_SCHEME + r"\s*:", re.MULTILINE)
 # One tag is scanned quote-aware up to this many characters; the
 # chunk-overlap tail matches it so a tag split across chunks is
 # still seen whole.
@@ -543,13 +559,24 @@ _FORMULA_QUOTED_PATH_CHARS = frozenset("/\\:[]")
 # and a catalog /Thread article dict are plain document features.
 # An /OpenAction that directly runs a URI action is auto-open
 # phoning home, unlike a clicked link annotation.
+# Audit14 data-L1 (residual): a PDF comment (% to end of line) is
+# a token separator exactly like whitespace, so /OpenAction%c\n
+# 5 0 R, /S%c\n/URI and 5%c\n0 obj must parse like their spaced
+# spellings. The comment body is possessive so a marker spelled
+# inside a comment can never be exposed by backtracking.
+_PDF_COMMENT = rb"%[^\r\n]*+(?:\r\n|[\r\n]|$)"
+_PDF_SEP = rb"(?:[ \t\n\r\f\v]|" + _PDF_COMMENT + rb")"
+_PDF_SEP_STAR = _PDF_SEP + rb"*"
+_PDF_SEP_PLUS = _PDF_SEP + rb"+"
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
     rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
     rb"Movie|Sound|Rendition|Hide|SetOCGState)"
     rb"(?![A-Za-z0-9])"
-    rb"|/S\s*/(Trans|Thread)(?![A-Za-z0-9])"
-    rb"|/OpenAction\s*<<[^>]{0,4096}?/S\s*/URI(?![A-Za-z0-9])")
+    rb"|/S" + _PDF_SEP_STAR + rb"/(Trans|Thread)(?![A-Za-z0-9])"
+    rb"|/OpenAction" + _PDF_SEP_STAR
+    + rb"<<[^>]{0,4096}?/S" + _PDF_SEP_STAR
+    + rb"/URI(?![A-Za-z0-9])")
 # Audit10 data-M3: PDF name objects may hex-escape any byte as
 # #XX (core syntax; readers resolve it), so /Java#53cript and
 # /J#53 are the JavaScript/JS keys spelled past the raw scan.
@@ -581,7 +608,11 @@ def _pdf_word_pattern(word: bytes) -> bytes:
 
 
 _PDF_SLASH = _pdf_char_pattern(0x2F)  # /
-_PDF_WS = rb"(?:[ \t\n\r\f\v]|#(?:09|0[AaBbCcDd]|20))*"
+# Whitespace between tokens, literal, hex-escaped, or a comment
+# (Audit14 data-L1: comments separate tokens in escaped shapes
+# too, e.g. /Open#41ction%c\n<</S/URI>>).
+_PDF_WS = (rb"(?:[ \t\n\r\f\v]|#(?:09|0[AaBbCcDd]|20)|"
+           + _PDF_COMMENT + rb")*")
 # One normalised body byte that is not ">": a literal byte other
 # than >/#, a # that starts no valid escape, or a valid escape
 # decoding to something other than > (#3E).
@@ -614,8 +645,14 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
 # marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk, and the
 # scoped /OpenAction.../S/URI shape spans up to ~230 bytes (x3 when
-# hex-escaped), so the tail covers both split across chunks.
-_PDF_SCAN_TAIL = 1024
+# hex-escaped). Audit14 data-L1: the tail must also retain an
+# /OpenAction / indirect-object dict header whose dict crosses the
+# chunk boundary, so it exceeds _PDF_DICT_SPAN_CAP (16384, below):
+# a dict starting further back than the tail necessarily exceeds
+# the span cap before the boundary and is refused fail-closed as
+# oversized, while one starting inside the tail is re-judged whole
+# (up to the cap) in the next window.
+_PDF_SCAN_TAIL = 32768
 # Audit10 data-M3: XML character/named references in .rels
 # attribute values (TargetMode="Exter&#110;al" is valid XML and
 # Word decodes it), decoded before the external check.
@@ -637,31 +674,69 @@ _XML_NAMED_REF_RE = re.compile(r"&(amp|lt|gt|quot|apos);")
 # Click-only /URI link annotations stay allowed: only objects
 # reachable from /OpenAction count. Plain /OpenAction page
 # destinations ([3 0 R /XYZ]) and GoTo dicts stay allowed.
-# Limits: dict spans are searched up to _PDF_DICT_SPAN_CAP bytes;
-# a fully hex-escaped /OpenAction name with a nested/indirect
-# target is not followed (the flat escaped shape still is);
-# dictionaries in compressed object streams remain unscanned,
-# as before.
+# Audit14 data-L1 (residual shapes past the Audit13 walk):
+# comments as token separators everywhere below, a hex-escaped
+# /OpenAction or /Next name with an indirect/nested target, an
+# indirect-object dict starting after a long whitespace/comment
+# gap, a /Next array longer than 1024 bytes, and padding an
+# action dict past the span cap. The last two fail closed: an
+# action dict reachable from /OpenAction that does not close
+# within _PDF_DICT_SPAN_CAP bytes (or whose dict starts after a
+# separator gap over _PDF_GAP_CAP) is refused rather than
+# judged on a prefix -- action dicts are normally tiny, so a
+# legitimate >16 KiB OpenAction/Next action dict is the trade.
+# Unreachable large dicts (metadata, resources, click-only link
+# annotations) are unaffected. Dictionaries in compressed
+# object streams remain unscanned, as before.
 _PDF_DICT_SPAN_CAP = 16384
+_PDF_GAP_CAP = 4096
 _PDF_ACTION_GRAPH_CAP = 100_000
 _PDF_OPENACTION_RE = re.compile(
-    rb"/OpenAction(?![A-Za-z0-9])\s*(<<|(\d+)\s+(\d+)\s+R(?![A-Za-z0-9]))")
-_PDF_URI_ACTION_RE = re.compile(rb"/S\s*/URI(?![A-Za-z0-9])")
+    rb"/OpenAction(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(<<|(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
+    + rb"R(?![A-Za-z0-9]))")
+# Hex-escaped /OpenAction name (any letter, or the slash) with a
+# literal << dict or indirect target; the flat escaped direct
+# shape is already in _PDF_ACTIVE_ESCAPED_RE.
+_PDF_OPENACTION_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"OpenAction") + _PDF_NOT_ALNUM
+    + _PDF_WS
+    + rb"(<<|(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
+    + rb"R(?![A-Za-z0-9]))")
+_PDF_URI_ACTION_RE = re.compile(
+    rb"/S" + _PDF_SEP_STAR + rb"/URI(?![A-Za-z0-9])")
 _PDF_URI_ACTION_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
     + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
-_PDF_OBJ_RE = re.compile(rb"(?:^|[^\d])(\d+)\s+(\d+)\s+obj(?![A-Za-z0-9])")
+_PDF_OBJ_RE = re.compile(
+    rb"(?:^|[^\d])(\d+)" + _PDF_SEP_PLUS + rb"(\d+)"
+    + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])")
+# /Next value: an array (parsed manually in _pdf_next_refs so a
+# long array cannot hide a late reference) or one reference.
 _PDF_NEXT_RE = re.compile(
-    rb"/Next(?![A-Za-z0-9])\s*(?:\[([^\]]{0,1024})\]"
-    rb"|(\d+)\s+(\d+)\s+R(?![A-Za-z0-9]))")
-_PDF_REF_RE = re.compile(rb"(\d+)\s+(\d+)\s+R(?![A-Za-z0-9])")
+    rb"/Next(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(?:\[|(\d+)" + _PDF_SEP_PLUS + rb"(\d+)"
+    + _PDF_SEP_PLUS + rb"R(?![A-Za-z0-9]))")
+_PDF_NEXT_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"Next") + _PDF_NOT_ALNUM
+    + _PDF_WS
+    + rb"(?:\[|(\d+)" + _PDF_SEP_PLUS + rb"(\d+)"
+    + _PDF_SEP_PLUS + rb"R(?![A-Za-z0-9]))")
+_PDF_REF_RE = re.compile(
+    rb"(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
+    + rb"R(?![A-Za-z0-9])")
+_PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
 
 
-def _pdf_dict_span(window: bytes, start: int) -> bytes:
-    """Bytes of the << ... >> dict starting at ``start`` (which
+def _pdf_dict_span(window: bytes, start: int):
+    """(span, capped) for the << ... >> dict at ``start`` (which
     points at "<<"), balanced and string-aware, capped at
-    _PDF_DICT_SPAN_CAP. An unclosed dict returns the capped
-    prefix -- the caller still judges what is inside it."""
+    _PDF_DICT_SPAN_CAP. ``capped`` is True when the dict did not
+    close within the cap and more window data follows -- the
+    caller fails closed for OpenAction-reachable dicts instead
+    of judging a prefix (Audit14 data-L1). A dict truncated by
+    the window end is not capped: the scan tail re-judges it in
+    the next window."""
     limit = min(len(window), start + _PDF_DICT_SPAN_CAP)
     depth = 0
     i = start
@@ -691,10 +766,10 @@ def _pdf_dict_span(window: bytes, start: int) -> bytes:
             depth -= 1
             i += 2
             if depth == 0:
-                return window[start:i]
+                return window[start:i], False
             continue
         i += 1
-    return window[start:limit]
+    return window[start:limit], limit < len(window)
 
 
 def _pdf_span_has_uri_action(span: bytes) -> bool:
@@ -705,57 +780,173 @@ def _pdf_span_has_uri_action(span: bytes) -> bool:
 
 
 def _pdf_next_refs(span: bytes) -> set:
+    """Indirect /Next targets in an action dict span, literal or
+    hex-escaped name, single reference or array of any length
+    the span holds (Audit14 data-L1: the old 1024-byte array cap
+    hid a late reference). Inline dict actions in the array are
+    judged by the span URI search, not here."""
     refs = set()
-    for match in _PDF_NEXT_RE.finditer(span):
-        if match.group(1) is not None:
-            for ref in _PDF_REF_RE.finditer(match.group(1)):
+    patterns = [_PDF_NEXT_RE]
+    if b"#" in span:
+        patterns.append(_PDF_NEXT_ESCAPED_RE)
+    for pattern in patterns:
+        for match in pattern.finditer(span):
+            if match.group(1) is not None:
+                refs.add((int(match.group(1)),
+                          int(match.group(2))))
+                continue
+            # Array value: scan to the matching ] (strings and
+            # comments skipped, nested arrays counted), then
+            # collect every reference inside it.
+            depth = 1
+            i = match.end()
+            while i < len(span) and depth:
+                byte = span[i]
+                if byte == 0x25:  # % comment to end of line
+                    nl = span.find(b"\n", i)
+                    cr = span.find(b"\r", i)
+                    ends = [e for e in (nl, cr) if e >= 0]
+                    i = min(ends) if ends else len(span)
+                    continue
+                if byte == 0x28:  # ( literal string
+                    nest = 1
+                    i += 1
+                    while i < len(span) and nest:
+                        if span[i] == 0x5C:
+                            i += 1
+                        elif span[i] == 0x28:
+                            nest += 1
+                        elif span[i] == 0x29:
+                            nest -= 1
+                        i += 1
+                    continue
+                if byte == 0x5B:  # [
+                    depth += 1
+                elif byte == 0x5D:  # ]
+                    depth -= 1
+                i += 1
+            for ref in _PDF_REF_RE.finditer(span, match.end(), i):
                 refs.add((int(ref.group(1)), int(ref.group(2))))
-        else:
-            refs.add((int(match.group(2)), int(match.group(3))))
     return refs
 
 
+_PDF_OPENACTION_NAME_RE = re.compile(
+    rb"/OpenAction(?![A-Za-z0-9])")
+_PDF_OPENACTION_NAME_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"OpenAction")
+    + _PDF_NOT_ALNUM)
+
+
+def _pdf_openaction_gap_hit(window: bytes) -> bool:
+    """Audit14 data-L1: an /OpenAction value hidden behind a
+    separator gap over _PDF_GAP_CAP (whitespace/comments), or a
+    gap over the cap running to the window end with the value
+    still unseen, is refused fail-closed -- otherwise padding
+    the gap past the scan tail would split name from value
+    across chunks. A page-destination array after a long gap
+    stays allowed, as does any normal gap."""
+    patterns = []
+    if b"/OpenAction" in window:
+        patterns.append(_PDF_OPENACTION_NAME_RE)
+    if b"#" in window and (b"/O" in window or b"#4F" in window
+                           or b"#4f" in window
+                           or b"penAction" in window):
+        patterns.append(_PDF_OPENACTION_NAME_ESCAPED_RE)
+    for pattern in patterns:
+        for match in pattern.finditer(window):
+            i = match.end()
+            for _token in range(3):
+                run = _PDF_SEP_RUN_RE.match(window, i)
+                gap_end = run.end()
+                if gap_end >= len(window):
+                    if gap_end - i > _PDF_GAP_CAP:
+                        return True
+                    break
+                nxt = window[gap_end:gap_end + 2]
+                if nxt == b"<<" or nxt[:1].isdigit():
+                    if gap_end - match.start() > _PDF_GAP_CAP + 64:
+                        return True
+                else:
+                    break
+                if nxt == b"<<":
+                    break
+                j = gap_end
+                while j < len(window) and window[j:j + 1].isdigit():
+                    j += 1
+                i = j
+    return False
+
+
 def _pdf_window_openaction(window: bytes):
-    """(direct_hit, openaction_refs, uri_objects, next_edges) for
-    one scan window (Audit13 data-L1). Stream callers accumulate
-    the three collections across windows so an OpenAction in the
-    catalog and its URI object many chunks later still meet."""
+    """(direct_hit, openaction_refs, uri_objects, next_edges,
+    oversized_objects) for one scan window (Audit13 data-L1,
+    Audit14 data-L1 residual). Stream callers accumulate the
+    collections across windows so an OpenAction in the catalog
+    and its URI object many chunks later still meet. Oversized
+    objects are indirect dicts that did not close within the
+    span cap (or start after an over-cap separator gap); the
+    graph refuses only when one is OpenAction-reachable."""
     refs: set = set()
     uri_objects: set = set()
     next_edges: dict = {}
+    oversized: set = set()
+    if _pdf_openaction_gap_hit(window):
+        return True, refs, uri_objects, next_edges, oversized
+    matches: dict = {}
     if b"/OpenAction" in window:
         for match in _PDF_OPENACTION_RE.finditer(window):
-            if match.group(1) == b"<<":
-                span = _pdf_dict_span(window, match.start(1))
-                if _pdf_span_has_uri_action(span):
-                    return True, refs, uri_objects, next_edges
-                refs |= _pdf_next_refs(span)
-            else:
-                refs.add((int(match.group(2)),
-                          int(match.group(3))))
-    if b"obj" in window and (b"/URI" in window
-                             or b"#55" in window
-                             or b"#75" in window):
+            matches.setdefault(match.start(), match)
+    if b"#" in window and (b"/O" in window or b"#4F" in window
+                           or b"#4f" in window
+                           or b"penAction" in window):
+        for match in _PDF_OPENACTION_ESCAPED_RE.finditer(window):
+            matches.setdefault(match.start(), match)
+    for match in matches.values():
+        if match.group(1) == b"<<":
+            span, capped = _pdf_dict_span(window, match.start(1))
+            if capped or _pdf_span_has_uri_action(span):
+                return True, refs, uri_objects, next_edges, oversized
+            refs |= _pdf_next_refs(span)
+        else:
+            refs.add((int(match.group(2)),
+                      int(match.group(3))))
+    # Object scan gate: a URI action (any escaped letter of URI),
+    # a /Next edge, or an /OpenAction in this window. The /Next
+    # arm joins a chain whose URI object sits in another chunk.
+    if b"obj" in window and (
+            b"/URI" in window or b"/Next" in window
+            or b"/OpenAction" in window
+            or any(mark in window for mark in (
+                b"#55", b"#75", b"#52", b"#72", b"#49", b"#69",
+                b"#4E", b"#4e", b"#6E", b"#6e"))):
         for match in _PDF_OBJ_RE.finditer(window):
-            # The object's dict, if it has one, starts soon after
-            # "obj"; a stream body is never judged as an action.
-            head = window[match.end():match.end() + 64]
-            stripped = head.lstrip(b" \t\n\r\f\v")
-            if not stripped.startswith(b"<<"):
-                continue
-            start = match.end() + (len(head) - len(stripped))
-            span = _pdf_dict_span(window, start)
+            # The object's dict, if it has one, starts after a
+            # separator gap (whitespace/comments, Audit14
+            # data-L1); a stream body is never judged as an
+            # action. An over-cap gap records the object as
+            # oversized instead of guessing where its dict is.
+            run = _PDF_SEP_RUN_RE.match(window, match.end())
+            start = run.end()
             key = (int(match.group(1)), int(match.group(2)))
+            if start - match.end() > _PDF_GAP_CAP:
+                if window[start:start + 2] == b"<<" \
+                        or start >= len(window):
+                    oversized.add(key)
+                continue
+            if window[start:start + 2] != b"<<":
+                continue
+            span, capped = _pdf_dict_span(window, start)
+            if capped:
+                oversized.add(key)
             if _pdf_span_has_uri_action(span):
                 uri_objects.add(key)
             edges = _pdf_next_refs(span)
             if edges:
                 next_edges.setdefault(key, set()).update(edges)
-    return False, refs, uri_objects, next_edges
+    return False, refs, uri_objects, next_edges, oversized
 
 
-def _pdf_openaction_reaches_uri(refs, uri_objects,
-                                next_edges) -> bool:
+def _pdf_openaction_reaches(refs, targets, next_edges) -> bool:
     """BFS from OpenAction targets through /Next edges."""
     seen = set()
     stack = list(refs)
@@ -764,7 +955,7 @@ def _pdf_openaction_reaches_uri(refs, uri_objects,
         if key in seen:
             continue
         seen.add(key)
-        if key in uri_objects:
+        if key in targets:
             return True
         stack.extend(next_edges.get(key, ()))
     return False
@@ -779,21 +970,25 @@ class _PdfActionGraph:
         self.refs: set = set()
         self.uri_objects: set = set()
         self.next_edges: dict = {}
+        self.oversized: set = set()
 
     def feed(self, window: bytes) -> bool:
-        hit, refs, uri_objects, next_edges = \
+        hit, refs, uri_objects, next_edges, oversized = \
             _pdf_window_openaction(window)
         if hit:
             return True
         self.refs |= refs
         self.uri_objects |= uri_objects
+        self.oversized |= oversized
         for key, edges in next_edges.items():
             self.next_edges.setdefault(key, set()).update(edges)
         if (len(self.refs) + len(self.uri_objects)
-                + len(self.next_edges) > _PDF_ACTION_GRAPH_CAP):
+                + len(self.next_edges) + len(self.oversized)
+                > _PDF_ACTION_GRAPH_CAP):
             return True
-        return _pdf_openaction_reaches_uri(
-            self.refs, self.uri_objects, self.next_edges)
+        return _pdf_openaction_reaches(
+            self.refs, self.uri_objects | self.oversized,
+            self.next_edges)
 
 
 def _pdf_window_has_active(window: bytes) -> bool:
@@ -818,17 +1013,46 @@ def _pdf_window_has_active(window: bytes) -> bool:
     return _PDF_ACTIVE_ESCAPED_RE.search(window) is not None
 
 
+def _scan_text(value) -> str:
+    """Fuzz round 16 (Task 424): scan helpers take text only.
+    Non-text refuses typed (decoders) -- a raw TypeError out of an
+    upload scan is a 500, not a refusal. Lone surrogates become
+    U+FFFD so decoded scan text is always UTF-8 encodable."""
+    if not isinstance(value, str):
+        raise ValidationError(
+            f"scan text must be text ({type(value).__name__})")
+    return value.encode("utf-8", errors="replace").decode("utf-8")
+
+
+def _char_ref_code(match) -> int | None:
+    """Code point of a numeric character reference, or None when
+    out of range. Fuzz round 16: a 5000-digit decimal reference
+    (&#999...;) raised raw ValueError from int()'s digit limit
+    inside the upload scan; leading zeros are stripped and any
+    overlong digit run is out of range without converting it."""
+    if match.group(1):
+        digits = match.group(1).lstrip("0")
+        if len(digits) > 6:
+            return None
+        code = int(digits or "0", 16)
+    else:
+        digits = match.group(2).lstrip("0")
+        if len(digits) > 7:
+            return None
+        code = int(digits or "0", 10)
+    if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+        return None
+    return code
+
+
 def _xml_unescape_value(value: str) -> str:
     """Decode XML character/named references in an attribute
     value. Invalid code points become U+FFFD (the value then
     simply will not match a known keyword)."""
     def char_ref(match):
-        code = int(match.group(1), 16) if match.group(1) \
-            else int(match.group(2), 10)
-        if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
-            return "\ufffd"
-        return chr(code)
-    value = _XML_CHAR_REF_RE.sub(char_ref, value)
+        code = _char_ref_code(match)
+        return "\ufffd" if code is None else chr(code)
+    value = _XML_CHAR_REF_RE.sub(char_ref, _scan_text(value))
     return _XML_NAMED_REF_RE.sub(
         lambda m: _XML_NAMED_REFS[m.group(1)], value)
 
@@ -855,13 +1079,12 @@ def _html_decode_for_scan(value: str) -> str:
     attribute or the tag when a browser parses it, so it must not
     do so here either."""
     def char_ref(match):
-        code = int(match.group(1), 16) if match.group(1) \
-            else int(match.group(2), 10)
-        if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+        code = _char_ref_code(match)
+        if code is None:
             return "\ufffd"
         char = chr(code)
         return " " if char in "<>\"'&" else char
-    value = _HTML_CHAR_REF_RE.sub(char_ref, value)
+    value = _HTML_CHAR_REF_RE.sub(char_ref, _scan_text(value))
     return _HTML_NAMED_REF_RE.sub(
         lambda m: _HTML_NAMED_REFS[m.group(1)], value)
 
@@ -875,8 +1098,27 @@ def _tag_end(text: str, start: int, limit: int) -> int:
     (just past the tag name), quote-aware, or ``limit`` when it
     does not close within the bound. Possessive quantifiers keep
     the match linear on crafted quote soup (Python 3.11+)."""
+    # Fuzz round 16: absurd bounds (None/float/bool/huge/negative)
+    # refuse typed or clamp into the text, never raw
+    # TypeError/OverflowError or a negative index.
+    if not isinstance(text, str) or isinstance(start, bool) \
+            or isinstance(limit, bool) \
+            or not isinstance(start, int) \
+            or not isinstance(limit, int):
+        raise ValidationError("tag scan bounds must be integers")
+    limit = min(max(limit, 0), len(text))
+    start = min(max(start, 0), limit)
     match = _TAG_END_RE.match(text, start, limit)
     return match.end() - 1 if match else limit
+
+
+def _strip_url_controls(value: str) -> str:
+    """Remove tab/CR/LF, which browsers strip inside a URL
+    scheme (java<TAB>script: still runs). Spaces are kept: a
+    space ends a markdown destination and is not stripped from
+    an href scheme, so compacting it would refuse prose."""
+    return value.replace("\t", "").replace("\r", "") \
+        .replace("\n", "")
 
 
 def _text_has_active(window: str) -> bool:
@@ -885,15 +1127,23 @@ def _text_has_active(window: str) -> bool:
     only moves forward, each tag is scanned quote-aware up to
     _MAX_ACTIVE_TAG_CHARS, and an over-long/unclosed tag advances
     the position past the scanned span instead of rescanning it."""
+    if not isinstance(window, str):
+        return True  # fuzz round 16: fail closed
+    window = _scan_text(window)
     if any(marker in window for marker in _ACTIVE_TEXT_MARKERS):
         return True
+    # The link rule itself allows tab/CR/LF inside the scheme
+    # word (Audit14 data-L2, _scheme_pattern above), so a literal
+    # [x](java<TAB>script:...) destination is refused here.
     if _ACTIVE_MD_LINK_RE.search(window):
         return True
     # Audit13 data-L2: entity-encoded markdown link targets
     # ([x](&#106;avascript:...) / [x](javascript&#58;...)) are
     # decoded by downstream renderers; judge the decoded window
     # by the same link rule. Decoded <>"'& become spaces, so an
-    # entity can never fabricate the ]( link syntax itself.
+    # entity can never fabricate the ]( link syntax itself. An
+    # entity tab inside the scheme ([x](java&#9;script:...))
+    # decodes to a literal tab the scheme pattern allows.
     if "&" in window and _ACTIVE_MD_LINK_RE.search(
             _html_decode_for_scan(window)):
         return True
@@ -908,16 +1158,22 @@ def _text_has_active(window: str) -> bool:
                     + _MAX_ACTIVE_TAG_CHARS)
         i = _tag_end(window, match.end(), limit)
         raw_tag = window[match.start():i]
-        # Fast path: no entity, handler name or active scheme
-        # substring means this tag cannot match either rule.
-        if "on" in raw_tag or "javascript" in raw_tag \
-                or "vbscript" in raw_tag or "data" in raw_tag \
-                or "&" in raw_tag:
-            tag = _html_decode_for_scan(raw_tag) \
-                if "&" in raw_tag else raw_tag
-            # Browsers strip tab/CR/LF inside a URL scheme.
-            compact = tag.replace("\t", "").replace("\r", "") \
-                .replace("\n", "")
+        # Audit14 data-L2: decode entities and strip tab/CR/LF
+        # BEFORE the fast-path substring checks. The old order
+        # gated on the raw tag, so href="java<TAB>script:..."
+        # contained no "javascript"/"on"/"data"/"&" substring and
+        # was never judged, even though browsers strip the tab
+        # and run the scheme. Generic on* handlers (marquee
+        # onstart/onfinish/onbounce included) are judged below
+        # on the decoded tag.
+        tag = _html_decode_for_scan(raw_tag) \
+            if "&" in raw_tag else raw_tag
+        compact = _strip_url_controls(tag)
+        # Fast path: no handler name or active scheme substring
+        # in the decoded, compacted tag means it cannot match
+        # either rule.
+        if "on" in compact or "javascript" in compact \
+                or "vbscript" in compact or "data" in compact:
             if _ACTIVE_ATTR_SCHEME_RE.search(compact):
                 return True
             # Event handlers count only outside quoted attribute
@@ -939,6 +1195,8 @@ def _field_instruction_has_active(instruction: str) -> bool:
     relative include and ordinary PAGE/TOC/HYPERLINK/REF fields
     stay allowed. The same words in document text never reach
     here -- only instrText/fldSimple content does."""
+    if not isinstance(instruction, str):
+        return True  # fuzz round 16: fail closed
     text = _xml_unescape_value(instruction).strip()
     if _FIELD_DDE_RE.search(text):
         return True
@@ -963,12 +1221,16 @@ def _formula_has_active(content: str) -> bool:
     INDIRECT(...) all refuse, while structured references
     (Table1[Amount], Table1[[#All],[Amount]], [@Amount]) and
     plain quoted sheet names stay allowed."""
+    if not isinstance(content, str):
+        return True  # fuzz round 16: fail closed
+    content = _scan_text(content)
     # Fast path: no pipe/bracket/quote/entity and no
     # active-function name substring means an ordinary formula.
     # Audit14 data-M2: a single quote can open a quoted
     # path/URL reference ('C:\...\[Book]Sheet'!A1) with no
     # bracket or pipe at all, and INDIRECT is an active
     # function, so both defeat the fast path.
+
     lowered = content.lower()
     if "|" not in content and "[" not in content \
             and "'" not in content \
@@ -1121,6 +1383,9 @@ def _ooxml_xml_has_active(text: str) -> bool:
     (never silently skipped, never rescanned quadratically).
     Word fields are reconstructed across split instrText runs
     via fldChar begin/separate/end."""
+    if not isinstance(text, str):
+        return True  # fuzz round 16: fail closed
+    text = _scan_text(text)
     pos = 0
     field_stack: list[list] = []  # [instruction, separated]
     standalone: list[str] = []

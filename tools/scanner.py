@@ -240,6 +240,23 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("telegram-bot-token", re.compile(
         r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_\-]{32,}\b")),
     ("twilio-api-key", re.compile(r"\bSK[0-9a-f]{32}\b")),
+    # Audit14 L5: current provider shapes that passed bare.
+    # Lengths are the providers' realistic token bodies (HF 34
+    # alnum, DigitalOcean 64 hex, Shopify 32 hex, Groq ~52
+    # alnum, xAI 48+ alnum, Supabase 40 hex) with a little
+    # slack below, so short lookalike identifiers stay clean:
+    # the underscore/dash in each prefix already breaks
+    # ordinary snake_case names out of the alnum/hex run.
+    ("huggingface-token",
+     re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
+    ("digitalocean-token",
+     re.compile(r"\bdop_v1_[0-9a-fA-F]{40,}\b")),
+    ("shopify-token",
+     re.compile(r"\bshpat_[0-9a-fA-F]{24,}\b")),
+    ("groq-key", re.compile(r"\bgsk_[A-Za-z0-9]{40,}\b")),
+    ("xai-key", re.compile(r"\bxai-[A-Za-z0-9]{40,}\b")),
+    ("supabase-token",
+     re.compile(r"\bsbp_[0-9a-fA-F]{32,}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
                        r"\.[A-Za-z0-9_\-]{10,}\b")),
     ("bearer-token",
