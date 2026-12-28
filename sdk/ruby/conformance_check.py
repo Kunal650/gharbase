@@ -116,7 +116,7 @@ for name, needle in [
         ("M2 cookie jar 2xx only", "status >= 200 && status < 300"),
         ("M2 host cookie rules", "@host_session_cookie"),
         ("M3 loopback http only", "loopback_host?"),
-        ("M3 userinfo refused", "userinfo (user:password@)"),
+        ("M3 userinfo refused", "userinfo nahi chalega"),
         ("M4 sse retry clamp", "clamp_sse_retry"),
         ("M5 overall deadline", "deadline = monotonic + budget"),
         ("M6 response cap", "DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024"),
@@ -148,6 +148,19 @@ check("static run limit stated in README",
       and "prove" in readme)
 check("static Hindi+English README",
       "Shuruaat" in readme and "English summary" in readme)
+
+# Audit10 L7 static regression (Task 339): each_row page bound
+# + repeating-cursor guard (previously missing in Ruby).
+check("audit10 L7 each_row max_pages default 10000",
+      "DEFAULT_MAX_PAGES = 10_000" in client_src
+      and "max_pages: DEFAULT_MAX_PAGES" in client_src)
+check("audit10 L7 each_row bound enforced + nil opt-out",
+      "pages >= max_pages" in client_src
+      and "pagination page bound exceeded (max_pages)" in client_src
+      and "max_pages must be a positive Integer or nil" in client_src)
+check("audit10 L7 each_row repeating cursor guard",
+      "seen_cursors" in client_src
+      and "dohraaya next_cursor" in client_src)
 
 # ------------------------------------------------------------------ live
 # Ruby client ke exact shapes: UA, Accept-Language hi, cookie jar,

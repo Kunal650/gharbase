@@ -165,6 +165,15 @@ check("audit4 L12 mfa code strict type",
       "code is String" in client_src
       and "code.toString().trim()" not in client_src)
 
+# Audit10 L7 static regression (Task 339): iterRows page bound.
+check("audit10 L7 iterRows maxPages default 10000",
+      "const int defaultMaxPages = 10000;" in client_src
+      and "int? maxPages = defaultMaxPages" in client_src)
+check("audit10 L7 iterRows bound enforced + null opt-out",
+      "pages >= maxPages" in client_src
+      and "pagination page bound exceeded (maxPages)" in client_src
+      and "maxPages must be a positive int or null" in client_src)
+
 # ------------------------------------------------------------------ live
 # Dart client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

@@ -98,7 +98,10 @@ Future<void> main() async {
   // (ek hi scope mein do `server` Dart mein compile nahi hota).
   final serverErr = errorFromEnvelope(500, null);
   check('server error type', serverErr is ServerError);
-  final mfa = MfaRequiredError('code dalo',
+  // Type GharBaseError rakha hai taaki neeche `is AuthError`
+  // check asal ho (MfaRequiredError type par analyzer use
+  // unnecessary_type_check warning deta hai).
+  final GharBaseError mfa = MfaRequiredError('code dalo',
       challengeToken: 'ch-1', expiresAt: 123);
   check('mfa error auth hai', mfa is AuthError && mfa.status == 200);
 
@@ -375,8 +378,8 @@ Future<void> main() async {
 
   // Audit4 L7/L8/L10 + L2 scope: local fake server.
   final seenAuth = <String, String?>{};
-  final server = await HttpServer.bind('127.0.0.1', 0);
-  server.listen((request) async {
+  final server2 = await HttpServer.bind('127.0.0.1', 0);
+  server2.listen((request) async {
     seenAuth[request.uri.path] =
         request.headers.value(HttpHeaders.authorizationHeader);
     final path = request.uri.path;
@@ -410,7 +413,7 @@ Future<void> main() async {
     }
     await request.response.close();
   });
-  final local = GharBaseClient('http://127.0.0.1:${server.port}',
+  final local = GharBaseClient('http://127.0.0.1:${server2.port}',
       apiKey: 'test' '-key');
   var cursorThrew = false;
   try {
@@ -434,7 +437,7 @@ Future<void> main() async {
   check('api key events par nahi',
       seenAuth['/api/v1/events'] == null);
   local.close(force: true);
-  await server.close(force: true);
+  await server2.close(force: true);
 
   print('$_passed passed, $_failed failed');
   if (_failed > 0) exitCode = 1;

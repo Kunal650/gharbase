@@ -129,7 +129,9 @@ class QuotaNullReferenceUniqueM2(unittest.TestCase):
                                 write_rule="member")
             api.insert("t", {}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "t")
-            self.assertEqual(used, 128 + 32 * 112)
+            # +131 owner entries (3 + 32 indexed x2 + 32 shadow
+            # x2, 1-char owner) +130 contributor (Audit10 L2)
+            self.assertEqual(used, 128 + 32 * 112 + 131 + 130)
         finally:
             api.close()
 

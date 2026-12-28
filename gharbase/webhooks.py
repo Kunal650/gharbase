@@ -168,6 +168,13 @@ RESPONSE_READ_CAP = 4096
 # Audit5 L1: hard bound on resolver/transport attempt threads per
 # service, including abandoned ones still running past deadline.
 MAX_ATTEMPT_THREADS = 8
+# Audit10 platform L1: every DNS answer is validated public before
+# connecting (mixed/private answers refuse the whole delivery), so
+# the answer list itself is capped -- more than this many answers
+# refuses the delivery instead of truncating the check. Connecting
+# still pins at most MAX_PINNED_IPS validated addresses.
+MAX_DNS_ANSWERS = 64
+MAX_PINNED_IPS = 16
 # Audit5 L3: a whsec_ secret decoding to fewer bytes is not a secret.
 MIN_SECRET_BYTES = 16
 USER_AGENT = "GharBase-Webhooks/1"
@@ -458,7 +465,12 @@ def default_resolver(host: str) -> list[str]:
         ip = str(info[4][0])
         if ip not in ips:
             ips.append(ip)
-    return ips[:16]
+    if len(ips) > MAX_DNS_ANSWERS:
+        # Audit10 platform L1: refuse, never truncate -- a private
+        # answer hiding past a cut would make the all-public check
+        # in _attempt a lie.
+        raise WebhookTransportError("dns")
+    return ips
 
 
 # -- signing -----------------------------------------------------------------
@@ -1765,9 +1777,25 @@ class WebhookService:
             if parsed.is_ip_literal:
                 ips = [parsed.host]
             else:
-                ips = [str(ip) for ip in self._call_with_deadline(
-                    lambda: self._resolver(parsed.host),
-                    deadline)][:16]
+                # Audit10 platform L1: validate ALL resolver answers
+                # (bounded iteration, so a hostile/buggy resolver
+                # cannot materialise an unbounded list either);
+                # >MAX_DNS_ANSWERS refuses the whole delivery.
+                answers = self._call_with_deadline(
+                    lambda: self._resolver(parsed.host), deadline)
+                if isinstance(answers, (str, bytes)) or answers is None:
+                    raise WebhookTransportError("dns")
+                ips = []
+                try:
+                    for answer in answers:
+                        ips.append(str(answer))
+                        if len(ips) > MAX_DNS_ANSWERS:
+                            raise WebhookError(
+                                "Webhook host bahut zyada DNS jawab "
+                                "de raha hai; delivery roki gayi.",
+                                code="webhook_blocked_address")
+                except TypeError:
+                    raise WebhookTransportError("dns") from None
             if not ips:
                 raise WebhookTransportError("dns")
             if not all(is_public_ip(ip) for ip in ips):
@@ -1797,7 +1825,10 @@ class WebhookService:
                 raise WebhookTransportError("timeout")
             request = WebhookRequest(
                 url=parsed.url, host=parsed.host, port=parsed.port,
-                path_query=parsed.path_query, ips=tuple(ips),
+                path_query=parsed.path_query,
+                # All answers validated above; pin only the first
+                # few for connecting (Audit10 platform L1).
+                ips=tuple(ips[:MAX_PINNED_IPS]),
                 headers=headers, body=body, timeout=remaining,
                 deadline_monotonic=deadline)
             response = self._call_with_deadline(

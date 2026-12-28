@@ -210,6 +210,35 @@ MAX_SUBSTRING_SCAN_ROWS = MAX_SEARCH_HI_ROWS
 # scan: a truncated search would lie about total.
 MAX_AGGREGATE_SCAN_BYTES = 128 * 1024 * 1024
 SEARCH_HI_FALLBACK_SCAN_WEIGHT = 32
+# Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
+# is_null) on a column no B-tree can seek, and sorts no index can
+# order, scan the visible set just like substring filters do --
+# they were simply uncharged (20 gt/lt filters over 20,000 wide
+# rows, 0.51 s, repeatable at the api rate). They now charge the
+# same aggregate budget, weighted down because a memcmp that
+# exits at the first differing byte is far cheaper per byte than
+# an instr substring scan (measured ~8 GB/s vs ~100-200 MB/s on
+# the common-prefix probe shape): one comparison filter over a
+# 200 MB visible column charges ~12.5 MB, so a single legit
+# filter/sort on a large table still passes and only the
+# multiplied shapes (20 filters, sort + filters, a sort over a
+# ~1 GiB shared table) are refused. A sort charges 4x a single
+# comparison scan (n log n comparisons, discounted the same
+# way). SCAN_ROW_BYTES covers the per-row visit itself, so
+# narrow scalar columns over many rows are not free either.
+# Indexed/unique seeks and index-ordered sorts stay uncharged;
+# ``ne`` is charged even on an indexed column because no B-tree
+# can seek a not-equal -- it scans every index entry.
+COMPARE_SCAN_DIVISOR = 16
+SORT_SCAN_DIVISOR = 4
+SCAN_ROW_BYTES = 64
+# Audit10 data-L4: bulk-touching updated_at on every set_null /
+# force-nullified child held the writer lock for ~0.31 s at
+# 30,000 children (~5 s at the table-row cap). Above this many
+# children in one delete the touch is skipped (the FK set-null /
+# force nullify and the effects summary still happen; only the
+# children's updated_at stays stale, documented in delete()).
+MAX_UPDATED_AT_TOUCH_CHILDREN = 1000
 # Audit6 L4: one documented datetime shape set, same whitelist CSV
 # import uses (Audit3 L3): ISO calendar date, optional T/space time,
 # optional fractional seconds and Z/+HH:MM offset. Week dates and
@@ -268,6 +297,24 @@ INDEXED_FIXED_BYTES = 48
 # columns vs 128 accounted before).
 UNIQUE_FIXED_BYTES = 24
 MIN_COLUMN_BYTES = 8
+# Audit10 data-L2: identity/charge-row physical cost was
+# uncharged. owner_id is repeated in every index entry that
+# carries it (3 system indexes, both per-indexed-column indexes,
+# the Hindi shadow row + its owner index per searchable column):
+# 32 indexed columns with a 128-char owner id accounted the same
+# as a 1-char id while the physical DB was 6.56x accounted.
+# _row_bytes now charges len(owner_id) per such entry. Likewise
+# every gb_charge row (plus its PK/seq index entries and the
+# contributor's gb_usage row) costs ~150-200 B physically even
+# when the contributor grew a shared row by 1 char: a fixed
+# charge (plus 2x the contributor id length, stored in the
+# charge row and its PK) is applied to usage when a NEW
+# gb_charge row is created and credited back when that row is
+# removed (shrink to zero / row delete), so it pays for the
+# charge row's existence, never strands. It is usage overhead,
+# not part of the row's charge split, whose sum stays exactly
+# _row_bytes.
+CONTRIBUTOR_FIXED_BYTES = 128
 
 
 # --------------------------------------------------------------------------
@@ -1374,10 +1421,40 @@ class TableAPI:
                 return 64
         return 16
 
-    def _row_bytes(self, meta: dict, values: dict) -> int:
-        return ROW_OVERHEAD_BYTES + sum(
-            self._value_bytes(col, values.get(col.name))
-            for col in meta["columns"])
+    @staticmethod
+    def _owner_index_entries(meta: dict) -> int:
+        """Index/shadow entries per row that physically repeat
+        owner_id (Audit10 data-L2): the 3 system indexes
+        (owner+id, owner+created, owner+updated), per indexed
+        column the (owner, col, id) index plus the global
+        (col, id, owner) index when the column is not unique
+        (the unique index itself carries no owner), and per
+        searchable column the Hindi shadow row plus its
+        (table, column, owner, row) index."""
+        entries = 3
+        for col in meta["columns"]:
+            if col.indexed:
+                entries += 1 if col.unique else 2
+            if col.type == "text" and col.searchable:
+                entries += 2
+        return entries
+
+    @staticmethod
+    def _contributor_charge_bytes(contributor: str) -> int:
+        """Fixed usage charge for one gb_charge row's existence
+        (Audit10 data-L2; see CONTRIBUTOR_FIXED_BYTES)."""
+        return CONTRIBUTOR_FIXED_BYTES + 2 * len(
+            str(contributor).encode("utf-8", "surrogatepass"))
+
+    def _row_bytes(self, meta: dict, values: dict,
+                   owner_id: str) -> int:
+        # Audit10 data-L2: owner_id length per index entry.
+        owner_bytes = len(
+            str(owner_id).encode("utf-8", "surrogatepass"))
+        return (ROW_OVERHEAD_BYTES
+                + owner_bytes * self._owner_index_entries(meta)
+                + sum(self._value_bytes(col, values.get(col.name))
+                      for col in meta["columns"]))
 
     def _init_usage(self) -> None:
         """Rebuild gb_usage from physical rows on open.
@@ -1445,14 +1522,20 @@ class TableAPI:
                             f'SELECT * FROM {_quote(name)}'):
                         row_bytes = self._row_bytes(
                             meta, {c.name: row[c.name]
-                                   for c in meta["columns"]})
+                                   for c in meta["columns"]},
+                            row["owner_id"])
                         split = existing.get((name, row["id"]))
                         if not split or sum(
                                 v[0] for v in split.values()) != row_bytes:
                             split = {row["owner_id"]: (row_bytes, 0)}
                         totals.setdefault(row["owner_id"], [0, 0])[0] += 1
                         for who, (size, seq) in split.items():
-                            totals.setdefault(who, [0, 0])[1] += size
+                            # Audit10 data-L2: usage also carries
+                            # the fixed charge per gb_charge row;
+                            # the split itself sums to row_bytes.
+                            totals.setdefault(who, [0, 0])[1] += (
+                                size
+                                + self._contributor_charge_bytes(who))
                             charges.append(
                                 (name, row["id"], who, size, seq))
                 except (sqlite3.Error, ValidationError, NotFound,
@@ -1601,7 +1684,9 @@ class TableAPI:
                     "bytes are accounted, not raw: searchable+indexed "
                     "text counts x%d, searchable-only x%d, indexed-only "
                     "or unique x%d (shadow + FTS copies) plus %d bytes "
-                    "per row; empty values still pay index entry cost"
+                    "per row, owner-id length per index entry and a "
+                    "fixed charge per contributor; empty values still "
+                    "pay index entry cost"
                     % (SEARCHABLE_INDEXED_BYTE_FACTOR,
                        SEARCHABLE_BYTE_FACTOR, INDEXED_BYTE_FACTOR,
                        ROW_OVERHEAD_BYTES)),
@@ -1699,8 +1784,7 @@ class TableAPI:
                             'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                             (name, col.name, col.type, int(col.required),
                              int(col.unique), int(col.writable), int(col.hidden),
-                             None if col.default is None
-                             else json.dumps(col.default, allow_nan=False),
+                             self._default_json(col),
                              pos, int(bool(col.indexed)),
                              int(bool(col.searchable)), col.references,
                              col.on_delete))
@@ -1863,8 +1947,10 @@ class TableAPI:
             self._validate_references(meta, values, actor)
             now = _now_iso()
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
-            row_bytes = self._row_bytes(meta, values)
-            self._check_quota(owner, name, 1, row_bytes)  # Audit6 M2
+            row_bytes = self._row_bytes(meta, values, owner)
+            # Audit10 data-L2: the new gb_charge row itself.
+            usage_bytes = row_bytes + self._contributor_charge_bytes(owner)
+            self._check_quota(owner, name, 1, usage_bytes)  # Audit6 M2
             names = ["owner_id"] + list(values) + ["created_at", "updated_at"]
             params = [owner] + list(values.values()) + [now, now]
             sql = (f"INSERT INTO {_quote(name)} "
@@ -1873,7 +1959,7 @@ class TableAPI:
             try:
                 with self._conn:
                     cur = self._conn.execute(sql, params)
-                    self._apply_usage(owner, name, 1, row_bytes)
+                    self._apply_usage(owner, name, 1, usage_bytes)
                     self._record_charge(name, cur.lastrowid, owner,
                                         row_bytes)
             except sqlite3.IntegrityError:
@@ -1959,10 +2045,15 @@ class TableAPI:
                         values = self._validate_payload(
                             meta, data, partial=False)
                         self._validate_references(meta, values, actor)
-                        size = self._row_bytes(meta, values)
+                        size = self._row_bytes(meta, values, owner)
                         chunk.append(values)
                         chunk_bytes.append(size)
-                        chunk_total += size
+                        # Audit10 data-L2: usage per row also
+                        # carries its new gb_charge row's fixed
+                        # charge; the charge split stays `size`.
+                        chunk_total += (
+                            size
+                            + self._contributor_charge_bytes(owner))
                         if len(chunk) >= 100 or chunk_total >= 1 << 20:
                             flush()
                     flush()
@@ -2023,17 +2114,48 @@ class TableAPI:
             raise ValidationError("pass either offset or cursor, not both")
         if filters is not None:
             filters = list(filters)
+            # Audit L2 caps apply to the raw filter list, before
+            # identical-filter dedup below: 21 copies of one filter
+            # (or 6 copies of a 100-value `in`) are still over cap.
+            if len(filters) > MAX_FILTERS:
+                raise ValidationError(
+                    f"too many filters (max {MAX_FILTERS})")
+            raw_params = sum(
+                len(f[2]) if isinstance(f, (tuple, list))
+                and len(f) == 3 and f[1] == "in"
+                and isinstance(f[2], (list, tuple)) else 1
+                for f in filters)
+            if raw_params > MAX_FILTER_PARAMS:
+                raise ValidationError(
+                    f"too many filter values (max {MAX_FILTER_PARAMS})")
             # Audit8 data-L2 + Audit9 data-L2: identical
             # contains/search/search_hi filters are AND-idempotent;
             # drop repeats so the column is scanned (and
-            # budget-charged) once, not per copy.
+            # budget-charged) once, not per copy. Audit10 data-L1:
+            # same for identical comparison filters now that they
+            # charge the budget too (type-tagged key, so a bool
+            # and an int that hash alike never dedupe an invalid
+            # filter away; unhashable values are left alone for
+            # _filter_clause to refuse).
             seen_scan: set = set()
             deduped = []
             for f in filters:
-                if (isinstance(f, (tuple, list)) and len(f) == 3
-                        and f[1] in ("contains", "search", "search_hi")
-                        and isinstance(f[2], str)):
-                    key = (f[0], f[1], f[2])
+                key = None
+                if isinstance(f, (tuple, list)) and len(f) == 3:
+                    if f[1] in ("contains", "search", "search_hi") \
+                            and isinstance(f[2], str):
+                        key = (f[0], f[1], f[2])
+                    elif f[1] in ("eq", "ne", "gt", "gte", "lt",
+                                  "lte", "is_null") and isinstance(
+                            f[2], (str, int, float, bool)):
+                        key = (f[0], f[1], type(f[2]).__name__, f[2])
+                    elif f[1] == "in" and isinstance(
+                            f[2], (list, tuple)) and all(
+                            isinstance(v, (str, int, float, bool))
+                            for v in f[2]):
+                        key = (f[0], f[1], tuple(
+                            (type(v).__name__, v) for v in f[2]))
+                if key is not None:
                     if key in seen_scan:
                         continue
                     seen_scan.add(key)
@@ -2055,6 +2177,13 @@ class TableAPI:
             params += f_params
             col_name, direction = self._parse_sort(meta, actor, sort)
             order = f'{_quote(col_name)} {direction}, "id" ASC'
+            # Audit10 data-L1: an unindexed sort scans + sorts
+            # the whole visible set; charge it to the same
+            # aggregate budget (weighted, see SORT_SCAN_DIVISOR).
+            if sort is not None and not self._scan_exempt(
+                    meta, actor, col_name, "sort"):
+                scan_charges.append(
+                    ("weighted", col_name, 1, SORT_SCAN_DIVISOR, True))
             # Audit3 S-1 / Task 140: cap the visible-row set search_hi
             # may work over. Folded-index columns get the higher cap;
             # any fallback folded-scan filter keeps the lower one.
@@ -2236,7 +2365,19 @@ class TableAPI:
                 charge_owner = existing["owner_id"]
             else:
                 charge_owner = actor.user_id
-            self._check_quota(charge_owner, name, 0, delta_bytes)
+            # Audit10 data-L2: growth by someone with no charge
+            # row on this row yet creates one -- charge its
+            # fixed cost to them too (credited back if a later
+            # shrink removes their charge row, or on delete).
+            contributor_bytes = 0
+            if delta_bytes > 0 and self._conn.execute(
+                    'SELECT 1 FROM "gb_charge" WHERE "table_name" = ? '
+                    'AND "row_id" = ? AND "contributor" = ?',
+                    (name, rid, charge_owner)).fetchone() is None:
+                contributor_bytes = self._contributor_charge_bytes(
+                    charge_owner)
+            self._check_quota(charge_owner, name, 0,
+                              delta_bytes + contributor_bytes)
             assignments = ", ".join(f"{_quote(n)} = ?" for n in values)
             sql = (f"UPDATE {_quote(name)} SET {assignments}, "
                    f"\"updated_at\" = ? WHERE \"id\" = ? AND {where}")
@@ -2245,8 +2386,9 @@ class TableAPI:
                     cur = self._conn.execute(
                         sql, list(values.values()) + [_now_iso(), rid] + params)
                     if cur.rowcount and delta_bytes > 0:
-                        self._apply_usage(charge_owner, name, 0,
-                                          delta_bytes)
+                        self._apply_usage(
+                            charge_owner, name, 0,
+                            delta_bytes + contributor_bytes)
                         self._record_charge(name, rid, charge_owner,
                                             delta_bytes)
                     elif cur.rowcount and delta_bytes < 0:
@@ -2257,6 +2399,18 @@ class TableAPI:
                         total_credited = sum(n for _w, n in credited)
                         for who, n in credited:
                             self._apply_usage(who, name, 0, -n)
+                            # Audit10 data-L2: a contributor whose
+                            # charge row this shrink removed also
+                            # gets its fixed charge back.
+                            if self._conn.execute(
+                                    'SELECT 1 FROM "gb_charge" '
+                                    'WHERE "table_name" = ? '
+                                    'AND "row_id" = ? '
+                                    'AND "contributor" = ?',
+                                    (name, rid, who)).fetchone() is None:
+                                self._apply_usage(
+                                    who, name, 0,
+                                    -self._contributor_charge_bytes(who))
                         if total_credited < -delta_bytes:
                             # No charge rows (legacy/corrupt): credit
                             # the remainder to the row owner.
@@ -2476,14 +2630,35 @@ class TableAPI:
                     # drift usage below the recomputed row bytes.
                     # Audit4 M2: one bulk UPDATE per referencing
                     # column, however many children point here.
+                    # Audit10 data-L4: the updated_at touch is
+                    # budgeted across groups -- past
+                    # MAX_UPDATED_AT_TOUCH_CHILDREN children in
+                    # one delete it is skipped for the remaining
+                    # groups (FK set-null / force nullify and the
+                    # effects summary still happen; those
+                    # children's updated_at stays stale instead of
+                    # stalling every writer behind a bulk touch).
+                    touch_budget = MAX_UPDATED_AT_TOUCH_CHILDREN
                     for group in force_groups:
-                        self._conn.execute(
-                            f"UPDATE {_quote(group['table'])} SET "
-                            f"{_quote(group['column'])} = NULL, "
-                            f"\"updated_at\" = ? "
-                            f"WHERE {_quote(group['column'])} = ?",
-                            (_now_iso(), rid))
+                        touch = group["count"] <= touch_budget
+                        if touch:
+                            touch_budget -= group["count"]
+                            self._conn.execute(
+                                f"UPDATE {_quote(group['table'])} SET "
+                                f"{_quote(group['column'])} = NULL, "
+                                f"\"updated_at\" = ? "
+                                f"WHERE {_quote(group['column'])} = ?",
+                                (_now_iso(), rid))
+                        else:
+                            self._conn.execute(
+                                f"UPDATE {_quote(group['table'])} SET "
+                                f"{_quote(group['column'])} = NULL "
+                                f"WHERE {_quote(group['column'])} = ?",
+                                (rid,))
                     for group in set_null_groups:
+                        if group["count"] > touch_budget:
+                            continue  # FK set-null still fires
+                        touch_budget -= group["count"]
                         # Touch updated_at in bulk before the FK
                         # set_null fires on parent delete.
                         self._conn.execute(
@@ -2506,7 +2681,8 @@ class TableAPI:
                         # back to crediting the owner in full.
                         doomed_bytes = self._row_bytes(
                             meta, {c.name: doomed[c.name]
-                                   for c in meta["columns"]})
+                                   for c in meta["columns"]},
+                            doomed["owner_id"])
                         split = self._conn.execute(
                             'SELECT "contributor", "bytes" FROM '
                             '"gb_charge" WHERE "table_name" = ? '
@@ -2517,12 +2693,26 @@ class TableAPI:
                             (name, rid))
                         if split and sum(r[1] for r in split) == doomed_bytes:
                             for who, size in split:
-                                self._apply_usage(who, name, 0, -size)
+                                # Audit10 data-L2: credit the
+                                # charge row's fixed cost too.
+                                self._apply_usage(
+                                    who, name, 0,
+                                    -size
+                                    - self._contributor_charge_bytes(who))
                             self._apply_usage(doomed["owner_id"], name,
                                               -1, 0)
                         else:
+                            # Corrupt/missing split: free the row
+                            # bytes plus one fixed charge per
+                            # charge row that existed (at least
+                            # the owner's), all to the owner.
+                            fixed = sum(
+                                self._contributor_charge_bytes(r[0])
+                                for r in split) or \
+                                self._contributor_charge_bytes(
+                                    doomed["owner_id"])
                             self._apply_usage(doomed["owner_id"], name,
-                                              -1, -doomed_bytes)
+                                              -1, -doomed_bytes - fixed)
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "row is still referenced by other rows; "
@@ -2559,6 +2749,29 @@ class TableAPI:
     def _require_admin(actor: Actor, action: str) -> None:
         if not isinstance(actor, Actor) or not actor.is_admin:
             raise PermissionDenied(f"only an admin can {action}")
+
+    @staticmethod
+    def _default_json(col: Column) -> Optional[str]:
+        """Registry form of a column default (Audit10 data-L5).
+
+        Serialise the COERCED default, not the raw object: a
+        datetime default object passed _coerce validation and
+        then crashed create_table with a raw TypeError from
+        json.dumps. Coercion also normalises real/datetime
+        defaults to their stored form. Two types need care so
+        the stored form round-trips through _load_table +
+        _coerce on insert: a json default's coerced form IS
+        JSON text (store it as-is, loads back to the value),
+        and a bool default's coerced 0/1 must go back to a JSON
+        bool (_coerce bool refuses ints)."""
+        if col.default is None:
+            return None
+        coerced = _coerce(col.type, col.default, col.name)
+        if col.type == "json":
+            return coerced
+        if col.type == "bool":
+            coerced = bool(coerced)
+        return json.dumps(coerced, allow_nan=False)
 
     def _normalise_column(self, raw: Column | dict) -> Column:
         if isinstance(raw, dict):
@@ -3044,6 +3257,29 @@ class TableAPI:
             allowed[col.name] = col.type
         return allowed
 
+    @staticmethod
+    def _scan_exempt(meta: dict, actor: Actor, col_name: str,
+                     op: str) -> bool:
+        """Audit10 data-L1: True when a B-tree can seek/order
+        this comparison filter or sort, so it does not scan the
+        visible set and charges no scan budget. ``ne`` is never
+        exempt (no seek for not-equal). System columns: id is
+        the PK; owner_id leads its indexes; created_at /
+        updated_at are only seekable under the owner clause
+        (their indexes are (owner, ts, id)), so a global
+        timestamp filter/sort still scans. User columns: indexed
+        columns have both (owner, col, id) and (col, id, owner)
+        indexes, and a unique column's B-tree seeks/orders even
+        when not indexed."""
+        if op == "ne":
+            return False
+        if col_name in ("id", "owner_id"):
+            return True
+        if col_name in ("created_at", "updated_at"):
+            return not actor.is_admin and bool(meta["owner_only"])
+        col = meta["by_name"].get(col_name)
+        return bool(col is not None and (col.indexed or col.unique))
+
     def _check_aggregate_scan_budget(
             self, conn, meta: dict, actor: Actor, filters,
             scan_charges: list, owner_where: str,
@@ -3064,7 +3300,13 @@ class TableAPI:
           verifies matched shadow rows; charged at the matched
           share of the partition's folded bytes (count probe +
           average row size), so rare terms stay cheap and common
-          terms cannot multiply across 20 filters for free.
+          terms cannot multiply across 20 filters for free;
+        - ("weighted", col, mult, divisor, include_bytes):
+          Audit10 data-L1 comparison filter / unindexed sort;
+          charged (visible bytes + visible rows x
+          SCAN_ROW_BYTES) x mult / divisor (is_null passes
+          include_bytes=False: it visits rows without comparing
+          values).
         Only rows the owner clause allows are ever counted for
         owner-scoped actors, so another owner's text neither
         slows nor blocks this actor (and cannot be probed through
@@ -3081,15 +3323,19 @@ class TableAPI:
         shadow_cache: dict = {}
         match_cache: dict = {}
 
-        def visible_bytes(col_name: str) -> int:
+        def visible_stats(col_name: str) -> tuple[int, int]:
             if col_name not in visible_cache:
-                visible_cache[col_name] = conn.execute(
+                row = conn.execute(
                     f"SELECT COALESCE(SUM(LENGTH(CAST("
-                    f"{_quote(col_name)} AS BLOB))), 0) "
+                    f"{_quote(col_name)} AS BLOB))), 0), COUNT(*) "
                     f"FROM {_quote(meta['name'])} "
                     f"WHERE {budget_where}",
-                    budget_params).fetchone()[0]
+                    budget_params).fetchone()
+                visible_cache[col_name] = (row[0], row[1])
             return visible_cache[col_name]
+
+        def visible_bytes(col_name: str) -> int:
+            return visible_stats(col_name)[0]
 
         def shadow_stats(col_name: str, scoped: bool):
             key = (col_name, scoped)
@@ -3151,12 +3397,18 @@ class TableAPI:
                             match_cache[key] = count
                     matches = min(match_cache[key], count)
                     charge += -(-total_bytes * matches // count) * mult
+            elif kind == "weighted":
+                _, col_name, mult, divisor, include_bytes = entry
+                col_bytes, rows = visible_stats(col_name)
+                base = (col_bytes if include_bytes else 0) \
+                    + rows * SCAN_ROW_BYTES
+                charge += -(-base * mult // divisor)
         if charge > MAX_AGGREGATE_SCAN_BYTES:
             raise ValidationError(
                 "search budget khatam: in filters ka kul scan "
                 f"bahut bada hai ({charge} scan bytes, max "
-                f"{MAX_AGGREGATE_SCAN_BYTES}); kam filters/terms "
-                "ya exact filter use karo")
+                f"{MAX_AGGREGATE_SCAN_BYTES}); kam filters/terms, "
+                "indexed column par exact filter/sort use karo")
 
     def _filter_clause(self, meta: dict, actor: Actor,
                        filters: Optional[Iterable[Sequence[Any]]],
@@ -3180,6 +3432,19 @@ class TableAPI:
             _coerce("int", item[2], "id") for item in filters
             if isinstance(item, (tuple, list)) and len(item) == 3
             and item[0] == "id" and item[1] == "eq"]
+
+        def charge_compare(col_name: str, op: str, mult: int = 1,
+                           include_bytes: bool = True,
+                           force: bool = False) -> None:
+            # Audit10 data-L1: comparison filters no B-tree can
+            # seek scan the visible set; charge the aggregate
+            # budget weighted (see COMPARE_SCAN_DIVISOR).
+            if scan_charges is not None and (force or not
+                    self._scan_exempt(meta, actor, col_name, op)):
+                scan_charges.append(
+                    ("weighted", col_name, mult,
+                     COMPARE_SCAN_DIVISOR, include_bytes))
+
         for item in filters:
             if not isinstance(item, (tuple, list)) or len(item) != 3:
                 raise ValidationError("each filter is (column, operator, value)")
@@ -3194,6 +3459,10 @@ class TableAPI:
                 if not isinstance(value, bool):
                     raise ValidationError("is_null expects a bool")
                 clauses.append(f"{quoted} IS {'NULL' if value else 'NOT NULL'}")
+                # Row visits only: no value comparison. IS NOT
+                # NULL cannot seek even on an indexed column.
+                charge_compare(col_name, op, include_bytes=False,
+                               force=not value)
             elif op in ("contains", "search", "search_hi"):
                 if col_type != "text" or not isinstance(value, str):
                     raise ValidationError(
@@ -3248,6 +3517,11 @@ class TableAPI:
                 clauses.append(
                     f"{quoted} IN ({', '.join('?' for _ in coerced)})")
                 params.extend(coerced)
+                # IN probes a list per scanned row: charge the
+                # comparison count logarithmically, capped.
+                charge_compare(
+                    col_name, op,
+                    mult=min(8, max(1, len(coerced).bit_length())))
             else:
                 if value is None:
                     raise ValidationError("use is_null to test for NULL")
@@ -3255,6 +3529,7 @@ class TableAPI:
                           "lt": "<", "lte": "<="}[op]
                 clauses.append(f"{quoted} {symbol} ?")
                 params.append(_coerce(col_type, value, col_name))
+                charge_compare(col_name, op)
         if len(params) > MAX_FILTER_PARAMS:  # audit L2 total cap
             raise ValidationError(
                 f"too many filter values (max {MAX_FILTER_PARAMS})")

@@ -83,6 +83,11 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [59-timing-flake.md](59-timing-flake.md) | Timing flake — कभी पास, कभी fail वाला test क्यों ठीक हुआ |
 | [60-pilot-agla-kadam.md](60-pilot-agla-kadam.md) | Pilot का अगला कदम — क्रम, शर्तें, क्या नहीं होगा |
 
+| [61-audit10-ilaaj.md](61-audit10-ilaaj.md) | दसवीं सुरक्षा जाँच का इलाज — 7 Medium और 14 Low canonical |
+| [62-templates-62.md](62-templates-62.md) | Templates अब 62 — चार नए, customer data की मनाही वही |
+| [63-sdk-ci-laal.md](63-sdk-ci-laal.md) | SDK compile CI पहली run लाल — Ruby/Dart/Go गलतियाँ दर्ज |
+| [64-pilot-sthiti-62.md](64-pilot-sthiti-62.md) | Pilot की स्थिति — तैयारी आगे, शुरुआत नहीं, users 0 |
+
 ## भाषा और ईमानदारी का नियम
 
 - मुख्य भाषा देवनागरी हिंदी है; तकनीकी शब्दों के English नाम साथ हैं,

@@ -94,8 +94,9 @@ class QuotaFixedChargeM3(unittest.TestCase):
                                 write_rule="member")
             api.insert("t", {"name": "x", "num": 7}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "t")
-            # name 1*16+96, num 16+48, overhead 128
-            self.assertEqual(used, 112 + 64 + 128)
+            # name 1*16+96, num 16+48, overhead 128, +9 owner
+            # entries +130 contributor (Audit10 data-L2)
+            self.assertEqual(used, 112 + 64 + 128 + 9 + 130)
         finally:
             api.close()
 

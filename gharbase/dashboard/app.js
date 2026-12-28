@@ -3771,14 +3771,18 @@ el("report-save-btn").addEventListener("click", function () {
     markInvalid(!dailyAt ? el("report-time") : el("report-retention"));
     return;
   }
-  busy(el("report-save-btn"), api("POST", "/api/v1/reports/schedule", {
+  var payload = {
     enabled: el("report-enabled").checked,
     cadence: el("report-cadence").value,
     daily_at: dailyAt,
     weekday: parseInt(el("report-weekday").value, 10),
     retention: retention,
     deliver_outbox: el("report-deliver").checked
-  })).then(function (data) {
+  };
+  var send = function () {
+  return busy(el("report-save-btn"),
+    api("POST", "/api/v1/reports/schedule", payload)
+  ).then(function (data) {
     if (data && data.schedule) renderReportSchedule(data.schedule, true);
     flash("report_saved");
     if (data && data.schedule && data.schedule.pruned
@@ -3787,6 +3791,20 @@ el("report-save-btn").addEventListener("click", function () {
         "{n}", String(data.schedule.pruned.length)));
     }
   }).catch(function (e) { handleErr(e, true); });
+  };
+  /* Audit10 auth L1: disabling the report schedule or lowering
+     retention (immediate prune) needs the admin password again,
+     matching the server rule; enabling/raising stays
+     session-only. */
+  var last = state.lastReportSchedule || {};
+  var historyCount = (last.history && last.history.length) || 0;
+  var destructive = (!payload.enabled && last.enabled)
+    || retention < (last.retention || 30)
+    || retention < historyCount;
+  if (!destructive) { send(); return; }
+  askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
+    if (pw) { payload.admin_password = pw; send(); }
+  });
 });
 el("report-run-btn").addEventListener("click", function () {
   var before = state.lastReportSchedule

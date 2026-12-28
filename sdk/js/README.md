@@ -238,6 +238,14 @@ bina lapete wapas milta hai; default timeout 30s (`timeoutMs` option).
   line/event cap `maxSseEventBytes` (default 1 MiB) — zyada bada
   event `ProtocolError` (`sse_event_too_large`) dekar connection
   band kar deta hai, reconnect nahi hota.
+- `listAll` page-bounded hai: `maxPages` default 10,000 pages
+  (`ProtocolError` `max_pages_exceeded`); `maxPages: null` explicit
+  unbounded opt-out hai (Audit10 L7).
+- Upload cap `maxUploadBytes` (default 10 MiB, server per-file
+  default; constructor ya per-call override) — Blob padhne /
+  bytes bhejne se pehle `size`/`byteLength` par check hota hai,
+  zyada badi file par `ValidationError` (`upload_too_large`)
+  (Audit10 L8).
 
 ## Server contract (Wave 3 HTTP layer ke liye)
 
@@ -274,7 +282,7 @@ cd sdk/js
 node --test
 ```
 
-Expected: `tests 66, pass 66, fail 0` (Node 18+; yahan Node v24 par chala).
+Expected: `tests 76, pass 76, fail 0` (Node 18+; yahan Node v24 par chala).
 Coverage: request shapes, cookie jar + CSRF capture,
 error mapping + Hindi preservation, pagination/filter encoding,
 raw upload, binary download + Hindi filename, SSE frame parsing
@@ -283,7 +291,9 @@ raw upload, binary download + Hindi filename, SSE frame parsing
 MFA dusra charan (challenge, galat code, ek-call code/provider,
 stale session clear), Audit4 Lows (challenge redaction, details
 drop, setup stale-clear, opts/header guard, apiKey route allowlist,
-repeating cursor, filename basename, setToken injection).
+repeating cursor, filename basename, setToken injection),
+Audit10 L7/L8 (listAll page bound + null opt-out, upload cap
+before read/send).
 
 ## Honest limits
 

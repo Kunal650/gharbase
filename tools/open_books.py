@@ -57,8 +57,10 @@ Exit codes: 0 ok · 1 validation/scan failure (nothing written) · 2 usage/IO.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
 import chain
@@ -159,6 +161,8 @@ def scan_text(text: str) -> list[str]:
     dotted cards) with exemptions AND fixture allowlists disabled —
     books entries get no demo-fixture pass. Long digit runs (bank
     account / transaction ids) stay a books-only extra check."""
+    if not isinstance(text, str):
+        raise BooksError("scan_text needs text")
     findings = [f"[{f.pattern}] {f.redacted}" for f in
                 scanner_mod.scan_text(text, source="open-books",
                                       allow_exemptions=False,
@@ -173,7 +177,13 @@ def scan_text(text: str) -> list[str]:
 
 def canonical_counterparty(counterparty: str) -> str:
     """'User #01' and 'User #1' are the same user (audit2 M12)."""
-    m = re.match(r"^(Customer|Donor|User) #(\d+)( \(.*\))?$",
+    if not isinstance(counterparty, str):
+        raise BooksError("counterparty must be text")
+    # Fuzz round 7: an absurd digit run must not reach int() (4300-digit
+    # limit) and a surrogate must not pass into generated Markdown.
+    counterparty = counterparty.encode(
+        "utf-8", errors="replace").decode("utf-8")
+    m = re.match(r"^(Customer|Donor|User) #(\d{1,18})( \(.*\))?$",
                  counterparty)
     if not m:
         return counterparty
@@ -313,6 +323,8 @@ def validate_books(entries: list[dict]) -> dict:
     each 'User #N' counted once, and cumulative revenue/cost never go
     negative (a correction cannot invent money back beyond what came in).
     """
+    if not isinstance(entries, list):
+        raise BooksError("open-books entries must be a list")
     chain.verify_chain(entries, PREFIX)
     if not entries:
         raise BooksError(
@@ -379,6 +391,15 @@ def validate_books(entries: list[dict]) -> dict:
 
 def totals(entries: list[dict]) -> dict:
     """Derived totals. No typed numbers anywhere upstream of this."""
+    if not isinstance(entries, list) or \
+            any(not isinstance(e, dict) for e in entries):
+        raise BooksError("open-books entries must be a list of objects")
+    for e in entries:
+        if e.get("type") in ("revenue", "cost", "user") and (
+                isinstance(e.get("amount_paise"), bool)
+                or not isinstance(e.get("amount_paise"), int)
+                or not isinstance(e.get("counterparty"), str)):
+            raise BooksError("open-books entry missing amount/counterparty")
     revenue = sum(e["amount_paise"] for e in entries if e["type"] == "revenue")
     cost = sum(e["amount_paise"] for e in entries if e["type"] == "cost")
     users = len({canonical_counterparty(e["counterparty"])
@@ -393,7 +414,13 @@ def totals(entries: list[dict]) -> dict:
 
 
 def format_inr(paise: int) -> str:
-    """Integer paise -> '₹0', '₹2,999', '₹1,499.50', '-₹500'."""
+    """Integer paise -> '₹0', '₹2,999', '₹1,499.50', '-₹500'.
+
+    Fuzz round 7: non-int / bool / absurd amounts refuse typed
+    instead of leaking TypeError/ValueError from formatting."""
+    if isinstance(paise, bool) or not isinstance(paise, int) \
+            or abs(paise) > 10 ** 18:
+        raise BooksError("amount_paise must be a sane integer, got " f"{type(paise).__name__}")
     sign = "-" if paise < 0 else ""
     rupees, rem = divmod(abs(paise), 100)
     if rem:
@@ -543,6 +570,41 @@ def render_open_books(entries: list[dict]) -> str:
 # CLI
 # --------------------------------------------------------------------------
 
+def _write_generated(path: str, content: str) -> None:
+    """Audit10 platform L5: write a generated file without ever
+    following a symlink. A symlinked output path refuses outright;
+    the content lands in an unpredictable mkstemp file in the same
+    directory (fsync, existing mode preserved) and os.replace swaps
+    it in -- a planted ``<out>.tmp`` symlink is never followed, and
+    a link swapped in after the check is replaced, not written
+    through."""
+    if os.path.islink(path):
+        raise OSError(
+            f"output path is a symlink -- refusing to write "
+            f"through it: {path}")
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix=".generated-", suffix=".tmp",
+                               dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -584,8 +646,7 @@ def main(argv: list[str] | None = None) -> int:
                   f"{format_inr(t['net_paise'])} · users {t['users']}")
         elif args.command == "render":
             entries, _ = read_and_validate(args.books)
-            with open(args.out, "w", encoding="utf-8") as fh:
-                fh.write(render_open_books(entries))
+            _write_generated(args.out, render_open_books(entries))
             print(f"generated {args.out} from {args.books} "
                   f"({len(entries)} entries)")
     except (BooksError, OSError) as exc:

@@ -22,6 +22,108 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 43 — SDK compile CI fix (Task 345, 2026-12-28)
+
+### Fixed
+- CI run 52192902743 (first run of the Task 315 SDK compile
+  jobs) failed in three SDKs; all fixed without weakening CI:
+  Ruby `errors.rb` used `retry` as a local variable (keyword —
+  syntax error), renamed `retry_secs`; Dart test declared
+  `final server` twice in one scope, second renamed `server2`,
+  and an always-true `is AuthError` check widened to avoid the
+  analyzer warning; Go typed wrappers embedded `*Error`, whose
+  field name shadowed the `Error()` method so wrappers did not
+  implement `error` — base type is now `APIError` with
+  `type Error = APIError` alias, wrappers embed `*APIError` and
+  unwrap to it. Static audits of all four SDKs also fixed:
+  Ruby API key not cleared on logout/MFA (local/method shadow),
+  Ruby userinfo error message, Ruby fake-server EPIPE; Go test
+  struct/string comparison; PHP `importCsvFile` file-id cast.
+  Compile proof still awaits the first green CI run after the
+  boss push of this tree; no toolchain on the build machine,
+  nothing claimed yet.
+
+## Wave 43 — Fuzzing round 7 (Task 344, 2026-12-28)
+
+### Security
+- Six new seeded fuzz targets (weekly-report generation,
+  open-books calculation, hash-chain anchors, Hindi
+  fold/expand, SSE frame formatting, public board/ledger
+  rendering); harness registry unioned with round 6 at merge.
+  First run 1,200 runs, 978 crashes; after fixes seed 344
+  and seed 42 each 6,000 runs, 0 crashes, rounds 1-5
+  regression 6,400 runs, 0 crashes.
+- Typed-error leaks on absurd in-memory shapes now refuse with
+  ChainError/BooksError/RealtimeError/ValueError (error
+  messages no longer repr huge ints past the 4300-digit
+  limit).
+- Lone surrogates no longer pass through canonical JSON,
+  Markdown escaping, Hindi folding or counterparty names into
+  generated files; SSE frames refuse NaN/Infinity and other
+  non-strict JSON.
+
+## Wave 43 — Load v12 milestone (Task 343, 2026-12-28)
+
+### Added
+- Load v12 on canonical v38 (`tools/load-v12/`): 1,910 phased
+  requests each run (full + repeat), 0 errors, zero 5xx;
+  search totals, scan budget, quota race (50x201 + 200x413),
+  extended step-up and lockout (10x401 + 40x429) exact.
+  Recorded honestly: cold-cache public board/docs stampede
+  shape (25 concurrent cold misses all regenerate, all
+  eventually 200, no single-flight guard — candidate fix in
+  a later task) and the then-open Audit10 data M1 shape
+  measured live (fix canonical since v39). Shared-VM
+  absolutes not quotable.
+
+## Wave 43 — Browser QA10 (Task 342, 2026-12-28)
+
+### Added
+- Browser QA10 (`tools/browser-qa/qa_browser10.py` +
+  `REPORT-task342.md`): 42/42 headless-Chromium checks on
+  canonical v38, no product bug — Audit9 L6 extended step-up
+  sites (any-user deactivate/activate, webhook
+  create/rotate/delete, test-ping cancel with no external
+  call) and the canonical accessibility dialog exercised
+  through real UI clicks/typing, mobile 390px included.
+  Real phone/screen-reader still owed.
+
+## Wave 43 — Hindi guides 61-64 (Task 341, 2026-12-28)
+
+### Added
+- Hindi guides 61-64 (`docs/hi/`): Audit10 treatment
+  (Mediums canonical since v39, Lows canonical here in v40),
+  templates 62 (canonical since v39), SDK compile CI first
+  run red with real Ruby/Dart/Go errors recorded (fixes
+  canonical here, compile still not proven until a green
+  run), pilot status (not started, users 0). Index rows
+  61-64 unioned after 57-60. **64 Hindi guides.**
+
+## Wave 43 — Audit10 final re-audit (Task 340, 2026-12-28)
+
+### Added
+- Audit10 final re-audit (`docs/audits/AUDIT10-FINAL-REAUDIT.md`):
+  Medium fix branches 331/332 re-run and verified 7/7
+  (data 8/8, platform 15/15) while canonical v38 still
+  showed all 21 findings open; Lows were parallel Task 339
+  work, verified at this merge. Gate unchanged: Task 100
+  BLOCKED (17/24).
+
+## Wave 43 — Audit10 Lows (Task 339, 2026-12-28)
+
+### Security
+- Audit10 14/14 Lows fixed: report-schedule step-up;
+  comparison/sort scan budget; quota identity charges; SSE
+  shared frozen payload + per-event user memo; delete touch
+  threshold; coerced datetime defaults; webhook DNS
+  all-answers validation; jobs/hooks DAG estimate before
+  serialisation; config size cap + duplicate-key refusal;
+  scheduler explicit columns; generator symlink-safe writes;
+  encrypted temp beside destination; SDK pagination bounds +
+  Ruby repeat-cursor guard; JS upload cap. **Audit10 is now
+  fully fixed in canonical (7 Mediums since v39, 14 Lows
+  here in v40).**
+
 ## Wave 42 — Fuzzing round 6 (Task 336, 2026-12-28)
 
 ### Fixed
@@ -40,9 +142,9 @@ Honesty notes that apply to every entry below:
 ### Added
 - Hindi guides 57-60 (`docs/hi/`): Audit10 transparency
   (0C/0H/7M/14L on v36, Medium fixes canonical in v39,
-  Lows open), SDK compile CI (four jobs canonical since v37;
+  Lows canonical in v40), SDK compile CI (four jobs canonical since v37;
   first CI run failed on Ruby/Dart/Go compile errors, fixes
-  in Wave 43), FIFO timing-flake fix (canonical since v38),
+  canonical in v40, green run still owed), FIFO timing-flake fix (canonical since v38),
   pilot next steps (rehearsal PASS, pilot not started,
   users 0). Index rows 57-60 added.
 
@@ -87,8 +189,7 @@ Honesty notes that apply to every entry below:
 ## Wave 42 — Audit10 data Mediums fix (Task 331, 2026-12-28)
 
 ### Security
-- Audit10 data Mediums M1-M3 fixed in branch (canonical v37
-  copy; merge pending). M1: an `id eq` filter is now pushed
+- Audit10 data Mediums M1-M3 fixed (canonical since v39). M1: an `id eq` filter is now pushed
   into the search_hi fallback fold subquery and the shadow
   lookup (`s."row_id" = ?`), and the un-narrowable FTS MATCH
   branch is skipped when id equality is present -- the scan

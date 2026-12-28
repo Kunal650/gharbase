@@ -2252,21 +2252,26 @@ class GharBaseApp:
             row = data.get("row")
             if not isinstance(row, dict):
                 return None
-            user = self.auth.get_user(user_id)
+            # Audit7 data L5 + Audit10 data L3: describe_table and
+            # auth.get_user both ran per subscriber per event in
+            # the writer thread. Memoise per event object (describe
+            # per actor class, user per user id; owner_only
+            # filtering below is still per subscriber). Holding the
+            # event ref prevents id() reuse; a new event replaces
+            # the memo, so role/active/permission changes apply
+            # from the next event.
+            memo = getattr(self, "_sse_desc_memo", None)
+            if memo is None or memo[0] is not event:
+                memo = (event, {}, {})
+                self._sse_desc_memo = memo
+            if user_id in memo[2]:
+                user = memo[2][user_id]
+            else:
+                user = self.auth.get_user(user_id)
+                memo[2][user_id] = user
             if user is None or not user["is_active"]:
                 return None
             actor = self.actor_for_user(user)
-            # Audit7 data L5: describe_table (snapshot + queries)
-            # ran per subscriber per event in the writer thread.
-            # Memoise per event object + actor class (admin/member
-            # descriptions differ; owner_only filtering below is
-            # still per subscriber). Holding the event ref prevents
-            # id() reuse; a new event replaces the memo, so
-            # permission changes apply from the next event.
-            memo = getattr(self, "_sse_desc_memo", None)
-            if memo is None or memo[0] is not event:
-                memo = (event, {})
-                self._sse_desc_memo = memo
             cache_key = (table, actor.role)
             if cache_key in memo[1]:
                 desc = memo[1][cache_key]
@@ -4886,6 +4891,33 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("report_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit4 L5
                 body = self._read_json()
+                # Audit10 auth L1: disabling scheduled reports or
+                # lowering retention (which prunes report history
+                # immediately on save) is a destructive act a stolen
+                # session must not do alone -- mirror of the Audit9
+                # M3 backup-schedule rule. Enabling / raising
+                # retention stays session-only. Ill-typed values
+                # fall through to the 400 validation in
+                # set_report_schedule and change nothing.
+                _status = app.report_schedule_status()
+                _ret = body.get("retention", REPORT_RETENTION_DEFAULT)
+                _has_row = app._report_schedule_row() is not None
+                _destructive = (
+                    (body.get("enabled") is False
+                     and _status["enabled"])
+                    or (isinstance(_ret, int)
+                        and not isinstance(_ret, bool)
+                        and 1 <= _ret <= REPORT_RETENTION_MAX
+                        and ((_has_row
+                              and _ret < _status["retention"])
+                             or _ret < len(_status["history"]))))
+                if _destructive:
+                    self._require_step_up(
+                        user, body, "report.schedule",
+                        target=REPORT_SCHEDULE_NAME,
+                        details={"enabled": body.get("enabled"),
+                                 "retention": _ret})
+                body.pop("admin_password", None)
                 return self._ok(200, {"schedule":
                     app.set_report_schedule(body, actor=user["email"])},
                     started)
@@ -5211,6 +5243,26 @@ def _make_handler(app: GharBaseApp):
                         self._require_step_up(
                             user, body, "backup.schedule",
                             target=BACKUP_SCHEDULE_NAME,
+                            details={"retention": _ret,
+                                     "via": "job_enqueue"})
+                    if isinstance(body, dict):
+                        body.pop("admin_password", None)
+                # Audit10 auth L1: enqueueing report.scheduled with
+                # a lowered retention prunes reports + outbox on
+                # run -- same destructive act, same step-up as the
+                # backup.scheduled branch above. The password never
+                # enters the job payload.
+                if rest[1] == REPORT_SCHEDULE_JOB:
+                    _ret = body.get("retention",
+                                    REPORT_RETENTION_DEFAULT) \
+                        if isinstance(body, dict) else None
+                    if isinstance(_ret, int) \
+                            and not isinstance(_ret, bool) \
+                            and _ret < app.report_schedule_status(
+                            )["retention"]:
+                        self._require_step_up(
+                            user, body, "report.schedule",
+                            target=REPORT_SCHEDULE_NAME,
                             details={"retention": _ret,
                                      "via": "job_enqueue"})
                     if isinstance(body, dict):

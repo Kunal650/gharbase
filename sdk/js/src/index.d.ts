@@ -72,6 +72,10 @@ export interface RequestOptions {
 }
 export declare const DEFAULT_MAX_RESPONSE_BYTES: number;
 export declare const DEFAULT_MAX_SSE_EVENT_BYTES: number;
+/** Default upload cap (10 MiB, Audit10 L8), checked before reading. */
+export declare const DEFAULT_MAX_UPLOAD_BYTES: number;
+/** Default listAll page bound (10,000, Audit10 L7). */
+export declare const DEFAULT_MAX_PAGES: number;
 export declare const SSE_RETRY_MIN_MS: number;
 export declare const SSE_RETRY_MAX_MS: number;
 export declare function clampSseRetry(ms: number): number;
@@ -137,7 +141,10 @@ export interface TableClient {
   name: string;
   list<T = Record<string, unknown>>(opts?: ListOptions): Promise<Page<T>>;
   listAll<T = Record<string, unknown>>(
-    opts?: ListOptions & { pageSize?: number }): AsyncGenerator<T>;
+    opts?: ListOptions & { pageSize?: number;
+      /** Page bound (default 10,000); null = explicit unbounded
+       * opt-out (Audit10 L7). */
+      maxPages?: number | null }): AsyncGenerator<T>;
   get<T = Record<string, unknown>>(id: string | number, opts?: RequestOptions): Promise<T>;
   create<T = Record<string, unknown>>(row: Record<string, unknown>, opts?: RequestOptions): Promise<T>;
   update<T = Record<string, unknown>>(
@@ -157,7 +164,8 @@ export interface TableClient {
     source: Blob | { blob: Blob; name?: string } | Uint8Array | ArrayBuffer,
     opts?: RequestOptions & { filename?: string;
       mapping?: Record<string, string | null>;
-      mode?: "all_or_nothing" | "skip_errors"; previewOnly?: boolean }):
+      mode?: "all_or_nothing" | "skip_errors"; previewOnly?: boolean;
+      maxUploadBytes?: number }):
     Promise<CsvImportPlan>;
   exportCsv(opts?: RequestOptions): Promise<CsvExport>;
 }
@@ -193,6 +201,9 @@ export interface GharBaseOptions {
   maxResponseBytes?: number;
   /** Cap for one buffered SSE line/event (default 1 MiB). */
   maxSseEventBytes?: number;
+  /** Cap for one upload body (default 10 MiB, Audit10 L8),
+   * checked before reading/sending. */
+  maxUploadBytes?: number;
   /** Extra headers on every request; Authorization/Cookie/
    *  X-CSRF-Token are refused (Audit4 L6). */
   headers?: Record<string, string>;
@@ -250,7 +261,10 @@ export class GharBaseClient {
   files: {
     upload(
       file: Blob | { blob: Blob; name?: string } | Uint8Array | ArrayBuffer,
-      opts?: RequestOptions & { filename?: string },
+      opts?: RequestOptions & { filename?: string;
+        /** Per-call upload cap override (default: client
+         * maxUploadBytes, itself defaulting to 10 MiB). */
+        maxUploadBytes?: number },
     ): Promise<unknown>;
     list(opts?: { limit?: number; offset?: number } & RequestOptions): Promise<unknown>;
     download(id: string | number, opts?: RequestOptions): Promise<{
@@ -290,7 +304,8 @@ export class GharBaseClient {
     source: Blob | { blob: Blob; name?: string } | Uint8Array | ArrayBuffer,
     opts?: RequestOptions & { filename?: string;
       mapping?: Record<string, string | null>;
-      mode?: "all_or_nothing" | "skip_errors"; previewOnly?: boolean }):
+      mode?: "all_or_nothing" | "skip_errors"; previewOnly?: boolean;
+      maxUploadBytes?: number }):
     Promise<CsvImportPlan>;
   exportCsv(table: string, opts?: RequestOptions): Promise<CsvExport>;
   /** Admin session only; signing_secret shown exactly once. */

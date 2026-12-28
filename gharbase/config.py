@@ -38,6 +38,9 @@ DEFAULT_MAX_HEADER_BYTES = 32 * 1024
 MAX_BODY_BYTES_LIMIT = 256 * 1024 * 1024
 MAX_HEADER_BYTES_LIMIT = 1024 * 1024
 MAX_REQUEST_TIMEOUT_SECONDS = 3600.0
+# Audit10 platform L3: config.json is a handful of fields; refuse a
+# larger file as corrupt instead of materialising it at startup.
+MAX_CONFIG_BYTES = 64 * 1024
 
 class ConfigError(Exception):
     """Config is missing/corrupt/invalid. Message never contains secrets."""
@@ -174,11 +177,30 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
             "/ config.json is a symlink; refusing to read it.")
     if path.exists():
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            # Audit10 platform L3: bounded read (64 KiB cap) and
+            # duplicate keys refuse as corrupt -- last-wins silently
+            # picked a duplicated host/secret instead of refusing.
+            with open(path, "rb") as fh:
+                raw_bytes = fh.read(MAX_CONFIG_BYTES + 1)
+            if len(raw_bytes) > MAX_CONFIG_BYTES:
+                raise ValueError(
+                    f"config file too large (> {MAX_CONFIG_BYTES} bytes)")
+
+            def _no_duplicate_keys(pairs):
+                obj = {}
+                for key, value in pairs:
+                    if key in obj:
+                        raise ValueError(
+                            "duplicate key in config file")
+                    obj[key] = value
+                return obj
+
+            raw = json.loads(raw_bytes.decode("utf-8"),
+                             object_pairs_hook=_no_duplicate_keys)
         # Fuzz round 5: invalid UTF-8 in config.json raised raw
         # UnicodeDecodeError instead of ConfigError.
-        except (OSError, UnicodeDecodeError,
-                json.JSONDecodeError, RecursionError) as exc:
+        except (OSError, UnicodeDecodeError, ValueError,
+                RecursionError) as exc:
             raise ConfigError(
                 f"Config file padh nahi paya / cannot read {path}: {exc}. "
                 "File ko haath se theek karo; secret dobara nahi banaya gaya."

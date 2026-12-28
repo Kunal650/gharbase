@@ -38,7 +38,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v39, generated board): 262 / 10,000 tasks passed
+This tree (canonical v40, generated board): 269 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 17/24 gate criteria at Task 295;
 Audit3 High proved fixed in canonical v13 at Task 138; Audit4
 High — SDK redirect credential leak — fixed in this tree,
@@ -47,7 +47,7 @@ fixed Tasks 187–188/190, board/public-docs Lows fixed Task 212;
 Audit5 Mediums fixed Tasks 203–205, Audit5 Lows fixed
 Tasks 211–212; Audit6 Mediums fixed Tasks 227–229, Audit6 Lows
 fixed Tasks 235–236; Audit7 Mediums fixed Tasks 251–253, Audit7 Lows fixed
-Tasks 259–260; Audit8 High+Mediums fixed Tasks 275–277, Lows fixed Tasks 283–284; Audit9 Mediums fixed Tasks 299–301, Lows fixed Tasks 307–308, Task 291; Audit10 Mediums fixed Tasks 331-332, 14 Lows open, Task 323)
+Tasks 259–260; Audit8 High+Mediums fixed Tasks 275–277, Lows fixed Tasks 283–284; Audit9 Mediums fixed Tasks 299–301, Lows fixed Tasks 307–308, Task 291; Audit10 Mediums fixed Tasks 331-332, Lows fixed Task 339, Task 323)
 (refresh from the generated board at release)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 ```
@@ -251,7 +251,8 @@ must replace these counts at tag time.
 4. **Ten internal security audits exist and are public**
    (`docs/audits/`, Audit2–Audit10 plus the Wave 3 audit).
    Audit10 (Task 323: 0 critical, 0 high, 7 medium, 14 low) is
-   **open** in this tree; fixes are Wave 42 Tasks 331-332.
+   fully fixed in this tree (Mediums Tasks 331-332, Lows
+   Task 339).
    Audit9 (Task 291: 0 critical, 0 high, 12 medium, 18 low) is
    fully fixed in this tree (Mediums Tasks 299–301, Lows
    Tasks 307–308); earlier audits' High/Medium/Low findings are

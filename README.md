@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 262 / 10,000 (2.62%)
+Tasks passed: 269 / 10,000 (2.69%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 336, Wave 42, including 17 padding-audit
+entries through Task 345, Wave 43, including 17 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -181,15 +181,19 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 337 canonical merge v39 (Wave 43, uncounted
-routine merge): Wave 42 branches (Audit10 Medium fixes Tasks
-331-332, 4-template batch to 62 templates, Hindi guides 57-60,
-fuzzing round 6) merged into the Task 329 merge v38, which merged
+This tree is the Task 346 canonical merge v40 (Wave 44, uncounted
+routine merge): Wave 43 branches (Audit10 Lows Task 339, Audit10
+final re-audit, Hindi guides 61-64, browser QA10, load v12,
+fuzzing round 7, SDK compile CI fixes Task 345) merged into the
+Task 337 merge v39, which merged the Wave 42 branches (Audit10
+Medium fixes Tasks 331-332, 4-template batch to 62 templates,
+Hindi guides 57-60, fuzzing round 6) into the Task 329 merge v38, which merged
 the Wave 41 branches (Audit10 0C/0H/7M/14L, browser QA9, Hindi
 guides 53-56, FIFO timing-flake fix, load v11, release pack
 refresh) into the Task 321 merge v37, which merged the Wave 40
 branches (SDK compile CI jobs Task 315 — first CI run failed on
-Ruby/Dart/Go compile errors, fixes in Wave 43; browser QA8;
+Ruby/Dart/Go compile errors, fixes canonical in v40 with the
+green CI run still owed; browser QA8;
 fuzzing round
 5; Hindi guides 49-52; accessibility audit fixes; load v10) into
 the Task 313 merge v36, which merged the Wave 39
@@ -244,13 +248,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(262/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
+(269/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v38 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v39 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -284,7 +288,10 @@ in this tree (Tasks 299-301); the 18 Lows are fixed in this tree
 `docs/audits/AUDIT9-FINAL-REAUDIT.md`); Audit9 is fully fixed in
 canonical. Audit10 (Wave 41 Task 323: 0 Critical / 0 High /
 7 Medium / 14 Low, `docs/audits/AUDIT10.md`) Mediums are fixed
-in this tree (Tasks 331-332); the 14 Lows are still open. Board
+in this tree (Tasks 331-332); the 14 Lows are fixed in this
+tree (Task 339, final re-audit
+`docs/audits/AUDIT10-FINAL-REAUDIT.md`); Audit10 is fully fixed
+in canonical. Board
 ledger search (Task 232) and the quota dashboard card
 (Task 248) are in this tree. The gate re-check 4 (Task 295)
 records 17 PASS / 7 OPEN, launch still BLOCKED. The public

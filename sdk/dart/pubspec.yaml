@@ -3,7 +3,6 @@ description: >-
   GharBase Dart SDK — ek laptop, pura cloud. Auth/MFA, tables,
   files, realtime (SSE) aur Hindi search (search_hi).
 version: 0.1.0
-homepage: null
 publish_to: none
 
 environment:

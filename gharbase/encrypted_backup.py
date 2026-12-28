@@ -526,8 +526,15 @@ def create_encrypted_backup(data_dir, db_path, out_path, password: str,
 
 
 def verify_encrypted_backup(enc_path, password: str, **verify_kwargs) -> dict:
-    """Decrypt to temp, run the existing manifest verification, clean up."""
-    with tempfile.TemporaryDirectory(prefix="gharbase-enc-verify-") as tmp:
+    """Decrypt to temp, run the existing manifest verification, clean up.
+
+    Audit10 platform L6: the plaintext temp lives beside the
+    encrypted file, never in system temp (/tmp is often a small
+    RAM tmpfs and a wider exposure window; same rationale as the
+    Task 56 backup snapshot temp)."""
+    enc_dir = Path(enc_path).parent
+    with tempfile.TemporaryDirectory(prefix=".gharbase-enc-verify-",
+                                     dir=str(enc_dir)) as tmp:
         plain = Path(tmp) / "backup.zip"
         decrypt_backup_file(enc_path, plain, password)
         return verify_backup(plain, **verify_kwargs)
@@ -542,6 +549,14 @@ _RESTORED_SECRET_ENTRIES = (
     "config.json", "config.json.tmp",
     "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
     "outbox", "restored", "restore-tmp", "backups",
+)
+# Live-credential tables cleared from the restored DB by the
+# shared revocation in gharbase.backup (Audit7 L13:
+# mfa_recovery_codes belongs here -- a spent code must not
+# revive via encrypted restore).
+_RESTORED_SECRET_TABLES = (
+    "sessions", "setup_tokens", "mfa_challenges",
+    "mfa_recovery_codes", "otp_codes", "otp_issues",
 )
 # Live-credential tables in the restored DB (sessions, setup
 # tokens, MFA challenges/recovery codes, OTP rows) are cleared by
@@ -591,10 +606,16 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
     # tree is removed on ANY failure after extraction -- a crafted
     # DB (e.g. RAISE(ABORT) trigger) must not leave unrevoked
     # credential material behind or surface a raw sqlite error.
+    # Audit10 platform L6: plaintext temp beside the destination
+    # (dest parent, mirroring restore_backup's staging), never in
+    # system temp.
     dest_existed = Path(dest_dir).exists()
+    dest_parent = Path(dest_dir).parent
+    dest_parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(
-                prefix="gharbase-enc-restore-") as tmp:
+                prefix=".gharbase-enc-restore-",
+                dir=str(dest_parent)) as tmp:
             plain = Path(tmp) / "backup.zip"
             decrypt_backup_file(enc_path, plain, password)
             report = restore_backup(plain, dest_dir, **restore_kwargs)

@@ -90,7 +90,11 @@ def fold_text(value):
     """
     if value is None:
         return None
-    text = unicodedata.normalize("NFC", str(value))
+    # Fuzz round 7: lone surrogates cannot encode/store; drop them
+    # at fold time so folded text is always UTF-8 clean.
+    text = unicodedata.normalize(
+        "NFC", str(value).encode("utf-8", errors="replace")
+        .decode("utf-8"))
     return text.translate(_FOLD_TABLE).lower()
 
 
@@ -256,7 +260,8 @@ def is_short_latin_needle(needle: str) -> bool:
     ASCII letters only, length <= SHORT_LATIN_MAX_LEN. Digits and
     longer words keep substring matching (100 in 1000 is the
     forgiving behaviour users expect from search_hi)."""
-    return (0 < len(needle) <= SHORT_LATIN_MAX_LEN
+    return (isinstance(needle, str)
+            and 0 < len(needle) <= SHORT_LATIN_MAX_LEN
             and needle.isascii() and needle.isalpha())
 
 
@@ -297,6 +302,8 @@ def expand_term(term: str) -> list[str]:
     group, then stemming-lite variants. Every needle is already
     folded, ready to verify against ``gb_hi_fold(column)``.
     """
+    if not isinstance(term, str):
+        raise ValueError("search term must be text")
     folded = fold_text(term.strip())
     if not folded:
         return []

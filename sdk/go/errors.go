@@ -19,7 +19,12 @@ import (
 // then English) because the dukaan user is who reads it; MessageEn
 // stays available for logs. Use errors.As to branch on the typed
 // wrappers below, e.g. var authErr *AuthError.
-type Error struct {
+//
+// The base type is named APIError (Error is an alias) because the
+// typed wrappers embed it: embedding *Error would create a field
+// named Error that shadows the Error() method, and the wrappers
+// would not implement the error interface (CI, Task 345).
+type APIError struct {
 	Code            string
 	Status          int
 	MessageHi       string
@@ -30,7 +35,14 @@ type Error struct {
 	RetryAfter *int
 }
 
-func (e *Error) Error() string {
+// Error is the public name of the base error type; APIError is the
+// same type under the name the wrappers embed.
+type Error = APIError
+
+func (e *APIError) Error() string {
+	if e == nil {
+		return "GharBase request failed"
+	}
 	switch {
 	case e.MessageHi != "":
 		return e.MessageHi
@@ -43,18 +55,89 @@ func (e *Error) Error() string {
 	}
 }
 
-// Typed wrappers. Each embeds *Error, so errors.As finds both the
-// wrapper and the base *Error.
-type ValidationError struct{ *Error }       // 400/422, also client-side
-type AuthError struct{ *Error }             // 401
-type PermissionDeniedError struct{ *Error } // 403
-type NotFoundError struct{ *Error }         // 404 (incl. other owner's row)
-type ConflictError struct{ *Error }         // 409
-type PayloadTooLargeError struct{ *Error }  // 413
-type RateLimitError struct{ *Error }        // 429, see RetryAfter
-type ServerError struct{ *Error }           // 5xx
-type NetworkError struct{ *Error }          // unreachable / timeout
-type ProtocolError struct{ *Error }         // not the JSON envelope
+// Typed wrappers. Each embeds *APIError (promoted Code/Status/
+// Message*/RetryAfter fields) and unwraps to it, so errors.As
+// finds both the wrapper and the base *Error.
+type ValidationError struct{ *APIError }       // 400/422, also client-side
+type AuthError struct{ *APIError }             // 401
+type PermissionDeniedError struct{ *APIError } // 403
+type NotFoundError struct{ *APIError }         // 404 (incl. other owner's row)
+type ConflictError struct{ *APIError }         // 409
+type PayloadTooLargeError struct{ *APIError }  // 413
+type RateLimitError struct{ *APIError }        // 429, see RetryAfter
+type ServerError struct{ *APIError }           // 5xx
+type NetworkError struct{ *APIError }          // unreachable / timeout
+type ProtocolError struct{ *APIError }         // not the JSON envelope
+
+func (e *ValidationError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *AuthError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *PermissionDeniedError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *NotFoundError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *ConflictError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *PayloadTooLargeError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *RateLimitError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *ServerError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *NetworkError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
+
+func (e *ProtocolError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
+}
 
 // MFARequiredError means the password was accepted but NO session
 // was minted yet (Task 92/102). The server answered HTTP 200 with
@@ -64,7 +147,7 @@ type ProtocolError struct{ *Error }         // not the JSON envelope
 // password — never log it. ExpiresAt is epoch seconds (0 if the
 // server did not send it).
 type MFARequiredError struct {
-	*Error
+	*APIError
 	ChallengeToken string
 	ExpiresAt      float64
 }
@@ -73,10 +156,17 @@ type MFARequiredError struct {
 // or logged output. Error/String/Format all redact it; the field
 // itself stays readable for CompleteMFALogin.
 func (e *MFARequiredError) Error() string {
-	if e == nil || e.Error == nil {
+	if e == nil || e.APIError == nil {
 		return "MFA code required."
 	}
-	return e.Error.Error()
+	return e.APIError.Error()
+}
+
+func (e *MFARequiredError) Unwrap() error {
+	if e == nil || e.APIError == nil {
+		return nil
+	}
+	return e.APIError
 }
 
 func (e *MFARequiredError) redacted() string {
@@ -84,7 +174,7 @@ func (e *MFARequiredError) redacted() string {
 	expiresAt := 0.0
 	if e != nil {
 		expiresAt = e.ExpiresAt
-		if e.Error != nil {
+		if e.APIError != nil {
 			code, status, messageEn = e.Code, e.Status, e.MessageEn
 		}
 	}

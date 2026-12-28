@@ -105,6 +105,22 @@ class PersistentScheduler:
         except JobError as exc:
             raise SchedulerError(str(exc)) from exc
 
+    def _schedule_columns(self) -> str:
+        """Audit10 platform L4: explicit columns + a SQL length
+        guard, so a poisoned payload_json (e.g. 8 MiB in a restored
+        jobs.db) is never materialised just to be redacted or
+        rejected. Oversized/non-text payloads arrive as NULL, which
+        _stored_error/list_schedules already treat as invalid
+        (payload_json is NOT NULL in the schema, so NULL here can
+        only mean the guard fired)."""
+        cap = int(self._queue._max_payload_bytes)
+        return (
+            "name, job_name, "
+            "CASE WHEN typeof(payload_json) = 'text' "
+            f"AND length(payload_json) <= {cap} "
+            "THEN payload_json END AS payload_json, "
+            "interval_seconds, daily_at, enabled, next_run, last_fired")
+
     def _add(self, name, job_name, payload, *, interval_seconds=None,
              daily_at=None, start_at=None, ensure=False) -> bool:
         """Insert a schedule row. Returns True if created. With
@@ -126,7 +142,8 @@ class PersistentScheduler:
         with queue._lock:
             queue._ensure_open()
             existing = queue._conn.execute(
-                "SELECT * FROM schedules WHERE name=?", (name,)).fetchone()
+                f"SELECT {self._schedule_columns()} FROM schedules "
+                "WHERE name=?", (name,)).fetchone()
             if existing is not None:
                 if not ensure:
                     raise SchedulerError(f"schedule {name!r} already exists")
@@ -249,7 +266,8 @@ class PersistentScheduler:
         queue = self._queue
         with queue._lock:
             rows = queue._conn.execute(
-                "SELECT * FROM schedules ORDER BY name").fetchall()
+                f"SELECT {self._schedule_columns()} FROM schedules "
+                "ORDER BY name").fetchall()
             out = []
             for r in rows:
                 # Audit2 M7: a poisoned payload must not crash the
@@ -350,8 +368,8 @@ class PersistentScheduler:
             queue._ensure_open()
             # Re-read under lock: state may have changed since listing.
             row = queue._conn.execute(
-                "SELECT * FROM schedules WHERE name=?",
-                (name,)).fetchone()
+                f"SELECT {self._schedule_columns()} FROM schedules "
+                "WHERE name=?", (name,)).fetchone()
             if row is None or not row["enabled"]:
                 return None
             error = self._stored_error(row)
@@ -435,8 +453,11 @@ class PersistentScheduler:
         fired: list[int] = []
         with queue._lock:
             queue._ensure_open()
+            # Audit10 platform L4: tick only needs names here;
+            # _tick_one re-reads the one row it may fire.
             rows = queue._conn.execute(
-                "SELECT * FROM schedules WHERE enabled=1 ORDER BY name"
+                "SELECT name FROM schedules WHERE enabled=1 "
+                "ORDER BY name"
             ).fetchall()
         for row in rows:
             # Audit2 M7: one poisoned/failing schedule must never

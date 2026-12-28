@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 
 import chain
 import open_books
@@ -113,6 +114,41 @@ def render_board(ledger_entries: list[dict],
     return "\n".join(lines)
 
 
+def _write_generated(path: str, content: str) -> None:
+    """Audit10 platform L5: write a generated file without ever
+    following a symlink. A symlinked output path refuses outright;
+    the content lands in an unpredictable mkstemp file in the same
+    directory (fsync, existing mode preserved) and os.replace swaps
+    it in -- a planted ``<out>.tmp`` symlink is never followed, and
+    a link swapped in after the check is replaced, not written
+    through."""
+    if os.path.islink(path):
+        raise OSError(
+            f"output path is a symlink -- refusing to write "
+            f"through it: {path}")
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix=".generated-", suffix=".tmp",
+                               dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ledger", required=True, help="path to ledger.jsonl")
@@ -146,10 +182,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("check OK: board matches ledger.jsonl + open-books.jsonl")
         return 0
-    parent = os.path.dirname(os.path.abspath(args.out))
-    os.makedirs(parent, exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as fh:
-        fh.write(rendered)
+    try:
+        _write_generated(args.out, rendered)
+    except OSError as exc:
+        print(f"board: FAILED -- {exc}", file=sys.stderr)
+        print("board: nothing generated.", file=sys.stderr)
+        return 1
     print(f"generated {args.out} from {args.ledger} + {args.open_books}")
     return 0
 

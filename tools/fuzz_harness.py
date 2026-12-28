@@ -2,7 +2,8 @@
 """Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
 Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294;
 round 5 Wave 40 Task 317;
-round 6 Wave 42 Task 336)
+round 6 Wave 42 Task 336;
+round 7 Wave 43 Task 344)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -648,6 +649,39 @@ SEEDS: dict[str, list[bytes]] = {
         b'{"template":"demo","version":true}',
         b"",
         b"not json",
+    ],
+    # -- Round 7 (Wave 43, Task 344): transparency generators + fold/SSE. --
+    "weekly_report_gen": [
+        b'{"week":"2026-12-28"}',
+        b'{"week":"9999-12-31"}',
+        b'{"week":"2026-02-31"}',
+        b'{"week":123}',
+        b'[]', b'null', b'',
+    ],
+    "open_books_calc": [
+        b'{"amount":0}', b'{"amount":299900}', b'{"amount":-500}',
+        b'{"amount":1.5}', b'{"amount":"100"}', b'{"amount":true}',
+        b'{"text":"kitab dukaan"}', b'',
+    ],
+    "chain_anchor": [
+        b'{"seq":1,"entry_id":"L-000001"}',
+        b'{"a":"kitab|dukaan"}', b'[1,2,3]', b'null', b'',
+        b'{"n":1e999}',
+    ],
+    "hindi_fold": [
+        "क़िला किताब".encode(), "गाँव १००".encode(),
+        b"kitab dukaan", b"bus business", b"", b"x"*5000,
+    ],
+    "sse_format": [
+        b'{"id":1,"type":"row.created","data":{"id":1}}',
+        b'{"id":1,"type":"bad\\ntype","data":{}}',
+        b'{"id":"1","type":"x","data":null}',
+        b'{"data":{"n":1e999}}', b'', b'null',
+    ],
+    "public_render": [
+        b'{"passed":251,"total":10000}', b'{"passed":0,"total":0}',
+        b'{"passed":-1,"total":10}', b'{"passed":1.5,"total":"x"}',
+        b'', b'null',
     ],
 
 }
@@ -2245,6 +2279,249 @@ def _target_template_validate(data: bytes, tmpdir: Path, counter) -> str:
         raise Crash(f"valid template refused: {errors}")
     return "template-valid" if not errors else "template-refused"
 
+def _target_weekly(data: bytes) -> str:
+    import weekly_report
+    from datetime import date as _date
+    from chain import ChainError
+    # Valid opening books so generation reaches week arithmetic.
+    import open_books as _ob
+    import chain as _chain
+    books = [_chain.seal([], "B", _ob.opening_fields())]
+    weeks = [_date(2026, 12, 28), _date(9999, 12, 31),
+             _date(1, 1, 1), "2026-12-28", None, 123, True]
+    week = weeks[data[0] % len(weeks)] if data else weeks[0]
+    ledgers = [[], None, {}, "x", [123], [{"event": "PASS"}]]
+    ledger = ledgers[data[1] % len(ledgers)] if len(data) > 1 else []
+    booksets = [books, None, {}, [], [123]]
+    bookset = booksets[data[2] % len(booksets)] if len(data) > 2 else books
+    try:
+        out = weekly_report.generate_report(ledger, bookset, week)
+    except ChainError:
+        return "weekly-refused"
+    # Success only for the fully sane shape; output must encode.
+    if ledger != [] or bookset is not books or week not in (weeks[0], weeks[2]):
+        raise Crash(f"absurd weekly inputs accepted: {week!r}")
+    out.encode("utf-8")
+    if "Weekly Report" not in out:
+        raise Crash("weekly report missing heading")
+    return "weekly-rendered"
+
+
+def _target_open_books(data: bytes) -> str:
+    import open_books as ob
+    from chain import ChainError
+    amounts = [0, 299900, -500, 10 ** 5000, 1.5, "100", True, None,
+               float("nan")]
+    amount = amounts[data[0] % len(amounts)] if data else 0
+    try:
+        rendered = ob.format_inr(amount)
+    except ChainError:
+        rendered = None
+    if rendered is not None:
+        if not isinstance(amount, int) or isinstance(amount, bool) \
+                or abs(amount) > 10 ** 18:
+            raise Crash(f"absurd amount formatted: {amount!r}")
+        rendered.encode("utf-8")
+    texts = ["kitab dukaan", 123, None, b"x", "\ud800abc", "a" * 5000]
+    text = texts[data[1] % len(texts)] if len(data) > 1 else texts[0]
+    try:
+        findings = ob.scan_text(text)
+    except ChainError:
+        findings = None
+    if findings is not None and not isinstance(text, str):
+        raise Crash("non-string scan_text accepted")
+    parties = ["User #1", "User #01", 123, None, "\ud800", "User #" + "9" * 5000]
+    party = parties[data[2] % len(parties)] if len(data) > 2 else parties[0]
+    try:
+        canon = ob.canonical_counterparty(party)
+    except ChainError:
+        canon = None
+    if canon is not None:
+        if not isinstance(party, str):
+            raise Crash("non-string counterparty accepted")
+        canon.encode("utf-8")  # surrogate must not pass through
+    entry_sets = [[], None, {}, "x", [123], [{"type": "revenue"}]]
+    entries = entry_sets[data[3] % len(entry_sets)] if len(data) > 3 else []
+    for fn in (ob.totals, ob.validate_books, ob.render_open_books):
+        try:
+            fn(entries)
+        except ChainError:
+            pass
+        else:
+            if not (fn is ob.totals and entries == []):
+                raise Crash(f"{fn.__name__} accepted absurd entries")
+    return "books-checked"
+
+
+def _target_chain(data: bytes) -> str:
+    import chain
+    values = [{"a": 1}, {"a": "\ud800"}, {"a": 10 ** 5000},
+              {"a": float("nan")}, [1, 2], None, "x",
+              {1: "int-key"}, {"deep": {"b": [True, None]}}]
+    value = values[data[0] % len(values)] if data else values[0]
+    try:
+        canon = chain.canonical(value)
+        digest = chain.entry_hash(value) if isinstance(value, dict) else None
+    except chain.ChainError:
+        canon = digest = None
+    if canon is not None:
+        if not isinstance(value, dict):
+            raise Crash("canonical accepted non-dict")
+        canon.encode("utf-8")  # surrogate must refuse, not pass
+        if digest is not None and len(digest) != 64:
+            raise Crash("bad entry hash")
+    seqs = [1, 0, -5, 10 ** 5000, "1", True, None, 1.5]
+    seq = seqs[data[1] % len(seqs)] if len(data) > 1 else 1
+    prefixes = ["L", "", "L\nX", 123, None, "\ud800"]
+    prefix = prefixes[data[2] % len(prefixes)] if len(data) > 2 else "L"
+    try:
+        eid = chain.entry_id_for(prefix, seq)
+    except chain.ChainError:
+        eid = None
+    if eid is not None:
+        if seq != 1 or prefix != "L":
+            raise Crash(f"absurd entry id accepted: {eid!r}")
+    for text in ("kitab|dukaan", "\ud800|", 123, None, "a\nb`c"):
+        chain.md_escape(text).encode("utf-8")
+        chain.md_code_escape(text).encode("utf-8")
+    chain_sets = [{}, {"x": []}, {"x": None}, None, [], {"x": [123]}]
+    chains = chain_sets[data[3] % len(chain_sets)] if len(data) > 3 else {}
+    try:
+        anchors = chain.render_anchors(chains)
+        chain.check_anchors(anchors, chains)
+    except chain.ChainError:
+        pass
+    else:
+        if chains not in ({}, {"x": []}):
+            raise Crash("absurd chains anchored")
+    for bad_text in (123, None, b"{}", "\ud800"):
+        try:
+            chain.check_anchors(bad_text, {})
+        except chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd anchor text accepted")
+    for entries in (None, {}, "x", [123], [{"seq": 1}]):
+        try:
+            chain.verify_chain(entries, "L")
+        except chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd chain verified")
+        try:
+            chain.seal(entries, "L", {"a": 1})
+        except chain.ChainError:
+            pass
+        else:
+            if entries != []:
+                raise Crash("absurd seal accepted")
+    return "chain-checked"
+
+
+def _target_hindi_fold(data: bytes) -> str:
+    from gharbase.hindi_search import (contains_word_boundary,
+                                       expand_term, fold_text,
+                                       is_short_latin_needle)
+    text = data.decode("utf-8", errors="replace")
+    folded = fold_text(text)
+    if fold_text(folded) != folded:
+        raise Crash("fold_text not idempotent")
+    folded.encode("utf-8")
+    for bad in (None, 123, b"kitab", ["kitab"], "\ud800kitab"):
+        out = fold_text(bad)
+        if out is not None:
+            out.encode("utf-8")
+    terms = [text, "kitab", "किताब", 123, None, b"kitab",
+             "\ud800", "kitab " * 5000, ""]
+    term = terms[data[0] % len(terms)] if data else "kitab"
+    try:
+        variants = expand_term(term)
+    except ValueError:
+        variants = None
+    if variants is not None:
+        if not isinstance(term, str):
+            raise Crash("non-string term expanded")
+        if len(variants) > 64:
+            raise Crash("expand_term unbounded")
+        for v in variants:
+            v.encode("utf-8")
+    needles = ["bus", "kitab", 123, None, "", "\ud800", "a" * 5000]
+    needle = needles[data[1] % len(needles)] if len(data) > 1 else "bus"
+    try:
+        short = is_short_latin_needle(needle)
+    except ValueError:
+        short = None
+    if short and needle not in ("bus",):
+        raise Crash(f"absurd needle called short-latin: {needle!r}")
+    if contains_word_boundary("bus stop", "bus") != 1:
+        raise Crash("word boundary lost")
+    if contains_word_boundary("business", "bus") != 0:
+        raise Crash("word boundary false positive")
+    for bad_text, bad_needle in ((123, "x"), ("x", 123), (None, None),
+                                 ("\ud800 bus", "bus")):
+        contains_word_boundary(bad_text, bad_needle)
+    return "fold-checked"
+
+
+def _target_sse_format(data: bytes) -> str:
+    from gharbase.realtime import Event, RealtimeError, format_sse
+    payloads = [{"id": 1}, {"a": float("nan")}, {"a": float("inf")},
+                {"a": "\ud800"}, {"a": 10 ** 5000}, None, "kitab",
+                [1, {"b": 2}]]
+    payload = payloads[data[0] % len(payloads)] if data else payloads[0]
+    ids = [1, 0, -1, 10 ** 5000, "1", True, None]
+    eid = ids[data[1] % len(ids)] if len(data) > 1 else 1
+    types = ["row.created", "bad\ntype", "", 123, None, "x" * 5000]
+    etype = types[data[2] % len(types)] if len(data) > 2 else types[0]
+    try:
+        frame = format_sse(Event(eid, "notes", etype, payload, 0.0))
+    except RealtimeError:
+        return "sse-refused"
+    if eid not in (0, 1) or etype != "row.created" \
+            or payload not in (payloads[0], None, "kitab", payloads[7]):
+        raise Crash("absurd SSE event formatted")
+    frame.encode("utf-8")  # surrogate must refuse
+    lines = frame.split("\n")
+    if len(lines) != 5 or not lines[2].startswith("data: "):
+        raise Crash(f"SSE frame shape broken: {frame!r}")
+    json.loads(lines[2][6:],
+               parse_constant=lambda c: (_ for _ in ()).throw(
+                   Crash(f"non-strict JSON in SSE: {c}")))
+    return "sse-formatted"
+
+
+def _target_public_render(data: bytes) -> str:
+    import build_public
+    from chain import ChainError
+    pairs = [(251, 10000), (0, 0), (-1, 10), (10, 5),
+             (10 ** 5000, 10 ** 5000), (1.5, 10), ("1", 10),
+             (True, 10), (None, None), (1, -5)]
+    passed, total = pairs[data[0] % len(pairs)] if data else pairs[0]
+    try:
+        pct = build_public._pct(passed, total)
+    except ChainError:
+        pct = None
+    if pct is not None:
+        if (passed, total) not in ((251, 10000), (0, 0)):
+            raise Crash(f"absurd pct accepted: {passed!r}/{total!r}")
+        if "nan" in pct or "inf" in pct:
+            raise Crash(f"non-finite pct: {pct}")
+    totals = {"users": 0, "revenue_paise": 0, "cost_paise": 0,
+              "net_paise": 0, "entries": 1, "head": "abc"}
+    for entries, tasks, tot in (([], {}, totals), (None, {}, totals),
+                                ([], None, totals), ([], {}, None),
+                                ([123], {}, totals), ([], {}, {})):
+        try:
+            out = build_public.render_board(entries, tasks, tot)
+            build_public.render_ledger(entries, tasks, tot)
+        except ChainError:
+            pass
+        else:
+            if entries != [] or tasks != {} or tot is not totals:
+                raise Crash("absurd render inputs accepted")
+            out.encode("utf-8")
+    return "render-checked"
+
 
 
 def _build_targets(names):
@@ -2267,7 +2544,7 @@ def _build_targets(names):
                           max_owner_files=10000)
         closers.append(jail.close)
         targets["upload_headers"] = (
-            lambda data: _target_upload(data, jail), ())
+            lambda data, jail=jail: _target_upload(data, jail), ())
     if "query_filters" in names:
         from gharbase.table_api import Actor, TableAPI
         api = TableAPI(":memory:")
@@ -2287,7 +2564,7 @@ def _build_targets(names):
         api.insert("notes", {"title": "other", "qty": 9},
                    Actor(8, "member"))
         targets["query_filters"] = (
-            lambda data: _target_query(data, api, member), ())
+            lambda data, api=api, member=member: _target_query(data, api, member), ())
     if "ledger_scanner" in names:
         targets["ledger_scanner"] = (_target_ledger_scanner, ())
 
@@ -2305,12 +2582,12 @@ def _build_targets(names):
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-backup-")
         closers.append(tmp.cleanup)
         targets["backup_archive"] = (
-            lambda data: _target_backup(data, Path(tmp.name)), ())
+            lambda data, tmp=tmp: _target_backup(data, Path(tmp.name)), ())
     if "board_fold" in names:
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-board-")
         closers.append(tmp.cleanup)
         targets["board_fold"] = (
-            lambda data: _target_board_fold(data, Path(tmp.name)), ())
+            lambda data, tmp=tmp: _target_board_fold(data, Path(tmp.name)), ())
     if "csv_export_cells" in names:
         targets["csv_export_cells"] = (_target_csv_export, ())
     if "markdown_render" in names:
@@ -2337,7 +2614,7 @@ def _build_targets(names):
         api.set_permissions("quota_notes", admin, read_rule="member",
                             write_rule="member", owner_only=True)
         targets["quota_usage"] = (
-            lambda data: _target_quota(data, api, member), ())
+            lambda data, api=api, member=member: _target_quota(data, api, member), ())
     if "jobs_payload" in names:
         from gharbase.jobs import PersistentJobQueue
         queue = PersistentJobQueue(":memory:", max_queue=100000)
@@ -2345,12 +2622,12 @@ def _build_targets(names):
         queue.register("fuzz_noop", lambda payload: None,
                        max_retries=3)
         targets["jobs_payload"] = (
-            lambda data: _target_jobs_payload(data, queue), ())
+            lambda data, queue=queue: _target_jobs_payload(data, queue), ())
     if "rate_rules" in names:
         from gharbase.rate_limit import RateLimiter
         limiter = RateLimiter(":memory:")
         targets["rate_rules"] = (
-            lambda data: _target_rate_rules(data, limiter), ())
+            lambda data, limiter=limiter: _target_rate_rules(data, limiter), ())
     if "email_shape" in names:
         targets["email_shape"] = (_target_email_shape, ())
     if "upload_deep" in names:
@@ -2363,7 +2640,7 @@ def _build_targets(names):
                           max_owner_files=10000)
         closers.append(jail.close)
         targets["upload_deep"] = (
-            lambda data: _target_upload_deep(data, jail), ())
+            lambda data, jail=jail: _target_upload_deep(data, jail), ())
     if "proxy_headers" in names:
         targets["proxy_headers"] = (_target_proxy, ())
     if "api_key_parse" in names:
@@ -2373,7 +2650,7 @@ def _build_targets(names):
         created = service.create_key(
             KeyActor("1", is_admin=True), "fuzz", ["read:notes"])
         targets["api_key_parse"] = (
-            lambda data: _target_api_key(data, service,
+            lambda data, service=service, created=created: _target_api_key(data, service,
                                          created.raw_key), ())
     if "scheduler_spec" in names:
         from gharbase.jobs import PersistentJobQueue
@@ -2384,12 +2661,12 @@ def _build_targets(names):
         scheduler = PersistentScheduler(queue, max_schedules=100000)
         counter = [0]
         targets["scheduler_spec"] = (
-            lambda data: _target_scheduler(data, scheduler, counter),
+            lambda data, scheduler=scheduler, counter=counter: _target_scheduler(data, scheduler, counter),
             ())
     if "sse_bus" in names:
         from gharbase.realtime import EventBus
         bus = EventBus(max_topics=100000, max_subscribers=100000)
-        targets["sse_bus"] = (lambda data: _target_sse(data, bus), ())
+        targets["sse_bus"] = (lambda data, bus=bus: _target_sse(data, bus), ())
     if "audit_redact" in names:
         targets["audit_redact"] = (_target_audit_redact, ())
     if "identity_canon" in names:
@@ -2399,7 +2676,7 @@ def _build_targets(names):
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-config-")
         closers.append(tmp.cleanup)
         targets["config_load"] = (
-            lambda data: _target_config(data, Path(tmp.name)), ())
+            lambda data, tmp=tmp: _target_config(data, Path(tmp.name)), ())
     if "webhook_sign" in names:
         targets["webhook_sign"] = (_target_webhook_sign, ())
     if "hooks_dispatch" in names:
@@ -2409,7 +2686,7 @@ def _build_targets(names):
         registry.register("fuzz-seen", lambda e: seen.append(e))
         counter = [0]
         targets["hooks_dispatch"] = (
-            lambda data: _target_hooks(data, registry, counter, seen),
+            lambda data, registry=registry, counter=counter, seen=seen: _target_hooks(data, registry, counter, seen),
             ())
     if "enc_backup" in names:
         from gharbase.encrypted_backup import (EncryptedBackupError,
@@ -2425,7 +2702,7 @@ def _build_targets(names):
         except EncryptedBackupError:
             valid = b""  # no libsodium: every decrypt must refuse typed
         targets["enc_backup"] = (
-            lambda data: _target_enc_backup(data, Path(tmp.name),
+            lambda data, tmp=tmp, valid=valid: _target_enc_backup(data, Path(tmp.name),
                                             valid), ())
     if "restore_path" in names:
         targets["restore_path"] = (_target_restore_path, ())
@@ -2437,14 +2714,14 @@ def _build_targets(names):
         closers.append(tmp.cleanup)
         counter = [0]
         targets["backup_copy"] = (
-            lambda data: _target_backup_copy(
+            lambda data, tmp=tmp, counter=counter: _target_backup_copy(
                 data, Path(tmp.name), counter), ())
     if "report_io" in names:
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-report-")
         closers.append(tmp.cleanup)
         counter = [0]
         targets["report_io"] = (
-            lambda data: _target_report_io(
+            lambda data, tmp=tmp, counter=counter: _target_report_io(
                 data, Path(tmp.name), counter), ())
     if "table_schema" in names:
         from gharbase.table_api import Actor, TableAPI
@@ -2452,14 +2729,14 @@ def _build_targets(names):
         closers.append(api.close)
         counter = [0]
         targets["table_schema"] = (
-            lambda data: _target_table_schema(
+            lambda data, api=api, counter=counter: _target_table_schema(
                 data, api, Actor(1, "admin"), counter), ())
     if "decisions_chain" in names:
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-dec-")
         closers.append(tmp.cleanup)
         counter = [0]
         targets["decisions_chain"] = (
-            lambda data: _target_decisions(
+            lambda data, tmp=tmp, counter=counter: _target_decisions(
                 data, Path(tmp.name), counter), ())
     if "otp_verify" in names:
         from gharbase.email_otp import EmailOtpService
@@ -2485,15 +2762,28 @@ def _build_targets(names):
         closers.append(service.close)
         counter = [0]
         targets["otp_verify"] = (
-            lambda data: _target_otp_verify(
+            lambda data, service=service, transport=transport, counter=counter: _target_otp_verify(
                 data, service, transport, counter), ())
     if "template_validate" in names:
         tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-tpl-")
         closers.append(tmp.cleanup)
         counter = [0]
         targets["template_validate"] = (
-            lambda data: _target_template_validate(
+            lambda data, tmp=tmp, counter=counter: _target_template_validate(
                 data, Path(tmp.name), counter), ())
+
+    if "weekly_report_gen" in names:
+        targets["weekly_report_gen"] = (_target_weekly, ())
+    if "open_books_calc" in names:
+        targets["open_books_calc"] = (_target_open_books, ())
+    if "chain_anchor" in names:
+        targets["chain_anchor"] = (_target_chain, ())
+    if "hindi_fold" in names:
+        targets["hindi_fold"] = (_target_hindi_fold, ())
+    if "sse_format" in names:
+        targets["sse_format"] = (_target_sse_format, ())
+    if "public_render" in names:
+        targets["public_render"] = (_target_public_render, ())
     return targets, closers
 
 

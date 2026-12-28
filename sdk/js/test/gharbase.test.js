@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import GharBaseClient, {
   SSEParser, parseSSE, encodeFilters, clampSseRetry,
+  DEFAULT_MAX_PAGES, DEFAULT_MAX_UPLOAD_BYTES,
   GharBaseError, ValidationError, AuthError, MfaRequiredError, PermissionError,
   NotFoundError, ConflictError, RateLimitError, ServerError,
   NetworkError, TimeoutError, ProtocolError,
@@ -1304,4 +1305,140 @@ test("L1/L12: searchHi column validated; NaN filter rejected", async () => {
   assert.throws(() => encodeFilters([["id", "in", [1, Infinity]]]),
     ValidationError);
   assert.equal(calls.length, 0);
+});
+
+
+// ------------------------------------------------ Audit10 L7/L8 (Task 339)
+
+test("Audit10 L7: listAll stops at maxPages on ever-fresh cursors", async () => {
+  let n = 0;
+  const { client, calls } = clientWith(() => {
+    n += 1;
+    return ok({ rows: [{ id: n }], total: 999999, next_cursor: `c${n}` });
+  });
+  const ids = [];
+  await assert.rejects(async () => {
+    for await (const row of client.table("grahak")
+        .listAll({ pageSize: 1, maxPages: 3 })) ids.push(row.id);
+  }, (e) => e instanceof ProtocolError && e.code === "max_pages_exceeded");
+  assert.deepEqual(ids, [1, 2, 3]);
+  assert.equal(calls.length, 3);
+});
+
+test("Audit10 L7: listAll default bound is 10000 pages", async () => {
+  assert.equal(DEFAULT_MAX_PAGES, 10_000);
+  let n = 0;
+  const { client, calls } = clientWith(() => {
+    n += 1;
+    return ok({ rows: [{ id: n }], total: 999999, next_cursor: `c${n}` });
+  });
+  let seen = 0;
+  await assert.rejects(async () => {
+    for await (const row of client.table("grahak").listAll({ pageSize: 1 })) {
+      seen += 1;
+      assert.equal(row.id, seen);
+    }
+  }, (e) => e instanceof ProtocolError && e.code === "max_pages_exceeded");
+  assert.equal(seen, 10_000);
+  assert.equal(calls.length, 10_000);
+});
+
+test("Audit10 L7: maxPages null is the explicit unbounded opt-out", async () => {
+  let n = 0;
+  const { client, calls } = clientWith(() => {
+    n += 1;
+    return ok({ rows: [{ id: n }], total: 5,
+      next_cursor: n < 5 ? `c${n}` : null });
+  });
+  const ids = [];
+  for await (const row of client.table("grahak")
+      .listAll({ pageSize: 1, maxPages: null })) ids.push(row.id);
+  assert.deepEqual(ids, [1, 2, 3, 4, 5]);
+  assert.equal(calls.length, 5);
+  // Ending exactly at the bound is completion, not an error.
+  let m = 0;
+  const exact = clientWith(() => {
+    m += 1;
+    return ok({ rows: [{ id: m }], total: 2,
+      next_cursor: m < 2 ? `c${m}` : null });
+  });
+  const exactIds = [];
+  for await (const row of exact.client.table("grahak")
+      .listAll({ pageSize: 1, maxPages: 2 })) exactIds.push(row.id);
+  assert.deepEqual(exactIds, [1, 2]);
+});
+
+test("Audit10 L7: invalid maxPages rejected before any request", async () => {
+  const { client, calls } = clientWith(() =>
+    ok({ rows: [], total: 0, next_cursor: null }));
+  for (const bad of [0, -1, 1.5, "3", NaN, Infinity, true]) {
+    await assert.rejects(async () => {
+      for await (const row of client.table("grahak")
+          .listAll({ maxPages: bad })) assert.fail(`row ${row}`);
+    }, ValidationError, String(bad));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("Audit10 L8: upload over default 10 MiB refused, nothing sent", async () => {
+  assert.equal(DEFAULT_MAX_UPLOAD_BYTES, 10 * 1024 * 1024);
+  const { client, calls } = clientWith(() => ok({ file: { id: "f" } }, 201));
+  const tooBig = (e) => e instanceof ValidationError
+    && e.code === "upload_too_large";
+  await assert.rejects(client.files.upload(
+    new Uint8Array(DEFAULT_MAX_UPLOAD_BYTES + 1), { filename: "big.txt" }),
+    tooBig);
+  await assert.rejects(client.files.upload(
+    new ArrayBuffer(DEFAULT_MAX_UPLOAD_BYTES + 1), { filename: "big.txt" }),
+    tooBig);
+  await assert.rejects(client.files.upload(
+    new Blob([new Uint8Array(DEFAULT_MAX_UPLOAD_BYTES + 1)]),
+    { filename: "big.txt" }), tooBig);
+  assert.equal(calls.length, 0);
+});
+
+test("Audit10 L8: Blob size checked before arrayBuffer() is read", async () => {
+  const { client, calls } = clientWith(() => ok({ file: { id: "f" } }, 201));
+  let read = false;
+  const lyingBlob = {
+    size: DEFAULT_MAX_UPLOAD_BYTES + 1, type: "text/plain",
+    arrayBuffer: async () => { read = true; return new ArrayBuffer(1); },
+  };
+  await assert.rejects(client.files.upload(
+    { blob: lyingBlob, name: "big.txt" }),
+    (e) => e instanceof ValidationError && e.code === "upload_too_large");
+  assert.equal(read, false);
+  assert.equal(calls.length, 0);
+  // A Blob whose size lies small still cannot slip past after reading.
+  const sneakyBlob = {
+    size: 1, type: "text/plain",
+    arrayBuffer: async () => new ArrayBuffer(10),
+  };
+  await assert.rejects(client.files.upload(
+    { blob: sneakyBlob, name: "note.txt" }, { maxUploadBytes: 5 }),
+    (e) => e instanceof ValidationError && e.code === "upload_too_large");
+  assert.equal(calls.length, 0);
+});
+
+test("Audit10 L8: constructor + per-call maxUploadBytes honoured", async () => {
+  const handler = (call) => call.url.endsWith("/auth/me")
+    ? ok({ user: { id: "u1" }, csrf_token: "csrf-1" })
+    : ok({ file: { id: "f9" } }, 201);
+  const { client, calls } = clientWith(handler, { maxUploadBytes: 4 });
+  await assert.rejects(client.files.upload(
+    new Uint8Array(5), { filename: "note.txt" }), ValidationError);
+  assert.equal(calls.length, 0);
+  // Per-call override raises the cap; exactly-at-cap is allowed.
+  const rec = await client.files.upload(new Uint8Array(5),
+    { filename: "note.txt", maxUploadBytes: 5 });
+  assert.equal(rec.id, "f9");
+  // Per-call cap also flows through importCsvFile's upload step.
+  await assert.rejects(client.importCsvFile("grahak",
+    new Uint8Array(6), { maxUploadBytes: 5 }), ValidationError);
+  // Invalid caps are refused, not treated as unbounded.
+  assert.throws(() => new GharBaseClient(
+    { baseUrl: BASE, fetch: async () => ok({}), maxUploadBytes: 0 }),
+    ValidationError);
+  await assert.rejects(client.files.upload(new Uint8Array(1),
+    { filename: "note.txt", maxUploadBytes: null }), ValidationError);
 });

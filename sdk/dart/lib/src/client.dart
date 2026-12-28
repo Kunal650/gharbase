@@ -43,6 +43,10 @@ const Set<String> _filterOps = {
 const int _maxLimit = 100; // server hard clamp
 const int _maxBodyBytes = 16 * 1024 * 1024; // JSON/error/download cap
 const int _maxSseBytes = 1024 * 1024; // ek SSE line/event cap
+/// Default iterRows page bound (Audit10 L7): a server returning
+/// ever-incrementing cursors must not loop forever. Pass
+/// maxPages: null explicitly for an unbounded iteration.
+const int defaultMaxPages = 10000;
 const int _minRetryMs = 250;
 const int _maxRetryMs = 30000;
 final RegExp _cookieNameRe =
@@ -896,16 +900,34 @@ class GharBaseClient {
 
   /// Saari matching rows, page apne-aap (cursor jab server de,
   /// warna offset fallback).
+  ///
+  /// Audit10 L7: bounded by [maxPages] (default 10,000 pages;
+  /// pass null explicitly for unbounded) so a buggy/hostile
+  /// server returning ever-incrementing cursors cannot loop
+  /// forever (seenCursors is bounded by the same cap).
   Stream<Map<String, Object?>> iterRows(
     String table, {
     int pageSize = 100,
     List<GharFilter>? filters,
     String? sort,
+    int? maxPages = defaultMaxPages,
   }) async* {
+    if (maxPages != null && maxPages < 1) {
+      throw ValidationError(
+          'maxPages positive int ya null hona chahiye / '
+          'maxPages must be a positive int or null');
+    }
     var offset = 0;
     String? cursor;
     final seenCursors = <String>{};
+    var pages = 0;
     while (true) {
+      if (maxPages != null && pages >= maxPages) {
+        throw ProtocolError(
+            'iterRows $maxPages pages se aage gaya / '
+            'pagination page bound exceeded (maxPages)');
+      }
+      pages += 1;
       final page = await listRows(table,
           filters: filters,
           sort: sort,

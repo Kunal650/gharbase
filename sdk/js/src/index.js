@@ -63,6 +63,10 @@
  * committed — check before retrying; there is no idempotency key.
  * Response bodies are capped (default 16 MiB, maxResponseBytes)
  * and one SSE line/event at 1 MiB (maxSseEventBytes) (M6).
+ * listAll is page-bounded (default 10,000 pages, maxPages; pass
+ * maxPages: null explicitly for unbounded) and uploads are capped
+ * before reading/sending (default 10 MiB, maxUploadBytes)
+ * (Audit10 L7/L8).
  */
 
 // ---------------------------------------------------------------- errors
@@ -299,6 +303,15 @@ export function encodeFilters(filters) {
 export const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** Default cap for one buffered SSE line/event (Audit4 M6). */
 export const DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024;
+/** Default cap for one upload body (Audit10 L8). Matches the server
+ * per-file default (10 MiB); raise it only if the server was
+ * configured with a larger max_file_bytes. Checked BEFORE the
+ * Blob is read into memory / bytes are sent. */
+export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** Default listAll page bound (Audit10 L7): a server returning
+ * ever-incrementing cursors must not loop forever. Pass
+ * maxPages: null explicitly for an unbounded iteration. */
+export const DEFAULT_MAX_PAGES = 10_000;
 /** Server SSE `retry:` hints are clamped into this range (M4). */
 export const SSE_RETRY_MIN_MS = 250;
 export const SSE_RETRY_MAX_MS = 30_000;
@@ -312,6 +325,20 @@ function checkCap(value, name) {
   if (!Number.isInteger(value) || value < 1) {
     throw new ValidationError(
       `${name} positive poora ank (bytes) ho / ${name} must be a positive integer byte cap`,
+      { code: "invalid_option" });
+  }
+  return value;
+}
+
+function checkMaxPages(value) {
+  // Audit10 L7, mirroring Python max_pages: positive int, or null
+  // as the explicit unbounded opt-out. Anything else is refused
+  // instead of silently looping forever.
+  if (value === null) return null;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new ValidationError(
+      "maxPages positive poora ank ya null (unbounded) ho / " +
+      "maxPages must be a positive int or null",
       { code: "invalid_option" });
   }
   return value;
@@ -685,6 +712,9 @@ export class GharBaseClient {
    *   buffered response body (JSON, error, file download, CSV export).
    * @param {number} [options.maxSseEventBytes=1048576] Cap for one
    *   buffered SSE line/event.
+   * @param {number} [options.maxUploadBytes=10485760] Cap for one
+   *   upload body, checked before reading/sending (Audit10 L8);
+   *   a per-call files.upload(..., {maxUploadBytes}) overrides it.
    * @param {object} [options.headers] Extra headers on every request.
    *   Authorization/Cookie/X-CSRF-Token are refused (Audit4 L6):
    *   auth headers are SDK-managed and route-scoped.
@@ -696,6 +726,7 @@ export class GharBaseClient {
       credentials = "include", timeoutMs = 30_000, headers = {},
       maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
       maxSseEventBytes = DEFAULT_MAX_SSE_EVENT_BYTES,
+      maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
     } = options;
     if (typeof fetchImpl !== "function") {
       throw new ValidationError(
@@ -711,6 +742,7 @@ export class GharBaseClient {
     this._timeoutMs = checkTimeoutMs(timeoutMs);
     this._maxResponseBytes = checkCap(maxResponseBytes, "maxResponseBytes");
     this._maxSseEventBytes = checkCap(maxSseEventBytes, "maxSseEventBytes");
+    this._maxUploadBytes = checkCap(maxUploadBytes, "maxUploadBytes");
     this._extraHeaders = { ...checkExtraHeaders(headers, "constructor") };
     this._apiKey = apiKey === null || apiKey === undefined || apiKey === ""
       ? null : checkSecretValue(apiKey, "apiKey");
@@ -1085,13 +1117,27 @@ export class GharBaseClient {
         query.filter = encodeFilters(filters);
         return client._request("GET", base, { ...pickRequestOpts(opts), query });
       },
-      async *listAll({ pageSize = 100, filters, sort, ...opts } = {}) {
+      async *listAll({ pageSize = 100, filters, sort,
+          maxPages = DEFAULT_MAX_PAGES, ...opts } = {}) {
         // Keyset cursor when the server provides one (deep pages stay
         // index seeks); offset fallback for old servers.
+        // Audit10 L7: bounded by maxPages (default 10,000 pages;
+        // pass null explicitly for unbounded) so a buggy/hostile
+        // server returning ever-incrementing cursors cannot loop
+        // forever (seenCursors is bounded by the same cap).
+        const pageBound = checkMaxPages(maxPages);
         let offset = 0;
         let cursor;
         const seenCursors = new Set();
+        let pages = 0;
         for (;;) {
+          if (pageBound !== null && pages >= pageBound) {
+            throw new ProtocolError(
+              `listAll ${pageBound} pages se aage gaya / ` +
+              "pagination page bound exceeded (maxPages)",
+              { code: "max_pages_exceeded" });
+          }
+          pages += 1;
           const page = await this.list(
             { filters, sort, limit: pageSize, offset, cursor,
               ...pickRequestOpts(opts) });
@@ -1236,9 +1282,10 @@ export class GharBaseClient {
   /** Upload + import in one call. source: Blob/File/{blob,name}/
    *  Uint8Array/ArrayBuffer (filename must end .csv).
    *  {previewOnly:true} uploads and dry-runs only. */
-  async importCsvFile(table, source, { filename = "import.csv", mapping, mode, previewOnly = false, ...opts } = {}) {
+  async importCsvFile(table, source, { filename = "import.csv", mapping, mode, previewOnly = false, maxUploadBytes, ...opts } = {}) {
     const picked = pickRequestOpts(opts);
-    const record = await this.files.upload(source, { filename, ...picked });
+    const record = await this.files.upload(source,
+      { filename, maxUploadBytes, ...picked });
     if (previewOnly) return this.previewCsvImport(table, record.id, { mapping, ...picked });
     return this.importCsv(table, record.id, { mapping, mode, ...picked });
   }
@@ -1350,27 +1397,45 @@ export class GharBaseClient {
 
   // ---------------------------------------------------------- files
 
-  async _uploadFile(file, { filename, ...opts } = {}) {
+  async _uploadFile(file, { filename, maxUploadBytes, ...opts } = {}) {
     // Server contract (Task 35): RAW bytes body, filename in query —
     // not multipart. Extension must be in the server allowlist.
+    // Audit10 L8: size cap (default 10 MiB, the server per-file
+    // default; per-call maxUploadBytes overrides the client's)
+    // checked against blob.size / byteLength BEFORE reading the
+    // Blob into memory or sending anything.
+    const cap = maxUploadBytes === undefined
+      ? this._maxUploadBytes
+      : checkCap(maxUploadBytes, "maxUploadBytes");
+    const tooBig = () => new ValidationError(
+      `File bahut badi hai (>${cap} bytes) / upload exceeds ` +
+      `the ${cap}-byte cap (maxUploadBytes); server ka ` +
+      "per-file default 10 MiB hai",
+      { code: "upload_too_large" });
     let bytes, name = filename, contentType = "application/octet-stream";
     if (file && typeof file === "object" && "blob" in file) {
+      if (file.blob.size > cap) throw tooBig();
       bytes = new Uint8Array(await file.blob.arrayBuffer());
       name = name ?? file.name;
       contentType = file.blob.type || contentType;
     } else if (typeof Blob !== "undefined" && file instanceof Blob) {
+      if (file.size > cap) throw tooBig();
       bytes = new Uint8Array(await file.arrayBuffer());
       name = name ?? file.name;
       contentType = file.type || contentType;
     } else if (file instanceof Uint8Array) {
+      if (file.byteLength > cap) throw tooBig();
       bytes = file;
     } else if (file instanceof ArrayBuffer) {
+      if (file.byteLength > cap) throw tooBig();
       bytes = new Uint8Array(file);
     } else {
       throw new ValidationError(
         "File Blob/File, {blob,name}, Uint8Array ya ArrayBuffer ho / unsupported file input",
         { code: "invalid_file" });
     }
+    // A Blob whose size lied still cannot slip past the cap.
+    if (bytes.byteLength > cap) throw tooBig();
     const safeName = String(name ?? "").replace(/[\r\n"\\/]/g, "_").trim();
     const ext = (safeName.match(/\.[^.]+$/)?.[0] ?? "").toLowerCase();
     if (!ALLOWED_FILE_EXTS.has(ext)) {

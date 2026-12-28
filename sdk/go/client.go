@@ -51,6 +51,12 @@ var tableNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
 const maxLimit = 100 // server hard clamp (Task 12)
 
+// DefaultMaxPages is the default IterRows page bound (Audit10
+// L7): a server returning ever-incrementing cursors must not
+// loop forever. Set ListOptions.MaxPages to -1 explicitly for
+// an unbounded iteration.
+const DefaultMaxPages = 10000
+
 const (
 	maxBodyBytes = 16 * 1024 * 1024 // JSON/error/download/export cap
 	maxSseBytes  = 1024 * 1024      // one SSE line/event cap
@@ -224,6 +230,10 @@ type ListOptions struct {
 	Limit   int
 	Offset  int
 	Cursor  string
+	// MaxPages bounds IterRows only (ListRows ignores it):
+	// 0 = DefaultMaxPages (10,000), positive = that many pages,
+	// -1 = explicit unbounded opt-out (Audit10 L7).
+	MaxPages int
 }
 
 // Page is one ListRows result.
@@ -1023,7 +1033,7 @@ func (c *Client) Login(ctx context.Context, email, password string,
 		message = "Password sahi hai. Ab authenticator app ka code dalo."
 	}
 	required := &MFARequiredError{
-		Error: &Error{
+		APIError: &Error{
 			Code: "mfa_required", Status: 200,
 			MessageHi: data.MessageHi, MessageHinglish: message,
 			MessageEn: "Password accepted; MFA code required.",
@@ -1236,6 +1246,10 @@ func (c *Client) ListRows(ctx context.Context, table string,
 // IterRows calls fn for every matching row, paging automatically
 // (keyset cursor when the server provides one, offset fallback
 // for old servers). Returning an error from fn stops iteration.
+// Audit10 L7: bounded by opts.MaxPages (0 = DefaultMaxPages
+// 10,000 pages; -1 = explicit unbounded opt-out) so a
+// buggy/hostile server returning ever-incrementing cursors
+// cannot loop forever.
 func (c *Client) IterRows(ctx context.Context, table string,
 	opts *ListOptions, fn func(Row) error) error {
 	if opts == nil {
@@ -1245,11 +1259,29 @@ func (c *Client) IterRows(ctx context.Context, table string,
 	if pageOpts.Limit == 0 {
 		pageOpts.Limit = maxLimit
 	}
+	maxPages := pageOpts.MaxPages
+	if maxPages == 0 {
+		maxPages = DefaultMaxPages
+	}
+	if maxPages < -1 {
+		return validationErrorf(
+			"MaxPages positive int, 0 (default) ya -1 (unbounded) ho / " +
+				"MaxPages must be a positive int, 0 (default) or -1 (unbounded)")
+	}
 	seenCursors := map[string]bool{}
 	if pageOpts.Cursor != "" {
 		seenCursors[pageOpts.Cursor] = true
 	}
+	pages := 0
 	for {
+		if maxPages > 0 && pages >= maxPages {
+			return &ProtocolError{&Error{
+				MessageEn: "IterRows " + strconv.Itoa(maxPages) +
+					" pages se aage gaya / pagination page bound " +
+					"exceeded (MaxPages)",
+			}}
+		}
+		pages++
 		page, err := c.ListRows(ctx, table, &pageOpts)
 		if err != nil {
 			return err

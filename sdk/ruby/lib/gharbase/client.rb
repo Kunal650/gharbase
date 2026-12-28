@@ -41,10 +41,13 @@ module GharBase
   DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
   # Audit4 M6: default cap for one buffered SSE line/event.
   DEFAULT_MAX_SSE_EVENT_BYTES = 1024 * 1024
+  # Audit10 L7: default each_row page bound; max_pages: nil is
+  # the explicit unbounded opt-out.
+  DEFAULT_MAX_PAGES = 10_000
   # Audit4 M4: server SSE retry: hints are clamped into this range.
   SSE_RETRY_MIN_MS = 250
   SSE_RETRY_MAX_MS = 30_000
-  COOKIE_NAME_RE = /\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\z/
+  COOKIE_NAME_RE = /\A[!\#\$%&'*+\-.^_`|~0-9A-Za-z]+\z/
 
   # Clamp a server SSE retry hint to 250..30000 ms (Audit4 M4).
   def self.clamp_sse_retry(ms)
@@ -396,16 +399,40 @@ module GharBase
     # Yield every matching row, paging automatically (keyset
     # cursor when the server provides one, offset fallback for old
     # servers). Without a block, returns an Enumerator.
-    def each_row(table, page_size: MAX_LIMIT, **kwargs)
+    # Audit10 L7: bounded by max_pages (default 10,000 pages;
+    # pass nil explicitly for unbounded) so a buggy/hostile
+    # server returning ever-incrementing cursors cannot loop
+    # forever; a repeating cursor also raises (Audit4 L7 parity,
+    # previously missing here).
+    def each_row(table, page_size: MAX_LIMIT,
+                 max_pages: DEFAULT_MAX_PAGES, **kwargs)
       check_pagination(page_size, 0)
       if page_size.nil?
         raise GharBase.validation_error("page_size 1..#{MAX_LIMIT} ka Integer ho")
       end
-      return enum_for(:each_row, table, page_size: page_size, **kwargs) unless block_given?
+      unless max_pages.nil? ||
+             (max_pages.is_a?(Integer) && max_pages >= 1)
+        raise GharBase.validation_error(
+          "max_pages positive Integer ya nil hona chahiye / " \
+          "max_pages must be a positive Integer or nil")
+      end
+      unless block_given?
+        return enum_for(:each_row, table, page_size: page_size,
+                        max_pages: max_pages, **kwargs)
+      end
 
       offset = kwargs.delete(:offset) || 0
       cursor = kwargs.delete(:cursor)
+      seen_cursors = {}
+      seen_cursors[cursor.to_s] = true if cursor && !cursor.to_s.empty?
+      pages = 0
       loop do
+        if !max_pages.nil? && pages >= max_pages
+          raise ProtocolError.new(
+            "each_row #{max_pages} pages se aage gaya / " \
+            "pagination page bound exceeded (max_pages)")
+        end
+        pages += 1
         page = list_rows(table, limit: page_size, offset: offset,
                                 cursor: cursor, **kwargs)
         rows = page.is_a?(Hash) ? (page["rows"] || []) : []
@@ -413,7 +440,14 @@ module GharBase
         break if rows.empty?
 
         cursor = page.is_a?(Hash) ? page["next_cursor"] : nil
-        if cursor
+        if cursor && !cursor.to_s.empty?
+          # Audit10 L7: dohraaya cursor matlab server aage nahi
+          # badh raha; hamesha ke loop ki jagah saaf error do.
+          if seen_cursors.key?(cursor.to_s)
+            raise ProtocolError.new(
+              "Server ne dohraaya next_cursor bheja; paging roki")
+          end
+          seen_cursors[cursor.to_s] = true
           offset = 0
           next
         end
@@ -968,7 +1002,7 @@ module GharBase
         raise bad.call("sirf http/https chalega")
       end
       if !uri.userinfo.nil? && !uri.userinfo.empty?
-        raise bad.call("userinfo (user:password@) nahi chalega")
+        raise bad.call("userinfo nahi chalega")
       end
 
       host = uri.host.to_s.downcase
@@ -1060,7 +1094,7 @@ module GharBase
       end
       # Audit4 M1: logout / MFA-pending must not leave the scoped
       # API key working behind a "logged out" client.
-      clear_api_key if clear_api_key
+      self.clear_api_key if clear_api_key
     end
 
     # Caller must hold @mutex.

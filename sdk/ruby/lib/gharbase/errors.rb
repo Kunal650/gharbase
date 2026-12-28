@@ -109,12 +109,12 @@ module GharBase
     error = {} unless error.is_a?(Hash)
     message_en = error["message_en"] || error["message"] ||
                  "GharBase request failed (HTTP #{status})"
-    retry = nil
+    retry_secs = nil
     unless retry_after.nil?
       begin
-        retry = Integer(retry_after)
+        retry_secs = Integer(retry_after)
       rescue ArgumentError, TypeError
-        retry = nil
+        retry_secs = nil
       end
     end
     kind = CODE_ERROR_KIND[error["code"]] ||
@@ -124,6 +124,6 @@ module GharBase
              code: error["code"], status: status,
              message_hi: error["message_hi"],
              message_hinglish: error["message_hinglish"],
-             retry_after: retry)
+             retry_after: retry_secs)
   end
 end

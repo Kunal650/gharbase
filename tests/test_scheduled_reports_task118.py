@@ -309,10 +309,11 @@ class ScheduledReportsTest(unittest.TestCase):
         admin.request("POST", "/api/v1/reports/schedule",
                       {"enabled": True, "cadence": "daily",
                        "daily_at": "08:00", "retention": 5})
+        # Audit10 auth L1: disabling needs step-up.
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/reports/schedule",
             {"enabled": False, "cadence": "daily", "daily_at": "08:00",
-             "retention": 5})
+             "retention": 5, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         sched = parsed["data"]["schedule"]
         self.assertFalse(sched["enabled"])
@@ -354,10 +355,11 @@ class ScheduledReportsTest(unittest.TestCase):
                 os.utime(path, (when, when))
         keep = self.app.reports_dir / "admin-note.txt"
         keep.write_text("mera note", encoding="utf-8")
+        # Audit10 auth L1: retention below history prunes, step-up.
         status, _, parsed, _ = admin.request(
             "POST", "/api/v1/reports/schedule",
             {"enabled": True, "cadence": "daily", "daily_at": "08:00",
-             "retention": 2})
+             "retention": 2, "admin_password": ADMIN_PASSWORD})
         self.assertEqual(status, 200, parsed)
         sched = parsed["data"]["schedule"]
         self.assertEqual(len(sched["history"]), 2)

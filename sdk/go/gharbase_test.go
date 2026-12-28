@@ -288,7 +288,7 @@ func TestRedirectRefusedTwoOrigin(t *testing.T) {
 		}
 		if protoErr.Code != "redirect_refused" ||
 			protoErr.Status != code {
-			t.Fatalf("code %d: protoErr = %+v", code, protoErr.Error)
+			t.Fatalf("code %d: protoErr = %+v", code, protoErr.APIError)
 		}
 		if gb.SessionToken() == "planted" {
 			t.Fatalf("code %d: planted cookie store ho gaya", code)
@@ -324,8 +324,10 @@ func TestBaseURLValidationAudit4(t *testing.T) {
 		"http://[::1]:8765", "https://example.com",
 	} {
 		gb, err := NewClient(raw)
-		if err != nil || gb.BaseURL() != raw {
-			t.Errorf("good base URL %q: %v %q", raw, err, gb.BaseURL())
+		if err != nil {
+			t.Errorf("good base URL %q: %v", raw, err)
+		} else if gb.BaseURL() != raw {
+			t.Errorf("good base URL %q: got %q", raw, gb.BaseURL())
 		}
 	}
 	if _, err := NewClient("http://127.0.0.1:8765",
@@ -560,7 +562,7 @@ func TestAudit4FilterColumnValidated(t *testing.T) {
 
 func TestAudit4MFAErrorRedacted(t *testing.T) {
 	err := &MFARequiredError{
-		Error: &Error{Code: "mfa_required", Status: 200,
+		APIError: &Error{Code: "mfa_required", Status: 200,
 			MessageEn: "Password accepted; MFA code required."},
 		ChallengeToken: "chal-secret-188",
 		ExpiresAt:      123,
@@ -704,7 +706,7 @@ func TestAudit4ClientStateFootguns(t *testing.T) {
 	gb3, _ := NewClient("http://127.0.0.1:8765",
 		WithSessionToken("tok-188"), WithSessionCookie("custom_session"))
 	if gb3.SessionToken() != "tok-188" ||
-		gb3.cookies["custom_session"] != "tok-188" {
+		gb3.cookies["custom_session"].value != "tok-188" {
 		t.Fatalf("session token under wrong name: %v", gb3.cookies)
 	}
 

@@ -182,6 +182,17 @@ check("audit4 L9 options resolve after apply",
 check("audit4 L9 nil id rejected",
       'text == "<nil>"' in client_src)
 
+# Audit10 L7 static regression (Task 339): IterRows page bound.
+check("audit10 L7 IterRows MaxPages default 10000",
+      "const DefaultMaxPages = 10000" in client_src
+      and "MaxPages int" in client_src
+      and "maxPages = DefaultMaxPages" in client_src)
+check("audit10 L7 IterRows bound enforced + -1 opt-out",
+      "pages >= maxPages" in client_src
+      and "pagination page bound " in client_src
+      and "MaxPages must be a positive int, 0 (default) or -1 (unbounded)"
+      in client_src)
+
 # ------------------------------------------------------------------ live
 # Go client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

@@ -21,11 +21,19 @@ Security notes (Wave 1 Task 5):
   subscriber at publish time (return None = do not deliver), an
   ``owner_key`` caps subscriptions per user, and ``stream`` can
   periodically reauthorize and close the stream when it fails.
+- Audit10 data-L3: one publish snapshots the payload once and
+  shares that single immutable (deep-frozen) payload with every
+  subscriber -- no per-subscriber deepcopy in the writer thread
+  (500 subscribers x a 60 KiB payload cost ~57 ms per event).
+  ``Event.data`` from publish() is read-only: dicts/lists in it
+  raise TypeError on mutation. A transform that redacts must
+  return a new Event (the app filter already does); a transform
+  that tries to mutate the shared payload fails closed like any
+  other transform error.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import queue
 import re
@@ -58,6 +66,58 @@ class Event:
     published_at: float  # epoch seconds from the bus clock
 
 
+class _FrozenDict(dict):
+    """dict that refuses mutation (Audit10 data-L3).
+
+    A dict subclass, not MappingProxyType, so isinstance checks,
+    equality with plain dicts and json.dumps keep working for
+    every existing consumer (the app SSE filter, format_sse)."""
+
+    def _immutable(self, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError("event payload is immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    __ior__ = _immutable
+    clear = _immutable
+    pop = _immutable
+    popitem = _immutable
+    setdefault = _immutable
+    update = _immutable
+
+
+class _FrozenList(list):
+    """list that refuses mutation; see _FrozenDict."""
+
+    def _immutable(self, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError("event payload is immutable")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    __iadd__ = _immutable
+    __imul__ = _immutable
+    append = _immutable
+    clear = _immutable
+    extend = _immutable
+    insert = _immutable
+    pop = _immutable
+    remove = _immutable
+    reverse = _immutable
+    sort = _immutable
+
+
+def _freeze_payload(value: Any) -> Any:
+    """Deep-freeze a JSON-decoded payload in place-shaped copies:
+    containers become _FrozenDict/_FrozenList, scalars (incl.
+    the wide strings that dominate payload size) are shared."""
+    if isinstance(value, dict):
+        return _FrozenDict(
+            (key, _freeze_payload(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return _FrozenList(_freeze_payload(item) for item in value)
+    return value
+
+
 def format_sse(event: Event) -> str:
     """Render one event as an SSE frame. Data is single-line JSON, so a
     payload can never inject extra SSE fields via embedded newlines.
@@ -65,12 +125,24 @@ def format_sse(event: Event) -> str:
     Fuzz round 4: the type/id are validated here too, not only in
     publish() -- a directly-built Event with a newline in its type
     injected extra SSE fields into the frame."""
+    if not isinstance(event, Event):
+        raise RealtimeError("format_sse needs an Event")
     if not isinstance(event.type, str) \
             or not _EVENT_TYPE_RE.match(event.type):
-        raise RealtimeError(f"invalid event_type {event.type!r}")
-    if isinstance(event.id, bool) or not isinstance(event.id, int):
-        raise RealtimeError(f"invalid event id {event.id!r}")
-    payload = json.dumps(event.data, ensure_ascii=False, separators=(",", ":"))
+        raise RealtimeError(f"invalid event_type ({type(event.type).__name__})")
+    if isinstance(event.id, bool) or not isinstance(event.id, int) \
+            or not 0 <= event.id <= 2 ** 63 - 1:
+        raise RealtimeError(f"invalid event id ({type(event.id).__name__})")
+    # Fuzz round 7: strict JSON only -- NaN/Infinity, lone
+    # surrogates, >4300-digit ints and deep nesting refuse typed
+    # instead of emitting a frame clients cannot parse/encode.
+    try:
+        payload = json.dumps(event.data, ensure_ascii=False,
+                             separators=(",", ":"), allow_nan=False)
+        payload.encode("utf-8")
+    except (ValueError, TypeError, RecursionError,
+            UnicodeEncodeError) as exc:
+        raise RealtimeError(f"event data is not strict JSON: {exc}") from None
     return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"
 
 
@@ -199,10 +271,9 @@ class Subscription:
     def _offer(self, event: Event) -> bool:
         if self._closed.is_set():
             return False
-        # Each subscriber gets its own copy of the payload.
-        event = Event(id=event.id, topic=event.topic, type=event.type,
-                      data=copy.deepcopy(event.data),
-                      published_at=event.published_at)
+        # Audit10 data-L3: subscribers share the one immutable
+        # payload snapshot from publish() -- no per-subscriber
+        # deepcopy in the writer thread.
         try:
             self._queue.put_nowait(event)
             return True
@@ -348,9 +419,11 @@ class EventBus:
         except (TypeError, ValueError) as exc:
             raise RealtimeError(f"payload is not JSON-serializable: {exc}") from exc
         # Audit2 Low 6: snapshot the payload; later mutation of the
-        # publisher's object must not change queued events, and
-        # subscribers must not share one mutable object.
-        data = json.loads(encoded)
+        # publisher's object must not change queued events.
+        # Audit10 data-L3: subscribers share this one snapshot,
+        # deep-frozen so no subscriber/transform can mutate it
+        # for the others -- instead of a deepcopy per subscriber.
+        data = _freeze_payload(json.loads(encoded))
         if len(encoded.encode("utf-8")) > self._max_payload_bytes:
             raise RealtimeError("payload exceeds size cap")
 

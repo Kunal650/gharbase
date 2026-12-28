@@ -50,7 +50,7 @@ class QuotaFactorsM2(unittest.TestCase):
         try:
             api.insert("samaan", {"name": "x" * 100}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "samaan")
-            self.assertEqual(used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
+            self.assertEqual(used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +8 NULL json (Audit9 M2), +7 owner entries +130 contributor (Audit10 L2)
         finally:
             api.close()
 
@@ -67,7 +67,7 @@ class QuotaFactorsM2(unittest.TestCase):
             api.insert("t", {"idx": "a" * 10, "srch": "b" * 10,
                              "plain": "c" * 10}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "t")
-            self.assertEqual(used, 10 * 4 + 48 + 10 * 12 + 64 + 10 + 128)
+            self.assertEqual(used, 10 * 4 + 48 + 10 * 12 + 64 + 10 + 128 + 7 + 130)  # +Audit10 L2 identity
         finally:
             api.close()
 
@@ -126,15 +126,16 @@ class ByteBudgetPagingM3(unittest.TestCase):
 
 class SharedTableChargeM4(unittest.TestCase):
     def test_member_growth_charges_actor_not_victim(self):
-        api = make_api(max_owner_bytes=3000)
+        # Cap 3000 -> 3200: Audit10 data-L2 identity charges.
+        api = make_api(max_owner_bytes=3200)
         try:
             row = api.insert("samaan", {"name": "x" * 100}, RAM)
             # Sita inflates Ram's shared row: delta 100*16=1600.
             api.update("samaan", row["id"], {"name": "y" * 200}, SITA)
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
-            self.assertEqual(sita_used, 1600)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
+            self.assertEqual(sita_used, 1600 + 130)  # +contributor charge (Audit10 L2)
             # Ram can still insert within his own quota; Sita's
             # growth did not exhaust him.
             api.insert("samaan", {"name": "z" * 50}, RAM)
@@ -143,7 +144,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, table_bytes = api._usage_totals(
                 "3", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(table_bytes, 50 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
+            self.assertEqual(table_bytes, 50 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
         finally:
             api.close()
 
@@ -169,7 +170,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8)  # +8 NULL json (Audit9 M2)
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
         finally:
             api.close()
 
@@ -189,8 +190,8 @@ class SharedTableChargeM4(unittest.TestCase):
                 _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
                 _r, sita_used, _tr, _tb = api._usage_totals(
                     "3", "samaan")
-                self.assertEqual(ram_used, 100 * 16 + 96 + 128)
-                self.assertEqual(sita_used, 1600)
+                self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 7 + 130)
+                self.assertEqual(sita_used, 1600 + 130)  # +contributor charge (Audit10 L2)
             finally:
                 api.close()
 
@@ -307,8 +308,10 @@ class HttpImportQuotaM1AndSseM5(unittest.TestCase):
              "columns": [{"name": "naam", "type": "text",
                           "required": True}]})
         self.assertEqual(status, 201, parsed)
-        # Each row: 4 chars * 16 + 96 + 128 = 288 accounted bytes.
-        self.app.tables.max_owner_bytes = 900
+        # Each row: 4 chars * 16 + 96 + 128 + 7 owner entries
+        # + 130 contributor (Audit10 L2) = 425 accounted bytes;
+        # cap 900 -> 1300 keeps exactly 3 rows fitting.
+        self.app.tables.max_owner_bytes = 1300
         sub = self.app.bus.subscribe("table.grahak")
         self.addCleanup(sub.close)
         csv_text = "Naam\n" + "".join(f"row{i}\n" for i in range(10))

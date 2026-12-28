@@ -1088,7 +1088,14 @@ def _fold_books(entries: list[dict]) -> dict:
 
 
 def format_inr(paise: int) -> str:
-    """Integer paise -> '₹0', '₹2,999', '₹1,499.50', '-₹500'."""
+    """Integer paise -> '₹0', '₹2,999', '₹1,499.50', '-₹500'.
+
+    Mirror of tools/open_books.format_inr incl. fuzz-round-7 guard."""
+    if isinstance(paise, bool) or not isinstance(paise, int) \
+            or abs(paise) > 10 ** 18:
+        raise BoardSourceError(
+            "board_source_corrupt", BOOKS_FILENAME,
+            f"amount_paise must be a sane integer, got {paise!r}")
     sign = "-" if paise < 0 else ""
     rupees, rem = divmod(abs(paise), 100)
     if rem:
@@ -1387,6 +1394,7 @@ def _md_escape(text) -> str:
     autolinked URL, no @mention, no #ref, no emphasis or heading
     spoof, no table break, no bidi/zero-width spoofing."""
     out = str(text if text is not None else "—").translate(_MD_INVISIBLE)
+    out = out.encode("utf-8", errors="replace").decode("utf-8")
     out = out.replace("&", "&amp;")
     out = out.replace("\\", "\\\\")
     for ch in ("`", "[", "]", "<", ">", "|", "*", "_", "~", "#", "@",

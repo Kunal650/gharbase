@@ -488,6 +488,40 @@ class PersistentJobQueue:
             raise JobError("payload exceeds size cap")
         return encoded
 
+    @staticmethod
+    def _bounded_json_estimate(value, cap: int) -> bool:
+        """Audit10 platform L2: bounded DAG walk before json.dumps.
+
+        A shared-reference result (d={"a": d, "b": d} x20) is a tiny
+        object whose serialisation expands exponentially; the size
+        cap must fire during this walk, not after dumps. Lower-bound
+        estimate per node (like _validate_payload), so a legit
+        result near the cap is never false-refused; the exact check
+        after json.dumps still decides. Depth >100 also refuses
+        (dumps would RecursionError, which the result path does not
+        catch). Non-string keys are estimated, not refused: json
+        converts them and the old behaviour kept such results."""
+        stack = [(value, 0)]
+        estimated = 0
+        while stack:
+            item, depth = stack.pop()
+            if depth > 100:
+                return False
+            estimated += 2
+            if isinstance(item, (str, bytes)):
+                estimated += len(item)
+            elif isinstance(item, int) and not isinstance(item, bool):
+                estimated += max(1, item.bit_length() // 3)
+            if estimated > cap:
+                return False
+            if isinstance(item, dict):
+                for key, sub in item.items():
+                    estimated += len(str(key)) + 2
+                    stack.append((sub, depth + 1))
+            elif isinstance(item, (list, tuple)):
+                stack.extend((v, depth + 1) for v in item)
+        return True
+
     def _insert_job_locked(self, name: str, payload_json: str,
                            retries: int, timeout_seconds: float,
                            run_at: float, now: float) -> int:
@@ -962,11 +996,17 @@ class PersistentJobQueue:
             else:
                 result_json = None
                 try:
-                    encoded = json.dumps(result, ensure_ascii=False,
-                                         allow_nan=False)
-                    if len(encoded.encode("utf-8")) <= self._max_payload_bytes:
-                        result_json = encoded
-                except (TypeError, ValueError):
+                    # Audit10 platform L2: bound DAG expansion
+                    # before dumps; over-estimate results are
+                    # discarded exactly like over-cap ones.
+                    if self._bounded_json_estimate(
+                            result, self._max_payload_bytes):
+                        encoded = json.dumps(result, ensure_ascii=False,
+                                             allow_nan=False)
+                        if len(encoded.encode("utf-8")) \
+                                <= self._max_payload_bytes:
+                            result_json = encoded
+                except (TypeError, ValueError, RecursionError):
                     result_json = None  # result kept only if JSON-safe
                 with self._lock:
                     if self._closed:

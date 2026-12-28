@@ -181,6 +181,15 @@ check("audit4 L11 crlf rejected in config+headers",
 check("audit4 L12 checkId strict type",
       "!is_int($value) && !is_string($value)" in client_src)
 
+# Audit10 L7 static regression (Task 339): iterRows page bound.
+check("audit10 L7 iterRows max_pages default 10000",
+      "public const DEFAULT_MAX_PAGES = 10000;" in client_src
+      and "array_key_exists('max_pages', $options)" in client_src)
+check("audit10 L7 iterRows bound enforced + null opt-out",
+      "$pages >= $maxPages" in client_src
+      and "pagination page bound exceeded (max_pages)" in client_src
+      and "max_pages must be a positive int or null" in client_src)
+
 # ------------------------------------------------------------------ live
 # PHP client ke exact shapes: UA, Accept-Language hi, cookie jar,
 # X-CSRF-Token mutation par, filter encoding, raw upload, SSE.

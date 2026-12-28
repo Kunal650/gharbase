@@ -141,6 +141,9 @@ class GharBaseClient
     private const MAX_LIMIT = 100; // Task 12 hard clamp
     private const MAX_BODY_BYTES = 16 * 1024 * 1024; // JSON/error/download cap
     private const MAX_SSE_BYTES = 1024 * 1024; // ek SSE line/event cap
+    // Audit10 L7: default iterRows page bound; options
+    // 'max_pages' => null is the explicit unbounded opt-out.
+    public const DEFAULT_MAX_PAGES = 10000;
     private const MIN_RETRY_MS = 250;
     private const MAX_RETRY_MS = 30000;
     // Server extension allowlist (storage.py); client par bhi check
@@ -1173,7 +1176,10 @@ class GharBaseClient
     /**
      * Har matching row yield karo, paging khud (keyset cursor jab
      * server de, warna offset fallback purane server ke liye).
-     * Options listRows wale, plus page_size (default 100).
+     * Options listRows wale, plus page_size (default 100) aur
+     * max_pages (default 10000; null = explicit unbounded
+     * opt-out, Audit10 L7 — ever-incrementing cursor wala
+     * buggy/hostile server hamesha loop nahi kar sakta).
      *
      * @param array<string,mixed> $options
      * @return \Generator<int,array<string,mixed>>
@@ -1183,6 +1189,17 @@ class GharBaseClient
         $pageSize = isset($options['page_size'])
             ? (int) $options['page_size'] : 100;
         unset($options['page_size']);
+        $maxPages = array_key_exists('max_pages', $options)
+            ? $options['max_pages'] : self::DEFAULT_MAX_PAGES;
+        unset($options['max_pages']);
+        if ($maxPages !== null
+            && (!is_int($maxPages) || $maxPages < 1)
+        ) {
+            throw new ValidationError(
+                'max_pages positive int ya null hona chahiye / '
+                . 'max_pages must be a positive int or null'
+            );
+        }
         $offset = isset($options['offset']) ? (int) $options['offset'] : 0;
         $cursor = $options['cursor'] ?? null;
         unset($options['offset'], $options['cursor'], $options['limit']);
@@ -1190,7 +1207,15 @@ class GharBaseClient
         if (is_string($cursor) && $cursor !== '') {
             $seenCursors[$cursor] = true;
         }
+        $pages = 0;
         while (true) {
+            if ($maxPages !== null && $pages >= $maxPages) {
+                throw new ProtocolError(
+                    "iterRows $maxPages pages se aage gaya / "
+                    . 'pagination page bound exceeded (max_pages)'
+                );
+            }
+            $pages++;
             $pageOptions = $options;
             $pageOptions['limit'] = $pageSize;
             $pageOptions['offset'] = $offset;
@@ -1427,16 +1452,18 @@ class GharBaseClient
             $bytes,
             $options['filename'] ?? 'import.csv'
         );
+        // strict_types: server id int ho to bhi string param chalega.
+        $fileId = (string) ($record['id'] ?? '');
         if (!empty($options['preview_only'])) {
             return $this->previewCsvImport(
                 $table,
-                $record['id'],
+                $fileId,
                 $options['mapping'] ?? null
             );
         }
         return $this->importCsv(
             $table,
-            $record['id'],
+            $fileId,
             $options['mapping'] ?? null,
             $options['mode'] ?? 'all_or_nothing'
         );

@@ -1510,15 +1510,24 @@ def _main(argv: list[str] | None = None) -> int:
                                    decrypt_backup_file)
     import getpass as _getpass
 
-    def _plain_path(path):
-        """(path_to_plain_zip, temp_or_None); decrypts .gbenc via prompt."""
+    def _plain_path(path, dest_dir=None):
+        """(path_to_plain_zip, temp_or_None); decrypts .gbenc via prompt.
+
+        Audit10 platform L6: the decrypted plaintext temp lives
+        beside the destination (restore) or beside the encrypted
+        file (verify), never in system temp."""
         with open(path, "rb") as fh:
             if fh.read(len(_ENC_MAGIC)) != _ENC_MAGIC:
                 return path, None
         print("Ye encrypted backup hai.", file=sys.stderr)
         password = _getpass.getpass("Backup password: ")
-        fd, tmp = tempfile.mkstemp(prefix="gharbase-decrypted-",
-                                   suffix=".zip")
+        if dest_dir is not None:
+            tmp_dir = Path(dest_dir).parent
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            tmp_dir = Path(path).parent
+        fd, tmp = tempfile.mkstemp(prefix=".gharbase-decrypted-",
+                                   suffix=".zip", dir=str(tmp_dir))
         os.close(fd)
         try:
             decrypt_backup_file(path, tmp, password)
@@ -1576,7 +1585,7 @@ def _main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "restore":
             dest_existed = Path(args.dest).exists()
-            plain, tmp = _plain_path(args.zip)
+            plain, tmp = _plain_path(args.zip, dest_dir=args.dest)
             try:
                 report = restore_backup(plain, args.dest)
             finally:

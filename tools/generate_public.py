@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 from datetime import date
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,6 +74,41 @@ def generate_outputs(public_dir: str, week_start: date) -> dict[str, str]:
         chains["decisions"] = decision_entries
     outputs[chain.ANCHOR_FILENAME] = chain.render_anchors(chains)
     return outputs
+
+
+def _write_generated(path: str, content: str) -> None:
+    """Audit10 platform L5: write a generated file without ever
+    following a symlink. A symlinked output path refuses outright;
+    the content lands in an unpredictable mkstemp file in the same
+    directory (fsync, existing mode preserved) and os.replace swaps
+    it in -- a planted ``<out>.tmp`` symlink is never followed, and
+    a link swapped in after the check is replaced, not written
+    through."""
+    if os.path.islink(path):
+        raise OSError(
+            f"output path is a symlink -- refusing to write "
+            f"through it: {path}")
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix=".generated-", suffix=".tmp",
+                               dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,11 +179,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check OK: {', '.join(outputs)} match ledger.jsonl + "
               f"open-books.jsonl exactly · {board}")
         return 0
-    for name, content in outputs.items():
-        path = os.path.join(args.public_dir, name)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(content)
+    try:
+        # Refuse before writing anything if any output is a link,
+        # so a planted symlink cannot leave a half-generated tree.
+        for name in outputs:
+            path = os.path.join(args.public_dir, name)
+            if os.path.islink(path):
+                raise OSError(
+                    f"output path is a symlink -- refusing to "
+                    f"write through it: {path}")
+        for name, content in outputs.items():
+            _write_generated(os.path.join(args.public_dir, name),
+                             content)
+    except OSError as exc:
+        print(f"generate: FAILED -- {exc}", file=sys.stderr)
+        print("generate: nothing generated.", file=sys.stderr)
+        return 1
     print(f"generated {', '.join(outputs)} in {args.public_dir} · {board}")
     return 0
 

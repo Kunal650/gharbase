@@ -409,12 +409,43 @@ class HookRegistry:
             return True
 
     @staticmethod
+    def _bounded_row_estimate(row: dict) -> bool:
+        """Audit10 platform L2: bounded DAG walk before json.dumps
+        (mirror of jobs._bounded_json_estimate). A shared-reference
+        row expands exponentially in dumps; the MAX_EVENT_BYTES cap
+        must fire during the walk. Lower-bound estimate, exact
+        check after dumps still decides; depth >100 truncates."""
+        stack = [(row, 0)]
+        estimated = 0
+        while stack:
+            item, depth = stack.pop()
+            if depth > 100:
+                return False
+            estimated += 2
+            if isinstance(item, (str, bytes)):
+                estimated += len(item)
+            elif isinstance(item, int) and not isinstance(item, bool):
+                estimated += max(1, item.bit_length() // 3)
+            if estimated > MAX_EVENT_BYTES:
+                return False
+            if isinstance(item, dict):
+                for key, sub in item.items():
+                    estimated += len(str(key)) + 2
+                    stack.append((sub, depth + 1))
+            elif isinstance(item, (list, tuple)):
+                stack.extend((v, depth + 1) for v in item)
+        return True
+
+    @staticmethod
     def _event_payload(table: str, event: str, row: dict,
                        actor: str, depth: int = 0) -> dict:
         payload_row, truncated = row, False
         try:
-            size = len(json.dumps(row, ensure_ascii=False,
-                                  default=str).encode("utf-8"))
+            if not HookRegistry._bounded_row_estimate(row):
+                size = MAX_EVENT_BYTES + 1
+            else:
+                size = len(json.dumps(row, ensure_ascii=False,
+                                      default=str).encode("utf-8"))
         except (TypeError, ValueError, RecursionError):
             # Audit8 L2: a 60,000-deep row dict broke dispatch's
             # never-raises contract; it truncates like oversized.

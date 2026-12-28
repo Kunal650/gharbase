@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 
 import chain
 import ledger as ledger_mod
@@ -39,6 +40,12 @@ def _esc(text: str | None) -> str:
 
 
 def _pct(passed: int, total: int) -> str:
+    # Fuzz round 7: absurd counts refuse typed, never nan/inf/overflow.
+    if isinstance(passed, bool) or isinstance(total, bool) \
+            or not isinstance(passed, int) or not isinstance(total, int) \
+            or passed < 0 or total < 0 or passed > total \
+            or total > 10 ** 9:
+        raise chain.ChainError("invalid passed/total counts")
     pct = passed / total * 100 if total else 0.0
     return ("%.4f" % pct).rstrip("0").rstrip(".") + "%"
 
@@ -51,10 +58,22 @@ def _board_line(c: dict, totals: dict) -> str:
 
 
 def _updated(entries: list[dict]) -> str:
-    return max((e["date_ist"] for e in entries), default="—")
+    return max((str(e.get("date_ist") or "—") for e in entries),
+               default="—")
+
+
+def _check_render_inputs(entries, tasks, totals) -> None:
+    if not isinstance(entries, list) \
+            or any(not isinstance(e, dict) for e in entries) \
+            or not isinstance(tasks, dict) \
+            or not isinstance(totals, dict) \
+            or not {"users", "revenue_paise", "cost_paise",
+                    "net_paise", "entries"} <= set(totals):
+        raise chain.ChainError("render inputs malformed")
 
 
 def render_board(entries: list[dict], tasks: dict, totals: dict) -> str:
+    _check_render_inputs(entries, tasks, totals)
     c = ledger_mod.counts(tasks)
     rate = c["first_attempt_pass_rate"]
     rate_str = "— (no verdicts yet)" if rate is None else f"{rate * 100:.1f}%"
@@ -73,7 +92,7 @@ def render_board(entries: list[dict], tasks: dict, totals: dict) -> str:
          "(all derived from `open-books.jsonl`, never typed)"),
         f"Updated: {_updated(entries)} (IST) · Sources: `ledger.jsonl` "
         f"({len(entries)} entries, head "
-        f"`{entries[-1]['hash'][:12] if entries else 'none'}`)"
+        f"`{str(entries[-1].get('hash') or 'none')[:12] if entries else 'none'}`)"
         f" + `open-books.jsonl` ({totals['entries']} entries, head "
         f"`{totals.get('head', 'none')}`)",
         "",
@@ -99,6 +118,7 @@ def render_board(entries: list[dict], tasks: dict, totals: dict) -> str:
 
 
 def render_ledger(entries: list[dict], tasks: dict, totals: dict) -> str:
+    _check_render_inputs(entries, tasks, totals)
     c = ledger_mod.counts(tasks)
     lines = [
         "# Public Ledger — 10,000 Agents, Ek Cloud (GharBase)",
@@ -149,7 +169,7 @@ def render_ledger(entries: list[dict], tasks: dict, totals: dict) -> str:
         lines.append("")
     lines += ["", f"_{GENERATED_NOTE}_",
               f"Sources: `ledger.jsonl` ({len(entries)} entries, head "
-              f"`{entries[-1]['hash'][:12] if entries else 'none'}`) + "
+              f"`{str(entries[-1].get('hash') or 'none')[:12] if entries else 'none'}`) + "
               f"`open-books.jsonl` ({totals['entries']} entries, head "
               f"`{totals.get('head', 'none')}`)", ""]
     return "\n".join(lines)
@@ -183,6 +203,41 @@ def generate(ledger_path: str,
         "LEDGER.md": render_ledger(entries, tasks, totals),
         "BOARD.md": render_board(entries, tasks, totals),
     }
+
+
+def _write_generated(path: str, content: str) -> None:
+    """Audit10 platform L5: write a generated file without ever
+    following a symlink. A symlinked output path refuses outright;
+    the content lands in an unpredictable mkstemp file in the same
+    directory (fsync, existing mode preserved) and os.replace swaps
+    it in -- a planted ``<out>.tmp`` symlink is never followed, and
+    a link swapped in after the check is replaced, not written
+    through."""
+    if os.path.islink(path):
+        raise OSError(
+            f"output path is a symlink -- refusing to write "
+            f"through it: {path}")
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix=".generated-", suffix=".tmp",
+                               dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -237,10 +292,21 @@ def main(argv: list[str] | None = None) -> int:
         print("check OK: generated files match ledger.jsonl exactly")
         return 0
 
-    os.makedirs(args.out_dir, exist_ok=True)
-    for name, content in outputs.items():
-        with open(os.path.join(args.out_dir, name), "w", encoding="utf-8") as fh:
-            fh.write(content)
+    try:
+        os.makedirs(args.out_dir, exist_ok=True)
+        for name in outputs:
+            path = os.path.join(args.out_dir, name)
+            if os.path.islink(path):
+                raise OSError(
+                    f"output path is a symlink -- refusing to "
+                    f"write through it: {path}")
+        for name, content in outputs.items():
+            _write_generated(os.path.join(args.out_dir, name),
+                             content)
+    except OSError as exc:
+        print(f"build_public: FAILED -- {exc}", file=sys.stderr)
+        print("build_public: nothing generated.", file=sys.stderr)
+        return 1
     print(f"generated LEDGER.md + BOARD.md in {args.out_dir} "
           f"({c['passed']}/{c['total']} passed, {len(entries)} entries)")
     return 0

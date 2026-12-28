@@ -37,7 +37,17 @@ class FakeGharBase
   def serve
     loop do
       client = @server.accept
-      handle(client)
+      begin
+        handle(client)
+      rescue IOError, SystemCallError
+        # Client went away mid-response (timeout test): keep
+        # serving the next request instead of dying on EPIPE.
+        begin
+          client.close
+        rescue IOError, SystemCallError
+          nil
+        end
+      end
     end
   rescue IOError, Errno::EBADF
     nil
