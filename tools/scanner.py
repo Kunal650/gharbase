@@ -68,6 +68,14 @@ base32hex (0-9A-V alphabet) is not decoded, and a lowercase/digit-free
 base32 token is skipped by the prose gate (standard base32 is
 uppercase; a digit-free lowercase token is indistinguishable from
 prose words without decoding every word in the repo).
+
+Quoted-key assignments (Audit14 platform M3): JSON/dict quoted
+keys, Go ``:=``, PHP ``=>`` and XML element text join the
+credential-assignment pattern (mirrored in gharbase/board.py).
+Trade-offs, recorded at the pattern: quoted-key requires a quoted
+value, lowercase prefixed quoted keys are not an arm (i18n and
+login-fixture false positives), and this repo's own exact fixture
+values are allowlisted above.
 """
 
 from __future__ import annotations
@@ -112,9 +120,63 @@ _FIXTURE_ALLOWLIST: dict[str, dict[str, str]] = {
                      "9000000021", "9000000022", "9000000031", "9000000032")},
     },
     "credential-assignment": {
-        # Matched on the quoted value, exactly.
-        "do-not-ship": "backup exclude-pattern test fixture, wave2/task16-backup",
-        "lamba-password": "JS SDK test login fixture, wave3/task19-js-sdk",
+        # Matched on the quoted value, exactly. Reason strings
+        # stay under 8 chars so an allowlist key ending in a
+        # credential name cannot itself match the pattern
+        # (Audit14 M3 quoted-key arm); the file each fixture
+        # lives in is the comment on its line.
+        "do-not-ship": "fixture",  # wave2/task16-backup tests
+        "lamba-password": "fixture",  # sdk/js test login fixture
+        # Audit14 platform M3: the quoted-key arm flags this
+        # repo's own test/load/i18n fixture payloads (114 hits,
+        # 44 exact values). Exact-value only, like the entries
+        # above: a real secret with any other value still blocks,
+        # and board.py (no allowlist) still blocks these in a
+        # ledger entry.
+        '123456789:AA': "fixture",  # tests/test_audit8_platform_task277.py
+        'Ab3dEf6h': "fixture",  # tests/test_audit7_platform_lows_task260.py
+        'Authorization: Bearer ': "fixture",  # tools/tests/test_scanner.py
+        'FAKE-TEST-EXTRA': "fixture",  # tests/test_audit6_platform_task229.py
+        'Fake-Pass-12345': "fixture",  # tools/load-v10/load_v10.py (+10 more files)
+        'FakeMember!Load7x9q': "fixture",  # tools/load-v7/load_v7.py
+        'GalatChai!9999x': "fixture",  # tests/test_wiring_task33.py
+        'HIDDEN-VALUE': "fixture",  # docs/audits/AUDIT2.md
+        'Kesar-Baadal-77!Mango': "fixture",  # tests/test_file_preview_task94.py
+        'Kitaab-Mohalla-7391-Chai': "fixture",  # tests/test_audit3_branch_task126.py (+2 more files)
+        'Lambi-Chaabi-56!x': "fixture",  # tests/test_old_laptop_task56.py
+        'Nakli-Mazboot-Chabi-9876': "fixture",  # tests/test_audit7_data_task252.py
+        'Neela-Baadal-77-Khargosh': "fixture",  # tests/test_webhooks_task117.py
+        'Neem-Paani-88!Chai': "fixture",  # tests/test_file_preview_task94.py
+        'Password': "fixture",  # gharbase/dashboard/app.js
+        'Peela-Suraj-42-Billi': "fixture",  # tests/test_webhooks_task117.py
+        'Tr7!kQ9mzW2xLp8s': "fixture",  # tests/test_audit7_platform_task253.py
+        'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': "fixture",  # tools/fuzz_harness.py
+        'abc123-example': "fixture",  # tools/fuzz_harness.py
+        'abcdefghij1': "fixture",  # tests/test_audit_blockers.py
+        'demo-secret': "fixture",  # tests/test_audit5_backup_task205.py (+1 more files)
+        'dusra-lamba-passphrase-43': "fixture",  # tests/test_audit_blockers.py
+        'fake-key': "fixture",  # sdk/php/tests/gharbase_test.php
+        'fake-tok': "fixture",  # sdk/php/tests/gharbase_test.php
+        'fuzz-secret-abcdefgh-12345678': "fixture",  # tests/test_fuzz_round5_task317.py (+1 more files)
+        'galat-000-x': "fixture",  # tests/test_totp_mfa_task92.py
+        'galat-pass': "fixture",  # tests/test_backup_ui.py
+        'galat-password-123': "fixture",  # tests/qa_dashboard_http.py (+10 more files)
+        'galat-password-12345': "fixture",  # tests/qa_dashboard_http.py
+        'galat-token': "fixture",  # tests/test_integration.py (+1 more files)
+        'hunter2-example': "fixture",  # tools/fuzz_harness.py
+        'hunter2-secret': "fixture",  # tests/test_audit_log.py
+        'lamba-gupt-shabd-987': "fixture",  # tests/test_upload_stream_task53.py
+        'majboot-kunji-9876!': "fixture",  # tests/test_platform_fixes_task76.py
+        'member-pw-364-x': "fixture",  # tests/test_audit11_lows_task364.py
+        'nc_live_abcdefgh12345678': "fixture",  # tests/test_audit_log.py
+        'never-show-me': "fixture",  # tests/test_audit_log.py
+        'qa-encrypted-password-66': "fixture",  # tests/qa_dashboard_http.py
+        'sahi-password': "fixture",  # sdk/python/tests/test_sdk.py
+        'shh-value': "fixture",  # sdk/python/tests/test_sdk.py
+        'stale-token': "fixture",  # sdk/dart/test/gharbase_test.dart (+1 more files)
+        'tok; evil=1': "fixture",  # sdk/dart/test/gharbase_test.dart (+1 more files)
+        'wrong-password-123': "fixture",  # tests/test_audit7_auth_task251.py
+        'wrong-token': "fixture",  # tests/test_audit12_auth_task381.py
     },
 }
 _ALLOWLISTABLE_PATTERNS = frozenset(_FIXTURE_ALLOWLIST) | {"email-address"}
@@ -189,21 +251,44 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # with no spaces around '=' -- the .env shape -- so code
     # fixtures (ADMIN_PASSWORD = "fake...", server_secret=...)
     # stay clean; the bare-name arm is unchanged.
+    # Audit14 platform M3: quoted keys (JSON/dict) put a quote
+    # between name and colon, Go uses :=, PHP arrays use =>, and
+    # XML carries the value as element text -- all evaded the
+    # bare/env arms. Quoted-key arm requires a quoted value (a
+    # dict value that is a bare identifier is a code reference,
+    # not a literal secret); :=/=> likewise quoted-only (arrow
+    # functions / getenv stay clean); XML value must be spaceless
+    # (placeholder prose stays clean). ALL-CAPS quoted keys catch
+    # env-style names in JSON. Lowercase prefixed quoted keys are
+    # deliberately not an arm: i18n label dicts and login-payload
+    # fixtures made it 272 findings on this tree (recorded
+    # trade-off, like the Audit13 env arm); exact core names
+    # (client_secret, secret_key, access_token, camelCase forms)
+    # are caught. Exact fixture values the widened arms flag in
+    # this repo's own tests are in the fixture allowlist above.
+    # Mirror in gharbase/board.py -- keep patterns identical.
     ("credential-assignment",
-     re.compile(r"(?i)\b(?:api[_-]?key|secret|password|passwd|pwd|token|"
-                r"auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+     re.compile(
+                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                 r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
-                # Unquoted value (audit2 M13) must mix letters+digits,
-                # so code like `password: password` / `api_key=<redacted>`
-                # and prose like `password = lost-backup` stay clean.
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|"
-                r"PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|"
-                r"PRIVATE[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+                r"['\"][^'\"]{8,}['\"]"
+                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"(?:[_-][A-Z0-9]+)*[:=])"
                 r"(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
-                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))")),
+                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
+                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
+                r"\s*[^\s<]{8,}\s*</\1\s*>"
+                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
+                r"['\"][^'\"]{8,}['\"]")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
     # hash and stays exempt, but hex assigned to a credential name is a key.
     ("labelled-hex-secret",

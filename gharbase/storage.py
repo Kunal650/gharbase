@@ -439,15 +439,22 @@ _MAX_OOXML_XML_TOTAL_BYTES = 16 * 1024 * 1024
 _OOXML_XML_PART_RE = re.compile(r"\.xml$")
 # Opening tags whose text content is a formula (sheet/chart/table/
 # defined-name) or a field instruction (Word), plus fldChar field
-# boundaries and altChunk imports, plus the Audit13 data-M2
-# fail-closed active elements in _OOXML_REFUSE_TAGS below.
+# boundaries and altChunk imports, plus the Audit13 data-M2 /
+# Audit14 data-M2 fail-closed active elements in
+# _OOXML_REFUSE_TAGS below. Longer names precede their prefixes
+# (oleObjects before oleObject, connections before connection)
+# so the \b anchor cannot settle for the shorter spelling.
 # Optional namespace prefix.
 _OOXML_CONTENT_TAG_RE = re.compile(
     r"<(?:" + _XML_PREFIX + r":)?(instrText|fldSimple|fldChar|altChunk|f|"
     r"formula1|formula2|formula|definedName|"
     r"calculatedColumnFormula|totalsRowFormula|"
     r"connectString|customUI|webextension|pivotTableDefinition|"
-    r"pivotCacheDefinition|attachedTemplate)\b",
+    r"pivotCacheDefinition|attachedTemplate|"
+    r"oleObjects|oleObject|activeXControl|controls|control|"
+    r"externalReferences|externalReference|externalLinks|"
+    r"externalLink|connections|connection|queryTables|queryTable|"
+    r"mailMerge|ddeItems|ddeItem|ddeLink|ocx)\b",
     re.IGNORECASE)
 # Audit13 data-M2: fail-closed active elements, refused on sight
 # in any XML part (see _OOXML_CONTENT_TAG_RE comment above the
@@ -456,10 +463,33 @@ _OOXML_CONTENT_TAG_RE = re.compile(
 # webextension (external add-in pane), pivotTableDefinition /
 # pivotCacheDefinition (external-refresh pivot machinery) and
 # attachedTemplate. A renamed part cannot dodge these.
+# Audit14 data-M2: that vocabulary was narrower than the
+# entry-name fragments in _OOXML_ACTIVE_FRAGMENTS, so renaming
+# the part dodged the element scan for whole active classes:
+# oleObject/oleObjects (embedded OLE, Word <o:OLEObject> and
+# Excel worksheet objects), control/controls/activeXControl/ocx
+# (form + ActiveX controls; ocx is the ActiveX persistence
+# part root), externalLink/externalLinks and workbook
+# externalReference/externalReferences (external-workbook
+# links), connections/connection and queryTable/queryTables
+# (external-data refresh), mailMerge itself (not only its
+# connectString child -- a mail-merge main document pulls its
+# data source through a relationship) and ddeLink/ddeItem(s)
+# (DDE external links). All refused on sight in any XML part,
+# fail-closed: a legitimate document carrying one of these
+# (form controls, a local mail merge, an external link) is
+# refused rather than judged safe by part name. Ordinary
+# document/sheet vocabulary (drawing/blip images, sdt content
+# controls, tableParts, definedNames) is untouched.
 _OOXML_REFUSE_TAGS = frozenset({
     "altchunk", "connectstring", "customui", "webextension",
     "pivottabledefinition", "pivotcachedefinition",
     "attachedtemplate",
+    "oleobjects", "oleobject", "activexcontrol", "controls",
+    "control", "externalreferences", "externalreference",
+    "externallinks", "externallink", "connections",
+    "connection", "querytables", "querytable", "mailmerge",
+    "ddeitems", "ddeitem", "ddelink", "ocx",
 })
 _MAX_OOXML_TAG_CHARS = 16384
 _MAX_OOXML_CONTENT_CHARS = 65536
@@ -473,7 +503,14 @@ _FIELD_REMOTE_TARGET_RE = re.compile(
     re.IGNORECASE)
 _FORMULA_ACTIVE_FN_RE = re.compile(
     r"\b(?:DDE(?:AUTO)?|WEBSERVICE|RTD|CALL|REGISTER(?:\.ID)?"
-    r"|SQL\.REQUEST)\s*\(", re.IGNORECASE)
+    r"|SQL\.REQUEST|INDIRECT)\s*\(", re.IGNORECASE)
+# Audit14 data-M2: INDIRECT builds its reference from text at
+# calc time (INDIRECT("[Book.xlsx]Sheet!A1"), INDIRECT(A1) with
+# the external reference sitting in a cell), so no static scan
+# of the formula can tell an internal INDIRECT from an external
+# one -- refused fail-closed like the other active functions
+# above, including the _xlfn.INDIRECT spelling (\b after the
+# dot). Ordinary direct references stay allowed.
 # Audit13 data-M3: external-workbook bracket spans are judged by
 # the linear scan in _formula_has_active, not by a
 # \[[^\]]+\.(?:xlsx|...)\] regex -- that pattern retries from
@@ -481,6 +518,19 @@ _FORMULA_ACTIVE_FN_RE = re.compile(
 # 60k-"[" formula (522-byte .xlsx) took 7.6 s to validate.
 _FORMULA_EXTERNAL_BOOK_EXTS = (
     ".xlsx", ".xlsm", ".xlsb", ".xls", ".csv", ".ods")
+# Audit14 data-M2: what may sit between an external-book bracket
+# span and its "!" -- a sheet name (<= 31 chars in Excel, plus a
+# closing quote when the whole reference is quoted, plus the
+# tail of a bracketed file name) and nothing that could end the
+# reference first (operators, commas, parens). Bounded, so the
+# per-span lookahead stays linear in aggregate.
+_FORMULA_AFTER_BRACKET_RE = re.compile(
+    r"[^!(),;+\-*/^&=<>%]{0,64}!")
+# Characters a plain Excel sheet name can never contain; a
+# single-quoted '...'! segment carrying one is a path / URL /
+# external-book reference, not a sheet name ('a|b'!A1 stays
+# allowed -- pipe is not in this set).
+_FORMULA_QUOTED_PATH_CHARS = frozenset("/\\:[]")
 # PDF active-content dictionary keys (JavaScript / launch actions /
 # rich media / embedded files). Plain /OpenAction page navigation
 # without these stays allowed, as do click-only /URI link actions
@@ -906,15 +956,26 @@ def _formula_has_active(content: str) -> bool:
     references, external-workbook references and remote/COM
     functions. Pipe inside a quoted string, a structured-reference
     bracket, or a plain single-quoted sheet name ('a|b'!A1) is
-    data, not DDE."""
-    # Fast path: no pipe/bracket/entity and no active-function
-    # name substring means an ordinary formula.
+    data, not DDE. Audit14 data-M2: external references are
+    judged by shape, not by a workbook-extension list --
+    [Book]Sheet!A1, [Book.txt]Sheet!A1, [1]Sheet!A1, [1]!Name,
+    [Book]DefinedName, quoted path/URL references and
+    INDIRECT(...) all refuse, while structured references
+    (Table1[Amount], Table1[[#All],[Amount]], [@Amount]) and
+    plain quoted sheet names stay allowed."""
+    # Fast path: no pipe/bracket/quote/entity and no
+    # active-function name substring means an ordinary formula.
+    # Audit14 data-M2: a single quote can open a quoted
+    # path/URL reference ('C:\...\[Book]Sheet'!A1) with no
+    # bracket or pipe at all, and INDIRECT is an active
+    # function, so both defeat the fast path.
     lowered = content.lower()
     if "|" not in content and "[" not in content \
+            and "'" not in content \
             and "&" not in content and not any(
                 name in lowered for name in (
                     "dde", "webservice", "rtd", "call",
-                    "register", "sql.request")):
+                    "register", "sql.request", "indirect")):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):
@@ -922,6 +983,39 @@ def _formula_has_active(content: str) -> bool:
     no_strings = re.sub(r'"(?:[^"]|"")*"', '""', text)
     if _FORMULA_ACTIVE_FN_RE.search(no_strings):
         return True
+    # Audit14 data-M2: quoted path/URL references. A plain
+    # single-quoted sheet name ('My Sheet'!A1, 'O''Brien'!A1,
+    # 'a|b'!A1) contains none of / \ : [ ] -- Excel forbids
+    # them in sheet names -- so a '...'! segment carrying one
+    # is a file path, UNC share, URL or bracketed external
+    # book: 'C:\folder\Book'!A1, '\\server\share\Book'!A1,
+    # 'https://example.invalid/Book'!A1, '[Book]Sheet'!A1.
+    # Linear partition scan: '' is an escaped quote inside the
+    # segment, each character is visited once, and an unclosed
+    # quote ends the scan (the pipe check below still judges
+    # the DDE shape of what remains).
+    pos = 0
+    while True:
+        start = no_strings.find("'", pos)
+        if start < 0:
+            break
+        end = start + 1
+        while end < len(no_strings):
+            if no_strings[end] == "'":
+                if end + 1 < len(no_strings) \
+                        and no_strings[end + 1] == "'":
+                    end += 2  # escaped quote, segment continues
+                    continue
+                break
+            end += 1
+        if end >= len(no_strings):
+            break  # unclosed quote: no '...'! segment here
+        if end + 1 < len(no_strings) \
+                and no_strings[end + 1] == "!" and any(
+                    char in _FORMULA_QUOTED_PATH_CHARS
+                    for char in no_strings[start + 1:end]):
+            return True
+        pos = end + 1
     # Audit13 data-M3: one linear pass over bracket spans. Each
     # span runs from a "[" to the next "]" (the same leftmost,
     # non-overlapping spans the old re.sub stripped, and the
@@ -934,6 +1028,22 @@ def _formula_has_active(content: str) -> bool:
     # pipe check, so a structured-reference pipe stays data.
     # The search position only moves forward: a run of "["
     # with no "]" costs one find, not one rescan per bracket.
+    # Audit14 data-M2: the extension list was the whole rule,
+    # so [Book]Sheet!A1, [Book.txt]Sheet!A1 and the
+    # external-link index form [1]Sheet!A1 / [1]!Name passed.
+    # A bracket span is now also an external reference when
+    # (a) a sheet token and "!" follow it ([Book]Sheet!,
+    # [1]!, '[Book]My Sheet'! -- the token may carry the
+    # closing quote or a bracketed file-name tail), or
+    # (b) a defined name follows it and no table name precedes
+    # it ([Book]MyName, [Book.txt]MyName at the start or after
+    # an operator/quote; Table1[Amount] is a structured
+    # reference because the table name touches the bracket).
+    # Structured specifiers starting with # or @ ([#All],
+    # [@Amount], [@[Column]]) are exempt from both: they are
+    # table-internal by construction, and their following
+    # character is a comma/bracket/operator in every valid
+    # shape, so the "!" lookahead cannot fire on them either.
     parts: list[str] = []
     pos = 0
     while True:
@@ -949,6 +1059,22 @@ def _formula_has_active(content: str) -> bool:
         if any(span.endswith(ext) and len(span) > len(ext)
                for ext in _FORMULA_EXTERNAL_BOOK_EXTS):
             return True
+        if span and span[0] not in "#@":
+            after = no_strings[end + 1:end + 2]
+            before = no_strings[start - 1:start]
+            # A table name touching the bracket makes it a
+            # structured reference (Table1[Amount], even in an
+            # intersection with a sheet reference); an external
+            # book bracket only ever follows an operator, a
+            # quote, a path separator or the formula start.
+            if not (before.isalnum()
+                    or before in ("_", ".", "$", "]")):
+                if _FORMULA_AFTER_BRACKET_RE.match(
+                        no_strings, end + 1):
+                    return True
+                if (after.isalpha() or after in ("_", "\\")) \
+                        and "[" not in span:
+                    return True
         parts.append(no_strings[pos:start])
         parts.append("[]")
         pos = end + 1
@@ -2365,6 +2491,7 @@ class UploadJail:
                     raise UnsafeArchiveError(
                         "document contains active content (DDE "
                         "formula, remote field instruction, "
+                        "OLE / control / external-link / "
                         "mail-merge / ribbon / add-in / pivot "
                         f"element): {entry.filename!r}")
             if _RELS_ENTRY_RE.search(entry.filename.casefold()):

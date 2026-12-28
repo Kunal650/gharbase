@@ -9,7 +9,14 @@ Python standard library only. A backup is a plain ZIP archive containing:
 
 The SQLite snapshot is taken with the sqlite3 online backup API
 (``Connection.backup``), never by copying a live database file, so a
-backup taken while the server is running is consistent.
+backup taken while the server is running is consistent. Audit14
+platform M2: auxiliary SQLite payloads (jobs.db, audit.db,
+storage/metadata.sqlite3, any *.db/*.sqlite3 with a SQLite header
+or live sidecar) get the same snapshot treatment -- a plain copy
+dropped WAL-only rows silently -- and are recorded in the
+manifest's ``auxiliary_databases`` with row counts that verify and
+restore integrity-check. A non-SQLite file with a .db name still
+rides as a plain file.
 
 HONEST LABELLING: backups are NOT encrypted. Python's standard library
 has no AEAD cipher (no AES-GCM, no ChaCha20-Poly1305) and no Ed25519,
@@ -45,6 +52,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -388,6 +396,114 @@ def _quoted_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+# Audit14 platform M1: every table whose live rows are credential
+# material. Backup scrub empties the session-shaped subset (API keys
+# and recovery codes ship in the archive and die at restore
+# revocation); revocation empties/revokes the whole set.
+_CREDENTIAL_TABLE_NAMES = frozenset({
+    "sessions", "setup_tokens", "mfa_challenges",
+    "mfa_recovery_codes", "api_keys", "api_key_rate_events",
+    "otp_codes", "otp_issues", "mfa_totp",
+})
+_SCRUB_TABLE_NAMES = ("sessions", "setup_tokens", "mfa_challenges")
+
+# A trigger body that writes a credential table, wherever the
+# trigger itself is attached (trigger SQL cannot use dynamic table
+# names, so the target always appears literally -- bare, quoted
+# with "/`/[], or schema-qualified).
+_CREDENTIAL_WRITE_RE = re.compile(
+    r"\b(?:insert\s+(?:or\s+\w+\s+)?into|replace\s+into"
+    r"|delete\s+from|update)\s*"
+    r"(?:[\"`\[]?\w+[\"`\]]?\s*\.\s*)?[\"`\[]?"
+    r"(?:" + "|".join(sorted(_CREDENTIAL_TABLE_NAMES)) + r")\b",
+    re.IGNORECASE)
+
+
+def _refuse_credential_views_triggers(conn: sqlite3.Connection) -> None:
+    """Audit14 platform M1: refuse resurrecting schema, typed.
+
+    ``_actual_table_names`` sees tables only, so two crafted shapes
+    evaded both backup scrub and restore revocation while the app
+    still read live credentials through them:
+
+    * a VIEW named like a credential table (``sessions`` over a
+      stash table) -- scrub/revoke found no table and skipped it;
+    * a TRIGGER that re-inserts credential rows as scrub/revoke
+      deletes them (AFTER DELETE ON sessions ...), or that writes
+      a credential table when some other table is deleted from
+      during revocation.
+
+    Fail closed with BackupError before anything is deleted --
+    the same refusal the RAISE(ABORT) trigger already produced
+    (Audit10), now before the first DELETE instead of mid-way.
+    The app itself creates no view or trigger on these tables
+    (FTS/audit triggers write their own tables and pass)."""
+    views = sorted(
+        name for (name,) in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'view'")
+        if name.lower() in _CREDENTIAL_TABLE_NAMES)
+    if views:
+        raise BackupError(
+            "credential-named view(s) in database, refusing "
+            f"(scrub/revocation cannot empty a view): {views!r}")
+    bad = sorted(
+        name for name, tbl_name, sql in conn.execute(
+            "SELECT name, tbl_name, sql FROM sqlite_master "
+            "WHERE type = 'trigger'")
+        if tbl_name.lower() in _CREDENTIAL_TABLE_NAMES
+        or (sql and _CREDENTIAL_WRITE_RE.search(sql)))
+    if bad:
+        raise BackupError(
+            "trigger(s) on/writing credential tables in database, "
+            f"refusing (rows could resurrect during scrub/"
+            f"revocation): {bad!r}")
+
+
+def _assert_no_live_rows(conn: sqlite3.Connection, actual: str,
+                         where: str = "") -> None:
+    """Audit14 platform M1: after DELETE/UPDATE, prove zero live
+    rows remain -- a resurrection path the schema check missed
+    must fail typed, never ship/restore live credentials."""
+    live = conn.execute(
+        f"SELECT COUNT(*) FROM {_quoted_ident(actual)}{where}"
+    ).fetchone()[0]
+    if live:
+        raise BackupError(
+            f"credential table {actual!r} still has {live} live "
+            "row(s) after scrub/revocation, refusing")
+
+
+_SQLITE_HEADER = b"SQLite format 3\x00"
+# Audit14 platform M2: auxiliary databases ride the payload as
+# plain files (jobs.db, audit.db, storage/metadata.sqlite3, ...).
+_AUX_DB_SUFFIXES = (".db", ".sqlite3", ".sqlite")
+
+
+def _is_aux_db_name(restore_rel: str) -> bool:
+    return restore_rel.casefold().endswith(_AUX_DB_SUFFIXES)
+
+
+def _looks_like_sqlite(path: Path) -> bool:
+    """True if ``path`` is a SQLite database (or has live sidecars).
+
+    Header-gated so a plain file that merely ends in .db (the
+    audit-bytes fixture shape, a user upload) still backs up as a
+    file; a non-empty -wal/-journal beside even a headerless main
+    file means committed rows may live only in the sidecar, so
+    that shape must go through the snapshot API (and refuse if
+    it cannot), never a plain copy that drops the WAL."""
+    with _open_regular_file(path) as fh:
+        if fh.read(len(_SQLITE_HEADER)) == _SQLITE_HEADER:
+            return True
+    for suffix in ("-wal", "-journal"):
+        try:
+            if os.path.getsize(str(path) + suffix) > 0:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _table_row_counts(conn: sqlite3.Connection) -> dict[str, int]:
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' "
@@ -428,21 +544,28 @@ def _snapshot_database(db_path: Path, snapshot_path: Path) -> dict[str, int]:
         ) from exc
 
 
-def _check_restored_database(db_file: Path, expected_counts: dict) -> dict[str, int]:
+def _check_restored_database(db_file: Path,
+                             expected_counts: dict | None,
+                             label: str = "restored database"
+                             ) -> dict[str, int]:
+    """Integrity-check a DB file; row counts must match the
+    manifest when ``expected_counts`` is given (Audit14 M2: an
+    unlisted SQLite payload in an old/hand-made archive gets the
+    integrity check even though no counts were recorded)."""
     from urllib.parse import quote as _q
     conn = sqlite3.connect(f"file:{_q(str(db_file))}?mode=ro", uri=True)
     try:
         result = conn.execute("PRAGMA integrity_check").fetchone()
         if not result or result[0] != "ok":
             raise TamperedBackupError(
-                f"restored database failed integrity_check: {result!r}"
+                f"{label} failed integrity_check: {result!r}"
             )
         counts = _table_row_counts(conn)
     except sqlite3.DatabaseError as exc:
-        raise TamperedBackupError(f"restored database does not open: {exc}") from exc
+        raise TamperedBackupError(f"{label} does not open: {exc}") from exc
     finally:
         conn.close()
-    if counts != expected_counts:
+    if expected_counts is not None and counts != expected_counts:
         raise TamperedBackupError(
             f"database row counts do not match manifest: "
             f"manifest={expected_counts!r} restored={counts!r}"
@@ -766,6 +889,31 @@ def create_backup(
     with tempfile.TemporaryDirectory(
             prefix=".gharbase-backup-", dir=str(output_zip.parent)) as tmp:
         tmp_dir = Path(tmp)
+        # Audit14 platform M2: auxiliary databases (jobs.db,
+        # audit.db, storage/metadata.sqlite3, any *.db/*.sqlite3
+        # payload) used to ride as plain file copies while their
+        # -wal sidecars were excluded -- committed rows living
+        # only in the WAL vanished silently and verify still
+        # passed. Snapshot every SQLite payload through the
+        # online backup API exactly like the main DB, and record
+        # row counts in the manifest so verify/restore can prove
+        # integrity. A non-SQLite file with a .db name (no header,
+        # no live sidecar) is still a plain file copy.
+        auxiliary_info: list[dict] = []
+        for index, (source, arcname, restore_rel) in enumerate(payload):
+            if not _is_aux_db_name(restore_rel) \
+                    or not _looks_like_sqlite(source):
+                continue
+            aux_snapshot = tmp_dir / f"aux-snapshot-{index}.db"
+            aux_counts = _snapshot_database(source, aux_snapshot)
+            payload[index] = (aux_snapshot, arcname, restore_rel)
+            auxiliary_info.append({
+                "arcname": arcname,
+                "restore_path": restore_rel,
+                "row_counts": aux_counts,
+                "total_rows": sum(aux_counts.values()),
+            })
+        auxiliary_info.sort(key=lambda entry: entry["arcname"])
         database_info = None
         snapshot_path: Path | None = None
         if db_resolved is not None:
@@ -777,16 +925,20 @@ def create_backup(
                 # must not carry usable session or setup-token hashes.
                 conn = sqlite3.connect(str(snapshot_path))
                 try:
+                    # Audit14 platform M1: a credential-named view
+                    # or a resurrecting trigger evades the DELETE
+                    # below entirely; refuse before scrubbing.
+                    _refuse_credential_views_triggers(conn)
                     # Audit13 platform M1: case-variant names
                     # (Sessions, Setup_Tokens, ...) are the same
                     # tables to SQLite; scrub by actual name.
                     tables = _actual_table_names(conn)
-                    for secret_table in ("sessions", "setup_tokens",
-                                         "mfa_challenges"):
+                    for secret_table in _SCRUB_TABLE_NAMES:
                         actual = tables.get(secret_table)
                         if actual is not None:
                             conn.execute(
                                 f"DELETE FROM {_quoted_ident(actual)}")
+                            _assert_no_live_rows(conn, actual)
                     conn.commit()
                     row_counts = _table_row_counts(conn)
                 except sqlite3.Error as exc:
@@ -851,6 +1003,10 @@ def create_backup(
             "skipped_unsafe_paths": sorted(skipped_unsafe_paths),
             "files": files_meta,
             "database": database_info,
+            # Audit14 platform M2: auxiliary DB snapshots taken
+            # via the backup API, with row counts verify/restore
+            # integrity-check against (empty for old archives).
+            "auxiliary_databases": auxiliary_info,
         }
 
         fd, tmp_zip_name = tempfile.mkstemp(
@@ -1013,8 +1169,10 @@ def verify_backup(
     size + SHA-256 match. Raises BackupError (or a subclass) on any
     problem. Returns the manifest on success.
 
-    Note: database row counts are checked during restore, when the
-    snapshot is on disk; verify alone does not open the database.
+    Audit14 platform M2: database payloads (main + auxiliary
+    *.db/*.sqlite3) are also integrity-checked here, with row
+    counts against the manifest where recorded, so verify alone
+    catches a corrupt or WAL-truncated auxiliary database.
     """
     zip_path = Path(zip_path)
     if not zip_path.is_file():
@@ -1294,45 +1452,150 @@ def verify_backup(
                 "manifest lists a database entry but has no "
                 "'database' block")
 
-        actual_total = 0
+        # Audit14 platform M2: auxiliary DB snapshots recorded by
+        # create_backup; validate the block like the main database
+        # block (same restore target, kind, counts) and integrity-
+        # check every DB payload below. Old archives have no
+        # block: their *.db/*.sqlite3 payloads still get an
+        # integrity check when they carry a SQLite header, so
+        # omitting the block cannot smuggle a corrupt/stale DB
+        # past verify (runtime/secret entries restore ignores
+        # are exempt -- they never land).
+        auxiliary = manifest.get("auxiliary_databases", [])
+        if not isinstance(auxiliary, list):
+            raise TamperedBackupError(
+                "manifest 'auxiliary_databases' is not a list")
+        # arcname -> (expected row counts or None, label, required)
+        db_checks: dict[str, tuple[dict | None, str, bool]] = {}
+        if database is not None:
+            db_checks[database["arcname"]] = (
+                database["row_counts"], "database", True)
+        for aux in auxiliary:
+            if not isinstance(aux, dict):
+                raise TamperedBackupError(
+                    "manifest auxiliary database entry is not an "
+                    f"object: {aux!r}")
+            aux_arc = _check_safe_relpath(
+                aux.get("arcname"), "auxiliary database arcname")
+            aux_restore = _check_safe_relpath(
+                aux.get("restore_path"),
+                "auxiliary database restore path")
+            if aux_arc in db_checks or aux_arc not in expected:
+                raise TamperedBackupError(
+                    "manifest auxiliary database arcname is not a "
+                    f"distinct listed file: {aux_arc!r}")
+            aux_entry = expected[aux_arc]
+            if aux_entry.get("restore_path") != aux_restore \
+                    or aux_entry.get("kind") != "file" \
+                    or not _is_aux_db_name(aux_restore) \
+                    or is_runtime_restore_path(aux_restore) \
+                    or is_secret_restore_path(aux_restore):
+                raise TamperedBackupError(
+                    "manifest auxiliary database entry does not "
+                    f"match its file entry: {aux_arc!r}")
+            aux_counts = aux.get("row_counts")
+            if not isinstance(aux_counts, dict) or not all(
+                    isinstance(v, int) and not isinstance(v, bool)
+                    and v >= 0 for v in aux_counts.values()):
+                raise TamperedBackupError(
+                    "manifest auxiliary database row_counts are "
+                    f"invalid: {aux_arc!r}")
+            if isinstance(aux.get("total_rows"), bool) \
+                    or aux.get("total_rows") != sum(
+                        aux_counts.values()):
+                raise TamperedBackupError(
+                    "manifest auxiliary database total_rows does "
+                    f"not match row_counts: {aux_arc!r}")
+            db_checks[aux_arc] = (
+                aux_counts, f"auxiliary database {aux_restore!r}",
+                True)
         for arcname, entry in expected.items():
-            # Audit H4: cap ACTUAL decompressed bytes while streaming;
-            # the manifest's claimed sizes are attacker-controlled.
-            digest = hashlib.sha256()
-            size = 0
-            try:
-                with zf.open(arcname, "r") as fh:
-                    while True:
-                        chunk = fh.read(_CHUNK)
-                        if not chunk:
-                            break
-                        size += len(chunk)
-                        actual_total += len(chunk)
-                        if size > entry["size"]:
-                            raise TamperedBackupError(
-                                f"{arcname!r} decompresses past its "
-                                f"claimed {entry['size']} bytes "
-                                "(zip bomb / tampered)")
-                        if actual_total > max_total_bytes:
-                            raise TamperedBackupError(
-                                f"actual decompressed bytes exceed "
-                                f"the {max_total_bytes}-byte cap "
-                                "(zip bomb)")
-                        digest.update(chunk)
-            except TamperedBackupError:
-                raise
-            except _ZIP_READ_ERRORS as exc:
-                # Audit5 L9: Bad CRC-32 etc. land here, at EOF.
-                raise TamperedBackupError(
-                    f"{arcname!r} cannot be read from archive "
-                    f"(corrupt/tampered): {exc}") from exc
-            sha256 = digest.hexdigest()
-            if size != entry["size"] or sha256 != entry["sha256"]:
-                raise TamperedBackupError(
-                    f"hash/size mismatch for {arcname!r}: manifest says "
-                    f"size={entry['size']} sha256={entry['sha256']}, "
-                    f"archive has size={size} sha256={sha256}"
-                )
+            if arcname not in db_checks \
+                    and entry.get("kind") == "file" \
+                    and _is_aux_db_name(entry["restore_path"]) \
+                    and not is_runtime_restore_path(
+                        entry["restore_path"]) \
+                    and not is_secret_restore_path(
+                        entry["restore_path"]):
+                db_checks[arcname] = (
+                    None,
+                    f"auxiliary database {entry['restore_path']!r}",
+                    False)
+
+        actual_total = 0
+        # Audit14 platform M2: DB payloads are teed to a temp file
+        # while hashing so verify itself integrity-checks them
+        # (main + auxiliary, counts against the manifest) instead
+        # of passing an archive whose jobs.db lost its WAL or is
+        # corrupt. Temp lives beside the archive (Task 56
+        # same-disk rule; system temp only if that is read-only);
+        # sizes are capped by the streaming checks as bytes land.
+        try:
+            verify_tmp = tempfile.mkdtemp(
+                prefix=".gharbase-verify-",
+                dir=str(zip_path.resolve().parent))
+        except OSError:
+            # Archive on read-only media: verify must stay
+            # usable; fall back to the system temp dir.
+            verify_tmp = tempfile.mkdtemp(prefix=".gharbase-verify-")
+        try:
+            for arcname, entry in expected.items():
+                # Audit H4: cap ACTUAL decompressed bytes while
+                # streaming; manifest sizes are attacker-controlled.
+                digest = hashlib.sha256()
+                size = 0
+                tee = None
+                tee_path = None
+                if arcname in db_checks:
+                    tee_path = Path(verify_tmp) / "payload.db"
+                    tee = open(tee_path, "wb")
+                try:
+                    try:
+                        with zf.open(arcname, "r") as fh:
+                            while True:
+                                chunk = fh.read(_CHUNK)
+                                if not chunk:
+                                    break
+                                size += len(chunk)
+                                actual_total += len(chunk)
+                                if size > entry["size"]:
+                                    raise TamperedBackupError(
+                                        f"{arcname!r} decompresses past "
+                                        f"its claimed {entry['size']} "
+                                        "bytes (zip bomb / tampered)")
+                                if actual_total > max_total_bytes:
+                                    raise TamperedBackupError(
+                                        "actual decompressed bytes "
+                                        f"exceed the {max_total_bytes}"
+                                        "-byte cap (zip bomb)")
+                                digest.update(chunk)
+                                if tee is not None:
+                                    tee.write(chunk)
+                    except TamperedBackupError:
+                        raise
+                    except _ZIP_READ_ERRORS as exc:
+                        # Audit5 L9: Bad CRC-32 etc. land here, at EOF.
+                        raise TamperedBackupError(
+                            f"{arcname!r} cannot be read from archive "
+                            f"(corrupt/tampered): {exc}") from exc
+                finally:
+                    if tee is not None:
+                        tee.close()
+                sha256 = digest.hexdigest()
+                if size != entry["size"] or sha256 != entry["sha256"]:
+                    raise TamperedBackupError(
+                        f"hash/size mismatch for {arcname!r}: manifest "
+                        f"says size={entry['size']} "
+                        f"sha256={entry['sha256']}, archive has "
+                        f"size={size} sha256={sha256}")
+                if tee_path is not None:
+                    counts, label, required = db_checks[arcname]
+                    if required or _looks_like_sqlite(tee_path):
+                        _check_restored_database(
+                            tee_path, counts, label=label)
+                    tee_path.unlink(missing_ok=True)
+        finally:
+            shutil.rmtree(verify_tmp, ignore_errors=True)
 
     return manifest
 
@@ -1466,6 +1729,16 @@ def restore_backup(
             row_counts = _check_restored_database(
                 staging / database["restore_path"], database["row_counts"]
             )
+        # Audit14 platform M2: auxiliary DBs get the same
+        # staging integrity/row-count gate as the main DB before
+        # the tree moves into place (verify already checked the
+        # archive bytes; this proves what actually landed).
+        auxiliary_restored: list[str] = []
+        for aux in manifest.get("auxiliary_databases", []):
+            _check_restored_database(
+                staging / aux["restore_path"], aux["row_counts"],
+                label=f"auxiliary database {aux['restore_path']!r}")
+            auxiliary_restored.append(aux["restore_path"])
 
         if dest_dir.exists():
             dest_dir.rmdir()  # known empty (checked above)
@@ -1483,6 +1756,7 @@ def restore_backup(
             str(dest_dir / database["restore_path"]) if database else None
         ),
         "row_counts": row_counts,
+        "auxiliary_databases": sorted(auxiliary_restored),
         "created_at": manifest.get("created_at"),
         "version": manifest.get("version"),
     }
@@ -1513,6 +1787,12 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
     fails), and any sqlite failure (e.g. a RAISE(ABORT) trigger in
     a crafted DB) is wrapped as BackupError so callers refuse
     cleanly and remove the destination. Returns a counts dict.
+
+    Audit14 platform M1: credential-named views and triggers
+    on/writing credential tables refuse typed before anything is
+    deleted (they evaded the table-only lookup / resurrected rows
+    mid-DELETE), and zero live rows are verified after the
+    DELETE/UPDATE pass, failing typed if any remain.
     """
     counts = {"api_keys_revoked": 0, "mfa_recovery_codes_revoked": 0,
               "mfa_enrolments_restored": 0}
@@ -1523,6 +1803,9 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
             f"restored database cannot be opened for credential "
             f"revocation: {exc}") from exc
     try:
+        # Audit14 platform M1: refuse credential views/triggers
+        # before the first DELETE/UPDATE (see helper).
+        _refuse_credential_views_triggers(conn)
         # Audit13 platform M1: table (and column) names match
         # case-insensitively, exactly as SQLite resolves them --
         # Api_Keys / Sessions / Mfa_Totp must not slip past.
@@ -1570,8 +1853,11 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
                 counts["mfa_enrolments_restored"] = conn.execute(
                     f"SELECT COUNT(*) FROM {quoted}"
                     " WHERE status = 'active'").fetchone()[0]
+                # NULL status is not 'active' either (NULL != x
+                # is NULL, so the bare != kept such rows live).
                 conn.execute(
-                    f"DELETE FROM {quoted} WHERE status != 'active'")
+                    f"DELETE FROM {quoted} WHERE status IS NULL"
+                    " OR status != 'active'")
                 conn.execute(
                     f"UPDATE {quoted} SET last_counter ="
                     " MAX(last_counter, ?) WHERE status = 'active'",
@@ -1579,6 +1865,26 @@ def revoke_restored_credentials_detailed(db_file) -> dict:
             else:
                 conn.execute(f"DELETE FROM {quoted}")
             conn.commit()
+        # Audit14 platform M1: prove zero live credential rows
+        # remain (unrevoked keys, pending enrolments, any table
+        # meant to be empty) -- fail typed if a resurrection path
+        # the schema check missed put rows back.
+        tables = _actual_table_names(conn)
+        for table in sorted(_CREDENTIAL_TABLE_NAMES):
+            actual = tables.get(table)
+            if actual is None:
+                continue
+            if table == "api_keys" \
+                    and "revoked_at" in actual_cols(actual):
+                _assert_no_live_rows(
+                    conn, actual, " WHERE revoked_at IS NULL")
+            elif table == "mfa_totp" and {"status", "last_counter"} \
+                    <= actual_cols(actual):
+                _assert_no_live_rows(
+                    conn, actual,
+                    " WHERE status IS NULL OR status != 'active'")
+            else:
+                _assert_no_live_rows(conn, actual)
     except sqlite3.Error as exc:
         raise BackupError(
             f"credential revocation on the restored database "

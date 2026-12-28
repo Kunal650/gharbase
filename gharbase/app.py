@@ -3035,6 +3035,25 @@ def _make_handler(app: GharBaseApp):
             except ApiError:
                 pass  # bucket full: the proof outcome stands
 
+        def _revalidate_session_locked(self, token, user: dict,
+                                       *, admin: bool = False) -> dict:
+            """Audit14 auth M1: caller holds app._write_lock (the same
+            lock password change / deactivation hold while revoking
+            sessions + API keys). Re-check the acting session on
+            fresh state INSIDE that lock, immediately before a
+            credential mint, so a request that authenticated (and
+            even step-up-proved the old password) before an eviction
+            cannot mint after it: either the mint serialises before
+            the eviction (and the eviction then revokes what it
+            minted) or it sees the dead session / new password and
+            is refused. Returns the fresh user row."""
+            fresh = app.auth.validate_session(token) if token else None
+            if fresh is None or fresh["id"] != user["id"] \
+                    or (admin and fresh["role"] != "admin"):
+                raise _err(401, "unauthenticated",
+                           "Login required.", "Pehle login karo.")
+            return fresh
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
@@ -3694,7 +3713,11 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     self._read_body(cfg.max_body_bytes)
-                    app.auth.revoke_session(token)
+                    # Audit14 auth M1: eviction under _write_lock, so
+                    # it serialises with credential mints holding
+                    # the same lock across revalidate+step-up+mint.
+                    with app._write_lock:
+                        app.auth.revoke_session(token)
                     app.audit_event(user["email"], "auth.logout", "success",
                                     target=f"user:{user['id']}")
                     return self._ok(200, {"logged_out": True}, started,
@@ -3780,7 +3803,8 @@ def _make_handler(app: GharBaseApp):
                     app.rate_check("credential_eviction",
                                    ip=self._client_ip(),
                                    user_id=user["id"])
-                    removed = app.auth.revoke_all_sessions(user["id"])
+                    with app._write_lock:
+                        removed = app.auth.revoke_all_sessions(user["id"])
                     app.audit_event(user["email"], "auth.logout_all",
                                     "success", target=f"user:{user['id']}",
                                     details={"sessions_revoked": removed})
@@ -4088,15 +4112,22 @@ def _make_handler(app: GharBaseApp):
                     # pre-burning it, and user-create (not an
                     # incident-response act) stays churn-limited on
                     # success exactly as before.
-                    self._require_step_up(
-                        user, body, "user.create",
-                        details={"role": role if isinstance(role, str)
-                                 else "invalid"},
-                        failure_surface="credential_change")
-                    app.rate_check("credential_change",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
+                    # Audit14 auth M1: revalidate + step-up + rate +
+                    # create all inside _write_lock (password change
+                    # holds it while evicting). Proof-first ordering
+                    # (Audit13 L1) is unchanged within the lock.
                     with app._write_lock:
+                        user = self._revalidate_session_locked(
+                            token, user, admin=True)
+                        self._require_step_up(
+                            user, body, "user.create",
+                            details={"role": role
+                                     if isinstance(role, str)
+                                     else "invalid"},
+                            failure_surface="credential_change")
+                        app.rate_check("credential_change",
+                                       ip=self._client_ip(),
+                                       user_id=user["id"])
                         created = app.auth.create_user(
                             body.get("email", ""), body.get("password", ""),
                             role=role)
@@ -5768,70 +5799,80 @@ def _make_handler(app: GharBaseApp):
                 body = self._read_json()
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
-                kwargs = {}
-                if "ttl_seconds" in body:
-                    kwargs["ttl_seconds"] = body["ttl_seconds"]
-                if "rate_limit_per_minute" in body:
-                    kwargs["rate_limit_per_minute"] = \
-                        body["rate_limit_per_minute"]
-                if body.get("owner_id") is not None:
-                    kwargs["owner_id"] = str(body["owner_id"])
-                # Audit7 M1: cross-owner, admin-scoped, or
-                # never-expiring keys are persistence credentials --
-                # minting one needs the acting user's own password,
-                # not just a (possibly stolen) session. Own finite
-                # read/write keys stay session-only.
-                # Audit9 M1: judge the CANONICAL scopes, not the raw
-                # spelling -- "admin", "ADMIN:*" and " admin " all
-                # canonicalise to admin:* and used to slip past a raw
-                # startswith check. Invalid scopes mint nothing
-                # (create_key re-validates), so they need no step-up.
-                # A finite TTL past the member cap (365 days) is
-                # effectively immortal, so it needs step-up too.
-                _scopes = body.get("scopes") or []
-                try:
-                    _canonical = normalize_scopes(_scopes) \
-                        if isinstance(_scopes, (list, tuple)) else ()
-                except Exception:
-                    _canonical = ()
-                _admin_scoped = any(sc.startswith("admin:")
-                                    for sc in _canonical)
-                _cross_owner = body.get("owner_id") is not None \
-                    and str(body["owner_id"]).lstrip("0") \
-                    != str(user["id"])
-                _ttl = body.get("ttl_seconds")
-                _never = "ttl_seconds" in body and _ttl is None
-                _long_lived = isinstance(_ttl, (int, float)) \
-                    and not isinstance(_ttl, bool) \
-                    and _ttl > MEMBER_MAX_TTL_SECONDS
-                # Audit12 M1: a rate past the member ceiling is a
-                # throughput credential -- a stolen admin session
-                # minted own write keys at 10,000/min session-only.
-                # Invalid rate shapes fall through to create_key's
-                # validation, like invalid scopes.
-                _rate = body.get("rate_limit_per_minute")
-                _high_rate = isinstance(_rate, int) \
-                    and not isinstance(_rate, bool) \
-                    and _rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE
-                if user["role"] == "admin" and (
-                        _admin_scoped or _cross_owner or _never
-                        or _long_lived or _high_rate):
-                    # Members get the api_keys caps refusal (400)
-                    # instead: their password could never authorise
-                    # an admin-scoped / cross-owner / immortal /
-                    # high-rate key.
-                    self._require_step_up(
-                        user, body, "api_key.create",
-                        details={"cross_owner": bool(_cross_owner),
-                                 "admin_scoped": bool(_admin_scoped),
-                                 "never_expires": bool(_never),
-                                 "long_lived": bool(_long_lived),
-                                 "high_rate": bool(_high_rate)})
-                created = app.api_keys.create_key(
-                    KeyActor(user_id=str(user["id"]),
-                             is_admin=user["role"] == "admin"),
-                    body.get("name", ""), body.get("scopes") or [],
-                    **kwargs)
+                # Audit14 auth M1: hold _write_lock across session
+                # revalidation + step-up judgement/proof + mint.
+                # Password change holds the same lock while revoking
+                # sessions+keys, so an in-flight mint on old-password
+                # proof either lands before eviction (and is revoked
+                # by it) or is refused after it -- never survives it.
+                # Session-only own keys revalidate too: a dead
+                # session mints nothing, step-up or not.
+                with app._write_lock:
+                    user = self._revalidate_session_locked(token, user)
+                    kwargs = {}
+                    if "ttl_seconds" in body:
+                        kwargs["ttl_seconds"] = body["ttl_seconds"]
+                    if "rate_limit_per_minute" in body:
+                        kwargs["rate_limit_per_minute"] = \
+                            body["rate_limit_per_minute"]
+                    if body.get("owner_id") is not None:
+                        kwargs["owner_id"] = str(body["owner_id"])
+                    # Audit7 M1: cross-owner, admin-scoped, or
+                    # never-expiring keys are persistence credentials --
+                    # minting one needs the acting user's own password,
+                    # not just a (possibly stolen) session. Own finite
+                    # read/write keys stay session-only.
+                    # Audit9 M1: judge the CANONICAL scopes, not the raw
+                    # spelling -- "admin", "ADMIN:*" and " admin " all
+                    # canonicalise to admin:* and used to slip past a raw
+                    # startswith check. Invalid scopes mint nothing
+                    # (create_key re-validates), so they need no step-up.
+                    # A finite TTL past the member cap (365 days) is
+                    # effectively immortal, so it needs step-up too.
+                    _scopes = body.get("scopes") or []
+                    try:
+                        _canonical = normalize_scopes(_scopes) \
+                            if isinstance(_scopes, (list, tuple)) else ()
+                    except Exception:
+                        _canonical = ()
+                    _admin_scoped = any(sc.startswith("admin:")
+                                        for sc in _canonical)
+                    _cross_owner = body.get("owner_id") is not None \
+                        and str(body["owner_id"]).lstrip("0") \
+                        != str(user["id"])
+                    _ttl = body.get("ttl_seconds")
+                    _never = "ttl_seconds" in body and _ttl is None
+                    _long_lived = isinstance(_ttl, (int, float)) \
+                        and not isinstance(_ttl, bool) \
+                        and _ttl > MEMBER_MAX_TTL_SECONDS
+                    # Audit12 M1: a rate past the member ceiling is a
+                    # throughput credential -- a stolen admin session
+                    # minted own write keys at 10,000/min session-only.
+                    # Invalid rate shapes fall through to create_key's
+                    # validation, like invalid scopes.
+                    _rate = body.get("rate_limit_per_minute")
+                    _high_rate = isinstance(_rate, int) \
+                        and not isinstance(_rate, bool) \
+                        and _rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE
+                    if user["role"] == "admin" and (
+                            _admin_scoped or _cross_owner or _never
+                            or _long_lived or _high_rate):
+                        # Members get the api_keys caps refusal (400)
+                        # instead: their password could never authorise
+                        # an admin-scoped / cross-owner / immortal /
+                        # high-rate key.
+                        self._require_step_up(
+                            user, body, "api_key.create",
+                            details={"cross_owner": bool(_cross_owner),
+                                     "admin_scoped": bool(_admin_scoped),
+                                     "never_expires": bool(_never),
+                                     "long_lived": bool(_long_lived),
+                                     "high_rate": bool(_high_rate)})
+                    created = app.api_keys.create_key(
+                        KeyActor(user_id=str(user["id"]),
+                                 is_admin=user["role"] == "admin"),
+                        body.get("name", ""), body.get("scopes") or [],
+                        **kwargs)
                 return self._ok(201, {
                     "api_key": _key_info_dict(created.info),
                     "raw_key": created.raw_key,
@@ -5877,33 +5918,39 @@ def _make_handler(app: GharBaseApp):
                 body = self._read_optional_json()
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
-                # Audit7 M1: rotating a cross-owner, admin-scoped,
-                # or never-expiring key mints a fresh persistence
-                # credential -- step-up required.
-                _existing = app.api_keys.get_key(
-                    KeyActor(user_id=str(user["id"]),
-                             is_admin=user["role"] == "admin"), rest[1])
-                # Audit9 M1: stored scopes are canonical already; a
-                # remaining life past the member cap is effectively
-                # immortal and needs step-up like never-expiring.
-                # Audit12 M1: same for a stored rate past the member
-                # ceiling when the actor is an admin (rotation
-                # preserves it; a member actor's rotation clamps it
-                # to the ceiling in rotate_key, so no step-up there).
-                if str(_existing.owner_id) != str(user["id"]) \
-                        or any(sc.startswith("admin:")
-                               for sc in _existing.scopes) \
-                        or _existing.expires_at is None \
-                        or _existing.expires_at - time.time() \
-                        > MEMBER_MAX_TTL_SECONDS \
-                        or (user["role"] == "admin"
-                            and _existing.rate_limit_per_minute
-                            > MEMBER_MAX_RATE_LIMIT_PER_MINUTE):
-                    self._require_step_up(
-                        user, body, "api_key.rotate",
-                        target=f"key:{rest[1]}")
-                created = app.api_keys.rotate_key(
-                    KeyActor(user_id=str(user["id"]),
+                # Audit14 auth M1: same serialisation as create --
+                # revalidate + fresh key judgement + step-up +
+                # rotate-mint inside _write_lock, so rotation on
+                # old-password proof cannot survive eviction.
+                with app._write_lock:
+                    user = self._revalidate_session_locked(token, user)
+                    # Audit7 M1: rotating a cross-owner, admin-scoped,
+                    # or never-expiring key mints a fresh persistence
+                    # credential -- step-up required.
+                    _existing = app.api_keys.get_key(
+                        KeyActor(user_id=str(user["id"]),
+                                 is_admin=user["role"] == "admin"), rest[1])
+                    # Audit9 M1: stored scopes are canonical already; a
+                    # remaining life past the member cap is effectively
+                    # immortal and needs step-up like never-expiring.
+                    # Audit12 M1: same for a stored rate past the member
+                    # ceiling when the actor is an admin (rotation
+                    # preserves it; a member actor's rotation clamps it
+                    # to the ceiling in rotate_key, so no step-up there).
+                    if str(_existing.owner_id) != str(user["id"]) \
+                            or any(sc.startswith("admin:")
+                                   for sc in _existing.scopes) \
+                            or _existing.expires_at is None \
+                            or _existing.expires_at - time.time() \
+                            > MEMBER_MAX_TTL_SECONDS \
+                            or (user["role"] == "admin"
+                                and _existing.rate_limit_per_minute
+                                > MEMBER_MAX_RATE_LIMIT_PER_MINUTE):
+                        self._require_step_up(
+                            user, body, "api_key.rotate",
+                            target=f"key:{rest[1]}")
+                    created = app.api_keys.rotate_key(
+                        KeyActor(user_id=str(user["id"]),
                              is_admin=user["role"] == "admin"), rest[1])
                 return self._ok(201, {
                     "api_key": _key_info_dict(created.info),

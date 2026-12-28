@@ -294,9 +294,12 @@ def _needles_scan_factor(needles: Sequence[str]) -> int:
 # comparison scan (n log n comparisons, discounted the same
 # way). SCAN_ROW_BYTES covers the per-row visit itself, so
 # narrow scalar columns over many rows are not free either.
-# Indexed/unique seeks and index-ordered sorts stay uncharged;
-# ``ne`` is charged even on an indexed column because no B-tree
-# can seek a not-equal -- it scans every index entry.
+# Indexed/unique seeks and index-ordered (ASC) sorts stay
+# uncharged; ``ne`` is charged even on an indexed column
+# because no B-tree can seek a not-equal -- it scans every
+# index entry. Audit14 data-M1: DESC sorts charge too (no
+# (col DESC, id ASC) index exists; see _scan_exempt), at whole
+# visible-row width when ASC would have been exempt.
 COMPARE_SCAN_DIVISOR = 16
 SORT_SCAN_DIVISOR = 4
 SCAN_ROW_BYTES = 64
@@ -2352,6 +2355,11 @@ class TableAPI:
         - cursor (keyset, Task 52): pass the previous response's
           ``next_cursor``; the next page is an index seek, same cost at any
           depth, and rows inserted before the cursor do not shift pages.
+          Audit14 data-M1: DESC sorts (except -id) are the exception --
+          no index orders (col DESC, id ASC), so offset and cursor
+          DESC pages alike charge the aggregate scan budget for the
+          temp-B-tree sort; ordering and cursor semantics are
+          unchanged, only the charge is new.
           A cursor is only a position -- the owner clause is applied on
           every request, so a crafted or borrowed cursor cannot widen
           what the actor may see. ``total`` still counts all matching
@@ -2432,10 +2440,29 @@ class TableAPI:
             # Audit10 data-L1: an unindexed sort scans + sorts
             # the whole visible set; charge it to the same
             # aggregate budget (weighted, see SORT_SCAN_DIVISOR).
+            # Audit14 data-M1: a DESC sort is never index-ordered
+            # either (every index is (col, id) ASC, so ORDER BY
+            # col DESC, id ASC needs a temp B-tree over the wide
+            # SELECT * rows, however deep the offset/cursor).
+            # When ASC would have been exempt, charge the whole
+            # visible row width ("weighted_row"), not just the
+            # sort column: a narrow sort key over wide other
+            # columns still materialises those wide rows in the
+            # temp B-tree. A DESC sort that was already charged
+            # (unindexed / global timestamp) keeps its existing
+            # sort-column charge exactly. Only -id stays exempt:
+            # the PK B-tree scanned backwards is id DESC and the
+            # id ASC tiebreak is redundant there.
             if sort is not None and not self._scan_exempt(
-                    meta, actor, col_name, "sort"):
-                scan_charges.append(
-                    ("weighted", col_name, 1, SORT_SCAN_DIVISOR, True))
+                    meta, actor, col_name, "sort", direction):
+                if direction == "DESC" and self._scan_exempt(
+                        meta, actor, col_name, "sort", "ASC"):
+                    scan_charges.append(
+                        ("weighted_row", SORT_SCAN_DIVISOR))
+                else:
+                    scan_charges.append(
+                        ("weighted", col_name, 1,
+                         SORT_SCAN_DIVISOR, True))
             # Audit3 S-1 / Task 140: cap the visible-row set search_hi
             # may work over. Folded-index columns get the higher cap;
             # any fallback folded-scan filter keeps the lower one.
@@ -3626,7 +3653,7 @@ class TableAPI:
 
     @staticmethod
     def _scan_exempt(meta: dict, actor: Actor, col_name: str,
-                     op: str) -> bool:
+                     op: str, direction: str = "ASC") -> bool:
         """Audit10 data-L1: True when a B-tree can seek/order
         this comparison filter or sort, so it does not scan the
         visible set and charges no scan budget. ``ne`` is never
@@ -3641,9 +3668,21 @@ class TableAPI:
         lookups (eq/in/is_null); under owner filtering it cannot
         seek a range or order the owner partition (owner index
         scan + temp B-tree sort), so range ops and sorts on it
-        charge the scan budget unless it is also indexed."""
+        charge the scan budget unless it is also indexed.
+        Audit14 data-M1: direction matters for sorts. Every
+        index above is ASC on (col, id), and the ordering is
+        (col dir, id ASC), so a DESC sort cannot ride any of
+        them backwards (that yields id DESC within equal keys)
+        and SQLite builds a temp B-tree over the wide rows --
+        exempting it made deep-offset DESC pages a free full
+        sort. DESC sorts therefore charge the budget, except
+        -id, where the backwards PK scan is exact. Comparison
+        filters seek equally in either direction and ignore
+        ``direction``."""
         if op == "ne":
             return False
+        if op == "sort" and direction == "DESC":
+            return col_name == "id"
         if col_name in ("id", "owner_id"):
             return True
         if col_name in ("created_at", "updated_at"):
@@ -3694,7 +3733,13 @@ class TableAPI:
           charged (visible bytes + visible rows x
           SCAN_ROW_BYTES) x mult / divisor (is_null passes
           include_bytes=False: it visits rows without comparing
-          values).
+          values);
+        - ("weighted_row", divisor): Audit14 data-M1 DESC sort
+          on a column whose ASC sort an index orders; the temp
+          B-tree materialises whole SELECT * rows, so charged
+          (visible bytes of every column + visible rows x
+          SCAN_ROW_BYTES) / divisor, probed in one aggregate
+          over the same owner/id-eq-narrowed set.
         Only rows the owner clause allows are ever counted for
         owner-scoped actors, so another owner's text neither
         slows nor blocks this actor (and cannot be probed through
@@ -3807,6 +3852,28 @@ class TableAPI:
                 base = (col_bytes if include_bytes else 0) \
                     + rows * SCAN_ROW_BYTES
                 charge += -(-base * mult // divisor)
+            elif kind == "weighted_row":
+                # Audit14 data-M1: one aggregate over every
+                # column the temp B-tree would materialise
+                # (user columns incl. hidden, plus the system
+                # text columns SELECT * carries; id is covered
+                # by the per-row term). LENGTH(CAST AS BLOB)
+                # reads stored lengths, so the probe stays a
+                # single cheap scan like visible_stats.
+                _, divisor = entry
+                terms = " + ".join(
+                    f"COALESCE(LENGTH(CAST({_quote(c)} AS BLOB)), 0)"
+                    for c in (["owner_id", "created_at",
+                               "updated_at"]
+                              + [col.name
+                                 for col in meta["columns"]]))
+                row_bytes, rows = conn.execute(
+                    f"SELECT COALESCE(SUM({terms}), 0), COUNT(*) "
+                    f"FROM {_quote(meta['name'])} "
+                    f"WHERE {budget_where}",
+                    budget_params).fetchone()
+                charge += -(-(row_bytes
+                              + rows * SCAN_ROW_BYTES) // divisor)
             # Audit13 data-L10: refuse as soon as the running
             # charge crosses the budget. The old code aggregated
             # SUM(LENGTH(...)) for every distinct column first,

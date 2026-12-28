@@ -90,6 +90,15 @@ def fold_text(value):
     """
     if value is None:
         return None
+    # Fuzz round 15 (Task 420): SQLite hands this UDF str/int/float/
+    # bytes/None. Numeric values fold to their text (searchable);
+    # blobs and absurd shapes (bool/list/dict/NaN) fold to NULL
+    # instead of str() nonsense like "b'x'" or "['x']".
+    if isinstance(value, bool) or not isinstance(
+            value, (str, int, float)):
+        return None
+    if isinstance(value, float) and value != value:
+        return None
     # Fuzz round 7: lone surrogates cannot encode/store; drop them
     # at fold time so folded text is always UTF-8 clean.
     text = unicodedata.normalize(
@@ -244,6 +253,8 @@ for _group in SYNONYM_GROUPS:
 
 def _stem_variants(word: str) -> list[str]:
     """Stemming lite: drop a final vowel ending, keep a usable stem."""
+    if not isinstance(word, str):
+        return []  # fuzz round 15: absurd shape, no stems
     out = []
     if len(word) >= 4 and word[-1] in "ाेी":
         out.append(word[:-1])
@@ -302,7 +313,9 @@ def expand_term(term: str) -> list[str]:
     group, then stemming-lite variants. Every needle is already
     folded, ready to verify against ``gb_hi_fold(column)``.
     """
-    if not isinstance(term, str):
+    if not isinstance(term, str) or len(term) > 2000:
+        # fuzz round 15: a search term is not a document; an
+        # unbounded needle only bloats every scan charge.
         raise ValueError("search term must be text")
     folded = fold_text(term.strip())
     if not folded:

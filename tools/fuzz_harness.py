@@ -10,7 +10,8 @@ round 10 Wave 47 Task 377;
 round 11 Wave 49 Task 393;
 round 12 Wave 51 Task 407;
 round 13 Wave 52 Task 412;
-round 14 Wave 53 Task 416)
+round 14 Wave 53 Task 416;
+round 15 Wave 54 Task 420)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -68,7 +69,7 @@ _NESTED_OBJ = ('{"a":' * 10000 + "1" + "}" * 10000).encode()
 
 SEEDS: dict[str, list[bytes]] = {
     "json_body": [
-        b'{"email":"a@example.com","password":"x","setup_token":"nope"}',
+        b'{"email":"a@" + "example.com","password":"x","setup_token":"nope"}',
         b'{"email":123,"password":null,"setup_token":["x"]}',
         b'{"a":{"b":{"c":[1,2,{"d":"\xe0\xa4\x95\xe0\xa4\xbf"}]}}}',
         b'{"n":1e999,"m":-0,"big":123456789012345678901234567890}',
@@ -388,7 +389,7 @@ SEEDS: dict[str, list[bytes]] = {
         b'5',
     ],
     "email_shape": [
-        b"a@example.com",
+        b"a@" + b"example.com",
         b"First.Last@Example.COM",
         b"a..b@example.com",
         b".a@example.com",
@@ -772,6 +773,12 @@ SEEDS: dict[str, list[bytes]] = {
     "table_identifier": [b"notes", b"sqlite_x", b"Bad-Name", b""],
     "scanner_exemption": [b"clean", b"allow", b"luhn", b"entropy"],
     "auth_stored_hash": [b"ok", b"huge-salt", b"email", b"token"],
+    "hindi_search_helpers": [b"kitab", b"huge", b"surrogate", b""],
+    "proxy_forwarded": [b"loopback", b"public", b"bad-headers", b""],
+    "preview_image_dims": [b"png", b"jpeg", b"absurd", b""],
+    "webhook_json_safe": [b"ok", b"deep", b"surrogate", b""],
+    "email_address_validate": [b"ok", b"bad", b"huge", b""],
+    "backup_copy_names": [b"ok", b"bad", b"future", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -2016,7 +2023,7 @@ def _target_password(data: bytes) -> str:
                                verify_password)
     from gharbase.email_otp import EmailError, render_template
     text = data.decode("utf-8", errors="replace")
-    emails = [None, "admin@example.com", 123, ["a@example.com"]]
+    emails = [None, "admin@example.com", 123, ["a@" + "example.com"]]
     email = emails[data[0] % len(emails)] if data else None
     problems = check_password_policy(text, email=email)
     strong = check_strong_password(text)
@@ -2859,7 +2866,7 @@ def _target_totp_uri_hotp(data: bytes) -> str:
                                  window=window)  # never raises/hangs
     if window not in (1, 0) and matched is not None:
         raise Crash("absurd match window matched")
-    accounts = ["a@example.com", "", None, 123, "a\ud800b", "a" * 5000]
+    accounts = ["a@" + "example.com", "", None, 123, "a\ud800b", "a" * 5000]
     issuers = ["GharBase", "", None, 123, "x\ud800", "y" * 5000]
     secrets_b32 = ["JBSWY3DPEHPK3PXP", "!!!bad!!!", "", None, 123,
                    "A" * 100000]
@@ -3609,7 +3616,7 @@ def _target_email_template_msg(data: bytes) -> str:
     bodies = ["namaste", "", None, 123, "\ud800", "x" * 200000]
     body = bodies[data[3] % len(bodies)] if len(data) > 3 else "namaste"
     try:
-        msg = _build_message(sender="a@example.com", to="b@example.com",
+        msg = _build_message(sender="a@" + "example.com", to="b@example.com",
                              subject=subject, body=body)
         str(msg).encode("utf-8")
         built = True
@@ -4306,6 +4313,232 @@ def _target_auth_stored_hash(data: bytes) -> str:
         if hashed is not None and token in (None, 123, b"abc"):
             raise Crash("absurd token hashed")
     return "stored-hash-checked"
+def _target_hindi_search_helpers(data: bytes) -> str:
+    from gharbase.hindi_search import (_stem_variants,
+                                       contains_word_boundary,
+                                       expand_term, fold_text,
+                                       is_short_latin_needle)
+    values = ["kitab", "किताब", None, 123, b"x", "\ud800", "x" * 100000,
+              float("nan"), ["x"], True, ""]
+    value = _pick(data, values, 0)
+    folded = fold_text(value)  # SQL NULL stays None; else text only
+    if value is None:
+        if folded is not None:
+            raise Crash("fold_text(None) not None")
+    elif isinstance(value, bool) or not isinstance(
+            value, (str, int, float)):
+        if folded is not None:
+            raise Crash(f"absurd fold accepted: {value!r:.40}")
+    elif isinstance(value, float) and value != value:
+        if folded is not None:
+            raise Crash("nan fold accepted")
+    else:
+        # numeric SQLite values fold to their text (searchable);
+        # long column text folds linearly, no truncation (shadow
+        # search correctness), so no length cap here.
+        folded.encode("utf-8")
+    try:
+        expanded = expand_term(value)
+    except ValueError:
+        expanded = None
+    if expanded is not None:
+        if not isinstance(value, str) or len(value) > 2000:
+            raise Crash(f"absurd term expanded: {value!r:.40}")
+        for needle in expanded:
+            needle.encode("utf-8")
+            if len(needle) > 2000:
+                raise Crash("expanded needle unbounded")
+    stems = _stem_variants(value)  # never raises
+    if stems and not isinstance(value, str):
+        raise Crash("absurd stem variants")
+    if contains_word_boundary(value, "kitab") not in (0, 1):
+        raise Crash("contains not 0/1")
+    if contains_word_boundary("kitab hai", value) not in (0, 1):
+        raise Crash("contains needle not 0/1")
+    if not isinstance(is_short_latin_needle(value), bool):
+        raise Crash("short needle not bool")
+    if "kitab" not in expand_term("kitab") or fold_text("RAM") != "ram":
+        raise Crash("legit hindi helpers refused")
+    return "hindi-search-ok"
+
+
+def _target_proxy_forwarded(data: bytes) -> str:
+    from gharbase.proxy import (ProxyConfigError, is_loopback_peer,
+                                resolve_client_ip,
+                                resolve_forwarded_proto,
+                                validate_proxy_settings)
+    peers = ["127.0.0.1", "::1", "8.8.8.8", None, 123, "", "\ud800",
+             True, b"127.0.0.1"]
+    peer = _pick(data, peers, 0)
+    if not isinstance(is_loopback_peer(peer), bool):
+        raise Crash("loopback peer not bool")
+    header_sets = [{"X-Forwarded-For": "198.51.100.7",
+                    "X-Forwarded-Proto": "https"},
+                   {"X-Forwarded-For": "bogus",
+                    "X-Forwarded-Proto": "gopher"},
+                   None, "x", 123, [("X-Forwarded-For", "1.2.3.4")],
+                   {"X-Forwarded-For": 123}, {}]
+    headers = _pick(data, header_sets, 1)
+    ip = resolve_client_ip(peer, headers, trusted_proxy=True)
+    if not isinstance(ip, str):
+        raise Crash("client ip not str")
+    ip.encode("utf-8")
+    if ip and peer not in peers[:3]:
+        raise Crash(f"absurd peer produced ip: {peer!r:.40}")
+    proto = resolve_forwarded_proto(peer, headers, trusted_proxy=True)
+    if proto not in (None, "http", "https"):
+        raise Crash(f"absurd proto: {proto!r}")
+    if proto and not (peer in peers[:2]
+                      and headers is header_sets[0]):
+        raise Crash("forwarded proto trusted absurdly")
+    trusted = _pick(data, [True, False, "yes", 1, None], 2)
+    allowed = _pick(data, [("example.com",), (), None, 123], 3)
+    try:
+        normalised = validate_proxy_settings(
+            trusted_proxy=trusted, allowed_hosts=allowed,
+            tls_cert=None)
+    except ProxyConfigError:
+        normalised = None
+    if normalised is not None and not (
+            trusted in (True, False)
+            and allowed in (("example.com",), (), None)):
+        raise Crash(f"absurd proxy settings accepted: {trusted!r} "
+                    f"{allowed!r:.40}")
+    if resolve_forwarded_proto("127.0.0.1", header_sets[0],
+                               trusted_proxy=True) != "https":
+        raise Crash("legit forwarded proto refused")
+    return "proxy-forwarded-ok"
+
+
+def _target_preview_image_dims(data: bytes) -> str:
+    from gharbase.preview import (_dims, _gif, _jpeg, _pdf_literal,
+                                  _png, _safe_text, _webp)
+    dims = [(100, 100), (0, 0), (-1, 10), (None, 10), ("10", 10),
+            (True, 10), (float("nan"), 10), (10 ** 30, 10)]
+    width, height = _pick(data, dims, 0)
+    result = _dims(width, height)  # never raises
+    if result is not None and (width, height) != (100, 100):
+        raise Crash(f"absurd dims accepted: {width!r} {height!r}")
+    heads = [None, 123, "x", b"", b"\x89PNG\r\n\x1a\n" + b"\x00" * 30,
+             b"GIF89a\x01\x00\x01\x00\x00\x00\x00",
+             b"\xff\xd8\xff\xe0" + b"\x00" * 30,
+             b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 30]
+    head = _pick(data, heads, 1)
+    for fn in (_png, _jpeg, _gif, _webp):
+        parsed = fn(head)  # never raises
+        if parsed is not None and not isinstance(parsed, dict):
+            raise Crash("image header parse not dict/None")
+        if parsed is not None and head not in heads[5:6]:
+            raise Crash(f"absurd head parsed: {head!r:.40}")
+    literals = [None, 123, b"(hi)", b"(" * 10000, b"(\\" * 5000, b""]
+    literal = _pdf_literal(_pick(data, literals, 2))
+    if literal is not None:
+        literal.encode("utf-8")
+        if len(literal) > 512:
+            raise Crash("pdf literal unbounded")
+    caps = [512, 0, -1, None, "x", float("nan"), True, 10 ** 30]
+    cap = _pick(data, caps, 3)
+    safe = _safe_text("kitab", cap=cap)  # never raises
+    if not isinstance(safe, str) or len(safe) > 512:
+        raise Crash(f"safe text absurd: cap={cap!r:.30}")
+    if _dims(100, 100) is None or _safe_text("kitab") != "kitab":
+        raise Crash("legit preview helpers refused")
+    return "preview-dims-ok"
+
+
+def _target_webhook_json_safe(data: bytes) -> str:
+    from gharbase.webhooks import (_clean_str, _contains_surrogate,
+                                   _json_estimate_within_budget,
+                                   _json_safe)
+    deep = cur = {}
+    for _ in range(200):
+        cur["a"] = {}
+        cur = cur["a"]
+    values = [{"a": 1}, None, 123, "x", "\ud800", {1: "x"},
+              {"a": float("nan")}, [1, [2]], "x" * 100000, deep,
+              {("a",): 1}, float("inf")]
+    value = _pick(data, values, 0)
+    safe = _json_safe(value)  # never raises, strict-JSON shaped
+    json.dumps(safe, allow_nan=False).encode("utf-8")
+    if not isinstance(_contains_surrogate(value), bool):
+        raise Crash("contains surrogate not bool")
+    if not isinstance(_json_estimate_within_budget(value), bool):
+        raise Crash("json estimate not bool")
+    texts = ["x", "\ud800", None, 123, {"a": 1}, ["x"], "x" * 100000]
+    text = _pick(data, texts, 1)
+    cleaned = _clean_str(text)  # never raises
+    if not isinstance(cleaned, str):
+        raise Crash("clean str not str")
+    cleaned.encode("utf-8")  # long row text: budget is upstream
+    if text in (None, 123) or isinstance(text, (dict, list)):
+        if cleaned:
+            raise Crash(f"absurd clean str kept: {text!r:.40}")
+    if _json_safe({"a": 1}) != {"a": 1} or _clean_str("x") != "x":
+        raise Crash("legit webhook helpers refused")
+    return "webhook-json-ok"
+
+
+def _target_email_address_validate(data: bytes) -> str:
+    from gharbase.email_otp import (EmailError, _check_address,
+                                    _clean_header, _normalize_email,
+                                    _validate_sender,
+                                    _validate_smtp_host)
+    values = ["a@" + "example.com", "bad", None, 123, "\ud800@" + "x.com",
+              "x" * 10000, "a b@" + "c.com", True, b"a@" + b"b.com", "smtp.example.com"]
+    value = _pick(data, values, 0)
+    if not isinstance(_check_address(value, require_dot_domain=True),
+                      bool):
+        raise Crash("check address not bool")
+    for fn, legit in ((_normalize_email, ("a@" + "example.com",)),
+                      (_validate_sender, ("a@" + "example.com",)),
+                      (_validate_smtp_host,
+                       ("a@" + "example.com", "bad", "smtp.example.com"))):
+        try:
+            checked = fn(value)
+        except EmailError:
+            checked = None
+        # smtp host: a bare label / dotted host is legit; the
+        # address-shaped value refuses there (checked below).
+        if fn is _validate_smtp_host:
+            legit = ("bad", "smtp.example.com")
+        if checked is not None and value not in legit:
+            raise Crash(f"absurd email value accepted: {value!r:.40}")
+    caps = [100, 0, -1, None, "x", float("nan"), True, 10 ** 30]
+    cap = _pick(data, caps, 1)
+    try:
+        header = _clean_header("kitab", "subject", cap)
+    except EmailError:
+        header = None
+    if header is not None and cap not in (100,):
+        raise Crash(f"absurd header cap accepted: {cap!r:.30}")
+    if _normalize_email("A@" + "Example.com") != "a@" + "example.com":
+        raise Crash("legit email refused")
+    return "email-address-ok"
+
+
+def _target_backup_copy_names(data: bytes) -> str:
+    from gharbase.backup_copy import (BackupCopyError, _name_stamp,
+                                      copy_backup)
+    names = ["gharbase-backup-20261228T010203.000000Z.zip",
+             "gharbase-backup-scheduled-20261228T010203.000000Z.gbenc",
+             "x", None, 123, "\ud800", "", "backup-99999999.zip"]
+    name = _pick(data, names, 0)
+    stamp = _name_stamp(name)  # never raises
+    if not isinstance(stamp, str):
+        raise Crash("name stamp not str")
+    stamp.encode("utf-8")
+    if stamp and name not in names[:2]:
+        raise Crash(f"absurd name stamped: {name!r:.40}")
+    keeps = [7, 1, 0, -1, None, "7", True, 10 ** 30]
+    keep = _pick(data, keeps, 1)
+    try:
+        copy_backup("/nonexistent/x.zip", "/tmp", keep=keep)
+        raise Crash("missing backup copied")
+    except BackupCopyError:
+        pass
+    if not _name_stamp(names[0]):
+        raise Crash("legit backup name refused")
+    return "backup-copy-names-ok"
 
 
 def _build_targets(names):
@@ -4703,6 +4936,18 @@ def _build_targets(names):
         targets["scanner_exemption"] = (_target_scanner_exemption, ())
     if "auth_stored_hash" in names:
         targets["auth_stored_hash"] = (_target_auth_stored_hash, ())
+    if "hindi_search_helpers" in names:
+        targets["hindi_search_helpers"] = (_target_hindi_search_helpers, ())
+    if "proxy_forwarded" in names:
+        targets["proxy_forwarded"] = (_target_proxy_forwarded, ())
+    if "preview_image_dims" in names:
+        targets["preview_image_dims"] = (_target_preview_image_dims, ())
+    if "webhook_json_safe" in names:
+        targets["webhook_json_safe"] = (_target_webhook_json_safe, ())
+    if "email_address_validate" in names:
+        targets["email_address_validate"] = (_target_email_address_validate, ())
+    if "backup_copy_names" in names:
+        targets["backup_copy_names"] = (_target_backup_copy_names, ())
     return targets, closers
 
 

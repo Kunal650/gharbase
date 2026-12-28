@@ -268,6 +268,8 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
 def _name_stamp(name: str) -> str:
     """Timestamp portion of a backup-copy name ('' if unparseable).
     Generated stamps (%Y%m%dT%H%M%S.%fZ) sort lexicographically."""
+    if not isinstance(name, str):
+        return ""  # fuzz round 15: absurd name, no stamp
     m = _COPY_NAME_RE.match(name)
     return m.group(2) if m else ""
 

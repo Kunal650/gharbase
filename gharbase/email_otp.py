@@ -100,6 +100,10 @@ class OtpRateLimited(EmailError):
 
 
 def _clean_header(value: str, what: str, max_len: int) -> str:
+    # Fuzz round 15: absurd cap shapes refuse typed, never TypeError.
+    if not isinstance(max_len, int) or isinstance(max_len, bool) \
+            or not 1 <= max_len <= 10000:
+        raise EmailError(f"{what} sahi nahi hai.")
     if not isinstance(value, str) or not value.strip():
         raise EmailError(f"{what} khaali hai.")
     value = value.strip()
@@ -115,6 +119,8 @@ def _clean_header(value: str, what: str, max_len: int) -> str:
 
 
 def _check_address(normalized: str, *, require_dot_domain: bool) -> bool:
+    if not isinstance(normalized, str):
+        return False  # fuzz round 15: absurd shape, not an address
     local, sep, domain = normalized.partition("@")
     if not sep or "@" in domain or len(local) > 64 or not local \
             or not _LOCAL_RE.match(local) \

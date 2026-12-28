@@ -552,6 +552,8 @@ def _clean_str(text: str) -> str:
     """Audit11 L1: lone surrogates cannot encode as UTF-8; replace
     them with U+FFFD so a fresh row value sanitises to strict,
     encodable JSON instead of crashing the enqueue encode."""
+    if not isinstance(text, str):
+        return ""  # fuzz round 15: absurd shape sanitises empty
     try:
         text.encode("utf-8")
         return text

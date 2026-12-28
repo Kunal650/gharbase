@@ -22,13 +22,42 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 54 — Fuzzing round 15 (Task 420, 2026-12-28)
+
+### Fixed
+- Fuzz round 15 (6 new targets: hindi_search_helpers,
+  proxy_forwarded, preview_image_dims, webhook_json_safe,
+  email_address_validate, backup_copy_names): typed-error leaks
+  (stem variants, forwarded-header parsing, image-dimension/head
+  parsers, PDF literal, safe-text cap, webhook clean-str, email
+  address/header-cap, backup-copy name stamp) and nonsense
+  acceptance (fold_text str() of blobs/lists/bool/NaN, unbounded
+  search term, truthiness proxy settings, width=True dims) now
+  refuse typed or fail closed. Numeric SQLite values still fold
+  to searchable text; legit forwarded headers, dims, email and
+  backup names unchanged. No check weakened.
+
+## Wave 54 — Audit14 Mediums (Task 419, 2026-12-28)
+
+### Fixed
+- Audit14 Mediums 6/6 fixed canonical (auth 1, data 2, platform 3):
+  step-up credential mint/rotate/user-create serialised under
+  _write_lock with session revalidation (mint after password-change
+  eviction refused); descending-sort scan charge direction-aware;
+  OOXML active-element vocabulary + external-formula shapes widened
+  fail-closed; credential-table triggers/views refused in backup
+  scrub/restore with zero-live-rows verification; auxiliary SQLite
+  DBs snapshotted via backup API (WAL no longer silently lost);
+  scanner/board quoted-key/XML/:= credential assignments caught.
+  Audit14 Lows 12 still open.
+
 ## Wave 53 — Audit14 (Task 415, 2026-12-28)
 
 ### Security
 - Audit14 recorded in `docs/audits/AUDIT14.md`: Critical 0,
   High 0, Medium 6, Low 12 = 18 new findings (auth 0/0/1/3,
   data 0/0/2/4, platform 0/0/3/5) on canonical v48. Findings
-  are **open**; fixes are Wave 54 work. Fix-first: platform M1
+  Mediums fixed canonical in v51 (Task 419); Lows 12 open. Fix-first: platform M1
   (resurrect-trigger/view credential tables evade backup scrub
   and restore revocation), auth M1 (step-up credential mint
   check-then-act race), platform M2 (auxiliary DB WAL silently

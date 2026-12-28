@@ -231,17 +231,32 @@ _SECRET_SHAPES = [
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{20,}"),
     # Audit13 platform M2: mirror scanner env-style arm (ALL-CAPS
     # prefix/suffix segments, no spaces around '=').
-    re.compile(r"(?i)\b(?:api[_-]?key|secret|password|passwd|pwd|token|"
-               r"auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+    # Audit14 platform M3: mirror scanner quoted-key (JSON/dict),
+    # :=/=>, ALL-CAPS quoted-key and XML-element arms, camelCase
+    # core names included; lowercase prefixed quoted keys are not
+    # an arm (i18n/fixture false positives, see scanner).
+    # Keep this pattern identical to scanner credential-assignment.
+    re.compile(
+               r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|"
-               r"PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|"
-               r"PRIVATE[_-]?KEY)(?:[_-][A-Z0-9]+)*[:=])"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+               r"['\"][^'\"]{8,}['\"]"
+               r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
+               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"(?:[_-][A-Z0-9]+)*[:=])"
                r"(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
-               r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"),
+               r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
+               r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
+               r"\s*[^\s<]{8,}\s*</\1\s*>"
+               r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
+               r"['\"][^'\"]{8,}['\"]"),
     re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"

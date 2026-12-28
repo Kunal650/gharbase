@@ -110,7 +110,12 @@ class L1UniqueScanExemption(unittest.TestCase):
     def test_unique_and_indexed_range_and_sort_exempt(self):
         self.assertEqual(
             self.total(filters=[("ref", "gt", "r" * 100)]), 5)
-        self.assertEqual(self.total(sort="-ref"), 5)
+        self.assertEqual(self.total(sort="ref"), 5)
+        # Audit14 data-M1 supersedes the old -ref exemption:
+        # no (ref DESC, id ASC) index exists, so the DESC sort
+        # temp-B-trees and charges the scan budget.
+        with self.assertRaises(TableError):
+            self.total(sort="-ref")
 
 
 class L2TxtFormulaLeadJunk(JailCase):

@@ -260,10 +260,16 @@ synced ledger/board to 309/10,000 with Blocked: 1, Rejected: 22.
 Audit13 was fully fixed there; no gate box was ticked by that merge.
 Task 417 (Wave 54, uncounted routine merge) merged the Wave 53
 counted branches (Audit14 Task 415 findings open; fuzzing
-round 14 Task 416) into this canonical v50 tree, appended PASS
+round 14 Task 416) into the canonical v50 tree, appended PASS
 415, 416 (Tasks 413 and 414 uncounted, no PASS entries), and
 synced ledger/board to 311/10,000 with Blocked: 1, Rejected: 22.
-Audit14 findings are open; no gate box is ticked by this merge.
+Audit14 findings were open there; no gate box was ticked.
+Task 421 (Wave 55, uncounted routine merge) merged the Wave 54
+counted branches (Audit14 Mediums 6/6 fixed Task 419; fuzzing
+round 15 Task 420) into this canonical v51 tree, appended PASS
+419, 420 (Tasks 417 and 418 uncounted, no PASS entries), and
+synced ledger/board to 313/10,000 with Blocked: 1, Rejected: 22.
+Audit14 Lows 12 are open; no gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -352,7 +358,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (311/10,000, 0 users,
+- [x] Board block matches the ledger+books (313/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 417; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

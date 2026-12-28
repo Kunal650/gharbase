@@ -46,6 +46,12 @@ _ARCHIVE_EXTS = {".zip", ".docx", ".xlsx"}
 
 
 def _dims(width, height):
+    # Fuzz round 15: absurd dimension shapes (None/str/bool/NaN)
+    # are no dims, never a TypeError or width=True in JSON.
+    if not (isinstance(width, int) and not isinstance(width, bool)
+            and isinstance(height, int)
+            and not isinstance(height, bool)):
+        return None
     if not (1 <= width <= MAX_DIMENSION
             and 1 <= height <= MAX_DIMENSION):
         return None
@@ -54,6 +60,8 @@ def _dims(width, height):
 
 
 def _png(head: bytes) -> Optional[dict]:
+    if not isinstance(head, (bytes, bytearray)):
+        return None  # fuzz round 15
     if len(head) < 33 or not head.startswith(b"\x89PNG\r\n\x1a\n"):
         return None
     if head[12:16] != b"IHDR":
@@ -103,6 +111,8 @@ def _jpeg_orientation(head: bytes) -> Optional[int]:
 
 
 def _jpeg(head: bytes) -> Optional[dict]:
+    if not isinstance(head, (bytes, bytearray)):
+        return None  # fuzz round 15
     if len(head) < 4 or not head.startswith(b"\xff\xd8"):
         return None
     pos = 2
@@ -145,6 +155,8 @@ def _jpeg(head: bytes) -> Optional[dict]:
 
 
 def _gif(head: bytes) -> Optional[dict]:
+    if not isinstance(head, (bytes, bytearray)):
+        return None  # fuzz round 15
     if len(head) < 13 or head[:6] not in (b"GIF87a", b"GIF89a"):
         return None
     width, height = struct.unpack("<HH", head[6:10])
@@ -156,6 +168,8 @@ def _gif(head: bytes) -> Optional[dict]:
 
 
 def _webp(head: bytes) -> Optional[dict]:
+    if not isinstance(head, (bytes, bytearray)):
+        return None  # fuzz round 15
     if len(head) < 21 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
         return None
     chunk = head[12:16]
@@ -234,6 +248,8 @@ _PDF_MEDIABOX_RE = re.compile(
 
 def _pdf_literal(raw: bytes) -> Optional[str]:
     """Decode a PDF literal string body; capped, control-free."""
+    if not isinstance(raw, (bytes, bytearray)):
+        return None  # fuzz round 15
     out = bytearray()
     i = 0
     while i < len(raw) and len(out) < 200:
@@ -344,6 +360,11 @@ def _safe_text(value, cap: int = 512) -> str:
     # preview or emit unencodable JSON (surrogates, controls, huge).
     if not isinstance(value, str):
         return ""
+    # Fuzz round 15: absurd cap shapes clamp to the shipped range
+    # instead of crashing the slice.
+    if not isinstance(cap, int) or isinstance(cap, bool):
+        cap = 512
+    cap = max(0, min(cap, 512))
     text = "".join(ch for ch in value
                    if ch not in "\r\n" and ord(ch) >= 0x20
                    and not 0xD800 <= ord(ch) <= 0xDFFF)

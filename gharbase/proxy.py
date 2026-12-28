@@ -242,9 +242,22 @@ def _forwarded_values(headers, name: str) -> list[str]:
     raw_values = []
     get_all = getattr(headers, "get_all", None)
     if get_all is not None:
-        raw_values = get_all(name) or []
-    elif headers.get(name):
-        raw_values = [headers.get(name)]
+        try:
+            raw_values = get_all(name) or []
+        except Exception:
+            return []  # fuzz round 15: absurd headers, trust none
+    elif hasattr(headers, "get"):
+        try:
+            value = headers.get(name)
+        except Exception:
+            return []
+        if value:
+            raw_values = [value]
+    # fuzz round 15: a non-mapping headers object (None/str/list)
+    # used to crash .get; no headers means no forwarded values.
+    if isinstance(raw_values, (str, bytes)) \
+            or not hasattr(raw_values, "__iter__"):
+        raw_values = [raw_values]
     values: list[str] = []
     for raw in raw_values:
         values.extend(part.strip() for part in str(raw).split(","))
@@ -303,6 +316,16 @@ def validate_proxy_settings(*, trusted_proxy: bool, allowed_hosts,
     accepting the firewall responsibility in writing on every start.
     """
     from .config import is_loopback_host
+    # Fuzz round 15: absurd flag/host/cert shapes refuse typed at
+    # startup instead of truthiness-accepting "yes"/1/None.
+    if not isinstance(trusted_proxy, bool) \
+            or not isinstance(allow_unsafe_proxy_bind, bool) \
+            or not isinstance(host, str) or not host \
+            or (tls_cert is not None
+                and not isinstance(tls_cert, str)):
+        raise ProxyConfigError(
+            "Proxy settings sahi nahi hain. Refusing absurd "
+            "proxy settings.")
     if trusted_proxy and not is_loopback_host(host) \
             and not allow_unsafe_proxy_bind:
         raise ProxyConfigError(
