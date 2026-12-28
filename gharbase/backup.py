@@ -143,13 +143,21 @@ def fold_restore_path(restore_rel: str) -> str:
     same file, so they fold away for comparison (verify refuses
     those spellings outright; this is defence in depth).
     """
+    if not isinstance(restore_rel, str):
+        # Fuzz round 5 (Task 317): str() of a huge int crashed;
+        # a non-string path folds to nothing (never secret/runtime).
+        return ""
     parts = []
-    for part in str(restore_rel).split("/"):
+    for part in restore_rel.split("/"):
         if part in ("", "."):
             continue
         part = unicodedata.normalize("NFC", part)
         part = part.split(":", 1)[0].rstrip(". ")
-        parts.append(part.casefold())
+        # Fuzz round 5: a segment that folds to empty ("...", " ",
+        # ":ads") was kept, making the fold non-idempotent
+        # ("a//b" -> "a/b") and aliasing distinct spellings.
+        if part:
+            parts.append(part.casefold())
     return "/".join(parts)
 
 
@@ -250,6 +258,12 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
         raise UnsafePathError(f"{what} is empty or not a string: {path!r}")
     if "\x00" in path:
         raise UnsafePathError(f"{what} contains a NUL byte: {path!r}")
+    # Fuzz round 5: C0/C1/DEL controls (newline included) in an
+    # archive path forge log/manifest lines on restore; no real
+    # backup entry name carries them.
+    if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in path):
+        raise UnsafePathError(
+            f"{what} contains control characters: {path!r}")
     if "\\" in path:
         raise UnsafePathError(f"{what} contains a backslash: {path!r}")
     if path.startswith("/") or PurePosixPath(path).is_absolute():

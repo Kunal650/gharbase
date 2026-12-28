@@ -166,6 +166,12 @@ pilot readiness milestone, Hindi guides 45-48, load v9) into this
 canonical v36 tree, appended Wave 39 PASS 307-312 (Tasks 305 and
 306 uncounted, no PASS entries), and synced ledger/board to
 245/10,000 with Blocked: 1. Audit9 is fully fixed here.
+Task 321 (Wave 41, uncounted routine merge) merged the Wave 40
+branches (SDK compile CI jobs — CI-pending until first green run,
+browser QA8, fuzzing round 5, Hindi guides 49-52, accessibility
+fixes, load v10) into this canonical v37 tree, appended Wave 40
+PASS 315-320 (Tasks 313 and 314 uncounted, no PASS entries), and
+synced ledger/board to 251/10,000 with Blocked: 1.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -254,7 +260,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (245/10,000, 0 users,
+- [x] Board block matches the ledger+books (251/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 313; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

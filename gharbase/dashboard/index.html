@@ -48,15 +48,15 @@
 
   <!-- Honest board -->
   <section id="view-board" class="view" aria-labelledby="board-title">
+    <h2 id="board-title" tabindex="-1" data-i18n="board_title">सच्चा बोर्ड (Honest Board)</h2>
+    <p class="note" id="board-note" data-i18n="board_note">शून्य मतलब शून्य — कोई झूठा नंबर नहीं।</p>
     <div class="card status">
       <span id="status-dot" class="dot unknown" aria-hidden="true"></span>
       <div>
-        <h2 data-i18n="status_title">Server की हालत</h2>
+        <h3 data-i18n="status_title">Server की हालत</h3>
         <p id="status-text" aria-live="polite" data-i18n="status_checking">जाँच हो रही है…</p>
       </div>
     </div>
-    <h2 id="board-title" tabindex="-1" data-i18n="board_title">सच्चा बोर्ड (Honest Board)</h2>
-    <p class="note" id="board-note" data-i18n="board_note">शून्य मतलब शून्य — कोई झूठा नंबर नहीं।</p>
     <div class="grid">
       <article class="card stat"><p class="stat-label" data-i18n="tasks">पूरे हुए काम</p>
         <p class="stat-value"><span id="tasks-passed">–</span><span class="stat-total"> / <span id="tasks-total">–</span></span></p></article>
@@ -144,7 +144,7 @@
     <nav id="ledger-pager-bottom" class="ledger-pager" aria-label="Ledger के पेज" hidden>
       <button type="button" class="btn ghost" data-ledger-page="first" data-i18n="ledger_page_first">पहला पेज</button>
       <button type="button" class="btn ghost" data-ledger-page="prev" data-i18n="ledger_page_prev">पिछला पेज</button>
-      <span class="ledger-page-info" role="status" aria-live="polite"></span>
+      <span class="ledger-page-info"></span>
       <button type="button" class="btn ghost" data-ledger-page="next" data-i18n="ledger_page_next">अगला पेज</button>
       <button type="button" class="btn ghost" data-ledger-page="last" data-i18n="ledger_page_last">आख़िरी पेज</button>
     </nav>
@@ -329,8 +329,8 @@
     </form>
     <ul id="files-list" class="file-list"></ul>
     <p id="files-empty" class="note" hidden data-i18n="files_empty">अभी कोई फ़ाइल नहीं है।</p>
-    <div id="file-preview" class="card" hidden>
-      <h3 id="file-preview-title" data-i18n="preview_title">फ़ाइल की झलक</h3>
+    <div id="file-preview" class="card" hidden aria-labelledby="file-preview-title">
+      <h3 id="file-preview-title" tabindex="-1" data-i18n="preview_title">फ़ाइल की झलक</h3>
       <div id="file-preview-body"></div>
       <button type="button" class="btn ghost" id="file-preview-close" data-i18n="preview_close">झलक बंद करो</button>
     </div>
@@ -371,7 +371,7 @@
       <label for="sched-time" data-i18n="sched_time">समय (रात का समय अच्छा है, जैसे 02:30)</label>
       <input id="sched-time" name="sched_time" type="time" value="02:30">
       <label for="sched-retention" data-i18n="sched_retention">कितने scheduled backup रखो (1–100)</label>
-      <input id="sched-retention" name="sched_retention" type="number" min="1" max="100" step="1" value="7">
+      <input id="sched-retention" name="sched_retention" type="number" inputmode="numeric" min="1" max="100" step="1" value="7">
       <p class="note" data-i18n="sched_retention_note">इससे ज़्यादा पुराने scheduled backup अपने-आप मिट जाएँगे। खुद बनाए, encrypted और safety backup कभी नहीं मिटेंगे।</p>
       <div class="row-actions">
         <button type="button" id="sched-save-btn" class="btn primary" data-i18n="sched_save">Schedule सहेजो</button>
@@ -452,12 +452,12 @@
       </select>
       <p class="note" id="key-ttl-never-warning" data-i18n="key_ttl_never_warning" hidden>चेतावनी: कभी खत्म न होने वाली key चोरी हो जाए तो हमेशा काम करेगी। समय वाली key सुरक्षित है।</p>
       <label for="key-rate" data-i18n="key_rate">एक minute में ज़्यादा से ज़्यादा requests</label>
-      <input id="key-rate" name="key_rate" type="number" min="1" step="1" value="600" required>
+      <input id="key-rate" name="key_rate" type="number" inputmode="numeric" min="1" step="1" value="600" required>
       <button type="submit" class="btn primary" id="create-key-submit" data-i18n="key_create_btn">Key बनाओ</button>
     </form>
 
     <h3 data-i18n="keys_list_title">तुम्हारी keys</h3>
-    <ul id="keys-list" class="file-list" aria-live="polite"></ul>
+    <ul id="keys-list" class="file-list"></ul>
     <p id="keys-empty" class="note" hidden data-i18n="keys_empty">अभी कोई key नहीं है। ऊपर पहली key बनाओ।</p>
   </section>
 
@@ -480,8 +480,8 @@
     <p class="flash error" id="jobs-zombie-warning" role="alert" hidden></p>
     <p class="note" id="jobs-registered"></p>
     <button type="button" id="jobs-refresh-btn" class="btn ghost" data-i18n="jobs_refresh">फिर से देखो</button>
-    <h3 data-i18n="jobs_list_title">हाल के काम</h3>
-    <div class="table-wrap">
+    <h3 id="jobs-list-title" data-i18n="jobs_list_title">हाल के काम</h3>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="jobs-list-title">
       <table id="jobs-table">
         <caption id="jobs-caption" class="sr-only"></caption>
         <thead><tr>
@@ -498,7 +498,7 @@
     </div>
     <p id="jobs-empty" class="note" hidden data-i18n="jobs_empty">अभी कोई काम नहीं चला है।</p>
     <h3 data-i18n="schedules_title">समय पर चलने वाले काम (Schedules)</h3>
-    <ul id="schedules-list" class="file-list" aria-live="polite"></ul>
+    <ul id="schedules-list" class="file-list"></ul>
     <p id="schedules-empty" class="note" hidden data-i18n="schedules_empty">कोई schedule नहीं है।</p>
   </section>
 
@@ -529,7 +529,7 @@
       <label for="report-time" data-i18n="report_time">समय (जैसे सुबह 08:00)</label>
       <input id="report-time" name="report_time" type="time" value="08:00">
       <label for="report-retention" data-i18n="report_retention">कितनी रिपोर्ट रखो (1–100)</label>
-      <input id="report-retention" name="report_retention" type="number" min="1" max="100" step="1" value="30">
+      <input id="report-retention" name="report_retention" type="number" inputmode="numeric" min="1" max="100" step="1" value="30">
       <p class="note" data-i18n="report_retention_note">इससे ज़्यादा पुरानी रिपोर्ट अपने-आप मिट जाएँगी।</p>
       <label class="check" for="report-deliver">
         <input id="report-deliver" name="report_deliver" type="checkbox">
@@ -551,7 +551,7 @@
       <p class="note" id="report-skipped" hidden></p>
       <details id="report-text-details">
         <summary data-i18n="report_text_label">पूरी रिपोर्ट (Hindi text)</summary>
-        <pre id="report-latest" aria-live="polite"></pre>
+        <pre id="report-latest"></pre>
       </details>
       <p class="note" id="report-none" hidden data-i18n="report_none">अभी कोई रिपोर्ट नहीं बनी है।</p>
       <div class="row-actions">
@@ -620,7 +620,7 @@
 
     <h3 data-i18n="webhooks_list_title">तुम्हारे webhook</h3>
     <p class="note" id="webhooks-counts" aria-live="polite"></p>
-    <ul id="webhooks-list" class="file-list" aria-live="polite"></ul>
+    <ul id="webhooks-list" class="file-list"></ul>
     <p id="webhooks-empty" class="note" hidden data-i18n="webhooks_empty">अभी कोई webhook नहीं है। ऊपर पहला बनाओ — जब तक कोई webhook नहीं, बाहर कोई call नहीं जाती।</p>
   </section>
 
@@ -708,7 +708,7 @@
       <label for="mfa-regen-password" data-i18n="mfa_password">तुम्हारा password</label>
       <input id="mfa-regen-password" name="mfa_regen_password" type="password" autocomplete="current-password" required>
       <label for="mfa-regen-code" data-i18n="mfa_code">Authenticator का code</label>
-      <input id="mfa-regen-code" name="mfa_regen_code" type="text" autocomplete="one-time-code" spellcheck="false" required>
+      <input id="mfa-regen-code" name="mfa_regen_code" type="text" autocomplete="one-time-code" inputmode="numeric" spellcheck="false" required>
       <button type="submit" class="btn primary" id="mfa-regen-submit" data-i18n="mfa_regen_btn">नए recovery codes बनाओ</button>
     </form>
 
@@ -718,7 +718,7 @@
       <label for="mfa-disable-password" data-i18n="mfa_password">तुम्हारा password</label>
       <input id="mfa-disable-password" name="mfa_disable_password" type="password" autocomplete="current-password" required>
       <label for="mfa-disable-code" data-i18n="mfa_code">Authenticator का code</label>
-      <input id="mfa-disable-code" name="mfa_disable_code" type="text" autocomplete="one-time-code" spellcheck="false" required>
+      <input id="mfa-disable-code" name="mfa_disable_code" type="text" autocomplete="one-time-code" inputmode="numeric" spellcheck="false" required>
       <button type="submit" class="btn danger" id="mfa-disable-submit" data-i18n="mfa_disable_btn">MFA बंद करो</button>
     </form>
 

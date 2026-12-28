@@ -101,8 +101,10 @@ def _clean_header(value: str, what: str, max_len: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise EmailError(f"{what} khaali hai.")
     value = value.strip()
-    if len(value) > max_len or "\r" in value or "\n" in value \
-            or "\x00" in value:
+    # Fuzz round 5: other C0/C1/DEL controls in a header value
+    # forge log lines the same way CR/LF forge headers.
+    if len(value) > max_len or any(
+            ord(c) < 32 or 127 <= ord(c) <= 159 for c in value):
         raise EmailError(f"{what} sahi nahi hai.")
     return value
 
@@ -192,8 +194,10 @@ _TEMPLATES = {
 
 def render_template(name: str, *, app: str = "GharBase",
                     code: str = "", minutes: int = 10) -> tuple[str, str]:
-    if name not in _TEMPLATES:
-        raise EmailError(f"Template nahi mila: {name}")
+    # Fuzz round 5 (Task 317): an unhashable template name raised
+    # raw TypeError; unknown names refuse typed either way.
+    if not isinstance(name, str) or name not in _TEMPLATES:
+        raise EmailError(f"Template nahi mila: {name!r:.80}")
     subject, body = _TEMPLATES[name]
     app = _clean_header(app, "App naam", 80)
     return (subject.format(app=app, code=code, minutes=minutes),
@@ -206,7 +210,14 @@ def _build_message(*, sender: str, to: str, subject: str,
     msg["From"] = _validate_sender(sender)
     msg["To"] = _normalize_email(to)
     msg["Subject"] = _clean_header(subject, "Subject", MAX_SUBJECT_LENGTH)
-    if len(body.encode("utf-8")) > MAX_BODY_BYTES:
+    # Fuzz round 5: a lone-surrogate body crashed utf-8 encode raw.
+    if not isinstance(body, str):
+        raise EmailError("Message sahi nahi hai.")
+    try:
+        body_bytes = body.encode("utf-8")
+    except UnicodeEncodeError:
+        raise EmailError("Message sahi nahi hai.") from None
+    if len(body_bytes) > MAX_BODY_BYTES:
         raise EmailError("Message bahut bada hai.")
     msg.set_content(body)
     return msg

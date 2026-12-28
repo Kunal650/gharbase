@@ -70,6 +70,10 @@ NGO जैसे काम के लिए बना, और खुलेआम
 | [46-step-up-lockout.md](46-step-up-lockout.md) | Step-up guessing रोक — 10 कोशिश, बढ़ती रोक |
 | [47-quota-null.md](47-quota-null.md) | Quota में खाली खाने — NULL भी जगह लेता है |
 | [48-audit9-pardarshita.md](48-audit9-pardarshita.md) | नौवीं सुरक्षा जाँच (Audit9) — क्या मिला, क्या बाकी है |
+| [49-sdk-compile-ci.md](49-sdk-compile-ci.md) | SDK compile जाँच — Python/JS सिद्ध, Dart/Go/PHP/Ruby बाकी |
+| [50-accessibility.md](50-accessibility.md) | सबके लिए इस्तेमाल — क्या बना है, phone/screen-reader जाँच बाकी |
+| [51-pilot-sahamati.md](51-pilot-sahamati.md) | Pilot की सहमति — काग़ज़ पहले, संवेदनशील data नहीं |
+| [52-audit9-pardarshita.md](52-audit9-pardarshita.md) | नौवीं सुरक्षा जाँच (Audit9) — क्या मिला, क्या बाकी है |
 
 ## भाषा और ईमानदारी का नियम
 

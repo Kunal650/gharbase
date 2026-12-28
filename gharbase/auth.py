@@ -334,7 +334,9 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
         problems.append("Ye password bahut common hai, kuch alag rakho.")
     if any(word in lowered for word in _PROJECT_WORDS + ("password",)):
         problems.append("Password me project ka naam mat rakho.")
-    if email:
+    if isinstance(email, str) and email:
+        # Fuzz round 5 (Task 317): a non-string email crashed the
+        # policy check raw; it simply contributes no local-part.
         local = email.strip().lower().split("@", 1)[0]
         if local and len(local) >= 3 and local in lowered:
             problems.append("Password me apna email wala naam mat rakho.")
@@ -392,9 +394,31 @@ def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
 
     Returns the self-describing storage string from task05 section 3.2.
     """
+    # Fuzz round 5 (Task 317): absurd parameters / unencodable
+    # passwords raised raw TypeError/OverflowError/UnicodeEncode
+    # from scrypt; refuse with the typed policy error instead.
+    # Bounds mirror _parse_stored_hash so a hash we mint is a hash
+    # verify_password will accept.
+    if not isinstance(password, str) or not password \
+            or len(password) > MAX_PASSWORD_LENGTH:
+        raise PasswordPolicyError(
+            ["Password khaali nahi ho sakta."])
+    try:
+        password_bytes = password.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PasswordPolicyError(
+            ["Password sahi nahi hai."]) from None
+    if any(isinstance(v, bool) or not isinstance(v, int)
+           for v in (n, r, p)) \
+            or not (2 <= n <= _SCRYPT_MAX_N and (n & (n - 1)) == 0) \
+            or not (1 <= r <= _SCRYPT_MAX_R) \
+            or not (1 <= p <= _SCRYPT_MAX_P) \
+            or n * r * p > _SCRYPT_MAX_WORK:
+        raise PasswordPolicyError(
+            ["Password hashing parameters galat hain."])
     salt = secrets.token_bytes(SALT_BYTES)
     derived = hashlib.scrypt(
-        password.encode("utf-8"),
+        password_bytes,
         salt=salt, n=n, r=r, p=p, dklen=SCRYPT_DKLEN, maxmem=SCRYPT_MAXMEM,
     )
     return f"scrypt$n={n},r={r},p={p}${_b64encode(salt)}${_b64encode(derived)}"

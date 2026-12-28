@@ -239,6 +239,13 @@ def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
 
 
 def _check_password_strength(password: str) -> None:
+    # Fuzz round 5 (Task 317): a lone-surrogate password passed
+    # strength, then crashed scrypt's utf-8 encode raw on encrypt.
+    if isinstance(password, str):
+        try:
+            password.encode("utf-8")
+        except UnicodeEncodeError:
+            raise EncryptedBackupError(_HI_WEAK) from None
     if not isinstance(password, str) \
             or len(password.strip()) < MIN_PASSWORD_CHARS \
             or len(set(password.strip())) < 4 \

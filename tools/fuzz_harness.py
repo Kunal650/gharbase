@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seeded fuzzing harness (Wave 17 Task 135; round 2 Wave 28
-Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294)
+Task 223; round 3 Wave 33 Task 263; round 4 Wave 37 Task 294;
+round 5 Wave 40 Task 317)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -516,6 +517,76 @@ SEEDS: dict[str, list[bytes]] = {
         b"a" * 200,
         b"bad id!",
         b"",
+    ],
+
+    "config_load": [
+        b'{"host":"127.0.0.1","port":8765,"secret":"fuzz-secret-abcdefgh-12345678","debug":false}',
+        b'{"host":"0.0.0.0","port":8765,"secret":"fuzz-secret-abcdefgh-12345678","debug":true}',
+        b'{"host":"localhost","port":0,"secret":"short"}',
+        b'{"host":"exam ple.com","port":70000}',
+        b'{"host":123,"port":"8765","debug":"yes"}',
+        b'{"request_timeout_seconds":1e999}',
+        b'{"request_timeout_seconds":"inf"}',
+        b'{"max_body_bytes":-1,"max_header_bytes":0}',
+        b'{"secret":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}',
+        b'[1,2,3]',
+        b'{"host":"\\u007f.example.com"}',
+        b'{"host":"exam\\u200bple.com"}',
+        b'',
+        b'not json',
+    ],
+    "webhook_sign": [
+        b'{"event":"row.created","id":1}',
+        b'{"note":"kitab dukaan"}',
+        b'',
+        b'x' * 5000,
+        b'{"n":1e999}',
+    ],
+    "hooks_dispatch": [
+        b"notes|row.created|{\"id\":1}",
+        b"notes|row.deleted|{\"id\":2,\"title\":\"kitab\"}",
+        b"Bad Table|row.created|{}",
+        b"notes|row.exploded|{}",
+        b"notes|row.created|not-json",
+        b"|row.created|{}",
+        b"",
+    ],
+    "enc_backup": [
+        b"GBENC1\n",
+        b"GBENC1\n\x00\x00\x00\x02{}",
+        b"GBENC1\n\xff\xff\xff\xff",
+        b"not a backup",
+        b"",
+    ],
+    "restore_path": [
+        b"data/gharbase.db",
+        b"config.json",
+        b"CONFIG.JSON",
+        b"./email.db",
+        b"outbox/x.eml",
+        b"backups/old.zip",
+        b"storage/tmp/x.bin",
+        b"../escape.txt",
+        b"/abs/path.txt",
+        b"C:/evil.txt",
+        b"a//b.txt",
+        b"a/./b.txt",
+        b"CON.txt",
+        b"notes/kitaab.txt",
+        "notes/किताब.txt".encode(),
+        b"a/b\nc.txt",
+        b"",
+    ],
+    "password_hash": [
+        b"lambi sahi passphrase line hai",
+        b"password123",
+        b"GharBase12345!",
+        b"aaaaaaaaaaaaaaaa",
+        b"qwerty123456",
+        b"kitab-dukaan-mohalla-2026",
+        b"short",
+        b"",
+        b"x" * 500,
     ],
 
 }
@@ -1538,6 +1609,282 @@ def _target_identity(data: bytes) -> str:
     return "owner-ok" if owner else "owner-refused"
 
 
+
+def _target_config(data: bytes, tmpdir: Path) -> str:
+    from gharbase.config import (ConfigError, PublicBindRefused,
+                                 is_loopback_host,
+                                 load_or_create_config, validate_bind)
+    # Non-string hosts are non-loopback (safe side), never a crash.
+    for bad_host in (None, 123, b"127.0.0.1", ["localhost"]):
+        if is_loopback_host(bad_host):
+            raise Crash(f"non-string host called loopback: {bad_host!r}")
+    cfg_file = tmpdir / "config.json"
+    cfg_file.write_bytes(data[:65536])
+    # Absurd overrides must refuse typed, like absurd file values.
+    overrides = [{}, {"host": 123}, {"port": "8765"},
+                 {"port": 10 ** 400}, {"host": "a\x7fb"},
+                 {"host": "exam\u200bple.com"}, {"port": -1}]
+    override = overrides[data[0] % len(overrides)] \
+        if data and data[0] % 3 == 1 else {}
+    try:
+        config = load_or_create_config(tmpdir, **override)
+    except ConfigError:
+        return "config-refused"
+    if not (0 <= config.port <= 65535):
+        raise Crash(f"loaded port out of range: {config.port}")
+    if not (1 <= config.max_body_bytes <= 256 * 1024 * 1024
+            and 1 <= config.max_header_bytes <= 1024 * 1024
+            and 0 < config.request_timeout_seconds <= 3600):
+        raise Crash("loaded limits out of contract")
+    if any(ord(c) < 33 or 127 <= ord(c) <= 159
+           or c in "\u200b\u200c\u200d\ufeff\u202a\u202b\u202c\u202d\u202e"
+           for c in config.host):
+        raise Crash(f"loaded host has controls: {config.host!r}")
+    if config.secret and config.secret in repr(config):
+        raise Crash("config repr leaked the secret")
+    # Bind gate: loopback always passes; non-loopback needs a strong
+    # admin and debug off, whatever the file claimed.
+    if is_loopback_host(config.host):
+        validate_bind(config)
+    else:
+        try:
+            validate_bind(config, has_strong_admin=False)
+        except PublicBindRefused:
+            pass
+        else:
+            raise Crash("non-loopback bind allowed without admin")
+        if config.debug:
+            try:
+                validate_bind(config, has_strong_admin=True)
+            except PublicBindRefused:
+                pass
+            else:
+                raise Crash("debug non-loopback bind allowed")
+    return "config-loaded"
+
+
+def _target_webhook_sign(data: bytes) -> str:
+    from gharbase.webhooks import (WebhookError, _json_safe,
+                                   _secret_display, sign_payload,
+                                   verify_signature)
+    secret = _secret_display(bytes(range(32)))
+    timestamps = [1700000000, 0, -1, 10 ** 30, 10 ** 5000,
+                  float("nan"), float("inf"), "1700000000", True,
+                  None, 1700000000.5]
+    ts = timestamps[data[0] % len(timestamps)] if data else 1700000000
+    try:
+        header = sign_payload(secret, data, ts)
+    except WebhookError:
+        header = None
+    if header is not None:
+        if not verify_signature(secret, data, header, now=ts):
+            raise Crash("fresh signature did not verify")
+        if verify_signature(secret, data + b"x", header, now=ts):
+            raise Crash("signature verified for tampered body")
+        tampered = header[:-1] + ("0" if header[-1] != "0" else "1")
+        if verify_signature(secret, data, tampered, now=ts):
+            raise Crash("tampered signature verified")
+    # Payload sanitiser: strict JSON out, whatever went in.
+    values = [{"n": float("nan")}, {10 ** 5000: "x"},
+              {"deep": {"a": [float("inf"), None, True]}},
+              [10 ** 5000], {"s": data[:100].decode(
+                  "utf-8", errors="replace")}]
+    value = values[data[1] % len(values)] if len(data) > 1 else values[0]
+    cleaned = _json_safe(value)
+    json.dumps(cleaned, allow_nan=False)  # must be strict JSON
+    return "signed" if header else "sign-refused"
+
+
+def _target_hooks(data: bytes, registry, counter, seen) -> str:
+    from gharbase.hooks import HookError
+    text = data.decode("utf-8", errors="replace")
+    parts = text.split("|")
+    table = parts[0].strip() if parts else ""
+    event = parts[1].strip() if len(parts) > 1 else "row.created"
+    try:
+        row = json.loads(parts[2]) if len(parts) > 2 else {"id": 1}
+    except ValueError:
+        row = {"id": 1, "raw": text[:100]}
+    if not isinstance(row, dict):
+        row = {"id": 1, "value": row}
+    depths = [None, 0, 1, -1, 0.9, True, "1", 10 ** 400]
+    depth = depths[data[0] % len(depths)] if data else None
+    before = len(seen)
+    results = registry.dispatch(table, event, row, actor="fuzz",
+                                depth=depth)  # must never raise
+    if not isinstance(results, list):
+        raise Crash("dispatch did not return a list")
+    for result in results:
+        json.dumps(result)  # results stay JSON-shaped, no row contents
+        if "raw" in json.dumps(result):
+            raise Crash("dispatch result leaked row contents")
+    if not registry.flush(5):
+        raise Crash("hook queue did not drain")
+    if depth not in (None, 0) and len(seen) != before:
+        raise Crash("hook ran at a recursion depth that must skip")
+    # Absurd registrations / flush timeouts refuse typed.
+    counter[0] += 1
+    timeouts = [5.0, 0.05, 31, float("nan"), float("inf"),
+                10 ** 400, "5", True, None]
+    timeout = timeouts[data[1] % len(timeouts)] if len(data) > 1 else 5.0
+    try:
+        registry.register(f"fuzz-{counter[0]}", lambda e: None,
+                          timeout=timeout)
+    except HookError:
+        pass
+    else:
+        registry.unregister(f"fuzz-{counter[0]}")
+        if timeout not in (5.0,):
+            raise Crash(f"absurd hook timeout accepted: {timeout!r}")
+    # flush accepts any finite 0..3600 wait (register's tighter
+    # 0.1..30 hook timeout is a different contract).
+    try:
+        registry.flush(timeout)
+    except HookError:
+        if isinstance(timeout, (int, float)) \
+                and not isinstance(timeout, bool) \
+                and 0 <= timeout <= 3600:
+            raise Crash(f"sane flush timeout refused: {timeout!r}")
+    else:
+        if not (isinstance(timeout, (int, float))
+                and not isinstance(timeout, bool)
+                and 0 <= timeout <= 3600):
+            raise Crash(f"absurd flush timeout accepted: {timeout!r}")
+    return "dispatched" if results else "no-match"
+
+
+def _target_enc_backup(data: bytes, tmpdir: Path, valid: bytes) -> str:
+    from gharbase.encrypted_backup import (EncryptedBackupError,
+                                           decrypt_backup_file)
+    # Mutate the valid file deterministically from the case bytes:
+    # flip/truncate at a case-chosen point (seeds are header shapes
+    # used as-is when they do not start with the magic).
+    if data.startswith(b"GBENC1") and len(data) < 64:
+        blob = bytearray(valid)
+        if data:
+            pos = data[0] % len(blob)
+            blob[pos] ^= 0xFF
+        if len(data) > 1 and data[1] % 3 == 0:
+            blob = blob[:data[1] % len(blob)]
+        payload = bytes(blob)
+    else:
+        payload = data
+    enc = tmpdir / "fuzz.gbenc"
+    out = tmpdir / "fuzz-out.zip"
+    enc.write_bytes(payload)
+    out.unlink(missing_ok=True)
+    passwords = ["sahi-password-123!", "galat-password-123!",
+                 "abcd1234\ud800xyz!long", "", None, 123]
+    password = passwords[data[2] % len(passwords)] \
+        if len(data) > 2 else passwords[0]
+    try:
+        decrypt_backup_file(enc, out, password)
+    except EncryptedBackupError:
+        if out.exists():
+            raise Crash("refused decrypt left an output file")
+        return "decrypt-refused"
+    if payload != valid or password != passwords[0]:
+        raise Crash("mutated encrypted backup decrypted")
+    return "decrypted"
+
+
+def _target_restore_path(data: bytes) -> str:
+    from gharbase.backup import (UnsafePathError, _check_safe_relpath,
+                                 fold_restore_path,
+                                 is_runtime_restore_path,
+                                 is_secret_restore_path)
+    text = data.decode("utf-8", errors="replace")
+    folded = fold_restore_path(text)
+    if fold_restore_path(folded) != folded:
+        raise Crash("fold_restore_path not idempotent")
+    for bad in (None, 123, 10 ** 5000, b"config.json"):
+        if is_secret_restore_path(bad) or is_runtime_restore_path(bad):
+            raise Crash(f"non-string path classified: {bad!r}")
+        fold_restore_path(bad)  # must not raise
+    # Secret/runtime spellings stay classified under case/dot/ADS
+    # aliasing (defence in depth behind verify's refusal).
+    for alias in ("CONFIG.JSON", "config.json.", "config.json:ads",
+                  "./config.json", "Backups/x.zip"):
+        if not is_secret_restore_path(alias):
+            raise Crash(f"secret alias not classified: {alias}")
+    for alias in ("EMAIL.DB", "./email.db", "OUTBOX/x.eml",
+                  "webhooks.db-wal"):
+        if not is_runtime_restore_path(alias):
+            raise Crash(f"runtime alias not classified: {alias}")
+    try:
+        accepted = _check_safe_relpath(text)
+    except UnsafePathError:
+        return "path-refused"
+    if accepted != text or text.startswith("/") or "\\" in text:
+        raise Crash(f"unsafe path accepted: {text!r}")
+    if any(part in ("..", ".", "") for part in text.split("/")):
+        raise Crash(f"non-canonical path accepted: {text!r}")
+    if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in text):
+        raise Crash(f"control chars in accepted path: {text!r}")
+    return "path-accepted"
+
+
+def _target_password(data: bytes) -> str:
+    from gharbase.auth import (PasswordPolicyError,
+                               check_password_policy,
+                               check_strong_password, hash_password,
+                               verify_password)
+    from gharbase.email_otp import EmailError, render_template
+    text = data.decode("utf-8", errors="replace")
+    emails = [None, "admin@example.com", 123, ["a@example.com"]]
+    email = emails[data[0] % len(emails)] if data else None
+    problems = check_password_policy(text, email=email)
+    strong = check_strong_password(text)
+    if not isinstance(problems, list) or not isinstance(strong, list):
+        raise Crash("password policy did not return a list")
+    if text in ("password123", "aaaaaaaaaaaaaaaa") and not problems:
+        raise Crash("weak password passed policy")
+    # Stored-hash parse/verify: mutated strings never verify, absurd
+    # parameters refuse before hashing.
+    # Weak test parameters (allow_weak_params) keep the parse/
+    # verify path exercised without production scrypt cost per case.
+    stored = ("scrypt$n=1024,r=8,p=1$"
+              "AAAAAAAAAAAAAAAAAAAAAA==$"
+              + "A" * 43 + "=")
+    if verify_password(text or "x", stored, allow_weak_params=True):
+        raise Crash("mutated stored hash verified")
+    for bad_stored in (text, "", None, 123,
+                       "scrypt$n=" + "9" * 5000 + ",r=8,p=1$AA$AA"):
+        if verify_password("kitab-dukaan-123", bad_stored):
+            raise Crash("bad stored hash verified")
+    # Hashing absurd parameters / unencodable passwords refuses
+    # typed (ValueError family), never a raw TypeError/Overflow.
+    params = [{"n": 16384}, {"n": 10 ** 30}, {"n": "16384"},
+              {"n": True}, {"r": 0}, {"p": -1}]
+    param = params[data[1] % len(params)] if len(data) > 1 \
+        else {"n": 16384}
+    passwords = ["kitab-dukaan-mohalla-2026", "abcd\ud800xyz-long",
+                 None, 123]
+    password = passwords[data[2] % len(passwords)] \
+        if len(data) > 2 else passwords[0]
+    try:
+        hashed = hash_password(password, **param)
+    except PasswordPolicyError:
+        hashed = None
+    if hashed is not None:
+        if param != {"n": 16384} or password != passwords[0]:
+            raise Crash("absurd hash parameters accepted")
+        if not verify_password(password, hashed):
+            raise Crash("fresh password hash did not verify")
+    # Email templates: unknown/non-string names refuse typed.
+    names = ["otp", "nope", ["otp"], None, 123]
+    name = names[data[3] % len(names)] if len(data) > 3 else "otp"
+    try:
+        subject, body = render_template(name, code="123456",
+                                        minutes=10)
+    except EmailError:
+        pass
+    else:
+        if name != "otp" or "123456" not in body:
+            raise Crash("template rendered out of contract")
+    return "policy-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -1685,6 +2032,43 @@ def _build_targets(names):
         targets["audit_redact"] = (_target_audit_redact, ())
     if "identity_canon" in names:
         targets["identity_canon"] = (_target_identity, ())
+
+    if "config_load" in names:
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-config-")
+        closers.append(tmp.cleanup)
+        targets["config_load"] = (
+            lambda data: _target_config(data, Path(tmp.name)), ())
+    if "webhook_sign" in names:
+        targets["webhook_sign"] = (_target_webhook_sign, ())
+    if "hooks_dispatch" in names:
+        from gharbase.hooks import HookRegistry
+        registry = HookRegistry()
+        seen = []
+        registry.register("fuzz-seen", lambda e: seen.append(e))
+        counter = [0]
+        targets["hooks_dispatch"] = (
+            lambda data: _target_hooks(data, registry, counter, seen),
+            ())
+    if "enc_backup" in names:
+        from gharbase.encrypted_backup import (EncryptedBackupError,
+                                               encrypt_backup_file)
+        tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-enc-")
+        closers.append(tmp.cleanup)
+        plain = Path(tmp.name) / "plain.zip"
+        plain.write_bytes(b"PK\x03\x04 fuzz plain backup kitab")
+        enc = Path(tmp.name) / "valid.gbenc"
+        try:
+            encrypt_backup_file(plain, enc, "sahi-password-123!")
+            valid = enc.read_bytes()
+        except EncryptedBackupError:
+            valid = b""  # no libsodium: every decrypt must refuse typed
+        targets["enc_backup"] = (
+            lambda data: _target_enc_backup(data, Path(tmp.name),
+                                            valid), ())
+    if "restore_path" in names:
+        targets["restore_path"] = (_target_restore_path, ())
+    if "password_hash" in names:
+        targets["password_hash"] = (_target_password, ())
     return targets, closers
 
 

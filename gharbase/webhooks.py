@@ -489,12 +489,18 @@ def _secret_bytes_from_display(display: str) -> Optional[bytes]:
 def sign_payload(secret_display: str, body: bytes, timestamp: int) -> str:
     """``t=<unix>,v1=<hex>`` header value for a raw JSON body."""
     raw = _secret_bytes_from_display(secret_display)
-    if raw is None or not isinstance(body, (bytes, bytearray)):
+    # Fuzz round 5 (Task 317): a NaN/inf/huge/string timestamp
+    # crashed int() raw (or signed a header verify would refuse).
+    # Only a real int in the shape verify_signature accepts.
+    if raw is None or not isinstance(body, (bytes, bytearray)) \
+            or isinstance(timestamp, bool) \
+            or not isinstance(timestamp, int) \
+            or not 0 <= timestamp < 10 ** 20:
         raise WebhookError("Signing secret sahi nahi hai.")
-    digest = hmac.new(raw, f"{int(timestamp)}.".encode("ascii")
+    digest = hmac.new(raw, f"{timestamp}.".encode("ascii")
                       + bytes(body),
                       hashlib.sha256).hexdigest()
-    return f"t={int(timestamp)},v1={digest}"
+    return f"t={timestamp},v1={digest}"
 
 
 
@@ -508,8 +514,26 @@ def _json_safe(value, _depth: int = 0):
         return None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and abs(value) > 10 ** 30:
+        # Fuzz round 5: a >4300-digit int crashed json.dumps on
+        # delivery; receivers cannot hold it exactly anyway.
+        try:
+            return str(value)[:64]
+        except ValueError:
+            return None
     if isinstance(value, dict):
-        return {str(k): _json_safe(v, _depth + 1)
+        # Fuzz round 5: str() of a >4300-digit int key crashed the
+        # sanitiser; such a key is not a column name, drop to a
+        # bounded placeholder instead of raising on delivery.
+        def _safe_key(k):
+            if isinstance(k, str):
+                return k
+            try:
+                return str(k)[:128]
+            except ValueError:
+                return "<key>"
+        return {_safe_key(k): _json_safe(v, _depth + 1)
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(v, _depth + 1) for v in value]

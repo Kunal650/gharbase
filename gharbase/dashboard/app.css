@@ -30,7 +30,9 @@ body {
 .skip:focus { left: 0; }
 a { color: var(--accent); text-underline-offset: .15em; }
 /* Task 70: plain in-text links get a >=24px tall target (WCAG 2.5.8). */
-.note a, .view > p > a { display: inline-block; padding: .35rem 0; }
+.note a, .view > p > a, .board-links a, .board-raw-links a {
+  display: inline-block; padding: .35rem 0;
+}
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .topbar {
@@ -81,7 +83,7 @@ h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
 .note { color: var(--muted); margin: 0; }
 .grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .status { display: flex; gap: .9rem; align-items: center; }
-.status h2, .status p { margin: 0; }
+.status h3, .status p { margin: 0; }
 .status p { color: var(--muted); }
 .dot { flex: none; width: 1rem; height: 1rem; border-radius: 50%; background: var(--unknown); }
 .dot.ok { background: var(--ok); }
@@ -288,3 +290,21 @@ footer p { color: var(--muted); margin: 0; }
 .quota-line { display: grid; gap: .3rem; }
 .quota-line p { margin: 0; }
 .quota-list { margin: 0; padding-left: 1.2rem; display: grid; gap: .2rem; }
+
+/* Task 319: step-up secret dialog layout. Before this the dialog had
+   no CSS at all: buttons sat against the input (browser QA noted the
+   overlap) and a long Hindi prompt could push it past a phone edge. */
+.secret-dialog {
+  border: 1px solid var(--border-strong); border-radius: 1rem;
+  background: var(--card); color: var(--ink);
+  padding: 1.1rem; width: min(92vw, 24rem);
+}
+.secret-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.secret-dialog form { display: grid; gap: .7rem; }
+.secret-dialog label { font-weight: 600; }
+.secret-dialog .row-actions { justify-content: flex-end; }
+/* Task 319: <summary> is a control; give it a real target height. */
+summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
+@media (forced-colors: active) {
+  .secret-dialog { border: 1px solid ButtonText; }
+}

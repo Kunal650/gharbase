@@ -49,7 +49,7 @@ var STRINGS = {
     "remove_column": "हटाओ", "open_table": "खोलो", "columns_count": "columns",
     "back_tables": "← सभी तालिकाएँ", "rows_empty": "इस तालिका में अभी कोई row नहीं है।",
     "add_row_title": "नई row जोड़ो", "edit_row_title": "Row बदलो",
-    "save_row": "Row सहेजो", "cancel_edit": "बदलाव रद्द करो",
+    "save_row": "Row सहेजो", "cancel_edit": "बदलाव रद्द करो", "confirm_ok": "ठीक है, आगे बढ़ो",
     "edit": "बदलो", "delete": "मिटाओ", "actions": "काम",
     "confirm_delete_row": "ये row हमेशा के लिए मिट जाएगी। पक्का?",
     "force_delete": "ज़बरदस्ती मिटाओ",
@@ -478,7 +478,7 @@ var STRINGS = {
     "remove_column": "Hatao", "open_table": "Kholo", "columns_count": "columns",
     "back_tables": "← Saari tables", "rows_empty": "Is table me abhi koi row nahi hai.",
     "add_row_title": "Nayi row jodo", "edit_row_title": "Row badlo",
-    "save_row": "Row save karo", "cancel_edit": "Badlav radd karo",
+    "save_row": "Row save karo", "cancel_edit": "Badlav radd karo", "confirm_ok": "Theek hai, aage badho",
     "edit": "Badlo", "delete": "Mitao", "actions": "Kaam",
     "confirm_delete_row": "Ye row hamesha ke liye mit jayegi. Pakka?",
     "force_delete": "Zabardasti mitao",
@@ -907,7 +907,7 @@ var STRINGS = {
     "remove_column": "Remove", "open_table": "Open", "columns_count": "columns",
     "back_tables": "← All tables", "rows_empty": "This table has no rows yet.",
     "add_row_title": "Add a new row", "edit_row_title": "Edit row",
-    "save_row": "Save row", "cancel_edit": "Cancel edit",
+    "save_row": "Save row", "cancel_edit": "Cancel edit", "confirm_ok": "OK, continue",
     "edit": "Edit", "delete": "Delete", "actions": "Actions",
     "confirm_delete_row": "This row will be deleted forever. Sure?",
     "force_delete": "Force delete",
@@ -1340,8 +1340,23 @@ function showError(message) {
 function markInvalid(input) {
   if (!input) return;
   input.setAttribute("aria-invalid", "true");
+  /* Task 319: point the field at the error banner so a screen
+     reader reads the reason with the field, not only far away at
+     the top of the page. Any existing description is kept and
+     restored once the user starts fixing the field. */
+  var priorDescribedBy = input.getAttribute("aria-describedby");
+  var describedBy = (priorDescribedBy ? priorDescribedBy + " " : "")
+    + "error-box";
+  if (!/(^| )error-box( |$)/.test(priorDescribedBy || "")) {
+    input.setAttribute("aria-describedby", describedBy);
+  }
   input.addEventListener("input", function clearInvalid() {
     input.removeAttribute("aria-invalid");
+    if (priorDescribedBy) {
+      input.setAttribute("aria-describedby", priorDescribedBy);
+    } else {
+      input.removeAttribute("aria-describedby");
+    }
     input.removeEventListener("input", clearInvalid);
   });
   input.focus();
@@ -1438,6 +1453,7 @@ function applyLang(lang) {
   document.documentElement.lang =
     state.lang === "hi" ? "hi" : state.lang === "hinglish" ? "hi-Latn" : "en";
   el("rows-pagination").setAttribute("aria-label", t("pagination_label"));
+  el("board-progressbar").setAttribute("aria-label", t("board_progress"));
   try { localStorage.setItem("gb_lang", state.lang); } catch (e) { /* private mode */ }
   var nodes = document.querySelectorAll("[data-i18n]");
   for (var i = 0; i < nodes.length; i++) {
@@ -1609,6 +1625,9 @@ function renderBoard(data, fetchedAt) {
     Math.min(100, Math.max(0, pct)) + "%";
   el("board-progressbar").setAttribute(
     "aria-valuenow", String(Math.round(pct * 100) / 100));
+  el("board-progressbar").setAttribute(
+    "aria-valuetext", pct.toFixed(2) + "% (" + data.tasks_passed
+      + " / " + data.tasks_total + ")");
   src.textContent = t("board_generated") + " " + t("board_source") +
     ": ledger.jsonl (" + data.ledger_entries + ", head " +
     String(data.ledger_head || "none") + ") + open-books.jsonl (" +
@@ -1631,6 +1650,9 @@ function renderBoard(data, fetchedAt) {
       var cpct = row.budget > 0 ? 100 * row.passed / row.budget : 0;
       bar.setAttribute("aria-valuenow",
         String(Math.round(cpct * 100) / 100));
+      bar.setAttribute("aria-valuetext",
+        row.passed + " / " + row.budget + " ("
+        + (Math.round(cpct * 100) / 100) + "%)");
       var fill = make("span");
       fill.style.width = Math.min(100, Math.max(0, cpct)) + "%";
       bar.appendChild(fill);
@@ -2169,6 +2191,14 @@ function mdRender(container, text, doc, page, query) {
     } else if (block.type === "table") {
       node = doc.createElement("div");
       node.className = "table-wrap md-table-wrap";
+      /* Task 319: a wide rendered table scrolls sideways; make the
+         scroll region reachable and named for keyboard/SR users. */
+      node.setAttribute("tabindex", "0");
+      node.setAttribute("role", "region");
+      node.setAttribute("aria-label",
+        block.header.map(function (c) {
+          return String(c).replace(/[*`]/g, "");
+        }).join(", "));
       var table = doc.createElement("table");
       var thead = doc.createElement("thead");
       var hrow = doc.createElement("tr");
@@ -2474,6 +2504,7 @@ function quotaLine(label, used, cap, format) {
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", String(cap));
     bar.setAttribute("aria-valuenow", String(Math.min(used, cap)));
+    bar.setAttribute("aria-valuetext", text);
     var fill = make("span");
     fill.style.width = Math.min(100, 100 * used / cap) + "%";
     bar.appendChild(fill);
@@ -2989,8 +3020,12 @@ function buildReferencePicker(table, col) {
   var clearBtn = make("button", "btn ghost reference-clear",
     t("reference_clear"));
   clearBtn.type = "button";
+  clearBtn.setAttribute("aria-label",
+    t("reference_clear") + " — " + col.name);
   var status = make("p", "reference-status", t("reference_hint"));
+  status.id = "row-field-" + col.name + "-status";
   status.setAttribute("aria-live", "polite");
+  select.setAttribute("aria-describedby", status.id);
   var timer = null;
   search.addEventListener("input", function () {
     if (timer) window.clearTimeout(timer);
@@ -3174,6 +3209,8 @@ function renderCsvPreview(plan) {
     var select = make("select");
     select.id = "csv-map-" + idx;
     select.dataset.header = header;
+    select.setAttribute("aria-label",
+      t("csv_mapping_title") + ": " + header);
     var ignore = make("option", null, t("csv_ignore")); ignore.value = "";
     select.appendChild(ignore);
     (plan.columns || []).forEach(function (col) {
@@ -3315,7 +3352,7 @@ function renderFiles(files) {
     pvBtn.type = "button";
     pvBtn.setAttribute("aria-label", t("preview_btn") + ": " +
       (file.original_name || file.name || file.id || ""));
-    pvBtn.addEventListener("click", function () { showPreview(file); });
+    pvBtn.addEventListener("click", function () { showPreview(file, pvBtn); });
     item.appendChild(pvBtn);
     var dl = make("a", "btn ghost", t("download"));
     dl.href = "/api/v1/files/" + encodeURIComponent(file.id);
@@ -3338,7 +3375,11 @@ function renderFiles(files) {
 }
 /* Task 94: header-only preview. Every server value lands via
    textContent; the image itself loads from the jailed inline route. */
-function showPreview(file) {
+var previewOpener = null;
+function showPreview(file, opener) {
+  /* Task 319: remember the opener so closing the preview returns
+     focus there instead of dropping it to <body>. */
+  previewOpener = opener || null;
   var panel = el("file-preview"), body = el("file-preview-body");
   panel.hidden = false; clear(body);
   body.appendChild(make("p", "note", t("preview_loading")));
@@ -3366,7 +3407,7 @@ function showPreview(file) {
       if (p.kind === "image") {
         var img = make("img");
         img.src = "/api/v1/files/" + encodeURIComponent(file.id);
-        img.alt = p.original_name || "";
+        img.alt = t("preview_title") + ": " + (p.original_name || "");
         img.loading = "lazy";
         body.appendChild(img);
       }
@@ -3379,11 +3420,20 @@ function showPreview(file) {
       if (p.truncated) {
         body.appendChild(make("p", "note", t("preview_truncated")));
       }
-      el("file-preview-title").focus && panel.scrollIntoView();
+      /* Move focus to the preview heading: the panel appears below
+         the list, so without this a keyboard/SR user is left on the
+         button with no sign anything opened. */
+      el("file-preview-title").focus();
     }).catch(function (e) { panel.hidden = true; handleErr(e, true); });
 }
 el("file-preview-close").addEventListener("click", function () {
   el("file-preview").hidden = true;
+  if (previewOpener && document.contains(previewOpener)) {
+    previewOpener.focus();
+  } else {
+    el("files-title").focus();
+  }
+  previewOpener = null;
 });
 function loadFiles() {
   return api("GET", "/api/v1/files").then(function (data) {
@@ -3671,6 +3721,7 @@ function renderReportSchedule(sched, fillForm) {
     item.appendChild(make("span", null, label));
     var btn = make("button", "btn ghost", t("report_view"));
     btn.type = "button";
+    btn.setAttribute("aria-label", t("report_view") + ": " + label);
     if (state.reportViewing
         && state.reportViewing.filename === row.filename) {
       btn.setAttribute("aria-current", "true");
@@ -4345,30 +4396,50 @@ function clearAllSecrets() {
 /* Audit7 auth L3: masked step-up prompt (window.prompt shows the
    admin password in plaintext). Small dialog with type=password;
    resolves null on cancel/Escape. */
+var askSecretSeq = 0;
 function askSecret(label) {
   return new Promise(function (resolve) {
+    /* Task 319: the dialog itself needs an accessible name (the
+       visible prompt), the prompt is a real <label> for the input,
+       and closing must hand focus back to the control that opened
+       it -- removing the dialog otherwise drops focus to <body>
+       and a keyboard user loses their place on the page. */
+    var opener = document.activeElement;
+    askSecretSeq += 1;
+    var uid = "ask-secret-" + askSecretSeq;
     var dlg = document.createElement("dialog");
+    dlg.className = "secret-dialog";
+    dlg.setAttribute("aria-labelledby", uid + "-label");
     var form = document.createElement("form");
     form.method = "dialog";
-    var text = document.createElement("p"); text.textContent = label;
+    var text = document.createElement("label");
+    text.id = uid + "-label"; text.htmlFor = uid + "-input";
+    text.textContent = label;
     var input = document.createElement("input");
+    input.id = uid + "-input";
     input.type = "password"; input.autocomplete = "current-password";
     input.setAttribute("aria-label", label);
+    var actions = document.createElement("div");
+    actions.className = "row-actions";
     var ok = document.createElement("button");
     ok.type = "submit"; ok.className = "btn primary";
-    ok.textContent = "OK";
+    ok.textContent = t("confirm_ok");
     var cancel = document.createElement("button");
     cancel.type = "button"; cancel.className = "btn";
     cancel.textContent = t("cancel_edit");
+    actions.appendChild(ok); actions.appendChild(cancel);
     form.appendChild(text); form.appendChild(input);
-    form.appendChild(ok); form.appendChild(cancel);
+    form.appendChild(actions);
     dlg.appendChild(form); document.body.appendChild(dlg);
     var done = false;
     function finish(value) {
       if (done) return; done = true;
       input.value = "";
       if (dlg.open) dlg.close();
-      dlg.remove(); resolve(value);
+      dlg.remove();
+      if (opener && document.contains(opener)
+          && typeof opener.focus === "function") opener.focus();
+      resolve(value);
     }
     form.addEventListener("submit", function (event) {
       event.preventDefault(); finish(input.value || null);
@@ -4731,6 +4802,7 @@ function renderWebhooks(data) {
     }
     var panel = make("div");
     panel.hidden = true;
+    panel.id = "webhook-deliveries-" + hook.id;
     panel.setAttribute("aria-live", "polite");
     info.appendChild(panel);
     item.appendChild(info);
@@ -4781,15 +4853,23 @@ function renderWebhooks(data) {
           }).catch(function (e) { handleErr(e, true); });
         });
       }));
-    item.appendChild(webhookButton("webhook_deliveries", "btn ghost",
+    var deliveriesBtn = webhookButton("webhook_deliveries", "btn ghost",
       hook, function (btn) {
-        if (!panel.hidden) { panel.hidden = true; return; }
+        if (!panel.hidden) {
+          panel.hidden = true;
+          btn.setAttribute("aria-expanded", "false");
+          return;
+        }
         busy(btn, api("GET", base)).then(function (detail) {
           renderWebhookDeliveries(panel,
             (detail && detail.deliveries) || []);
           panel.hidden = false;
+          btn.setAttribute("aria-expanded", "true");
         }).catch(function (e) { handleErr(e, true); });
-      }));
+      });
+    deliveriesBtn.setAttribute("aria-expanded", "false");
+    deliveriesBtn.setAttribute("aria-controls", panel.id);
+    item.appendChild(deliveriesBtn);
     item.appendChild(webhookButton("webhook_rotate", "btn ghost", hook,
       function (btn) {
         if (!window.confirm(t("webhook_confirm_rotate"))) return;

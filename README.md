@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 245 / 10,000 (2.45%)
+Tasks passed: 251 / 10,000 (2.51%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-28 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -125,9 +125,12 @@ Also in this repo, each with its own tests:
   `sdk/php/`, `sdk/ruby/`) — zero-dependency clients. JS/Python are
   unit tested and live-conformance tested against this server
   (`sdk/conformance/`, including API-key auth); Dart/Go/PHP/Ruby
-  wire shapes are conformance-proven against the real server, but
-  running those languages is still owed (no Dart/Go/PHP/Ruby
-  toolchain on the build machine). Browser-mode JS is
+  wire shapes are conformance-proven against the real server, and
+  CI now compiles and unit-tests all four SDKs on every push
+  (`.github/workflows/ci.yml`, Wave 40 Task 315) — the build
+  machine itself still has no Dart/Go/PHP/Ruby toolchain, so the
+  first green CI run is the compile proof, not a local claim.
+  Browser-mode JS is
   code-reviewed, not live-tested yet.
 - **Templates** (`templates/`) — twenty-six schemas (kirana dukaan,
   school, school attendance, NGO, NGO donor register, clinic
@@ -178,10 +181,14 @@ Also in this repo, each with its own tests:
 
 ## What is being built now (not yet passed)
 
-This tree is the Task 313 canonical merge v36 (Wave 40, uncounted
-routine merge): Wave 39 branches (Audit9 Lows fixed Tasks
-307-308, Audit9 final re-audit, pilot readiness milestone,
-Hindi guides 45-48, load v9) merged into the Task 305 merge v35,
+This tree is the Task 321 canonical merge v37 (Wave 41, uncounted
+routine merge): Wave 40 branches (SDK compile CI jobs Task 315 —
+CI-pending, not yet proven; browser QA8; fuzzing round 5;
+Hindi guides 49-52; accessibility audit fixes; load v10)
+merged into the Task 313 merge v36, which merged the Wave 39
+branches (Audit9 Lows fixed Tasks 307-308, Audit9 final re-audit,
+pilot readiness milestone, Hindi guides 45-48, load v9) into
+the Task 305 merge v35,
 which merged the Wave 38 branches (Audit9 Mediums fixed Tasks
 299-301; 4-template batch to 58 templates; Padding
 Audit 3 with 8 de-counts) into the Task 297 merge v34,
@@ -230,13 +237,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(245/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
+(251/10,000 after the Task 120 + Task 224 + Task 304 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v35 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v36 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -451,6 +458,12 @@ python3 docs/hi/check_claims.py .               # forbidden-claims check (all do
 python3 sdk/conformance/run_conformance.py      # both SDKs vs live server
 (cd sdk/js && node --test)                      # JS SDK (Node 18+)
 (cd sdk/python && python3 -m unittest discover -s tests -v)
+# Dart/Go/PHP/Ruby SDKs (only on machines with those toolchains;
+# CI runs exactly these — see .github/workflows/ci.yml):
+(cd sdk/dart && dart pub get --offline && dart analyze && dart run test/gharbase_test.dart)
+(cd sdk/go && go vet ./... && go build ./... && go test ./...)
+(cd sdk/php && php tests/gharbase_test.php)
+(cd sdk/ruby && ruby -Ilib test/gharbase_test.rb)
 ```
 
 ## Money, honestly

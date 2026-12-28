@@ -83,6 +83,10 @@ class Config:
 
 
 def is_loopback_host(host: str) -> bool:
+    # Fuzz round 5 (Task 317): a non-string host is non-loopback
+    # (safe side), never an AttributeError on the bind path.
+    if not isinstance(host, str):
+        return False
     if host.lower() == "localhost":
         return True
     try:
@@ -171,7 +175,10 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
     if path.exists():
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, RecursionError) as exc:
+        # Fuzz round 5: invalid UTF-8 in config.json raised raw
+        # UnicodeDecodeError instead of ConfigError.
+        except (OSError, UnicodeDecodeError,
+                json.JSONDecodeError, RecursionError) as exc:
             raise ConfigError(
                 f"Config file padh nahi paya / cannot read {path}: {exc}. "
                 "File ko haath se theek karo; secret dobara nahi banaya gaya."
@@ -206,7 +213,10 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
                 isinstance(raw["request_timeout_seconds"], bool)
                 or not isinstance(raw["request_timeout_seconds"],
                                   (int, float))
-                or not math.isfinite(raw["request_timeout_seconds"])):
+                # Fuzz round 5: math.isfinite(10**400) raises
+                # OverflowError; range-check ints before isfinite.
+                or not (0 < raw["request_timeout_seconds"]
+                        <= MAX_REQUEST_TIMEOUT_SECONDS)):
             raise ConfigError(
                 "Config file kharab hai / corrupt: "
                 "request_timeout_seconds")
@@ -250,7 +260,12 @@ def _validate_config_values(config: Config) -> None:
     Applies to file values AND host/port overrides alike, so a bad
     override cannot smuggle what a bad file cannot."""
     if not isinstance(config.host, str) or not config.host.strip() \
-            or any(c.isspace() or ord(c) < 32 or c in "/\\"
+            or any(c.isspace() or ord(c) < 32
+                   # Fuzz round 5: DEL/C1 controls and zero-width /
+                   # bidi spoofing chars are not a host either.
+                   or 127 <= ord(c) <= 159
+                   or c in "/\\\u200b\u200c\u200d\ufeff"
+                           "\u202a\u202b\u202c\u202d\u202e"
                    for c in config.host):
         raise ConfigError(f"Host galat hai / invalid host: {config.host!r}")
     if isinstance(config.port, bool) or not isinstance(config.port, int) \
@@ -270,7 +285,6 @@ def _validate_config_values(config: Config) -> None:
     timeout = config.request_timeout_seconds
     if isinstance(timeout, bool) \
             or not isinstance(timeout, (int, float)) \
-            or not math.isfinite(timeout) \
             or not (0 < timeout <= MAX_REQUEST_TIMEOUT_SECONDS):
         raise ConfigError(
             "Limits galat hain / invalid request_timeout_seconds "

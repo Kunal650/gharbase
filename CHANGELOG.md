@@ -22,6 +22,101 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 40 — Load v10 milestone (Task 320, 2026-12-28)
+
+### Changed
+- Load v10 on canonical v35 (`tools/load-v10/`): 1,555 phased
+  requests per run (full + repeat), 0 errors, zero 5xx;
+  search/quota totals exact; step-up lockout milestone shape
+  proven under load (50 concurrent wrong guesses admit exactly
+  10 x 401 + 40 x 429, correct password locked with
+  Retry-After, session and login unaffected).
+  Shared-VM absolutes are not quotable.
+
+## Wave 40 — Accessibility audit (Task 319, 2026-12-28)
+
+### Fixed
+- Dashboard accessibility audit on canonical v35. The masked
+  step-up dialog now has an accessible name (its visible prompt is
+  a real `<label>`), a localised OK button, layout CSS (it had
+  none; buttons sat against the input and a long prompt could
+  overflow a phone), and focus returns to the opening control on
+  submit/cancel/Escape instead of dropping to `<body>`. Whole-list
+  live regions (API keys, schedules, webhooks), the full report
+  `<pre>`, and the duplicate bottom ledger pager no longer
+  announce entire re-renders; action results still announce via
+  the flash/error regions. Board/category/quota progress bars
+  carry `aria-valuetext` with the visible figures, and the board
+  bar label follows the chosen language. Context-less repeated
+  buttons (report history, reference clear, CSV mapping) are
+  named with their row/column/header; the webhook deliveries
+  toggle reports `aria-expanded`/`aria-controls`. File preview
+  moves focus to its heading and returns it on close; jobs and
+  rendered-ledger tables are keyboard-scrollable named regions;
+  validation errors associate the field with the error banner via
+  `aria-describedby`; board links and `<summary>` get real target
+  heights; numeric code/rate/retention fields get
+  `inputmode="numeric"`; the board heading precedes the status
+  card in reading order. Contrast was re-measured, including
+  pairs the Task 70 suite does not cover: all text pairs meet
+  WCAG AA 4.5:1 in both themes, so no palette change was needed.
+  Real phone and screen-reader testing is still owed; no
+  accessibility conformance claim is made.
+
+## Wave 40 — Hindi guides 49-52 (Task 318, 2026-12-28)
+
+### Added
+- Hindi guides 49-52: SDK compile CI status (Python/JS
+  proven, Dart/Go/PHP/Ruby compile still owed), accessibility
+  status (labels built, real phone/screen-reader owed), pilot
+  consent, and Audit9 transparency. Index rows added;
+  merge-pending wording synced at merge (Audit9 fully fixed
+  since v36, SDK compile CI jobs and accessibility fixes
+  canonical in this tree; compile still CI-pending).
+
+## Wave 40 — Fuzzing round 5 (Task 317, 2026-12-28)
+
+### Security
+- Fuzz round 5: six new seeded targets (config load/bind gate,
+  webhook signing + payload sanitiser, hooks dispatch,
+  encrypted-backup decrypt, restore-path classification,
+  password policy/hash). Two finding classes fixed: typed-error
+  leaks on absurd/non-string inputs (config invalid UTF-8 and
+  huge-int timeout, hook timeout float overflow, webhook
+  sign_payload NaN/inf/huge timestamp, _json_safe huge-int
+  keys/values, fold_restore_path huge int, encrypted-backup
+  surrogate password, password policy non-string email,
+  hash_password absurd scrypt parameters, email template
+  unhashable name / surrogate body) and alias/control
+  acceptance (config host DEL/C1/zero-width/bidi characters,
+  archive restore paths with C0/C1/DEL controls,
+  fold_restore_path non-idempotence for empty-folding segments,
+  email header non-CRLF controls).
+
+## Wave 40 — Browser QA8 (Task 316, 2026-12-28)
+
+### Changed
+- Browser QA8 (`tools/browser-qa/qa_browser8.py`, 30/30,
+  headless Chromium, measured on canonical v35): login-bounce
+  fix both halves, backup-schedule disable step-up, and the
+  step-up lockout (10 wrong attempts in place, 11th correct
+  password refused 429 with Retry-After, session alive).
+  No product bug found; real phone/screen-reader still owed.
+
+## Wave 40 — SDK compile CI milestone (Task 315, 2026-12-28)
+
+### Added
+- GitHub Actions jobs `sdk-dart`, `sdk-go`, `sdk-php`, `sdk-ruby`
+  in `.github/workflows/ci.yml`: Dart analyse + unit tests +
+  native compile of the example, Go vet/build/test, PHP lint +
+  unit tests, Ruby syntax check + minitest + gem build. All four
+  SDKs stay zero-dependency; no package download beyond the
+  toolchain setup actions, no secrets, read-only permissions.
+- Honest limit: the build machine has no Dart/Go/PHP/Ruby
+  toolchain, so these jobs were not run locally. Until their
+  first green CI run, Dart/Go/PHP/Ruby compile is CI-pending,
+  not proven; wire shapes remain conformance-proven as before.
+
 ## Wave 39 — load v9 (Task 312, 2026-12-28)
 
 ### Changed

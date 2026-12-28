@@ -1,116 +1,117 @@
-# Merge v36 notes — Task 313 (Wave 40, 2026-12-28, UNCOUNTED)
+# Merge v37 notes — Task 321 (Wave 41, 2026-12-28, UNCOUNTED)
 
-Canonical v36 built from canonical v35
-(`wave39/task305-merge-v35/repo`, board 239/10,000, Blocked: 1,
-Rejected: 17), merging Wave 39 branches 307 Audit9 Lows batch 1
-(auth+data), 308 Audit9 Lows batch 2 (platform), 309 Audit9 final
-re-audit, 310 pilot readiness milestone, 311 Hindi guides 45-48,
-312 load v9. Branch trees 307/308/310/311 were based on canonical
-v34; 312's repo copy was unmodified v34 (harness outside); 309 was
-a report only. Changed files 3-way merged vs the true v34 base.
-Routine merge, **uncounted** under the padding-audit rule.
-Nothing pushed by this task (boss pushes); repo is LIVE at
+Canonical v37 built from canonical v36
+(`wave40/task313-merge-v36/repo`, board 245/10,000, Blocked: 1,
+Rejected: 17), merging Wave 40 branches 315 SDK compile CI
+milestone, 316 browser QA8, 317 fuzzing round 5, 318 Hindi
+guides 49-52, 319 accessibility audit, 320 load v10. Branch
+trees 315/317/318/319 were based on canonical v35; 316 and 320
+repo copies were unmodified v35 (harnesses outside). Changed
+files 3-way merged vs the true v35 base. Routine merge,
+**uncounted** under the padding-audit rule. Nothing pushed by
+this task (boss pushes); repo is LIVE at
 https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2-v35 notes alongside.
+cost ₹0. v2-v36 notes alongside.
 
 ## Board (generated, not typed)
 
-**245 / 10,000 tasks passed (2.45%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 503 entries,
-head `c21bb202152a`. Wave 39 Tasks 307-312 appended
-ASSIGNED+PASS via `ledger.append_entry` from `WAVE39-REPORT.md`
-boss verdicts (239 + 6 = 245). Tasks 305 (merge v35) and 306
+**251 / 10,000 tasks passed (2.51%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 17** — ledger 515 entries,
+head `564266d33c63`. Wave 40 Tasks 315-320 appended
+ASSIGNED+PASS via `ledger.append_entry` from `WAVE40-REPORT.md`
+boss verdicts (245 + 6 = 251). Tasks 313 (merge v36) and 314
 (clean-clone) uncounted, no PASS entries. BOARD/LEDGER/
 OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Audit9 Lows batch 1 (307): auth L4-L8 (MFA completion mints
-  the session atomically with challenge consumption; enrolment
-  refuses future-window TOTP; step-up extended to any-user
-  deactivate/activate, webhook delete/rotate-secret/test and
-  audit export, dashboard masked prompts + all six SDK webhook
-  surfaces; login-failure audit actor anonymous with capped
-  appends; API-key verify checks owner exists/active) and data
-  L1-L5 (owner-scoped contains/search skip the global FTS probe,
-  aggregate filter scan budget 128 MiB with dedupe, inner-zip
-  image/PDF/text content validation under the scanned cap,
-  deep-path zip trie, startup orphan-file reconciliation).
-- Audit9 Lows batch 2 (308): platform L1-L8 (scanner + board
-  hex-of-key decode; backup hardlink-alias exclusion recorded
-  in the manifest, unsafe/colliding directories skipped and
-  recorded instead of failing the backup, corrupt DB is a clean
-  BackupError; offset-based SSE splitters; upload-from-path
-  10 MiB cap in Dart/Go/PHP/Ruby; JS timeoutMs overflow refused).
-  **Audit9 is now fully fixed in canonical (12 Mediums at v35,
-  18 Lows at v36).**
-- Audit9 final re-audit (309): merged as
-  `docs/audits/AUDIT9-FINAL-REAUDIT.md`, canonical v34 snapshot
-  kept historical (Mediums 12/12 branch-verified then; Lows
-  fixed in this tree).
-- Pilot readiness milestone (310): pilot pack synced from v15
-  wording to current truth, end-to-end rehearsal re-run
-  (doctor/demo/rehearsal PASS, pilot tests 11/11). Pilot still
-  not started; no outreach; users 0.
-- Hindi guides 45-48 (311): pilot status, step-up lockout,
-  quota NULL charges, Audit9 transparency; merge-pending
-  wording synced at merge (lockout/NULL canonical since v35,
-  Audit9 fully fixed, templates 58).
-- Load v9 (312): merged as `tools/load-v9/` (measured on v34:
-  1,535 phased requests x2, 0 errors, zero 5xx; pre-fix
-  step-up bucket shape recorded, superseded by Task 299).
-- CHANGELOG Wave 39 sections 307-312 unified; README/
-  LAUNCH-GATE/VERSIONING/SECURITY/release/contributing/FAQ
-  synced 239→245, Audit9 fully fixed stated honestly. No
-  check weakened.
+- SDK compile CI milestone (315): GitHub Actions jobs
+  `sdk-dart`, `sdk-go`, `sdk-php`, `sdk-ruby` added to
+  `.github/workflows/ci.yml` (Dart analyse + unit tests +
+  native example compile, Go vet/build/test, PHP lint + unit
+  tests, Ruby syntax + minitest + gem build; read-only
+  permissions, no secrets). **Compile is CI-pending, not
+  proven** — no Dart/Go/PHP/Ruby toolchain on this machine;
+  the first green CI run after boss push is the proof, and a
+  red SDK job would be fixed forward, never by weakening the
+  check. README verify block synced to the exact CI commands.
+- Browser QA8 (316): merged as `tools/browser-qa/qa_browser8.py`
+  + `REPORT-task316.md` (30/30 on canonical v35: login-bounce
+  fix both halves, backup-schedule disable step-up, step-up
+  lockout with 429 + Retry-After, session alive). Harness
+  hardcodes the v35 board count, like qa_browser6; not re-run
+  on v37.
+- Fuzzing round 5 (317): six new seeded targets (config
+  load/bind gate, webhook signing + payload sanitiser, hooks
+  dispatch, encrypted-backup decrypt, restore-path
+  classification, password policy/hash); two finding classes
+  fixed — typed-error leaks on absurd/non-string inputs and
+  alias/control acceptance (config host controls, archive
+  restore-path controls, fold non-idempotence, email header
+  controls). Control-char backup entry names now fail verify,
+  stated honestly.
+- Hindi guides 49-52 (318): SDK compile CI status,
+  accessibility status, pilot consent, Audit9 transparency;
+  merge-pending wording synced at merge (Audit9 fully fixed
+  since v36, CI jobs and accessibility fixes canonical here,
+  compile still CI-pending, real phone/screen-reader owed).
+- Accessibility audit (319): masked step-up dialog accessible
+  name/real label/localised OK/layout CSS/focus return;
+  whole-list live regions removed; progress-bar
+  `aria-valuetext` and language-following board label;
+  context-named repeated controls; file-preview focus;
+  keyboard-scrollable named table regions; validation
+  `aria-describedby`; target heights; `inputmode="numeric"`.
+  Contrast re-measured AA in both themes, palette unchanged.
+  No conformance claim; real phone/screen-reader still owed.
+- Load v10 (320): merged as `tools/load-v10/` (measured on
+  v35: 1,555 phased requests x2, 0 errors, zero 5xx;
+  step-up lockout shape exact under concurrent guessing).
+- CHANGELOG Wave 40 sections 315-320 unified; README/
+  LAUNCH-GATE/VERSIONING/release/contributing/FAQ synced
+  245→251. No check weakened.
 
 ## Conflicts and merge fixes
 
-- `gharbase/storage.py` (3 hunks): Task 300 (v35, zip inner
-  PDF/DOCX/XLSX scanned-cap charging) vs Task 307 (inner-zip
-  content validation charging every scanned entry before
-  decompression). Kept the 307 structure, which charges the
-  same cap for PDF/DOCX/XLSX/text/extensionless entries and
-  the magic head for images — the M5 bound survives inside
-  the L3 validation. Comment updated to M5/L3.
-- `docs/hi/41-step-up-vistar.md`: union of v35 schedule/API-key
-  step-up text and 307's extension text (merge-pending wording
-  dropped; canonical in this tree).
-- `CHANGELOG.md`: three Wave 39 prepends (307/308/310)
-  hand-unified with Wave 38 sections, 309/311/312 sections
-  added, stale branch/merge-pending wording synced.
-- Merge fix (no check weakened): `tests/test_audit9_data_task300.py`
-  zip-cap tests — the fake inner PDFs now carry a valid `%%EOF`
-  tail so Task 307's inner validation passes and the scanned
-  cap is what refuses, and the message assertion follows the
-  307 wording ("too much content"). The cap refusal itself is
-  unchanged and still asserted.
-- Artefacts cleaned (browser chrome profile/data/results/
-  screenshots, demo-data, `__pycache__`, ledger lock).
+- `docs/hi/README.md` (1 hunk): guide index rows 45-48 (v36)
+  vs 49-52 (Task 318, based on v35) — unioned in order.
+- `gharbase/auth.py`, `gharbase/backup.py`,
+  `gharbase/dashboard/app.js`, `README.md`: 3-way clean
+  (fuzz5 typed-error guards and a11y dashboard changes sit
+  beside the v36 Audit9-Low changes without overlap).
+- CHANGELOG: four Wave 40 prepends (315/317/318/319)
+  hand-unified with new 316/320 sections; stale
+  branch/merge-pending wording synced.
+- Artefacts cleaned (browser chrome profile/screenshots/
+  results, demo-data, `__pycache__`, ledger lock).
 
-## Suites — all run locally on the final tree
+## Suites — all run locally on the final tree, no red suite
 
-- App **1366/1366 OK** · dashboard static ALL PASSED ·
+- App **1393/1393 OK** · dashboard static ALL PASSED ·
   live QA **239/239**
 - Tools **134/134** · pilot **11/11** + demo PASS + rehearsal
   all segments PASS
 - Python SDK **52/52** · JS SDK **69 pass / 0 fail** ·
   conformance **Python 83/83, JS 82/82**
 - Dart **126/126** · Go **127/127** · PHP **129/129** ·
-  Ruby **120/120** (all compile owed, no toolchains)
-- Browser click-through re-run on v36: **35/35 + 44/44 + 34/34**
-  (`qa_browser.py`, `qa_browser2.py`, `qa_browser3.py`;
-  `qa_browser6.py` still hardcodes the v30 board and was not
-  re-run — its step-up sites are covered by QA7/Task 296)
-- Templates **ALL VALID (58)** · claims **0 forbidden in 241 docs**
+  Ruby **120/120** (conformance harnesses; compile CI-pending,
+  no toolchains locally)
+- Browser click-through re-run on v37: **35/35 + 44/44 +
+  34/34** (qa_browser/2/3; qa_browser8 hardcodes v35 board,
+  not re-run — its surface was measured on v35)
+- Templates **ALL VALID (58)** · claims **0 forbidden in
+  248 docs**
 - `generate_public --verify/--check` OK ·
   `build_public --verify/--check` OK · open-books ₹0/₹0/0 ·
   decisions 10 OK
-- Scanner clean incl. `--no-exemptions` · `node --check` OK
+- Scanner clean incl. `--no-exemptions` · `node --check` OK ·
+  CI workflow YAML parses, jobs exactly
+  `[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`
 
 ## Remaining blockers
 
 Launch gate not fully passed — IP India check, dedicated
 contact/conduct emails, phone/screen-reader, boss clean-clone
 of final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 17/24).
+(gate 17/24). Dart/Go/PHP/Ruby compile proof awaits the first
+green CI run of the new SDK jobs after boss push.

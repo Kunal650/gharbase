@@ -221,9 +221,12 @@ class HookRegistry:
                 if not isinstance(t, str) or not _TABLE_RE.match(t):
                     raise HookError(f"bad table name: {t!r}")
             tbl = frozenset(tables_list)
+        # Fuzz round 5 (Task 317): float(10**400) raised raw
+        # OverflowError; range-check without converting first
+        # (NaN fails every comparison, inf fails the ceiling).
         if (isinstance(timeout, bool)
                 or not isinstance(timeout, (int, float))
-                or not MIN_TIMEOUT_SECONDS <= float(timeout)
+                or not MIN_TIMEOUT_SECONDS <= timeout
                 <= MAX_TIMEOUT_SECONDS):
             raise HookError(
                 f"timeout must be {MIN_TIMEOUT_SECONDS}.."
@@ -394,7 +397,7 @@ class HookRegistry:
         # with NaN); inf/negative/non-number likewise refuse cleanly.
         if isinstance(timeout, bool) \
                 or not isinstance(timeout, (int, float)) \
-                or not math.isfinite(timeout) or timeout < 0:
+                or not 0 <= timeout <= 3600:
             raise HookError("flush timeout must be a finite number >= 0")
         deadline = time.monotonic() + timeout
         with self._flush_cond:

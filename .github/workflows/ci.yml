@@ -1,8 +1,15 @@
 # GharBase CI — Task 36 of 10,000 (Wave 5), extended at Task 41 + 49 + 55 merges.
 # Zero runtime dependencies (Python stdlib + vanilla JS), so there is no
 # install step and no secret is needed anywhere in this workflow.
-# Every command below is also listed in README "How to verify us" and was
-# run locally, in this order, before this file landed (see task report).
+# Every command in the `test` job is also listed in README "How to
+# verify us" and was run locally before this file landed.
+# The sdk-dart / sdk-go / sdk-php / sdk-ruby jobs (Wave 40, Task 315)
+# are the exception, honestly: the build machine has no Dart/Go/PHP/
+# Ruby toolchain, so those SDKs were conformance-proven on the wire
+# but never compiled. These jobs are the compile proof; until their
+# first green run, "compile-proven" must not be claimed anywhere.
+# All four SDKs are zero-dependency, so no package download is needed
+# beyond the toolchain setup actions themselves.
 name: CI
 
 on:
@@ -86,3 +93,112 @@ jobs:
 
       - name: Secret/PII scanner, launch-gate mode (no exemptions)
         run: git ls-files -z | xargs -0 python3 tools/scanner.py --no-exemptions
+
+  sdk-dart:
+    name: Dart SDK compile + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/dart
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up Dart (stable)
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve packages offline (zero dependencies by design)
+        run: dart pub get --offline
+
+      - name: Analyse (lib + example + test)
+        run: dart analyze
+
+      - name: Unit tests (zero-dependency runner, exit 1 on failure)
+        run: dart run test/gharbase_test.dart
+
+      - name: Compile the example to a native executable (codegen proof)
+        run: dart compile exe example/example.dart -o "$RUNNER_TEMP/gharbase-dart-example"
+
+  sdk-go:
+    name: Go SDK vet + build + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/go
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+          cache: false
+
+      - name: Vet (SDK + example)
+        run: go vet ./...
+
+      - name: Build (SDK + example)
+        run: go build ./...
+
+      - name: Unit tests (fake httptest server, zero dependencies)
+        run: go test ./...
+
+  sdk-php:
+    name: PHP SDK lint + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/php
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: json
+          coverage: none
+
+      - name: Lint every PHP file (src + example + tests)
+        run: |
+          for f in src/*.php example/*.php tests/*.php; do
+            php -l "$f"
+          done
+
+      - name: Unit tests (zero-dependency runner, exit 1 on failure)
+        run: php tests/gharbase_test.php
+
+  sdk-ruby:
+    name: Ruby SDK syntax + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/ruby
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@v4
+
+      - name: Set up Ruby 3.2
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+
+      - name: Syntax-check every Ruby file (lib + example + test + gemspec)
+        run: |
+          for f in lib/gharbase.rb lib/gharbase/*.rb example/*.rb test/*.rb gharbase.gemspec; do
+            ruby -c "$f"
+          done
+
+      - name: Unit tests (minitest + fake TCP server, zero gems)
+        run: ruby -Ilib test/gharbase_test.rb
+
+      - name: Build the gem (gemspec evaluates; nothing is published)
+        run: gem build gharbase.gemspec -o "$RUNNER_TEMP/gharbase.gem"

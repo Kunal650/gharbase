@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **245 / 10,000 tasks passed (2.45%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **251 / 10,000 tasks passed (2.51%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-28 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -270,6 +270,12 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | PASS | 2026-12-28 |
 | 311 | Docs writer | Hindi guides 45-48 | wave39/task311-docs/ | PASS | 2026-12-28 |
 | 312 | QA engineer | Load v9 | wave39/task312-load9/ | PASS | 2026-12-28 |
+| 315 | Platform engineer | SDK compile CI milestone | wave40/task315-sdk-ci/ | PASS | 2026-12-28 |
+| 316 | QA engineer | Browser QA8 new surface | wave40/task316-browser8/ | PASS | 2026-12-28 |
+| 317 | QA engineer | Fuzzing round 5 | wave40/task317-fuzz5/ | PASS | 2026-12-28 |
+| 318 | Docs writer | Hindi guides 49-52 | wave40/task318-docs/ | PASS | 2026-12-28 |
+| 319 | Platform engineer | Accessibility audit | wave40/task319-a11y/ | PASS | 2026-12-28 |
+| 320 | QA engineer | Load v10 milestone | wave40/task320-load10/ | PASS | 2026-12-28 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -1405,8 +1411,38 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000502` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000503` 2026-12-28 · attempt 1 · PASS
 
+### Task 315 — standing state: PASS
+
+- `L-000504` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000505` 2026-12-28 · attempt 1 · PASS
+
+### Task 316 — standing state: PASS
+
+- `L-000506` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000507` 2026-12-28 · attempt 1 · PASS
+
+### Task 317 — standing state: PASS
+
+- `L-000508` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000509` 2026-12-28 · attempt 1 · PASS
+
+### Task 318 — standing state: PASS
+
+- `L-000510` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000511` 2026-12-28 · attempt 1 · PASS
+
+### Task 319 — standing state: PASS
+
+- `L-000512` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000513` 2026-12-28 · attempt 1 · PASS
+
+### Task 320 — standing state: PASS
+
+- `L-000514` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000515` 2026-12-28 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (503 entries, head `c21bb202152a`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (515 entries, head `564266d33c63`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
