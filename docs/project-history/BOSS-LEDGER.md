@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **281 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **288 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -374,11 +374,20 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 359 | Docs writer | Hindi guide 69-72 | wave45/task359-docs/ | PASS (Hindi guides 69-72) | 2026-12-28 |
 | 360 | QA engineer | Browser QA11 | wave45/task360-browser11/ | PASS (browser QA11 32/32) | 2026-12-28 |
 | 361 | QA engineer | Load v14 milestone | wave45/task361-load14/ | PASS (load v14, zero 5xx) | 2026-12-28 |
-| 362 | Merge engineer | Merge v42 (UNCOUNTED) | wave46/task362-merge-v42/ | RUNNING | 2026-12-28 |
-| 363 | QA engineer | Clean-clone v42 (UNCOUNTED) | wave46/task363-clean-clone/ | RUNNING | 2026-12-28 |
-| 364 | Security engineer | Audit11 Lows batch | wave46/task364-lows/ | RUNNING | 2026-12-28 |
-| 365 | Docs writer | Hindi guide 73-76 | wave46/task365-docs/ | RUNNING | 2026-12-28 |
-| 366 | QA engineer | Browser QA12 | wave46/task366-browser12/ | RUNNING | 2026-12-28 |
-| 367 | QA engineer | Load v15 milestone | wave46/task367-load15/ | RUNNING | 2026-12-28 |
-| 368 | QA engineer | Fuzzing round 9 | wave46/task368-fuzz9/ | RUNNING | 2026-12-28 |
-| 369 | Template engineer | 4 templates batch11 | wave46/task369-templates/ | RUNNING | 2026-12-28 |
+| 362 | Merge engineer | Merge v42 (UNCOUNTED) | wave46/task362-merge-v42/ | DONE-UNCOUNTED (canonical v42 board 281) | 2026-12-28 |
+| 363 | QA engineer | Clean-clone v42 (UNCOUNTED) | wave46/task363-clean-clone/ | DONE-UNCOUNTED (v41 39/39, 19/19) | 2026-12-28 |
+| 364 | Security engineer | Audit11 Lows batch | wave46/task364-lows/ | PASS (Audit11 Lows 16/16) | 2026-12-28 |
+| 365 | Docs writer | Hindi guide 73-76 | wave46/task365-docs/ | PASS (Hindi guides 73-76) | 2026-12-28 |
+| 366 | QA engineer | Browser QA12 | wave46/task366-browser12/ | PASS (browser QA12 22/22) | 2026-12-28 |
+| 367 | QA engineer | Load v15 milestone | wave46/task367-load15/ | PASS (load v15, zero 5xx) | 2026-12-28 |
+| 368 | QA engineer | Fuzzing round 9 | wave46/task368-fuzz9/ | PASS (fuzz9, 2 fixed) | 2026-12-28 |
+| 369 | Template engineer | 4 templates batch11 | wave46/task369-templates/ | PASS (70 templates) | 2026-12-28 |
+| 370 | SDK engineer | Ruby IPv6 loopback CI fix | wave46/task370-ruby-fix/ | PASS (Ruby IPv6 loopback fix) | 2026-12-28 |
+| 371 | Merge engineer | Merge v43 (UNCOUNTED) | wave47/task371-merge-v43/ | RUNNING | 2026-12-28 |
+| 372 | QA engineer | Clean-clone v43 (UNCOUNTED) | wave47/task372-clean-clone/ | RUNNING | 2026-12-28 |
+| 373 | Auditor | Audit12 scope + run | wave47/task373-audit12/ | RUNNING | 2026-12-28 |
+| 374 | Docs writer | Hindi guide 77-80 | wave47/task374-docs/ | RUNNING | 2026-12-28 |
+| 375 | QA engineer | Browser QA13 | wave47/task375-browser13/ | RUNNING | 2026-12-28 |
+| 376 | QA engineer | Load v16 milestone | wave47/task376-load16/ | RUNNING | 2026-12-28 |
+| 377 | QA engineer | Fuzzing round 10 | wave47/task377-fuzz10/ | RUNNING | 2026-12-28 |
+| 378 | Template engineer | 4 templates batch12 | wave47/task378-templates/ | RUNNING | 2026-12-28 |

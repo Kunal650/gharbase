@@ -111,8 +111,9 @@ class L1ComparisonAndSortBudget(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.total(sort="-body",
                        filters=[("body", "gt", "b" * 1000)])
-        # Contains (5030) + comparison (335) share one budget.
-        ta.MAX_AGGREGATE_SCAN_BYTES = 5200
+        # Contains (5030 x 4 substring weight, Audit11 data-M2)
+        # + comparison (335) share one budget.
+        ta.MAX_AGGREGATE_SCAN_BYTES = 20300
         self.assertEqual(
             self.total(filters=[("body", "contains", "bbb")]), 5)
         with self.assertRaises(ValidationError):

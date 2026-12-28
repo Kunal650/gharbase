@@ -279,103 +279,177 @@ def _board_normalize(text: str) -> str:
     return _BOARD_INVISIBLE_RE.sub("", out)
 
 
-_B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-_B64_MIXED_RE = re.compile(r"[0-9+/]")
-_B64_WS_RE = re.compile(r"\s")
+_B64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]+")
+_HEX_CHUNK_RE = re.compile(r"[0-9a-fA-F]+")
+_B64URL_TRANSLATE = str.maketrans("-_", "+/")
+_PRINTABLE_SEGMENT_RE = re.compile(rb"[\x20-\x7e]{18,}")
+_NEWLINE_GAP_RE = re.compile(r"(?:[ \t]{0,16}\r?\n[ \t]{0,16})\Z")
+_QP_GAP_RE = re.compile(r"=\r?\n[ \t]{0,16}\Z")
+
+
+def _encoded_gap_kind(gap: str):
+    """Separator between encoded chunks, or None (Audit11 M1).
+
+    Wrapped/grouped encodings in the wild use whitespace, single
+    punctuation (hyphen/dot/comma/pipe/colon/semicolon/underscore,
+    optionally space-padded) or quoted-printable soft breaks
+    (``=\n``). Anything else (quotes, brackets, operators) breaks
+    the run, so code/prose structure is not squashed wholesale."""
+    if gap in (" ", "\t", "  ", "   ", "    "):
+        return "ws"
+    if _QP_GAP_RE.match(gap):
+        return "qp"
+    if _NEWLINE_GAP_RE.match(gap):
+        return "newline"
+    stripped = gap.strip(" ")
+    if stripped in ("-", ".", ",", "|", ":", ";", "_") \
+            and len(gap) <= len(stripped) + 2:
+        return stripped
+    return None
+
+
+def _encoded_runs(text: str, chunk_re, min_total: int,
+                  irregular_min: int):
+    """Squashed maximal runs of grouped/wrapped encoded chunks.
+
+    Two shapes (Audit11 M1): uniform chunk length (2..512, final
+    chunk possibly shorter) separated by any recognised separator
+    -- 16-col wrap, 8/3/2-char groups, hyphen/dot/comma/pipe
+    separators, colon-grouped hex, QP soft breaks -- and
+    irregular chunk lengths (each >= irregular_min) separated by
+    newlines only, the editor/mailer re-wrap shape. Linear in the
+    text length: one tokenisation pass, each chunk joined once
+    (Audit11 M2: the old all-sub-sequences candidate generation
+    was quadratic-ish on repeated equal chunks)."""
+    chunks = [(m.start(), m.end(), m.group(0))
+              for m in chunk_re.finditer(text)]
+    if not chunks:
+        return
+    start = 0
+    uniform_len = len(chunks[0][2])
+    uniform_strict = True
+    irregular_ok = uniform_len >= irregular_min
+
+    def squashed(first: int, last: int):
+        if last < first:
+            return None
+        joined = "".join(c[2] for c in chunks[first:last + 1])
+        return joined if len(joined) >= min_total else None
+
+    for i in range(1, len(chunks)):
+        gap = text[chunks[i - 1][1]:chunks[i][0]]
+        kind = _encoded_gap_kind(gap)
+        length = len(chunks[i][2])
+        can_uniform = uniform_strict and 2 <= uniform_len <= 512 \
+            and length <= uniform_len
+        can_irregular = irregular_ok and kind in ("newline", "qp") \
+            and irregular_min <= length <= 512
+        if kind is None or not (can_uniform or can_irregular):
+            run = squashed(start, i - 1)
+            if run is not None:
+                yield run
+            start = i
+            uniform_len = length
+            uniform_strict = True
+            irregular_ok = length >= irregular_min
+            continue
+        uniform_strict = uniform_strict and length == uniform_len
+        irregular_ok = irregular_ok and kind in ("newline", "qp") \
+            and length >= irregular_min
+        if length < uniform_len and not irregular_ok:
+            # Shorter final chunk of a uniform block: close here.
+            run = squashed(start, i)
+            if run is not None:
+                yield run
+            start = i + 1
+            if start < len(chunks):
+                uniform_len = len(chunks[start][2])
+                uniform_strict = True
+                irregular_ok = uniform_len >= irregular_min
+    if start < len(chunks):
+        run = squashed(start, len(chunks) - 1)
+        if run is not None:
+            yield run
 
 
 def _wrapped_base64_candidates(text: str):
-    """Squashed tokens from wrapped/grouped base64 (Audit10 M3).
-
-    The contiguous-token base64 pass misses a key pasted as
-    PEM/MIME-style wrapped lines (16/64 cols) or space-grouped
-    chunks (every 8 chars): whitespace splits it below the decode
-    gate. Wrapped/grouped base64 has a recognisable shape --
-    equal-length chunks separated by whitespace only, final chunk
-    possibly shorter/padded -- so collect maximal runs of that
-    shape and yield every sub-sequence squashing to 24..512
-    chars (a same-length prose word before the block must not
-    shift the decode). Candidates still face the printable-ASCII
-    + key-shape gate at decode time, and a candidate with no
-    digit/+//mixed-case (plain lowercase prose words) is skipped,
-    so ordinary text does not false-positive. Bounded: chunk
-    length 4..128, candidate <= 512 chars, <= 20000 candidates.
-    """
-    if len(text) < 27 or not _B64_WS_RE.search(text):
+    """Squashed wrapped/grouped base64 runs (Audit10 M3 shape,
+    widened Audit11 M1). Kept for callers/tests that want the
+    candidate tokens; detection uses _encoded_plain_segments,
+    which also covers every decode offset of each run."""
+    if len(text) < 27:
         return
-    starts: list[int] = []
-    ends: list[int] = []
-    chunks: list[str] = []
-    cores: list[int] = []
-    flags: list[int] = []  # 1 digit/+//, 2 upper, 4 lower
-    for m in _B64_CHUNK_RE.finditer(text):
-        chunk = m.group(0)
-        starts.append(m.start())
-        ends.append(m.end())
-        chunks.append(chunk)
-        pad = 2 if chunk.endswith("==") else \
-            1 if chunk.endswith("=") else 0
-        cores.append(len(chunk) - pad)
-        flag = 0
-        for c in chunk:
-            if c.isdigit() or c in "+/":
-                flag |= 1
-            elif c.isupper():
-                flag |= 2
-            elif c.islower():
-                flag |= 4
-            if flag == 7:
-                break
-        flags.append(flag)
-    runs: list[tuple[int, int]] = []
-    run_first = 0
-    run_len = cores[0] if cores else 0
-    in_run = bool(cores)
-    for i in range(1, len(chunks)):
-        joined = False
-        if in_run and not chunks[i - 1].endswith("=") \
-                and 4 <= run_len <= 128 and cores[i] <= run_len:
-            gap = text[ends[i - 1]:starts[i]]
-            if gap in (" ", "\n", "\r\n", "\t") or \
-                    (1 <= len(gap) <= 32 and gap.isspace()):
-                joined = True
-        if joined:
-            if cores[i] < run_len or chunks[i].endswith("="):
-                runs.append((run_first, i))
-                in_run = False
-            continue
-        if in_run:
-            runs.append((run_first, i - 1))
-        run_first = i
-        run_len = cores[i]
-        in_run = True
-    if in_run:
-        runs.append((run_first, len(chunks) - 1))
+    yield from _encoded_runs(text, _B64_CHUNK_RE, 24, 4)
+
+
+def _encoded_plain_segments(text: str):
+    """Printable decoded segments from grouped/wrapped encodings.
+
+    Yields (kind, plain) with kind "base64" or "hex". For each
+    squashed run, every decode offset is tried (4 for base64, 2
+    for hex): a key starting at any chunk boundary of any
+    sub-sequence appears in exactly one offset decode, so this
+    covers all sub-sequences in linear time instead of
+    materialising each one (Audit11 M2). Only printable-ASCII
+    segments of >= 18 chars are yielded -- the same gate the old
+    per-candidate printable check applied -- and callers still
+    require a key/PII shape inside the segment, so prose, hashes
+    and random encoded data do not false-positive. Base64 runs
+    are also tried on a base64url-translated copy (-_ -> +/) so
+    urlsafe alphabets decode; the original copy keeps hyphen as
+    a separator. Segments are deduped and windowed so repeated
+    tokens cannot multiply caller work."""
     seen: set[str] = set()
-    yielded = 0
-    for first, last in runs:
-        if last - first < 1 or not 4 <= cores[first] <= 128:
-            continue
-        for i in range(first, last + 1):
-            total = 0
-            flag = 0
-            for j in range(i, last + 1):
-                total += len(chunks[j])
-                flag |= flags[j]
-                if total > 512:
-                    break
-                if j == i or total < 24:
+    specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
+             ("hex", _HEX_CHUNK_RE, 40, 4, 2))
+    for kind, chunk_re, min_total, irregular_min, offsets in specs:
+        variants = (text, text.translate(_B64URL_TRANSLATE)) \
+            if kind == "base64" else (text,)
+        for variant in variants:
+            for squashed in _encoded_runs(
+                    variant, chunk_re, min_total, irregular_min):
+                if kind == "base64":
+                    if not (any(c.isdigit() or c in "+/"
+                                for c in squashed)
+                            or (any(c.isupper() for c in squashed)
+                                and any(c.islower()
+                                        for c in squashed))):
+                        continue  # plain lowercase prose words
+                elif not (any(c.isdigit() for c in squashed)
+                          and any(c.isalpha() for c in squashed)):
                     continue
-                if not (flag & 1 or flag & 6 == 6):
-                    continue
-                token = "".join(chunks[i:j + 1])
-                if token in seen:
-                    continue
-                seen.add(token)
-                yielded += 1
-                if yielded > 20000:
-                    return
-                yield token
+                for offset in range(offsets):
+                    token = squashed[offset:]
+                    try:
+                        if kind == "base64":
+                            if len(token) % 4 == 1:
+                                token = token[:-1]
+                            decoded = base64.b64decode(
+                                token + "=" * (-len(token) % 4),
+                                validate=True)
+                        else:
+                            if len(token) % 2:
+                                token = token[:-1]
+                            decoded = bytes.fromhex(token)
+                    except (binascii.Error, ValueError):
+                        continue
+                    for seg in _PRINTABLE_SEGMENT_RE.finditer(decoded):
+                        plain = seg.group(0).decode("ascii")
+                        # Window very long segments (overlap keeps
+                        # any key shape whole in some window).
+                        step = 3072
+                        starts = range(0, max(1, len(plain) - 1024),
+                                       step) if len(plain) > 4096 \
+                            else (0,)
+                        for at in starts:
+                            window = plain[at:at + 4096]
+                            digest = hashlib.sha256(
+                                window.encode()).hexdigest()
+                            if digest in seen:
+                                continue
+                            seen.add(digest)
+                            yield kind, window
+
 def _scan_shapes(text: str, filename: str, where: str) -> None:
     for shape in _SECRET_SHAPES:
         for m in shape.finditer(text):
@@ -412,43 +486,17 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
                         filename,
                         f"{where}: entry text matches a secret/PII "
                         "shape the tooling scanner blocks")
-    # Audit10 platform M3: wrapped/grouped base64 of a key shape
-    # -- mirror of the scanner pass, same printable+shape gate.
-    for token in _wrapped_base64_candidates(text):
-        if len(token) % 4 == 1:
-            continue
-        try:
-            plain = base64.b64decode(
-                token + "=" * (-len(token) % 4),
-                validate=True).decode("ascii")
-        except (binascii.Error, UnicodeDecodeError, ValueError):
-            continue
-        if plain.isprintable() and plain != text:
+    # Audit10 platform M3 + Audit11 platform M1: wrapped/grouped
+    # base64 and hex of a key shape -- mirror of the scanner
+    # pass, same printable-segment + shape gate.
+    for _kind, plain in _encoded_plain_segments(text):
+        if plain != text:
             for shape in _SECRET_SHAPES:
                 if shape.search(plain):
                     raise _corrupt(
                         filename,
                         f"{where}: entry text matches a secret/PII "
                         "shape the tooling scanner blocks")
-    # Audit9 platform L2: hex of a key shape, one level --
-    # mirror of the scanner pass, same printable+shape gate.
-    for m in re.finditer(
-            r"(?<![0-9A-Za-z])[0-9a-fA-F]{48,}(?![0-9A-Za-z])", text):
-        token = m.group(0)
-        if len(token) % 2:
-            continue
-        try:
-            plain = bytes.fromhex(token).decode("ascii")
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if plain.isprintable() and plain != text:
-            for shape in _SECRET_SHAPES:
-                if shape.search(plain):
-                    raise _corrupt(
-                        filename,
-                        f"{where}: entry text matches a secret/PII "
-                        "shape the tooling scanner blocks")
-
 
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
     def walk(value, filename=filename, where=where):

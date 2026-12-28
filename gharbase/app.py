@@ -2179,7 +2179,7 @@ class GharBaseApp:
             if owner:
                 self.bus.publish(f"table.{table}.owner.{owner}", data,
                                  event_type)
-        except RealtimeError:
+        except (RealtimeError, RecursionError):
             # Audit7 data-M5: a legal wide row (>64 KiB payload) was
             # silently dropped, leaving SSE subscribers stale with
             # no signal. Publish a redacted stub through the same
@@ -2195,7 +2195,7 @@ class GharBaseApp:
                 if owner:
                     self.bus.publish(
                         f"table.{table}.owner.{owner}", stub, event_type)
-            except RealtimeError:
+            except (RealtimeError, RecursionError):
                 log.warning("row event publish failed for table %s",
                             table)
         # Task 109: after-commit hooks, failure-isolated; dispatch
@@ -4097,33 +4097,56 @@ def _make_handler(app: GharBaseApp):
                     # so closing a table is never blocked. Invalid
                     # rule values fall through to set_permissions'
                     # own validation error, not a step-up prompt.
-                    _cur = app.tables.describe_table(name, actor)
                     def _wider(new_rule, cur_rule):
                         return (isinstance(new_rule, str)
                                 and new_rule in TABLE_RULES
                                 and cur_rule in TABLE_RULES
                                 and TABLE_RULES.index(new_rule)
                                 > TABLE_RULES.index(cur_rule))
-                    _widening = (
-                        _wider(body.get("read_rule"), _cur["read_rule"])
-                        or _wider(body.get("write_rule"),
-                                  _cur["write_rule"])
-                        or (body.get("owner_only") is False
-                            and _cur["owner_only"]))
-                    if _widening and actor.role == "admin":
-                        # Non-admin actors fall through to
-                        # set_permissions' 403, never a step-up
-                        # prompt their password cannot satisfy.
+                    # Audit11 auth-M1: judge + apply atomically.
+                    # Judging widening against rules read outside
+                    # the write lock let a session-only no-op PATCH
+                    # (judged against the old, wide rules) land
+                    # after a concurrent narrowing and silently
+                    # re-widen with no password. Now the current
+                    # rules are re-read and judged under the same
+                    # lock that applies the change; only the
+                    # password proof itself (scrypt) runs outside
+                    # the lock, and after proving, the loop
+                    # re-judges against whatever rules are current
+                    # then -- a narrowing that landed meanwhile
+                    # makes the retry a widening the proof covers,
+                    # while an unproved request can never slip
+                    # past a narrowing.
+                    _proved = False
+                    while True:
+                        with app._write_lock:
+                            _cur = app.tables.describe_table(
+                                name, actor)
+                            _widening = (
+                                _wider(body.get("read_rule"),
+                                       _cur["read_rule"])
+                                or _wider(body.get("write_rule"),
+                                          _cur["write_rule"])
+                                or (body.get("owner_only") is False
+                                    and _cur["owner_only"]))
+                            if not _widening or _proved \
+                                    or actor.role != "admin":
+                                # Non-admin actors fall through to
+                                # set_permissions' 403, never a
+                                # step-up prompt their password
+                                # cannot satisfy.
+                                desc = app.tables.set_permissions(
+                                    name, actor,
+                                    read_rule=body.get("read_rule"),
+                                    write_rule=body.get("write_rule"),
+                                    owner_only=body.get("owner_only"))
+                                break
                         self._require_step_up(
                             user, body, "permission.change",
                             target=f"table:{name}",
                             details={"widening": True})
-                    with app._write_lock:
-                        desc = app.tables.set_permissions(
-                            name, actor,
-                            read_rule=body.get("read_rule"),
-                            write_rule=body.get("write_rule"),
-                            owner_only=body.get("owner_only"))
+                        _proved = True
                     # Task 74 (audit M16): established SSE streams for
                     # this table end now; clients reconnect through
                     # the subscribe-time check under the new rules.

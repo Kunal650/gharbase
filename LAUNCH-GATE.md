@@ -199,7 +199,14 @@ branches (Audit11 0C/0H/7M/16L findings open, Hindi guides
 8, 4-template batch to 66 templates) into this canonical v41
 tree, appended Wave 44 PASS 348-353 (Tasks 346 and 347
 uncounted, no PASS entries), and synced ledger/board to
-275/10,000 with Blocked: 1. Audit11 findings are open here.
+275/10,000 with Blocked: 1. Audit11 findings were open there.
+Task 362 (Wave 46, uncounted routine merge) merged the Wave 45
+branches (Audit11 Medium fixes Tasks 356-357, Audit11 final
+re-audit, Hindi guides 69-72, browser QA11, load v14) into this
+canonical v42 tree, appended Wave 45 PASS 356-361 (Tasks 354
+and 355 uncounted, no PASS entries), and synced ledger/board to
+281/10,000 with Blocked: 1. Audit11 Mediums are fixed here;
+the 16 Lows are still open.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -288,7 +295,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (275/10,000, 0 users,
+- [x] Board block matches the ledger+books (281/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-28, synced at Task 354; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

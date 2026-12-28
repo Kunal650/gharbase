@@ -220,9 +220,17 @@ _OOXML_ACTIVE_FRAGMENTS = (
 # image/package, external workbook link) is refused.
 _OOXML_EXTERNAL_OK = ("/hyperlink",)
 _RELS_ENTRY_RE = re.compile(r"(^|/)_rels/[^/]+\.rels$")
-_REL_START_RE = re.compile(r"<Relationship\b", re.IGNORECASE)
+# Audit11 data-M1: a namespace-prefixed tag (<r:Relationship>,
+# valid XML for the relationships namespace, resolved by Word /
+# Excel parsers) evaded the unprefixed-only walk. The prefix is
+# optional in both the tag and attribute spellings; the
+# lookbehind keeps a longer attribute name ending in Type /
+# TargetMode from matching.
+_REL_START_RE = re.compile(
+    r"<(?:[\w.-]+:)?Relationship\b", re.IGNORECASE)
 _REL_ATTR_RE = re.compile(
-    r"""(Type|TargetMode)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+    r"""(?<![\w.-])(?:[\w.-]+:)?(Type|TargetMode)\s*=\s*["']([^"']*)["']""",
+    re.IGNORECASE)
 _MAX_RELS_BYTES = 256 * 1024
 # Audit9 data-M4: the old <Relationship\b[^>]*> findall was
 # quadratic on unclosed fragments (205 KB crafted .docx = 57 s).

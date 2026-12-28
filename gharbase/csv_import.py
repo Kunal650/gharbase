@@ -665,7 +665,7 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
             # Audit6 data-M1: bare json.loads accepts NaN/Infinity
             # (and 1e999 -> inf); stored, they poison every later
             # API response with invalid JSON. Reject all spellings.
-            return json.loads(
+            value = json.loads(
                 text,
                 parse_constant=lambda name: (_ for _ in ()).throw(
                     ValueError(f"non-standard JSON constant {name}")),
@@ -675,6 +675,27 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
                 f"{_shown(raw)} is not valid JSON for column {_shown(col_name)}.",
                 f"{_shown(raw)} column {_shown(col_name)} के लिए सही JSON "
                 f"नहीं है।") from None
+        # Audit11 data-M4: mirror the table API's JSON depth cap
+        # (MAX_JSON_DEPTH = 100 in table_api) so preview blesses
+        # exactly what import will accept. Iterative walk.
+        stack = [(value, 0)]
+        while stack:
+            item, depth = stack.pop()
+            if isinstance(item, dict):
+                if depth >= 100:
+                    break
+                stack.extend((v, depth + 1) for v in item.values())
+            elif isinstance(item, list):
+                if depth >= 100:
+                    break
+                stack.extend((v, depth + 1) for v in item)
+        else:
+            return value
+        raise _CellError(
+            f"{_shown(raw)} JSON nested too deep for column "
+            f"{_shown(col_name)} (max 100 levels).",
+            f"{_shown(raw)} column {_shown(col_name)} के लिए JSON "
+            "bahut gehra hai (max 100 levels)।")
     raise _CellError(f"Unknown column type {_shown(col_type)}.",
                      "Column का प्रकार समझ नहीं आया।")
 

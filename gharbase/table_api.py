@@ -114,6 +114,12 @@ OPERATORS = ("eq", "ne", "gt", "gte", "lt", "lte", "contains", "search",
 MAX_COLUMNS = 64
 MAX_TEXT_LEN = 10_000
 MAX_JSON_LEN = 65_536
+# Audit11 data-M4: a ~1 KB json value nested 500 deep inserted
+# fine, then crashed SSE publish (deepcopy / freeze recursion)
+# AFTER the write committed, skipping hooks/webhooks and
+# poisoning every later update/delete of that row. Cap nesting
+# at write time, well inside what deepcopy/serialisers tolerate.
+MAX_JSON_DEPTH = 100
 MAX_IN_ITEMS = 100
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
@@ -210,6 +216,17 @@ MAX_SUBSTRING_SCAN_ROWS = MAX_SEARCH_HI_ROWS
 # scan: a truncated search would lie about total.
 MAX_AGGREGATE_SCAN_BYTES = 128 * 1024 * 1024
 SEARCH_HI_FALLBACK_SCAN_WEIGHT = 32
+# Audit11 data-M2: contains/search charges under-counted the
+# real work 4x -- instr(lower(col), lower(?)) copies the whole
+# column per row (lower()), and list_rows evaluates the clause
+# twice (total count, then page). A 99 MB in-budget contains
+# took ~3.6 s. Substring visible/candidate charges therefore
+# weigh 4x their bytes; search_hi shadow verify (instr on
+# already-folded text, no lower copy, but still count+page)
+# weighs 2x. The fallback fold keeps its 32x weight (its own
+# 2 MiB byte budget already calibrated count+page folding).
+SUBSTRING_SCAN_WEIGHT = 4
+SHADOW_SCAN_WEIGHT = 2
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
 # order, scan the visible set just like substring filters do --
@@ -434,6 +451,26 @@ def _strict_json_loads(text: str) -> Any:
                       parse_float=_finite_float)
 
 
+def _json_depth_exceeded(value: Any) -> bool:
+    """True when a JSON-shaped value nests deeper than
+    MAX_JSON_DEPTH (Audit11 data-M4). Iterative walk: the check
+    itself must not recurse on the hostile shape it refuses.
+    Shared/cyclic containers cannot loop forever -- depth grows
+    on every descent, so a cycle trips the cap."""
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            if depth >= MAX_JSON_DEPTH:
+                return True
+            stack.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, (list, tuple)):
+            if depth >= MAX_JSON_DEPTH:
+                return True
+            stack.extend((v, depth + 1) for v in item)
+    return False
+
+
 def _coerce(col_type: str, value: Any, col_name: str) -> Any:
     """Validate a client value and return the SQLite-storable form."""
     if col_type == "text":
@@ -496,6 +533,10 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             dt = dt.astimezone(timezone.utc)
         return dt.isoformat(timespec="microseconds")
     if col_type == "json":
+        if _json_depth_exceeded(value):
+            raise ValidationError(
+                f"column {col_name!r} JSON nested too deep "
+                f"(max {MAX_JSON_DEPTH} levels)")
         try:
             # Audit6 data-M1: allow_nan=False so a NaN/Infinity nested
             # anywhere in a json value is refused at write time instead
@@ -1994,6 +2035,9 @@ class TableAPI:
             self._check_rule(meta, actor, "write")
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
             ids: list[int] = []
+            # Audit11 data-M3: reference validation cache shared
+            # across the batch (see _validate_references).
+            ref_cache: dict = {}
             # Audit8 data-M2: prepare+insert in bounded chunks inside
             # the one transaction -- a huge column default can no
             # longer materialise the whole batch (302 MB peak)
@@ -2037,6 +2081,14 @@ class TableAPI:
                             self._record_charge(name, row_id, owner, size)
                         done_rows += len(chunk)
                         done_bytes += chunk_total
+                        # Rows just landed may be the target a
+                        # later row references (self-reference by
+                        # predicted id): cached misses must not
+                        # outlive a flush. Hits stay valid --
+                        # nothing is deleted under the writer lock.
+                        for key in [k for k, v in ref_cache.items()
+                                    if k[0] == "ok" and not v]:
+                            del ref_cache[key]
                         chunk.clear()
                         chunk_bytes.clear()
                         chunk_total = 0
@@ -2044,7 +2096,8 @@ class TableAPI:
                     for data in rows:
                         values = self._validate_payload(
                             meta, data, partial=False)
-                        self._validate_references(meta, values, actor)
+                        self._validate_references(
+                            meta, values, actor, cache=ref_cache)
                         size = self._row_bytes(meta, values, owner)
                         chunk.append(values)
                         chunk_bytes.append(size)
@@ -2974,32 +3027,61 @@ class TableAPI:
         return out
 
     def _validate_references(self, meta: dict, values: dict,
-                             actor: Actor) -> None:
+                             actor: Actor,
+                             cache: Optional[dict] = None) -> None:
         """Task 110: a reference may only point at a row the actor can
         actually read in the target table (admin: any row; owner-only
         target: own rows; shared readable target: visible rows).
         Missing, hidden-by-permission and other-owner rows all give
-        the SAME error, so ids cannot be probed for existence."""
+        the SAME error, so ids cannot be probed for existence.
+
+        Audit11 data-M3: ``cache`` (one dict per insert/update,
+        shared across an insert_many batch) memoises target-table
+        meta and per-(column, target_id) verdicts. Re-loading the
+        registry and re-probing existence for every cell held the
+        writer lock ~2.7 s for 2,000 rows x 8 references to the
+        same target (~13 s at the 10k-row import cap). The cache
+        is sound under the writer lock: schema and target rows
+        cannot change or vanish mid-batch; insert_many clears
+        cached misses at each flush so a row landed earlier in
+        the batch can be referenced by later rows."""
+        if cache is None:
+            cache = {}
         for col in meta["columns"]:
             if col.type != "reference" or col.name not in values:
                 continue
             target_id = values[col.name]
             if target_id is None:
                 continue
-            ok = False
-            try:
-                tmeta = self._load_table(col.references, self._conn)
-                if self._can_read(tmeta, actor):
-                    where, params = self._owner_clause(tmeta, actor)
-                    ok = self._conn.execute(
-                        f"SELECT 1 FROM {_quote(col.references)} "
-                        f'WHERE "id" = ? AND {where}',
-                        [target_id] + params).fetchone() is not None
-            except (NotFound, GharBaseError, sqlite3.Error):
-                # Missing target table / missing physical table /
-                # corrupt registry: same generic unavailable error
-                # as a missing or other-owner row (Audit3 R-4).
+            ok_key = ("ok", col.name, target_id)
+            if ok_key in cache:
+                ok = cache[ok_key]
+            else:
                 ok = False
+                meta_key = ("meta", col.references)
+                if meta_key not in cache:
+                    try:
+                        cache[meta_key] = self._load_table(
+                            col.references, self._conn)
+                    except (NotFound, GharBaseError, sqlite3.Error):
+                        cache[meta_key] = None
+                tmeta = cache[meta_key]
+                try:
+                    if tmeta is not None \
+                            and self._can_read(tmeta, actor):
+                        where, params = self._owner_clause(
+                            tmeta, actor)
+                        ok = self._conn.execute(
+                            f"SELECT 1 FROM {_quote(col.references)} "
+                            f'WHERE "id" = ? AND {where}',
+                            [target_id] + params).fetchone() \
+                            is not None
+                except (NotFound, GharBaseError, sqlite3.Error):
+                    # Missing physical table / corrupt registry:
+                    # same generic unavailable error as a missing
+                    # or other-owner row (Audit3 R-4).
+                    ok = False
+                cache[ok_key] = ok
             if not ok:
                 raise ValidationError(
                     f"column {col.name!r} references a row that is "
@@ -3154,14 +3236,33 @@ class TableAPI:
             if query:
                 # Audit6 L8: picker q instr()-scans the whole visible
                 # target set; cap it like other substring scans.
-                visible = conn.execute(
-                    f"SELECT COUNT(*) FROM {_quote(col.references)} "
-                    f"WHERE {where}", params).fetchone()[0]
+                # Audit11 data-M2: the row cap alone left wide
+                # labels uncharged (10k rows x 9.9k chars ~2.5 s
+                # at 120/min) -- charge the visible label (+id)
+                # bytes at the same substring weight against the
+                # same aggregate budget as contains/search.
+                # Only owner-visible rows are counted, so another
+                # owner's text neither slows nor blocks the picker.
+                label_bytes = (
+                    f"COALESCE(SUM(LENGTH(CAST({_quote(label_col)} "
+                    "AS BLOB))), 0)" if label_col else "0")
+                visible, scan_bytes = conn.execute(
+                    f"SELECT COUNT(*), {label_bytes} + COALESCE("
+                    'SUM(LENGTH(CAST("id" AS BLOB))), 0) '
+                    f"FROM {_quote(col.references)} "
+                    f"WHERE {where}", params).fetchone()
                 if visible > MAX_SUBSTRING_SCAN_ROWS:
                     raise ValidationError(
                         "reference search: table bahut badi hai "
                         f"({visible} rows, max "
                         f"{MAX_SUBSTRING_SCAN_ROWS}); "
+                        "bina search ke list se chuno")
+                charge = scan_bytes * SUBSTRING_SCAN_WEIGHT
+                if charge > MAX_AGGREGATE_SCAN_BYTES:
+                    raise ValidationError(
+                        "reference search: label text bahut bada "
+                        f"hai ({charge} scan bytes, max "
+                        f"{MAX_AGGREGATE_SCAN_BYTES}); "
                         "bina search ke list se chuno")
                 # instr() = literal substring: % and _ typed by the
                 # user can never widen the search. Hidden columns are
@@ -3288,11 +3389,17 @@ class TableAPI:
         together would chew more than MAX_AGGREGATE_SCAN_BYTES.
 
         Charge shapes recorded by the clause builders:
-        - ("visible", col, mult): instr/fold scan of the visible
-          column bytes (owner clause + id-equality narrowing, the
-          same narrowing the search_hi fallback budget honours);
+        - ("visible", col, mult): search_hi fallback fold scan
+          of the visible column bytes (owner clause +
+          id-equality narrowing, the same narrowing the
+          search_hi fallback budget honours);
+        - ("substring", col, mult): contains/search instr scan
+          of the visible column bytes, weighed
+          SUBSTRING_SCAN_WEIGHT (Audit11 data-M2: lower() copy
+          + count/page double evaluation);
         - ("candidates", col, ids, mult): FTS-narrowed contains/
-          search verifies only these candidate rows' bytes;
+          search verifies only these candidate rows' bytes,
+          weighed the same;
         - ("shadow", col, owner_scoped, mult): search_hi verify
           scans the folded shadow partition (own rows only when
           owner-scoped, Audit5 M1);
@@ -3361,6 +3468,10 @@ class TableAPI:
             if kind == "visible":
                 _, col_name, mult = entry
                 charge += visible_bytes(col_name) * mult
+            elif kind == "substring":
+                _, col_name, mult = entry
+                charge += (visible_bytes(col_name) * mult
+                           * SUBSTRING_SCAN_WEIGHT)
             elif kind == "candidates":
                 _, col_name, ids, mult = entry
                 if ids:
@@ -3371,10 +3482,12 @@ class TableAPI:
                         f"FROM {_quote(meta['name'])} "
                         f'WHERE "id" IN ({placeholders})',
                         list(ids)).fetchone()[0]
-                    charge += cand_bytes * mult
+                    charge += (cand_bytes * mult
+                               * SUBSTRING_SCAN_WEIGHT)
             elif kind == "shadow":
                 _, col_name, scoped, mult = entry
-                charge += shadow_stats(col_name, scoped)[0] * mult
+                charge += (shadow_stats(col_name, scoped)[0] * mult
+                           * SHADOW_SCAN_WEIGHT)
             elif kind == "hi_fts":
                 _, col_name, match, mult = entry
                 total_bytes, count = shadow_stats(col_name, False)
@@ -3396,7 +3509,8 @@ class TableAPI:
                             # partition (fail closed on budget).
                             match_cache[key] = count
                     matches = min(match_cache[key], count)
-                    charge += -(-total_bytes * matches // count) * mult
+                    charge += (-(-total_bytes * matches // count)
+                               * mult * SHADOW_SCAN_WEIGHT)
             elif kind == "weighted":
                 _, col_name, mult, divisor, include_bytes = entry
                 col_bytes, rows = visible_stats(col_name)
@@ -3579,7 +3693,8 @@ class TableAPI:
         nothing across a boundary there and stays."""
         def charge_visible() -> None:
             if scan_charges is not None:
-                scan_charges.append(("visible", col_name, len(terms)))
+                scan_charges.append(
+                    ("substring", col_name, len(terms)))
         likes = []
         params: list[Any] = []
         for needle in terms:

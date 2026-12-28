@@ -416,14 +416,22 @@ class EventBus:
         try:
             encoded = json.dumps(data, ensure_ascii=False,
                                  allow_nan=False)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
+            # Audit11 data-M4: deeply-nested payloads raised raw
+            # RecursionError past publish_row_event's stub
+            # fallback, 500ing a committed write and skipping
+            # hooks/webhooks. Typed refusal -> stub instead.
             raise RealtimeError(f"payload is not JSON-serializable: {exc}") from exc
         # Audit2 Low 6: snapshot the payload; later mutation of the
         # publisher's object must not change queued events.
         # Audit10 data-L3: subscribers share this one snapshot,
         # deep-frozen so no subscriber/transform can mutate it
         # for the others -- instead of a deepcopy per subscriber.
-        data = _freeze_payload(json.loads(encoded))
+        try:
+            data = _freeze_payload(json.loads(encoded))
+        except RecursionError as exc:
+            raise RealtimeError(
+                f"payload nested too deep: {exc}") from exc
         if len(encoded.encode("utf-8")) > self._max_payload_bytes:
             raise RealtimeError("payload exceeds size cap")
 

@@ -152,14 +152,15 @@ class L2AggregateScanBudget(unittest.TestCase):
                 "title": "kitab " + "x" * 1000,
                 "plain": "kitab " + "x" * 1000}, RAM)
             self.row_ids.append(row["id"])
-        # Visible bytes per column for RAM: 5 * 1006 = 5030.
+        # Visible bytes per column for RAM: 5 * 1006 = 5030;
+        # Audit11 data-M2 substring charge weighs 4x = 20120.
 
     def tearDown(self):
         ta.MAX_AGGREGATE_SCAN_BYTES = self.old
         self.api.close()
 
     def test_many_distinct_contains_refused_identical_deduped(self):
-        ta.MAX_AGGREGATE_SCAN_BYTES = 6000
+        ta.MAX_AGGREGATE_SCAN_BYTES = 21000
         self.assertEqual(
             total(self.api, RAM, [("plain", "contains", "kitab")]), 5)
         # 20 copies of the identical filter scan once.
@@ -174,11 +175,11 @@ class L2AggregateScanBudget(unittest.TestCase):
         self.assertIn("bahut bada hai", str(ctx.exception))
 
     def test_repeated_search_terms_deduped(self):
-        ta.MAX_AGGREGATE_SCAN_BYTES = 6000
+        ta.MAX_AGGREGATE_SCAN_BYTES = 21000
         self.assertEqual(
             total(self.api, RAM,
                   [("plain", "search", "kitab kitab kitab")]), 5)
-        # Distinct terms each re-scan: 2 terms = 10060 > 6000.
+        # Distinct terms each re-scan: 2 terms = 40240 > 21000.
         with self.assertRaises(ValidationError):
             total(self.api, RAM,
                   [("plain", "search", "kitab xxxx")])
@@ -186,7 +187,7 @@ class L2AggregateScanBudget(unittest.TestCase):
     def test_mixed_contains_and_search_hi_fallback(self):
         # Fallback search_hi charges 32x visible bytes:
         # 5030 * 32 = 160960. Budget fits it alone, not plus
-        # two contains scans (2 * 5030).
+        # two contains scans (2 * 5030 * 4 substring weight).
         ta.MAX_AGGREGATE_SCAN_BYTES = 165000
         self.assertEqual(
             total(self.api, RAM,
@@ -210,8 +211,9 @@ class L2AggregateScanBudget(unittest.TestCase):
         self.api.insert(
             "notes", {"title": "durlaabhshabd " + "y" * 1000}, RAM)
         # Visible title bytes now ~6044; the one candidate row is
-        # ~1014 bytes. Budget fits candidates, not a full scan.
-        ta.MAX_AGGREGATE_SCAN_BYTES = 2000
+        # ~1014 bytes (x4 substring weight = ~4056). Budget fits
+        # candidates, not a full scan.
+        ta.MAX_AGGREGATE_SCAN_BYTES = 5000
         self.assertEqual(
             total(self.api, ADMIN,
                   [("title", "contains", "durlaabhshabd")]), 1)
@@ -225,13 +227,14 @@ class L2AggregateScanBudget(unittest.TestCase):
             self.api.insert("notes", {
                 "title": "kitab " + "z" * 1000,
                 "plain": "kitab " + "z" * 1000}, SITA)
-        ta.MAX_AGGREGATE_SCAN_BYTES = 6000
+        ta.MAX_AGGREGATE_SCAN_BYTES = 21000
         # SITA's bytes are not charged to RAM.
         self.assertEqual(
             total(self.api, RAM, [("plain", "contains", "kitab")]), 5)
         # An id equality narrows the scan to one row's bytes
-        # (2 columns x 1006 = 2012, not the full 5030 per column).
-        ta.MAX_AGGREGATE_SCAN_BYTES = 2500
+        # (2 columns x 1006 x 4 weight = 8048, not the full
+        # 5030 per column).
+        ta.MAX_AGGREGATE_SCAN_BYTES = 9000
         self.assertEqual(
             total(self.api, RAM, [
                 ("id", "eq", self.row_ids[0]),

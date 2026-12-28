@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **275 / 10,000 tasks passed (2.75%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **281 / 10,000 tasks passed (2.81%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-28 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -300,6 +300,12 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 351 | QA engineer | Load v13 milestone | wave44/task351-load13/ | PASS | 2026-12-28 |
 | 352 | QA engineer | Fuzzing round 8 | wave44/task352-fuzz8/ | PASS | 2026-12-28 |
 | 353 | Template engineer | 4 templates batch10 | wave44/task353-templates/ | PASS | 2026-12-28 |
+| 356 | Security engineer | Audit11 auth+data Mediums fix | wave45/task356-fix1/ | PASS | 2026-12-28 |
+| 357 | Security engineer | Audit11 platform Mediums fix | wave45/task357-fix2/ | PASS | 2026-12-28 |
+| 358 | Auditor | Audit11 final re-audit | wave45/task358-final/ | PASS | 2026-12-28 |
+| 359 | Docs writer | Hindi guide 69-72 | wave45/task359-docs/ | PASS | 2026-12-28 |
+| 360 | QA engineer | Browser QA11 | wave45/task360-browser11/ | PASS | 2026-12-28 |
+| 361 | QA engineer | Load v14 milestone | wave45/task361-load14/ | PASS | 2026-12-28 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -1585,8 +1591,38 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000562` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000563` 2026-12-28 · attempt 1 · PASS
 
+### Task 356 — standing state: PASS
+
+- `L-000564` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000565` 2026-12-28 · attempt 1 · PASS
+
+### Task 357 — standing state: PASS
+
+- `L-000566` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000567` 2026-12-28 · attempt 1 · PASS
+
+### Task 358 — standing state: PASS
+
+- `L-000568` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000569` 2026-12-28 · attempt 1 · PASS
+
+### Task 359 — standing state: PASS
+
+- `L-000570` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000571` 2026-12-28 · attempt 1 · PASS
+
+### Task 360 — standing state: PASS
+
+- `L-000572` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000573` 2026-12-28 · attempt 1 · PASS
+
+### Task 361 — standing state: PASS
+
+- `L-000574` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000575` 2026-12-28 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (563 entries, head `7b3bac50f02b`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (575 entries, head `0454cff9375e`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

@@ -22,6 +22,97 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 45 — Load v14 milestone (Task 361, 2026-12-28)
+
+### Added
+- Load v14 on canonical v40 (`tools/load-v14/`): 2,250
+  phased requests each run (full + repeat), 0 errors, zero
+  5xx; search totals, scan budget, quota race
+  (50x201 + 200x413), extended step-up and lockout
+  (10x401 + 40x429) exact. Audit10 Lows measured under
+  load: report-schedule disable step-up, comparison/sort
+  scan charges. Shared-VM absolutes not quotable.
+
+## Wave 45 — Browser QA11 (Task 360, 2026-12-28)
+
+### Added
+- Browser QA11 (`tools/browser-qa/qa_browser11.py`):
+  headless Chromium 32/32 on canonical v40 — Audit10
+  auth L1 report-schedule step-up in the real UI
+  (enable/raise session-only; retention lowering and
+  disable masked-dialog, cancel/wrong/success, no login
+  bounce, mobile 390px). No product bug found.
+
+## Wave 45 — Hindi guides 69–72 (Task 359, 2026-12-28)
+
+### Added
+- Hindi guides 69–72 (Devanagari): Audit11 transparency
+  (0C/0H/7M/16L on canonical v39; Medium fixes canonical
+  here in v42, 16 Lows open, gate 17/24 BLOCKED), SDK
+  compile CI fixes canonical since v40 (green run still
+  the proof, compile not yet proven), templates 66
+  (canonical since v41, no customer data), pilot status
+  (ready, not started, users 0, outreach none). Index
+  rows 69–72 unioned after 65–68. **72 Hindi guides.**
+  Docs-only in the branch; merge-pending wording synced
+  at merge.
+
+## Wave 45 — Audit11 final re-audit (Task 358, 2026-12-28)
+
+### Security
+- Audit11 final re-audit (`docs/audits/AUDIT11-FINAL-REAUDIT.md`):
+  canonical v40 still open 0C/0H/7M/16L at snapshot;
+  Medium fix branches verified by re-running their suites
+  (Task 356 11/11, Task 357 + Audit10 platform 20/20) —
+  **Mediums 7/7 branch-verified**, Lows 0/16 (no Lows
+  batch yet). Mediums are canonical here in v42.
+
+## Wave 45 — Audit11 platform Mediums fix (Task 357, 2026-12-28)
+
+### Security
+- Scanner/board encoded-key pass widened (Audit11 platform M1):
+  wrapped/grouped hex (newline/space/colon groups) and
+  non-uniform, short-group (2-3 char) and punctuation/QP
+  separator wrapped base64 of a key shape are now caught by
+  both `tools/scanner.py` and the runtime board mirror, under
+  the same printable-segment + key-shape gate. Prose and hash
+  fixtures stay clean.
+- Encoded candidate generation is linear (Audit11 platform
+  M2): squashed runs are decoded at every offset instead of
+  materialising every sub-sequence, so repeated equal chunks
+  (125 KB of `Aa1B `) scan in well under a second of CPU
+  instead of seconds growing with the chunk window. Scanner
+  file reads are capped at 16 MiB and fail closed
+  (`file-too-large-to-scan`) past it instead of reading
+  unbounded.
+
+## Wave 45 — Audit11 auth+data Medium fixes (Task 356, 2026-12-28)
+
+### Security
+- Auth M1: table-permission widening is now judged and applied
+  atomically under the write lock (password proof outside the
+  lock, then re-judged). A session-only no-op PATCH can no
+  longer land after a concurrent narrowing and silently
+  re-widen a table with no password.
+- Data M1: OOXML external-relationship scan now matches
+  namespace-prefixed `<r:Relationship>` tags (and prefixed
+  attribute spellings); external attachedTemplate refused
+  however spelled, external hyperlink still allowed.
+- Data M2: contains/search scan charges weigh 4x visible
+  bytes (lower() copy + count/page double evaluation),
+  search_hi shadow verify 2x, and reference-picker `q` now
+  charges visible label bytes against the same aggregate
+  budget instead of only a row cap.
+- Data M3: `insert_many` reference validation memoises
+  target meta + per-(column, target) verdicts across the
+  batch instead of re-loading the registry per cell under
+  the writer lock.
+- Data M4: JSON column values nested deeper than 100 levels
+  are refused at write time (CSV preview mirrors the cap);
+  realtime publish converts deep-payload RecursionError to a
+  typed refusal so the row-event stub fallback runs and
+  hooks/webhooks are never skipped after commit.
+
 ## Wave 44 — Templates batch 13 (Task 353, 2026-12-28)
 
 ### Added
@@ -106,8 +197,9 @@ Honesty notes that apply to every entry below:
   re-validation under writer lock; depth-500 nested JSON
   SSE RecursionError post-commit; scanner/board
   encoded-key evasion remains; wrapped-base64 candidate
-  generation DoS. Findings are **open** in this tree;
-  fixes are Wave 45 work. Gate unchanged: Task 100
+  generation DoS. Findings were **open** in that tree;
+  Medium fixes merged in canonical v42 (Tasks 356-357),
+  16 Lows still open. Gate unchanged: Task 100
   BLOCKED (17/24).
 
 ## Wave 43 — SDK compile CI fix (Task 345, 2026-12-28)
