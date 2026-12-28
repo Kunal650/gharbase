@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **303 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **307 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -416,9 +416,14 @@ registered-mark conflicts in India, Task 6) → renamed **GharBase**.
 | 401 | Auditor | Padding Audit 4 | wave50/task401-padding/ | PASS (Padding Audit 4, 5 de-counts) | 2026-12-28 |
 ## Padding Audit 4 de-counts (2026-12-28)
 Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh). Wave50 formula tasks 398/399/400 will be DONE-UNCOUNTED. Caps: docs/load/browser/templates <=1 counted per 3 waves; re-audit counts only on canonical closure; next padding audit Task 500.
-| 402 | Merge engineer | Merge v47 (UNCOUNTED) | wave51/task402-merge-v47/ | RUNNING | 2026-12-28 |
-| 403 | QA engineer | Clean-clone v47 (UNCOUNTED) | wave51/task403-clean-clone/ | RUNNING | 2026-12-28 |
-| 404 | Security engineer | Audit13 auth+data Mediums fix | wave51/task404-fix1/ | RUNNING | 2026-12-28 |
-| 405 | Security engineer | Audit13 platform Mediums fix | wave51/task405-fix2/ | RUNNING | 2026-12-28 |
-| 406 | Auditor | Gate milestone check (CI+phone) | wave51/task406-gate/ | RUNNING | 2026-12-28 |
-| 407 | QA engineer | Fuzzing round 12 | wave51/task407-fuzz12/ | RUNNING | 2026-12-28 |
+| 402 | Merge engineer | Merge v47 (UNCOUNTED) | wave51/task402-merge-v47/ | DONE-UNCOUNTED (canonical v47 board 303) | 2026-12-28 |
+| 403 | QA engineer | Clean-clone v47 (UNCOUNTED) | wave51/task403-clean-clone/ | DONE-UNCOUNTED (v46 39/39, 19/19) | 2026-12-28 |
+| 404 | Security engineer | Audit13 auth+data Mediums fix | wave51/task404-fix1/ | PASS (Audit13 auth+data Mediums) | 2026-12-28 |
+| 405 | Security engineer | Audit13 platform Mediums fix | wave51/task405-fix2/ | PASS after REWORK (Audit13 platform Mediums) | 2026-12-28 |
+| 406 | Auditor | Gate milestone check (CI+phone) | wave51/task406-gate/ | DONE-UNCOUNTED (gate 17/24, Ruby gemspec fix found) | 2026-12-28 |
+| 407 | QA engineer | Fuzzing round 12 | wave51/task407-fuzz12/ | PASS (fuzz12, 2 fixed) | 2026-12-28 |
+| 408 | SDK engineer | Ruby gemspec authors fix | wave51/task408-ruby-gemspec/ | PASS (Ruby gemspec authors) | 2026-12-28 |
+| 409 | Merge engineer | Merge v48 (UNCOUNTED) | wave52/task409-merge-v48/ | RUNNING | 2026-12-28 |
+| 410 | QA engineer | Clean-clone v48 (UNCOUNTED) | wave52/task410-clean-clone/ | RUNNING | 2026-12-28 |
+| 411 | Security engineer | Audit13 Lows batch | wave52/task411-lows/ | RUNNING | 2026-12-28 |
+| 412 | QA engineer | Fuzzing round 13 | wave52/task412-fuzz13/ | RUNNING | 2026-12-28 |

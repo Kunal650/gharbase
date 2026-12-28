@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **306 / 10,000 tasks passed (3.06%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **303 / 10,000 tasks passed (3.03%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-28 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -266,7 +266,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 304 | Auditor | Padding Audit 3 \(Tasks 187-296\) | wave38/task304-padding3/ | PASS | 2026-12-28 |
 | 307 | Security engineer | Audit9 Lows batch1 \(auth+data\) | wave39/task307-lows1/ | PASS | 2026-12-28 |
 | 308 | Security engineer | Audit9 Lows batch2 \(platform\) | wave39/task308-lows2/ | PASS | 2026-12-28 |
-| 309 | Auditor | Audit9 final re-audit | wave39/task309-final/ | PASS | 2026-12-28 |
+| 309 | Auditor | Audit9 final re-audit | wave39/task309-final/ | REJECT † | 2026-12-28 |
 | 310 | Platform engineer | Pilot readiness milestone | wave39/task310-pilot/ | PASS | 2026-12-28 |
 | 311 | Docs writer | Hindi guides 45-48 | wave39/task311-docs/ | PASS | 2026-12-28 |
 | 312 | QA engineer | Load v9 | wave39/task312-load9/ | PASS | 2026-12-28 |
@@ -281,14 +281,14 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 325 | Docs writer | Hindi guide 53-56 | wave41/task325-docs/ | PASS | 2026-12-28 |
 | 326 | Platform engineer | Timing flake fix | wave41/task326-timing/ | PASS | 2026-12-28 |
 | 327 | QA engineer | Load v11 milestone | wave41/task327-load11/ | PASS | 2026-12-28 |
-| 328 | Platform engineer | Release pack refresh | wave41/task328-release/ | PASS | 2026-12-28 |
+| 328 | Platform engineer | Release pack refresh | wave41/task328-release/ | REJECT † | 2026-12-28 |
 | 331 | Security engineer | Audit10 data Mediums fix | wave42/task331-data-fix/ | PASS | 2026-12-28 |
 | 332 | Security engineer | Audit10 platform Mediums fix | wave42/task332-platform-fix/ | PASS | 2026-12-28 |
 | 334 | Template engineer | 4 templates batch9 | wave42/task334-templates/ | PASS | 2026-12-28 |
 | 335 | Docs writer | Hindi guide 57-60 | wave42/task335-docs/ | PASS | 2026-12-28 |
 | 336 | QA engineer | Fuzzing round 6 | wave42/task336-fuzz6/ | PASS | 2026-12-28 |
 | 339 | Security engineer | Audit10 Lows batch | wave43/task339-lows/ | PASS | 2026-12-28 |
-| 340 | Auditor | Audit10 final re-audit | wave43/task340-final/ | PASS | 2026-12-28 |
+| 340 | Auditor | Audit10 final re-audit | wave43/task340-final/ | REJECT † | 2026-12-28 |
 | 341 | Docs writer | Hindi guide 61-64 | wave43/task341-docs/ | PASS | 2026-12-28 |
 | 342 | QA engineer | Browser QA10 | wave43/task342-browser10/ | PASS | 2026-12-28 |
 | 343 | QA engineer | Load v12 milestone | wave43/task343-load12/ | PASS | 2026-12-28 |
@@ -302,7 +302,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 353 | Template engineer | 4 templates batch10 | wave44/task353-templates/ | PASS | 2026-12-28 |
 | 356 | Security engineer | Audit11 auth+data Mediums fix | wave45/task356-fix1/ | PASS | 2026-12-28 |
 | 357 | Security engineer | Audit11 platform Mediums fix | wave45/task357-fix2/ | PASS | 2026-12-28 |
-| 358 | Auditor | Audit11 final re-audit | wave45/task358-final/ | PASS | 2026-12-28 |
+| 358 | Auditor | Audit11 final re-audit | wave45/task358-final/ | REJECT † | 2026-12-28 |
 | 359 | Docs writer | Hindi guide 69-72 | wave45/task359-docs/ | PASS | 2026-12-28 |
 | 360 | QA engineer | Browser QA11 | wave45/task360-browser11/ | PASS | 2026-12-28 |
 | 361 | QA engineer | Load v14 milestone | wave45/task361-load14/ | PASS | 2026-12-28 |
@@ -321,7 +321,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 378 | Template engineer | 4 templates batch15 | wave47/task378-templates/ | PASS | 2026-12-28 |
 | 381 | Security engineer | Audit12 auth Mediums fix | wave48/task381-fix1/ | PASS | 2026-12-28 |
 | 382 | Security engineer | Audit12 data Mediums fix | wave48/task382-fix2/ | PASS | 2026-12-28 |
-| 383 | Auditor | Audit12 final re-audit | wave48/task383-final/ | PASS | 2026-12-28 |
+| 383 | Auditor | Audit12 final re-audit | wave48/task383-final/ | REJECT † | 2026-12-28 |
 | 384 | Docs writer | Hindi guides 81-84 | wave48/task384-docs/ | PASS | 2026-12-28 |
 | 385 | QA engineer | Browser QA14 | wave48/task385-browser14/ | PASS | 2026-12-28 |
 | 386 | QA engineer | Load v17 milestone | wave48/task386-load17/ | PASS | 2026-12-28 |
@@ -331,6 +331,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 392 | QA engineer | Load v18 milestone | wave49/task392-load18/ | PASS | 2026-12-28 |
 | 393 | QA engineer | Fuzzing round 11 | wave49/task393-fuzz11/ | PASS | 2026-12-28 |
 | 394 | Template engineer | 4 templates batch16 | wave49/task394-templates/ | PASS | 2026-12-28 |
+| 397 | Auditor | Audit13 scope + run | wave50/task397-audit13/ | PASS | 2026-12-28 |
+| 401 | Auditor | Padding Audit 4 | wave50/task401-padding/ | PASS | 2026-12-28 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -1446,10 +1448,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000494` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000495` 2026-12-28 · attempt 1 · PASS
 
-### Task 309 — standing state: PASS
+### Task 309 — standing state: REJECT
 
 - `L-000496` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000497` 2026-12-28 · attempt 1 · PASS
+- `L-000630` 2026-12-28 · attempt 1 · CORRECTION of L-000497 → verdict revised to REJECT — De-counted per Task 401 padding audit 4, accepted by boss\: snapshot re-audit \(Audit9 final\: canonical FIXED 0, only fix-branch suites re-run\), same shape de-counted at Tasks 206/230/254/278 under a new label. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 310 — standing state: PASS
 
@@ -1521,10 +1524,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000524` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000525` 2026-12-28 · attempt 1 · PASS
 
-### Task 328 — standing state: PASS
+### Task 328 — standing state: REJECT
 
 - `L-000526` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000527` 2026-12-28 · attempt 1 · PASS
+- `L-000634` 2026-12-28 · attempt 1 · CORRECTION of L-000527 → verdict revised to REJECT — De-counted per Task 401 padding audit 4, accepted by boss\: release pack refresh, docs-only count sync, no tag or release; generated/docs refresh does not increment the count. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 331 — standing state: PASS
 
@@ -1556,10 +1560,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000538` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000539` 2026-12-28 · attempt 1 · PASS
 
-### Task 340 — standing state: PASS
+### Task 340 — standing state: REJECT
 
 - `L-000540` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000541` 2026-12-28 · attempt 1 · PASS
+- `L-000631` 2026-12-28 · attempt 1 · CORRECTION of L-000541 → verdict revised to REJECT — De-counted per Task 401 padding audit 4, accepted by boss\: snapshot re-audit \(Audit10 final\: canonical FIXED 0, only fix-branch suites re-run\), same shape de-counted before under a new label. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 341 — standing state: PASS
 
@@ -1626,10 +1631,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000566` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000567` 2026-12-28 · attempt 1 · PASS
 
-### Task 358 — standing state: PASS
+### Task 358 — standing state: REJECT
 
 - `L-000568` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000569` 2026-12-28 · attempt 1 · PASS
+- `L-000632` 2026-12-28 · attempt 1 · CORRECTION of L-000569 → verdict revised to REJECT — De-counted per Task 401 padding audit 4, accepted by boss\: snapshot re-audit \(Audit11 final\: canonical FIXED 0, only fix-branch suites re-run\), same shape de-counted before under a new label. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 359 — standing state: PASS
 
@@ -1721,10 +1727,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000604` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000605` 2026-12-28 · attempt 1 · PASS
 
-### Task 383 — standing state: PASS
+### Task 383 — standing state: REJECT
 
 - `L-000606` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000607` 2026-12-28 · attempt 1 · PASS
+- `L-000633` 2026-12-28 · attempt 1 · CORRECTION of L-000607 → verdict revised to REJECT — De-counted per Task 401 padding audit 4, accepted by boss\: snapshot re-audit \(Audit12 final\: canonical FIXED 0, only fix-branch suites re-run\), same shape de-counted before under a new label. Repeat/meta verification does not increment the count; not a quality rejection of the work itself.
 
 ### Task 384 — standing state: PASS
 
@@ -1771,8 +1778,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000624` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000625` 2026-12-28 · attempt 1 · PASS
 
+### Task 397 — standing state: PASS
+
+- `L-000626` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000627` 2026-12-28 · attempt 1 · PASS
+
+### Task 401 — standing state: PASS
+
+- `L-000628` 2026-12-28 · attempt 1 · ASSIGNED
+- `L-000629` 2026-12-28 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (625 entries, head `d7d50eea95ff`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (634 entries, head `65a8a84c9500`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

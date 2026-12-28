@@ -22,6 +22,59 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 50 — Padding Audit 4 (Task 401, 2026-12-28)
+
+### Changed
+- Padding audit of Tasks 301-394 (`docs/audits/PADDING-AUDIT-4-task401.md`):
+  uncounted discipline held, audit-cycle share fell to 27.1%, but
+  formula classes (docs/load/browser/templates) ran against caps.
+  Five de-counts accepted by boss and applied at the Task 402 merge
+  as CORRECTION entries (Tasks 309, 328, 340, 358, 383 — snapshot
+  re-audits under a "final" label and a docs-only release-pack
+  refresh); board moved down honestly. Formula cap from Wave 50:
+  docs/load/browser/templates at most 1 counted per 3 waves;
+  re-audits count only on canonical closure.
+
+## Wave 50 — Load v19 (Task 400, 2026-12-28, UNCOUNTED formula cap)
+
+### Added
+- Load harness/report in `tools/load-v19/`, measured on canonical
+  v45: 2,455 phased requests x2, zero 5xx; Audit12 Medium shapes
+  under load. Uncounted per Padding Audit 4 formula cap.
+
+## Wave 50 — Browser QA16 (Task 399, 2026-12-28, UNCOUNTED formula cap)
+
+### Added
+- Browser QA harness/report in `tools/browser-qa/` (31/31 on
+  canonical v45: high-rate API-key step-up dialog, UTF-16 rels
+  refusal). Uncounted per Padding Audit 4 formula cap.
+
+## Wave 50 — Hindi guides 89-92 (Task 398, 2026-12-28, UNCOUNTED formula cap)
+
+### Added
+- Hindi guides 89-92: Audit12 closure (Mediums canonical v45,
+  Lows canonical v46 — fully closed), SDK compile CI Ruby fix
+  canonical since v43 (compile still not claimed; first green CI
+  run is the proof), templates 78 canonical, pilot status (not
+  started, users 0, no outreach). Uncounted per Padding Audit 4
+  formula cap. **92 Hindi guides.**
+
+## Wave 50 — Audit13 (Task 397, 2026-12-28)
+
+### Security
+- Thirteenth internal audit on canonical v45
+  (`docs/audits/AUDIT13.md`): **0 Critical / 0 High / 9 Medium /
+  27 Low**, findings open, fixes Wave 51. Mediums: scope-blind
+  API-key aggregate ceiling; every real .docx/.xlsx refused
+  (root `_rels/.rels` dotfile check) and OOXML active scan keyed
+  to conventional part paths only; quadratic `[`-run formula
+  scan; needle-length-blind contains/search charge; unindexed
+  reference-column scans under writer lock; case-variant
+  credential tables surviving backup scrub/restore revocation;
+  scanner+board missing env-style prefixed credential
+  assignments; board normalisation diverging from scanner.
+  Gate unchanged: Task 100 BLOCKED (17/24).
+
 ## Wave 49 — Templates batch 16 (Task 394, 2026-12-28)
 
 ### Added
