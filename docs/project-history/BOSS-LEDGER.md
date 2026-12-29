@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **349 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **351 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -507,7 +507,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 490 | QA engineer | Clean-clone v68 (UNCOUNTED) | wave72/task490-clean-clone/ | DONE-UNCOUNTED (v67, 1 timing) | 2026-12-29 |
 | 491 | Security engineer | Security audit 20 | wave72/task491-audit20/ | PASS (Audit20 0C/1H/8M/17L) | 2026-12-29 |
 | 492 | QA engineer | Fuzzing round 33 | wave72/task492-fuzz33/ | PASS (fuzz33, 2 fixed) | 2026-12-29 |
-| 493 | Merge engineer | Merge v69 (UNCOUNTED) | wave73/task493-merge-v69/ | RUNNING | 2026-12-29 |
-| 494 | QA engineer | Clean-clone v69 (UNCOUNTED) | wave73/task494-clean-clone/ | RUNNING | 2026-12-29 |
-| 495 | Security engineer | Audit20 High+Mediums fix | wave73/task495-fix/ | RUNNING | 2026-12-29 |
-| 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | RUNNING | 2026-12-29 |
+| 493 | Merge engineer | Merge v69 (UNCOUNTED) | wave73/task493-merge-v69/ | DONE-UNCOUNTED (canonical v69 board 349) | 2026-12-29 |
+| 494 | QA engineer | Clean-clone v69 (UNCOUNTED) | wave73/task494-clean-clone/ | DONE-UNCOUNTED (v68 39/39, 19/19) | 2026-12-29 |
+| 495 | Security engineer | Audit20 High+Mediums fix | wave73/task495-fix/ | PASS (Audit20 H+M 9/9) | 2026-12-29 |
+| 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | PASS (fuzz34, 2 fixed) | 2026-12-29 |
+| 497 | Merge engineer | Merge v70 (UNCOUNTED) | wave74/task497-merge-v70/ | RUNNING | 2026-12-29 |
+| 498 | QA engineer | Clean-clone v70 (UNCOUNTED) | wave74/task498-clean-clone/ | RUNNING | 2026-12-29 |
+| 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | RUNNING | 2026-12-29 |
+| 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | RUNNING | 2026-12-29 |

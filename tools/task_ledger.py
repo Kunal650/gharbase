@@ -102,8 +102,10 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
     sync by hand.
     """
     # Fuzz11: absurd containers refuse typed, not TypeError.
-    if not isinstance(entries, list) or any(
-            not isinstance(e, dict) for e in entries):
+    # Fuzz round 33: exact list/dict only -- hostile subclasses
+    # raised raw from iteration/get() inside the strict fold.
+    if type(entries) is not list or any(
+            type(e) is not dict for e in entries):
         raise TaskLedgerError("entries must be a list of objects")
     try:
         strict = _strict_ledger.fold(entries)
@@ -135,7 +137,7 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
 
 def counts(tasks: dict[int, TaskState]) -> dict:
     """Standing board counts, computed from folded state only."""
-    if not isinstance(tasks, dict) or any(
+    if type(tasks) is not dict or any(
             not isinstance(t, TaskState)
             or t.state not in ("PASS", "RUNNING", "REWORK", "REJECT",
                                "BLOCKED")
@@ -180,6 +182,9 @@ def counts(tasks: dict[int, TaskState]) -> dict:
 
 def validate_task_ledger(entries: list[dict]) -> dict[int, TaskState]:
     """Chain + scanner + fold. Empty ledger is valid (zero state)."""
+    if type(entries) is not list or any(
+            type(e) is not dict for e in entries):
+        raise TaskLedgerError("entries must be a list of objects")
     chain.verify_chain(entries, PREFIX)
     for entry in entries:
         _scan_entry(entry)
@@ -187,5 +192,18 @@ def validate_task_ledger(entries: list[dict]) -> dict[int, TaskState]:
 
 
 def read_and_validate(path: str) -> tuple[list[dict], dict[int, TaskState]]:
-    entries = chain.read_entries(path)
+    # Fuzz round 33: an absurd path (None/int/surrogate/100k)
+    # leaked raw TypeError or a bare ChainError, and a missing
+    # 100k path read as an empty ledger. One typed refusal.
+    if type(path) is not str or not path or len(path) > 4096:
+        raise TaskLedgerError("ledger path sahi nahi hai")
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise TaskLedgerError(
+            "ledger path is not encodable") from None
+    try:
+        entries = chain.read_entries(path)
+    except chain.ChainError as exc:
+        raise TaskLedgerError(str(exc)) from exc
     return entries, validate_task_ledger(entries)

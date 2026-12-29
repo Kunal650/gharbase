@@ -107,7 +107,9 @@ def normalise_loopback_host(host) -> str | None:
     here (fail closed; the peer check folds mapped forms itself).
     A non-string is non-loopback, never an AttributeError
     (fuzz round 5, Task 317)."""
-    if not isinstance(host, str):
+    # Fuzz round 33: exact str, bounded -- a hostile subclass
+    # raised raw from strip() on the bind/Host gate.
+    if type(host) is not str or len(host) > 253:
         return None
     text = host.strip()
     if text.startswith("[") and text.endswith("]"):
@@ -414,7 +416,7 @@ def _is_patterned_secret(text: str) -> bool:
     whitespace-free form so spacing/case cannot disguise it.
     A generated token_urlsafe secret does not trip any arm
     except with negligible probability."""
-    if not isinstance(text, str):
+    if type(text) is not str:
         return True
     s = "".join(text[:4096].casefold().split())
     if len(s) < 12:
@@ -464,7 +466,7 @@ def _secret_is_weak(secret: str) -> bool:
     (the caller regenerates it), never a crash.
     Audit16 platform L5: patterned secrets (repeated unit,
     keyboard/straight runs) are weak too."""
-    if not isinstance(secret, str) or not (32 <= len(secret) <= 4096) \
+    if type(secret) is not str or not (32 <= len(secret) <= 4096) \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in secret):
         return True
     return (not secret.strip() or len(set(secret)) < 8

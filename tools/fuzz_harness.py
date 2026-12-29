@@ -28,7 +28,8 @@ round 28 Wave 67 Task 472;
 round 29 Wave 68 Task 476;
 round 30 Wave 69 Task 480;
 round 31 Wave 70 Task 484;
-round 32 Wave 71 Task 488)
+round 32 Wave 71 Task 488;
+round 33 Wave 72 Task 492)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -898,6 +899,12 @@ SEEDS: dict[str, list[bytes]] = {
     "audit_metadata_tail_absurd": [b"ok", b"empty", b"absurd", b""],
     "jobs_scrub_result_string_absurd": [b"ok", b"absurd", b"huge", b""],
     "app_etag_shown_evil_str": [b"ok", b"evil", b"huge", b""],
+    "app_header_query_evil_text": [b"ok", b"evil-str", b"evil-dict", b""],
+    "api_key_scopes_evil_iterable": [b"ok", b"evil-list", b"gen-raise", b""],
+    "hooks_materialise_evil_iterable": [b"ok", b"evil-list", b"gen-raise", b""],
+    "sdk_cookie_bounded_lines_absurd": [b"ok", b"absurd-cap", b"evil", b""],
+    "task_ledger_absurd_entries_path": [b"ok", b"evil-dict", b"absurd-path", b""],
+    "identity_config_evil_text": [b"ok", b"evil-str", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -8309,6 +8316,282 @@ def _target_app_etag_shown_evil_str(data: bytes) -> str:
     return "app-etag-shown-ok"
 
 
+def _target_app_header_query_evil_text(data: bytes) -> str:
+    import base64 as _b64
+    from gharbase.app import (ApiError, _decode_b64_password_header,
+                              _int_query, _plain_non_negative_int,
+                              _row_id, _strict_content_length)
+    legit = _b64.urlsafe_b64encode("kitab".encode()).decode()
+    if _decode_b64_password_header(legit) != "kitab" \
+            or _strict_content_length("42") != 42 \
+            or _plain_non_negative_int("42") != 42 \
+            or _int_query({"limit": ["5"]}, "limit", 10) != 5 \
+            or _row_id("7") != 7:
+        raise Crash("legit header/query helpers broken")
+
+    class _EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def strip(self, *a, **k):
+            raise RuntimeError("strip boom")
+
+    class _EvilDict(dict):
+        def get(self, *a, **k):
+            raise RuntimeError("get boom")
+
+    class _EvilList(list):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def __iter__(self):
+            raise RuntimeError("iter boom")
+
+    evil = _EvilStr("42")
+    # A hostile str/dict/list subclass (stored/header-shaped input
+    # in-process) fails closed, never a raw RuntimeError/500.
+    if _decode_b64_password_header(evil) != "" \
+            or _strict_content_length(evil) is not None \
+            or _plain_non_negative_int(evil) is not None:
+        raise Crash("evil header text accepted")
+    for call in (lambda: _int_query(_EvilDict(), "limit", 10),
+                 lambda: _int_query({"limit": _EvilList(["5"])},
+                                    "limit", 10),
+                 lambda: _int_query({"limit": ["5"]}, evil, 10),
+                 lambda: _row_id(evil)):
+        try:
+            call()
+        except ApiError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("evil query shape accepted")
+    return "app-header-query-evil-ok"
+
+
+def _target_api_key_scopes_evil_iterable(data: bytes) -> str:
+    from gharbase.api_keys import (ValidationError, _parse_key,
+                                   has_scope, normalize_scopes)
+    if normalize_scopes(["read", "write:notes"]) != \
+            ("read:*", "write:notes") \
+            or not has_scope(["read:*"], "read", "notes") \
+            or _parse_key("gb_live_" + "a" * 16 + "." + "b" * 43) \
+            != "gb_live_" + "a" * 16:
+        raise Crash("legit scope helpers broken")
+
+    class _EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def strip(self, *a, **k):
+            raise RuntimeError("strip boom")
+        def startswith(self, *a, **k):
+            raise RuntimeError("startswith boom")
+
+    class _EvilList(list):
+        def __iter__(self):
+            raise RuntimeError("iter boom")
+
+    def _gen_raise():
+        yield "read"
+        raise RuntimeError("gen boom")
+
+    for call in (lambda: normalize_scopes(_EvilList(["read"])),
+                 lambda: normalize_scopes(_gen_raise()),
+                 lambda: normalize_scopes([_EvilStr("read")]),
+                 lambda: has_scope(["read:*"], "read",
+                                   _EvilStr("notes")),
+                 lambda: has_scope(_EvilList(["read:*"]), "read")):
+        try:
+            call()
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("evil scope shape accepted")
+    if _parse_key(_EvilStr("gb_live_" + "a" * 16 + "." + "b" * 43)) \
+            is not None:
+        raise Crash("evil key text parsed")
+    # A presented secret far past token_urlsafe(32) is malformed,
+    # not a lookup-shaped key doing unbounded hash work.
+    if _parse_key("gb_live_" + "a" * 16 + "." + "b" * 100000) \
+            is not None:
+        raise Crash("overlong key secret parsed")
+    return "api-key-scopes-evil-ok"
+
+
+def _target_hooks_materialise_evil_iterable(data: bytes) -> str:
+    from gharbase.hooks import HookError, HookRegistry
+    registry = HookRegistry()
+    registry.register("ok_hook", lambda event: None,
+                      events=["row.created"], tables=["notes"])
+    if registry.registered_names() != ["ok_hook"]:
+        raise Crash("legit hook registration broken")
+
+    class _EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def __repr__(self):
+            raise RuntimeError("repr boom")
+
+    class _EvilList(list):
+        def __iter__(self):
+            raise RuntimeError("iter boom")
+
+    def _gen_raise():
+        yield "row.created"
+        raise RuntimeError("gen boom")
+
+    for call in (
+            lambda: registry.register(
+                "h_gen", lambda e: None, events=_gen_raise()),
+            lambda: registry.register(
+                "h_evil", lambda e: None,
+                events=_EvilList(["row.created"])),
+            lambda: registry.register(
+                _EvilStr("h_name"), lambda e: None),
+            lambda: registry.register(
+                "h_table", lambda e: None,
+                tables=[_EvilStr("notes")]),
+            lambda: registry.register(
+                "h_event", lambda e: None,
+                events=[_EvilStr("row.created")])):
+        try:
+            call()
+        except HookError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("evil hook registration accepted")
+    if registry.registered_names() != ["ok_hook"]:
+        raise Crash("evil hook registration left state")
+    return "hooks-materialise-evil-ok"
+
+
+def _target_sdk_cookie_bounded_lines_absurd(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.client import (_bounded_lines,
+                                     _cookie_path_matches,
+                                     _safe_filename)
+    from gharbase_sdk.errors import ProtocolError
+    if not _cookie_path_matches("/api", "/api/x") \
+            or _cookie_path_matches("/api", "/apiary") \
+            or _safe_filename("../../x.csv") != "x.csv":
+        raise Crash("legit sdk cookie/filename helpers broken")
+
+    class _EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def startswith(self, *a, **k):
+            raise RuntimeError("startswith boom")
+
+    # Stored cookie junk never matches (a wrong match sends the
+    # session cookie to a path it was not scoped to).
+    if _cookie_path_matches(_EvilStr("/api"), "/api") \
+            or _cookie_path_matches("/api", _EvilStr("/api")) \
+            or _cookie_path_matches("", "/anything") \
+            or _cookie_path_matches("api", "/api") \
+            or _cookie_path_matches("/api", "x" * 100000):
+        raise Crash("absurd cookie path matched")
+    # An absurd fallback is never returned verbatim as a filename.
+    for fallback in ("x" * 100000, "\ud800", "../evil.txt", 123):
+        out = _safe_filename(None, fallback)
+        if out is not None:
+            if not isinstance(out, str) or len(out) > 255 \
+                    or "/" in out or "\\" in out:
+                raise Crash("absurd filename fallback kept")
+            out.encode("utf-8")
+
+    class _Resp:
+        def __init__(self, chunks):
+            self._chunks = list(chunks)
+        def read(self, _n=-1):
+            return self._chunks.pop(0) if self._chunks else b""
+
+    if list(_bounded_lines(_Resp([b"ab\ncd"]), 1024)) != \
+            [b"ab\n", b"cd"]:
+        raise Crash("legit bounded lines broken")
+    for cap in (None, "x", True, -1, 0, 10 ** 30, float("nan")):
+        try:
+            list(_bounded_lines(_Resp([b"ab\n"]), cap))
+        except ProtocolError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd bounded-lines cap accepted")
+    # A stream returning non-bytes / more than asked is a typed
+    # protocol refusal, not unbounded buffering.
+    for chunks in (["ab\n"], [b"x" * 200000], [123]):
+        try:
+            list(_bounded_lines(_Resp(chunks), 1024))
+        except ProtocolError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd bounded-lines chunk accepted")
+    return "sdk-cookie-bounded-lines-ok"
+
+
+def _target_task_ledger_absurd_entries_path(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "tools"))
+    import task_ledger as _tl
+    if _tl.fold([]) != {} or _tl.counts({})["passed"] != 0:
+        raise Crash("legit task ledger helpers broken")
+
+    class _EvilDict(dict):
+        def get(self, *a, **k):
+            raise RuntimeError("get boom")
+        def items(self):
+            raise RuntimeError("items boom")
+
+    class _EvilList(list):
+        def __iter__(self):
+            raise RuntimeError("iter boom")
+
+    for call in (lambda: _tl.fold([_EvilDict()]),
+                 lambda: _tl.fold(_EvilList([])),
+                 lambda: _tl.counts(_EvilDict()),
+                 lambda: _tl.read_and_validate(None),
+                 lambda: _tl.read_and_validate(123),
+                 lambda: _tl.read_and_validate("\ud800"),
+                 lambda: _tl.read_and_validate("x" * 100000)):
+        try:
+            call()
+        except _tl.TaskLedgerError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd task-ledger shape accepted")
+    return "task-ledger-absurd-ok"
+
+
+def _target_identity_config_evil_text(data: bytes) -> str:
+    from gharbase.config import (_is_patterned_secret,
+                                 _secret_is_weak,
+                                 normalise_loopback_host)
+    from gharbase.identity import canonical_ip, canonical_owner_id
+    strong = "Xk9mQ2vLp7" + "Rz4Nb8Ws3Y" + "t6Hj5Fd1Gc0A"
+    if canonical_owner_id(" 01 ") != "1" \
+            or canonical_ip("::ffff:198.51.100.7") != "198.51.100.7" \
+            or normalise_loopback_host("[::1]") != "::1" \
+            or _secret_is_weak(strong):
+        raise Crash("legit identity/config helpers broken")
+
+    class _EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("len boom")
+        def strip(self, *a, **k):
+            raise RuntimeError("strip boom")
+
+    evil = _EvilStr("42")
+    try:
+        canonical_owner_id(evil)
+    except ValueError as exc:
+        _bounded_error(exc)
+    else:
+        raise Crash("evil owner id accepted")
+    # Fail closed: no-IP, non-loopback, weak/patterned secret.
+    if canonical_ip(evil) != "" \
+            or normalise_loopback_host(_EvilStr("localhost")) \
+            is not None \
+            or not _secret_is_weak(_EvilStr(strong)) \
+            or not _is_patterned_secret(_EvilStr(strong)):
+        raise Crash("evil identity/config text judged safe")
+    return "identity-config-evil-ok"
+
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -9016,6 +9299,24 @@ def _build_targets(names):
         import gharbase.csv_import  # noqa: F401
         targets["app_etag_shown_evil_str"] = (
             _target_app_etag_shown_evil_str, ())
+    if "app_header_query_evil_text" in names:
+        targets["app_header_query_evil_text"] = (
+            _target_app_header_query_evil_text, ())
+    if "api_key_scopes_evil_iterable" in names:
+        targets["api_key_scopes_evil_iterable"] = (
+            _target_api_key_scopes_evil_iterable, ())
+    if "hooks_materialise_evil_iterable" in names:
+        targets["hooks_materialise_evil_iterable"] = (
+            _target_hooks_materialise_evil_iterable, ())
+    if "sdk_cookie_bounded_lines_absurd" in names:
+        targets["sdk_cookie_bounded_lines_absurd"] = (
+            _target_sdk_cookie_bounded_lines_absurd, ())
+    if "task_ledger_absurd_entries_path" in names:
+        targets["task_ledger_absurd_entries_path"] = (
+            _target_task_ledger_absurd_entries_path, ())
+    if "identity_config_evil_text" in names:
+        targets["identity_config_evil_text"] = (
+            _target_identity_config_evil_text, ())
     return targets, closers
 
 

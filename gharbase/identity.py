@@ -32,7 +32,7 @@ def canonical_owner_id(value) -> str:
     """
     if isinstance(value, bool):
         raise ValueError("owner id must not be a bool")
-    if isinstance(value, int):
+    if type(value) is int:
         if value < 1:
             raise ValueError("owner id must be a positive integer")
         # Fuzz round 4: str() of a >4300-digit int raises, and a
@@ -41,7 +41,9 @@ def canonical_owner_id(value) -> str:
         if value >= 10 ** 128:
             raise ValueError("owner id too large")
         return str(value)
-    if not isinstance(value, str):
+    # Fuzz round 33: exact str only -- a hostile subclass
+    # raised raw from strip()/len() on the identity path.
+    if type(value) is not str:
         raise ValueError("owner id must be an int or string")
     text = value.strip()
     if not text or len(text) > 128 or text == ANONYMOUS_OWNER:
@@ -69,7 +71,7 @@ def canonical_ip(value) -> str:
     # surrogate/control/overlong label flowed into rate-limit keys,
     # audit rows and headers unencodable. Absurd labels fold to ""
     # (callers already treat "" as no-IP); sane labels pass through.
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     text = value.strip()
     if not text:

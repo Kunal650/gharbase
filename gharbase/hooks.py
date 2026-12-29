@@ -136,6 +136,16 @@ class HookError(ValueError):
     """Bad hook registration (operator programming error, loud)."""
 
 
+def _bounded_repr(value) -> str:
+    """Fuzz round 33: repr() of a hostile name/event raised raw
+    inside the refusal itself; bounded encodable type-safe text."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = f"<{type(value).__name__}>"
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 @dataclass(frozen=True)
 class _Hook:
     name: str
@@ -200,7 +210,9 @@ class HookRegistry:
             raise HookError(f"{what} must be a non-empty sequence")
         try:
             items = list(itertools.islice(iter(value), cap + 1))
-        except TypeError:
+        except Exception:
+            # Fuzz round 33: a hostile iterable/generator raised
+            # raw mid-materialisation, not just TypeError at iter().
             raise HookError(
                 f"{what} must be a non-empty sequence") from None
         if len(items) > cap:
@@ -211,8 +223,9 @@ class HookRegistry:
                  events: Sequence[str] = EVENTS,
                  tables: Optional[Sequence[str]] = None,
                  timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
-        if not isinstance(name, str) or not _NAME_RE.match(name):
-            raise HookError(f"bad hook name: {name!r:.80}")
+        if type(name) is not str or not _NAME_RE.match(name):
+            raise HookError(
+                f"bad hook name: {_bounded_repr(name)}")
         if not callable(fn):
             raise HookError(
                 "hook must be a callable registered in code; "
@@ -224,11 +237,11 @@ class HookRegistry:
         events_list = self._materialise(events, 64, "events")
         if not events_list:
             raise HookError("events must be a non-empty sequence")
-        if any(not isinstance(e, str) or e not in EVENTS
+        if any(type(e) is not str or e not in EVENTS
                for e in events_list):
             raise HookError(
                 "unknown events: "
-                f"{[e for e in events_list if e not in EVENTS]!r:.80}")
+                f"{_bounded_repr([e for e in events_list if type(e) is not str or e not in EVENTS])}")
         ev = frozenset(events_list)
         tbl = None
         if tables is not None:
@@ -237,8 +250,9 @@ class HookRegistry:
             if not tables_list:
                 raise HookError("tables must be None or non-empty sequence")
             for t in tables_list:
-                if not isinstance(t, str) or not _TABLE_RE.match(t):
-                    raise HookError(f"bad table name: {t!r:.80}")
+                if type(t) is not str or not _TABLE_RE.match(t):
+                    raise HookError(
+                        f"bad table name: {_bounded_repr(t)}")
             tbl = frozenset(tables_list)
         # Fuzz round 5 (Task 317): float(10**400) raised raw
         # OverflowError; range-check without converting first
@@ -265,7 +279,9 @@ class HookRegistry:
         exit after recording them skipped_unregistered, so
         register/unregister cycles cannot leak threads/queues."""
         # Audit8 L4: unhashable name was a raw TypeError.
-        if not isinstance(name, str):
+        # Fuzz round 33: exact str only -- a hostile subclass
+        # __hash__/__eq__ must not raise out of unregister.
+        if type(name) is not str:
             return False
         with self._lock:
             removed = self._hooks.pop(name, None) is not None

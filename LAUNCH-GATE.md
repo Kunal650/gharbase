@@ -380,7 +380,7 @@ Task 489 (Wave 72, uncounted routine merge) merged the Wave 71
 counted branches (Audit19 Lows fix Task 487; fuzzing
 round 32 Task 488) into this canonical v68 tree, appended PASS
 487, 488 (Tasks 485 and 486 uncounted, no PASS entries), and
-synced ledger/board to 347/10,000 with Blocked: 1,
+synced ledger/board to 349/10,000 with Blocked: 1,
 Rejected: 22. Audit19 is fully fixed here. No gate
 box was ticked by this merge.
 Audit3
@@ -471,7 +471,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (347/10,000, 0 users,
+- [x] Board block matches the ledger+books (349/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 489; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

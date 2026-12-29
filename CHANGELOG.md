@@ -22,6 +22,35 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 72 — Fuzzing round 33 (Task 492, 2026-12-29)
+
+Target registry unioned with rounds 12-32 at merge
+(200 targets).
+Six new targets: `app_header_query_evil_text`,
+`api_key_scopes_evil_iterable`, `hooks_materialise_evil_iterable`,
+`sdk_cookie_bounded_lines_absurd`,
+`task_ledger_absurd_entries_path`, `identity_config_evil_text`.
+Pre-fix: 120/120 crashes (seed 492 x20 each). Hostile
+str/dict/list subclasses and raising generators leaked raw
+`RuntimeError` out of the app header/query helpers, API-key
+scope normalisation, hook registration (including inside its
+own refusal message), SDK cookie-path matching, the task-ledger
+fold, and identity/config gates; an empty/relative stored
+cookie path matched every request, an absurd filename fallback
+was returned verbatim, an absurd SSE cap/chunk crashed or
+buffered unbounded, an overlong API-key secret parsed as
+lookup-shaped, and an absurd ledger path leaked raw/bare errors
+or read as an empty ledger. All now fail closed typed, with
+legit pins unchanged.
+
+## Wave 72 — Security Audit20 recorded (Task 491, 2026-12-29)
+
+### Security
+- Audit20 recorded (`docs/audits/AUDIT20.md`): 0 Critical /
+  1 High / 8 Medium / 17 Low. Findings are OPEN (fix wave
+  follows); High is lying-zip declared size + bzip2/lzma
+  unbounded decompression. Audit19 is fully fixed canonical.
+
 ## Wave 71 — Fuzzing round 32 (Task 488, 2026-12-29)
 
 ### Fixed
@@ -139,7 +168,6 @@ Honesty notes that apply to every entry below:
   invalid-date stamp is prunable (sorted oldest) instead of
   future-protected forever, and legit dated copies are
   untouched.
-
 ## Wave 70 — Fuzzing round 31 (Task 484, 2026-12-29)
 
 ### Fixed

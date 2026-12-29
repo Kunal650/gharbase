@@ -289,14 +289,26 @@ def normalize_scopes(scopes: Iterable[str]) -> tuple:
         raise ValidationError("scopes must be an iterable of scope strings")
     try:
         iterator = iter(scopes)
-    except TypeError:
+    except Exception:
         raise ValidationError(
             "scopes must be an iterable of scope strings") from None
     out = set()
-    for i, raw in enumerate(iterator):
+    i = 0
+    while True:
+        # Fuzz round 33: a hostile iterable/generator raised raw
+        # mid-iteration, and a hostile str item raised from
+        # strip(); both are the same typed refusal.
+        try:
+            raw = next(iterator)
+        except StopIteration:
+            break
+        except Exception:
+            raise ValidationError(
+                "scopes must be an iterable of scope strings") from None
         if i >= 1000:  # bound work on hostile/huge input before dedupe
             raise ValidationError("too many scopes")
-        if not isinstance(raw, str):
+        i += 1
+        if type(raw) is not str:
             raise ValidationError("scope must be a string")
         s = raw.strip()
         if not s:
@@ -330,9 +342,9 @@ def has_scope(scopes: Iterable[str], action: str, table: Optional[str] = None) -
     """
     # Fuzz round 4: unhashable action / non-string table raised
     # raw TypeError instead of ValidationError.
-    if not isinstance(action, str) or action not in _ACTION_RANK:
+    if type(action) is not str or action not in _ACTION_RANK:
         raise ValidationError("unknown action")
-    if table is not None and (not isinstance(table, str)
+    if table is not None and (type(table) is not str
                               or not _TABLE_RE.match(table)):
         raise ValidationError("invalid table name")
     need = _ACTION_RANK[action]
@@ -368,7 +380,7 @@ def _hash_key(raw_key: str) -> str:
     # InvalidApiKey from verify), never a raw UnicodeEncodeError.
     # Legit ASCII keys hash exactly as before. Fuzz round 19:
     # non-text/overlong keys refuse typed, never AttributeError.
-    if not isinstance(raw_key, str) or len(raw_key) > 4096:
+    if type(raw_key) is not str or len(raw_key) > 4096:
         raise ValueError("api key sahi nahi hai")
     return hashlib.sha256(
         raw_key.encode("utf-8", "surrogatepass")).hexdigest()
@@ -380,13 +392,18 @@ def _parse_key(raw_key) -> Optional[str]:
     Malformed keys still go through a dummy hash compare in verify(), so
     this early shape check does not create a timing oracle.
     """
-    if not isinstance(raw_key, str):
+    # Fuzz round 33: exact str only (a hostile subclass raised
+    # from startswith()), and the secret is token_urlsafe(32)
+    # (43 chars) -- a 100k-char "secret" is malformed, not a
+    # lookup-shaped key doing unbounded hash work.
+    if type(raw_key) is not str or len(raw_key) > 256:
         return None
     for env_prefix in KEY_PREFIXES:
         if raw_key.startswith(env_prefix):
             rest = raw_key[len(env_prefix):]
             lookup, dot, secret = rest.partition(".")
-            if dot and _LOOKUP_RE.match(lookup) and len(secret) >= 32:
+            if dot and _LOOKUP_RE.match(lookup) \
+                    and 32 <= len(secret) <= 128:
                 return env_prefix + lookup
             return None
     return None

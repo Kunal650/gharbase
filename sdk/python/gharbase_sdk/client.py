@@ -224,10 +224,18 @@ _COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 def _cookie_path_matches(cookie_path, request_path) -> bool:
     """RFC 6265 path-match: /admin matches /admin/x, not /administrator."""
     # Fuzz11: non-string paths never match (stored cookie junk).
-    if not isinstance(cookie_path, str) \
-            or not isinstance(request_path, str):
+    # Fuzz round 33: exact str, absolute, bounded -- a hostile
+    # subclass raised from len()/startswith(), an empty/relative
+    # stored path matched every request (session cookie sent to
+    # paths it was not scoped to), and a 100k request path did
+    # unbounded compare work.
+    if type(cookie_path) is not str \
+            or type(request_path) is not str \
+            or not cookie_path.startswith("/") \
+            or len(cookie_path) > 4096 \
+            or len(request_path) > 8192:
         return False
-    if not cookie_path or cookie_path == "/":
+    if cookie_path == "/":
         return True
     if request_path == cookie_path:
         return True
@@ -264,18 +272,24 @@ def _safe_filename(name, fallback=None):
     """Audit4 L8: server filenames are untrusted. Return a bare
     basename (no directories/traversal, no control chars) so apps
     joining it to a folder cannot be escaped."""
-    if not isinstance(name, str):
-        return fallback
-    # Fuzz11: surrogates cannot reach the filesystem/JSON; bound
-    # the basename to a filesystem-safe length.
-    cleaned = re.sub(r"[\x00-\x1f\x7f]", "",
-                     name.encode("utf-8", "replace").decode("utf-8"))
-    parts = [part for part in re.split(r"[\\/]+", cleaned)
-             if part.strip()]
-    base = parts[-1].strip().rstrip(". ") if parts else ""
-    if not base or base in (".", ".."):
-        return fallback
-    return base[:255].rstrip(". ") or fallback
+    # Fuzz round 33: the fallback is cleaned the same way -- an
+    # absurd fallback (100k chars, surrogate, "../evil.txt") was
+    # returned verbatim as the filename. Exact str only, so a
+    # hostile subclass cannot raise from encode()/strip().
+    def _clean(value):
+        if type(value) is not str:
+            return None
+        cleaned = re.sub(
+            r"[\x00-\x1f\x7f]", "",
+            value.encode("utf-8", "replace").decode("utf-8"))
+        parts = [part for part in re.split(r"[\\/]+", cleaned)
+                 if part.strip()]
+        base = parts[-1].strip().rstrip(". ") if parts else ""
+        if not base or base in (".", ".."):
+            return None
+        return base[:255].rstrip(". ") or None
+
+    return _clean(name) or _clean(fallback)
 
 
 @dataclass
@@ -1673,6 +1687,14 @@ def _bounded_lines(response, max_bytes: int) -> Iterator[bytes]:
     """Yield ``\\n``-terminated lines from a stream without ever
     buffering more than ``max_bytes`` for one line (Audit4 M6).
     Scans only newly arrived bytes (no O(n^2) rescan)."""
+    # Fuzz round 33: an absurd cap crashed the compare raw or
+    # silently disabled the bound; it is a typed protocol
+    # refusal like an over-cap line.
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) \
+            or not 1 <= max_bytes <= _MAX_CAP_BYTES:
+        raise ProtocolError(
+            "Realtime cap sahi nahi hai / SSE byte cap must be a "
+            "positive integer", code="sse_bad_cap")
     buffer = bytearray()
     pos = 0  # consumed offset (Audit9 platform L6: deleting
     # from the front per line memmoved the remainder each time
@@ -1703,6 +1725,15 @@ def _bounded_lines(response, max_bytes: int) -> Iterator[bytes]:
         chunk = read_chunk(65536)
         if not chunk:
             break
+        # Fuzz round 33: a stream returning non-bytes crashed
+        # extend() raw, and one returning far more than asked
+        # was buffered whole before the cap check -- unbounded
+        # memory from a hostile/buggy server.
+        if not isinstance(chunk, (bytes, bytearray)) \
+                or len(chunk) > 65536:
+            raise ProtocolError(
+                "Realtime stream sahi nahi hai / SSE stream "
+                "returned an absurd chunk", code="sse_bad_chunk")
         buffer.extend(chunk)
     if len(buffer) > pos:
         if len(buffer) - pos > max_bytes:

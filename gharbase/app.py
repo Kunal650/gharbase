@@ -260,9 +260,15 @@ _B64_PASSWORD_HEADER_RE = re.compile(r"[A-Za-z0-9_-]+={0,2}\Z")
 
 def _decode_b64_password_header(value) -> str:
     """base64url(UTF-8 password) header -> password, "" if malformed."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
-    text = value.strip()
+    # Fuzz round 33: a hostile str subclass raised raw from
+    # strip()/len() into a 500; malformed proof is "" (wrong
+    # password), never a crash.
+    try:
+        text = value.strip()
+    except Exception:
+        return ""
     # Passwords cap at 1024 chars; 8192 base64 chars is generous
     # headroom and keeps a junk header from doing real work.
     if not text or len(text) > 8192 \
@@ -2620,9 +2626,12 @@ def _strict_content_length(raw):
     differently -- refuse them all. Returns int or None if malformed."""
     if raw is None:
         return 0
-    if not isinstance(raw, str):
+    if type(raw) is not str:
         return None
-    text = raw.strip()
+    try:
+        text = raw.strip()
+    except Exception:
+        return None
     # Fuzz11: a 5000-digit header matched the regex and int() raised
     # ValueError (int max-str-digits) into a 500. 19 digits covers
     # every real body; longer is malformed, refused as 400.
@@ -7330,7 +7339,9 @@ def _plain_non_negative_int(raw) -> int | None:
     """Fuzz11: only plain decimal digits, like _strict_content_length.
     int() also accepts ``1_0``, ``+5``, ``-3``, surrounding space and
     non-string shapes -- refuse them all, bounded to SQLite range."""
-    if not isinstance(raw, str) or not raw or len(raw) > 19 \
+    # Fuzz round 33: exact str only -- a hostile subclass raised
+    # raw from len()/isdigit() on the query/row-id path.
+    if type(raw) is not str or not raw or len(raw) > 19 \
             or not raw.isascii() or not raw.isdigit():
         return None
     value = int(raw)
@@ -7340,19 +7351,29 @@ def _plain_non_negative_int(raw) -> int | None:
 def _int_query(query: dict, key: str, default: int) -> int:
     # Fuzz round 17: an absurd key interpolated into the error
     # (surrogate/huge message) and an absurd default returned as-is.
-    label = key if isinstance(key, str) and key and len(key) <= 64 \
+    label = key if type(key) is str and key and len(key) <= 64 \
         and all(not 0xD800 <= ord(c) <= 0xDFFF for c in key) else "value"
     if isinstance(default, bool) or not isinstance(default, int) \
             or not 0 <= default <= 2 ** 63 - 1:
         raise _err(400, "validation", f"{label} must be an integer.")
-    if not isinstance(query, dict) or not isinstance(key, str):
+    if type(query) is not dict or type(key) is not str:
         raise _err(400, "validation", f"{label} must be an integer.")
-    values = query.get(key)
-    if not values:
-        return default
-    if not isinstance(values, (list, tuple)):
-        raise _err(400, "validation", f"{label} must be an integer.")
-    raw = values[0]
+    # Fuzz round 33: hostile dict/list subclasses raised raw
+    # from get()/truthiness/indexing; a bad query shape is the
+    # same typed 400 as any other bad integer.
+    try:
+        values = query.get(key)
+        if not values:
+            return default
+        if type(values) not in (list, tuple):
+            raise _err(400, "validation",
+                       f"{label} must be an integer.")
+        raw = values[0]
+    except ApiError:
+        raise
+    except Exception:
+        raise _err(400, "validation",
+                   f"{label} must be an integer.") from None
     if raw is None:
         return default
     value = _plain_non_negative_int(raw)
