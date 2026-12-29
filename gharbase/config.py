@@ -123,7 +123,19 @@ def normalise_loopback_host(host) -> str | None:
         parsed = ipaddress.ip_address(text)
     except ValueError:
         return None  # unknown hostname: non-loopback (safe side)
-    return str(parsed) if parsed.is_loopback else None
+    # Task 507 (CI fix, uncounted): do not delegate this gate to
+    # ipaddress.is_loopback -- its answer for IPv4-mapped forms
+    # ("::ffff:127.0.0.1") changed between Python 3.12.3 (False,
+    # local) and 3.12.16 (True, CI), turning HEAD CI red from v52
+    # and silently widening the bind/Host gate past this
+    # docstring's fail-closed promise. Explicit allowlist instead:
+    # the whole IPv4 127/8 and exactly ::1. Every IPv4-embedding
+    # IPv6 form (mapped, compatible, translated, NAT64, 6to4,
+    # Teredo) is non-loopback here on every Python version; the
+    # peer check folds mapped forms itself where that is wanted.
+    if isinstance(parsed, ipaddress.IPv4Address):
+        return str(parsed) if parsed.packed[0] == 127 else None
+    return "::1" if parsed == ipaddress.IPv6Address("::1") else None
 
 
 def is_loopback_host(host: str) -> bool:

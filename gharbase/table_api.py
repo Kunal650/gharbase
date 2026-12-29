@@ -580,6 +580,23 @@ class Column:
     on_delete: str = "restrict"  # restrict (default) | set_null
 
 
+def _short_echo(value: Any) -> str:
+    """Bounded, encodable echo of a client-supplied name for errors.
+
+    Fuzz round 35 (reachable JSON shapes): a 50k-char table/column/
+    row-key name was echoed whole into the refusal, so the error
+    response/log line was as large as the request. Names in errors
+    are capped; the refusal itself is unchanged.
+    """
+    try:
+        text = ascii(value)
+    except Exception:
+        text = f"<{type(value).__name__}>"
+    if len(text) > 80:
+        text = text[:77] + "..."
+    return text
+
+
 def _validate_identifier(name: Any, kind: str) -> str:
     # Fuzz round 14: ascii() in messages -- a surrogate name/kind
     # made the refusal itself unencodable when logged.
@@ -587,10 +604,11 @@ def _validate_identifier(name: Any, kind: str) -> str:
         and len(kind) <= 32 else "identifier"
     if not isinstance(name, str) or not IDENTIFIER_RE.match(name):
         raise ValidationError(
-            f"invalid {label} name {ascii(name)}: "
+            f"invalid {label} name {_short_echo(name)}: "
             "must match ^[a-z][a-z0-9_]{0,62}$")
     if name.startswith(RESERVED_PREFIX) or name.startswith("sqlite_"):
-        raise ValidationError(f"{label} name {ascii(name)} is reserved")
+        raise ValidationError(
+            f"{label} name {_short_echo(name)} is reserved")
     return name
 
 
@@ -3572,7 +3590,9 @@ class TableAPI:
             try:
                 col = Column(**raw)
             except TypeError as exc:
-                raise ValidationError(f"bad column definition: {exc}") from None
+                raise ValidationError(
+                    "bad column definition: "
+                    + _short_echo(str(exc))) from None
         elif isinstance(raw, Column):
             col = raw
         else:
@@ -4095,12 +4115,15 @@ class TableAPI:
         for key, value in data.items():
             col = meta["by_name"].get(key) if isinstance(key, str) else None
             if col is None:
-                raise ValidationError(f"unknown or reserved column {key!r}")
+                raise ValidationError(
+                    f"unknown or reserved column {_short_echo(key)}")
             if not col.writable or col.hidden:
-                raise ValidationError(f"column {key!r} is not writable")
+                raise ValidationError(
+                    f"column {_short_echo(key)} is not writable")
             if value is None:
                 if col.required:
-                    raise ValidationError(f"column {key!r} is required")
+                    raise ValidationError(
+                    f"column {_short_echo(key)} is required")
                 values[key] = None
             else:
                 values[key] = _coerce(col.type, value, key)
@@ -4912,7 +4935,8 @@ class TableAPI:
         if sort.startswith("-"):
             direction, col_name = "DESC", sort[1:]
         if col_name not in self._filterable(meta, actor):
-            raise ValidationError(f"cannot sort by column {col_name!r}")
+            raise ValidationError(
+                f"cannot sort by column {_short_echo(col_name)}")
         return col_name, direction
 
     # -- keyset cursor -------------------------------------------------------

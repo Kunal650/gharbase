@@ -30,7 +30,8 @@ round 30 Wave 69 Task 480;
 round 31 Wave 70 Task 484;
 round 32 Wave 71 Task 488;
 round 33 Wave 72 Task 492;
-round 34 Wave 73 Task 496)
+round 34 Wave 73 Task 496;
+round 35 Wave 76 Task 508)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -912,6 +913,12 @@ SEEDS: dict[str, list[bytes]] = {
     "totp_preview_evil_text": [b"ok", b"evil", b"absurd", b""],
     "hindi_search_evil_text": [b"kitab", b"evil", b"absurd", b""],
     "email_auth_evil_text": [b"ok", b"evil", b"absurd", b""],
+    "table_schema_echo_bound": [b"ok", b"huge", b"absurd", b""],
+    "row_write_echo_bound": [b"ok", b"huge", b"absurd", b""],
+    "cursor_token_shapes": [b"ok", b"absurd", b"huge", b""],
+    "auth_code_shapes": [b"ok", b"absurd", b"huge", b""],
+    "api_key_create_shapes": [b"ok", b"huge", b"absurd", b""],
+    "http_path_query_shapes": [b"/health", b"/api/v1/board", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -8834,6 +8841,266 @@ def _target_identity_config_evil_text(data: bytes) -> str:
     return "identity-config-evil-ok"
 
 
+# ----------------------------------------------------------------------
+# Round 35 (Wave 76, Task 508): reachable-surface only (Padding
+# Audit 5 cap) -- plain JSON/HTTP shapes a real client can send:
+# admin table-schema create, member row write, member cursor token,
+# unauthenticated auth-code verify, admin API-key create, and
+# unauthenticated HTTP path/query shapes on the live app.
+# ----------------------------------------------------------------------
+
+def _target_table_schema_echo_bound(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    try:
+        api.create_table("kitab", [{"name": "title", "type": "text"}],
+                         admin)
+        huge = "x" * 50000
+        bad = [
+            (huge, [{"name": "a", "type": "text"}]),
+            ("ok1", [{"name": huge, "type": "text"}]),
+            ("ok2", [{"name": "a", "type": "text", huge: 1}]),
+            ("ok3", [{"name": "a", "type": huge}]),
+            ("ok4", "not-a-list"),
+            ("ok5", [{"name": "a", "type": "text"}] * 1000),
+            (123, [{"name": "a", "type": "text"}]),
+            ("ok6", [None]),
+            ("ok7", [{"name": "a", "type": "text",
+                      "default": huge}]),
+        ]
+        name, cols = _pick(data, bad, 0)
+        try:
+            api.create_table(name, cols, admin)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd table schema accepted")
+        return "table-schema-echo-ok"
+    finally:
+        api.close()
+
+
+def _target_row_write_echo_bound(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    member = Actor(7, "member")
+    try:
+        api.create_table("notes", [
+            {"name": "title", "type": "text", "required": True},
+            {"name": "qty", "type": "int"},
+            {"name": "data", "type": "json"}], admin)
+        api.set_permissions("notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        row = api.insert("notes", {"title": "kitab", "qty": 1}, member)
+        huge = "y" * 50000
+        bad = [
+            {"title": "a", huge: 1},
+            {"title": "a", "qty": huge},
+            {"title": 123},
+            {"title": "a", "data": huge * 3},
+            {"qty": 1},
+            {"title": None},
+            "not-a-dict",
+            {"title": "a", "qty": 10 ** 5000},
+            {"title": "a", "data": eval("[" * 200 + "]" * 200)},
+        ]
+        payload = _pick(data, bad, 0)
+        try:
+            api.insert("notes", payload, member)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd row payload accepted")
+        try:
+            api.list_rows("notes", member, sort=huge)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd sort accepted")
+        rows = api.list_rows("notes", member)["rows"]
+        if len(rows) != 1 or rows[0]["id"] != row["id"]:
+            raise Crash("refused row write left a partial row")
+        return "row-write-echo-ok"
+    finally:
+        api.close()
+
+
+def _target_cursor_token_shapes(data: bytes) -> str:
+    import base64 as _b64
+    import json as _json
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    member = Actor(7, "member")
+    try:
+        api.create_table("notes", [
+            {"name": "title", "type": "text", "required": True},
+            {"name": "qty", "type": "int"}], admin)
+        api.set_permissions("notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        api.insert("notes", {"title": "kitab", "qty": 1}, member)
+        api.insert("notes", {"title": "chai", "qty": 2}, member)
+        page = api.list_rows("notes", member, sort="qty", limit=1)
+        if not page["next_cursor"]:
+            raise Crash("legit cursor missing")
+        rest = api.list_rows("notes", member, sort="qty", limit=1,
+                             cursor=page["next_cursor"])
+        if len(rest["rows"]) != 1:
+            raise Crash("legit cursor paging broken")
+
+        def cur(obj):
+            raw = _json.dumps(obj).encode()
+            return _b64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+        base = {"v": 1, "t": "notes", "c": "qty", "d": "ASC",
+                "x": 1, "i": 1}
+        bad = [
+            cur({**base, "v": 2}),
+            cur({**base, "t": "other"}),
+            cur({**base, "x": "1"}),
+            cur({**base, "x": [1]}),
+            cur({**base, "x": 1.5}),
+            cur({**base, "i": 0}),
+            cur({**base, "i": True}),
+            cur({**base, "i": 10 ** 30}),
+            "!" * 1000,
+            "A" * 300000,
+            "",
+            cur([1, 2, 3]),
+        ]
+        token = _pick(data, bad, 0)
+        try:
+            api.list_rows("notes", member, sort="qty", cursor=token)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd cursor accepted")
+        return "cursor-token-ok"
+    finally:
+        api.close()
+
+
+def _target_auth_code_shapes(data: bytes) -> str:
+    import time as _time
+    from gharbase.totp import (decode_secret_b32, generate_secret_b32,
+                               match_totp_counter,
+                               normalize_recovery_code, totp_at)
+    secret = decode_secret_b32(generate_secret_b32())
+    now = _time.time()
+    good = totp_at(secret, now)
+    if match_totp_counter(secret, good, now) is None:
+        raise Crash("legit TOTP code refused")
+    bad = ["x" * 100000, "12345", "1234567", "abcdef", None, 123456,
+           ["123456"], {"code": "123456"}, True, "",
+           "１２３４５６", " 123456"]
+    code = _pick(data, bad, 0)
+    if match_totp_counter(secret, code, now) is not None:
+        raise Crash("absurd TOTP code matched")
+    if normalize_recovery_code(code) is not None and \
+            not isinstance(code, str):
+        raise Crash("non-text recovery code normalised")
+    return "auth-code-ok"
+
+
+def _target_api_key_create_shapes(data: bytes) -> str:
+    from gharbase.api_keys import (Actor as KeyActor, ApiKeyService,
+                                   ValidationError)
+    service = ApiKeyService(":memory:")
+    try:
+        admin = KeyActor("1", is_admin=True)
+        created = service.create_key(admin, "fuzz", ["read:notes"])
+        if not created.raw_key:
+            raise Crash("legit API key create broken")
+        huge = "z" * 50000
+        bad = [
+            (huge, ["read:notes"]),
+            ("", ["read:notes"]),
+            ("ok", ["read:" + huge]),
+            ("ok", ["read:notes"] * 10000),
+            ("ok", "read:notes"),
+            ("ok", [123]),
+            ("ok", []),
+            (123, ["read:notes"]),
+            ("ok", None),
+        ]
+        name, scopes = _pick(data, bad, 0)
+        try:
+            service.create_key(admin, name, scopes)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd API key create accepted")
+        return "api-key-create-ok"
+    finally:
+        service.close()
+
+
+class _HttpPathTarget:
+    """Real app on loopback; fuzz unauthenticated GET path/query."""
+
+    def __init__(self):
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        self.tmp = tempfile.TemporaryDirectory(prefix="gharbase-fuzz-")
+        self.app = GharBaseApp(
+            Path(self.tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(scrypt_n=2 ** 12,
+                                   allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        self.app.start()
+        # Warm the board fold outside the timed cases.
+        self._get("/api/v1/board")
+
+    def close(self):
+        try:
+            self.app.stop()
+            self.app.close()
+        finally:
+            self.tmp.cleanup()
+
+    def _get(self, path):
+        conn = http.client.HTTPConnection(self.app.host, self.app.port,
+                                          timeout=10)
+        try:
+            conn.request("GET", path, headers={
+                "Host": f"127.0.0.1:{self.app.port}"})
+            resp = conn.getresponse()
+            return resp.status, resp.read()
+        finally:
+            conn.close()
+
+    def __call__(self, data: bytes) -> str:
+        text = data.decode("utf-8", errors="replace")
+        text = "".join(c for c in text if 33 <= ord(c) < 127)
+        paths = ["/health", "/api/v1/board", "/api/v1/setup/status",
+                 "/api/v1/tables/notes/rows", "/public/BOARD.md",
+                 "/%2e%2e/etc", "//health", "/health?x=" + "a" * 4000,
+                 "/api/v1/tables/" + "t" * 4000 + "/rows",
+                 "/health?" + "&".join(f"k{i}=v" for i in range(500))]
+        path = _pick(data, paths, 0)
+        if text.startswith("/"):
+            path = text[:4000]
+        conn = http.client.HTTPConnection(self.app.host, self.app.port,
+                                          timeout=10)
+        try:
+            conn.request("GET", path, headers={
+                "Host": f"127.0.0.1:{self.app.port}"})
+            resp = conn.getresponse()
+            payload = resp.read()
+        except (OSError, http.client.HTTPException) as exc:
+            raise Crash(f"connection died: {type(exc).__name__}") \
+                from exc
+        finally:
+            conn.close()
+        if resp.status >= 500:
+            raise Crash(f"HTTP {resp.status} on path/query shape")
+        if len(payload) > 2_000_000:
+            raise Crash("unbounded response to path/query shape")
+        return f"http-{resp.status}"
+
+
 
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
@@ -9578,6 +9845,24 @@ def _build_targets(names):
     if "email_auth_evil_text" in names:
         targets["email_auth_evil_text"] = (
             _target_email_auth_evil_text, ())
+    if "table_schema_echo_bound" in names:
+        targets["table_schema_echo_bound"] = (
+            _target_table_schema_echo_bound, ())
+    if "row_write_echo_bound" in names:
+        targets["row_write_echo_bound"] = (
+            _target_row_write_echo_bound, ())
+    if "cursor_token_shapes" in names:
+        targets["cursor_token_shapes"] = (
+            _target_cursor_token_shapes, ())
+    if "auth_code_shapes" in names:
+        targets["auth_code_shapes"] = (_target_auth_code_shapes, ())
+    if "api_key_create_shapes" in names:
+        targets["api_key_create_shapes"] = (
+            _target_api_key_create_shapes, ())
+    if "http_path_query_shapes" in names:
+        http_path_target = _HttpPathTarget()
+        closers.append(http_path_target.close)
+        targets["http_path_query_shapes"] = (http_path_target, ())
     return targets, closers
 
 

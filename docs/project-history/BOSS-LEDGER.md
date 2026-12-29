@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **354 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **356 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -523,7 +523,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 506 | QA engineer | Clean-clone v72 (UNCOUNTED) | wave76/task506-clean-clone/ | DONE-UNCOUNTED (v71, 2 timing) | 2026-12-30 |
 | 507 | Release engineer | CI green fix (UNCOUNTED small fix) | wave76/task507-ci-fix/ | DONE-UNCOUNTED (CI fix ready) | 2026-12-30 |
 | 508 | QA engineer | Fuzzing round 35 (reachable only) | wave76/task508-fuzz35/ | PASS (fuzz35 reachable, 1 fixed) | 2026-12-30 |
-| 509 | Merge engineer | Merge v73 (UNCOUNTED) | wave77/task509-merge-v73/ | RUNNING | 2026-12-30 |
-| 510 | QA engineer | Clean-clone v73 (UNCOUNTED) | wave77/task510-clean-clone/ | RUNNING | 2026-12-30 |
-| 511 | Security engineer | Security audit 21 | wave77/task511-audit21/ | RUNNING | 2026-12-30 |
-| 512 | Product engineer | User milestone: Hindi onboarding | wave77/task512-onboarding/ | RUNNING | 2026-12-30 |
+| 509 | Merge engineer | Merge v73 (UNCOUNTED) | wave77/task509-merge-v73/ | DONE-UNCOUNTED (canonical v73 board 354) | 2026-12-30 |
+| 510 | QA engineer | Clean-clone v73 (UNCOUNTED) | wave77/task510-clean-clone/ | DONE-UNCOUNTED (v72 39/39, 19/19) | 2026-12-30 |
+| 511 | Security engineer | Security audit 21 | wave77/task511-audit21/ | PASS (Audit21 0C/0H/5M/16L) | 2026-12-30 |
+| 512 | Product engineer | User milestone: Hindi onboarding | wave77/task512-onboarding/ | PASS (Hindi onboarding) | 2026-12-30 |
+| 513 | Merge engineer | Merge v74 (UNCOUNTED) | wave78/task513-merge-v74/ | RUNNING | 2026-12-30 |
+| 514 | QA engineer | Clean-clone v74 (UNCOUNTED) | wave78/task514-clean-clone/ | RUNNING | 2026-12-30 |
+| 515 | Security engineer | Audit21 Mediums fix | wave78/task515-fix/ | RUNNING | 2026-12-30 |
+| 516 | Product engineer | User milestone: mobile dashboard | wave78/task516-mobile/ | RUNNING | 2026-12-30 |

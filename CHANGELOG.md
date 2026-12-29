@@ -7,7 +7,7 @@ Known issues). Versioning rules: see `VERSIONING.md`.
 
 Honesty notes that apply to every entry below:
 
-- Everything so far happened on 2026-12-27 to 2026-12-29, in waves of
+- Everything so far happened on 2026-12-27 to 2026-12-30, in waves of
   specialist agent-tasks under boss Muse, who re-ran test suites
   before recording each PASS. The public ledger
   (`public/LEDGER.md`) is the source of truth; this file summarises
@@ -21,6 +21,31 @@ Honesty notes that apply to every entry below:
   applied in Wave 11 Task 83 as the first public-release label;
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
+
+## Wave 76 — Fuzzing round 35 (Task 508, 2026-12-30)
+
+### Fixed
+- Reachable-surface fuzz only (Padding Audit 5 cap): admin table
+  schema, member row write, member cursor token, unauthenticated
+  auth codes, admin API-key create, unauthenticated HTTP path/query.
+  A huge client-supplied table/column/row-key/sort name (or unknown
+  column-definition key) was echoed whole into the refusal message,
+  so the error response was as large as the request; name echoes in
+  `table_api` refusals are now bounded (`_short_echo`). Refusals
+  themselves unchanged; legit flows pinned.
+
+## Wave 76 — CI green fix (Task 507, uncounted, 2026-12-30)
+
+### Fixed
+- `normalise_loopback_host` no longer delegates to
+  `ipaddress.is_loopback`, whose answer for IPv4-mapped forms
+  (`::ffff:127.0.0.1`) flipped between Python 3.12.3 (False) and
+  CI's 3.12.16 (True) — HEAD CI red from v52, bind/Host gate
+  silently wider than its fail-closed docstring (found Task 504).
+  Explicit allowlist now: IPv4 127/8 and exactly `::1`; every
+  IPv4-embedding IPv6 form is non-loopback on every Python
+  version. Peer checks still fold mapped forms where wanted.
+  Uncounted small fix per Padding Audit 5.
 
 ## Wave 75 — Gate milestone (Task 504, 2026-12-29)
 

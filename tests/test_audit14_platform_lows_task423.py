@@ -302,8 +302,15 @@ class L4LoopbackXffTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(normalise_loopback_host(raw), want)
                 self.assertTrue(is_loopback_host(raw))
+        # Task 507: IPv4-embedding IPv6 forms stay non-loopback on
+        # every Python version (is_loopback flipped for the mapped
+        # form between 3.12.3 and 3.12.16; the normaliser now uses
+        # an explicit 127/8 + ::1 allowlist, never is_loopback).
         for raw in ("example.com", "localhost..", "localhost.evil.com",
-                    "::1%lo", "::ffff:127.0.0.1", "192.168.1.1",
+                    "::1%lo", "::ffff:127.0.0.1", "::ffff:7f00:1",
+                    "[::ffff:127.0.0.1]", "::127.0.0.1",
+                    "::ffff:0:127.0.0.1", "64:ff9b::127.0.0.1",
+                    "2002:7f00:1::", "192.168.1.1",
                     "", None, 123, "0.0.0.0"):
             with self.subTest(raw=repr(raw)):
                 self.assertIsNone(normalise_loopback_host(raw))
@@ -316,7 +323,7 @@ class L4LoopbackXffTest(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertTrue(host_allowed(host, ()))
         for host in ("evil.example.com", "[::ffff:127.0.0.1]",
-                     "192.168.1.1"):
+                     "[::ffff:7f00:1]:8765", "192.168.1.1"):
             with self.subTest(host=host):
                 self.assertFalse(host_allowed(host, ()))
         # Trusted-proxy bind gate accepts the same spellings.
