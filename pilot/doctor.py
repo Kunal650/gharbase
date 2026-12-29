@@ -33,6 +33,39 @@ DEFAULT_HOST = "127.0.0.1"
 FAIL_FREE_MB = 200      # isse kam khaali jagah = FAIL
 WARN_FREE_MB = 1024     # isse kam = WARN (backup ke liye jagah chahiye)
 
+# Fuzz round 30: the doctor is the first thing a non-expert runs.
+# Absurd shapes (wrong types, empty/surrogate/overlong host or
+# data-dir, NaN free space) are a FAIL check with bounded,
+# encodable detail -- never a raw traceback, never a PASS for a
+# folder/host that cannot actually be used, and never an
+# unbounded echo of the caller's value into the report/JSON.
+def _bounded(value, cap: int = 120) -> str:
+    text = value if isinstance(value, str) else repr(value)
+    return text.encode("utf-8", "replace").decode("utf-8")[:cap]
+
+
+def _valid_host(host) -> bool:
+    return isinstance(host, str) and bool(host.strip()) \
+        and len(host) <= 253 \
+        and not any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
+                    for ch in host) \
+        and _bounded(host, 253) == host
+
+
+def _valid_data_dir(data_dir):
+    """Return the Path, or None for an unusable shape."""
+    if isinstance(data_dir, Path):
+        text = str(data_dir)
+    elif isinstance(data_dir, str):
+        text = data_dir
+    else:
+        return None
+    if not text.strip() or len(text) > 4096 \
+            or "\x00" in text or _bounded(text, 4096) != text \
+            or any(len(part) > 255 for part in Path(text).parts):
+        return None
+    return Path(text)
+
 
 @dataclass
 class Check:
@@ -43,7 +76,18 @@ class Check:
 
 
 def check_python(version: tuple[int, int] | None = None) -> Check:
-    v = version or (sys.version_info.major, sys.version_info.minor)
+    if version is None:
+        version = (sys.version_info.major, sys.version_info.minor)
+    if not isinstance(version, (tuple, list)) \
+            or not 2 <= len(version) <= 3 \
+            or any(isinstance(x, bool) or not isinstance(x, int)
+                   or not 0 <= x <= 999 for x in version):
+        return Check(
+            "python", "FAIL",
+            f"Python version {_bounded(version)} samajh nahi aaya",
+            "Python ka naya version (3.11 ya usse upar) install karo: "
+            "python.org se download karo, phir ye doctor dobara chalao.")
+    v = tuple(version)
     shown = ".".join(str(x) for x in v)
     if v >= MIN_PYTHON:
         return Check("python", "PASS", f"Python {shown} (>= 3.11 chahiye tha)")
@@ -61,7 +105,7 @@ def check_sqlite() -> Check:
         conn.close()
     except Exception as exc:  # noqa: BLE001 - doctor ko wajah batani hai
         return Check(
-            "sqlite", "FAIL", f"SQLite kaam nahi kar raha: {exc}",
+            "sqlite", "FAIL", f"SQLite kaam nahi kar raha: {_bounded(exc)}",
             "Python ke saath SQLite aam taur par aata hai. Agar nahi aa raha, "
             "to Python dobara install karo (python.org wala version). "
             "Data isi me rehta hai, iske bina GharBase nahi chalega.")
@@ -69,9 +113,15 @@ def check_sqlite() -> Check:
 
 
 def check_port(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> Check:
-    if not (1 <= port <= 65535):
+    if not _valid_host(host):
         return Check(
-            "port", "FAIL", f"Port {port} galat hai (1-65535 hona chahiye)",
+            "port", "FAIL", f"Host {_bounded(host)} sahi nahi hai",
+            "Pilot me host 127.0.0.1 rakho. Doctor ko "
+            "--host 127.0.0.1 dekar dobara chalao.")
+    if isinstance(port, bool) or not isinstance(port, int) \
+            or not (1 <= port <= 65535):
+        return Check(
+            "port", "FAIL", f"Port {_bounded(port)} galat hai (1-65535 hona chahiye)",
             "Port 1024 se 65535 ke beech ka koi number chuno, jaise 8765. "
             "Doctor ko --port 8765 dekar dobara chalao.")
     if port < 1024:
@@ -79,7 +129,8 @@ def check_port(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> Check:
             "port", "WARN", f"Port {port} system port hai (<1024)",
             "1024 se neeche ke port ke liye aksar admin/root permission "
             "chahiye hoti hai. Pilot ke liye 8765 jaisa bada port use karo.")
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
     # Server bhi allow_reuse_address use karta hai; iske bina band hue
     # purane server ka TIME_WAIT jhootha FAIL deta hai. Chal raha
     # server phir bhi FAIL dega (listen ho raha port reuse nahi hota).
@@ -91,28 +142,42 @@ def check_port(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> Check:
             "port", "FAIL", f"Port {port} ({host}) khaali nahi hai: {exc}",
             f"Is port par pehle se kuch chal raha hai (shayad purana "
             f"GharBase). Ya to use band karo, ya doosra port chuno: "
-            f"doctor aur server dono ko --port {port + 1} do.")
+            f"doctor aur server dono ko --port "
+            f"{port + 1 if port < 65535 else 8765} do.")
     finally:
         sock.close()
-    return Check("port", "PASS", f"Port {port} ({host}) khaali hai")
+    return Check("port", "PASS",
+                 f"Port {port} ({_bounded(host)}) khaali hai")
 
 
 def check_host(host: str = DEFAULT_HOST) -> Check:
+    if not _valid_host(host):
+        return Check(
+            "host", "FAIL", f"Host {_bounded(host)} sahi nahi hai",
+            "Pilot me host 127.0.0.1 rakho. Doctor ko "
+            "--host 127.0.0.1 dekar dobara chalao.")
     if host in ("127.0.0.1", "localhost", "::1"):
         return Check("host", "PASS",
                      f"Host {host} sirf isi machine par khulega (surakshit)")
     return Check(
-        "host", "WARN", f"Host {host} loopback nahi hai — network par khulega",
+        "host", "WARN",
+        f"Host {_bounded(host)} loopback nahi hai — network par khulega",
         "Pilot me pehle 127.0.0.1 par hi chalao. LAN/internet par kholne se "
         "pehle strong admin password aur HTTPS zaroor lagao; bina inke "
         "data doosron ko dikh sakta hai.")
 
 
 def check_data_dir(data_dir: str | Path, create: bool = False) -> Check:
-    path = Path(data_dir)
+    path = _valid_data_dir(data_dir)
+    if path is None:
+        return Check(
+            "data_dir", "FAIL",
+            f"Data folder {_bounded(data_dir)} sahi nahi hai",
+            "Apne home folder ke andar ki jagah chuno, jaise "
+            "--data ~/gharbase-data, aur doctor dobara chalao.")
     if path.exists() and not path.is_dir():
         return Check(
-            "data_dir", "FAIL", f"{path} ek file hai, folder nahi",
+            "data_dir", "FAIL", f"{_bounded(path)} ek file hai, folder nahi",
             "Data ke liye ek folder chahiye. Koi doosra naam chuno, "
             "jaise --data ./gharbase-data, aur doctor dobara chalao. "
             "Us file ko mat chhedo — wo kisi aur kaam ki ho sakti hai.")
@@ -123,21 +188,21 @@ def check_data_dir(data_dir: str | Path, create: bool = False) -> Check:
                 os.chmod(path, 0o700)
             except OSError as exc:
                 return Check(
-                    "data_dir", "FAIL", f"Folder {path} ban nahi paya: {exc}",
+                    "data_dir", "FAIL", f"Folder {_bounded(path)} ban nahi paya: {_bounded(exc)}",
                     "Jis jagah folder bana rahe ho, wahan likhne ki "
                     "permission nahi hai. Apne home folder ke andar ki "
                     "jagah chuno, jaise --data ~/gharbase-data.")
             return Check("data_dir", "PASS",
-                         f"Data folder {path} ban gaya (permission 700)")
+                         f"Data folder {_bounded(path)} ban gaya (permission 700)")
         parent = path.parent if str(path.parent) else Path(".")
         if parent.exists() and os.access(parent, os.W_OK):
             return Check(
                 "data_dir", "PASS",
-                f"Data folder {path} abhi nahi hai, ban jayega "
+                f"Data folder {_bounded(path)} abhi nahi hai, ban jayega "
                 "(--create ya server pehli baar chalane par)")
         return Check(
             "data_dir", "FAIL",
-            f"Data folder {path} ban nahi sakta (parent me likhne ki "
+            f"Data folder {_bounded(path)} ban nahi sakta (parent me likhne ki "
             "permission nahi)",
             "Apne home folder ke andar ki jagah chuno, jaise "
             "--data ~/gharbase-data, aur doctor dobara chalao.")
@@ -148,34 +213,50 @@ def check_data_dir(data_dir: str | Path, create: bool = False) -> Check:
         os.unlink(probe)
     except OSError as exc:
         return Check(
-            "data_dir", "FAIL", f"Data folder {path} me likh nahi sakte: {exc}",
+            "data_dir", "FAIL", f"Data folder {_bounded(path)} me likh nahi sakte: {_bounded(exc)}",
             "Folder ki permission theek karo (Linux: "
-            f"'chmod 700 {path}' aur malik aap khud ho ye pakka karo), "
+            f"'chmod 700 {_bounded(path)}' aur malik aap khud ho ye pakka karo), "
             "ya koi doosra folder chuno: --data ~/gharbase-data.")
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
         return Check(
             "data_dir", "WARN",
-            f"Data folder {path} ki permission {mode:o} hai — "
+            f"Data folder {_bounded(path)} ki permission {mode:o} hai — "
             "doosre users bhi padh sakte hain",
             "Data folder sirf aapke liye hona chahiye. Linux/Mac par "
-            f"'chmod 700 {path}' chalao. Windows par folder Properties > "
+            f"'chmod 700 {_bounded(path)}' chalao. Windows par folder Properties > "
             "Security me sirf apna user rakho.")
     return Check("data_dir", "PASS",
-                 f"Data folder {path} likhne layak hai (permission {mode:o})")
+                 f"Data folder {_bounded(path)} likhne layak hai (permission {mode:o})")
 
 
 def check_disk(data_dir: str | Path,
                free_bytes: int | None = None) -> Check:
+    if free_bytes is not None and (
+            isinstance(free_bytes, bool)
+            or not isinstance(free_bytes, int)
+            or not 0 <= free_bytes <= 2 ** 63 - 1):
+        return Check(
+            "disk", "FAIL",
+            f"Disk space {_bounded(free_bytes)} samajh nahi aaya",
+            "Data folder ki jagah badal kar dekho "
+            "(--data ~/gharbase-data). Agar phir bhi aaye, to disk "
+            "me kuch gadbad hai — pehle wo theek karo.")
     if free_bytes is None:
-        anchor = Path(data_dir)
+        anchor = _valid_data_dir(data_dir)
+        if anchor is None:
+            return Check(
+                "disk", "FAIL",
+                f"Data folder {_bounded(data_dir)} sahi nahi hai",
+                "Apne home folder ke andar ki jagah chuno, jaise "
+                "--data ~/gharbase-data, aur doctor dobara chalao.")
         while not anchor.exists() and anchor.parent != anchor:
             anchor = anchor.parent
         try:
             free_bytes = shutil.disk_usage(anchor).free
         except OSError as exc:
             return Check(
-                "disk", "FAIL", f"Disk space padh nahi paye: {exc}",
+                "disk", "FAIL", f"Disk space padh nahi paye: {_bounded(exc)}",
                 "Data folder ki jagah badal kar dekho "
                 "(--data ~/gharbase-data). Agar phir bhi aaye, to disk "
                 "me kuch gadbad hai — pehle wo theek karo.")

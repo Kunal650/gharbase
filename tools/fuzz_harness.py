@@ -25,7 +25,8 @@ round 25 Wave 64 Task 460;
 round 26 Wave 65 Task 464;
 round 27 Wave 66 Task 468;
 round 28 Wave 67 Task 472;
-round 29 Wave 68 Task 476)
+round 29 Wave 68 Task 476;
+round 30 Wave 69 Task 480)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -877,6 +878,12 @@ SEEDS: dict[str, list[bytes]] = {
     "storage_char_ref_strip": [b"ok", b"absurd", b"surrogate", b""],
     "reports_dir_human_bytes": [b"ok", b"surrogate-dir", b"float", b""],
     "hindi_expand_fold_surrogate": [b"kitab", b"surrogate", b"absurd", b""],
+    "sdk_sse_parse_absurd": [b"ok", b"absurd-lines", b"huge", b""],
+    "sdk_error_envelope_absurd": [b"ok", b"absurd-status", b"huge", b""],
+    "sdk_validation_echo_bound": [b"ok", b"huge-echo", b"absurd", b""],
+    "pilot_doctor_absurd_checks": [b"ok", b"absurd", b"huge-host", b""],
+    "template_type_validate_absurd": [b"ok", b"nan-json", b"dag", b""],
+    "totp_otpauth_control_label": [b"ok", b"control", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7788,6 +7795,194 @@ def _target_hindi_expand_fold_surrogate(data: bytes) -> str:
         if needle == "?":
             raise Crash("surrogate expanded to a ? needle")
     return "hindi-expand-ok"
+def _target_sdk_sse_parse_absurd(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.client import _parse_sse
+    from gharbase_sdk.errors import ProtocolError
+    events = list(_parse_sse([b"event: row", b"data: {\"id\": 1}", b""]))
+    if len(events) != 1 or events[0].event != "row" \
+            or events[0].data != {"id": 1}:
+        raise Crash("legit sse parse changed")
+    # Absurd line containers/items are a typed protocol refusal,
+    # never a raw TypeError/AttributeError into the SSE loop.
+    for bad in (None, 123, "data: x\n\n", b"data: x\n\n",
+                [123], [None], ["data: x"], [object()]):
+        try:
+            list(_parse_sse(bad))
+        except ProtocolError:
+            pass
+        else:
+            raise Crash("absurd sse lines accepted")
+    return "sdk-sse-parse-checked"
+
+
+def _target_sdk_error_envelope_absurd(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.errors import (GharBaseError, RateLimitError,
+                                     error_from_envelope)
+    legit = error_from_envelope(
+        429, {"code": "rate_limited", "message_en": "slow down"},
+        retry_after=30)
+    if not isinstance(legit, RateLimitError) \
+            or legit.retry_after != 30 or legit.code != "rate_limited":
+        raise Crash("legit error envelope changed")
+    # Server text is untrusted: absurd status/code/message shapes
+    # must still build a bounded, encodable typed error.
+    for status, error, retry in (
+            ("429", {"code": "rate_limited"}, None),
+            (None, {}, None), (True, {}, None), (10 ** 30, {}, None),
+            (400, {"code": 123, "message_en": "x" * 100000}, None),
+            (400, {"code": "x" * 100000,
+                   "message_hi": "\ud800",
+                   "message_hinglish": "y" * 100000}, None),
+            (429, {"code": "rate_limited"}, -5),
+            (429, {"code": "rate_limited"}, "x" * 100000),
+            (429, {"code": "rate_limited"}, float("nan"))):
+        exc = error_from_envelope(status, error, retry_after=retry)
+        if not isinstance(exc, GharBaseError):
+            raise Crash("absurd envelope not typed")
+        if len(str(exc)) > 2000 or len(repr(exc)) > 4000:
+            raise Crash("absurd envelope echo unbounded")
+        str(exc).encode("utf-8")
+        if exc.code is not None and (not isinstance(exc.code, str)
+                                     or len(exc.code) > 128):
+            raise Crash("absurd envelope code kept")
+        if exc.status is not None and (
+                isinstance(exc.status, bool)
+                or not isinstance(exc.status, int)
+                or not 100 <= exc.status <= 999):
+            raise Crash("absurd envelope status kept")
+        retry_after = getattr(exc, "retry_after", None)
+        if retry_after is not None and (
+                isinstance(retry_after, bool)
+                or not isinstance(retry_after, (int, float))
+                or not 0 <= retry_after <= 86400):
+            raise Crash("absurd retry_after kept")
+    return "sdk-error-envelope-checked"
+
+
+def _target_sdk_validation_echo_bound(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.client import (_check_cap, _check_pagination,
+                                     _check_table, _is_api_key_route)
+    from gharbase_sdk.errors import ValidationError
+    if _check_table("notes") != "notes" \
+            or not _is_api_key_route("/api/v1/tables/notes/rows") \
+            or _is_api_key_route("/api/v1/auth/login"):
+        raise Crash("legit sdk validation changed")
+    _check_pagination(10, 0)
+    if _check_cap(1024, "cap") != 1024:
+        raise Crash("legit sdk cap changed")
+    # Non-text routes never receive the API key (and never crash);
+    # validation refusals never echo an unbounded caller value.
+    for bad in (None, 123, True, b"/api/v1/tables", object()):
+        if _is_api_key_route(bad):
+            raise Crash("absurd route received api key")
+    for fn in (lambda: _check_table("x" * 100000),
+               lambda: _check_table("\ud800"),
+               lambda: _check_pagination("x" * 100000, 0),
+               lambda: _check_pagination(10, "x" * 100000),
+               lambda: _check_cap(10 ** 30, "cap")):
+        try:
+            fn()
+        except ValidationError as exc:
+            if len(str(exc)) > 500:
+                raise Crash("sdk validation echo unbounded")
+            str(exc).encode("utf-8")
+        else:
+            raise Crash("absurd sdk validation accepted")
+    return "sdk-validation-echo-checked"
+
+
+def _target_pilot_doctor_absurd_checks(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "pilot"))
+    import doctor as _doctor
+    if _doctor.check_python((3, 12)).status != "PASS" \
+            or _doctor.check_host("127.0.0.1").status != "PASS":
+        raise Crash("legit doctor checks changed")
+    # The doctor is the preflight a non-expert runs first: absurd
+    # shapes are a FAIL/WARN check with bounded detail, never a
+    # raw traceback, and never a PASS for an unusable data dir.
+    checks = [
+        _doctor.check_python("x"),
+        _doctor.check_python((3,)),
+        _doctor.check_python((True, 11)),
+        _doctor.check_port(None, 8765),
+        _doctor.check_port("127.0.0.1", "x"),
+        _doctor.check_port("127.0.0.1", None),
+        _doctor.check_port("x" * 100000, 18765),
+        _doctor.check_host("x" * 100000),
+        _doctor.check_data_dir(None),
+        _doctor.check_data_dir(123),
+        _doctor.check_data_dir(""),
+        _doctor.check_data_dir("\ud800"),
+        _doctor.check_data_dir("x" * 100000),
+        _doctor.check_disk(None),
+        _doctor.check_disk("./data", free_bytes="x"),
+        _doctor.check_disk("./data", free_bytes=float("nan")),
+        _doctor.check_disk("./data", free_bytes=-1),
+    ]
+    for check in checks:
+        if check.status == "PASS":
+            raise Crash(f"absurd doctor check passed: {check.name}")
+        if len(check.detail) > 1000 or len(check.guidance_hi) > 2000:
+            raise Crash("doctor detail echo unbounded")
+        check.detail.encode("utf-8")
+        check.guidance_hi.encode("utf-8")
+    return "pilot-doctor-checked"
+
+
+def _target_template_type_validate_absurd(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "templates"))
+    import validate_templates as _vt
+    if not _vt.type_ok("text", "kitab") or not _vt.type_ok("int", 5) \
+            or not _vt.type_ok("json", {"a": [1, 2]}) \
+            or _vt.type_ok("int", True):
+        raise Crash("legit template type_ok changed")
+    dag = ["x"]
+    for _ in range(24):
+        dag = [dag, dag]
+    # Seed values mirror strict server coercion: NaN/infinity and
+    # lone surrogates are not JSON/text, a shared-reference DAG
+    # must not expand exponentially, and ids stay in SQLite range.
+    for col_type, value in (
+            ("json", float("nan")), ("json", float("inf")),
+            ("json", "\ud800"), ("json", dag),
+            ("text", "\ud800"), ("reference", 10 ** 30),
+            ("int", 10 ** 30), ("datetime", "x" * 100000)):
+        if _vt.type_ok(col_type, value):
+            raise Crash(f"absurd template {col_type} accepted")
+    for bad in (None, 123, "x", Path("\ud800"), Path("x" * 300)):
+        errors, _stats = _vt.validate_template(bad)
+        if not errors:
+            raise Crash("absurd template dir validated clean")
+        for error in errors:
+            if len(error) > 1000:
+                raise Crash("template error echo unbounded")
+            error.encode("utf-8")
+    return "template-type-validate-checked"
+
+
+def _target_totp_otpauth_control_label(data: bytes) -> str:
+    from gharbase.totp import otpauth_uri
+    uri = otpauth_uri("JBSWY3DPEHPK3PXP", "ram@example.com")
+    if not uri.startswith("otpauth://totp/GharBase%3Aram%40example.com?"):
+        raise Crash("legit otpauth uri changed")
+    # Control characters in the account/issuer label are refused
+    # typed, not percent-encoded into a URI authenticator apps
+    # may render as a different account than the user enrolled.
+    for account, issuer in (
+            ("a\nb", "GharBase"), ("a\tb", "GharBase"),
+            ("a\x00b", "GharBase"), ("a\x7fb", "GharBase"),
+            ("ram@example.com", "Ghar\nBase"),
+            (" ram@example.com ", "GharBase")):
+        try:
+            otpauth_uri("JBSWY3DPEHPK3PXP", account, issuer)
+        except ValueError:
+            pass
+        else:
+            raise Crash("control otpauth label accepted")
+    return "totp-otpauth-label-checked"
 
 
 def _build_targets(names):
@@ -8441,6 +8636,24 @@ def _build_targets(names):
     if "hindi_expand_fold_surrogate" in names:
         targets["hindi_expand_fold_surrogate"] = (
             _target_hindi_expand_fold_surrogate, ())
+    if "sdk_sse_parse_absurd" in names:
+        targets["sdk_sse_parse_absurd"] = (
+            _target_sdk_sse_parse_absurd, ())
+    if "sdk_error_envelope_absurd" in names:
+        targets["sdk_error_envelope_absurd"] = (
+            _target_sdk_error_envelope_absurd, ())
+    if "sdk_validation_echo_bound" in names:
+        targets["sdk_validation_echo_bound"] = (
+            _target_sdk_validation_echo_bound, ())
+    if "pilot_doctor_absurd_checks" in names:
+        targets["pilot_doctor_absurd_checks"] = (
+            _target_pilot_doctor_absurd_checks, ())
+    if "template_type_validate_absurd" in names:
+        targets["template_type_validate_absurd"] = (
+            _target_template_type_validate_absurd, ())
+    if "totp_otpauth_control_label" in names:
+        targets["totp_otpauth_control_label"] = (
+            _target_totp_otpauth_control_label, ())
     return targets, closers
 
 

@@ -146,23 +146,54 @@ _CODE_MAP = {
 }
 
 
+def _clean_text(value, cap=1000):
+    """Bounded, encodable server text or None (fuzz round 30).
+
+    Server messages are untrusted: a hostile/buggy server must not
+    put a 100k-char or lone-surrogate message into logs/repr."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.encode("utf-8", "replace").decode("utf-8")
+    return text[:cap]
+
+
+def _clean_status(status):
+    if isinstance(status, bool) or not isinstance(status, int) \
+            or not 100 <= status <= 999:
+        return None
+    return status
+
+
+def _clean_retry_after(retry_after):
+    if isinstance(retry_after, bool) \
+            or not isinstance(retry_after, (int, float)) \
+            or retry_after != retry_after \
+            or not 0 <= retry_after <= 86400:
+        return None
+    return retry_after
+
+
 def error_from_envelope(status, error, retry_after=None):
     """Build the right typed exception from an ``error`` envelope dict."""
     if not isinstance(error, dict):
         error = {}
-    code = error.get("code")
-    message_en = error.get("message_en") or error.get("message") \
+    status = _clean_status(status)
+    code = _clean_text(error.get("code"), cap=128)
+    message_en = _clean_text(error.get("message_en")) \
+        or _clean_text(error.get("message")) \
         or f"GharBase request failed (HTTP {status})"
     cls = _CODE_MAP.get(code) or _STATUS_MAP.get(status)
     if cls is None:
         cls = ServerError if status and status >= 500 else GharBaseError
     kwargs = dict(code=code, status=status,
-                  message_hi=error.get("message_hi"),
-                  message_hinglish=error.get("message_hinglish"),
+                  message_hi=_clean_text(error.get("message_hi")),
+                  message_hinglish=_clean_text(
+                      error.get("message_hinglish")),
                   message_en=message_en)
     # Hindi first: the dukaan user sees str(exc); English stays in
     # .message_en for logs. Server sends no message_hi yet (see above).
     message = kwargs["message_hi"] or kwargs["message_hinglish"] or message_en
     if cls is RateLimitError:
-        return cls(message, retry_after=retry_after, **kwargs)
+        return cls(message, retry_after=_clean_retry_after(retry_after),
+                   **kwargs)
     return cls(message, **kwargs)

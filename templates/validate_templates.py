@@ -71,14 +71,71 @@ PERSONAL_HINTS = ("phone", "email", "address", "date_of_birth", "guardian")
 MAX_TEXT_LEN = 10_000
 
 
+def _encodable(text) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _json_seed_ok(value) -> bool:
+    """Bounded strict-JSON walk (fuzz round 30).
+
+    json.dumps alone accepted NaN/infinity and lone surrogates
+    (the server refuses both at write time) and expanded a
+    shared-reference DAG exponentially. Walk with a visit
+    budget charging string bytes; over-budget is not ok."""
+    budget = [10000]
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 32:
+            return False
+        if item is None or isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            if not -(2 ** 63) <= item <= 2 ** 63 - 1:
+                return False
+            continue
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                return False
+            continue
+        if isinstance(item, str):
+            budget[0] -= len(item) // 64
+            if len(item) > MAX_TEXT_LEN or not _encodable(item) \
+                    or "\x00" in item:
+                return False
+            continue
+        if isinstance(item, (list, tuple)):
+            stack.extend((child, depth + 1) for child in item)
+            continue
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if not isinstance(key, str) or len(key) > 512 \
+                        or not _encodable(key):
+                    return False
+                budget[0] -= len(key) // 64
+                stack.append((child, depth + 1))
+            continue
+        return False
+    return True
+
+
 def type_ok(col_type, value):
     """Strict type check mirroring Task 12 _coerce (bool is not int)."""
     if col_type == "text":
-        return isinstance(value, str) and len(value) <= MAX_TEXT_LEN
+        # Fuzz round 30: lone surrogates / NUL mirror the server.
+        return isinstance(value, str) and len(value) <= MAX_TEXT_LEN \
+            and _encodable(value) and "\x00" not in value
     if col_type == "reference":
-        return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+        return isinstance(value, int) and not isinstance(value, bool) \
+            and 1 <= value <= 2 ** 63 - 1
     if col_type == "int":
-        return isinstance(value, int) and not isinstance(value, bool)
+        return isinstance(value, int) and not isinstance(value, bool) \
+            and -(2 ** 63) <= value <= 2 ** 63 - 1
     if col_type == "real":
         # Fuzz round 6: math.isfinite(10**400) OverflowErrors.
         if not isinstance(value, (int, float)) \
@@ -91,7 +148,8 @@ def type_ok(col_type, value):
     if col_type == "bool":
         return isinstance(value, bool)
     if col_type == "datetime":
-        if not isinstance(value, str):
+        if not isinstance(value, str) or len(value) > 64 \
+                or not _encodable(value):
             return False
         try:
             datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -99,22 +157,27 @@ def type_ok(col_type, value):
             return False
         return True
     if col_type == "json":
-        try:
-            json.dumps(value)
-        except (TypeError, ValueError):
-            return False
-        return True
+        return _json_seed_ok(value)
     return False
-
 
 def validate_template(tpl_dir):
     """Return (errors, stats) for one template directory."""
     errors = []
     stats = {"tables": 0, "seed_rows": 0}
+    # Fuzz round 30: an absurd directory shape crashed raw
+    # (AttributeError/OSError) or echoed an unencodable name;
+    # it is a validation error with bounded, encodable text.
+    if not isinstance(tpl_dir, Path) or not tpl_dir.name \
+            or len(str(tpl_dir)) > 4096 \
+            or any(len(part) > 255 for part in tpl_dir.parts) \
+            or not _encodable(str(tpl_dir)):
+        return ["template: directory path sahi nahi hai"], stats
     name = tpl_dir.name
 
     def err(msg):
-        errors.append(f"{name}: {msg}")
+        text = f"{name}: {msg}"
+        errors.append(
+            text.encode("utf-8", "replace").decode("utf-8")[:1000])
 
     schema_path, seed_path = tpl_dir / "schema.json", tpl_dir / "seed.json"
     for p in (schema_path, seed_path, tpl_dir / "GUIDE-hi.md"):
@@ -128,7 +191,9 @@ def validate_template(tpl_dir):
     except (json.JSONDecodeError, UnicodeDecodeError, OSError,
             RecursionError, ValueError) as exc:
         # Fuzz round 6: invalid UTF-8 / huge-int JSON crashed raw.
-        return [f"{name}: JSON does not parse: {exc}"], stats
+        detail = str(exc).encode(
+            "utf-8", "replace").decode("utf-8")[:500]
+        return [f"{name}: JSON does not parse: {detail}"], stats
     if not isinstance(schema, dict) or not isinstance(seed, dict):
         return [f"{name}: schema and seed must be JSON objects"], stats
 

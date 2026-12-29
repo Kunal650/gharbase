@@ -219,8 +219,14 @@ def otpauth_uri(secret_b32: str, account: str,
     # secret was embedded unchecked.
     decode_secret_b32(secret_b32)  # validates; raises ValueError
     for value in (account, issuer):
+        # Fuzz round 30: control characters (and padding spaces
+        # the authenticator may trim differently) were
+        # percent-encoded into the label, so the enrolled
+        # account could render as a different account.
         if not isinstance(value, str) or not value.strip() \
-                or len(value) > 254:
+                or value != value.strip() or len(value) > 254 \
+                or any(ord(ch) < 0x20 or ord(ch) == 0x7f
+                       for ch in value):
             raise ValueError("otpauth account/issuer sahi nahi hai.")
         try:
             value.encode("utf-8")

@@ -81,11 +81,20 @@ def clamp_sse_retry(ms) -> int:
     return int(ms)
 
 
+#: Fuzz round 30: a cap past 1 GiB is not a memory bound at all;
+#: refuse it instead of silently disabling the protection.
+_MAX_CAP_BYTES = 1024 * 1024 * 1024
+
+
 def _check_cap(value, name) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    label = name if isinstance(name, str) and name and len(name) <= 64 \
+        else "cap"
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 1 <= value <= _MAX_CAP_BYTES:
         raise ValidationError(
-            f"{name} positive int (bytes) hona chahiye / "
-            f"{name} must be a positive integer byte cap")
+            f"{label} positive int (bytes) hona chahiye / "
+            f"{label} must be a positive integer byte cap "
+            f"(max {_MAX_CAP_BYTES})")
     return value
 
 
@@ -236,7 +245,11 @@ _API_KEY_ROUTE_RE = re.compile(
 
 
 def _is_api_key_route(path: str) -> bool:
-    return bool(_API_KEY_ROUTE_RE.match(path or ""))
+    # Fuzz round 30: a non-text path crashed the regex raw; it
+    # simply never receives the API key.
+    if not isinstance(path, str):
+        return False
+    return bool(_API_KEY_ROUTE_RE.match(path))
 
 
 def _safe_filename(name, fallback=None):
@@ -269,8 +282,10 @@ class Event:
 
 def _check_table(table: str) -> str:
     if not isinstance(table, str) or not _TABLE_RE.match(table):
+        # Fuzz round 30: never echo an unbounded caller value.
         raise ValidationError(
-            f"Invalid table name {table!r}: must match ^[a-z][a-z0-9_]{{0,62}}$")
+            f"Invalid table name {table!r:.80}: "
+            f"must match ^[a-z][a-z0-9_]{{0,62}}$")
     return table
 
 
@@ -294,9 +309,12 @@ def _check_pagination(limit, offset):
         if isinstance(limit, bool) or not isinstance(limit, int) \
                 or not 1 <= limit <= _MAX_LIMIT:
             raise ValidationError(
-                f"limit must be an int in 1..{_MAX_LIMIT}, got {limit!r}")
-    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
-        raise ValidationError(f"offset must be a non-negative int, got {offset!r}")
+                f"limit must be an int in 1..{_MAX_LIMIT}, "
+                f"got {limit!r:.80}")
+    if isinstance(offset, bool) or not isinstance(offset, int) \
+            or not 0 <= offset <= 2 ** 63 - 1:
+        raise ValidationError(
+            f"offset must be a non-negative int, got {offset!r:.80}")
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -703,11 +721,19 @@ class GharBaseClient:
 
     @staticmethod
     def _retry_after(headers):
-        raw = headers.get("Retry-After")
+        # Fuzz round 30: absurd headers / negative or absurd
+        # hints are no hint, never a raw crash or a nonsense wait.
         try:
-            return int(raw) if raw is not None else None
-        except ValueError:
+            raw = headers.get("Retry-After")
+        except Exception:
             return None
+        if raw is None:
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return value if 0 <= value <= 86400 else None
 
     def _capture_auth(self, data):
         if isinstance(data, dict):
@@ -1683,9 +1709,26 @@ def _parse_sse(lines: Iterable[bytes], *,
     to 250..30000 ms (Audit4 M4); one line/event past
     ``max_event_bytes`` raises ProtocolError (M6)."""
     max_event_bytes = _check_cap(max_event_bytes, "max_sse_event_bytes")
+    # Fuzz round 30: absurd line containers/items leaked raw
+    # TypeError/AttributeError into the SSE loop; they are a
+    # typed protocol refusal instead.
+    if isinstance(lines, (str, bytes, bytearray)):
+        raise ProtocolError(
+            "Realtime stream sahi nahi hai / SSE lines must be "
+            "an iterable of byte lines", code="sse_bad_lines")
+    try:
+        iterator = iter(lines)
+    except TypeError:
+        raise ProtocolError(
+            "Realtime stream sahi nahi hai / SSE lines must be "
+            "an iterable of byte lines", code="sse_bad_lines") from None
     event_name, data_lines, event_id, retry = "message", [], None, None
     data_bytes = 0
-    for raw in lines:
+    for raw in iterator:
+        if not isinstance(raw, (bytes, bytearray)):
+            raise ProtocolError(
+                "Realtime stream sahi nahi hai / SSE lines must "
+                "be byte lines", code="sse_bad_lines")
         if len(raw) > max_event_bytes:
             raise ProtocolError(
                 f"Realtime event bahut bada hai (>{max_event_bytes} "

@@ -69,7 +69,10 @@ canonical v62, Task 463 —
 (25 findings: 0 Critical, 0 High, 5 Medium, 20 Low; Mediums
 fixed in canonical v64, Task 471; Lows fixed in
 canonical v65, Task 475 —
-`docs/audits/AUDIT18.md`).
+`docs/audits/AUDIT18.md`), and Wave 69 Task 479 Audit19
+(25 findings: 0 Critical, 0 High, 7 Medium, 18 Low; findings
+open in canonical v66, Mediums fix is Wave 70 Task 483 —
+`docs/audits/AUDIT19.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

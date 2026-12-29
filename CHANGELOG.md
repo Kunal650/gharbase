@@ -22,6 +22,60 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 69 — Fuzzing round 30 (Task 480, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (Python SDK SSE parse, SDK error
+  envelope, SDK validation echo bound, pilot doctor absurd
+  checks, template type/validate absurd, TOTP otpauth control
+  label). Absurd SSE line containers/items are a typed
+  ProtocolError instead of leaking raw TypeError/AttributeError
+  into the SSE loop. The SDK error envelope sanitises absurd
+  status/code/message/retry-after shapes into a bounded,
+  encodable typed error instead of crashing on a non-int status
+  or echoing a 100k-char server message verbatim. SDK
+  validation refusals never echo an unbounded caller value, a
+  non-text route never receives the API key (and never crashes
+  the route regex), and a byte cap past 1 GiB refuses instead
+  of silently disabling the memory bound. The pilot doctor
+  returns a FAIL check with bounded detail for absurd
+  version/host/port/data-dir/free-space shapes instead of a raw
+  traceback, and never PASSes an empty/surrogate/overlong data
+  folder it cannot actually use (an IPv6 loopback host now gets
+  an IPv6 port check). Template seed type checks mirror strict
+  server coercion: NaN/infinity and lone surrogates are not
+  JSON/text, a shared-reference DAG cannot expand
+  exponentially in the validator, ids stay in SQLite range,
+  and an absurd template directory is a bounded validation
+  error instead of a raw AttributeError/OSError. TOTP otpauth
+  account/issuer labels with control characters or padding
+  spaces refuse typed instead of percent-encoding into a URI
+  an authenticator may render as a different account.
+
+## Wave 69 — Security audit 19 (Task 479, 2026-12-29)
+
+### Security
+- Audit19 recorded (`docs/audits/AUDIT19.md`): 0 Critical /
+  0 High / 7 Medium / 18 Low on canonical v64. Findings are
+  **open** in this tree (Mediums fix is Wave 70 Task 483).
+  Mediums: cross-instance stale step-up, next act set (admin
+  key mint, deactivate and audit export still act after
+  password change + eviction + revoke-all on another
+  instance); cross-instance eviction vs non-step-up mutation
+  (row insert paused after revalidation lands after
+  logout-all/key-revocation elsewhere); OOXML DTD scan
+  quadratic on repeated `<!DOCTYPE` with no `>`/`[`;
+  PDF preview quadratic on dict-soup `<<` + `stream`;
+  `search_hi` short-Latin dense near-match under-charged
+  against the scan budget; audit-log redaction residual,
+  next shape set (passkey/keyfile/pepper/code_verifier/
+  device_code/assertion/dek/kek keys, Authorization
+  Token/ApiKey/HMAC, Azure SAS `sig=`, bare provider key
+  shapes stored verbatim); `verify_backup` materialises all
+  zip entries before the 100k cap instead of using
+  `_zipbound` on the untrusted-archive path. Audit18 is
+  fully fixed canonical (Mediums v64, Lows v65).
+
 ## Wave 68 — Fuzzing round 29 (Task 476, 2026-12-29)
 
 ### Fixed
