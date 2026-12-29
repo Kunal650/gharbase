@@ -49,9 +49,15 @@ _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # for correct conjunct rendering and they cannot reorder text.
 # Audit16 data-L6: same set as csv_import.SPOOFING_CHARS_RE
 # (U+034F/U+061C/U+180E/tag chars included).
+# Audit19 data-L8: same additions as csv_import (deprecated
+# format controls, invisible fillers, interlinear annotation,
+# shorthand/musical format controls).
 _SPOOF_RE = re.compile(
     "[\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e"
     "\u2060-\u2064\u2066-\u2069\ufeff"
+    "\u2065\u206a-\u206f\u2800\u3164\uffa0\u115f\u1160"
+    "\u17b4\u17b5\ufff9-\ufffb\U0001bca0-\U0001bca3"
+    "\U0001d173-\U0001d17a"
     "\U000e0001\U000e0020-\U000e007f]")
 _TEXT_EXTS = {".txt", ".md"}
 _ARCHIVE_EXTS = {".zip", ".docx", ".xlsx"}
@@ -183,6 +189,40 @@ def _gif(head: bytes) -> Optional[dict]:
     dims = _dims(width, height)
     if dims is None:
         return None
+    # Audit19 data-L5: a frame descriptor larger than the
+    # logical screen is not the 1x1 image the LSD claims --
+    # report no dimensions rather than the canvas lie. (The
+    # upload jail refuses such files; this covers pre-fix
+    # stored ones. Frames past the head window stay unknown.)
+    pos = 13
+    if head[10] & 0x80:
+        pos += 3 * (2 ** ((head[10] & 0x07) + 1))
+    while pos < len(head):
+        block = head[pos]
+        pos += 1
+        if block == 0x3B:
+            break
+        if block == 0x21:
+            pos += 1
+        elif block == 0x2C:
+            if pos + 9 > len(head):
+                break
+            frame_w, frame_h = struct.unpack(
+                "<HH", head[pos + 4:pos + 8])
+            if frame_w > width or frame_h > height:
+                return None
+            packed = head[pos + 8]
+            pos += 9
+            if packed & 0x80:
+                pos += 3 * (2 ** ((packed & 0x07) + 1))
+            pos += 1
+        else:
+            break
+        while pos < len(head):
+            size = head[pos]
+            pos += 1 + size
+            if size == 0:
+                break
     return {"format": "gif", **dims,
             "version": head[3:6].decode("ascii")}
 
@@ -200,6 +240,38 @@ def _webp(head: bytes) -> Optional[dict]:
         dims = _dims(width, height)
         if dims is None:
             return None
+        # Audit19 data-L5: VP8/VP8L/ANMF frame geometry inside
+        # the head window must fit the VP8X canvas, else the
+        # canvas dimensions are a lie (jail refuses new ones).
+        pos = 12
+        while pos + 8 <= len(head):
+            name = head[pos:pos + 4]
+            size = int.from_bytes(head[pos + 4:pos + 8],
+                                  "little")
+            payload = head[pos + 8:pos + 8 + size]
+            frame = None
+            if name == b"VP8 " and len(payload) >= 10 \
+                    and payload[3:6] == b"\x9d\x01\x2a":
+                frame = (struct.unpack("<H", payload[6:8])[0]
+                         & 0x3FFF,
+                         struct.unpack("<H", payload[8:10])[0]
+                         & 0x3FFF)
+            elif name == b"VP8L" and len(payload) >= 5 \
+                    and payload[0] == 0x2F:
+                bits = int.from_bytes(payload[1:5], "little")
+                frame = ((bits & 0x3FFF) + 1,
+                         ((bits >> 14) & 0x3FFF) + 1)
+            elif name == b"ANMF" and len(payload) >= 16:
+                frame = (int.from_bytes(payload[6:9], "little")
+                         + 1,
+                         int.from_bytes(payload[9:12], "little")
+                         + 1)
+            if frame is not None and (frame[0] > width
+                                      or frame[1] > height):
+                return None
+            if size > len(head):
+                break
+            pos += 8 + size + (size & 1)
         return {"format": "webp", **dims, "kind": "extended",
                 "animated": bool(flags & 0x02),
                 "has_alpha": bool(flags & 0x10)}

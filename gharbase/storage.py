@@ -172,6 +172,14 @@ _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # Headers that cannot be parsed stay magic-only (a truncated
 # header declares no geometry a decoder can allocate from);
 # that is the honest limit of a header-only check.
+# Audit19 data-L5: the canvas/logical-screen alone is not the
+# allocation geometry -- a GIF frame descriptor or WebP
+# VP8/VP8L/ANMF frame larger than its canvas, and a JPEG SOF
+# sitting past the 256 KiB head window behind APP padding,
+# stored. Frame geometry is judged against the caps AND the
+# canvas, and direct/inner validation walks JPEG segments /
+# GIF blocks / WebP chunks by seeking (bounded by the per-file
+# cap) instead of trusting the head window.
 MAX_IMAGE_DIMENSION = 32768
 MAX_IMAGE_PIXELS = 100_000_000
 _IMAGE_HEAD_BYTES = 256 * 1024
@@ -255,6 +263,106 @@ def _image_dimensions_raw(extension: str, head: bytes):
     return None
 
 
+def _geometry_too_large(width: int, height: int) -> bool:
+    return (width > MAX_IMAGE_DIMENSION
+            or height > MAX_IMAGE_DIMENSION
+            or width * height > MAX_IMAGE_PIXELS)
+
+
+def _gif_geometries(data: bytes):
+    """(canvas, [(frame_w, frame_h), ...]) from GIF block walk
+    over ``data`` (Audit19 data-L5). Stops at the trailer, an
+    unknown block, or truncation -- frames already seen are
+    still judged; a frame past the supplied bytes is the
+    caller's stream walk to find."""
+    if len(data) < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        return None, []
+    canvas = (int.from_bytes(data[6:8], "little"),
+              int.from_bytes(data[8:10], "little"))
+    pos = 13
+    if data[10] & 0x80:  # global colour table
+        pos += 3 * (2 ** ((data[10] & 0x07) + 1))
+    frames = []
+    while pos < len(data):
+        block = data[pos]
+        pos += 1
+        if block == 0x3B:  # trailer
+            break
+        if block == 0x21:  # extension: label + sub-blocks
+            pos += 1
+        elif block == 0x2C:  # image descriptor
+            if pos + 9 > len(data):
+                break
+            frames.append(
+                (int.from_bytes(data[pos + 4:pos + 6], "little"),
+                 int.from_bytes(data[pos + 6:pos + 8], "little")))
+            packed = data[pos + 8]
+            pos += 9
+            if packed & 0x80:  # local colour table
+                pos += 3 * (2 ** ((packed & 0x07) + 1))
+            pos += 1  # LZW minimum code size
+        else:
+            break  # unknown block: no further geometry trusted
+        while pos < len(data):  # data sub-blocks
+            size = data[pos]
+            pos += 1 + size
+            if size == 0:
+                break
+    return canvas, frames
+
+
+def _webp_frame_dims(chunk: bytes, payload: bytes):
+    """(width, height) declared by one VP8/VP8L/ANMF payload
+    head, or None (Audit19 data-L5)."""
+    if chunk == b"VP8 " and len(payload) >= 10 \
+            and payload[3:6] == b"\x9d\x01\x2a":
+        return (int.from_bytes(payload[6:8], "little") & 0x3FFF,
+                int.from_bytes(payload[8:10], "little") & 0x3FFF)
+    if chunk == b"VP8L" and len(payload) >= 5 \
+            and payload[0] == 0x2F:
+        bits = int.from_bytes(payload[1:5], "little")
+        return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+    if chunk == b"ANMF" and len(payload) >= 16:
+        return (int.from_bytes(payload[6:9], "little") + 1,
+                int.from_bytes(payload[9:12], "little") + 1)
+    return None
+
+
+def _webp_geometries(data: bytes):
+    """(canvas, [frame dims]) from a WebP chunk walk over
+    ``data`` (Audit19 data-L5). A plain VP8/VP8L file's frame
+    IS the canvas; a VP8X file's frames must fit its canvas,
+    including the sub-frame inside an ANMF chunk."""
+    if len(data) < 20 or data[:4] != b"RIFF" \
+            or data[8:12] != b"WEBP":
+        return None, []
+    canvas = None
+    frames = []
+    pos = 12
+    while pos + 8 <= len(data):
+        chunk = data[pos:pos + 4]
+        size = int.from_bytes(data[pos + 4:pos + 8], "little")
+        payload = data[pos + 8:pos + 8 + size]
+        if chunk == b"VP8X" and len(payload) >= 10:
+            canvas = (int.from_bytes(payload[4:7], "little") + 1,
+                      int.from_bytes(payload[7:10], "little") + 1)
+        else:
+            dims = _webp_frame_dims(chunk, payload)
+            if dims is not None:
+                frames.append(dims)
+            if chunk == b"ANMF" and len(payload) >= 24:
+                sub = _webp_frame_dims(payload[16:20],
+                                       payload[24:])
+                if sub is not None:
+                    frames.append(sub)
+        if size > len(data):  # truncated chunk: stop, judged above
+            break
+        pos += 8 + size + (size & 1)
+    if canvas is None and frames:
+        canvas = frames[0]
+    return canvas, frames
+
+
 def _image_dimensions_too_large(extension: str,
                                 head: bytes) -> bool:
     if extension in (".png", ".gif", ".webp", ".jpg", ".jpeg") \
@@ -262,14 +370,179 @@ def _image_dimensions_too_large(extension: str,
         return True  # fuzz round 24: absurd head, fail closed
     if not isinstance(head, (bytes, bytearray, memoryview)):
         return False
+    data = bytes(head)
     dims = _image_dimensions_raw(
-        extension, bytes(head[:_IMAGE_HEAD_BYTES]))
-    if dims is None:
-        return False  # truncated header: magic-only limit above
-    width, height = dims
-    return (width > MAX_IMAGE_DIMENSION
-            or height > MAX_IMAGE_DIMENSION
-            or width * height > MAX_IMAGE_PIXELS)
+        extension, data[:_IMAGE_HEAD_BYTES])
+    if dims is not None and _geometry_too_large(*dims):
+        return True
+    # Audit19 data-L5: frame geometry inside the supplied bytes,
+    # judged against the caps and the canvas it must fit.
+    if extension == ".gif":
+        canvas, frames = _gif_geometries(data)
+    elif extension == ".webp":
+        canvas, frames = _webp_geometries(data)
+    else:
+        return False
+    for width, height in frames:
+        if _geometry_too_large(width, height):
+            return True
+        if canvas is not None and (width > canvas[0]
+                                   or height > canvas[1]):
+            return True
+    return False
+
+
+def _skip_bytes(handle, count: int) -> bool:
+    """Seek forward ``count`` bytes; False at EOF. Seeking a
+    zip entry decompresses through the skipped span, bounded
+    by the entry/file caps the caller already enforced."""
+    if count <= 0:
+        return True
+    try:
+        handle.seek(count, 1)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _image_stream_too_large(extension: str, handle) -> bool:
+    """Geometry walk over a whole image stream (Audit19
+    data-L5): JPEG segments to SOF however much APP padding
+    precedes it, GIF blocks to every frame descriptor, WebP
+    chunks to every frame. Payloads are seek-skipped, never
+    loaded; the walk is bounded by the file/entry size the
+    caller capped. Truncation/unknown structure keeps the
+    magic-only limit (no declared geometry to allocate)."""
+    try:
+        handle.seek(0)
+        if extension in (".jpg", ".jpeg"):
+            if handle.read(2) != b"\xff\xd8":
+                return False
+            while True:
+                marker_bytes = handle.read(2)
+                if len(marker_bytes) < 2 \
+                        or marker_bytes[0] != 0xFF:
+                    return False
+                marker = marker_bytes[1]
+                while marker == 0xFF:  # padding fill bytes
+                    nxt = handle.read(1)
+                    if not nxt:
+                        return False
+                    marker = nxt[0]
+                if marker in (0xD8, 0x01) \
+                        or 0xD0 <= marker <= 0xD7:
+                    continue
+                if marker == 0xDA:  # scan data: SOF already judged
+                    return False
+                raw_len = handle.read(2)
+                if len(raw_len) < 2:
+                    return False
+                length = int.from_bytes(raw_len, "big")
+                if length < 2:
+                    return False
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5,
+                              0xC6, 0xC7, 0xC9, 0xCA, 0xCB,
+                              0xCD, 0xCE, 0xCF):
+                    sof = handle.read(5)
+                    if len(sof) < 5:
+                        return False
+                    return _geometry_too_large(
+                        int.from_bytes(sof[3:5], "big"),
+                        int.from_bytes(sof[1:3], "big"))
+                if not _skip_bytes(handle, length - 2):
+                    return False
+        if extension == ".gif":
+            header = handle.read(13)
+            if len(header) < 13 or header[:6] not in (
+                    b"GIF87a", b"GIF89a"):
+                return False
+            canvas = (int.from_bytes(header[6:8], "little"),
+                      int.from_bytes(header[8:10], "little"))
+            if _geometry_too_large(*canvas):
+                return True
+            if header[10] & 0x80 and not _skip_bytes(
+                    handle, 3 * (2 ** ((header[10] & 0x07) + 1))):
+                return False
+            while True:
+                block = handle.read(1)
+                if not block or block == b";":
+                    return False
+                if block == b"!":  # extension label
+                    if not handle.read(1):
+                        return False
+                elif block == b",":
+                    desc = handle.read(9)
+                    if len(desc) < 9:
+                        return False
+                    width = int.from_bytes(desc[4:6], "little")
+                    height = int.from_bytes(desc[6:8], "little")
+                    if _geometry_too_large(width, height) \
+                            or width > canvas[0] \
+                            or height > canvas[1]:
+                        return True
+                    if desc[8] & 0x80 and not _skip_bytes(
+                            handle,
+                            3 * (2 ** ((desc[8] & 0x07) + 1))):
+                        return False
+                    if not handle.read(1):  # LZW min code size
+                        return False
+                else:
+                    return False
+                while True:  # data sub-blocks
+                    size_byte = handle.read(1)
+                    if not size_byte:
+                        return False
+                    if size_byte[0] == 0:
+                        break
+                    if not _skip_bytes(handle, size_byte[0]):
+                        return False
+        if extension == ".webp":
+            header = handle.read(12)
+            if len(header) < 12 or header[:4] != b"RIFF" \
+                    or header[8:12] != b"WEBP":
+                return False
+            canvas = None
+            while True:
+                chunk_head = handle.read(8)
+                if len(chunk_head) < 8:
+                    return False
+                chunk = chunk_head[:4]
+                size = int.from_bytes(chunk_head[4:8], "little")
+                # Only the geometry-bearing payload head is read;
+                # the rest of the chunk is seek-skipped. ANMF
+                # needs its 16-byte header + sub-chunk head.
+                peek = min(size, 40)
+                payload = handle.read(peek)
+                if chunk == b"VP8X" and len(payload) >= 10:
+                    canvas = (
+                        int.from_bytes(payload[4:7], "little") + 1,
+                        int.from_bytes(payload[7:10], "little") + 1)
+                    if _geometry_too_large(*canvas):
+                        return True
+                else:
+                    candidates = []
+                    dims = _webp_frame_dims(chunk, payload)
+                    if dims is not None:
+                        candidates.append(dims)
+                    if chunk == b"ANMF" and len(payload) >= 24:
+                        sub = _webp_frame_dims(payload[16:20],
+                                               payload[24:])
+                        if sub is not None:
+                            candidates.append(sub)
+                    for width, height in candidates:
+                        if _geometry_too_large(width, height):
+                            return True
+                        if canvas is not None and (
+                                width > canvas[0]
+                                or height > canvas[1]):
+                            return True
+                if not _skip_bytes(
+                        handle,
+                        size - len(payload) + (size & 1)):
+                    return False
+    except (OSError, ValueError):
+        return False
+    return False
 
 # Audit9 data-L3: text-shaped inner-zip entries get the same
 # text + formula validation as a direct .txt/.md upload, not just
@@ -339,6 +612,33 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".shtm", ".stm", ".cshtml", ".vbhtml", ".razor", ".cfm",
     ".erb", ".jspx", ".ashx", ".asmx", ".axd", ".config",
     ".pyw", ".pyz", ".iso", ".img", ".vhd", ".vhdx",
+    # Audit19 data-L3: the next set of that class -- pickle-
+    # family model/data files (code execution on load:
+    # .pkl/.pickle/.joblib/.pt/.pth/.npy/.npz/.h5/.hdf5/.onnx/
+    # .gguf), PostScript (.ps/.eps), XSLT (.xsl/.xslt),
+    # scriptlets and Windows launchers (.sct/.wsc/.msc/
+    # .settingcontent-ms/.search-ms/.library-ms/.terminal/
+    # .applescript/.psd1), more script/server languages
+    # (.cjs/.php3/.php4/.php5/.phar/.fish/.ksh/.csh/.lua/.tcl/
+    # .groovy), nested archives and disk images (.cab/.tgz/
+    # .xz/.bz2/.zst/.cpio/.vmdk/.qcow2/.vdi/.ova), metafiles
+    # (.emf/.wmf), databases with triggers (.sqlite/.db),
+    # bytecode/native modules (.class/.dex/.ko/.efi/.ax),
+    # HTML/XML kin (.xht/.dhtml/.kml/.svgz/.rss/.atom/.dtd/
+    # .ent -- .xml already refused) and font files (.ttf/.otf,
+    # parser-attack surface a downstream extractor hands to
+    # the OS font stack; a design-font zip is refused
+    # fail-closed like the disk-image trade above).
+    ".pkl", ".pickle", ".joblib", ".pt", ".pth", ".npy", ".npz",
+    ".h5", ".hdf5", ".onnx", ".gguf", ".ps", ".eps", ".xsl",
+    ".xslt", ".sct", ".wsc", ".msc", ".settingcontent-ms",
+    ".search-ms", ".library-ms", ".terminal", ".applescript",
+    ".psd1", ".cjs", ".php3", ".php4", ".php5", ".phar",
+    ".fish", ".ksh", ".csh", ".lua", ".tcl", ".groovy", ".cab",
+    ".tgz", ".xz", ".bz2", ".zst", ".cpio", ".vmdk", ".qcow2",
+    ".vdi", ".ova", ".emf", ".wmf", ".sqlite", ".db", ".class",
+    ".dex", ".ko", ".efi", ".ax", ".xht", ".dhtml", ".kml",
+    ".svgz", ".rss", ".atom", ".dtd", ".ent", ".ttf", ".otf",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -431,7 +731,7 @@ _URL_LEAD = r"[\x00-\x20]*"
 _ACTIVE_URL_ATTRS = (
     r"(?:href|src|action|formaction|xlink:href|background|dynsrc"
     r"|lowsrc|srcset|imagesrcset|poster|cite|longdesc|manifest"
-    r"|data|code|codebase|archive|classid|profile)")
+    r"|data|code|codebase|archive|classid|profile|usemap)")
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
     r"\b" + _ACTIVE_URL_ATTRS + r"\s*=\s*[\"']?"
     + _URL_LEAD + _JS_SCHEME + r"\s*:"
@@ -458,6 +758,16 @@ _STYLE_URL_ACTIVE_RE = re.compile(
     r"|url\s*\(\s*[\"']?" + _URL_LEAD + _DATA_HTML_SCHEME,
     re.IGNORECASE)
 _STYLE_EXPRESSION_RE = re.compile(r"expression\s*\(", re.IGNORECASE)
+# Audit19 data-L2: the legacy-CSS script shapes beside
+# expression() -- IE behavior: (HTC script component) and
+# -moz-binding (XBL binding) in a style value. Judged on the
+# CSS-unescaped, comment-stripped value like expression(), so
+# behav/**/ior: and \62ehavior: spellings land here too. An
+# ordinary property merely containing the word (a custom
+# --behavior: variable, content:"behavior:") -- the anchor
+# requires a declaration boundary before the property name.
+_STYLE_LEGACY_SCRIPT_RE = re.compile(
+    r"(?:^|[;{\s])behavior\s*:|(?:^|[;{\s])-moz-binding\s*:")
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _CSS_ESCAPE_RE = re.compile(
     r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?|\\(.)", re.DOTALL)
@@ -492,6 +802,7 @@ def _style_value_has_active(value: str) -> bool:
     cleaned = _css_unescape_for_scan(
         _CSS_COMMENT_RE.sub("", value)).casefold()
     return bool(_STYLE_EXPRESSION_RE.search(cleaned)
+                or _STYLE_LEGACY_SCRIPT_RE.search(cleaned)
                 or _STYLE_URL_ACTIVE_RE.search(cleaned))
 
 
@@ -737,7 +1048,16 @@ _OOXML_CONTENT_TAG_RE = re.compile(
     # payload / script-bearing SVG image part). No legitimate
     # OOXML XML vocabulary uses these local names; Word's
     # OLE wrapper is <w:object>, already an embedding shape.
-    r"script|iframe|embed|object|form|base|meta)\b",
+    r"script|iframe|embed|object|form|base|meta|"
+    # Audit19 data-L1: attribute-carried active shapes judged
+    # by _ooxml_attr_shape_has_active, not refused on sight --
+    # VML shape href, Word frameset frame src, Excel
+    # dataConsolidate dataRef, webPublishItem destinationFile
+    # and worksheet hyperlink location. Ordinary https/internal
+    # spellings of the same elements stay allowed.
+    r"hyperlink|frame|dataRef|webPublishItem|shapetype|shape|"
+    r"roundrect|rect|oval|polyline|line|curve|arc|image|"
+    r"group|background)\b",
     re.IGNORECASE)
 # Audit13 data-M2: fail-closed active elements, refused on sight
 # in any XML part (see _OOXML_CONTENT_TAG_RE comment above the
@@ -898,12 +1218,21 @@ _PDF_SEP_PLUS = _PDF_SEP + rb"+"
 # class. A click-only /S/Named link action stays allowed: Named
 # refuses only in an OpenAction context (flat shape here, the
 # balanced/indirect walk below for nested/indirect shapes).
+# Audit19 data-L4: an external stream dict (<< /Length 0
+# /F (external.dat) /FFilter /FlateDecode >> stream) makes
+# some readers fetch a local/external file. /FFilter and
+# /FDecodeParms exist only on external streams and refuse on
+# sight; /F with a literal/hex string value is a file
+# specification wherever it sits (the annotation /F print-
+# flag integer spelling stays allowed). An indirect-ref /F
+# with neither filter key is the documented residual.
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
     rb"FileAttachment|EF|AFRelationship|Filespec|AF|Collection|"
     rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
-    rb"Movie|Sound|Rendition|Hide|SetOCGState)"
+    rb"Movie|Sound|Rendition|Hide|SetOCGState|FFilter|FDecodeParms)"
     rb"(?![A-Za-z0-9])"
+    rb"|/F(?![A-Za-z0-9])" + _PDF_SEP_STAR + rb"(?:\(|<(?![<]))"
     rb"|/Subtype" + _PDF_SEP_STAR + rb"/3D(?![A-Za-z0-9])"
     rb"|/S" + _PDF_SEP_STAR + rb"/(Trans|Thread)(?![A-Za-z0-9])"
     rb"|/OpenAction" + _PDF_SEP_STAR
@@ -972,7 +1301,8 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
         b"Filespec", b"AF", b"Collection",
         b"SubmitForm", b"ImportData", b"ResetForm", b"GoToR",
         b"GoToE", b"GoTo3DView", b"XFA", b"Movie", b"Sound",
-        b"Rendition", b"Hide", b"SetOCGState"))
+        b"Rendition", b"Hide", b"SetOCGState", b"FFilter",
+        b"FDecodeParms"))
     + rb"|" + _pdf_word_pattern(b"EmbeddedFile")
     + _pdf_char_pattern(0x73) + rb"?"  # optional s, either spelling
     + rb")" + _PDF_NOT_ALNUM
@@ -990,7 +1320,13 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
     + _PDF_SLASH + rb"(?:"
     + _pdf_word_pattern(b"URI") + rb"|"
-    + _pdf_word_pattern(b"Named") + rb")" + _PDF_NOT_ALNUM)
+    + _pdf_word_pattern(b"Named") + rb")" + _PDF_NOT_ALNUM
+    # Audit19 data-L4 escaped twin: /F (file) with the slash,
+    # the F, or the string opener hex-escaped (/F#3C... is
+    # /F<... to a reader; the Audit12 equivalence pin caught
+    # the literal-opener-only spelling).
+    + rb"|" + _PDF_SLASH + _pdf_char_pattern(0x46) + _PDF_NOT_ALNUM
+    + _PDF_WS + rb"(?:\(|#28|<(?![<])|#3[Cc](?![<]|#3[Cc]))")
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
 # marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk, and the
 # scoped /OpenAction.../S/URI shape spans up to ~230 bytes (x3 when
@@ -1002,6 +1338,78 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
 # oversized, while one starting inside the tail is re-judged whole
 # (up to the cap) in the next window.
 _PDF_SCAN_TAIL = 32768
+# Audit19 data-L4: absurd page geometry is the PDF twin of the
+# image-dimension cap -- /MediaBox [0 0 10000000 10000000]
+# /UserUnit 1000 stored, and a downstream renderer/printer
+# allocates from the declared page size. Caps are generous
+# for real pages/posters (20,000 pt = 277 in per side, 100M
+# pt^2 area, UserUnit up to 100 for large-format work) and
+# the effective size (box x the largest UserUnit in the same
+# scan window, a fail-closed over-approximation across pages)
+# is judged too. Direct arrays only: an indirect-ref box or
+# UserUnit, and dictionaries in compressed object streams,
+# remain the documented scan limits.
+MAX_PDF_PAGE_POINTS = 20_000
+MAX_PDF_PAGE_AREA = 100_000_000
+MAX_PDF_USER_UNIT = 100
+_PDF_NUMBER = rb"[+-]?(?:\d{1,15}(?:\.\d{1,6})?|\.\d{1,6})"
+_PDF_BOX_RE = re.compile(
+    rb"/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
+    rb"(?![A-Za-z0-9])" + _PDF_SEP_STAR + rb"\["
+    + _PDF_SEP_STAR + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_STAR + rb"\]")
+_PDF_BOX_ESCAPED_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"MediaBox", b"CropBox", b"TrimBox", b"BleedBox",
+        b"ArtBox"))
+    + rb")" + _PDF_NOT_ALNUM + _PDF_WS + rb"\["
+    + _PDF_WS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_SEP_PLUS + rb"(" + _PDF_NUMBER + rb")"
+    + _PDF_WS + rb"\]")
+_PDF_USER_UNIT_RE = re.compile(
+    rb"/UserUnit(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(" + _PDF_NUMBER + rb")")
+_PDF_USER_UNIT_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"UserUnit") + _PDF_NOT_ALNUM
+    + _PDF_WS + rb"(" + _PDF_NUMBER + rb")")
+
+
+def _pdf_geometry_too_large(window: bytes) -> bool:
+    """Absurd declared page geometry in one scan window
+    (Audit19 data-L4). Numbers are digit-capped in the
+    patterns, so float() here is bounded and total."""
+    if b"Box" not in window and b"UserUnit" not in window \
+            and b"#" not in window:
+        return False
+    units = [float(value) for value in
+             _PDF_USER_UNIT_RE.findall(window)]
+    if b"#" in window:
+        units += [float(value) for value in
+                  _PDF_USER_UNIT_ESCAPED_RE.findall(window)]
+    unit = max(units, default=1.0)
+    if unit > MAX_PDF_USER_UNIT or unit <= 0:
+        return True
+    boxes = _PDF_BOX_RE.findall(window)
+    if b"#" in window:
+        boxes += _PDF_BOX_ESCAPED_RE.findall(window)
+    for raw in boxes:
+        x0, y0, x1, y1 = (float(value) for value in raw)
+        width, height = abs(x1 - x0), abs(y1 - y0)
+        if width > MAX_PDF_PAGE_POINTS \
+                or height > MAX_PDF_PAGE_POINTS \
+                or width * height > MAX_PDF_PAGE_AREA \
+                or width * unit > MAX_PDF_PAGE_POINTS \
+                or height * unit > MAX_PDF_PAGE_POINTS \
+                or width * height * unit * unit \
+                > MAX_PDF_PAGE_AREA:
+            return True
+    return False
 # Audit10 data-M3: XML character/named references in .rels
 # attribute values (TargetMode="Exter&#110;al" is valid XML and
 # Word decodes it), decoded before the external check.
@@ -1403,6 +1811,8 @@ def _pdf_window_has_active(window: bytes) -> bool:
         return False
     if _PDF_ACTIVE_RE.search(window):
         return True
+    if _pdf_geometry_too_large(window):
+        return True  # Audit19 data-L4
     if _PdfActionGraph().feed(window):
         return True
     if b"#" not in window:
@@ -1681,9 +2091,13 @@ def _field_instruction_has_active(instruction: str) -> bool:
     Audit17 data-L5: DATABASE (ODBC/DSN query on field update),
     MACROBUTTON (runs a named macro on double-click) and PRINT
     (PostScript to the printer) are active by definition, with
-    no local-only shape, so they refuse always like DDE. The
-    remaining field codes (PAGE/TOC/REF/ASK/FILLIN/GOTOBUTTON/
-    AUTOTEXT/eq/form fields...) fetch nothing and run nothing.
+    no local-only shape, so they refuse always like DDE.
+    Audit19 data-L1: GOTOBUTTON is the MACROBUTTON twin (jumps
+    to / runs a named macro or bookmark target on double-
+    click) and refuses always too; the earlier comment here
+    wrongly called it inert. The remaining field codes
+    (PAGE/TOC/REF/ASK/FILLIN/AUTOTEXT/eq/form fields...)
+    fetch nothing and run nothing.
     Audit18 data-L2: a HYPERLINK field is click-only for an
     ordinary https/mailto/bookmark target, but a
     javascript:/vbscript:/data:text/html target runs on that
@@ -1698,7 +2112,7 @@ def _field_instruction_has_active(instruction: str) -> bool:
         return True
     first = re.match(r"([A-Za-z]+)\b", text)
     if first and first.group(1).upper() in (
-            "DATABASE", "MACROBUTTON", "PRINT"):
+            "DATABASE", "MACROBUTTON", "GOTOBUTTON", "PRINT"):
         return True
     if first and first.group(1).upper() == "HYPERLINK":
         return _hyperlink_field_has_active(text[first.end():])
@@ -1976,6 +2390,54 @@ def _active_url_scheme(value: str) -> bool:
         ("javascript:", "vbscript:", "data:text/html"))
 
 
+# Audit19 data-L1: elements whose attributes carry the active
+# shape (see _OOXML_CONTENT_TAG_RE). VML shape-family elements
+# take a click href; the rest are judged per attribute below.
+_OOXML_ATTR_SHAPE_TAGS = frozenset({
+    "hyperlink", "frame", "dataref", "webpublishitem",
+    "shapetype", "shape", "roundrect", "rect", "oval",
+    "polyline", "line", "curve", "arc", "image", "group",
+    "background",
+})
+_DATAREF_EXTERNAL_RE = re.compile(
+    r"\[|://|^[a-z]:[\\/]|^\\\\|^//|^(?:file|https?|ftp):",
+    re.IGNORECASE)
+
+
+def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
+    """One attribute-carried OOXML shape (Audit19 data-L1).
+
+    * VML shape href / worksheet hyperlink location (and any
+      href on these elements): an active scheme runs on click,
+      the HYPERLINK-field rule; https/internal targets pass.
+    * w:frame src: a frameset frame loads another document by
+      definition, so any non-empty src refuses fail-closed
+      (a frameset document is the trade, like mailMerge).
+    * dataRef ref: only an external-book reference ([Book],
+      URL, drive/UNC path) refuses; internal consolidation
+      (Sheet1!A1:B2) passes.
+    * webPublishItem destinationFile: publishing writes to
+      that target, so any non-empty destination refuses."""
+    if not isinstance(name, str) or not isinstance(attrs, dict):
+        return True  # fail closed, as the other scan judges
+    for attr in ("href", "location"):
+        value = attrs.get(attr)
+        if isinstance(value, str) and value \
+                and _active_url_scheme(value):
+            return True
+    if name == "frame":
+        return bool(attrs.get("src", "").strip()) \
+            if isinstance(attrs.get("src", ""), str) else True
+    if name == "dataref":
+        ref = attrs.get("ref", "")
+        return not isinstance(ref, str) or bool(
+            _DATAREF_EXTERNAL_RE.search(ref.strip()))
+    if name == "webpublishitem":
+        dest = attrs.get("destinationfile", "")
+        return not isinstance(dest, str) or bool(dest.strip())
+    return False
+
+
 def _ooxml_svg_part_has_active(text: str) -> bool:
     """Handler/link/external-reference scan for one SVG-shaped
     XML part (Audit17 data-L3). Linear tag walk, quote-aware,
@@ -2058,7 +2520,8 @@ def _ooxml_xml_has_active(text: str) -> bool:
         if i >= limit:
             return True  # unclosed/oversized tag: refuse
         attrs = {}
-        if name in ("fldsimple", "fldchar"):
+        if name in ("fldsimple", "fldchar") \
+                or name in _OOXML_ATTR_SHAPE_TAGS:
             attrs = {key.rsplit(":", 1)[-1].casefold():
                      _xml_unescape_value(value)
                      for key, value in _OOXML_ATTR_RE.findall(
@@ -2067,6 +2530,13 @@ def _ooxml_xml_has_active(text: str) -> bool:
         pos = i + 1
         if name in _OOXML_REFUSE_TAGS:
             return True
+        if name in _OOXML_ATTR_SHAPE_TAGS:
+            # Audit19 data-L1: judged on attributes only; the
+            # element content (textbox, dataRef name) is walked
+            # normally by later iterations.
+            if _ooxml_attr_shape_has_active(name, attrs):
+                return True
+            continue
         if name == "fldsimple":
             if _field_instruction_has_active(attrs.get("instr", "")):
                 return True
@@ -2488,6 +2958,11 @@ _OOXML_MARKER_KEYWORDS = (
     # SVG-shaped handler payloads in a binary-declared part.
     b"<!doctype", b"<!entity", b"<svg", b"xinclude",
     b"animate", b"foreignobject",
+    # Audit19 data-L1: attribute-carried shapes in a binary
+    # part (VML href, frame src, dataRef, webPublishItem,
+    # hyperlink location).
+    b"href", b"hyperlink", b"dataref", b"webpublish",
+    b"<v:frame", b":frame", b"gotobutton",
 )
 
 
@@ -2536,13 +3011,20 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
         closed = i < limit
         tag_text = text[match.end():i if closed else limit]
         attrs = {}
-        if name in ("fldsimple", "fldchar"):
+        if name in ("fldsimple", "fldchar") \
+                or name in _OOXML_ATTR_SHAPE_TAGS:
             attrs = {key.rsplit(":", 1)[-1].casefold():
                      _xml_unescape_value(value)
                      for key, value in _OOXML_ATTR_RE.findall(
                          tag_text)}
         self_closing = tag_text.rstrip().endswith("/")
         pos = i + 1 if closed else match.end()
+        if name in _OOXML_ATTR_SHAPE_TAGS:
+            # Audit19 data-L1, binary-part twin: a positively
+            # identified attribute shape refuses even unclosed.
+            if _ooxml_attr_shape_has_active(name, attrs):
+                return True
+            continue
         if name == "fldsimple":
             if _field_instruction_has_active(
                     attrs.get("instr", "")):
@@ -3413,12 +3895,16 @@ class UploadJail:
         if extension in _IMAGE_EXTENSIONS:
             if not self._magic_matches(extension, head):
                 raise mismatch()
-            # Audit13 data-L12: declared-geometry cap. A JPEG SOF
-            # can sit past large APP segments, so read a wider
-            # head than the 512-byte magic window.
+            # Audit13 data-L12: declared-geometry cap. Audit19
+            # data-L5: walk the whole stream by seeking (JPEG
+            # SOF past APP padding, GIF/WebP frame geometry),
+            # bounded by the per-file cap already enforced.
             with open(path, "rb") as handle:
                 image_head = handle.read(_IMAGE_HEAD_BYTES)
-            if _image_dimensions_too_large(extension, image_head):
+                stream_too_large = _image_stream_too_large(
+                    extension, handle)
+            if stream_too_large or _image_dimensions_too_large(
+                    extension, image_head):
                 raise ValidationError(
                     "image dimensions are too large "
                     f"(max {MAX_IMAGE_DIMENSION}px per side, "
@@ -3438,7 +3924,8 @@ class UploadJail:
                 if self._pdf_stream_has_active(handle):
                     raise ValidationError(
                         "PDF contains JavaScript, auto-action, "
-                        "form-submit or embedded-file actions; "
+                        "form-submit, embedded-file or external-"
+                        "stream actions, or absurd page geometry; "
                         "active PDFs are not allowed")
         elif extension in _TEXT_EXTENSIONS:
             self._validate_text(path)
@@ -3534,6 +4021,10 @@ class UploadJail:
         r"[ \x00-\x08\x0a-\x1f\x7f-\x9f\xa0\u00ad\u034f\u061c"
         r"\u1680\u180e\u2000-\u200f\u2028\u2029\u202a-\u202e"
         r"\u202f\u205f\u2060-\u2064\u2066-\u2069\u3000\ufeff"
+        # Audit19 data-L8 additions, matching FORMULA_LEAD_JUNK.
+        r"\u2065\u206a-\u206f\u2800\u3164\uffa0\u115f\u1160"
+        r"\u17b4\u17b5\ufff9-\ufffb\U0001bca0-\U0001bca3"
+        r"\U0001d173-\U0001d17a"
         r"\U000e0001\U000e0020-\U000e007f]")
     _CSV_FORMULA_PATTERN = (
         r"(?:^|[,;\t|])[\"']?" + _SCAN_LEAD_JUNK + r"*+[\"']?"
@@ -4085,14 +4576,13 @@ class UploadJail:
         try:
             with archive.open(entry) as handle:
                 head = handle.read(512)
-                if extension in (".jpg", ".jpeg") and \
-                        _image_dimensions(extension, head) is None:
-                    # Audit13 data-L12: only a JPEG whose SOF sits
-                    # past large APP segments needs the wider
-                    # head; PNG/GIF/WebP geometry is in the
-                    # first 30 bytes. The extra read is bounded
-                    # by the archive uncompressed-size cap.
-                    head += handle.read(_IMAGE_HEAD_BYTES - 512)
+                # Audit19 data-L5: same whole-stream geometry
+                # walk as a direct upload (seek-skipping entry
+                # payloads, bounded by the archive caps); an
+                # inner JPEG SOF / GIF frame / WebP frame past
+                # the head window is judged, not waved through.
+                stream_too_large = _image_stream_too_large(
+                    extension, handle)
         except (RuntimeError, zipfile.BadZipFile, OSError):
             raise UnsafeArchiveError(
                 f"unreadable image inside archive: "
@@ -4101,7 +4591,8 @@ class UploadJail:
             raise UnsafeArchiveError(
                 f"file content does not match its {extension} "
                 f"extension inside archive: {entry.filename!r}")
-        if _image_dimensions_too_large(extension, head):
+        if stream_too_large or _image_dimensions_too_large(
+                extension, head):
             raise UnsafeArchiveError(
                 f"image dimensions too large inside archive: "
                 f"{entry.filename!r}")

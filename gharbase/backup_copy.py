@@ -332,6 +332,29 @@ def _name_stamp(name: str) -> str:
     return m.group(2) if m else ""
 
 
+_STAMP_FORMATS = ("%Y%m%dT%H%M%S.%fZ", "%Y%m%dT%H%M%SZ",
+                  "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ",
+                  "%Y-%m-%d")
+
+
+def _parse_stamp(name: str):
+    """Real datetime of a copy-name stamp, or None when the
+    stamp is not a real date (Audit19 platform L6: month 13 /
+    day 40 sorted after every legit stamp and string-compared
+    as future-dated, so it was protected forever and never
+    retention-managed)."""
+    stamp = _name_stamp(name)
+    if not stamp:
+        return None
+    for fmt in _STAMP_FORMATS:
+        try:
+            return datetime.strptime(stamp, fmt).replace(
+                tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
 def _is_future_dated(entry: Path) -> bool:
     """Audit7 L10: a planted future-mtime/future-named copy must not
     displace legit copies from retention. Anything dated more than
@@ -343,9 +366,15 @@ def _is_future_dated(entry: Path) -> bool:
     if not isinstance(entry, Path):
         return True
     horizon = datetime.now(timezone.utc) + timedelta(days=2)
-    stamp = _name_stamp(entry.name)
-    if stamp[:8].isdigit() and stamp[:8] > horizon.strftime("%Y%m%d"):
-        return True
+    if _name_stamp(entry.name):
+        parsed = _parse_stamp(entry.name)
+        if parsed is None:
+            # Invalid-date stamp: not future-dated, not
+            # protected -- retention counts/prunes it (sorted
+            # oldest below, so it cannot displace legit copies).
+            return False
+        if parsed > horizon:
+            return True
     try:
         return entry.stat().st_mtime > horizon.timestamp()
     except OSError:
@@ -381,8 +410,12 @@ def _apply_retention(dest: Path, keep: int, protect: Path) -> list[str]:
         if entry != protect and _is_future_dated(entry):
             continue
         candidates.append(entry)
-    candidates.sort(key=lambda p: (_name_stamp(p.name), p.name),
-                    reverse=True)
+    # Audit19 platform L6: invalid-date stamps sort oldest
+    # (pruned first); legit dated copies keep name order.
+    candidates.sort(
+        key=lambda p: (_parse_stamp(p.name) is not None,
+                       _name_stamp(p.name), p.name),
+        reverse=True)
     # Audit5 L10: the protected (just-copied) file counts WITHIN
     # ``keep``. The old loop kept the newest ``keep`` PLUS protect,
     # so re-copying an old backup (protect = oldest) left keep+1

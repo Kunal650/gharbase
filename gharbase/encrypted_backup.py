@@ -331,6 +331,70 @@ def _is_patterned_password(text: str) -> bool:
     return False
 
 
+# Audit19 platform L5: the deny-list was exact-match on the
+# stripped lowercase password, so one trailing punctuation
+# character evaded it (Password1234! accepted), and a password
+# built only from short straight/keyboard chunks
+# (abcd1234!xyz) saw no run long enough to refuse. Normalise
+# before judging: leet-fold, drop punctuation, strip a
+# trailing digit tail off a common core word. This stays a
+# floor: a passphrase merely containing a common word
+# (sahi-password-123, mera-lamba-passphrase-42) passes.
+_COMMON_CORES = frozenset({
+    "password", "qwerty", "letmein", "admin", "gharbase",
+    "iloveyou", "welcome", "changeme", "secret", "abcd",
+    "passw0rd".replace("0", "o"),
+})
+# Digit leets (1/3) are not folded: they are usually the
+# digit tail itself, and folding them hid the core word.
+_LEET_FOLD = str.maketrans({"@": "a", "0": "o",
+                            "$": "s", "!": "i"})
+
+
+def _is_common_password(password: str) -> bool:
+    if not isinstance(password, str):
+        return True
+    s = password.strip().lower()
+    # Judge folded and unfolded forms: leet-folding turns the
+    # digit tail itself (1234 -> l234), so neither form alone
+    # sees both p@ssw0rd and Password1234!.
+    trimmed = s.strip("!@#$%^&*._-+=~")
+    variants = {
+        "".join(ch for ch in form if ch.isalnum())
+        for form in (s, s.translate(_LEET_FOLD), trimmed,
+                     trimmed.translate(_LEET_FOLD))}
+    alnum = "".join(ch for ch in s if ch.isalnum())
+    if s in _COMMON_PASSWORDS \
+            or variants & _COMMON_PASSWORDS:
+        return True
+    for variant in variants:
+        core = variant.rstrip("0123456789")
+        # A folded "1" can leave one stray "l" on the core.
+        for cand in (core, core[:-1] if core.endswith("l")
+                     else core):
+            if cand in _COMMON_CORES \
+                    and len(variant) - len(cand) <= 7:
+                return True
+    # Chunk-built: nearly every alnum char sits in a length-3
+    # straight (abc/321) or keyboard-row (qwe/asd) window.
+    if 10 <= len(alnum) <= 20:
+        covered = set()
+        rows = _KEYBOARD_ROWS + tuple(
+            row[::-1] for row in _KEYBOARD_ROWS)
+        for i in range(len(alnum) - 2):
+            w = alnum[i:i + 3]
+            straight = (
+                (w.isalpha() or w.isdigit())
+                and ord(w[1]) - ord(w[0])
+                == ord(w[2]) - ord(w[1])
+                and abs(ord(w[1]) - ord(w[0])) == 1)
+            if straight or any(w in row for row in rows):
+                covered.update((i, i + 1, i + 2))
+        if len(covered) >= 0.8 * len(alnum):
+            return True
+    return False
+
+
 def _check_password_strength(password: str) -> None:
     # Fuzz round 5 (Task 317): a lone-surrogate password passed
     # strength, then crashed scrypt's utf-8 encode raw on encrypt.
@@ -342,7 +406,7 @@ def _check_password_strength(password: str) -> None:
     if not isinstance(password, str) or len(password) > 1024 \
             or len(password.strip()) < MIN_PASSWORD_CHARS \
             or len(set(password.strip())) < 4 \
-            or password.strip().lower() in _COMMON_PASSWORDS \
+            or _is_common_password(password) \
             or _is_patterned_password(password.strip()):
         raise EncryptedBackupError(_HI_WEAK)
 

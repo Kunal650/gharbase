@@ -326,6 +326,10 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # allowed, like token_count before.
     "mnemonic", "private", "seed", "dsn", "csrf", "xsrf", "jwt",
     "refresh", "mfa", "key",
+    # Audit19 platform L2: passkey / PKCE code_verifier hold the
+    # credential itself (passkey_id / verifier_count metadata,
+    # with the word non-final, stays allowed like token_count).
+    "passkey", "passkeys", "verifier",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -349,6 +353,8 @@ _CREDENTIAL_PAIRS = frozenset({
     ("2fa", "code"), ("key", "material"),
     ("magic", "link"), ("session", "id"),
     ("database", "url"), ("connection", "string"),
+    # Audit19 platform L2.
+    ("code", "verifier"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -363,6 +369,8 @@ _CREDENTIAL_SUFFIXES = (
     "authenticatorcode", "mnemonic", "seedphrase",
     "recoveryphrase", "keymaterial", "magiclink", "sessionid",
     "databaseurl", "connectionstring",
+    # Audit19 platform L2: separator-free spellings.
+    "passkey", "codeverifier",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -514,8 +522,14 @@ _RESULT_STRING_PATTERNS = (
                 re.DOTALL), _RESULT_REDACTED),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
      "Bearer " + _RESULT_REDACTED),
-    (re.compile(r"(?i)(authorization\s*[:=]\s*basic\s+)"
-                r"[A-Za-z0-9+/=_-]{4,}"), r"\1" + _RESULT_REDACTED),
+    # Audit19 platform L2: any auth scheme, not only Basic --
+    # "Authorization: Token <18 chars>" survived because the
+    # assignment arm ate the scheme word as the value and the
+    # credential itself was under the bare-token floor.
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)"
+                r"(?:(?:bearer|basic|token|digest|negotiate|ntlm|"
+                r"hmac|aws4-hmac-sha256)\s+)?[^\s,;\"']+"),
+     r"\1" + _RESULT_REDACTED),
     (re.compile(r"(?i)\b(?:cookie|set-cookie)\s*:\s*[^\r\n;]+"
                 r"(?:;[^\r\n]*)?"),
      "Cookie: " + _RESULT_REDACTED),
@@ -531,7 +545,10 @@ _RESULT_STRING_PATTERNS = (
         r"session[_\-]?id|csrf|xsrf|jwt|mnemonic|seed[_\-]?phrase|"
         r"recovery[_\-]?phrase|backup[_\-]?phrase|dsn|"
         r"database[_\-]?url|connection[_\-]?string|"
-        r"magic[_\-]?link|key[_\-]?material|"
+        r"magic[_\-]?link|key[_\-]?material|passkey|"
+        r"code[_\-]?verifier|aws[_\-]?secret[_\-]?access[_\-]?key|"
+        r"(?:encryption|master|license|licence|signing|recovery)"
+        r"[_\-]?key|"
         r"(?:verification|reset|confirmation|security|login|"
         r"access|backup|invite|one[_\-]?time|authenticator|"
         r"totp|otp|mfa|2fa|recovery|auth)[_\-]?code|otp|totp)"
@@ -551,7 +568,18 @@ _RESULT_STRING_PATTERNS = (
         r"|\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"
         r"|\bxapp-[A-Za-z0-9\-]{16,}\b"
         r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"
-        r"\.[A-Za-z0-9_\-]{4,}\b"),
+        r"\.[A-Za-z0-9_\-]{4,}\b"
+        # Audit19 platform L1/L2 provider + presigned shapes.
+        r"|\bpplx-[A-Za-z0-9]{20,}\b|\br8_[A-Za-z0-9]{20,}\b"
+        r"|\bsb_secret_[A-Za-z0-9_\-]{16,}\b"
+        r"|\bya29\.[A-Za-z0-9_\-]{16,}\b"
+        r"|\bEAA[A-Za-z0-9]{40,}\b|\bdapi[0-9a-fA-F]{32}\b"
+        r"|\bHRKU-[0-9a-fA-F\-]{36}\b"
+        r"|(?i:\b(?:X-Amz-Signature|X-Goog-Signature)"
+        r"=[0-9a-f]{32,}\b)"
+        r"|\bX-Amz-Security-Token=[A-Za-z0-9%+/=_\-]{32,}"
+        r"|[?&]sig=(?:[A-Za-z0-9+/]|%[0-9A-Fa-f]{2}){24,}"
+        r"(?:%3[dD]|=)?"),
      _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
@@ -563,11 +591,13 @@ _LONG_TOKEN_RE = re.compile(
 
 
 def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
-    # Fuzz round 31 (Task 484): absurd non-text shapes crashed
-    # raw in the regex subs; they scrub to the redaction marker.
+    # Fuzz round 32: a non-text value crashed the regex raw and a
+    # 100k string scrubbed unbounded. Absurd shapes redact whole;
+    # long text is capped before the pattern passes.
     if not isinstance(value, str):
         return _RESULT_REDACTED
-    out = value
+    out = value.encode("utf-8", errors="replace") \
+        .decode("utf-8")[:65536]
     for pattern, replacement in _RESULT_STRING_PATTERNS:
         out = pattern.sub(replacement, out)
     if bare_tokens:
@@ -953,6 +983,21 @@ class PersistentJobQueue:
             estimated += 2
             if isinstance(value, str):
                 estimated += len(value)
+                # Audit19 platform L2: innocent-key credential
+                # VALUES ({"note": "password=..."}, a userinfo
+                # URL, "Authorization: Token ...") persisted
+                # verbatim -- only key names were judged. Refuse
+                # any string the result/error scrubber would
+                # redact, at any depth, before insert. Trade-off:
+                # prose carrying a credential-assignment label
+                # ("password: required") is refused too; payloads
+                # are machine fields, not prose, and the key-name
+                # refusal already takes the same bargain.
+                if _scrub_result_string(value) != value:
+                    raise JobError(
+                        "payload must not contain credential "
+                        "values (password=/Authorization:/userinfo "
+                        "style strings are refused at any depth)")
             if estimated > self._max_payload_bytes:
                 raise JobError("payload exceeds size cap")
             if isinstance(value, dict):
@@ -970,7 +1015,8 @@ class PersistentJobQueue:
                     # admin-password, password, step_up_password,
                     # nested api_key all persisted before). The key
                     # itself is not echoed: it may be secret-shaped.
-                    if _is_credential_payload_key(key):
+                    if _is_credential_payload_key(key) \
+                            or _scrub_result_string(key) != key:
                         raise JobError(
                             "payload must not contain credential "
                             "fields (password/secret/token/api-key "

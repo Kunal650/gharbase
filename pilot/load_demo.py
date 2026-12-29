@@ -40,12 +40,36 @@ class DemoLoadError(Exception):
     """Hindi guidance ke saath rukawat."""
 
 
+def _valid_path(value, what: str) -> Path:
+    # Fuzz round 32: an absurd path shape leaked raw
+    # TypeError/OSError/UnicodeEncodeError (with the whole 100k
+    # path echoed) instead of the typed Hindi refusal.
+    if isinstance(value, (str, os.PathLike)):
+        try:
+            text = os.fspath(value)
+        except Exception:
+            text = None
+        if isinstance(text, str) and text and len(text) <= 4096:
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError:
+                text = None
+            else:
+                return Path(text)
+    raise DemoLoadError(
+        f"{what} ka rasta sahi nahi hai — folder ka sahi path do.")
+
+
 def find_repo(explicit: str | None = None) -> Path:
     candidates = []
-    if explicit:
-        candidates.append(Path(explicit))
-    if os.environ.get("GHARBASE_REPO"):
-        candidates.append(Path(os.environ["GHARBASE_REPO"]))
+    if explicit is not None and explicit != "":
+        candidates.append(_valid_path(explicit, "Repo"))
+    env_repo = os.environ.get("GHARBASE_REPO")
+    if env_repo:
+        try:
+            candidates.append(_valid_path(env_repo, "Repo"))
+        except DemoLoadError:
+            pass  # absurd env shape: fall through to candidates
     candidates.extend(REPO_CANDIDATES)
     for cand in candidates:
         cand = cand.resolve()
@@ -58,14 +82,36 @@ def find_repo(explicit: str | None = None) -> Path:
 
 
 def load_template(template_dir: Path) -> tuple[dict, dict]:
-    schema = json.loads((template_dir / "schema.json").read_text("utf-8"))
-    seed = json.loads((template_dir / "seed.json").read_text("utf-8"))
+    template_dir = _valid_path(template_dir, "Template")
+    try:
+        schema = json.loads(
+            (template_dir / "schema.json").read_text("utf-8"))
+        seed = json.loads(
+            (template_dir / "seed.json").read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DemoLoadError(
+            "Template ki schema/seed file nahi padh paya — "
+            "sahi template folder chuno.") from exc
+    if not isinstance(schema, dict) or not isinstance(seed, dict):
+        raise DemoLoadError(
+            "Template ki schema/seed sahi shape me nahi hai — "
+            "loader ruk gaya.")
     if seed.get("fake_data") is not True:
         raise DemoLoadError(
             "Seed data par fake_data=true nahi hai — loader ruk gaya. "
             "Pilot demo me sirf saaf taur par nakli data chalega.")
-    for table, rows in seed.get("rows", {}).items():
+    rows_by_table = seed.get("rows", {})
+    if not isinstance(rows_by_table, dict):
+        raise DemoLoadError(
+            "Seed rows sahi shape me nahi hain — loader ruk gaya.")
+    for table, rows in rows_by_table.items():
+        if not isinstance(rows, list):
+            raise DemoLoadError(
+                "Seed rows sahi shape me nahi hain — loader ruk gaya.")
         for row in rows:
+            if not isinstance(row, dict):
+                raise DemoLoadError(
+                    "Seed row sahi shape me nahi hai — loader ruk gaya.")
             phone = str(row.get("customer_phone", row.get("phone", "")))
             if phone and not phone.startswith("90000000"):
                 raise DemoLoadError(
@@ -80,8 +126,8 @@ def load_demo(data_dir: str | Path, repo: str | None = None,
     sys.path.insert(0, str(repo_path))
     from gharbase.table_api import Actor, PermissionDenied, TableAPI
 
-    schema, seed = load_template(Path(template_dir))
-    data_path = Path(data_dir)
+    schema, seed = load_template(_valid_path(template_dir, "Template"))
+    data_path = _valid_path(data_dir, "Data")
     data_path.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(data_path, 0o700)

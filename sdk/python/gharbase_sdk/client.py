@@ -200,13 +200,21 @@ def _parse_base_url(base_url):
 def _check_secret_value(value, what) -> str:
     """Token/API-key values must not inject cookies/headers (M2):
     no ';', whitespace or control characters."""
-    if not isinstance(value, str) or not value or any(
-            ch == ";" or ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f
-            for ch in value):
+    # Fuzz round 32: a 100k-char or lone-surrogate secret was
+    # accepted whole (header/cookie injection surface + stall).
+    if not isinstance(value, str) or not value or len(value) > 4096 \
+            or any(ch == ";" or ch.isspace() or ord(ch) < 0x20
+                   or ord(ch) == 0x7f for ch in value):
         raise ValidationError(
             f"{what} khali nahi ho sakta aur usme ';' ya whitespace "
             f"nahi chalega / {what} must be a non-empty string "
             f"without ';' or whitespace")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValidationError(
+            f"{what} sahi text nahi hai / {what} must be valid text"
+        ) from None
     return value
 
 
@@ -293,6 +301,10 @@ def _check_id(value, what="id") -> str:
     # Fuzz11: None used to become the literal id "None" and a
     # surrogate raised UnicodeEncodeError from quote().
     if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValidationError(f"Invalid {what}: {value!r:.80}")
+    # Fuzz round 32: a 400-digit / negative int id was quoted and
+    # sent whole; ids are row ids or bounded hex text.
+    if isinstance(value, int) and not 0 <= value <= 2 ** 63 - 1:
         raise ValidationError(f"Invalid {what}: {value!r:.80}")
     text = str(value).strip()
     if not text or len(text) > 512 or "/" in text or "\\" in text \

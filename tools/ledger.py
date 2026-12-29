@@ -286,22 +286,52 @@ def _validate_fields(entry: dict) -> None:
                 "never create a pass; append a new PASS event instead")
 
 
-def _field_texts(field_path: str, value) -> list[tuple[str, str]]:
+def _field_texts(field_path: str, value, _budget=None,
+                 _depth: int = 0) -> list[tuple[str, str]]:
     """(field_path, text) for every scannable string in a field value,
     recursing into nested dicts/lists. Non-string scalars are scanned in
-    canonical form so a numeric secret shape cannot slip through typed."""
+    canonical form so a numeric secret shape cannot slip through typed.
+
+    Fuzz round 32: the walk had no visit budget -- a shared-reference
+    DAG expanded exponentially (depth 24 OOM-killed the process) and
+    a cycle recursed forever. Over-budget / over-deep / absurd-key
+    shapes refuse typed; a partial walk is never scanned as clean."""
+    if _budget is None:
+        _budget = [10000]
+    _budget[0] -= 1
+    if _budget[0] < 0 or _depth > 64 \
+            or not isinstance(field_path, str) \
+            or len(field_path) > 8192:
+        raise LedgerError("ledger field shape absurd hai / "
+                          "ledger field shape is absurd")
     if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise LedgerError(
+                "ledger field text encodable nahi hai / "
+                "ledger field text is not encodable") from None
         return [(field_path, value)]
     if isinstance(value, dict):
         out = []
         for k, v in value.items():
-            out.append((field_path, str(k)))
-            out.extend(_field_texts(f"{field_path}.{k}", v))
+            if not isinstance(k, str) or len(k) > 8192:
+                raise LedgerError("ledger field key absurd hai / "
+                                  "ledger field key is absurd")
+            try:
+                k.encode("utf-8")
+            except UnicodeEncodeError:
+                raise LedgerError("ledger field key absurd hai / "
+                                  "ledger field key is absurd")
+            out.append((field_path, k))
+            out.extend(_field_texts(f"{field_path}.{k}", v,
+                                    _budget, _depth + 1))
         return out
     if isinstance(value, (list, tuple)):
         out = []
         for i, v in enumerate(value):
-            out.extend(_field_texts(f"{field_path}[{i}]", v))
+            out.extend(_field_texts(f"{field_path}[{i}]", v,
+                                    _budget, _depth + 1))
         return out
     if value is None or isinstance(value, bool):
         return []

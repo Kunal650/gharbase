@@ -22,6 +22,124 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 71 — Fuzzing round 32 (Task 488, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (ledger field-texts DAG, pilot
+  load-demo absurd paths, SDK secret/id bound, audit
+  metadata-tail absurd, jobs scrub-result-string absurd, app
+  etag / CSV shown evil str). The ledger field-text walk had no
+  visit budget: a shared-reference DAG expanded exponentially
+  (depth 24 OOM-killed the process) and a cycle recursed
+  forever; over-budget/over-deep/absurd-key/surrogate shapes now
+  refuse typed, never scanned as clean on a partial walk. Pilot
+  load-demo absurd repo/template/data paths are the typed Hindi
+  DemoLoadError instead of raw TypeError/OSError/
+  UnicodeEncodeError echoing a 100k path, and a falsy absurd
+  explicit repo no longer falls through to the candidates. The
+  Python SDK refuses a >4096-char or lone-surrogate secret value
+  and a negative / past-2^63 int id instead of accepting them
+  whole. Absurd audit metadata-tail segment shapes judge
+  not-a-tail (credential judgement still applies) instead of
+  crashing raw. A non-text job result string redacts whole and
+  long text caps at 65536 chars before the scrub patterns. An
+  evil str subclass whose __len__/__repr__ raises no longer
+  crashes If-None-Match matching (it simply does not match) or
+  the CSV error echo (its type name shows instead). No check
+  weakened.
+
+## Wave 71 — Audit19 auth Lows fix (Task 487, 2026-12-29)
+
+### Security
+- Audit19 auth Lows L1–L4 fixed (Mediums fixed canonical
+  in v67, Task 483). L1: the
+  last-admin guard now judges and deactivates in one
+  `BEGIN IMMEDIATE` inside `set_user_active`, so two instances
+  cannot deactivate both admins and leave zero active admins
+  (stale act refuses 409). L2: API-key aggregate rate ceiling
+  no longer multiplies by scope class — an owner-total window
+  (highest live same-environment key rate, all classes
+  together; scope-denied probes exempt so they cannot burn
+  legitimate throughput) caps read+write+admin combined; two
+  Audit13 expectations updated to the stricter total. L3:
+  login and step-up share one password-guessing budget —
+  step-up failures spend the row login admission judges and
+  record on the account/IP+account keys, step-up admission
+  judges account/IP+account (client IP plumbed through HTTP
+  step-up/MFA/change-password), and a correct proof on either
+  surface clears the shared rows; login failures deliberately
+  never spend the shared row, so an unauthenticated burn from
+  one IP still cannot lock the owner's step-up or login from
+  elsewhere (Audit2 M3). L4: a password change clears every
+  account-scoped login-throttle row (account, all IP+account
+  rows via a new account tag column, shared row) inside the
+  change transaction, so failures against the old password
+  cannot lock the correct new password out; the pure-IP row
+  and other accounts' rows stay, and the new password keeps
+  full brute-force protection. New suite
+  `tests/test_audit19_auth_lows_task487.py` (21 tests).
+
+## Wave 71 — Audit19 data Lows fix (Task 487, 2026-12-29)
+
+### Security
+- Audit19 data Lows L1–L8 fixed (Audit19 Mediums
+  fixed canonical in v67, Task 483): OOXML GOTOBUTTON
+  fields, VML shape javascript: href, frameset frame src,
+  external dataConsolidate dataRef, webPublishItem
+  destinationFile and worksheet hyperlink location schemes
+  refuse (internal/https spellings still store); text scan
+  refuses style behavior:/-moz-binding beside expression()
+  and poster/cite/lowsrc/usemap active schemes; zip inner
+  entries refuse the next dangerous-extension set (pickle
+  family, PostScript, XSLT, scriptlets/Windows launchers,
+  more script languages, nested archives/disk images,
+  metafiles, sqlite/db, bytecode/native modules, HTML/XML
+  kin, fonts); PDFs refuse external-stream /F + /FFilter /
+  /FDecodeParms and absurd MediaBox/CropBox/UserUnit
+  geometry (20,000 pt side, 100M pt², UserUnit 100,
+  effective size judged); image geometry judges GIF frame
+  and WebP VP8/VP8L/ANMF frame size against canvas and caps
+  and walks JPEG segments to SOF past APP padding (direct
+  and inner-zip, seek-skipped); table quota charges plain
+  text/json/datetime at 5/4x + 16 bytes per cell (measured
+  physical ratio back under 1.0) and caps table creation
+  (admin-only) at 1024 tables plus a 128 MiB empty-table
+  schema budget; realtime topic/event_type validation uses
+  \Z so a trailing newline no longer splits SSE frames;
+  the spoofing-character set gains deprecated format
+  controls, interlinear annotation, invisible fillers and
+  shorthand/musical format controls in preview, filename,
+  CSV header and formula-lead handling. Legitimate
+  docx/xlsx/pdf/csv/zip/images pinned stored by
+  `tests/test_audit19_data_lows_task487.py` (30 tests).
+
+## Wave 71 — Audit19 platform Lows fix (Task 487, 2026-12-29)
+
+### Security
+- Audit19 platform Lows L1-L6 fixed (Mediums fixed canonical in v67,
+  Task 483). Scanner and board secret shapes gained the
+  next provider set (Perplexity, Replicate, Supabase secret
+  key, Google OAuth, Meta, Databricks, Heroku), presigned-URL
+  and Azure SAS signature arms, and credential-assignment
+  cores for encryption/master/license/signing/recovery key
+  names, recovery code, magic link and the AWS secret key
+  name, mirrored with prefilters at the same position. Jobs
+  refuse passkey / code-verifier payload fields and
+  innocent-key credential values before persisting, and
+  result/error screening covers every Authorization scheme.
+  Webhook signature verification requires the canonical
+  timestamp spelling the signer emits (the header was already
+  length/field bounded). Restore re-checks its destination
+  at swap time and encrypted-backup verify of a missing file
+  both fail with typed backup errors instead of raw OSError.
+  The encrypted-backup common-password floor normalises
+  punctuation/leet variants and chunk-built passwords before
+  judging, while real passphrases still pass. Backup-copy
+  retention parses copy-name stamps as real dates: an
+  invalid-date stamp is prunable (sorted oldest) instead of
+  future-protected forever, and legit dated copies are
+  untouched.
+
 ## Wave 70 — Fuzzing round 31 (Task 484, 2026-12-29)
 
 ### Fixed
@@ -50,9 +168,7 @@ Honesty notes that apply to every entry below:
   objects scope is cap-bounded per body; absurd dict caps
   sanitise to None; absurd screen depth redacts and poisoned
   result keys drop; an absurd expansion cap fails closed;
-  CSS unescape returns bounded encodable text. Note: round 30
-  (Task 480) is a parallel branch, not in this tree; the
-  harness registry unions at merge.
+  CSS unescape returns bounded encodable text. 
 
 ## Wave 70 — Audit19 Mediums fix (Task 483, 2026-12-29)
 
@@ -64,7 +180,8 @@ Honesty notes that apply to every entry below:
   short-Latin verify charged honestly (data M3); audit-log redaction
   next shape set (platform M1); backup verify/restore bounded zip
   count before materialisation via `_zipbound` (platform M2).
-  Audit19 Lows 18 open. Gate BLOCKED 17/24. Merge fix (Task 485):
+  Audit19 Lows 18 fixed
+  in v68 (Task 487). Gate BLOCKED 17/24. Merge fix (Task 485):
   write acts on a closed table API refuse typed `GharBaseError`
   again (the new `_begin_write` checked the connection first);
   encrypted-backup fixtures create the `.gbenc` file fuzz

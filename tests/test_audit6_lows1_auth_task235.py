@@ -126,7 +126,10 @@ class TestL1BackoffEscalates(unittest.TestCase):
         # Served lock, first/updated long past the plain window,
         # but lock-expiry + window not yet reached: must survive.
         auth._conn.execute(
-            "INSERT INTO login_throttle VALUES (?, ?, ?, ?, ?)",
+            # Task 487: named columns (account_key_hash added).
+            "INSERT INTO login_throttle (key_hash, failure_count,"
+            " first_failure_at, locked_until, updated_at)"
+            " VALUES (?, ?, ?, ?, ?)",
             ("probe-key", 15, clock.t - 10000, clock.t - 100,
              clock.t - 700))
         auth._conn.commit()

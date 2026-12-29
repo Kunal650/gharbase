@@ -50,11 +50,11 @@ class QuotaFactorsM2(unittest.TestCase):
         try:
             api.insert("samaan", {"name": "x" * 100}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "samaan")
-            self.assertEqual(used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +8 NULL json (Audit9 M2), +7 owner entries +130 contributor (Audit10 L2)
+            self.assertEqual(used, 100 * 16 + 96 + 128 + 18 + 7 + 130)  # +18 NULL json (Audit9 M2 + Audit19 L6 plain charge), +7 owner entries +130 contributor (Audit10 L2)
         finally:
             api.close()
 
-    def test_indexed_only_4x_searchable_only_12x_plain_1x(self):
+    def test_indexed_only_4x_searchable_only_12x_plain_5_4x(self):
         api = TableAPI(":memory:")
         try:
             api.create_table("t", [
@@ -67,7 +67,8 @@ class QuotaFactorsM2(unittest.TestCase):
             api.insert("t", {"idx": "a" * 10, "srch": "b" * 10,
                              "plain": "c" * 10}, RAM)
             _r, used, _tr, _tb = api._usage_totals("2", "t")
-            self.assertEqual(used, 10 * 4 + 48 + 10 * 12 + 64 + 10 + 128 + 7 + 130)  # +Audit10 L2 identity
+            # plain: ceil(10*5/4)+16 = 29 (Audit19 data-L6)
+            self.assertEqual(used, 10 * 4 + 48 + 10 * 12 + 64 + 29 + 128 + 7 + 130)  # +Audit10 L2 identity
         finally:
             api.close()
 
@@ -134,7 +135,7 @@ class SharedTableChargeM4(unittest.TestCase):
             api.update("samaan", row["id"], {"name": "y" * 200}, SITA)
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 18 + 7 + 130)  # +Audit9 M2 NULL, +Audit19 L6 plain, +Audit10 L2 identity
             self.assertEqual(sita_used, 1600 + 130)  # +contributor charge (Audit10 L2)
             # Ram can still insert within his own quota; Sita's
             # growth did not exhaust him.
@@ -144,7 +145,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, table_bytes = api._usage_totals(
                 "3", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(table_bytes, 50 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
+            self.assertEqual(table_bytes, 50 * 16 + 96 + 128 + 18 + 7 + 130)  # +Audit9 M2 NULL, +Audit19 L6 plain, +Audit10 L2 identity
         finally:
             api.close()
 
@@ -170,7 +171,7 @@ class SharedTableChargeM4(unittest.TestCase):
             _r, sita_used, _tr, _tb = api._usage_totals("3", "samaan")
             _r, ram_used, _tr, _tb = api._usage_totals("2", "samaan")
             self.assertEqual(sita_used, 0)
-            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 8 + 7 + 130)  # +Audit9 M2 NULL, +Audit10 L2 identity
+            self.assertEqual(ram_used, 100 * 16 + 96 + 128 + 18 + 7 + 130)  # +Audit9 M2 NULL, +Audit19 L6 plain, +Audit10 L2 identity
         finally:
             api.close()
 

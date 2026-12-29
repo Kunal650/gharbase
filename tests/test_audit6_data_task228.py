@@ -91,12 +91,13 @@ class TableQuotaM2(unittest.TestCase):
 
     def test_owner_byte_quota_counts_searchable_amplification(self):
         # Audit7 data-M2: name is searchable+indexed: 100 chars
-        # charged 16x + 96 fixed + 128 overhead + 8 NULL json
+        # charged 16x + 96 fixed + 128 overhead + 18 NULL json
+        # (Audit19 data-L6 plain charge)
         # + Audit10 data-L2 identity charges (7 owner-index
-        # entries x 1-char owner + 130 contributor) = 1969.
+        # entries x 1-char owner + 130 contributor) = 1979.
         api = make_api(max_owner_bytes=2000)
         try:
-            api.insert("samaan", {"name": "x" * 100}, RAM)  # 1969
+            api.insert("samaan", {"name": "x" * 100}, RAM)  # 1979
             with self.assertRaises(QuotaExceededError):
                 api.insert("samaan", {"name": "y" * 100}, RAM)
         finally:

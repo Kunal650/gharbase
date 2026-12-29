@@ -87,10 +87,14 @@ class Audit13AuthM1Test(unittest.TestCase):
                  for i in range(2)]
         self.assertEqual(
             self.attempts(svc, writes, "write", "items", 4), (2, 2))
-        # Writes being capped does not eat the read window: the full
-        # authorised read ceiling (10/min aggregate, not 2x10) works.
+        # Audit19 auth L2 (Task 487) supersedes the original
+        # expectation here: the owner-TOTAL window (highest live
+        # rate, 10/min) now caps all classes together, so the 2
+        # writes already spent leave 8 of the read ceiling -- the
+        # aggregate no longer multiplies by scope class. The read
+        # class ceiling itself (10, not 2x10) is unchanged.
         self.assertEqual(
-            self.attempts(svc, reads, "read", "items", 12), (10, 2))
+            self.attempts(svc, reads, "read", "items", 12), (8, 4))
 
     # -- hierarchy: stronger scope legitimately lifts weaker class -----
     def test_write_key_rate_counts_toward_read_ceiling(self):
@@ -168,11 +172,13 @@ class Audit13AuthM1Test(unittest.TestCase):
         # Write window untouched by the denied probes...
         self.assertEqual(
             self.attempts(svc, writes, "write", "items", 3), (2, 1))
-        # ...but the probes consumed the read aggregate (Audit6 L2):
-        # only 5 of the 10/min read ceiling remain for a fresh key.
+        # ...but the probes consumed the read aggregate (Audit6 L2).
+        # Audit19 auth L2 (Task 487): they also consumed the
+        # owner-total window (5 probes + 2 writes of the 10/min
+        # total), so only 3 reads remain for a fresh key.
         self.assertEqual(
             self.attempts(svc, [other_reader], "read", "items", 7),
-            (5, 2))
+            (3, 4))
 
     def test_authenticate_only_verify_charges_strongest_scope(self):
         # verify() with no action, then authorize() separately, must

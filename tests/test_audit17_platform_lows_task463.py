@@ -75,8 +75,10 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
     def test_exemption_shape_positions_pinned(self):
         # Board shapes mirror scanner patterns, then email +
         # long-digit extras; prefilters stay parallel (Task 427).
+        # Audit19 platform L1 (Task 487) inserted 9 shapes at
+        # the mirror position: 52 -> 61, email 52 -> 61.
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:52]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:61]],
             [rx.pattern for _name, rx in scanner._PATTERNS])
         self.assertEqual(len(board_mod._SECRET_SHAPES),
                          len(board_mod._SHAPE_PREFILTERS))
@@ -84,7 +86,7 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
         self.assertEqual(
             board_mod._SECRET_SHAPES[40].pattern, mobile.pattern)
         self.assertEqual(
-            board_mod._SECRET_SHAPES[52].pattern,
+            board_mod._SECRET_SHAPES[61].pattern,
             scanner._EMAIL_RE.pattern)
 
 

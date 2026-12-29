@@ -102,6 +102,7 @@ __all__ = [
     "StepUpFailed",
     "ActorEvicted",
     "LastAdminRefused",
+    "LastAdminError",
     "MfaAlreadyEnabled",
     "MfaNotEnabled",
     "PasswordPolicyError",
@@ -289,6 +290,16 @@ class SetupAlreadyComplete(AuthError):
 
 class UserAlreadyExists(AuthError):
     """A user with this email already exists."""
+
+
+class LastAdminError(LastAdminRefused):
+    """Audit19 auth L1 (Task 487 name for the same refusal):
+    deactivating this user would leave zero active admins.
+    Raised inside set_user_active's BEGIN IMMEDIATE transaction,
+    so the count and the update are atomic across
+    instances/processes on the same DB. Subclass of
+    LastAdminRefused (the Task 483 name) so both spellings of
+    the refusal catch the same raise."""
 
 
 # --------------------------------------------------------------------------
@@ -1019,7 +1030,8 @@ CREATE TABLE IF NOT EXISTS login_throttle (
     failure_count INTEGER NOT NULL,
     first_failure_at REAL NOT NULL,
     locked_until  REAL NOT NULL DEFAULT 0,
-    updated_at    REAL NOT NULL
+    updated_at    REAL NOT NULL,
+    account_key_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS login_inflight (
     reservation_id TEXT NOT NULL,
@@ -1111,6 +1123,28 @@ class AuthService:
                 self._conn.execute(
                     "ALTER TABLE users ADD COLUMN password_strong "
                     "INTEGER NOT NULL DEFAULT 0")
+            throttle_cols = {r[1] for r in
+                             self._conn.execute(
+                                 "PRAGMA table_info(login_throttle)")}
+            if throttle_cols and "account_key_hash" not in throttle_cols:
+                # Audit19 auth L4: tag account-scoped throttle rows
+                # (account / IP+account / shared step-up) with the
+                # account key hash, so a password change can clear
+                # every IP+account row for the account even though
+                # the row keys themselves are one-way hashes. The
+                # pure-IP row stays untagged and is never cleared.
+                # Legacy rows are untagged until their next failure
+                # re-tags them; they still expire by window/prune.
+                self._conn.execute(
+                    "ALTER TABLE login_throttle ADD COLUMN "
+                    "account_key_hash TEXT")
+            # Index after the column migration above: putting it in
+            # _SCHEMA would fail executescript on a legacy table
+            # that does not have the column yet.
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS "
+                "idx_login_throttle_account "
+                "ON login_throttle(account_key_hash)")
             mfa_cols = {r[1] for r in
                         self._conn.execute("PRAGMA table_info(mfa_totp)")}
             if mfa_cols and "attempts_locked_until" not in mfa_cols:
@@ -1661,8 +1695,17 @@ class AuthService:
                                       or actor_password_hash is not None):
             raise ActorEvicted()
         with self._lock:
-            try:
+            # Audit19 auth L1 + M1: judge-and-deactivate in ONE
+            # BEGIN IMMEDIATE (joining a caller's transaction keeps
+            # the same atomicity when it is BEGIN IMMEDIATE), with
+            # the named actor rechecked first so an evicted actor
+            # gets ActorEvicted, not the last-admin refusal. Two
+            # instances cannot each judge count=2 and deactivate
+            # both admins, leaving zero active admins.
+            own_txn = not self._conn.in_transaction
+            if own_txn:
                 self._conn.execute("BEGIN IMMEDIATE")
+            try:
                 if actor_user_id is not None:
                     self._recheck_actor_locked(
                         actor_user_id,
@@ -1672,7 +1715,8 @@ class AuthService:
                     "SELECT role, is_active FROM users WHERE id = ?",
                     (user_id,)).fetchone()
                 if target is None:
-                    self._conn.rollback()
+                    if own_txn:
+                        self._conn.rollback()
                     return None
                 if not active and target["role"] == "admin" \
                         and target["is_active"]:
@@ -1681,15 +1725,16 @@ class AuthService:
                         " WHERE role = 'admin'"
                         " AND is_active = 1").fetchone()[0]
                     if count <= 1:
-                        raise LastAdminRefused(
+                        raise LastAdminError(
                             "Cannot deactivate the last active admin.")
                 cursor = self._conn.execute(
                     "UPDATE users SET is_active = ?, updated_at = ?"
                     " WHERE id = ?",
                     (1 if active else 0, self._now(), user_id),
                 )
-                if cursor.rowcount == 0:  # pragma: no cover - checked
-                    self._conn.rollback()
+                if cursor.rowcount == 0:
+                    if own_txn:
+                        self._conn.rollback()
                     return None
                 if not active:
                     self._conn.execute(
@@ -1700,17 +1745,18 @@ class AuthService:
                     # reactivation does not silently downgrade the
                     # account. Audit12 L4: a PENDING enrolment dies --
                     # its secret was shown to whoever began it, and
-                    # deactivate/reactivate must not keep that standing
-                    # activation path alive.
+                    # deactivate/reactivate must not keep that
+                    # standing activation path alive.
                     self._conn.execute(
                         "DELETE FROM mfa_challenges WHERE user_id = ?",
                         (user_id,))
                     self._conn.execute(
                         "DELETE FROM mfa_totp WHERE user_id = ?"
                         " AND status = 'pending'", (user_id,))
-                self._conn.commit()
+                if own_txn:
+                    self._conn.commit()
             except BaseException:
-                if self._conn.in_transaction:
+                if own_txn and self._conn.in_transaction:
                     self._conn.rollback()
                 raise
             row = self._conn.execute(
@@ -1746,7 +1792,8 @@ class AuthService:
         # Audit9 M2: current-password proof draws on the same
         # per-account step-up failure budget as every other
         # in-session password proof.
-        snapshot = self._verify_user_password(user_id, current_password)
+        snapshot = self._verify_user_password(
+            user_id, current_password, ip=ip)
         # Audit14 L2: new == current is not a change. Accepting it
         # revoked every session/API key while the (possibly
         # compromised) password itself stayed valid. Refuse before
@@ -1782,8 +1829,8 @@ class AuthService:
                 self._conn.execute("BEGIN IMMEDIATE")
                 now = self._now()
                 fresh = self._conn.execute(
-                    "SELECT role, is_active, password_hash FROM users"
-                    " WHERE id = ?", (user_id,)).fetchone()
+                    "SELECT email, role, is_active, password_hash"
+                    " FROM users WHERE id = ?", (user_id,)).fetchone()
                 if fresh is None or not fresh["is_active"] \
                         or fresh["password_hash"] \
                         != snapshot["password_hash"]:
@@ -1829,6 +1876,25 @@ class AuthService:
                 self._conn.execute(
                     "DELETE FROM mfa_totp WHERE user_id = ?"
                     " AND status = 'pending'", (user_id,))
+                # Audit19 auth L4: the compromise response resets
+                # the guessing budget judged against the OLD
+                # password. Clear every account-scoped throttle
+                # row (account, every IP+account row via its
+                # account tag, the shared login/step-up row) in
+                # this same transaction, so pre-change failures
+                # cannot lock the correct NEW password out. The
+                # pure-IP row is untagged and stays, exactly as
+                # on login success, so one password change cannot
+                # launder a credential-stuffing run from that IP
+                # against other accounts; other accounts' rows
+                # carry a different tag and are untouched.
+                acct_hash = self._throttle_keys(
+                    fresh["email"], ip or "")[0][0]
+                self._conn.execute(
+                    "DELETE FROM login_throttle"
+                    " WHERE account_key_hash = ? OR key_hash IN (?, ?)",
+                    (acct_hash, acct_hash,
+                     self._stepup_key(user_id)))
                 # Audit9 L4 (same race class): mint the rotated
                 # session inside this transaction, not after commit,
                 # so an eviction landing in between cannot be
@@ -1860,6 +1926,45 @@ class AuthService:
         return [(hashlib.sha256(
             k.encode("utf-8", "surrogatepass")).hexdigest(), t)
             for k, t in raw]
+
+    def _login_keys(self, email: str,
+                    ip: str) -> list[tuple[str, int]]:
+        """Login throttle keys plus, for a known account, the shared
+        login/step-up guessing key (Audit19 auth L3).
+
+        The step-up budget used to be a parallel counter: 10 wrong
+        step-up proofs plus 10 wrong logins from one IP gave 20
+        guesses against a 10 IP+account budget. Login ADMISSION
+        and success CLEARING now include the same ``stepup:`` row
+        the in-session proof uses (threshold
+        ``max_failed_attempts``), and step-up failures record on
+        the account and (where the caller supplies it) the
+        IP+account keys too (see _finish_stepup), so both surfaces
+        draw on one budget: step-up guesses lock login, and
+        same-IP login guesses lock step-up via the IP+account row
+        step-up admission judges. Login failures deliberately do
+        NOT record on the shared row: an unauthenticated attacker
+        burning 10 logins from one IP must not lock the victim's
+        step-up / password change / login-from-elsewhere (the
+        Audit2 M3 account-threshold design); only a session
+        holder's wrong proofs spend the shared row. Unknown /
+        malformed identifiers have no account and no shared row;
+        their account/IP+account/IP keys are unchanged. Caller
+        holds _lock (the user lookup must agree with the
+        admission transaction around it)."""
+        keys = self._throttle_keys(email, ip)
+        try:
+            email.encode("utf-8")
+        except (UnicodeEncodeError, AttributeError):
+            # Audit12 L9 shape: a lone-surrogate / non-text
+            # identifier has no account; never crash the bind.
+            return keys
+        row = self._conn.execute(
+            "SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if row is not None:
+            keys.append((self._stepup_key(row["id"]),
+                         self.config.max_failed_attempts))
+        return keys
 
     def _throttle_window_expired(self, row, threshold: int,
                                  now: float) -> bool:
@@ -1912,7 +2017,6 @@ class AuthService:
         doubled backoff), so Retry-After is never a lie and one burst
         is not a 10-minute account DoS. Unknown and known accounts
         reserve identically."""
-        keys = self._throttle_keys(email, ip)
         reservation_id = uuid.uuid4().hex
         try:
             # Audit15 auth M1: BEGIN inside the try, so a BEGIN
@@ -1920,6 +2024,10 @@ class AuthService:
             # rolls that transaction back instead of leaving the
             # write lock held for every later attempt.
             self._conn.execute("BEGIN IMMEDIATE")
+            # Audit19 auth L3: resolve the shared key inside the
+            # admission transaction, so the account lookup and the
+            # reservation insert serialise cross-instance.
+            keys = self._login_keys(email, ip)
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
             for key_hash, threshold in keys:
@@ -1999,7 +2107,12 @@ class AuthService:
         if own_txn:
             self._conn.execute("BEGIN IMMEDIATE")
         try:
-            for key_hash, threshold in self._throttle_keys(email, ip):
+            # Audit19 auth L3: login failures do NOT spend the
+            # shared stepup: row (see _login_keys); step-up
+            # admission judges this IP+account row instead.
+            keys = self._throttle_keys(email, ip)
+            acct_hash = keys[0][0]
+            for index, (key_hash, threshold) in enumerate(keys):
                 row = self._conn.execute(
                     "SELECT failure_count, first_failure_at, locked_until"
                     " FROM login_throttle WHERE key_hash = ?",
@@ -2019,16 +2132,23 @@ class AuthService:
                         cfg.max_lockout_seconds,
                     )
                     locked_until = now + backoff
+                # Audit19 auth L4: tag account-scoped rows
+                # (account / IP+account) with the account
+                # hash so a password change can clear them all;
+                # the pure-IP row (index 2) stays untagged.
                 self._conn.execute(
                     "INSERT INTO login_throttle"
                     " (key_hash, failure_count, first_failure_at,"
-                    "  locked_until, updated_at) VALUES (?, ?, ?, ?, ?)"
+                    "  locked_until, updated_at, account_key_hash)"
+                    " VALUES (?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT(key_hash) DO UPDATE SET"
                     "  failure_count = excluded.failure_count,"
                     "  first_failure_at = excluded.first_failure_at,"
                     "  locked_until = excluded.locked_until,"
-                    "  updated_at = excluded.updated_at",
-                    (key_hash, count, first, locked_until, now),
+                    "  updated_at = excluded.updated_at,"
+                    "  account_key_hash = excluded.account_key_hash",
+                    (key_hash, count, first, locked_until, now,
+                     None if index == 2 else acct_hash),
                 )
             if own_txn:
                 self._conn.commit()
@@ -2045,7 +2165,11 @@ class AuthService:
         # atomically with the session/challenge mint; committing
         # here would reopen the cross-instance eviction window
         # between the clear and the mint.
-        keys = self._throttle_keys(email, ip)[:2]
+        # Audit19 auth L3: a correct login also clears the shared
+        # login/step-up row -- the owner just proved the password,
+        # so earlier step-up guesses must not lock the next proof.
+        keys = self._login_keys(email, ip)
+        keys = keys[:2] + keys[3:]
         for key_hash, _threshold in keys:
             self._conn.execute(
                 "DELETE FROM login_throttle WHERE key_hash = ?", (key_hash,)
@@ -2362,35 +2486,57 @@ class AuthService:
                 "recovery_codes_remaining": remaining,
             }
 
-    def verify_user_password(self, user_id: int, password: str) -> dict:
+    def verify_user_password(self, user_id: int, password: str,
+                             ip: str = "") -> dict:
         """Public step-up proof (Audit6 M1): raises StepUpFailed
         (an InvalidCredentials) unless password matches the active
-        user's current password. Audit9 M2: failures share the
-        login per-account budget."""
-        return self._verify_user_password(user_id, password)
+        user's current password. Audit9 M2 + Audit19 auth L3:
+        failures share ONE guessing budget with login (the
+        stepup: row login admission/recording also use, plus the
+        account key)."""
+        return self._verify_user_password(user_id, password, ip=ip)
 
-    # -- Audit9 M2: step-up password guessing lockout -------------------
+    # -- Audit9 M2 + Audit19 auth L3: shared guessing lockout ----------
     # Every in-session password proof (step-up acts, MFA enrol /
-    # disable / regenerate, admin MFA reset) draws on ONE per-account
-    # failure budget in login_throttle under a stepup: key, with the
-    # login threshold/window/backoff. Route rate buckets differ per
-    # surface, so without this a stolen session could guess across
-    # surfaces far faster than the login throttle allows. Admission
-    # reserves an in-flight slot in login_inflight (BEGIN IMMEDIATE),
-    # so parallel guesses cannot burst past the threshold and two
-    # instances on one DB share the budget. Success clears the row;
-    # a locked account is refused (429) even with the right password
-    # until the lock expires, then exactly one probe is admitted.
+    # disable / regenerate, admin MFA reset) AND login itself draw
+    # on ONE per-account failure budget in login_throttle under a
+    # stepup: key, with the login threshold/window/backoff. Route
+    # rate buckets differ per surface, so without this a stolen
+    # session could guess across surfaces far faster than the
+    # login throttle allows -- and before L3 the step-up row was
+    # parallel to login's, doubling the budget (10 + 10). Login
+    # admission/clearing include this row for known accounts
+    # (_login_keys); step-up failures also record on the account
+    # and IP+account keys, step-up admission judges those rows,
+    # and a correct proof on either surface clears the shared +
+    # account rows. Login failures never spend this row, so an
+    # unauthenticated burn cannot lock the owner's step-up
+    # (Audit2 M3). No pre-charge anywhere: failure
+    # is recorded after the fact, so a burned route bucket can
+    # never block a correct proof (Audit13 L1, app.py). Admission
+    # reserves an in-flight slot in login_inflight (BEGIN
+    # IMMEDIATE) on the shared key, so parallel guesses across
+    # BOTH surfaces cannot burst past the threshold and two
+    # instances on one DB share the budget. A locked account is
+    # refused (429) even with the right password until the lock
+    # expires, then exactly one probe is admitted.
 
     def _stepup_key(self, user_id: int) -> str:
         return hashlib.sha256(
             f"stepup:{user_id}".encode("utf-8")).hexdigest()
 
-    def _admit_stepup(self, user_id: int, now: float) -> str:
-        """Reserve one proof attempt. Caller holds _lock."""
-        cfg = self.config
-        threshold = cfg.max_failed_attempts
-        key_hash = self._stepup_key(user_id)
+    def _admit_stepup(self, user_id: int, email: str, ip: str,
+                      now: float) -> str:
+        """Reserve one proof attempt. Caller holds _lock.
+
+        Audit19 auth L3: admission judges the shared stepup: row,
+        the account row, and -- where the caller supplies the
+        client IP (every HTTP step-up/MFA/change-password route
+        does) -- the IP+account row login failures record on, so
+        same-IP guesses across both surfaces share one budget in
+        either order. Reservations are taken on every judged key,
+        so parallel login + step-up bursts cannot overshoot."""
+        keys = self._stepup_keys(user_id, email, ip)
         reservation_id = uuid.uuid4().hex
         try:
             # Audit15 auth M1: BEGIN inside the try (see
@@ -2399,80 +2545,106 @@ class AuthService:
             self._conn.execute("BEGIN IMMEDIATE")
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
-            row = self._conn.execute(
-                "SELECT failure_count, first_failure_at, locked_until"
-                " FROM login_throttle WHERE key_hash = ?",
-                (key_hash,)).fetchone()
-            if row is not None and row["locked_until"] > now:
-                raise RateLimited(row["locked_until"] - now)
-            failures = 0
-            if row is not None and not self._throttle_window_expired(
-                    row, threshold, now):
-                failures = row["failure_count"]
-            inflight = self._conn.execute(
-                "SELECT COUNT(*) AS c FROM login_inflight"
-                " WHERE key_hash = ? AND expires_at > ?",
-                (key_hash, now)).fetchone()["c"]
-            if failures >= threshold:
-                if inflight >= 1:  # one probe after lock expiry
+            for key_hash, threshold in keys:
+                row = self._conn.execute(
+                    "SELECT failure_count, first_failure_at, locked_until"
+                    " FROM login_throttle WHERE key_hash = ?",
+                    (key_hash,)).fetchone()
+                if row is not None and row["locked_until"] > now:
+                    raise RateLimited(row["locked_until"] - now)
+                failures = 0
+                if row is not None and not self._throttle_window_expired(
+                        row, threshold, now):
+                    failures = row["failure_count"]
+                inflight = self._conn.execute(
+                    "SELECT COUNT(*) AS c FROM login_inflight"
+                    " WHERE key_hash = ? AND expires_at > ?",
+                    (key_hash, now)).fetchone()["c"]
+                if failures >= threshold:
+                    if inflight >= 1:  # one probe after lock expiry
+                        raise RateLimited(1)
+                elif failures + inflight >= threshold:
                     raise RateLimited(1)
-            elif failures + inflight >= threshold:
-                raise RateLimited(1)
-            self._conn.execute(
-                "INSERT INTO login_inflight"
-                " (reservation_id, key_hash, expires_at)"
-                " VALUES (?, ?, ?)",
-                (reservation_id, key_hash, now + 180.0))
+            for key_hash, _threshold in keys:
+                self._conn.execute(
+                    "INSERT INTO login_inflight"
+                    " (reservation_id, key_hash, expires_at)"
+                    " VALUES (?, ?, ?)",
+                    (reservation_id, key_hash, now + 180.0))
             self._conn.commit()
         except BaseException:
             self._conn.rollback()
             raise
         return reservation_id
 
-    def _finish_stepup(self, user_id: int, reservation_id: str,
+    def _stepup_keys(self, user_id: int, email: str,
+                     ip: str) -> list[tuple[str, int]]:
+        """(shared, account[, IP+account]) keys a proof judges."""
+        cfg = self.config
+        throttle = self._throttle_keys(email, ip or "")
+        keys = [(self._stepup_key(user_id), cfg.max_failed_attempts),
+                throttle[0]]
+        if ip:
+            keys.append(throttle[1])
+        return keys
+
+    def _finish_stepup(self, user_id: int, email: str, ip: str,
+                       reservation_id: str,
                        *, success: bool, now: float) -> None:
         """Record outcome + release reservation. Caller holds _lock.
         Outcome is written in the same transaction as the release, so
-        admission never sees a gap."""
+        admission never sees a gap.
+
+        Audit19 auth L3: failure records on the shared stepup: row
+        (threshold max_failed_attempts, the row login admission
+        also judges), the account key (its higher all-IPs
+        threshold) and, where supplied, the IP+account key login
+        judges; success clears the same rows."""
         cfg = self.config
-        threshold = cfg.max_failed_attempts
-        key_hash = self._stepup_key(user_id)
+        acct_hash = self._throttle_keys(email, ip or "")[0][0]
+        keys = self._stepup_keys(user_id, email, ip)
         try:
             # Audit15 auth M1: BEGIN inside the try (see
             # _admit_login).
             self._conn.execute("BEGIN IMMEDIATE")
             if success:
-                self._conn.execute(
-                    "DELETE FROM login_throttle WHERE key_hash = ?",
-                    (key_hash,))
+                for key_hash, _threshold in keys:
+                    self._conn.execute(
+                        "DELETE FROM login_throttle WHERE key_hash = ?",
+                        (key_hash,))
             else:
-                row = self._conn.execute(
-                    "SELECT failure_count, first_failure_at, locked_until"
-                    " FROM login_throttle WHERE key_hash = ?",
-                    (key_hash,)).fetchone()
-                if row is None or self._throttle_window_expired(
-                        row, threshold, now):
-                    count, first = 1, now
-                else:
-                    count = row["failure_count"] + 1
-                    first = row["first_failure_at"]
-                locked_until = 0.0
-                if count >= threshold:
-                    backoff = min(
-                        cfg.base_lockout_seconds
-                        * (2 ** (count - threshold)),
-                        cfg.max_lockout_seconds)
-                    locked_until = now + backoff
-                self._conn.execute(
-                    "INSERT INTO login_throttle"
-                    " (key_hash, failure_count, first_failure_at,"
-                    "  locked_until, updated_at) VALUES (?, ?, ?, ?, ?)"
-                    " ON CONFLICT(key_hash) DO UPDATE SET"
-                    "  failure_count = excluded.failure_count,"
-                    "  first_failure_at = excluded.first_failure_at,"
-                    "  locked_until = excluded.locked_until,"
-                    "  updated_at = excluded.updated_at",
-                    (key_hash, count, first, locked_until, now))
+                for key_hash, threshold in keys:
+                    row = self._conn.execute(
+                        "SELECT failure_count, first_failure_at,"
+                        " locked_until FROM login_throttle"
+                        " WHERE key_hash = ?",
+                        (key_hash,)).fetchone()
+                    if row is None or self._throttle_window_expired(
+                            row, threshold, now):
+                        count, first = 1, now
+                    else:
+                        count = row["failure_count"] + 1
+                        first = row["first_failure_at"]
+                    locked_until = 0.0
+                    if count >= threshold:
+                        backoff = min(
+                            cfg.base_lockout_seconds
+                            * (2 ** (count - threshold)),
+                            cfg.max_lockout_seconds)
+                        locked_until = now + backoff
+                    self._conn.execute(
+                        "INSERT INTO login_throttle"
+                        " (key_hash, failure_count, first_failure_at,"
+                        "  locked_until, updated_at, account_key_hash)"
+                        " VALUES (?, ?, ?, ?, ?, ?)"
+                        " ON CONFLICT(key_hash) DO UPDATE SET"
+                        "  failure_count = excluded.failure_count,"
+                        "  first_failure_at = excluded.first_failure_at,"
+                        "  locked_until = excluded.locked_until,"
+                        "  updated_at = excluded.updated_at,"
+                        "  account_key_hash = excluded.account_key_hash",
+                        (key_hash, count, first, locked_until, now,
+                         acct_hash))
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE reservation_id = ?",
                 (reservation_id,))
@@ -2481,7 +2653,8 @@ class AuthService:
             self._conn.rollback()
             raise
 
-    def _verify_user_password(self, user_id: int, password: str) -> dict:
+    def _verify_user_password(self, user_id: int, password: str,
+                              ip: str = "") -> dict:
         """Snapshot + scrypt verify outside the lock (Task 50 shape).
         Raises StepUpFailed (or RateLimited, Audit9 M2); returns
         the user row snapshot. Every caller is an in-session
@@ -2502,7 +2675,8 @@ class AuthService:
                 # never be the password); refuse without spending
                 # the failure budget.
                 raise StepUpFailed()
-            reservation = self._admit_stepup(user_id, now)
+            reservation = self._admit_stepup(
+                user_id, snapshot["email"], ip, now)
         try:
             ok = self._verify(
                 password if isinstance(password, str) else "",
@@ -2516,7 +2690,8 @@ class AuthService:
                 self._conn.commit()
             raise
         with self._lock:
-            self._finish_stepup(user_id, reservation, success=ok,
+            self._finish_stepup(user_id, snapshot["email"], ip,
+                                reservation, success=ok,
                                 now=self._now())
         if not ok:
             raise StepUpFailed()
@@ -2595,15 +2770,15 @@ class AuthService:
             return None
 
     def begin_mfa_enrolment(self, user_id: int, password: str,
-                            keep_session_token=None
-                            ) -> dict:
+                            keep_session_token=None,
+                            ip: str = "") -> dict:
         """Start enrolment: password proof first, then a fresh pending
         secret shown ONCE (plus its otpauth URI as text -- no QR
         library in stdlib, and none is claimed). Refused while MFA is
         active: swapping authenticators requires disable (password +
         code) first, so a stolen session alone cannot do it. A new
         begin replaces any unconfirmed pending secret."""
-        snapshot = self._verify_user_password(user_id, password)
+        snapshot = self._verify_user_password(user_id, password, ip=ip)
         secret_b32 = generate_secret_b32()
         with self._lock:
             # Audit16 auth M3: BEGIN IMMEDIATE + proof recheck, so
@@ -2730,7 +2905,8 @@ class AuthService:
         stolen session + pending enrolment cannot activate MFA and
         mint recovery codes without the account password."""
         snapshot = self._verify_user_password(
-            user_id, password if isinstance(password, str) else "")
+            user_id, password if isinstance(password, str) else "",
+            ip=ip)
         with self._lock:
             # Audit5 M3: serialise read-check-write across instances.
             # Audit16 auth M3: recheck the proof inside the
@@ -2853,7 +3029,7 @@ class AuthService:
         auth L2: the kept session is rotated and its fresh token
         returned (None if the named token was not live), so a stolen
         copy of the old token does not survive the downgrade."""
-        snapshot = self._verify_user_password(user_id, password)
+        snapshot = self._verify_user_password(user_id, password, ip=ip)
         with self._lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
@@ -2908,7 +3084,7 @@ class AuthService:
         ``session_token`` (None when none was named / it was not
         live); library callers who name none lose all sessions
         (fail closed, like confirm)."""
-        snapshot = self._verify_user_password(user_id, password)
+        snapshot = self._verify_user_password(user_id, password, ip=ip)
         with self._lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
@@ -2946,7 +3122,8 @@ class AuthService:
 
     def admin_reset_mfa(self, user_id: int, *, admin_id: int,
                         admin_password: str, code: object = None,
-                        admin_session_token: Optional[str] = None) -> bool:
+                        admin_session_token: Optional[str] = None,
+                        admin_ip: str = "") -> bool:
         """Admin rescue for a user who lost phone AND recovery codes.
 
         Audit3 M2 step-up: the acting admin must prove their own
@@ -2961,7 +3138,8 @@ class AuthService:
         admin and audit-log loudly. False if nothing to reset."""
         # Step-up first (unchanged); only then does an absurd target
         # id (Audit15 L1) read as "nothing to reset", never overflow.
-        snapshot = self._verify_user_password(admin_id, admin_password)
+        snapshot = self._verify_user_password(
+            admin_id, admin_password, ip=admin_ip)
         if not _valid_user_id(user_id):
             return False
         # Audit16 auth M3: ONE BEGIN IMMEDIATE covers the admin

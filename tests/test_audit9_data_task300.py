@@ -118,10 +118,13 @@ class QuotaNullReferenceUniqueM2(unittest.TestCase):
         self.assertEqual(vb(ref_idx, None), 64)  # set_null delta-0
         self.assertEqual(vb(Column("c", "reference"), 7), 16)
         self.assertEqual(vb(Column("c", "reference"), None), 16)
+        # Audit19 data-L6: plain cells charge ceil(size*5/4)+16
+        # (cell header + page slack), so a 1-char/NULL plain
+        # value is 18, not the old size-only 8.
         self.assertEqual(vb(Column("c", "text", searchable=False,
-                                   indexed=False), None), 8)
+                                   indexed=False), None), 18)
         self.assertEqual(vb(Column("c", "text", searchable=False,
-                                   indexed=False), "x"), 8)
+                                   indexed=False), "x"), 18)
         self.assertEqual(vb(Column("c", "int", indexed=True), None), 48)
         self.assertEqual(vb(Column("c", "int", unique=True), 7), 40)
 

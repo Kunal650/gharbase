@@ -264,6 +264,12 @@ _METADATA_TAIL_SUFFIXES = frozenset({
 
 
 def _metadata_tail(segments: list) -> bool:
+    # Fuzz round 32: absurd segment shapes (None/int/empty/dict)
+    # crashed raw; they are simply not a metadata tail, so the
+    # credential judgement still applies (fail-closed).
+    if not isinstance(segments, (list, tuple)) or not segments \
+            or not all(isinstance(seg, str) for seg in segments):
+        return False
     if segments[-1] in _METADATA_TAIL_SEGMENTS:
         return True
     return len(segments) >= 2 \

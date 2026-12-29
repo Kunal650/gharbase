@@ -27,7 +27,8 @@ round 27 Wave 66 Task 468;
 round 28 Wave 67 Task 472;
 round 29 Wave 68 Task 476;
 round 30 Wave 69 Task 480;
-round 31 Wave 70 Task 484)
+round 31 Wave 70 Task 484;
+round 32 Wave 71 Task 488)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -891,6 +892,12 @@ SEEDS: dict[str, list[bytes]] = {
     "jobs_result_screen_depth": [b"ok", b"absurd-depth", b"surrogate-key", b""],
     "realtime_expansion_cap_absurd": [b"ok", b"absurd-cap", b"dag", b""],
     "storage_style_srcset_scan": [b"ok", b"absurd", b"css-escape", b""],
+    "ledger_field_texts_dag": [b"ok", b"dag", b"cycle", b""],
+    "pilot_load_demo_absurd_paths": [b"ok", b"absurd", b"surrogate", b""],
+    "sdk_secret_id_bound": [b"ok", b"huge-secret", b"huge-id", b""],
+    "audit_metadata_tail_absurd": [b"ok", b"empty", b"absurd", b""],
+    "jobs_scrub_result_string_absurd": [b"ok", b"absurd", b"huge", b""],
+    "app_etag_shown_evil_str": [b"ok", b"evil", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -8172,6 +8179,134 @@ def _target_storage_style_srcset_scan(data: bytes) -> str:
     out.encode("utf-8")
     return "storage-style-srcset-ok"
 
+def _target_ledger_field_texts_dag(data: bytes) -> str:
+    import ledger
+    if ledger._field_texts("a", {"b": "kitab"}) != [
+            ("a", "b"), ("a.b", "kitab")]:
+        raise Crash("legit field texts broken")
+    dag = ["x"]
+    for _ in range(24):
+        dag = [dag, dag]
+    cycle = []
+    cycle.append(cycle)
+    absurd = [dag, cycle, {1: "x"}, {"k" * 100000: "v"},
+              ["x" * 100000], 10 ** 400, float("nan"), b"x",
+              object(), "\ud800"]
+    value = _pick(data, absurd, 0)
+    try:
+        out = ledger._field_texts("a", value)
+    except ledger.LedgerError as exc:
+        _bounded_error(exc)
+        return "field-texts-refused"
+    if len(out) > 10000:
+        raise Crash(f"field texts unbounded: {len(out)} entries")
+    for path, text in out:
+        if len(path) > 8192 or len(text) > 100000:
+            raise Crash("field text path/text unbounded")
+        text.encode("utf-8")
+    return "field-texts-ok"
+
+
+def _target_pilot_load_demo_absurd_paths(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "pilot"))
+    import load_demo
+    absurd = [None, 123, True, 1.5, b"x", [], {}, object(),
+              10 ** 400, "\ud800", "x" * 100000, ""]
+    value = _pick(data, absurd, 0)
+    fns = [load_demo.load_template]
+    if value not in (None, ""):
+        fns.append(load_demo.find_repo)
+    for fn in fns:
+        try:
+            fn(value)
+            raise Crash("absurd pilot path accepted")
+        except load_demo.DemoLoadError as exc:
+            _bounded_error(exc)
+    return "pilot-load-demo-ok"
+
+
+def _target_sdk_secret_id_bound(data: bytes) -> str:
+    sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk.client import _check_id, _check_secret_value
+    from gharbase_sdk.errors import ValidationError
+    if _check_secret_value("abc123", "token") != "abc123":
+        raise Crash("legit secret value broken")
+    if _check_id(42) != "42":
+        raise Crash("legit id broken")
+    absurd_secrets = ["x" * 100000, "\ud800abc", None, 123, b"x",
+                      [], {}, "a b", "a;b"]
+    secret = _pick(data, absurd_secrets, 0)
+    try:
+        _check_secret_value(secret, "token")
+        raise Crash("absurd secret value accepted")
+    except ValidationError as exc:
+        _bounded_error(exc)
+    absurd_ids = [10 ** 400, 2 ** 63, -1, "x" * 100000, "\ud800",
+                  None, 1.5, [], {}, "a/b"]
+    value = _pick(data, absurd_ids, 1)
+    try:
+        _check_id(value)
+        raise Crash("absurd id accepted")
+    except ValidationError as exc:
+        _bounded_error(exc)
+    return "sdk-secret-id-ok"
+
+
+def _target_audit_metadata_tail_absurd(data: bytes) -> str:
+    from gharbase.audit_log import _is_sensitive_key, _metadata_tail
+    if _metadata_tail(["csrf", "enabled"]) is not True:
+        raise Crash("legit metadata tail broken")
+    if _is_sensitive_key("csrf_enabled") is not False:
+        raise Crash("legit metadata key judged sensitive")
+    absurd = [None, 123, True, 1.5, b"x", [], {}, object(),
+              [None], [123], ["x" * 100000], "\ud800"]
+    value = _pick(data, absurd, 0)
+    if _metadata_tail(value) is not False:
+        raise Crash("absurd segments judged a metadata tail")
+    return "audit-metadata-tail-ok"
+
+
+def _target_jobs_scrub_result_string_absurd(data: bytes) -> str:
+    from gharbase.jobs import _RESULT_REDACTED, _scrub_result_string
+    if "kitab" not in _scrub_result_string("kitab theek hai"):
+        raise Crash("legit scrub broken")
+    absurd = [None, 123, True, 1.5, b"x", [], {}, object(),
+              10 ** 400, "\ud800", "x" * 100000]
+    value = _pick(data, absurd, 0)
+    out = _scrub_result_string(value)
+    out.encode("utf-8")
+    if len(out) > 65536:
+        raise Crash(f"scrubbed result unbounded: {len(out)} chars")
+    if not isinstance(value, str) and out != _RESULT_REDACTED:
+        raise Crash("absurd result string not redacted whole")
+    return "jobs-scrub-ok"
+
+
+def _target_app_etag_shown_evil_str(data: bytes) -> str:
+    from gharbase.app import _if_none_match_matches
+    from gharbase.csv_import import _shown
+    if _if_none_match_matches(['"abc"'], '"abc"') is not True:
+        raise Crash("legit etag match broken")
+    if _shown("kitab") != "'kitab'":
+        raise Crash("legit shown broken")
+
+    class EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("evil len")
+
+        def __repr__(self):
+            raise RuntimeError("evil repr")
+
+    absurd = [EvilStr('"abc"'), EvilStr("x"), "x" * 100000,
+              "\ud800", None, 123, [], {}]
+    value = _pick(data, absurd, 0)
+    if _if_none_match_matches([value], '"abc"') is not False:
+        raise Crash("absurd etag header matched")
+    shown = _shown(value)
+    shown.encode("utf-8")
+    if len(shown) > 200:
+        raise Crash(f"shown unbounded: {len(shown)} chars")
+    return "app-etag-shown-ok"
 
 
 def _build_targets(names):
@@ -8861,6 +8996,26 @@ def _build_targets(names):
     if "storage_style_srcset_scan" in names:
         targets["storage_style_srcset_scan"] = (
             _target_storage_style_srcset_scan, ())
+    if "ledger_field_texts_dag" in names:
+        targets["ledger_field_texts_dag"] = (
+            _target_ledger_field_texts_dag, ())
+    if "pilot_load_demo_absurd_paths" in names:
+        targets["pilot_load_demo_absurd_paths"] = (
+            _target_pilot_load_demo_absurd_paths, ())
+    if "sdk_secret_id_bound" in names:
+        targets["sdk_secret_id_bound"] = (
+            _target_sdk_secret_id_bound, ())
+    if "audit_metadata_tail_absurd" in names:
+        targets["audit_metadata_tail_absurd"] = (
+            _target_audit_metadata_tail_absurd, ())
+    if "jobs_scrub_result_string_absurd" in names:
+        targets["jobs_scrub_result_string_absurd"] = (
+            _target_jobs_scrub_result_string_absurd, ())
+    if "app_etag_shown_evil_str" in names:
+        import gharbase.app  # noqa: F401  (import outside timed cases)
+        import gharbase.csv_import  # noqa: F401
+        targets["app_etag_shown_evil_str"] = (
+            _target_app_etag_shown_evil_str, ())
     return targets, closers
 
 

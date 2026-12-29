@@ -366,7 +366,11 @@ MAX_READER_CONNECTIONS = 16
 # permitted ~0.9 GiB on disk. Factors below are set so accounted
 # bytes meet or exceed the measured physical growth: searchable+
 # indexed 16x, searchable-only 12x, indexed-only 4x (measured
-# 3.63x), plain/json text 1x (measured honest). Caps are generous
+# 3.63x), plain/json text 1x at first -- Audit19 data-L6
+# measured that shape at 1.25-1.28x physical (per-cell header
+# + page slack uncharged), so plain/json/datetime now charges
+# 5/4x size + PLAIN_CELL_HEADER_BYTES per column (see below).
+# Caps are generous
 # for a dukaan/school and apply to every actor incl. admin and the
 # shared anonymous owner; a library caller may pass None to opt out
 # explicitly. Accounted bytes are an upper-bound charge, not a
@@ -413,6 +417,41 @@ MIN_COLUMN_BYTES = 8
 # not part of the row's charge split, whose sum stays exactly
 # _row_bytes.
 CONTRIBUTOR_FIXED_BYTES = 128
+# Audit19 data-L6: plain (non-searchable/indexed/unique)
+# text/json/datetime cells were charged their byte size only;
+# measured physical growth was 1.28x accounted for 64 plain
+# columns x 100 chars, 1.25x for 64 json columns and 1.14x
+# for one 4000-char column (SQLite record header per cell,
+# page slack/fragmentation). Charge ceil(size * 5/4) plus a
+# per-cell header allowance so accounted meets physical for
+# those shapes; searchable/indexed/unique factors above
+# already dominate this and are unchanged.
+PLAIN_CELL_HEADER_BYTES = 16
+# Audit19 data-L6 (cont.): empty tables were uncharged and
+# uncapped -- 50 empty searchable+indexed tables grew the
+# file 45,793 bytes each (base table + system indexes + FTS/
+# Hindi shadow + registry), charged to nobody, and an admin
+# key could repeat that without limit. Table creation is
+# admin-only, so the bound is a generous count cap plus a
+# schema-weighted empty-table budget computed from the
+# registry at create time (survives reopen, no usage-row
+# distortion): every table pays the base (table + system
+# indexes + registry), each column a registry/DDL allowance,
+# each searchable column its FTS + Hindi shadow machinery
+# and each indexed column its two B-trees. The measured
+# 1-searchable+indexed-column table charges 32,768 + 512 +
+# 32,768 + 8,192 = 74,240 against 45,793 physical. One
+# template seeds at most 7 tables and the whole template
+# catalogue seeds 451 into one database (the templates test
+# does exactly that), so the count cap is 1024 and the schema
+# budget 128 MiB -- far past dukaan/school use, still a hard
+# bound where there was none.
+MAX_TABLES = 1024
+MAX_TABLE_SCHEMA_BYTES = 128 * 1024 * 1024
+EMPTY_TABLE_BASE_BYTES = 32_768
+EMPTY_TABLE_COLUMN_BYTES = 512
+EMPTY_TABLE_SEARCHABLE_BYTES = 32_768
+EMPTY_TABLE_INDEXED_BYTES = 8_192
 
 
 # --------------------------------------------------------------------------
@@ -915,11 +954,13 @@ class TableAPI:
                  max_owner_rows: Optional[int] = MAX_OWNER_ROWS,
                  max_owner_bytes: Optional[int] = MAX_OWNER_BYTES,
                  max_table_rows: Optional[int] = MAX_TABLE_ROWS,
-                 max_table_bytes: Optional[int] = MAX_TABLE_BYTES) -> None:
+                 max_table_bytes: Optional[int] = MAX_TABLE_BYTES,
+                 max_tables: Optional[int] = MAX_TABLES) -> None:
         for label, cap in (("max_owner_rows", max_owner_rows),
                            ("max_owner_bytes", max_owner_bytes),
                            ("max_table_rows", max_table_rows),
-                           ("max_table_bytes", max_table_bytes)):
+                           ("max_table_bytes", max_table_bytes),
+                           ("max_tables", max_tables)):
             if cap is not None and (isinstance(cap, bool)
                                     or not isinstance(cap, int)
                                     or cap <= 0):
@@ -928,6 +969,7 @@ class TableAPI:
         self.max_owner_bytes = max_owner_bytes
         self.max_table_rows = max_table_rows
         self.max_table_bytes = max_table_bytes
+        self.max_tables = max_tables
         self._db_path = db_path
         # Task 51: file DBs get pooled WAL readers; :memory: cannot be
         # shared across connections, so it stays on the writer connection.
@@ -1835,7 +1877,10 @@ class TableAPI:
                 charged = size * INDEXED_BYTE_FACTOR \
                     + UNIQUE_FIXED_BYTES
             else:
-                charged = size
+                # Audit19 data-L6: page-slack factor + per-cell
+                # header (see PLAIN_CELL_HEADER_BYTES).
+                charged = (size * 5 + 3) // 4 \
+                    + PLAIN_CELL_HEADER_BYTES
             return max(MIN_COLUMN_BYTES, charged)
         if value is None:
             # NULL scalar: only the index/unique entry (if any)
@@ -2127,17 +2172,21 @@ class TableAPI:
                     "max_owner_bytes": self.max_owner_bytes,
                     "max_table_rows": self.max_table_rows,
                     "max_table_bytes": self.max_table_bytes,
+                    "max_tables": self.max_tables,
                 },
                 "own_tables": own_tables,
                 "accounted_note": (
                     "bytes are accounted, not raw: searchable+indexed "
                     "text counts x%d, searchable-only x%d, indexed-only "
-                    "or unique x%d (shadow + FTS copies) plus %d bytes "
-                    "per row, owner-id length per index entry and a "
-                    "fixed charge per contributor; empty values still "
-                    "pay index entry cost"
+                    "or unique x%d (shadow + FTS copies), plain "
+                    "text/json x5/4 plus %d bytes per cell, plus %d "
+                    "bytes per row, owner-id length per index entry "
+                    "and a fixed charge per contributor; empty "
+                    "values still pay index entry cost; empty "
+                    "tables pay a schema budget at create time"
                     % (SEARCHABLE_INDEXED_BYTE_FACTOR,
                        SEARCHABLE_BYTE_FACTOR, INDEXED_BYTE_FACTOR,
+                       PLAIN_CELL_HEADER_BYTES,
                        ROW_OVERHEAD_BYTES)),
             }
             if actor.is_admin:
@@ -2217,6 +2266,42 @@ class TableAPI:
 
         with self._lock:
             self._check_open()
+            # Audit19 data-L6: table-count cap + empty-table
+            # schema budget (see MAX_TABLES). Admin-only path;
+            # a duplicate name still reports Conflict below
+            # when the caps have room.
+            table_count = self._conn.execute(
+                'SELECT COUNT(*) FROM "gb_tables"').fetchone()[0]
+            if self.max_tables is not None \
+                    and table_count >= self.max_tables:
+                raise QuotaExceededError(
+                    f"table-count quota reached "
+                    f"(max {self.max_tables} tables); "
+                    "admin se bolo")
+            col_count, searchable_count, indexed_count = \
+                self._conn.execute(
+                    'SELECT COUNT(*), '
+                    'COALESCE(SUM("searchable"), 0), '
+                    'COALESCE(SUM("indexed"), 0) '
+                    'FROM "gb_columns"').fetchone()
+            schema_bytes = (
+                table_count * EMPTY_TABLE_BASE_BYTES
+                + col_count * EMPTY_TABLE_COLUMN_BYTES
+                + searchable_count
+                * EMPTY_TABLE_SEARCHABLE_BYTES
+                + indexed_count * EMPTY_TABLE_INDEXED_BYTES
+                + EMPTY_TABLE_BASE_BYTES
+                + len(cols) * EMPTY_TABLE_COLUMN_BYTES
+                + sum(1 for c in cols if c.searchable)
+                * EMPTY_TABLE_SEARCHABLE_BYTES
+                + sum(1 for c in cols if c.indexed)
+                * EMPTY_TABLE_INDEXED_BYTES)
+            if schema_bytes > MAX_TABLE_SCHEMA_BYTES:
+                raise QuotaExceededError(
+                    "empty-table schema quota reached "
+                    f"(max {MAX_TABLE_SCHEMA_BYTES} accounted "
+                    "bytes of table/index/search machinery); "
+                    "admin se bolo")
             try:
                 self._begin_write(actor_guard)
                 with self._conn:  # one transaction: DDL + registry

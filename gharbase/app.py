@@ -132,8 +132,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__
 from .auth import (ActorEvicted, AuthConfig, AuthError, AuthService,
                    InvalidCredentials, InvalidMfaCode,
-                   LastAdminRefused, MfaAlreadyEnabled, MfaNotEnabled,
-                   PasswordPolicyError, RateLimited, ServerBusy,
+                   LastAdminError, LastAdminRefused, MfaAlreadyEnabled,
+                   MfaNotEnabled, PasswordPolicyError, RateLimited,
+                   ServerBusy,
                    SetupAlreadyComplete, StepUpFailed, UserAlreadyExists)
 from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
                      clear_restored_destination,
@@ -308,7 +309,13 @@ def _if_none_match_matches(header_values, etag: str) -> bool:
     if not isinstance(header_values, (list, tuple)):
         return False
     for value in header_values[:64]:
-        if not isinstance(value, str) or len(value) > 8192:
+        # Fuzz round 32: an evil str subclass whose __len__ raises
+        # crashed the match; it simply does not match (full body).
+        try:
+            if not isinstance(value, str) or len(value) > 8192:
+                continue
+            value = str.__str__(value)
+        except Exception:
             continue
         for candidate in value.split(","):
             candidate = candidate.strip()
@@ -3273,7 +3280,7 @@ def _make_handler(app: GharBaseApp):
                     supplied = body.get("admin_password", "")
             try:
                 return app.auth.verify_user_password(
-                    user["id"], supplied)
+                    user["id"], supplied, ip=self._client_ip())
             except Exception:
                 # Audit8 L2: through the denied-audit cap, like
                 # every other denied append (Audit7 M2).
@@ -4133,7 +4140,8 @@ def _make_handler(app: GharBaseApp):
                                 token, user)
                             enrolment = app.auth.begin_mfa_enrolment(
                                 user["id"], body.get("password", ""),
-                                keep_session_token=token)
+                                keep_session_token=token,
+                                ip=self._client_ip())
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4369,7 +4377,8 @@ def _make_handler(app: GharBaseApp):
                                 target_id, admin_id=user["id"],
                                 admin_password=body.get("password", ""),
                                 code=body.get("code"),
-                                admin_session_token=token)
+                                admin_session_token=token,
+                                admin_ip=self._client_ip())
                             # Audit7 L1: MFA reset is a credential-
                             # eviction act -- target API keys die
                             # too, like password change /
@@ -4650,7 +4659,12 @@ def _make_handler(app: GharBaseApp):
             except PasswordPolicyError as exc:
                 self._fail(_err(400, "password_policy",
                                 "; ".join(exc.problems)), started)
-            except (SetupAlreadyComplete, UserAlreadyExists) as exc:
+            except (SetupAlreadyComplete, UserAlreadyExists,
+                    LastAdminError) as exc:
+                # Audit19 auth L1: LastAdminError is the atomic
+                # in-transaction recheck (set_user_active) refusing
+                # a stale-count deactivation cross-instance; same
+                # 409 conflict shape as the pre-check above.
                 self._fail(_err(409, "conflict", str(exc)), started)
             except AuthError as exc:
                 self._fail(_err(400, "auth_error", str(exc)), started)

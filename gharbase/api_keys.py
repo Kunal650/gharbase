@@ -1159,7 +1159,14 @@ class ApiKeyService:
     def _aggregate_ceilings(self, owner_id: str, scope_class: str,
                             table: Optional[str], env_prefix: str,
                             limit: int, now: float) -> tuple:
-        """(class_ceiling, reach_ceiling) for one aggregate attempt.
+        """(class_ceiling, reach_ceiling, total_ceiling).
+
+        Audit19 auth L2: total_ceiling is the highest rate among
+        the owner's live same-environment keys of ANY scope class,
+        for the owner-total window in _consume_rate_limit -- the
+        per-class windows alone multiplied the aggregate ceiling
+        by the number of classes exercised (read+write+admin at
+        2/min each delivered 6/min for one owner).
 
         Class ceiling: highest rate among the owner's live
         same-environment keys holding a scope of at least this
@@ -1178,10 +1185,11 @@ class ApiKeyService:
         the owner out of every key.
         """
         if scope_class == "denied":
-            return limit, limit
+            return limit, limit, limit
         need = _ACTION_RANK[scope_class]
         class_ceiling = None
         reach_ceiling = None
+        total_ceiling = None
         rows = self._conn.execute(
             "SELECT prefix, scopes, rate_limit_per_minute FROM api_keys"
             " WHERE owner_id = ? AND revoked_at IS NULL"
@@ -1200,6 +1208,8 @@ class ApiKeyService:
                 key_scopes = normalize_scopes(json.loads(row["scopes"]))
             except (ValueError, TypeError, ValidationError):
                 continue
+            if total_ceiling is None or rate > total_ceiling:
+                total_ceiling = rate
             if any(_ACTION_RANK[s.partition(":")[0]] >= need
                    for s in key_scopes):
                 if class_ceiling is None or rate > class_ceiling:
@@ -1211,7 +1221,8 @@ class ApiKeyService:
             except ValidationError:
                 pass  # invalid table: reach falls back below
         return (limit if class_ceiling is None else class_ceiling,
-                limit if reach_ceiling is None else reach_ceiling)
+                limit if reach_ceiling is None else reach_ceiling,
+                limit if total_ceiling is None else total_ceiling)
 
     def _consume_rate_limit(self, key_id: str, owner_id: str,
                             limit: int, now: float, *,
@@ -1242,7 +1253,15 @@ class ApiKeyService:
           ``table=None``), capped at the highest rate among live
           same-environment keys authorised for that class on that
           reach -- a high-rate key for another table never raises
-          this reach's throughput.
+          this reach's throughput;
+        - per-owner TOTAL window (Audit19 auth L2, all classes
+          together), capped at the highest rate among live
+          same-environment keys of any class -- splitting work
+          across read/write/admin cannot multiply the aggregate
+          ceiling by the class count. Scope-denied attempts are
+          exempt from (and do not count toward) the total window:
+          they already charge the denied class, and a probing key
+          must not burn the owner's legitimate total throughput.
 
         A >600/min rate itself still needs step-up at mint/rotate
         (app.py, Audit12 M1). Legacy pre-migration rows (NULL
@@ -1291,13 +1310,23 @@ class ApiKeyService:
         reach_count, reach_oldest = self._conn.execute(
             "SELECT COUNT(*), MIN(e.ts)" + base + reach_sql,
             reach_params).fetchone()
-        class_ceiling, reach_ceiling = self._aggregate_ceilings(
+        # Audit19 auth L2: owner-total window over every
+        # non-denied class (legacy NULL rows count, fail-closed).
+        total_count, total_oldest = self._conn.execute(
+            "SELECT COUNT(*), MIN(e.ts)" + base
+            + " AND (e.scope_class IS NULL"
+              "      OR e.scope_class != 'denied')",
+            base_params).fetchone()
+        (class_ceiling, reach_ceiling,
+         total_ceiling) = self._aggregate_ceilings(
             owner_id, scope_class, scope_table, env_prefix, limit, now)
         retry_after = None
-        for seen, ceiling, first in (
-                (count, limit, oldest),
-                (class_count, class_ceiling, class_oldest),
-                (reach_count, reach_ceiling, reach_oldest)):
+        windows = [(count, limit, oldest),
+                   (class_count, class_ceiling, class_oldest),
+                   (reach_count, reach_ceiling, reach_oldest)]
+        if scope_class != "denied":
+            windows.append((total_count, total_ceiling, total_oldest))
+        for seen, ceiling, first in windows:
             if seen >= ceiling:
                 wait = max(0.0, (first + RATE_WINDOW_SECONDS) - now) \
                     if first is not None else RATE_WINDOW_SECONDS

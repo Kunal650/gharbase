@@ -300,12 +300,14 @@ class L5ScannerBoardTest(unittest.TestCase):
         self.assertEqual(len(board_mod._SECRET_SHAPES),
                          len(board_mod._SHAPE_PREFILTERS))
         # Fixture-shape indexes moved +10 with the inserted
-        # shapes (same index as scanner, prefilters parallel).
+        # shapes (same index as scanner, prefilters parallel);
+        # Audit19 platform L1 (Task 487) inserted 9 more at the
+        # same mirror position, moving them +9 again.
         self.assertEqual(board_mod._FIXTURE_PHONE_SHAPE_INDEXES,
-                         frozenset({39, 40, 53}))
-        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 52)
+                         frozenset({39, 40, 62}))
+        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 61)
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:52]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:61]],
             [rx.pattern for _n, rx in scanner._PATTERNS])
 
 

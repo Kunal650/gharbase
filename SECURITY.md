@@ -71,7 +71,8 @@ fixed in canonical v64, Task 471; Lows fixed in
 canonical v65, Task 475 —
 `docs/audits/AUDIT18.md`), and Wave 69 Task 479 Audit19
 (25 findings: 0 Critical, 0 High, 7 Medium, 18 Low; Mediums
-fixed in canonical v67, Task 483; Lows open —
+fixed in canonical v67, Task 483; Lows fixed in
+canonical v68, Task 487 —
 `docs/audits/AUDIT19.md`).
 None is an external
 audit, and no real

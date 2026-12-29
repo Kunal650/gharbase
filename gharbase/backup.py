@@ -2072,9 +2072,36 @@ def restore_backup(
                 label=f"auxiliary database {aux['restore_path']!r}")
             auxiliary_restored.append(aux["restore_path"])
 
+        # Audit19 platform L4: re-check at swap time -- a
+        # destination filled during verify/extract made rmdir()
+        # raise raw OSError (contents untouched, error type
+        # escaped the typed contract). Refuse typed, leaving
+        # whatever appeared exactly as found.
+        if dest_dir.is_symlink() or (dest_dir.exists()
+                                     and not dest_dir.is_dir()):
+            raise BackupError(
+                "restore destination changed during restore "
+                f"(no longer an empty directory): {dest_dir}")
         if dest_dir.exists():
-            dest_dir.rmdir()  # known empty (checked above)
-        os.replace(staging, dest_dir)
+            try:
+                if any(dest_dir.iterdir()):
+                    raise BackupError(
+                        "restore destination is not empty, "
+                        "refusing to overwrite: "
+                        f"{dest_dir}")
+                dest_dir.rmdir()
+            except BackupError:
+                raise
+            except OSError as exc:
+                raise BackupError(
+                    "restore destination could not be cleared "
+                    f"for the swap: {dest_dir} ({exc})") from exc
+        try:
+            os.replace(staging, dest_dir)
+        except OSError as exc:
+            raise BackupError(
+                "restore could not be moved into place: "
+                f"{dest_dir} ({exc})") from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

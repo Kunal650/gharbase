@@ -279,7 +279,7 @@ class TestBackupCopyLow(TmpCase):
         dest.mkdir()
         # Three planted future copies (name + mtime).
         future = 4102444800  # 2100-01-01
-        for i in range(3):
+        for i in range(1, 4):  # valid future dates (20990101..03)
             p = dest / f"gharbase-backup-2099010{i}T100000Z.zip"
             p.write_bytes(b"planted")
             os.utime(p, (future, future))

@@ -199,21 +199,25 @@ class L2QuotaIdentityCharges(unittest.TestCase):
         try:
             row = api.insert("t", {"body": "x" * 100}, RAM)
             _r, ram_used, _tr, _tb = api._usage_totals("2", "t")
-            # Row 128 + 3 owner entries + 100 body = 231 split,
-            # + 130 contributor charge (128 + 2x1-char id).
-            self.assertEqual(ram_used, 231 + 130)
-            # Each new contributor growing by 1 char pays delta
-            # 1 + fixed 130, not just the char.
+            # Row 128 + 3 owner entries + 141 body (Audit19
+            # data-L6 plain charge ceil(100*5/4)+16) = 272
+            # split, + 130 contributor charge (128 + 2x1-char).
+            self.assertEqual(ram_used, 272 + 130)
+            # Each new contributor growing by 1 char pays the
+            # accounted delta + fixed 130, not just the char.
             api.update("t", row["id"], {"body": "x" * 101}, SITA)
             api.update("t", row["id"], {"body": "x" * 102},
                        Actor("4", "member"))
-            for who in ("3", "4"):
-                _r, used, _tr, _tb = api._usage_totals(who, "t")
-                self.assertEqual(used, 1 + 130)
+            # 100->101 chars is +2 accounted (141->143),
+            # 101->102 is +1 (143->144).
+            _r, used, _tr, _tb = api._usage_totals("3", "t")
+            self.assertEqual(used, 2 + 130)
+            _r, used, _tr, _tb = api._usage_totals("4", "t")
+            self.assertEqual(used, 1 + 130)
             # Existing contributor growing again pays no second fixed.
             api.update("t", row["id"], {"body": "x" * 103}, SITA)
             _r, sita_used, _tr, _tb = api._usage_totals("3", "t")
-            self.assertEqual(sita_used, 2 + 130)
+            self.assertEqual(sita_used, 3 + 130)
             # Shrinking back removes both charge rows and credits
             # their fixed charges: nothing strands.
             api.update("t", row["id"], {"body": "x" * 100}, RAM)
@@ -221,8 +225,8 @@ class L2QuotaIdentityCharges(unittest.TestCase):
                 _r, used, _tr, _tb = api._usage_totals(who, "t")
                 self.assertEqual(used, 0)
             _r, ram_used, _tr, table_bytes = api._usage_totals("2", "t")
-            self.assertEqual(ram_used, 231 + 130)
-            self.assertEqual(table_bytes, 231 + 130)
+            self.assertEqual(ram_used, 272 + 130)
+            self.assertEqual(table_bytes, 272 + 130)
             # Delete frees split + fixed: table accounting to zero.
             api.update("t", row["id"], {"body": "x" * 101}, SITA)
             api.delete("t", row["id"], RAM)
@@ -235,11 +239,12 @@ class L2QuotaIdentityCharges(unittest.TestCase):
         api = self.make_shared(max_owner_bytes=1000)
         try:
             row = api.insert("t", {"body": "x" * 100}, RAM)
-            # Delta 900 alone would fit SITA's 1000 cap; with the
-            # 130 contributor charge it does not.
+            # Growing to 1000 chars (accounted delta 1125 under
+            # Audit19 data-L6) plus the 130 contributor charge
+            # does not fit SITA's 1000 cap; 700 chars does.
             with self.assertRaises(QuotaExceededError):
                 api.update("t", row["id"], {"body": "x" * 1000}, SITA)
-            api.update("t", row["id"], {"body": "x" * 800}, SITA)
+            api.update("t", row["id"], {"body": "x" * 700}, SITA)
             # Long contributor id: fixed scales with id length.
             api2 = self.make_shared()
             try:
@@ -247,12 +252,12 @@ class L2QuotaIdentityCharges(unittest.TestCase):
                 api2.update("t", row2["id"], {"body": "x" * 101},
                             Actor("v" * 128, "member"))
                 _r, used, _tr, _tb = api2._usage_totals("v" * 128, "t")
-                self.assertEqual(used, 1 + 128 + 2 * 128)
+                self.assertEqual(used, 2 + 128 + 2 * 128)
                 # insert_many: one contributor charge per row.
                 api2.insert_many("t", [{"body": "x" * 100}] * 3, RAM,
                                  return_ids_only=True)
                 _r, ram_used, _tr, _tb = api2._usage_totals("2", "t")
-                self.assertEqual(ram_used, 4 * (231 + 130))
+                self.assertEqual(ram_used, 4 * (272 + 130))
             finally:
                 api2.close()
         finally:
@@ -274,8 +279,8 @@ class L2QuotaIdentityCharges(unittest.TestCase):
             try:
                 _r, ram_used, _tr, _tb = api._usage_totals("2", "t")
                 _r, sita_used, _tr, _tb = api._usage_totals("3", "t")
-                self.assertEqual(ram_used, 231 + 130)
-                self.assertEqual(sita_used, 1 + 130)
+                self.assertEqual(ram_used, 272 + 130)
+                self.assertEqual(sita_used, 2 + 130)
             finally:
                 api.close()
 

@@ -133,6 +133,13 @@ _DATE_FORMATS = (
 FORMULA_LEAD_JUNK = (
     r"[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad\u034f\u061c\u180e"
     r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069"
+    # Audit19 data-L8: deprecated format controls, invisible
+    # fillers, interlinear annotation and shorthand/musical
+    # format controls join the lead-junk class too, so a
+    # formula behind one is quoted/refused like the rest.
+    r"\u2065\u206a-\u206f\u2800\u3164\uffa0\u115f\u1160"
+    r"\u17b4\u17b5\ufff9-\ufffb\U0001bca0-\U0001bca3"
+    r"\U0001d173-\U0001d17a"
     r"\U000e0001\U000e0020-\U000e007f]")
 _FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
 # Audit12 data-L3: bidi-control / zero-width spoofing characters,
@@ -146,9 +153,20 @@ _FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
 # U+180E and the invisible tag characters U+E0001 /
 # U+E0020-U+E007F were missing, so filename/header spoofing
 # with them passed where U+202E refused.
+# Audit19 data-L8: the next spoofing set -- deprecated format
+# controls U+206A-U+206F (plus reserved U+2065), interlinear
+# annotation U+FFF9-U+FFFB, invisible fillers U+2800/U+3164/
+# U+FFA0/U+115F/U+1160/U+17B4/U+17B5 and shorthand/musical
+# format controls U+1BCA0-U+1BCA3/U+1D173-U+1D17A reached
+# preview text, download filenames and CSV headers. Same
+# additions in preview.py's _SPOOF_RE; storage.py imports
+# this regex for filename/entry-name handling.
 SPOOFING_CHARS_RE = re.compile(
     "[\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e"
     "\u2060-\u2064\u2066-\u2069\ufeff"
+    "\u2065\u206a-\u206f\u2800\u3164\uffa0\u115f\u1160"
+    "\u17b4\u17b5\ufff9-\ufffb\U0001bca0-\U0001bca3"
+    "\U0001d173-\U0001d17a"
     "\U000e0001\U000e0020-\U000e007f]")
 
 
@@ -160,21 +178,28 @@ def _shown(value: Any, limit: int = 50) -> str:
     """
     # Fuzz round 18 (Task 432): absurd limit crashed the compare;
     # repr() of bytes/containers/huge ints echoed nonsense shapes.
+    # Fuzz round 32: an evil str subclass whose __len__/__repr__
+    # raises crashed the echo; show its type name instead.
     if isinstance(limit, bool) or not isinstance(limit, int) \
             or not (10 <= limit <= 200):
         limit = 50
+    text = None
     if isinstance(value, str):
-        text = value
-    elif isinstance(value, bool) or value is None \
-            or isinstance(value, (int, float)) \
-            and abs(value) < 10 ** 15:
-        text = repr(value)
-    else:
-        text = "<%s>" % type(value).__name__
+        try:
+            text = str.__str__(value)
+            len(text)
+        except Exception:
+            text = None
+    if text is None:
+        if isinstance(value, bool) or value is None \
+                or isinstance(value, (int, float)) \
+                and abs(value) < 10 ** 15:
+            text = repr(value)
+        else:
+            text = "<%s>" % type(value).__name__
     if len(text) > limit:
         text = text[:limit - 3] + "..."
     return repr(text)
-
 
 def _fatal_field(value, fallback: str, cap: int) -> str:
     # Fuzz round 24: absurd fatal fields (None/int/list code,
@@ -1293,8 +1318,14 @@ def formula_safe_cell(value: Any) -> str:
         return repr(value) if abs(value) <= 10 ** 100 else ""
     if isinstance(value, float):
         return repr(value)
+    # Fuzz round 32: an evil str subclass whose __len__ raises
+    # must not crash the export; it exports empty like NaN.
     if isinstance(value, str):
-        text = value
+        try:
+            text = str.__str__(value)
+            len(text)
+        except Exception:
+            return ""
     else:
         # Fuzz round 26: non-JSON shapes (object/bytes, nested
         # object) leaked raw TypeError, and a shared-reference

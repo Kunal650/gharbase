@@ -51,8 +51,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
-_TOPIC_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}$")
-_EVENT_TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]{0,63}$")
+# Audit19 data-L7: \Z, not $ -- Python $ also matches before a
+# final newline, so topic "abc\n" validated as a distinct topic
+# publish("abc") never reaches and event_type "msg\n" split
+# the SSE frame before its data: line.
+_TOPIC_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}\Z")
+_EVENT_TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]{0,63}\Z")
 
 DEFAULT_MAX_QUEUE = 100          # events buffered per subscriber
 DEFAULT_MAX_SUBSCRIBERS = 500    # total across all topics
@@ -493,7 +497,7 @@ class EventBus:
     def validate_topic(topic: str) -> str:
         if not isinstance(topic, str) or not _TOPIC_RE.match(topic):
             raise RealtimeError(
-                "topic must match ^[a-z][a-z0-9_.-]{0,127}$ "
+                "topic must match ^[a-z][a-z0-9_.-]{0,127}\\Z "
                 f"(got {_short_repr(topic)})"
             )
         return topic

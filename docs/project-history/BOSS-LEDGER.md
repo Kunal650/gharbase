@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **347 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **349 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -503,7 +503,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 486 | QA engineer | Clean-clone v67 (UNCOUNTED) | wave71/task486-clean-clone/ | DONE-UNCOUNTED (v66 39/39, 19/19) | 2026-12-29 |
 | 487 | Security engineer | Audit19 Lows fix | wave71/task487-lows/ | PASS (Audit19 Lows 18/18) | 2026-12-29 |
 | 488 | QA engineer | Fuzzing round 32 | wave71/task488-fuzz32/ | PASS (fuzz32, 2 fixed) | 2026-12-29 |
-| 489 | Merge engineer | Merge v68 (UNCOUNTED) | wave72/task489-merge-v68/ | RUNNING | 2026-12-29 |
-| 490 | QA engineer | Clean-clone v68 (UNCOUNTED) | wave72/task490-clean-clone/ | RUNNING | 2026-12-29 |
-| 491 | Security engineer | Security audit 20 | wave72/task491-audit20/ | RUNNING | 2026-12-29 |
-| 492 | QA engineer | Fuzzing round 33 | wave72/task492-fuzz33/ | RUNNING | 2026-12-29 |
+| 489 | Merge engineer | Merge v68 (UNCOUNTED) | wave72/task489-merge-v68/ | DONE-UNCOUNTED (canonical v68 board 347) | 2026-12-29 |
+| 490 | QA engineer | Clean-clone v68 (UNCOUNTED) | wave72/task490-clean-clone/ | DONE-UNCOUNTED (v67, 1 timing) | 2026-12-29 |
+| 491 | Security engineer | Security audit 20 | wave72/task491-audit20/ | PASS (Audit20 0C/1H/8M/17L) | 2026-12-29 |
+| 492 | QA engineer | Fuzzing round 33 | wave72/task492-fuzz33/ | PASS (fuzz33, 2 fixed) | 2026-12-29 |
+| 493 | Merge engineer | Merge v69 (UNCOUNTED) | wave73/task493-merge-v69/ | RUNNING | 2026-12-29 |
+| 494 | QA engineer | Clean-clone v69 (UNCOUNTED) | wave73/task494-clean-clone/ | RUNNING | 2026-12-29 |
+| 495 | Security engineer | Audit20 High+Mediums fix | wave73/task495-fix/ | RUNNING | 2026-12-29 |
+| 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | RUNNING | 2026-12-29 |

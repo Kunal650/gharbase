@@ -592,7 +592,12 @@ def _secret_display(raw: bytes) -> str:
 
 _SECRET_BODY_RE = re.compile(r"^[A-Za-z0-9_\-]+\Z")
 _SIGNATURE_V1_RE = re.compile(r"^[0-9a-f]{64}\Z")
-_SIGNATURE_T_RE = re.compile(r"^[0-9]{1,20}\Z")
+# Audit19 platform L3: canonical t only -- sign_payload emits
+# str(int), never leading zeros, so "t=000<now>" (malleable
+# spelling of a valid timestamp) fails verification. The
+# header is already bounded (<=256 chars, exactly t+v1 fields,
+# Audit18) before this parse.
+_SIGNATURE_T_RE = re.compile(r"^(?:0|[1-9][0-9]{0,19})\Z")
 
 
 def _secret_bytes_from_display(display: str) -> Optional[bytes]:
