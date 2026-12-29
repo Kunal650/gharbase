@@ -52,6 +52,7 @@ import threading
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import islice
 from typing import Any, Iterable, Optional, Sequence
 
 try:
@@ -591,16 +592,29 @@ def _json_has_forbidden_control(value: Any) -> bool:
     same way), so the check cannot recurse on hostile shape.
     A literal backslash-u0000 six-character string is data and
     passes -- only the actual control character refuses."""
+    # Fuzz round 26 (Task 464): the walk had no visit budget, so
+    # a cyclic value looped forever and a shared-reference DAG
+    # expanded exponentially (round 24 fixed the depth twin).
+    # Over-budget judges control-bearing (refused), never a
+    # partial walk judged clean.
     stack = [value]
+    visits = 0
     while stack:
         item = stack.pop()
+        visits += 1
+        if visits > MAX_JSON_LEN:
+            return True
         if isinstance(item, str):
             if _JSON_FORBIDDEN_CONTROL_RE.search(item):
                 return True
         elif isinstance(item, dict):
+            if visits + 2 * len(item) > MAX_JSON_LEN:
+                return True
             stack.extend(item.keys())
             stack.extend(item.values())
         elif isinstance(item, (list, tuple)):
+            if visits + len(item) > MAX_JSON_LEN:
+                return True
             stack.extend(item)
     return False
 
@@ -987,7 +1001,14 @@ class TableAPI:
         names = [r[0] for r in self._conn.execute(
             'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
         for name in names:
-            meta = self._load_table(name, self._conn)
+            # Audit17 data-L12: a corrupt registry row must not
+            # brick startup; skip it here like
+            # _migrate_datetime_utc does -- load paths report
+            # the corruption typed when the table is touched.
+            try:
+                meta = self._load_table(name, self._conn)
+            except GharBaseError:
+                continue
             if fresh_flag:
                 # Registry rows predate the flag: their stored 0 means
                 # "never resolved", not an explicit opt-out.
@@ -998,7 +1019,10 @@ class TableAPI:
                                      references=c.references,
                                      on_delete=c.on_delete)
                               for c in meta["columns"]]
-                flags = self._resolve_indexed(unresolved)
+                try:
+                    flags = self._resolve_indexed(unresolved)
+                except GharBaseError:
+                    continue
                 with self._conn:
                     for col, flag in zip(meta["columns"], flags):
                         self._conn.execute(
@@ -1177,7 +1201,10 @@ class TableAPI:
         names = [r[0] for r in self._conn.execute(
             'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
         for name in names:
-            meta = self._load_table(name, self._conn)  # Task 51: conn explicit
+            try:  # Audit17 data-L12: corrupt row, skip (above)
+                meta = self._load_table(name, self._conn)
+            except GharBaseError:
+                continue
             if fresh_flag:
                 unresolved = [Column(name=c.name, type=c.type,
                                      required=c.required, unique=c.unique,
@@ -1187,7 +1214,10 @@ class TableAPI:
                                      references=c.references,
                                      on_delete=c.on_delete)
                               for c in meta["columns"]]
-                flags = self._resolve_searchable(unresolved)
+                try:
+                    flags = self._resolve_searchable(unresolved)
+                except GharBaseError:
+                    continue
                 with self._conn:
                     for col, flag in zip(meta["columns"], flags):
                         self._conn.execute(
@@ -1406,7 +1436,10 @@ class TableAPI:
         names = [r[0] for r in self._conn.execute(
             'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
         for name in names:
-            meta = self._load_table(name, self._conn)
+            try:  # Audit17 data-L12: corrupt row, skip (above)
+                meta = self._load_table(name, self._conn)
+            except GharBaseError:
+                continue
             with self._conn:
                 self._ensure_hindi_index(
                     meta, force_backfill=shadow_missing)
@@ -2238,6 +2271,18 @@ class TableAPI:
                 'ORDER BY "name"').fetchall()
             visible = []
             for row in rows:
+                # Audit17 data-L12: a registry row _load_table
+                # would refuse (bogus rule, non-0/1 owner_only)
+                # is invisible to non-admins -- its name never
+                # leaks. Admins still see it listed so the
+                # corrupt table can be found and repaired;
+                # describe/load report the corruption typed.
+                if (row["read_rule"] not in RULES
+                        or row["owner_only"] not in (0, 1)
+                        or not isinstance(row["owner_only"], int)) \
+                        and not (isinstance(actor, Actor)
+                                 and actor.is_admin):
+                    continue
                 try:
                     self._check_rule(dict(row), actor, "read")
                 except PermissionDenied:
@@ -2297,6 +2342,17 @@ class TableAPI:
         default can make 200 imported rows ~24 MB in RAM from a
         1 KB CSV); callers fetch/publish one row at a time.
         """
+        # Audit17 data-L14: rows=None/str/dict crashed raw
+        # mid-transaction; shape refuses typed up front. A
+        # generator stays allowed (chunked flush + quota caps
+        # bound it); each row's shape is _validate_payload's.
+        if rows is None or isinstance(rows, (str, bytes, dict)):
+            raise ValidationError("rows must be a list of row dicts")
+        try:
+            rows = iter(rows)
+        except TypeError:
+            raise ValidationError(
+                "rows must be a list of row dicts") from None
         with self._lock:
             self._check_open()
             meta = self._load_table(name, self._conn)
@@ -2467,7 +2523,18 @@ class TableAPI:
         if cursor is not None and offset:
             raise ValidationError("pass either offset or cursor, not both")
         if filters is not None:
-            filters = list(filters)
+            # Audit17 data-L14: a huge filters generator was
+            # fully materialised before the 20-filter cap fired
+            # (100k items consumed); consume at most cap+1 and
+            # refuse typed on absurd shapes.
+            if isinstance(filters, (str, bytes, dict)):
+                raise ValidationError("filters must be a list")
+            try:
+                filters = list(islice(
+                    iter(filters), MAX_FILTERS + 1))
+            except TypeError:
+                raise ValidationError(
+                    "filters must be a list") from None
             # Audit L2 caps apply to the raw filter list, before
             # identical-filter dedup below: 21 copies of one filter
             # (or 6 copies of a 100-value `in`) are still over cap.
@@ -2917,6 +2984,16 @@ class TableAPI:
         per-table counts (admin-only detail) so the admin can
         reassign or delete those child rows explicitly first.
         """
+        # Audit17 data-L13: effects_out is appended to only
+        # after the delete commits, so a non-list crashed raw
+        # after the row (and its set_null effects) were already
+        # gone -- caller saw failure for a successful delete.
+        # Validate the shape before any mutation.
+        if effects_out is not None \
+                and not isinstance(effects_out, list):
+            raise ValidationError("effects_out must be a list or None")
+        if not isinstance(force, bool):
+            raise ValidationError("force must be a bool")
         with self._lock:
             self._check_open()
             meta = self._load_table(name, self._conn)
@@ -3282,6 +3359,13 @@ class TableAPI:
             raise NotFound(f"table {name!r} not found")
         if row["read_rule"] not in RULES or row["write_rule"] not in RULES:
             raise ValidationError("corrupt table registry")
+        # Audit17 data-L12: owner_only was int()-coerced, so a
+        # poisoned 0.5 silently loaded as owner-filter OFF and
+        # 'abc' raised a raw ValueError (bricking startup via
+        # the migrations). Registry flags are exactly 0/1.
+        if row["owner_only"] not in (0, 1) \
+                or not isinstance(row["owner_only"], int):
+            raise ValidationError("corrupt table registry")
         col_rows = conn.execute(
             'SELECT * FROM "gb_columns" WHERE "table_name" = ? '
             'ORDER BY "position"', (name,)).fetchall()
@@ -3290,6 +3374,13 @@ class TableAPI:
             _validate_identifier(r["name"], "column")
             if r["type"] not in COLUMN_TYPES or r["name"] in SYSTEM_COLUMNS:
                 raise ValidationError("corrupt table registry")
+            for flag in ("required", "unique_flag", "writable",
+                         "hidden", "indexed", "searchable"):
+                if flag in r.keys() and (
+                        r[flag] not in (0, 1)
+                        or not isinstance(r[flag], int)):
+                    raise ValidationError(
+                        "corrupt table registry")
             # Audit16 data-L8: a poisoned default_json raised
             # raw JSONDecodeError/ValueError on every load,
             # unlike the other corrupt-registry shapes here.
@@ -3345,6 +3436,12 @@ class TableAPI:
         if actor.is_admin:
             return
         rule = meta["read_rule"] if kind == "read" else meta["write_rule"]
+        # Audit17 data-L12: any rule other than admin/member
+        # used to fall through as public, so a poisoned
+        # read_rule='bogus' leaked the table name in
+        # list_tables. Unknown rules fail closed.
+        if rule not in RULES:
+            raise PermissionDenied("this table is private")
         if rule == "admin":
             raise PermissionDenied("this table is private")
         if rule == "member" and actor.is_anonymous:
@@ -3570,6 +3667,10 @@ class TableAPI:
         Task 116: ``query`` searches only that visible label/id set
         (literal substring, wildcards are not special); ``selected``
         pins the current value first only if it is visible too."""
+        # Audit17 data-L14: an unhashable column (list/dict)
+        # crashed by_name.get raw; HTTP always sends text.
+        if not isinstance(column, str):
+            raise ValidationError("column must be text")
         if isinstance(limit, bool) or not isinstance(limit, int) \
                 or limit < 1:
             raise ValidationError("limit must be a positive integer")

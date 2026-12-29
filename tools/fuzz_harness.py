@@ -21,7 +21,8 @@ round 21 Wave 60 Task 444;
 round 22 Wave 61 Task 448;
 round 23 Wave 62 Task 452;
 round 24 Wave 63 Task 456;
-round 25 Wave 64 Task 460)
+round 25 Wave 64 Task 460;
+round 26 Wave 65 Task 464)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -849,6 +850,12 @@ SEEDS: dict[str, list[bytes]] = {
     "scanner_decode_helpers": [b"escape", b"qp", b"absurd", b""],
     "reports_aggregate_connect": [b"ok", b"absurd-cap", b"junk-db", b""],
     "identity_sqlite_path": [b"ok", b"evil-path", b"absurd", b""],
+    "table_json_control_walk": [b"ok", b"control", b"dag", b""],
+    "auth_b64_segment_helpers": [b"ok", b"surrogate", b"absurd", b""],
+    "csv_formula_cell_render": [b"=cmd", b"dict", b"absurd", b""],
+    "weekly_report_entry_helpers": [b"ok", b"absurd", b"huge", b""],
+    "board_pct_render": [b"ok", b"absurd", b"huge", b""],
+    "books_redact_counterparty": [b"ok", b"absurd", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7033,6 +7040,150 @@ def _target_identity_sqlite_path(data: bytes) -> str:
         finally:
             _os.chdir(cwd)
     return "identity-sqlite-path-ok"
+def _target_table_json_control_walk(data: bytes) -> str:
+    from gharbase.table_api import _json_has_forbidden_control
+    if _json_has_forbidden_control({"a": ["kitab", 1, None]}):
+        raise Crash("legit json judged control-bearing")
+    if not _json_has_forbidden_control({"a": "x\x00y"}) \
+            or not _json_has_forbidden_control({"bad\x1fkey": 1}) \
+            or not _json_has_forbidden_control([["\x7f"]]):
+        raise Crash("forbidden control missed")
+    if _json_has_forbidden_control({"a": "tab\tcr\rlf\nff\x0c"}):
+        raise Crash("allowed whitespace judged forbidden")
+    # Shared-reference DAG: expansion 2**18 -- the walk must be
+    # budget-bounded, never exponential (slow = crash).
+    dag = [1]
+    for _ in range(18):
+        dag = [dag, dag]
+    _json_has_forbidden_control(dag)
+    cycle = []
+    cycle.append(cycle)
+    if not _json_has_forbidden_control(cycle):
+        raise Crash("cycle judged control-free")
+    return "table-json-control-checked"
+
+
+def _target_auth_b64_segment_helpers(data: bytes) -> str:
+    from gharbase.auth import _b64decode, _b64encode
+    if _b64decode(_b64encode(b"kitab-salt")) != b"kitab-salt":
+        raise Crash("legit b64 roundtrip changed")
+    for bad in (None, 123, True, "text", ["x"], {"x": 1},
+                b"x" * 100000):
+        try:
+            _b64encode(bad)
+        except ValueError as exc:
+            if len(str(exc)) > 200:
+                raise Crash("b64 encode error unbounded")
+        else:
+            raise Crash("absurd b64 encode accepted")
+    for bad in ("\ud800", "caf\u00e9", "!!!", "a b", "===="):
+        try:
+            _b64decode(bad)
+        except ValueError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 200:
+                raise Crash("b64 decode error unbounded")
+        else:
+            raise Crash("absurd b64 segment accepted")
+    return "auth-b64-segment-checked"
+
+
+def _target_csv_formula_cell_render(data: bytes) -> str:
+    from gharbase.csv_import import formula_safe_cell
+    if formula_safe_cell("=SUM(A1:A2)") != "'=SUM(A1:A2)" \
+            or formula_safe_cell(-50) != "-50" \
+            or formula_safe_cell(None) != "" \
+            or formula_safe_cell({"v": float("nan")}) != '{"v": null}':
+        raise Crash("legit formula cell changed")
+    cycle = {}
+    cycle["x"] = cycle
+    dag = [1]
+    for _ in range(18):
+        dag = [dag, dag]
+    for bad in (object(), b"bytes", {"x": object()}, [object()],
+                10 ** 5000, cycle, dag):
+        cell = formula_safe_cell(bad)
+        if not isinstance(cell, str) or len(cell) > 70000:
+            raise Crash("absurd cell rendered unbounded")
+        cell.encode("utf-8")
+    return "csv-formula-cell-checked"
+
+
+def _target_weekly_report_entry_helpers(data: bytes) -> str:
+    import sys as _sys
+    from datetime import date as _date
+    _sys.path.insert(0, str(REPO / "tools"))
+    import weekly_report as _wr
+    entry = {"date_ist": "2026-12-29", "reason": "timing flake"}
+    if _wr._ledger_date(entry) != "2026-12-29" \
+            or _wr._reason(entry) != "timing flake" \
+            or not _wr._in_week("2026-12-29", _date(2026, 12, 28),
+                                _date(2027, 1, 3)):
+        raise Crash("legit weekly helpers changed")
+    for bad in (None, 123, True, "entry", ["x"]):
+        if _wr._ledger_date(bad) != "":
+            raise Crash("absurd entry yielded a date")
+        if "no reason recorded" not in _wr._reason(bad):
+            raise Crash("absurd entry yielded a reason")
+    for bad_entry in ({"date": 123}, {"date": "\ud800"},
+                      {"date": "x" * 100000}, {"reason": 123},
+                      {"reason": ["x"]}, {"reason": "\ud800"}):
+        _wr._ledger_date(bad_entry).encode("utf-8")
+        if len(_wr._ledger_date(bad_entry)) > 64:
+            raise Crash("absurd date kept verbatim")
+        _wr._reason(bad_entry).encode("utf-8")
+    for args in ((None, _date(2026, 1, 1), _date(2026, 1, 2)),
+                 (123, _date(2026, 1, 1), _date(2026, 1, 2)),
+                 ("2026-12-29", None, None),
+                 ("2026-12-29", "x", "y"),
+                 ("junk", _date(2026, 1, 1), _date(2026, 1, 2))):
+        if _wr._in_week(*args):
+            raise Crash("absurd week window judged in-week")
+    return "weekly-report-helpers-checked"
+
+
+def _target_board_pct_render(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "tools"))
+    import board as _board
+    import chain as _chain
+    if _board._pct(331, 10000) != "3.31%" \
+            or _board._pct(0, 0) != "0%" \
+            or _board._pct(10000, 10000) != "100%":
+        raise Crash("legit board pct changed")
+    for passed, total in ((None, 10), (1, None), (-1, 10), (10, 1),
+                          (True, 10), (1, True), (10 ** 30, 10),
+                          (1.5, 10), ("1", 10)):
+        try:
+            _board._pct(passed, total)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd board counts accepted")
+    return "board-pct-checked"
+
+
+def _target_books_redact_counterparty(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "tools"))
+    import open_books as _ob
+    if _ob._redact("4111" + "1" * 12) != "4111***(16 chars)" \
+            or _ob.canonical_counterparty("User #001") != "User #1":
+        raise Crash("legit books helpers changed")
+    for bad in (None, 123, True, b"x", ["x"], {"x": 1}):
+        redacted = _ob._redact(bad)
+        if not isinstance(redacted, str) or len(redacted) > 64:
+            raise Crash("absurd redact kept verbatim")
+        redacted.encode("utf-8")
+    for bad in ("", "   ", "x" * 100000, "User #1\nCustomer #2"):
+        try:
+            _ob.canonical_counterparty(bad)
+        except _ob.BooksError as exc:
+            if len(str(exc)) > 200:
+                raise Crash("counterparty error unbounded")
+        else:
+            raise Crash("absurd counterparty accepted")
+    return "books-redact-counterparty-checked"
 
 
 def _build_targets(names):
@@ -7615,6 +7766,23 @@ def _build_targets(names):
     if "identity_sqlite_path" in names:
         targets["identity_sqlite_path"] = (
             _target_identity_sqlite_path, ())
+    if "table_json_control_walk" in names:
+        targets["table_json_control_walk"] = (
+            _target_table_json_control_walk, ())
+    if "auth_b64_segment_helpers" in names:
+        targets["auth_b64_segment_helpers"] = (
+            _target_auth_b64_segment_helpers, ())
+    if "csv_formula_cell_render" in names:
+        targets["csv_formula_cell_render"] = (
+            _target_csv_formula_cell_render, ())
+    if "weekly_report_entry_helpers" in names:
+        targets["weekly_report_entry_helpers"] = (
+            _target_weekly_report_entry_helpers, ())
+    if "board_pct_render" in names:
+        targets["board_pct_render"] = (_target_board_pct_render, ())
+    if "books_redact_counterparty" in names:
+        targets["books_redact_counterparty"] = (
+            _target_books_redact_counterparty, ())
     return targets, closers
 
 

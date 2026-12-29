@@ -203,6 +203,12 @@ class Subscription:
         self._bus = bus
         self.topic = topic
         self.owner_key = owner_key
+        # Audit17 data-L11: a non-callable transform was accepted
+        # here and only failed at first publish, silently
+        # dropping the event and closing as filter-error. A
+        # wiring typo refuses typed at subscribe time.
+        if transform is not None and not callable(transform):
+            raise RealtimeError("transform must be callable or None")
         # Per-subscriber filter/redaction, applied at publish time in
         # the publisher's thread. Must be fast and never block.
         self.transform = transform
@@ -347,9 +353,23 @@ class Subscription:
         # deepcopy in the writer thread.
         try:
             self._queue.put_nowait(event)
-            return True
         except queue.Full:
             return False
+        # Audit17 data-L11: close() racing the put drained the
+        # queue before this event landed, so publish counted a
+        # delivery into a revoked subscription and the payload
+        # stayed queued (undrainable, but retained). Recheck
+        # after the put: losing the race drains whatever is
+        # queued -- close discards queued events by design --
+        # and reports not-delivered.
+        if self._closed.is_set():
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    break
+            return False
+        return True
 
 
 @dataclass
@@ -380,6 +400,10 @@ class EventBus:
         self._max_topics = _validate_cap("max_topics", max_topics)
         self._max_payload_bytes = _validate_cap(
             "max_payload_bytes", max_payload_bytes)
+        # Audit17 data-L11 (adjacent): a non-callable clock only
+        # crashed at first publish; refuse typed at construction.
+        if not callable(clock):
+            raise RealtimeError("clock must be callable")
         self._clock = clock
         self._lock = threading.Lock()
         self._topics: dict[str, set[Subscription]] = {}

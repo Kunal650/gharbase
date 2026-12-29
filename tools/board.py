@@ -37,6 +37,14 @@ def _esc(text) -> str:
 
 
 def _pct(passed: int, total: int) -> str:
+    # Fuzz round 26 (Task 464): mirror build_public._pct (round
+    # 7) -- absurd counts leaked TypeError or rendered nonsense
+    # percentages (negative, >100%, huge) on the public board.
+    if isinstance(passed, bool) or isinstance(total, bool) \
+            or not isinstance(passed, int) or not isinstance(total, int) \
+            or passed < 0 or total < 0 or passed > total \
+            or total > 10 ** 9:
+        raise chain.ChainError("invalid passed/total counts")
     pct = passed / total * 100 if total else 0.0
     return ("%.4f" % pct).rstrip("0").rstrip(".") + "%"
 

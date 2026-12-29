@@ -22,6 +22,124 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 65 — Fuzzing round 26 (Task 464, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (table JSON forbidden-control
+  walk, auth base64 segment helpers, CSV formula-cell render,
+  weekly-report entry helpers, board percentage render, open-
+  books redact/counterparty). The JSON control walk is now
+  node-budget-bounded like the round-24 depth twin — a cyclic
+  value no longer loops forever and a shared-reference DAG
+  cannot expand exponentially; over-budget judges
+  control-bearing (refused). Absurd base64 encode/decode
+  shapes refuse typed ValueError instead of raw TypeError /
+  UnicodeEncodeError. CSV formula cells budget their JSON
+  expansion before dumps, and non-serialisable or
+  >4300-digit poisoned cells export empty instead of crashing
+  the download. Weekly-report helpers judge absurd entries
+  as no-date/no-reason/not-in-week instead of AttributeError /
+  TypeError or verbatim poisoned dates. Board percentage
+  mirrors build_public (round 7): absurd counts refuse typed
+  instead of nonsense percentages. Open-books redaction never
+  crashes on absurd shapes, and empty/multi-line/huge
+  counterparty refuses typed (the User #<digits> shape stays
+  encodable per round 7).
+
+## Wave 65 — Audit17 auth Lows (Task 463, 2026-12-29)
+
+### Security
+- Audit17 auth Lows 4/4 fixed (auth slice; Mediums fixed Task 459, canonical v61). L1: MFA enrolment confirm now
+  revokes all of the user's API keys in the same write-lock hold
+  (response/audit carry `api_keys_revoked`; dashboard + Hindi MFA doc
+  warn before the act), and recovery-code regeneration — the same
+  eviction question — does the same; a failed confirm revokes
+  nothing. Legit integrations must mint fresh keys afterwards, as
+  with password change. L2: public `create_key` honours
+  `_replacing_key_id` only for the owner's own already-revoked key
+  (rotation claims first); naming a live/foreign/unknown/expired key
+  is a typed refusal, so the active-key cap can no longer be bypassed
+  by one. L3: a verified password on a deactivated account records
+  no login-throttle failure (generic refusal unchanged, nothing
+  cleared either), so it cannot lock the account past reactivation;
+  wrong passwords while deactivated still count and lock. L4: email
+  OTP issue has a commit-order guard — a slow first send whose newer
+  code already committed is refused with the existing "code will not
+  work, request a new one" error instead of superseding the
+  newest-requested code (used-or-not; sequential supersede
+  unchanged). No check weakened.
+
+## Wave 65 — Audit17 Lows, data slice (Task 463, 2026-12-29)
+
+### Security
+- The 14 Audit17 data Lows (Task 455) addressed in this slice;
+  the data Medium (zip `infolist()` materialisation) was
+  fixed Task 459, canonical v61. L2 (markdown
+  reference-definition destination on the next line) was
+  already fixed in canonical v60 and is pinned by test. The
+  other thirteen: a text tag that does not close within the
+  16 KiB scan window now refuses fail-closed (padding a
+  handler/`javascript:` href/`ping` past the window stored;
+  trade: a legitimate single tag over 16 KiB, e.g. a long
+  data-URI image, is refused); SVG-shaped OOXML parts refuse
+  `on*` handlers, active-scheme links, external image/use
+  references, style imports and `foreignObject`, and a
+  `javascript:` relationship target refuses under any type;
+  OOXML DTD internal subsets/`ENTITY` declarations, external
+  DTDs and XInclude elements refuse; Word `DATABASE`,
+  `MACROBUTTON` and `PRINT` fields refuse always and
+  forward-slash UNC / `data:` include targets refuse; PDF
+  `/Collection`, `/Subtype/3D` and `/OpenAction` `/Named`
+  actions (flat, nested, indirect, hex-escaped) refuse while
+  click-only Named links stay allowed; CR-only CSV imports
+  and previews parse with physical line numbers; CSV
+  duplicate headers are NFC-aware; preview-sample JSON keys
+  cap like string values; PDF preview metadata strips
+  streams, prefers the trailer `/Info` object and the
+  `/Root` → `/Pages` count, labels unverified declared
+  counts, decodes octal/hex strings, and JPEG EXIF
+  orientation reads only from an APP1 segment; realtime
+  publish racing `close()` no longer counts a delivery into
+  the closed queue or retains the payload, and a
+  non-callable transform/clock refuses at subscribe/
+  construction; a poisoned table registry (bogus rule,
+  non-0/1 `owner_only`/column flags) no longer leaks table
+  names, coerces the owner filter off, or bricks startup;
+  `delete(effects_out=<non-list>)` refuses typed before any
+  mutation instead of crashing after commit; absurd inputs
+  (`reference_options` unhashable column, `insert_many`
+  non-iterable rows, huge filter generators capped at
+  cap+1 consumption, huge ints in `fold_text`/
+  `formula_safe_cell`, preview on a closed handle) refuse
+  typed or fail closed. No check weakened; legitimate
+  docx/xlsx/pdf/csv/zip/text fixtures keep passing.
+
+## Wave 65 — Audit17 platform Lows (Task 463, 2026-12-29)
+
+### Fixed
+- The nine Audit17 platform Lows: board fixture-phone and
+  example-domain exemptions are shape-scoped (a credential or
+  connection string built around a fixture phone no longer
+  enters the ledger); board and scanner both run one bounded
+  second base64 decode pass, so a double-encoded key blocks;
+  board entry scanning has a per-entry text/node budget checked
+  before any shape scan (a list-typed field no longer costs
+  ~25.9s); the scheduler uses per-generation stop events with
+  a pending-restart slot, so stop(timeout)+start never revives
+  the old loop into a second cron thread and never loses the
+  restart; webhooks validate the embedder clock typed
+  (NaN/inf/huge/non-number refuse before any write or claim,
+  verify fails closed, enqueue_event still never raises into
+  the write path); report outbox pruning excludes future-dated
+  plants like report pruning already did; prune/list/read
+  reports accept a str path and refuse absurd paths typed;
+  backup copy refuses an empty/dot/current-folder destination
+  (retention no longer deletes pattern files in the CWD); and
+  config refuses an empty/dot or symlinked data_dir and reads
+  config.json non-blocking with a regular-file check (a FIFO
+  no longer blocks startup). Platform Mediums were fixed Task 459,
+  canonical v61. No check weakened.
+
 ## Wave 64 — Fuzzing round 25 (Task 460, 2026-12-29)
 
 ### Fixed
@@ -44,7 +162,7 @@ Honesty notes that apply to every entry below:
 ## Wave 64 — Audit17 Mediums (Task 459, 2026-12-29)
 
 ### Fixed
-- Audit17 Mediums 5/5 fixed (Lows 27 remain open).
+- Audit17 Mediums 5/5 fixed (Lows 27 fixed Task 463, canonical v62).
   Auth: non-step-up mutating routes revalidate the session or
   API key inside the write lock after the body read, across the
   act — change-password, table create, row insert/patch/delete,

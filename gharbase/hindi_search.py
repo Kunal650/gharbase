@@ -97,7 +97,15 @@ def fold_text(value):
     if isinstance(value, bool) or not isinstance(
             value, (str, int, float)):
         return None
-    if isinstance(value, float) and value != value:
+    # Audit17 data-L14: inf folded to the text "inf" and an
+    # absurd int (10**5000) crashed str() on the digit limit;
+    # both are absurd shapes and fold to NULL like NaN. SQLite
+    # int64/finite-real inputs are unaffected.
+    if isinstance(value, float) and (
+            value != value or value in (float("inf"),
+                                        float("-inf"))):
+        return None
+    if isinstance(value, int) and value.bit_length() > 4096:
         return None
     # Fuzz round 7: lone surrogates cannot encode/store; drop them
     # at fold time so folded text is always UTF-8 clean.

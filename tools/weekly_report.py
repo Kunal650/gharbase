@@ -41,10 +41,28 @@ def _esc(text) -> str:
 
 
 def _ledger_date(entry: dict) -> str:
-    return str(entry.get("date_ist") or entry.get("date") or "")
+    # Fuzz round 26 (Task 464): absurd entries leaked
+    # AttributeError and a poisoned date value rendered verbatim
+    # (surrogate/huge) into the generated report.
+    if not isinstance(entry, dict):
+        return ""
+    value = entry.get("date_ist") or entry.get("date")
+    if not isinstance(value, str) or len(value) > 64:
+        return ""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return value
 
 
 def _in_week(date_str: str, start: date, end: date) -> bool:
+    # Fuzz round 26: non-text date / absurd bounds leaked
+    # TypeError; anything unparseable is simply not in-week.
+    if not isinstance(date_str, str) \
+            or not isinstance(start, date) \
+            or not isinstance(end, date):
+        return False
     try:
         d = date.fromisoformat(date_str)
     except ValueError:
@@ -53,9 +71,18 @@ def _in_week(date_str: str, start: date, end: date) -> bool:
 
 
 def _reason(entry: dict) -> str:
-    return str(entry.get("reason") or entry.get("verdict_reason")
-               or "no reason recorded in ledger (defect — boss to correct "
-                  "with a new entry)")
+    # Fuzz round 26: absurd entries leaked AttributeError and a
+    # non-text reason rendered as str() nonsense.
+    if isinstance(entry, dict):
+        value = entry.get("reason") or entry.get("verdict_reason")
+        if isinstance(value, str) and value:
+            try:
+                value.encode("utf-8")
+                return value
+            except UnicodeEncodeError:
+                pass
+    return ("no reason recorded in ledger (defect — boss to correct "
+            "with a new entry)")
 
 
 def generate_report(ledger_entries: list[dict], book_entries: list[dict],

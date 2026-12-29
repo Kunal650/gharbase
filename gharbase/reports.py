@@ -477,6 +477,21 @@ def _validate_retention(retention: int) -> int:
     return retention
 
 
+def _reports_dir_path(value, what: str = "reports_dir") -> Path:
+    """Audit17 platform L7: prune_reports/list_reports crashed
+    raw AttributeError on a str path while write/count accepted
+    str. One validator for all: str or Path accepted, anything
+    else (and empty / '.'-only, which silently means the CWD
+    where pruning deletes) refuses typed."""
+    if not isinstance(value, (str, Path)):
+        raise ValueError(f"{what} must be a path")
+    text = str(value)
+    if not text.strip() or text.strip() in (".", "./"):
+        raise ValueError(f"{what} must name a folder, not the "
+                         "current directory")
+    return Path(value)
+
+
 def write_report(reports_dir: Path, report: dict, *,
                  retention: int) -> dict:
     """Write .json + .txt (0600), prune oldest beyond retention.
@@ -501,9 +516,7 @@ def write_report(reports_dir: Path, report: dict, *,
     except (TypeError, ValueError, UnicodeEncodeError) as exc:
         raise ValueError(
             f"report is not writable JSON/text: {exc}") from None
-    if not isinstance(reports_dir, (str, Path)):
-        raise ValueError("reports_dir must be a path")
-    reports_dir = Path(reports_dir)
+    reports_dir = _reports_dir_path(reports_dir)
     # Audit6 L7: never follow a symlinked reports dir (write would
     # chmod + fill the target). prune_report_outbox already refused.
     if reports_dir.is_symlink():
@@ -566,6 +579,7 @@ def prune_reports(reports_dir: Path, retention: int, *,
                   keep_base: str | None = None) -> list[str]:
     """Keep the newest ``retention`` reports (json+txt pairs)."""
     _validate_retention(retention)
+    reports_dir = _reports_dir_path(reports_dir)
     if reports_dir.is_symlink() or not reports_dir.is_dir():
         return []
     bases: dict[str, float] = {}
@@ -608,9 +622,7 @@ def count_reports(reports_dir: Path) -> int:
     are never pruned). A file that vanishes mid-scan still counts --
     the judgement it feeds must fail closed, not open.
     """
-    if not isinstance(reports_dir, (str, Path)):
-        raise ValueError("reports_dir must be a path")
-    reports_dir = Path(reports_dir)
+    reports_dir = _reports_dir_path(reports_dir)
     if reports_dir.is_symlink() or not reports_dir.is_dir():
         return 0
     bases: dict[str, float | None] = {}
@@ -634,6 +646,7 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
     if isinstance(limit, bool) or not isinstance(limit, int) \
             or limit < 0:
         raise ValueError("limit must be an int >= 0")
+    reports_dir = _reports_dir_path(reports_dir)
     if reports_dir.is_symlink() or not reports_dir.is_dir():
         return []
     out = []
@@ -819,6 +832,10 @@ def read_report(reports_dir: Path, filename: str) -> dict | None:
     """Jailed read: strict own-pattern name, resolved parent must be
     the reports dir itself. Returns the schema-rebuilt report dict
     (Audit4 L9 -- stored JSON is never returned verbatim)."""
+    try:
+        reports_dir = _reports_dir_path(reports_dir)
+    except ValueError:
+        return None  # Audit17 L7: absurd path, fail closed
     if reports_dir.is_symlink():
         return None  # Audit6 L7
     if not isinstance(filename, str) \
@@ -880,9 +897,19 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
             or not outbox_dir.is_dir() or outbox_dir.is_symlink():
         return []
     copies = []
+    # Audit17 platform L6: mirror the Audit8 L9 prune_reports
+    # rule here -- a future-dated plant (mtime beyond the 2-day
+    # clock-skew grace) neither counts toward retention nor is
+    # pruned, so it cannot displace legitimate copies. It stays
+    # for the operator to remove, exactly like a future report.
+    horizon = (datetime.now(timezone.utc)
+               + timedelta(days=2)).timestamp()
     for path in outbox_dir.glob("*.eml"):
         try:
             if path.is_symlink() or not path.is_file():
+                continue
+            mtime = path.stat().st_mtime
+            if mtime > horizon:
                 continue
             with open(path, "rb") as fh:
                 head = fh.read(4096).decode("utf-8", "replace")
@@ -892,8 +919,8 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
         if f"{REPORT_OUTBOX_MARKER}:" in headers or (
                 "Subject:" in headers and "रिपोर्ट" in headers
                 and "GharBase" in headers):
-            copies.append((path.stat().st_mtime, path.name, path))
-    copies.sort()
+            copies.append((mtime, path.name, path))
+    copies.sort(key=lambda row: (row[0], row[1]))
     excess = copies[:max(0, len(copies) - retention)]
     pruned = []
     for _mtime, _name, path in excess:

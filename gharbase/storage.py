@@ -434,7 +434,8 @@ _ACTIVE_MD_LINK_RE = re.compile(
     + r"|<" + _URL_LEAD + _JS_SCHEME + r"\s*:", re.MULTILINE)
 # One tag is scanned quote-aware up to this many characters; the
 # chunk-overlap tail matches it so a tag split across chunks is
-# still seen whole.
+# still seen whole. A tag not closing within the window while
+# more text follows refuses fail-closed (Audit17 data-L1).
 _MAX_ACTIVE_TAG_CHARS = 16384
 
 # Unicode category Cc is exactly U+0000-U+001F and U+007F-U+009F.
@@ -687,7 +688,12 @@ _OOXML_ATTR_RE = re.compile(
     r"""([\w:.-]+)\s*=\s*["']([^"']*)["']""")
 _FIELD_DDE_RE = re.compile(r"\bDDE(?:AUTO)?\b", re.IGNORECASE)
 _FIELD_REMOTE_TARGET_RE = re.compile(
-    r"(?:[a-z][a-z0-9+.-]*://|(?:https?|ftp|file):|\\\\"
+    r"(?:[a-z][a-z0-9+.-]*://|(?:https?|ftp|file|data):|\\\\"
+    # Audit17 data-L5: the forward-slash UNC spelling
+    # (//server/share) Word also resolves, and a data: include
+    # target; the quote/space anchor keeps a local relative
+    # path with a doubled slash (folder//file.png) allowed.
+    r"|(?:^|[\s\"'])//[\w.-]+/"
     r"|[a-z]:[\\/]|\.\.[\\/]|(?:^|[\s\"'])/(?:[\w.-]+/))",
     re.IGNORECASE)
 _FORMULA_ACTIVE_FN_RE = re.compile(
@@ -768,16 +774,23 @@ _PDF_SEP_PLUS = _PDF_SEP + rb"+"
 # catalog /AF, a /Filespec dict (incl. an external /F target)
 # and /AFRelationship -- delivered attachments even with no
 # /EF or /EmbeddedFiles word present, so they refuse too.
+# Audit17 data-L6: /Collection (portfolio of embedded files),
+# /Subtype/3D (embedded 3D annotation) and an /OpenAction that
+# runs a /Named action (auto-print etc.) are the same active
+# class. A click-only /S/Named link action stays allowed: Named
+# refuses only in an OpenAction context (flat shape here, the
+# balanced/indirect walk below for nested/indirect shapes).
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
-    rb"FileAttachment|EF|AFRelationship|Filespec|AF|"
+    rb"FileAttachment|EF|AFRelationship|Filespec|AF|Collection|"
     rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
     rb"Movie|Sound|Rendition|Hide|SetOCGState)"
     rb"(?![A-Za-z0-9])"
+    rb"|/Subtype" + _PDF_SEP_STAR + rb"/3D(?![A-Za-z0-9])"
     rb"|/S" + _PDF_SEP_STAR + rb"/(Trans|Thread)(?![A-Za-z0-9])"
     rb"|/OpenAction" + _PDF_SEP_STAR
     + rb"<<[^>]{0,4096}?/S" + _PDF_SEP_STAR
-    + rb"/URI(?![A-Za-z0-9])")
+    + rb"/(URI|Named)(?![A-Za-z0-9])")
 # Audit10 data-M3: PDF name objects may hex-escape any byte as
 # #XX (core syntax; readers resolve it), so /Java#53cript and
 # /J#53 are the JavaScript/JS keys spelled past the raw scan.
@@ -838,13 +851,17 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     + b"|".join(_pdf_word_pattern(name) for name in (
         b"JavaScript", b"JS", b"Launch", b"RichMedia", b"AA",
         b"FileAttachment", b"EF", b"AFRelationship",
-        b"Filespec", b"AF",
+        b"Filespec", b"AF", b"Collection",
         b"SubmitForm", b"ImportData", b"ResetForm", b"GoToR",
         b"GoToE", b"GoTo3DView", b"XFA", b"Movie", b"Sound",
         b"Rendition", b"Hide", b"SetOCGState"))
     + rb"|" + _pdf_word_pattern(b"EmbeddedFile")
     + _pdf_char_pattern(0x73) + rb"?"  # optional s, either spelling
     + rb")" + _PDF_NOT_ALNUM
+    # Audit17 data-L6 escaped twins: /Subtype/3D and the
+    # /OpenAction /Named shape below.
+    + rb"|" + _PDF_SLASH + _pdf_word_pattern(b"Subtype") + _PDF_WS
+    + _PDF_SLASH + _pdf_word_pattern(b"3D") + _PDF_NOT_ALNUM
     + rb"|" + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
     + _PDF_SLASH + rb"(?:"
     + _pdf_word_pattern(b"Trans") + rb"|"
@@ -853,7 +870,9 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     + _PDF_WS + _pdf_char_pattern(0x3C) + _pdf_char_pattern(0x3C)
     + _PDF_BODY_UNIT + rb"{0,4096}?"
     + _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
-    + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
+    + _PDF_SLASH + rb"(?:"
+    + _pdf_word_pattern(b"URI") + rb"|"
+    + _pdf_word_pattern(b"Named") + rb")" + _PDF_NOT_ALNUM)
 # Overlap tail for chunked PDF scans: a fully hex-escaped longest
 # marker (/EmbeddedFiles, 14 bytes) is 42 bytes on disk, and the
 # scoped /OpenAction.../S/URI shape spans up to ~230 bytes (x3 when
@@ -920,6 +939,15 @@ _PDF_URI_ACTION_RE = re.compile(
 _PDF_URI_ACTION_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
     + _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM)
+# Audit17 data-L6: a /Named action reachable from /OpenAction
+# (auto-print/find/...) refuses like the URI shape; the span
+# judge below covers both, so indirect/nested Named actions
+# meet the same graph. Click-only Named links stay allowed.
+_PDF_NAMED_ACTION_RE = re.compile(
+    rb"/S" + _PDF_SEP_STAR + rb"/Named(?![A-Za-z0-9])")
+_PDF_NAMED_ACTION_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_char_pattern(0x53) + _PDF_WS
+    + _PDF_SLASH + _pdf_word_pattern(b"Named") + _PDF_NOT_ALNUM)
 _PDF_OBJ_RE = re.compile(
     rb"(?:^|[^\d])(\d+)" + _PDF_SEP_PLUS + rb"(\d+)"
     + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])")
@@ -993,13 +1021,17 @@ def _pdf_dict_span(window: bytes, start: int):
 
 
 def _pdf_span_has_uri_action(span: bytes) -> bool:
+    """URI or Named action in an OpenAction-reachable span
+    (Audit17 data-L6 added Named; name kept for callers)."""
     if not isinstance(span, (bytes, bytearray)):
         raise ValidationError("pdf span is invalid")
     span = bytes(span)
-    if _PDF_URI_ACTION_RE.search(span):
+    if _PDF_URI_ACTION_RE.search(span) \
+            or _PDF_NAMED_ACTION_RE.search(span):
         return True
-    return b"#" in span and \
+    return b"#" in span and (
         _PDF_URI_ACTION_ESCAPED_RE.search(span) is not None
+        or _PDF_NAMED_ACTION_ESCAPED_RE.search(span) is not None)
 
 
 def _pdf_next_refs(span: bytes) -> set:
@@ -1137,10 +1169,13 @@ def _pdf_window_openaction(window: bytes):
             refs.add((int(match.group(2)),
                       int(match.group(3))))
     # Object scan gate: a URI action (any escaped letter of URI),
+    # a Named action (Audit17 data-L6; "amed" catches escaped
+    # spellings like /N#61med, #4E/#6E the escaped first letter),
     # a /Next edge, or an /OpenAction in this window. The /Next
     # arm joins a chain whose URI object sits in another chunk.
     if b"obj" in window and (
             b"/URI" in window or b"/Next" in window
+            or b"amed" in window
             or b"/OpenAction" in window
             or any(mark in window for mark in (
                 b"#55", b"#75", b"#52", b"#72", b"#49", b"#69",
@@ -1380,9 +1415,16 @@ def _strip_url_controls(value: str) -> str:
 def _text_has_active(window: str) -> bool:
     """Active HTML/script shapes in one lowercased text window
     (Audit11 data-L4). Tag walk is linear: the search position
-    only moves forward, each tag is scanned quote-aware up to
-    _MAX_ACTIVE_TAG_CHARS, and an over-long/unclosed tag advances
-    the position past the scanned span instead of rescanning it."""
+    only moves forward and each tag is scanned quote-aware up to
+    _MAX_ACTIVE_TAG_CHARS. Audit17 data-L1: a tag that does not
+    close within that window while more window follows refuses
+    fail-closed (like the OOXML walk) -- padding a handler /
+    javascript: href / ping past 16 KiB of spaces used to store.
+    Trade: a legitimate single tag over 16 KiB (a long data-URI
+    image, a giant inline style) is refused; split or link it.
+    A tag unclosed only because the window ends is not refused
+    here: its start sits inside the callers' overlap tail, so
+    the next window re-judges it whole."""
     if not isinstance(window, str):
         return True  # fuzz round 16: fail closed
     window = _scan_text(window)
@@ -1413,6 +1455,11 @@ def _text_has_active(window: str) -> bool:
         limit = min(len(window), match.start()
                     + _MAX_ACTIVE_TAG_CHARS)
         i = _tag_end(window, match.end(), limit)
+        if i >= limit and limit < len(window):
+            # Audit17 data-L1: over-long tag, more window
+            # follows -- attribute content past the window
+            # would never be judged. Refuse fail-closed.
+            return True
         raw_tag = window[match.start():i]
         # Audit14 data-L2: decode entities and strip tab/CR/LF
         # BEFORE the fast-path substring checks. The old order
@@ -1453,13 +1500,23 @@ def _field_instruction_has_active(instruction: str) -> bool:
     SUBDOCUMENT only with a remote/absolute target, so a local
     relative include and ordinary PAGE/TOC/HYPERLINK/REF fields
     stay allowed. The same words in document text never reach
-    here -- only instrText/fldSimple content does."""
+    here -- only instrText/fldSimple content does.
+    Audit17 data-L5: DATABASE (ODBC/DSN query on field update),
+    MACROBUTTON (runs a named macro on double-click) and PRINT
+    (PostScript to the printer) are active by definition, with
+    no local-only shape, so they refuse always like DDE. The
+    remaining field codes (PAGE/TOC/REF/HYPERLINK click-only/
+    ASK/FILLIN/GOTOBUTTON/AUTOTEXT/eq/form fields...) fetch
+    nothing and run nothing."""
     if not isinstance(instruction, str):
         return True  # fuzz round 16: fail closed
     text = _xml_unescape_value(instruction).strip()
     if _FIELD_DDE_RE.search(text):
         return True
     first = re.match(r"([A-Za-z]+)\b", text)
+    if first and first.group(1).upper() in (
+            "DATABASE", "MACROBUTTON", "PRINT"):
+        return True
     if first and first.group(1).upper() in (
             "INCLUDETEXT", "INCLUDEPICTURE", "LINK", "IMPORT",
             "RD", "SUBDOCUMENT"):
@@ -1637,6 +1694,100 @@ def _formula_has_active(content: str) -> bool:
     return "|" in "".join(parts)
 
 
+# Audit17 data-L4: DTD declarations and XInclude. Legitimate
+# OOXML parts carry neither a DOCTYPE internal subset / ENTITY
+# declaration (XXE / entity expansion in downstream XML
+# tooling) nor an xi:include element; a bare DOCTYPE with no
+# subset and no SYSTEM/PUBLIC external DTD stays allowed.
+_OOXML_DTD_RE = re.compile(
+    r"<!ENTITY\b"
+    r"|<!DOCTYPE[^>\[]*\["
+    r"|<!DOCTYPE[^>\[]*\b(?:SYSTEM|PUBLIC)\b",
+    re.IGNORECASE)
+_OOXML_XINCLUDE_RE = re.compile(
+    r"<(?:" + _XML_PREFIX + r":include\b"
+    r"|include\b[^>]{0,4096}?2001/XInclude)",
+    re.IGNORECASE)
+# Audit17 data-L3: SVG-shaped parts (an svg root / SVG
+# namespace / SMIL animation element) get the HTML-active
+# attribute scan the element vocabulary missed: on* handlers,
+# javascript:/vbscript:/data:text/html link targets, external
+# image/use references and style imports. Word renders SVG
+# statically, but a browser/SVG viewer honours all of these.
+# Ordinary OOXML vocabulary is untouched: the tier only runs
+# on SVG-shaped parts, and attribute values are judged
+# entity-decoded, outside quoted-value false positives.
+_OOXML_SVG_SHAPE_RE = re.compile(
+    r"<(?:" + _XML_PREFIX + r":)?(?:svg|animate|animateTransform"
+    r"|animateMotion|animateColor|set)\b"
+    r"|www\.w3\.org/2000/svg",
+    re.IGNORECASE)
+_OOXML_ANY_TAG_RE = re.compile(r"<([a-zA-Z][^\s<>/=]*)")
+_OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
+_OOXML_STYLE_IMPORT_RE = re.compile(
+    r"@import\b|url\(\s*['\"]?\s*(?:https?:|file:|javascript:|//)",
+    re.IGNORECASE)
+
+
+def _active_url_scheme(value: str) -> bool:
+    """javascript:/vbscript:/data:text/html target, judged as a
+    browser reads it: leading C0/space stripped, tab/CR/LF
+    removed inside the scheme (Audit14/16 text-scan rules)."""
+    if not isinstance(value, str):
+        return True  # fail closed, as the other scan judges
+    compact = _strip_url_controls(value).lstrip(
+        "".join(chr(c) for c in range(0x21))).casefold()
+    return compact.startswith(
+        ("javascript:", "vbscript:", "data:text/html"))
+
+
+def _ooxml_svg_part_has_active(text: str) -> bool:
+    """Handler/link/external-reference scan for one SVG-shaped
+    XML part (Audit17 data-L3). Linear tag walk, quote-aware,
+    bounded like the content-tag walk: a tag that does not
+    close within _MAX_OOXML_TAG_CHARS while more part follows
+    refuses fail-closed instead of hiding a handler past the
+    window (the Audit17 data-L1 padding shape)."""
+    if _OOXML_STYLE_IMPORT_RE.search(text):
+        return True
+    pos = 0
+    while True:
+        match = _OOXML_ANY_TAG_RE.search(text, pos)
+        if match is None:
+            return False
+        local = match.group(1).rsplit(":", 1)[-1].casefold()
+        limit = min(len(text), match.start()
+                    + _MAX_OOXML_TAG_CHARS)
+        i = _tag_end(text, match.end(), limit)
+        if i >= limit and limit < len(text):
+            return True  # over-long tag: refuse, never skip
+        attrs = {}
+        for key, value in _OOXML_ATTR_RE.findall(
+                text[match.end():i]):
+            attrs[key.rsplit(":", 1)[-1].casefold()] = \
+                _xml_unescape_value(value)
+        pos = i + 1
+        if local == "foreignobject":
+            return True  # embedded HTML inside the SVG
+        for attr_name, attr_value in attrs.items():
+            if _OOXML_HANDLER_NAME_RE.match(attr_name):
+                return True
+            if attr_name in ("href", "src") \
+                    and _active_url_scheme(attr_value):
+                return True
+            if local in ("animate", "animatetransform",
+                         "animatemotion", "animatecolor", "set") \
+                    and any(_active_url_scheme(segment)
+                            for segment in attr_value.split(";")):
+                return True
+        if local in ("image", "use", "feimage"):
+            target = _strip_url_controls(
+                attrs.get("href", "")).strip().casefold()
+            if target.startswith(
+                    ("http://", "https://", "//", "file:")):
+                return True
+
+
 def _ooxml_xml_has_active(text: str) -> bool:
     """Active formula/field content in one OOXML XML part
     (Audit11 data-L3). Bounded, linear walk: each opening tag is
@@ -1649,6 +1800,15 @@ def _ooxml_xml_has_active(text: str) -> bool:
     if not isinstance(text, str):
         return True  # fuzz round 16: fail closed
     text = _scan_text(text)
+    # Audit17 data-L4/L3: DTD/XInclude declarations anywhere in
+    # the part, and the SVG handler/link tier on SVG-shaped
+    # parts, before the formula/field walk below.
+    if _OOXML_DTD_RE.search(text) \
+            or _OOXML_XINCLUDE_RE.search(text):
+        return True
+    if _OOXML_SVG_SHAPE_RE.search(text) \
+            and _ooxml_svg_part_has_active(text):
+        return True
     pos = 0
     field_stack: list[list] = []  # [instruction, separated]
     standalone: list[str] = []
@@ -1952,8 +2112,15 @@ def _ooxml_text_rels_refuse(text: str) -> bool:
     rels = _ooxml_parse_rels(text)
     if rels is None:
         return True
-    for rel_type, _target, target_mode in rels:
+    for rel_type, target, target_mode in rels:
         if _ooxml_rel_type_active(rel_type):
+            return True
+        # Audit17 data-L3 (adjacent): an external hyperlink
+        # relationship is click-only and allowed, but a
+        # javascript:/vbscript:/data:text/html target runs on
+        # that click in Word/viewers -- refuse the scheme
+        # whatever the relationship type or mode.
+        if _active_url_scheme(target):
             return True
         if target_mode.casefold() == "external" and not any(
                 rel_type.casefold().endswith(ok)
@@ -2082,6 +2249,10 @@ _OOXML_MARKER_KEYWORDS = (
     b"altchunk", b"connectstring", b"control", b"ocx",
     b"script", b"iframe", b"embed", b"object", b"dde",
     b"<base", b"<meta", b"<form",
+    # Audit17 data-L3/L4: DTD/XInclude declarations and
+    # SVG-shaped handler payloads in a binary-declared part.
+    b"<!doctype", b"<!entity", b"<svg", b"xinclude",
+    b"animate", b"foreignobject",
 )
 
 
@@ -2103,6 +2274,15 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
     instead of rescanning quadratically."""
     if not isinstance(text, str):
         return True  # fail closed, as the XML scan
+    # Audit17 data-L4/L3: same declaration/SVG markers as the
+    # XML scan -- positively identified shapes, not lenient
+    # unclosed-tag noise.
+    if _OOXML_DTD_RE.search(text) \
+            or _OOXML_XINCLUDE_RE.search(text):
+        return True
+    if _OOXML_SVG_SHAPE_RE.search(text) \
+            and _ooxml_svg_part_has_active(text):
+        return True
     pos = 0
     work = 0
     work_cap = 8 * len(text) + _MAX_OOXML_CONTENT_CHARS
@@ -2207,6 +2387,8 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
         rel_type = attrs.get("type", "")
         if _ooxml_rel_type_active(rel_type):
             return True
+        if _active_url_scheme(attrs.get("target", "")):
+            return True  # Audit17 data-L3, as the XML rels scan
         if attrs.get("targetmode", "").casefold() \
                 == "external" and not any(
                     rel_type.casefold().endswith(ok)

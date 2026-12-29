@@ -279,9 +279,8 @@ def _parse_retry_after(raw, now: float) -> Optional[float]:
         return None
     if when.tzinfo is None:  # HTTP-date is GMT; naive means UTC
         when = when.replace(tzinfo=timezone.utc)
-    if isinstance(now, bool) or not isinstance(now, (int, float)) \
-            or not math.isfinite(now):
-        return None  # fuzz round 19: absurd clock, no raw TypeError
+    if not _finite_number(now):
+        return None  # fuzz round 19 + Audit17 L5: absurd clock
     try:
         delta = when.timestamp() - now
     except (OverflowError, OSError, ValueError):
@@ -794,6 +793,28 @@ def _json_safe(value, _depth: int = 0):
     return _json_safe_inner(value, _depth)
 
 
+# Audit17 platform L5: an absurd embedder clock (NaN / inf /
+# 10**400) raised raw IntegrityError/OverflowError/ValueError from
+# create/enqueue/claim/prune/verify, and inf was stored as a
+# created_at. math.isfinite() itself overflows on a huge int, so
+# bound by comparison first. A sane epoch is the _safe_iso range
+# (1970..2100); anything else is refused typed (service clock) or
+# fails verification (verify_signature), never stored or bound.
+_MAX_SANE_EPOCH = 4102444800  # 2100-01-01 UTC
+
+
+def _finite_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, int):
+        return abs(value) <= 10 ** 15
+    return math.isfinite(value)
+
+
+def _sane_epoch(value) -> bool:
+    return _finite_number(value) and 0 <= value <= _MAX_SANE_EPOCH
+
+
 def verify_signature(secret_display: str, body: bytes, header: str,
                      *, now: Optional[float] = None,
                      tolerance_seconds: int = 300) -> bool:
@@ -807,14 +828,12 @@ def verify_signature(secret_display: str, body: bytes, header: str,
     # always False, accepting an ancient signature (replay window
     # silently disabled). Non-finite/negative tolerance or now
     # fails verification, never passes it.
-    if isinstance(tolerance_seconds, bool) \
-            or not isinstance(tolerance_seconds, (int, float)) \
-            or not math.isfinite(tolerance_seconds) \
+    # Audit17 L5: huge-int now/tolerance overflowed isfinite raw;
+    # _finite_number bounds by comparison and fails closed.
+    if not _finite_number(tolerance_seconds) \
             or tolerance_seconds < 0:
         return False
-    if now is not None and (isinstance(now, bool)
-                            or not isinstance(now, (int, float))
-                            or not math.isfinite(now)):
+    if now is not None and not _finite_number(now):
         return False
     fields = {}
     for part in header.split(","):
@@ -1143,9 +1162,7 @@ class WebhookService:
         for _name, _value in (
                 ("attempt_deadline_seconds", attempt_deadline_seconds),
                 ("deliver_budget_seconds", deliver_budget_seconds)):
-            if isinstance(_value, bool) \
-                    or not isinstance(_value, (int, float)) \
-                    or not math.isfinite(_value) or _value <= 0:
+            if not _finite_number(_value) or _value <= 0:
                 raise WebhookError(
                     f"{_name} must be a finite number > 0")
         self._attempt_deadline = min(
@@ -1282,6 +1299,28 @@ class WebhookService:
             log.exception("webhook audit failed event=%s result=%s",
                           event.get("event"), event.get("result"))
 
+    def _now(self) -> float:
+        """Embedder clock, validated (Audit17 platform L5).
+
+        A NaN/inf/huge/non-number clock refuses typed BEFORE any
+        row is written or claimed, so no poisoned stamp is stored
+        and no delivery wedges. _attempt keeps its older
+        wall-clock fallback instead (a claimed delivery must
+        finish); every other path goes through here."""
+        try:
+            now = self._clock()
+        except Exception:
+            raise WebhookError(
+                "Ghadi (clock) sahi nahi hai — webhook roka gaya. "
+                "/ Clock is not usable; refusing.",
+                code="webhook_clock") from None
+        if not _sane_epoch(now):
+            raise WebhookError(
+                "Ghadi (clock) sahi nahi hai — webhook roka gaya. "
+                "/ Clock returned an absurd time; refusing.",
+                code="webhook_clock")
+        return float(now)
+
     def _require_enabled(self) -> None:
         if not self.enabled:
             raise WebhookError(
@@ -1374,7 +1413,7 @@ class WebhookService:
         name, events, tables, fields = self._validate_config(
             name, events, tables, fields)
         parsed = validate_webhook_url(url)
-        now = self._clock()
+        now = self._now()
         endpoint_id = uuid.uuid4().hex
         salt = secrets.token_hex(16)
         with self._lock:
@@ -1489,7 +1528,7 @@ class WebhookService:
                  json.dumps(new_events), json.dumps(new_tables),
                  json.dumps(new_fields), int(new_enabled),
                  int(new_enabled and not row["enabled"]),
-                 self._clock(), endpoint_id))
+                 self._now(), endpoint_id))
             pending_dropped = 0
             sending_dropped = 0
             # Audit6 L15: re-enabling must not send deliveries queued
@@ -1552,7 +1591,7 @@ class WebhookService:
             self._conn.execute(
                 "UPDATE webhook_endpoints SET secret_salt=?,"
                 "updated_at=? WHERE id=?",
-                (secrets.token_hex(16), self._clock(), endpoint_id))
+                (secrets.token_hex(16), self._now(), endpoint_id))
             self._conn.commit()
             row = self._get_row(endpoint_id)
         self._audit({"event": "webhook.rotate", "result": "success",
@@ -1674,7 +1713,13 @@ class WebhookService:
                 or not isinstance(row_data, dict):
             return {"enqueued": 0, "dropped": 0}
         hidden = _hidden_field_set(hidden_fields)
-        now = self._clock()
+        try:
+            now = self._now()
+        except WebhookError:
+            # Audit17 L5: absurd clock -- enqueue nothing with a
+            # poisoned stamp, and still never raise into the
+            # write path (this method's contract).
+            return {"enqueued": 0, "dropped": 0}
         event_id = uuid.uuid4().hex
         enqueued = dropped = 0
         dropped_by_endpoint: dict = {}
@@ -1762,7 +1807,7 @@ class WebhookService:
         silently dropped the pending ping -- the admin was told
         "queued" for a ping that could never arrive."""
         self._require_enabled()
-        now = self._clock()
+        now = self._now()
         with self._lock:
             row = self._get_row(endpoint_id)
             if not row["enabled"]:
@@ -1788,6 +1833,14 @@ class WebhookService:
     def _claim(self, delivery_id: Optional[str],
                now: float) -> Optional[sqlite3.Row]:
         """Atomically claim one due delivery (or a specific one)."""
+        # Audit17 L5 defence in depth: callers pass _now(), but a
+        # direct absurd stamp must refuse typed before the claim
+        # UPDATE binds it (NaN -> NULL -> raw IntegrityError).
+        if not _sane_epoch(now):
+            raise WebhookError(
+                "Ghadi (clock) sahi nahi hai — webhook roka gaya. "
+                "/ Clock returned an absurd time; refusing.",
+                code="webhook_clock")
         stale_before = now - CLAIM_STALE_SECONDS
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -1852,13 +1905,14 @@ class WebhookService:
         # Audit13 L3 defence in depth: never bind a non-finite
         # timestamp (SQLite stores NaN as NULL -> NOT NULL crash
         # -> delivery wedged in "sending").
-        if isinstance(now, bool) or not isinstance(now, (int, float)) \
-                or not math.isfinite(now):
+        # Audit17 L5: sane-epoch check (huge ints overflowed
+        # isfinite; huge finite values poisoned stored stamps).
+        if not _sane_epoch(now):
             now = time.time()
-        if next_attempt_at is not None and (
-                isinstance(next_attempt_at, bool)
-                or not isinstance(next_attempt_at, (int, float))
-                or not math.isfinite(next_attempt_at)):
+        if next_attempt_at is not None and not (
+                _finite_number(next_attempt_at)
+                and 0 <= next_attempt_at
+                <= _MAX_SANE_EPOCH + 86400):
             next_attempt_at = now
         with self._lock:
             cur = self._conn.execute(
@@ -2079,21 +2133,22 @@ class WebhookService:
         """One delivery attempt. SSRF checks run here, every time:
         URL shape, then DNS, then all-public-IPs, then pinned send.
         Audit4 M1: the whole attempt shares one total deadline."""
-        now = self._clock()
-        # Audit13 L3: a NaN/inf embedder clock would poison
-        # next_attempt_at exactly like NaN jitter did; fall back
-        # to the wall clock rather than wedge the delivery.
-        if isinstance(now, bool) or not isinstance(now, (int, float)) \
-                or not math.isfinite(now):
+        # Audit13 L3 + Audit17 L5: an absurd embedder clock would
+        # poison next_attempt_at; fall back to the wall clock
+        # rather than wedge the claimed delivery. (Not _now():
+        # raising here would strand the claim in 'sending'.)
+        try:
+            now = self._clock()
+        except Exception:
+            now = None
+        if not _sane_epoch(now):
             now = time.time()
         attempt_no = _safe_attempts(row) + 1
         budget = self._attempt_deadline
         if deadline_seconds is not None:
             # Audit13 L3: a NaN budget silently disabled the
             # deadline (min/max with NaN); ignore non-finite.
-            if isinstance(deadline_seconds, (int, float)) \
-                    and not isinstance(deadline_seconds, bool) \
-                    and math.isfinite(deadline_seconds):
+            if _finite_number(deadline_seconds):
                 budget = min(budget,
                              max(0.05, float(deadline_seconds)))
         deadline = time.monotonic() + budget
@@ -2290,7 +2345,7 @@ class WebhookService:
         """Attempt one specific delivery now (admin test ping path).
         A disabled endpoint's delivery is refused, not sent."""
         self._require_enabled()
-        row = self._claim(str(delivery_id), self._clock())
+        row = self._claim(str(delivery_id), self._now())
         if row is None:
             raise WebhookNotFound("Delivery nahi mili ya chal rahi hai.")
         if not row["ep_enabled"]:
@@ -2333,7 +2388,7 @@ class WebhookService:
             remaining = run_deadline - time.monotonic()
             if remaining <= 0:
                 break
-            row = self._claim(None, self._clock())
+            row = self._claim(None, self._now())
             if row is None:
                 break
             try:
@@ -2414,13 +2469,12 @@ class WebhookService:
         # Audit7 L7: keep_delivered_days=-1 put the cutoff in the
         # future and deleted ALL history; NaN/text shapes likewise
         # must refuse, not prune.
-        if isinstance(keep_delivered_days, bool) \
-                or not isinstance(keep_delivered_days, (int, float)) \
-                or not math.isfinite(keep_delivered_days) \
-                or keep_delivered_days < 0:
+        if not _finite_number(keep_delivered_days) \
+                or not 0 <= keep_delivered_days <= 36500:
             raise WebhookError(
-                "keep_delivered_days must be a finite number >= 0")
-        cutoff = self._clock() - keep_delivered_days * 86400
+                "keep_delivered_days must be a finite number "
+                "between 0 and 36500")
+        cutoff = self._now() - keep_delivered_days * 86400
         with self._lock:
             cur = self._conn.execute(
                 "DELETE FROM webhook_deliveries WHERE "

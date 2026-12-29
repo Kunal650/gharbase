@@ -112,6 +112,13 @@ class PersistentScheduler:
         self._max = max_schedules
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        # Audit17 platform L4: per-generation stop event plus a
+        # pending-restart slot, guarded by this lock. stop() used
+        # to drop the thread reference even when its join timed
+        # out, and start() cleared the shared event, reviving the
+        # old loop alongside the new one (two cron loops).
+        self._state_lock = threading.Lock()
+        self._pending_tick_seconds: Optional[float] = None
 
     # -- creation (admin/platform only) -----------------------------------
     def _check_common(self, name: str, job_name: str) -> None:
@@ -579,36 +586,70 @@ class PersistentScheduler:
         return fired
 
     # -- background loop (real clock) ---------------------------------------
-    def start(self, tick_seconds: float = 5.0) -> None:
-        # Audit13 L7: tick_seconds=NaN/0 busy-looped tick() in a
-        # tight thread. Refuse typed; tiny positives clamp to a
-        # 10ms floor, huge values to an hour (stop() wakes it).
-        if isinstance(tick_seconds, bool) \
-                or not isinstance(tick_seconds, (int, float)) \
-                or not math.isfinite(tick_seconds) \
-                or tick_seconds <= 0:
-            raise SchedulerError(
-                "tick_seconds must be a finite number > 0")
-        tick_seconds = min(3600.0, max(0.01, float(tick_seconds)))
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
+    def _spawn_locked(self, tick_seconds: float) -> None:
+        """Start one loop generation. Caller holds _state_lock and
+        has checked no live generation exists. The loop captures
+        ITS OWN stop event (Audit17 L4), so a later start/stop can
+        never revive it."""
+        stop_event = threading.Event()
+        self._stop = stop_event
 
         def loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    self.tick(datetime.now().astimezone())
-                except JobError:
-                    return  # queue closed under us
-                except Exception:
-                    # Task 56: same rule as the job worker -- a full
-                    # disk must not silently stop cron forever.
-                    log.exception("scheduler tick error; retrying")
-                self._stop.wait(tick_seconds)
+            try:
+                while not stop_event.is_set():
+                    try:
+                        self.tick(datetime.now().astimezone())
+                    except JobError:
+                        return  # queue closed under us
+                    except Exception:
+                        # Task 56: same rule as the job worker -- a
+                        # full disk must not silently stop cron.
+                        log.exception(
+                            "scheduler tick error; retrying")
+                    stop_event.wait(tick_seconds)
+            finally:
+                # Audit17 L4: a start() that arrived while this
+                # generation was still stopping is honoured HERE,
+                # by the exiting loop, so exactly one cron loop
+                # ever runs and the restart is never lost.
+                with self._state_lock:
+                    if self._thread is threading.current_thread():
+                        self._thread = None
+                        pending = self._pending_tick_seconds
+                        self._pending_tick_seconds = None
+                        if pending is not None:
+                            self._spawn_locked(pending)
 
         self._thread = threading.Thread(
             target=loop, daemon=True, name="gharbase-cron")
         self._thread.start()
+
+    def start(self, tick_seconds: float = 5.0) -> None:
+        # Audit13 L7: tick_seconds=NaN/0 busy-looped tick() in a
+        # tight thread. Refuse typed; tiny positives clamp to a
+        # 10ms floor, huge values to an hour (stop() wakes it).
+        # Range-check before isfinite: a huge int overflowed it.
+        if isinstance(tick_seconds, bool) \
+                or not isinstance(tick_seconds, (int, float)) \
+                or tick_seconds <= 0 \
+                or (isinstance(tick_seconds, float)
+                    and not math.isfinite(tick_seconds)):
+            raise SchedulerError(
+                "tick_seconds must be a finite number > 0")
+        tick_seconds = 3600.0 if tick_seconds > 3600 \
+            else max(0.01, float(tick_seconds))
+        with self._state_lock:
+            if self._thread is not None and self._thread.is_alive():
+                if not self._stop.is_set():
+                    return  # already running
+                # Audit17 L4: previous generation is stopping but
+                # its tick is still in flight. Do not revive it
+                # and do not spawn a second loop; the exiting
+                # loop starts this generation (see _spawn_locked).
+                self._pending_tick_seconds = tick_seconds
+                return
+            self._pending_tick_seconds = None
+            self._spawn_locked(tick_seconds)
 
     def stop(self, timeout: float = 5.0) -> None:
         # Audit13 L7: timeout=NaN raised raw ValueError from join.
@@ -617,14 +658,26 @@ class PersistentScheduler:
         if timeout is not None:
             if isinstance(timeout, bool) \
                     or not isinstance(timeout, (int, float)) \
-                    or not math.isfinite(timeout) or timeout < 0:
+                    or timeout < 0 \
+                    or (isinstance(timeout, float)
+                        and not math.isfinite(timeout)):
                 raise SchedulerError(
                     "timeout must be a finite number >= 0 or None")
-            timeout = min(86400.0, float(timeout))
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout)
-            self._thread = None
+            timeout = 86400.0 if timeout > 86400 else float(timeout)
+        with self._state_lock:
+            # A stop after a pending restart cancels the restart.
+            self._pending_tick_seconds = None
+            self._stop.set()
+            thread = self._thread
+        if thread is not None \
+                and thread is not threading.current_thread():
+            thread.join(timeout)
+            with self._state_lock:
+                # Audit17 L4: keep the reference until the thread
+                # actually dies; dropping it on a join timeout is
+                # what let start() spawn a second loop.
+                if not thread.is_alive() and self._thread is thread:
+                    self._thread = None
 
 
 # Drop-in alias for Task 14 integration code.

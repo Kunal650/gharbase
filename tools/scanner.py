@@ -973,6 +973,57 @@ def _strip_comments(text: str, *, nested: bool) -> str:
         i = m.end()
 
 
+# Audit17 platform L2: a key encoded twice (base64 of base64)
+# passed both scanner and board -- percent/entity decoding already
+# recursed, base64 did not. One bounded second decode pass over
+# printable first-level output: contiguous tokens plus the
+# wrapped/grouped segment pass, deduped and count-capped so a
+# crafted file cannot multiply scan work. Mirror in
+# gharbase/board.py (_second_level_plains); keep the bounds equal.
+_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
+_SECOND_LEVEL_MAX_PLAINS = 128
+_SECOND_LEVEL_MAX_CHARS = 8192
+
+
+def _printable_text(text: str) -> bool:
+    """Printable ASCII plus whitespace: a wrapped encoding decoded
+    one level contains newlines, which str.isprintable rejects,
+    and that must not skip the second decode pass (Audit17 L2)."""
+    return isinstance(text, str) and text.translate(
+        {9: None, 10: None, 13: None}).isprintable()
+
+
+def _second_level_plains(plain: str):
+    if not isinstance(plain, str) or len(plain) < 24:
+        return
+    seen: set[str] = set()
+    yielded = 0
+    for m in _B64_TOKEN_RE.finditer(plain):
+        token = m.group(0)
+        if len(token) % 4 == 1:
+            continue
+        try:
+            decoded = base64.b64decode(
+                token + "=" * (-len(token) % 4),
+                validate=True).decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            continue
+        if _printable_text(decoded) and decoded not in seen:
+            seen.add(decoded)
+            yielded += 1
+            yield decoded
+            if yielded >= _SECOND_LEVEL_MAX_PLAINS:
+                return
+    if len(plain) <= _SECOND_LEVEL_MAX_CHARS:
+        for _kind, decoded in _encoded_plain_segments(plain):
+            if decoded not in seen:
+                seen.add(decoded)
+                yielded += 1
+                yield decoded
+                if yielded >= _SECOND_LEVEL_MAX_PLAINS:
+                    return
+
+
 def scan_text(text: str, source: str = "<text>", *,
               allow_exemptions: bool = True,
               allow_fixtures: bool = True) -> list[Finding]:
@@ -1123,7 +1174,8 @@ def scan_text(text: str, source: str = "<text>", *,
     # twice.
     _encoded_hits: list[tuple[str, str]] = []
 
-    def _report_encoded(kind: str, plain: str) -> None:
+    def _report_encoded(kind: str, plain: str,
+                        _depth: int = 0) -> None:
         for name, rx in key_patterns:
             for hit in rx.finditer(plain):
                 if any(n == name and hit.group(0) in prev
@@ -1136,6 +1188,11 @@ def scan_text(text: str, source: str = "<text>", *,
                     findings.append(Finding(
                         kind + "-" + name, source, 1,
                         _redact(hit.group(0))))
+        # Audit17 platform L2: one bounded second decode level
+        # (double-encoded key), mirror of the board pass.
+        if _depth == 0:
+            for decoded in _second_level_plains(plain):
+                _report_encoded(kind + "-base64", decoded, 1)
 
     for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized):
         token = m.group(0)
@@ -1147,7 +1204,7 @@ def scan_text(text: str, source: str = "<text>", *,
                 validate=True).decode("ascii")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             continue
-        if plain.isprintable():
+        if _printable_text(plain):
             _report_encoded("base64", plain)
     # Audit9 platform L2: contiguous hex of a key shape.
     for m in re.finditer(
@@ -1160,7 +1217,7 @@ def scan_text(text: str, source: str = "<text>", *,
             plain = bytes.fromhex(token).decode("ascii")
         except (ValueError, UnicodeDecodeError):
             continue
-        if plain.isprintable():
+        if _printable_text(plain):
             _report_encoded("hex", plain)
     for kind, plain in _encoded_plain_segments(normalized):
         _report_encoded(kind, plain)

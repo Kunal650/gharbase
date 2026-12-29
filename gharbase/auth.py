@@ -578,7 +578,12 @@ def check_strong_password(password: str) -> list[str]:
 
 
 def _b64encode(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
+    # Fuzz round 26 (Task 464): absurd shapes leaked raw TypeError
+    # and an unbounded bytes value encoded unbounded; salt/hash
+    # segments are small by shape (decode caps at 8192 chars).
+    if not isinstance(raw, (bytes, bytearray)) or len(raw) > 6144:
+        raise ValueError("bad base64 segment")
+    return base64.b64encode(bytes(raw)).decode("ascii")
 
 
 def _b64decode(text: str) -> bytes:
@@ -586,7 +591,13 @@ def _b64decode(text: str) -> bytes:
     # or decoded unbounded; salt/hash segments are small by shape.
     if not isinstance(text, str) or len(text) > 8192:
         raise ValueError("bad base64 segment")
-    return base64.b64decode(text.encode("ascii"), validate=True)
+    try:
+        raw = text.encode("ascii")
+    except UnicodeEncodeError:
+        # Fuzz round 26: a surrogate/non-ASCII segment leaked
+        # UnicodeEncodeError instead of the typed refusal.
+        raise ValueError("bad base64 segment") from None
+    return base64.b64decode(raw, validate=True)
 
 
 def hash_password(password: str, *, n: int = SCRYPT_N, r: int = SCRYPT_R,
@@ -2338,6 +2349,10 @@ class AuthService:
         pending secret after mfa_max_attempts. Other sessions are
         revoked (enrolling MFA is exactly when a possibly-stolen
         second session must die); the caller's session survives.
+        Audit17 auth L1: the HTTP layer additionally revokes the
+        user's API keys on confirm (and on recovery-code
+        regeneration), so a key minted by that stolen session does
+        not outlive the upgrade.
 
         Audit3 L1: the pending secret expires after
         mfa_pending_ttl_seconds (checked here and in mfa_status; an
@@ -2906,7 +2921,23 @@ class AuthService:
                 if (not verified or snapshot is None or current is None
                         or not current["is_active"]
                         or current["password_hash"] != snapshot["password_hash"]):
-                    self._record_login_failure(email, ip, now)
+                    # Audit17 auth L3: a VERIFIED password on a
+                    # deactivated account (hash unchanged) is not a
+                    # guessing failure -- recording it let whoever
+                    # knows the password lock the account past
+                    # reactivation. Refuse generically, record
+                    # nothing, and clear nothing either (a refusal
+                    # must not launder earlier wrong guesses). Wrong
+                    # passwords, unknown/deleted accounts and stale
+                    # (changed-hash) proofs still count as before.
+                    verified_inactive = (
+                        verified and snapshot is not None
+                        and current is not None
+                        and not current["is_active"]
+                        and current["password_hash"]
+                        == snapshot["password_hash"])
+                    if not verified_inactive:
+                        self._record_login_failure(email, ip, now)
                     self._conn.commit()  # persist the failure record
                     raise InvalidCredentials()
                 self._clear_throttle(email, ip)

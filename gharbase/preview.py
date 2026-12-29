@@ -89,14 +89,18 @@ def _png(head: bytes) -> Optional[dict]:
             "interlaced": head[28] == 1}
 
 
-def _jpeg_orientation(head: bytes) -> Optional[int]:
-    """EXIF orientation only (1-8); nothing else is read from EXIF."""
-    if not isinstance(head, (bytes, bytearray)):
+def _jpeg_orientation(segment: bytes) -> Optional[int]:
+    """EXIF orientation only (1-8); nothing else is read from EXIF.
+
+    Audit17 data-L10: ``segment`` is one APP1 segment payload
+    (the caller walks JPEG segments); an Exif block planted in
+    a COM or other segment is not EXIF and is never read. The
+    old whole-head find() reported orientation from anywhere."""
+    if not isinstance(segment, (bytes, bytearray)):
         return None  # fuzz round 19
-    idx = head.find(b"Exif\x00\x00")
-    if idx < 0:
+    if not segment.startswith(b"Exif\x00\x00"):
         return None
-    tiff = head[idx + 6: idx + 6 + 512]
+    tiff = segment[6: 6 + 512]
     if len(tiff) < 8:
         return None
     if tiff[:2] == b"II":
@@ -131,9 +135,11 @@ def _jpeg(head: bytes) -> Optional[dict]:
         return None
     pos = 2
     progressive = False
+    result = None
+    orientation = None
     while pos + 4 <= len(head):
         if head[pos] != 0xFF:
-            return None
+            return result
         marker = head[pos + 1]
         if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
             pos += 2
@@ -142,15 +148,17 @@ def _jpeg(head: bytes) -> Optional[dict]:
             break
         length = struct.unpack(">H", head[pos + 2:pos + 4])[0]
         if length < 2 or pos + 2 + length > len(head) + 2:
-            # Segment runs past our head window; dimensions unknown.
-            if marker in (0xC0, 0xC1, 0xC2):
-                break
-            return None
+            # Segment runs past our head window; dimensions unknown
+            # unless a frame header already gave them.
+            break
+        seg = head[pos + 4: pos + 2 + length]
+        if marker == 0xE1 and orientation is None:
+            # Audit17 data-L10: EXIF lives in APP1 only.
+            orientation = _jpeg_orientation(seg)
         if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
                       0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
             if length < 8:
                 return None
-            seg = head[pos + 4: pos + 2 + length]
             height, width = struct.unpack(">HH", seg[1:5])
             dims = _dims(width, height)
             if dims is None:
@@ -160,12 +168,10 @@ def _jpeg(head: bytes) -> Optional[dict]:
                       "bit_depth": seg[0],
                       "components": seg[5] if len(seg) > 5 else None,
                       "progressive": progressive}
-            orientation = _jpeg_orientation(head)
-            if orientation is not None:
-                result["exif_orientation"] = orientation
-            return result
         pos += 2 + length
-    return None
+    if result is not None and orientation is not None:
+        result["exif_orientation"] = orientation
+    return result
 
 
 def _gif(head: bytes) -> Optional[dict]:
@@ -251,7 +257,8 @@ def _csv_preview(handle: BinaryIO, size: int) -> dict:
     base = _text_preview(handle, size)
     rows = []
     try:
-        reader = csv.reader(io.StringIO(base["text"]))
+        # Audit17 data-L7: CR-only CSV rows preview too.
+        reader = csv.reader(io.StringIO(base["text"], newline=""))
         for row in reader:
             rows.append([cell[:CSV_CELL_CHARS]
                          for cell in row[:CSV_PREVIEW_COLS]])
@@ -281,10 +288,32 @@ def _pdf_literal(raw: bytes) -> Optional[str]:
         if byte == 0x5C and i + 1 < len(raw):  # backslash escape
             nxt = raw[i + 1]
             mapping = {ord("n"): 10, ord("r"): 13, ord("t"): 9,
+                       ord("b"): 8, ord("f"): 12,
                        ord("("): 40, ord(")"): 41, ord("\\"): 92}
             if nxt in mapping:
                 out.append(mapping[nxt])
                 i += 2
+                continue
+            if 0x30 <= nxt <= 0x37:
+                # Audit17 data-L10: octal escape \ddd (1-3
+                # digits) is a standard PDF string spelling;
+                # the old code dropped the backslash and kept
+                # the digits (Hello\040World -> Hello040World).
+                j = i + 1
+                value = 0
+                while j < len(raw) and j < i + 4 \
+                        and 0x30 <= raw[j] <= 0x37:
+                    value = value * 8 + (raw[j] - 0x30)
+                    j += 1
+                out.append(value & 0xFF)
+                i = j
+                continue
+            if nxt in (0x0D, 0x0A):
+                # Line continuation: backslash + EOL vanishes.
+                i += 2
+                if nxt == 0x0D and i < len(raw) \
+                        and raw[i] == 0x0A:
+                    i += 1
                 continue
             i += 1
             continue
@@ -299,6 +328,87 @@ def _pdf_literal(raw: bytes) -> Optional[str]:
     return text or None
 
 
+# Audit17 data-L10: preview facts are dictionary data, never
+# stream data -- a /Title or /Count spelled inside a content
+# stream is page ink, not metadata, and first-match regexes
+# reported it as fact. Streams are stripped before every
+# metadata search, the trailer /Info object wins for
+# title/author and the /Root -> /Pages chain for the count
+# when they resolve inside the scan window, and a declared
+# count that could not be verified is labelled as such.
+_PDF_STREAM_RE = re.compile(
+    # Optional stream dictionary (one nesting level) goes too:
+    # its /Title is stream metadata, not document info.
+    rb"(?:<<(?:[^<>]|<<[^>]*>>){0,8192}>>\s*)?"
+    rb"(?<![A-Za-z])stream(?:\r\n|\n|\r|[ \t]).*?"
+    rb"(?:endstream|$)",
+    re.DOTALL)
+_PDF_REF_VALUE_RE = rb"\s+(\d{1,10})\s+(\d{1,5})\s+R(?![A-Za-z0-9])"
+
+
+def _pdf_object_body(data: bytes, num: bytes, gen: bytes):
+    """Body of indirect object ``num gen`` in the scan window
+    (bounded), or None. Last definition wins (incremental
+    updates append revised objects)."""
+    found = None
+    pattern = re.compile(
+        rb"(?:^|[^\d])" + num + rb"\s+" + gen + rb"\s+obj\b")
+    for match in pattern.finditer(data):
+        end = data.find(b"endobj", match.end(),
+                        match.end() + 65536)
+        found = data[match.end():end if end >= 0
+                     else match.end() + 65536]
+    return found
+
+
+def _pdf_objects_scope(data: bytes) -> bytes:
+    """Concatenated indirect-object bodies (stream-stripped
+    data in, bounded out). Page-count/MediaBox/page-object
+    searches run here, not over the whole window: a /Count
+    planted in a bare dict outside any object is not the
+    page tree (Audit17 data-L10)."""
+    parts = []
+    total = 0
+    pos = 0
+    for match in re.finditer(rb"(?:^|[^\d])\d{1,10}\s+\d{1,5}"
+                             rb"\s+obj\b", data):
+        if match.start() < pos:
+            continue  # inside the previous body
+        end = data.find(b"endobj", match.end())
+        body = data[match.end():end if end >= 0 else len(data)]
+        parts.append(body)
+        total += len(body)
+        pos = (end + 6) if end >= 0 else len(data)
+        if total > PDF_SCAN_CAP:
+            break
+    return b"\n".join(parts)
+
+
+def _pdf_trailer_ref(data: bytes, key: bytes):
+    """(num, gen) of the last /key reference (trailer wins)."""
+    refs = re.findall(rb"/" + key + _PDF_REF_VALUE_RE, data)
+    return refs[-1] if refs else None
+
+
+def _pdf_info_string(data: bytes, key: bytes):
+    """Title/Author value: literal or hex string (Audit17
+    data-L10: <FEFF...> UTF-16BE hex was not parsed at all)."""
+    found = re.search(
+        rb"/" + key + rb"\s*(?:\(((?:\\.|[^()\\]){0,400})\)"
+        rb"|<([0-9A-Fa-f\s]{0,800})>)", data)
+    if not found:
+        return None
+    if found.group(1) is not None:
+        return _pdf_literal(found.group(1))
+    digits = re.sub(rb"\s", b"", found.group(2))
+    if len(digits) % 2:
+        digits += b"0"
+    try:
+        return _pdf_literal(bytes.fromhex(digits.decode("ascii")))
+    except ValueError:
+        return None
+
+
 def _pdf_preview(handle: BinaryIO, size: int) -> dict:
     # Fuzz round 23: an absurd size (str/None/bool/NaN/negative)
     # or handle crashed raw TypeError/AttributeError; preview
@@ -308,8 +418,25 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
             or not callable(getattr(handle, "seek", None)) \
             or not callable(getattr(handle, "read", None)):
         raise ValueError("pdf preview input sahi nahi hai")
+    try:
+        return _pdf_preview_read(handle, size)
+    except (OSError, ValueError):
+        # Audit17 data-L14: a closed/unreadable handle previews
+        # as honestly unavailable, like the text branch, never
+        # a raw "I/O operation on closed file" crash.
+        return {"format": "pdf", "preview_available": False,
+                "pdf_version": None, "page_count": None,
+                "page_count_note": "pdf could not be read; "
+                                   "count not guessed",
+                "first_page": None, "encrypted": False,
+                "note": "pdf preview could not be read"}
+
+
+def _pdf_preview_read(handle: BinaryIO, size: int) -> dict:
     handle.seek(0)
     head = handle.read(1024)
+    if not isinstance(head, (bytes, bytearray)):
+        raise ValueError("pdf preview input sahi nahi hai")
     version = None
     match = re.match(rb"%PDF-(\d{1,4}\.\d{1,4})", head)
     if match:
@@ -325,10 +452,18 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
         half = window // 2
         head_part = handle.read(half)
         handle.seek(size - half)
-        data = head_part + b"\n" + handle.read(half)
-    page_objects = len(_PDF_PAGE_RE.findall(data))
+        tail_part = handle.read(half)
+        if not isinstance(head_part, (bytes, bytearray)) \
+                or not isinstance(tail_part, (bytes, bytearray)):
+            raise ValueError("pdf preview input sahi nahi hai")
+        data = bytes(head_part) + b"\n" + bytes(tail_part)
+    if not isinstance(data, (bytes, bytearray)):
+        raise ValueError("pdf preview input sahi nahi hai")
+    data = _PDF_STREAM_RE.sub(b" ", bytes(data))
+    objects = _pdf_objects_scope(data)
+    page_objects = len(_PDF_PAGE_RE.findall(objects))
     declared = None
-    count_match = _PDF_COUNT_RE.search(data)
+    count_match = _PDF_COUNT_RE.search(objects)
     if count_match and len(count_match.group(1)) <= 6:
         # Audit6 L2: cap digit length before int() -- a crafted
         # /Count with >4,300 digits raised ValueError (500 shape)
@@ -336,9 +471,34 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
         value = int(count_match.group(1))
         if 0 < value <= 100_000:
             declared = value
-    page_count = declared or (page_objects or None)
+    # Audit17 data-L10: /Root -> /Pages -> /Count is the page
+    # tree's own count; a nested Pages node's declared count
+    # (or a planted one) does not override it.
+    verified = None
+    root_ref = _pdf_trailer_ref(data, b"Root")
+    if root_ref is not None:
+        catalog = _pdf_object_body(data, *root_ref)
+        if catalog is not None:
+            pages_ref = _pdf_trailer_ref(catalog, b"Pages")
+            pages = (_pdf_object_body(data, *pages_ref)
+                     if pages_ref is not None else None)
+            if pages is not None:
+                count = re.search(rb"/Count\s+(\d{1,6})"
+                                  rb"(?![\d])", pages)
+                if count and 0 < int(count.group(1)) <= 100_000:
+                    verified = int(count.group(1))
+    page_count = verified or declared or (page_objects or None)
+    if page_count is None:
+        page_count_note = ("page objects are compressed or "
+                           "unreadable; count not guessed")
+    elif verified is None and declared is not None \
+            and page_count == declared:
+        page_count_note = ("declared page count, not verified "
+                           "against the page tree")
+    else:
+        page_count_note = None
     first_page = None
-    box = _PDF_MEDIABOX_RE.search(data)
+    box = _PDF_MEDIABOX_RE.search(objects)
     if box:
         try:
             x0, y0, x1, y1 = (float(v) for v in box.groups())
@@ -352,20 +512,27 @@ def _pdf_preview(handle: BinaryIO, size: int) -> dict:
                 }
         except (ValueError, OverflowError):
             first_page = None
+    # Audit17 data-L10: the trailer /Info object is the
+    # document-info dictionary; when it resolves in the
+    # window, title/author come from there only, never from
+    # an earlier planted dict. Unresolvable (compressed xref)
+    # falls back to the stream-stripped first match.
+    info_scope = data
+    info_ref = _pdf_trailer_ref(data, b"Info")
+    if info_ref is not None:
+        info_body = _pdf_object_body(data, *info_ref)
+        if info_body is not None:
+            info_scope = info_body
     info = {}
     for key in (b"Title", b"Author"):
-        found = re.search(rb"/" + key + rb"\s*\(([^)]{0,400})\)", data)
-        if found:
-            value = _pdf_literal(found.group(1))
-            if value:
-                info[key.decode("ascii").lower()] = value
+        value = _pdf_info_string(info_scope, key)
+        if value:
+            info[key.decode("ascii").lower()] = value
     return {
         "format": "pdf",
         "pdf_version": version,
         "page_count": page_count,
-        "page_count_note": None if page_count else
-            "page objects are compressed or unreadable; "
-            "count not guessed",
+        "page_count_note": page_count_note,
         "first_page": first_page,
         "encrypted": b"/Encrypt" in data,
         **info,
@@ -465,9 +632,16 @@ def preview_metadata(record, handle: BinaryIO) -> dict:
         "created_at": _safe_text(getattr(record, "created_at", ""), 64),
     }
     if ext in _IMAGE_EXTS:
-        handle.seek(0)
-        head = handle.read(HEAD_BYTES)
-        parsed = _IMAGE_PARSERS[ext](head)
+        try:
+            handle.seek(0)
+            head = handle.read(HEAD_BYTES)
+        except Exception:
+            # Audit17 data-L14: closed/unreadable handle, as
+            # the text branch already handled.
+            head = b""
+        if not isinstance(head, (bytes, bytearray)):
+            head = b""
+        parsed = _IMAGE_PARSERS[ext](bytes(head))
         if parsed is None:
             return {**base, "preview_available": False,
                     "kind": "image",

@@ -613,8 +613,12 @@ class ApiKeyService:
         M1); members must pick a finite TTL of at most 365 days and a
         rate of at most 600/minute, and may hold at most 10 active keys.
         ``expires_at`` (epoch seconds) is an alternative to ``ttl_seconds``.
-        ``_replacing_key_id`` is internal (rotation): that key is about
-        to be revoked, so it does not count against the active cap.
+        ``_replacing_key_id`` is internal (rotation): it is honoured
+        only when that key belongs to the owner and is ALREADY revoked
+        (rotate_key claims/revokes first). Audit17 auth L2: naming a
+        live key here used to exclude it from the active-key cap
+        without revoking it, minting cap+1 live keys; a live, foreign
+        or unknown id is now a typed refusal, never a cap exclusion.
         Audit12 L7: scope PRESERVATION on rotation lives only in
         _create_key, reachable solely from rotate_key after it has
         verified the old key is live, visible to the actor, and being
@@ -642,6 +646,11 @@ class ApiKeyService:
         # (public create_key delegates here, so both paths are covered).
         if not isinstance(actor, Actor):
             raise ValidationError("actor sahi nahi hai")
+        # Audit17 auth L2: absurd replacing id is a typed refusal,
+        # never a silent cap-count comparison against a non-id.
+        if _replacing_key_id is not None and not isinstance(
+                _replacing_key_id, str):
+            raise ValidationError("replacing key id sahi nahi hai")
         if not isinstance(name, str) or not name.strip():
             raise ValidationError("name must be a non-empty string")
         name = name.strip()
@@ -760,10 +769,28 @@ class ApiKeyService:
                     if _owner_row is None or not _owner_row[0]:
                         raise ValidationError(
                             "owner_id must be an existing active user")
+                # Audit17 auth L2: honour _replacing_key_id only for
+                # the owner's own ALREADY-revoked key (rotate_key
+                # claims/revokes before minting, inside this same
+                # BEGIN IMMEDIATE discipline). A live, expired-only,
+                # foreign or unknown id is refused typed -- naming a
+                # live key must not exclude it from the cap below
+                # while it stays usable (cap+1 bypass).
+                if _replacing_key_id is not None:
+                    _replaced = self._conn.execute(
+                        "SELECT owner_id, revoked_at FROM api_keys"
+                        " WHERE id = ?", (_replacing_key_id,)).fetchone()
+                    if (_replaced is None
+                            or _replaced[0] != owner
+                            or _replaced[1] is None):
+                        raise ValidationError(
+                            "replacing key must be your own already-"
+                            "revoked key (purani key pehle band karo)")
                 # Per-owner active-key cap, counted under the lock so a
                 # concurrent burst cannot race past it. Revoked/expired
                 # keys do not count; the key being rotated away does not
-                # count either.
+                # count either (it is revoked already, so the id
+                # exclusion is belt-and-braces, never a live exclusion).
                 cap = (ADMIN_MAX_ACTIVE_KEYS if actor.is_admin
                        else MEMBER_MAX_ACTIVE_KEYS)
                 active = self._conn.execute(

@@ -102,7 +102,16 @@ class PIIBlocked(BooksError):
 # --------------------------------------------------------------------------
 
 def _redact(value: str) -> str:
+    # Fuzz round 26 (Task 464): absurd values leaked raw
+    # TypeError from len(); a redaction helper must never crash
+    # (or echo) on the shape it is hiding.
+    if not isinstance(value, str):
+        return "***(0 chars)"
     head = value[:4] if len(value) > 8 else ""
+    try:
+        head.encode("utf-8")
+    except UnicodeEncodeError:
+        head = ""
     return f"{head}***({len(value)} chars)"
 
 
@@ -183,6 +192,17 @@ def canonical_counterparty(counterparty: str) -> str:
     """'User #01' and 'User #1' are the same user (audit2 M12)."""
     if not isinstance(counterparty, str):
         raise BooksError("counterparty must be text")
+    # Fuzz round 26: empty/multi-line/huge counterparty passed
+    # canonicalisation verbatim; field validation caps it at
+    # one line <=60 chars, judge the same shape here. The
+    # User #<digits> shape stays exempt from the length cap so
+    # an absurd digit run still canonicalises encodably
+    # (round 7) instead of reaching int() or the Markdown.
+    if not counterparty.strip() or "\n" in counterparty or (
+            len(counterparty) > 60
+            and not re.match(r"^(Customer|Donor|User) #\d+$",
+                             counterparty)):
+        raise BooksError("counterparty must be one line, <= 60 chars")
     # Fuzz round 7: an absurd digit run must not reach int() (4300-digit
     # limit) and a surrogate must not pass into generated Markdown.
     counterparty = counterparty.encode(

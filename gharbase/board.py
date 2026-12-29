@@ -341,6 +341,17 @@ _SECRET_SHAPES = [
 _FIXTURE_PHONES = {"9000000001", "9000000002", "9000000011", "9000000012",
                    "9000000013", "9000000021", "9000000022",
                    "9000000031", "9000000032", "9876543210"}
+# Audit17 platform L1: the fixture-phone exemption applies ONLY to
+# the digit-only PII shapes (india-aadhaar / india-mobile / the
+# board-only long-digit run, by position in _SECRET_SHAPES above)
+# and the example-domain exemption ONLY to the email shape, exactly
+# as tools/scanner.py scopes its allowlist. Before this, any shape
+# whose match contained only fixture digits was skipped, so a
+# credential or connection string built around a fixture phone
+# entered the public ledger. If shapes are inserted above, these
+# positions move with them (pinned by the Task 463 tests).
+_FIXTURE_PHONE_SHAPE_INDEXES = frozenset({39, 40, 43})
+_EXAMPLE_EMAIL_SHAPE_INDEX = 42
 
 
 _MAX_ENTRY_DEPTH = 32
@@ -751,29 +762,95 @@ def _any_shape_matches(text: str) -> bool:
         if _shape_may_match(index, text, lowered, has_digit))
 
 
+# Audit17 platform L2: a key encoded twice (base64 of base64)
+# passed both board and scanner -- percent/entity decoding already
+# recursed, base64 did not. One bounded second decode pass over
+# printable first-level output: contiguous tokens plus the
+# wrapped/grouped segment pass, deduped and count-capped so a
+# crafted text cannot multiply scan work. Mirror in
+# tools/scanner.py (_second_level_plains); keep the bounds equal.
+_SECOND_LEVEL_MAX_PLAINS = 128
+_SECOND_LEVEL_MAX_CHARS = 8192
+
+
+def _printable_text(text: str) -> bool:
+    """Printable ASCII plus whitespace: a wrapped encoding decoded
+    one level contains newlines, which str.isprintable rejects,
+    and that must not skip the second decode pass (Audit17 L2)."""
+    return isinstance(text, str) and text.translate(
+        {9: None, 10: None, 13: None}).isprintable()
+
+
+def _second_level_plains(plain: str):
+    if not isinstance(plain, str) or len(plain) < 24:
+        return
+    seen: set[str] = set()
+    yielded = 0
+    for m in _B64_TOKEN_RE.finditer(plain):
+        token = m.group(0)
+        if len(token) % 4 == 1:
+            continue
+        try:
+            decoded = base64.b64decode(
+                token + "=" * (-len(token) % 4),
+                validate=True).decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            continue
+        if _printable_text(decoded) and decoded not in seen:
+            seen.add(decoded)
+            yielded += 1
+            yield decoded
+            if yielded >= _SECOND_LEVEL_MAX_PLAINS:
+                return
+    if len(plain) <= _SECOND_LEVEL_MAX_CHARS:
+        for _kind, decoded in _encoded_plain_segments(plain):
+            if decoded not in seen:
+                seen.add(decoded)
+                yielded += 1
+                yield decoded
+                if yielded >= _SECOND_LEVEL_MAX_PLAINS:
+                    return
+
+
 def _scan_shapes(text: str, filename: str, where: str) -> None:
     lowered, has_digit = _scan_context(text)
     for index, shape in enumerate(_SECRET_SHAPES):
         if not _shape_may_match(index, text, lowered, has_digit):
             continue
         for m in shape.finditer(text):
-            digits = re.sub(r"\D", "", m.group(0))
-            if len(digits) == 12 and digits.startswith("91"):
-                digits = digits[2:]
-            if len(digits) == 11 and digits.startswith("0"):
-                digits = digits[1:]
-            if digits in _FIXTURE_PHONES:
-                continue
-            if m.group(0).rsplit("@", 1)[-1].lower() in (
-                    "example.com", "example.org", "example.net",
-                    "example.in", "example.invalid"):
+            # Audit17 platform L1: exemptions are shape-scoped (see
+            # _FIXTURE_PHONE_SHAPE_INDEXES). A credential/connection
+            # match that merely contains a fixture phone, or ends
+            # in an example domain, blocks like any other secret.
+            if index in _FIXTURE_PHONE_SHAPE_INDEXES:
+                digits = re.sub(r"\D", "", m.group(0))
+                if len(digits) == 12 and digits.startswith("91"):
+                    digits = digits[2:]
+                if len(digits) == 11 and digits.startswith("0"):
+                    digits = digits[1:]
+                if digits in _FIXTURE_PHONES and all(
+                        c.isdigit() or c in " +-.()" for c in m.group(0)):
+                    continue
+            if index == _EXAMPLE_EMAIL_SHAPE_INDEX \
+                    and m.group(0).rsplit("@", 1)[-1].lower() in (
+                        "example.com", "example.org", "example.net",
+                        "example.in", "example.invalid"):
                 continue
             raise _corrupt(
                 filename,
                 f"{where}: entry text matches a secret/PII "
                 "shape the tooling scanner blocks")
-    # Base64 of a key shape, one level (Audit8 M7). Task 427:
-    # tokens are >=24 chars, so shorter texts cannot match.
+    # Base64 of a key shape (Audit8 M7), plus one bounded second
+    # decode level (Audit17 L2). Task 427: tokens are >=24 chars,
+    # so shorter texts cannot match.
+    def _encoded_hit(plain: str) -> bool:
+        if plain == text:
+            return False
+        if _any_shape_matches(plain):
+            return True
+        return any(decoded != text and _any_shape_matches(decoded)
+                   for decoded in _second_level_plains(plain))
+
     for m in _B64_TOKEN_RE.finditer(text) if len(text) >= 24 else ():
         token = m.group(0)
         if len(token) % 4 == 1:
@@ -784,17 +861,16 @@ def _scan_shapes(text: str, filename: str, where: str) -> None:
                 validate=True).decode("ascii")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             continue
-        if plain.isprintable() and plain != text:
-            if _any_shape_matches(plain):
-                raise _corrupt(
-                    filename,
-                    f"{where}: entry text matches a secret/PII "
-                    "shape the tooling scanner blocks")
+        if _printable_text(plain) and _encoded_hit(plain):
+            raise _corrupt(
+                filename,
+                f"{where}: entry text matches a secret/PII "
+                "shape the tooling scanner blocks")
     # Audit10 platform M3 + Audit11 platform M1 + Audit13 L1:
     # wrapped/grouped base64, base32 and hex of a key shape -- mirror of the scanner
     # pass, same printable-segment + shape gate.
     for _kind, plain in _encoded_plain_segments(text):
-        if plain != text and _any_shape_matches(plain):
+        if _encoded_hit(plain):
             raise _corrupt(
                 filename,
                 f"{where}: entry text matches a secret/PII "
@@ -826,15 +902,40 @@ def _scan_normalised_cached(text: str, filename: str,
             _SCAN_OK_CACHE.add(text)
 
 
+# Audit17 platform L3: per-text 1024-char cap was bypassed by
+# splitting text into list items -- a list-typed field was
+# concatenation-scanned (three orders) at ~25.9s for 128k items
+# before the schema type refusal. Total budget per entry, checked
+# while collecting and BEFORE any shape scan: a real ledger/books
+# entry is <=26 texts / <=672 chars (measured on the shipped
+# files) and the schema caps sum under 4096 chars, so these bounds
+# refuse only shapes the schema would refuse anyway, cheaply.
+_MAX_ENTRY_TEXTS = 256
+_MAX_ENTRY_TEXT_CHARS = 8192
+_MAX_ENTRY_NODES = 1024
+
+
 def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
+    if not isinstance(entry, dict) or len(entry) > _MAX_ENTRY_TEXTS:
+        raise _corrupt(
+            filename, f"{where}: entry has too many fields")
+    nodes = [0]
+
     def walk(value, filename=filename, where=where):
         # Audit7 L6: recursive walk let a 5000-deep nested value
         # raise raw RecursionError out of the "never raises" board
         # path (500 instead of unavailable/503). Iterative stack +
         # depth cap: too-deep is corrupt, like any other bad shape.
+        # Audit17 L3: node/container budget too, so an all-empty
+        # nested structure cannot expand the stack without bound.
         stack = [(value, 0)]
         while stack:
             item, depth = stack.pop()
+            nodes[0] += 1
+            if nodes[0] > _MAX_ENTRY_NODES:
+                raise _corrupt(
+                    filename,
+                    f"{where}: entry value has too many parts")
             if depth > _MAX_ENTRY_DEPTH:
                 raise _corrupt(
                     filename,
@@ -842,28 +943,54 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
             if isinstance(item, str):
                 yield item
             elif isinstance(item, dict):
+                if len(item) > _MAX_ENTRY_NODES:
+                    raise _corrupt(
+                        filename,
+                        f"{where}: entry value has too many parts")
                 stack.extend((v, depth + 1) for v in item.values())
                 # Keys are published surface too (Audit4 board L2).
                 stack.extend((k, depth + 1) for k in item.keys()
                              if isinstance(k, str))
             elif isinstance(item, list):
+                if len(item) > _MAX_ENTRY_NODES:
+                    raise _corrupt(
+                        filename,
+                        f"{where}: entry value has too many parts")
                 stack.extend((v, depth + 1) for v in item)
-    all_texts: list[str] = []
+
+    # Collect first, scan second: the total budget refusal must
+    # land before any shape work (Audit17 L3).
+    per_key: list[tuple[object, list[str], list[str]]] = []
+    total_texts = 0
+    total_chars = 0
     for key, value in entry.items():
         # Audit4 board L2: scan KEYS too -- a secret-shaped key name
         # is published surface exactly like a value. (The allowlist
         # refuses unknown keys anyway; this keeps the scanner honest
         # if the schema ever grows.) Keys are never echoed.
-        texts = [key] if isinstance(key, str) else []
-        if key not in ("hash", "prev_hash", "artifact_sha256"):
-            texts += list(walk(value))
-        for text in texts:
+        key_texts = [key] if isinstance(key, str) else []
+        value_texts = [] if key in (
+            "hash", "prev_hash", "artifact_sha256") \
+            else list(walk(value))
+        for text in key_texts + value_texts:
             # Audit4 M6: cap before scanning so a crafted entry cannot
             # make the secret shapes grind (ReDoS) under the board lock.
             if len(text) > 1024:
                 raise _corrupt(
                     filename,
                     f"{where}: entry text field exceeds 1024 chars")
+            total_texts += 1
+            total_chars += len(text)
+            if total_texts > _MAX_ENTRY_TEXTS \
+                    or total_chars > _MAX_ENTRY_TEXT_CHARS:
+                raise _corrupt(
+                    filename,
+                    f"{where}: entry text exceeds the per-entry "
+                    "scan budget")
+        per_key.append((key, key_texts, value_texts))
+    all_texts: list[str] = []
+    for _key, key_texts, value_texts in per_key:
+        for text in key_texts + value_texts:
             all_texts.append(text)
             _scan_normalised_cached(_board_normalize(text),
                                     filename, where)
@@ -873,14 +1000,12 @@ def _scan_entry_text(entry: dict, filename: str, where: str) -> None:
     _scan_normalised_cached(_board_normalize("".join(all_texts)),
                             filename, where)
     _scan_normalised_cached(_board_normalize("".join(
-        t for k, v in entry.items()
-        if k not in ("hash", "prev_hash", "artifact_sha256")
-        for t in walk(v))), filename, where)
+        t for _k, _kt, value_texts in per_key
+        for t in value_texts)), filename, where)
     by_key = []
-    for key in sorted(entry, key=str):
-        if key in ("hash", "prev_hash", "artifact_sha256"):
-            continue
-        by_key.extend(walk(entry[key]))
+    for _key, _kt, value_texts in sorted(
+            per_key, key=lambda row: str(row[0])):
+        by_key.extend(value_texts)
     _scan_normalised_cached(_board_normalize("".join(by_key)),
                             filename, where)
 

@@ -824,6 +824,34 @@ class EmailOtpService:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # Audit17 auth L4: commit-order guard. If a NEWER
+                # reservation (higher row id -- ids are allocated in
+                # reservation order while our pending row exists) has
+                # already committed a code for this purpose+email,
+                # this slow first send must not supersede it: the
+                # newest-requested code is the one the user holds.
+                # Drop our pending row and report the same honest
+                # failure as a purged reservation. Used-or-not does
+                # not matter (fail closed: a stale code never becomes
+                # live after a newer one was issued); only expiry
+                # ends the guard. A newer PENDING reservation does
+                # not block us -- it supersedes us when it commits,
+                # preserving order.
+                newer_committed = self._conn.execute(
+                    "SELECT 1 FROM otp_codes WHERE purpose=?"
+                    " AND email=? AND pending=0"
+                    " AND id>? AND expires_at>? LIMIT 1",
+                    (purpose, email, pending_id, commit_now)).fetchone()
+                if newer_committed is not None:
+                    self._conn.execute(
+                        "DELETE FROM otp_codes WHERE id=? AND pending=1"
+                        " AND code_hash=? AND created_at=?",
+                        (pending_id, code_hash, now))
+                    self._conn.commit()
+                    self._audit("otp.issued", "failure", purpose)
+                    raise EmailError(
+                        "OTP bhejne me bahut der lagi; code ab kaam "
+                        "nahi karega. Naya code maango.")
                 # Audit6 L7: claim OUR pending row first, exactly.
                 # If a concurrent issue purged it (send took >120 s)
                 # or the rowid was reused, this matches nothing:

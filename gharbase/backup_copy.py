@@ -110,6 +110,20 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
             "Backup file aur dusre folder ka raasta sahi nahi hai. "
             "Kuch copy nahi hua.",
             "Source and destination must be text paths.")
+    # Audit17 platform L8: an empty or '.'-only destination is
+    # Path('.') -- the CWD -- so the "second copy" landed in the
+    # current folder and retention deleted pattern files there.
+    # Refuse typed, for source and destination alike, before
+    # anything is read, created or pruned.
+    for _raw, _what_hi, _what_en in (
+            (os.fspath(source), "Backup file", "Source"),
+            (os.fspath(dest_dir), "Dusra folder", "Destination")):
+        if not _raw.strip() or _raw.strip() in (".", "./"):
+            raise BackupCopyError(
+                f"{_what_hi} ka raasta khaali hai — asal folder "
+                "ka poora raasta dijiye. Kuch copy nahi hua.",
+                f"{_what_en} path is empty or '.'; name a real "
+                "folder. Nothing was copied.")
     if _symlink_component(src, include_self=False) is not None:
         raise BackupCopyError(
             "Backup file ke raaste mein ek link (symlink) folder hai "
@@ -146,6 +160,19 @@ def copy_backup(source: str | Path, dest_dir: str | Path,
             "दूसरा folder एक link (symlink) है — असली folder का "
             "रास्ता दीजिए ताकि copy वहीं जाए जहाँ आप समझते हैं।",
             "Destination folder is a symlink; refusing.")
+    # Audit17 L8: the same CWD destination spelled any other way
+    # (absolute CWD, sub/..) is refused too -- retention must
+    # never delete pattern files in the working folder.
+    try:
+        if dest.resolve() == Path.cwd().resolve():
+            raise BackupCopyError(
+                "Dusra folder wahi hai jahan program chal raha "
+                "hai — USB ya dusri disk ka folder chuniye. "
+                "Kuch copy nahi hua.",
+                "Destination is the current working folder; "
+                "choose a real second folder.")
+    except OSError:
+        pass  # mkdir below surfaces any real path problem typed
     try:
         dest.mkdir(parents=True, exist_ok=True)
     except OSError as exc:

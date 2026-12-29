@@ -165,6 +165,32 @@ def validate_bind(config: Config, *, has_strong_admin: bool = False) -> None:
             "auth admin with a strong password exists.")
 
 
+def _validate_data_dir(value) -> Path:
+    """Audit17 platform L9: empty data_dir silently meant the
+    CWD (secret config written there, CWD chmodded 0700) and a
+    symlinked data_dir was followed (target chmodded 0700) while
+    a symlinked config FILE was refused. One validator for load
+    and save: text/Path only, never empty/'.'-only, never a
+    symlink final component. Parent components may be links
+    (system temp dirs commonly are); the data dir itself may not."""
+    if isinstance(value, str):
+        if not value.strip() or value.strip() in (".", "./"):
+            raise ConfigError(
+                "Data dir khaali hai — asal folder ka raasta do. "
+                "/ data_dir is empty; name a real folder.")
+        value = Path(value)
+    if not isinstance(value, Path) \
+            or str(value) in ("", ".") \
+            or len(str(value)) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in str(value)):
+        raise ConfigError("Data dir galat hai / invalid data_dir")
+    if value.is_symlink():
+        raise ConfigError(
+            "Data dir ek link (symlink) hai — asli folder ka "
+            "raasta do. / data_dir is a symlink; refusing.")
+    return value
+
+
 def save_config(config: Config) -> None:
     """Atomic write, mode 0600, data dir 0700."""
     # Fuzz round 23: save_config never validated shape -- a str/int
@@ -175,14 +201,7 @@ def save_config(config: Config) -> None:
     # stays load_or_create's regeneration concern, not save's.
     if not isinstance(config, Config):
         raise ConfigError("Config galat hai / invalid config")
-    if isinstance(config.data_dir, str) and config.data_dir:
-        config.data_dir = Path(config.data_dir)
-    if not isinstance(config.data_dir, Path) \
-            or not str(config.data_dir) \
-            or len(str(config.data_dir)) > 4096 \
-            or any(0xD800 <= ord(c) <= 0xDFFF
-                   for c in str(config.data_dir)):
-        raise ConfigError("Data dir galat hai / invalid data_dir")
+    config.data_dir = _validate_data_dir(config.data_dir)
     if not isinstance(config.secret, str) \
             or len(config.secret) > 4096 \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in config.secret):
@@ -191,7 +210,16 @@ def save_config(config: Config) -> None:
             or len(config.host) > 253 \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in config.host):
         raise ConfigError("Host galat hai / invalid host")
-    config.data_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # Audit17 L9: data_dir naming an existing file (or under
+        # one) raised raw OSError at startup.
+        raise ConfigError(
+            "Data dir nahi ban paya / cannot create data_dir: "
+            f"{exc}") from exc
+    if config.data_dir.is_symlink() or not config.data_dir.is_dir():
+        raise ConfigError("Data dir galat hai / invalid data_dir")
     try:
         os.chmod(config.data_dir, 0o700)
     except OSError:
@@ -236,7 +264,10 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
     """Load config.json if present (tightening permissions), else create it
     with a freshly generated secret. Corrupt config is an error, never a
     silent overwrite. The secret is never returned in any message/log."""
-    data_dir = Path(data_dir)
+    # Audit17 platform L9: empty/dot data_dir (CWD), a symlinked
+    # data_dir, and non-path shapes refuse typed before anything
+    # is read, written or chmodded.
+    data_dir = _validate_data_dir(data_dir)
     path = data_dir / CONFIG_FILENAME
     if path.is_symlink():
         # Audit7 L3: never read the server secret through a link a
@@ -250,8 +281,22 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
             # Audit10 platform L3: bounded read (64 KiB cap) and
             # duplicate keys refuse as corrupt -- last-wins silently
             # picked a duplicated host/secret instead of refusing.
-            with open(path, "rb") as fh:
-                raw_bytes = fh.read(MAX_CONFIG_BYTES + 1)
+            # Audit17 platform L9: O_NONBLOCK + fstat regular-file
+            # check -- a FIFO planted as config.json blocked the
+            # plain open() forever at startup; a device/directory
+            # shape refuses typed instead of being read.
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                         | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError(
+                        "config file is not a regular file")
+                with os.fdopen(fd, "rb") as fh:
+                    fd = None
+                    raw_bytes = fh.read(MAX_CONFIG_BYTES + 1)
+            finally:
+                if fd is not None:
+                    os.close(fd)
             if len(raw_bytes) > MAX_CONFIG_BYTES:
                 raise ValueError(
                     f"config file too large (> {MAX_CONFIG_BYTES} bytes)")
@@ -424,14 +469,7 @@ def _validate_config_values(config: Config) -> None:
     # no value echo.
     if not isinstance(config, Config):
         raise ConfigError("Config galat hai / invalid config")
-    if isinstance(config.data_dir, str) and config.data_dir:
-        config.data_dir = Path(config.data_dir)
-    if not isinstance(config.data_dir, Path) \
-            or not str(config.data_dir) \
-            or len(str(config.data_dir)) > 4096 \
-            or any(0xD800 <= ord(c) <= 0xDFFF
-                   for c in str(config.data_dir)):
-        raise ConfigError("Data dir galat hai / invalid data_dir")
+    config.data_dir = _validate_data_dir(config.data_dir)
     if not isinstance(config.debug, bool) \
             or _secret_is_weak(config.secret):
         raise ConfigError(

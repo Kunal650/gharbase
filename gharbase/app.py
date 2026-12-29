@@ -4024,6 +4024,27 @@ def _make_handler(app: GharBaseApp):
                                 user["id"], body.get("code", ""),
                                 password=body.get("password", ""),
                                 keep_session_token=token)
+                            # Audit17 auth L1: confirm evicts other
+                            # sessions, but a key minted by a stolen
+                            # session (no step-up at mint, up to 365
+                            # days) survived the security upgrade and
+                            # bypassed MFA indefinitely. Keys are
+                            # credentials too (password-change /
+                            # admin-reset precedent): revoke them all
+                            # in the same _write_lock hold, so no mint
+                            # can slip between confirm and revocation.
+                            # A failed confirm above revokes nothing.
+                            keys_revoked = app.api_keys.revoke_all_for_owner(
+                                str(user["id"]),
+                                actor=KeyActor(
+                                    user_id=str(user["id"]),
+                                    is_admin=user["role"] == "admin"))
+                            confirmed["api_keys_revoked"] = keys_revoked
+                            if keys_revoked:
+                                confirmed["warning_hinglish"] += (
+                                    " Aapki purani saari API keys bhi "
+                                    "band ho gayi hain -- nayi key "
+                                    "chahiye to dobara banao.")
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4038,7 +4059,9 @@ def _make_handler(app: GharBaseApp):
                                     "success",
                                     target=f"user:{user['id']}",
                                     details={"other_sessions_revoked":
-                                             True})
+                                             True,
+                                             "api_keys_revoked":
+                                             keys_revoked})
                     return self._ok(200, confirmed, started)
                 if rest == ["auth", "mfa", "disable"] and method == "POST":
                     user, token = self._require_user()
@@ -4092,6 +4115,17 @@ def _make_handler(app: GharBaseApp):
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
                                 keep_session_token=token)
+                            # Audit17 auth L1 (same question):
+                            # regeneration is an eviction act (codes
+                            # may have leaked; Audit12 L3 evicts other
+                            # sessions), so API keys minted by a
+                            # possibly-stolen session die too, in the
+                            # same _write_lock hold.
+                            keys_revoked = app.api_keys.revoke_all_for_owner(
+                                str(user["id"]),
+                                actor=KeyActor(
+                                    user_id=str(user["id"]),
+                                    is_admin=user["role"] == "admin"))
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4106,13 +4140,19 @@ def _make_handler(app: GharBaseApp):
                         user["email"], "auth.mfa_recovery_regenerate",
                         "success", target=f"user:{user['id']}",
                         details={"old_codes_revoked": True,
-                                 "other_sessions_revoked": True})
+                                 "other_sessions_revoked": True,
+                                 "api_keys_revoked": keys_revoked})
                     return self._ok(200, {
                         "recovery_codes": codes,
+                        "api_keys_revoked": keys_revoked,
                         "warning_hinglish": (
                             "Purane saare recovery codes band ho gaye. "
                             "Ye naye codes sirf ek baar dikh rahe hain "
-                            "-- kagaz par likhkar surakshit rakho."),
+                            "-- kagaz par likhkar surakshit rakho."
+                            + (" Aapki purani saari API keys bhi band "
+                               "ho gayi hain -- nayi key chahiye to "
+                               "dobara banao."
+                               if keys_revoked else "")),
                     }, started)
                 if len(rest) == 4 and rest[:2] == ["auth", "users"] \
                         and rest[3] == "reset-mfa" and method == "POST":

@@ -41,6 +41,7 @@ import io
 import json
 import math
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -293,7 +294,9 @@ def _first_logical_record(text: str) -> str:
                      "Header text hona chahiye.",
                      "Header text hona chahiye.")
     offset = 0
-    for line in io.StringIO(text):
+    # Audit17 data-L7: newline='' so CR-only files split into
+    # physical lines here exactly as the reader below sees them.
+    for line in io.StringIO(text, newline=""):
         if line.strip():
             end, _ = _scan_header_record(text, offset)
             return text[offset:end]
@@ -362,7 +365,11 @@ def _validate_headers(headers: list[str]) -> None:
             "ka naam likho.")
     seen: dict[str, str] = {}
     for header in headers:
-        key = header.casefold()
+        # Audit17 data-L8: canonically identical headers (NFC
+        # café vs NFD cafe+combining acute) are one header --
+        # table text storage NFC-normalises, so accepting both
+        # silently dropped one column from the mapping.
+        key = unicodedata.normalize("NFC", header).casefold()
         if key in seen:
             raise _fatal(
                 "csv_bad_header",
@@ -451,8 +458,14 @@ def parse_csv_bytes(data: bytes) -> dict:
     leading_empty = 0
     data_rows = 0
     try:
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter,
-                            strict=True)
+        # Audit17 data-L7: newline='' -- the csv module handles
+        # CR, LF and CRLF row endings itself; the default
+        # StringIO newline='\n' rejected CR-only files (older
+        # Mac/Excel exports the upload jail accepts) with a
+        # misleading unclosed-quotes error. reader.line_num
+        # counts physical lines under every ending.
+        reader = csv.reader(io.StringIO(text, newline=""),
+                            delimiter=delimiter, strict=True)
         previous_end = 0
         while True:
             index = previous_end + 1
@@ -552,7 +565,12 @@ def _normalise_header(header: str) -> str:
         raise _fatal("csv_bad_header", "Header must be text.",
                      "Header text hona chahiye.",
                      "Header text hona chahiye.")
-    return re.sub(r"[\s\-]+", "_", header.strip().casefold())
+    # Audit17 data-L8: NFC first, so an NFD header maps to the
+    # same column as its NFC spelling (and duplicates refuse
+    # in _validate_headers instead of one being ignored).
+    return re.sub(r"[\s\-]+", "_",
+                  unicodedata.normalize(
+                      "NFC", header.strip()).casefold())
 
 
 def _checked_columns(columns) -> list[dict]:
@@ -748,6 +766,12 @@ def _sanitise_json(value: Any, _depth: int = 0) -> Any:
         return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
+    # Audit17 data-L14: an absurd int (10**5000) crashed the
+    # strict dump after sanitising with the int->str digit
+    # limit; stored int64 values are far below this bound.
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and value.bit_length() > 4096:
+        return None
     if isinstance(value, str):
         return "".join(
             "\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
@@ -756,9 +780,13 @@ def _sanitise_json(value: Any, _depth: int = 0) -> Any:
         out = {}
         for key, item in value.items():
             if not isinstance(key, str):
-                key = str(key) if isinstance(
-                    key, (int, float, bool)) or key is None \
-                    else None
+                # Audit17 data-L14: str() of a huge int key hit
+                # the same digit limit inside the sanitiser.
+                key = str(key) if (
+                    isinstance(key, (float, bool))
+                    or key is None
+                    or isinstance(key, int)
+                    and key.bit_length() <= 4096) else None
                 if key is None:
                     continue
             key = "".join(
@@ -1037,7 +1065,16 @@ def _sample_value(value: Any, depth: int = 0) -> Any:
     if depth >= 4:
         return "…" if isinstance(value, (dict, list)) else value
     if isinstance(value, dict):
-        return {key: _sample_value(item, depth + 1)
+        # Audit17 data-L9: keys cap like string values -- a
+        # 9,000-char JSON key inside the cell cap otherwise
+        # built a ~9k sample cell (x 5 rows x 64 columns, the
+        # multi-MB preview L11 was meant to bound). Two keys
+        # differing only past the cap collapse in the sample;
+        # import data is untouched.
+        return {(key[:PREVIEW_SAMPLE_CELL_CHARS] + "…"
+                 if isinstance(key, str)
+                 and len(key) > PREVIEW_SAMPLE_CELL_CHARS
+                 else key): _sample_value(item, depth + 1)
                 for key, item in list(value.items())[:50]}
     if isinstance(value, list):
         return [_sample_value(item, depth + 1)
@@ -1193,6 +1230,38 @@ def cell_is_formula(text: Any) -> bool:
     return not _REAL_RE.match(_ascii_digits(stripped))
 
 
+def _cell_expansion_within_budget(value: Any) -> bool:
+    """True iff ``value``'s JSON expansion fits the cell budget.
+
+    Iterative visit/estimate walk (fuzz round 26): a cyclic or
+    shared-reference value must cost O(budget), never
+    O(expansion), before json.dumps runs."""
+    stack = [value]
+    visits = 0
+    estimated = 0
+    while stack:
+        item = stack.pop()
+        visits += 1
+        if visits > 10000 or estimated > 65536:
+            return False
+        if isinstance(item, dict):
+            estimated += 2
+            for key, sub in item.items():
+                estimated += (len(key) + 3 if isinstance(key, str)
+                              else 8)
+                stack.append(sub)
+        elif isinstance(item, (list, tuple)):
+            estimated += 2 + len(item)
+            stack.extend(item)
+        elif isinstance(item, str):
+            estimated += len(item) + 2
+        elif isinstance(item, int) and not isinstance(item, bool):
+            estimated += max(1, item.bit_length() // 3)
+        else:
+            estimated += 8
+    return estimated <= 65536
+
+
 def formula_safe_cell(value: Any) -> str:
     """Render one value for CSV EXPORT without formula injection.
 
@@ -1210,18 +1279,35 @@ def formula_safe_cell(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, float) and not math.isfinite(value):
         return ""  # pre-fix poisoned real: never export NaN/Infinity
-    if isinstance(value, (int, float)):
+    if isinstance(value, int):
+        # Audit17 data-L14 + fuzz round 26 (Task 464): repr() of
+        # a >4300-digit poisoned int crashed on the digit limit;
+        # legit table ints are far smaller, an absurd one exports
+        # empty like a non-finite real.
+        return repr(value) if abs(value) <= 10 ** 100 else ""
+    if isinstance(value, float):
         return repr(value)
     if isinstance(value, str):
         text = value
     else:
+        # Fuzz round 26: non-JSON shapes (object/bytes, nested
+        # object) leaked raw TypeError, and a shared-reference
+        # DAG expanded to megabytes before the export byte cap
+        # could fire. Budget the expansion first (legit json
+        # cells encode within MAX_JSON_LEN on write); absurd or
+        # unserialisable cells export empty, like NaN.
+        if not _cell_expansion_within_budget(value):
+            return ""
         try:
             text = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        except ValueError:
+        except (ValueError, TypeError, RecursionError):
             # Pre-fix poisoned json cell: export the strict-JSON
             # sanitised form (non-finite -> null), not invalid JSON.
-            text = json.dumps(_sanitise_json(value),
-                              ensure_ascii=False, allow_nan=False)
+            try:
+                text = json.dumps(_sanitise_json(value),
+                                  ensure_ascii=False, allow_nan=False)
+            except (ValueError, TypeError, RecursionError):
+                return ""
     # Fuzz round 13: a lone surrogate cell exported unencodable
     # text; render U+FFFD like the CSV render path does.
     text = "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
