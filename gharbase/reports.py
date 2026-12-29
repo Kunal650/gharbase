@@ -553,7 +553,10 @@ def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:
 
 
 def _clean_int(value, *, cap: int = 10 ** 12) -> int | None:
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+    # Fuzz round 22: an absurd cap (10**30) honoured absurd
+    # aggregate counts verbatim.
+    if isinstance(cap, bool) or not isinstance(cap, int) \
+            or not 0 <= cap <= 10 ** 15:
         return None  # fuzz round 17: absurd cap crashed the compare
     if isinstance(value, bool) or not isinstance(value, int) \
             or not (0 <= value <= cap):
@@ -763,7 +766,10 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
     Report copies are identified by the marker header, or the
     legacy report subject for copies written before the marker."""
     _validate_retention(retention)
-    if not outbox_dir.is_dir() or outbox_dir.is_symlink():
+    # Fuzz round 22: a non-Path outbox crashed is_dir() raw;
+    # absurd dir prunes nothing.
+    if not isinstance(outbox_dir, Path) \
+            or not outbox_dir.is_dir() or outbox_dir.is_symlink():
         return []
     copies = []
     for path in outbox_dir.glob("*.eml"):

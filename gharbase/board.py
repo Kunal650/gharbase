@@ -153,10 +153,21 @@ class BoardSourceError(Exception):
     public endpoint leaks nothing about the host layout)."""
 
     def __init__(self, code: str, filename: str, detail: str):
-        super().__init__(detail)
-        self.code = code
-        self.filename = filename
-        self.detail = detail
+        # Fuzz round 22: absurd filename/detail (surrogate,
+        # 100k chars, a full path) were carried verbatim into
+        # the public unavailable shape. Bare name only, bounded
+        # and encodable, whatever the caller passed.
+        def _clean(value, cap):
+            if not isinstance(value, str):
+                return "unknown"
+            value = value.replace("\\", "/").rsplit("/", 1)[-1] \
+                if cap <= 200 else value
+            value = value[:cap]
+            return value.encode("utf-8", "replace").decode("utf-8")
+        self.code = _clean(code, 64)
+        self.filename = _clean(filename, 200)
+        self.detail = _clean(detail, 400)
+        super().__init__(self.detail)
 
 
 def _missing(filename: str) -> BoardSourceError:
@@ -234,6 +245,12 @@ _SECRET_SHAPES = [
     re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"),
     re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b"),
+    # Audit16 platform M3: mirror scanner own shapes -- GharBase
+    # API key gb_live_/gb_test_<16 hex>.<32+ secret> and webhook
+    # secret whsec_<22+ urlsafe-b64> (identical patterns;
+    # prefilters inserted at the same position below).
+    re.compile(r"\bgb_(?:live|test)_[0-9a-f]{16}\.[A-Za-z0-9_\-]{32,}"),
+    re.compile(r"\bwhsec_[A-Za-z0-9_\-]{22,}"),
     # Audit8 M7: mirror scanner's added shapes.
     re.compile(r"\brzp_(?:live|test)_[A-Za-z0-9]{14,}\b"),
     re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}\b"),
@@ -439,6 +456,9 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
     text length: one tokenisation pass, each chunk joined once
     (Audit11 M2: the old all-sub-sequences candidate generation
     was quadratic-ish on repeated equal chunks)."""
+    # Fuzz round 22: non-text crashed finditer/len raw.
+    if not isinstance(text, str):
+        return
     chunks = [(m.start(), m.end(), m.group(0))
               for m in chunk_re.finditer(text)]
     if not chunks:
@@ -508,7 +528,7 @@ def _wrapped_base64_candidates(text: str):
     widened Audit11 M1). Kept for callers/tests that want the
     candidate tokens; detection uses _encoded_plain_segments,
     which also covers every decode offset of each run."""
-    if len(text) < 27:
+    if not isinstance(text, str) or len(text) < 27:
         return
     yield from _encoded_runs(text, _B64_CHUNK_RE, 24, 4)
 
@@ -530,6 +550,9 @@ def _encoded_plain_segments(text: str):
     urlsafe alphabets decode; the original copy keeps hyphen as
     a separator. Segments are deduped and windowed so repeated
     tokens cannot multiply caller work."""
+    # Fuzz round 22: non-text crashed len()/translate raw.
+    if not isinstance(text, str):
+        return
     seen: set[str] = set()
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
              ("base32", _B32_CHUNK_RE, 32, 4, 8),  # Audit13 L1
@@ -628,6 +651,9 @@ _SHAPE_PREFILTERS = [
     ("any", ("AIza",)),
     ("any", ("xox",)),
     ("any", ("k_live_",)),
+    # Audit16 M3 shapes -- prefilters at the same position.
+    ("any", ("gb_live_", "gb_test_")),
+    ("any", ("whsec_",)),
     ("any", ("rzp_",)),
     ("any", ("glpat-",)),
     ("any", ("npm_",)),
@@ -669,6 +695,14 @@ _DIGIT_RE = re.compile(r"\d")
 
 def _shape_may_match(index: int, text: str, lowered,
                      has_digit) -> bool:
+    # Fuzz round 22: absurd index/text/lowered crashed the
+    # compare/containment raw; a prefilter that cannot judge
+    # must run the shape (fail-safe), never skip it.
+    if isinstance(index, bool) or not isinstance(index, int) \
+            or index < 0 or not isinstance(text, str) \
+            or not isinstance(lowered, str) \
+            or not isinstance(has_digit, bool):
+        return True
     if index >= len(_SHAPE_PREFILTERS):
         return True
     prefilter = _SHAPE_PREFILTERS[index]
@@ -1498,6 +1532,10 @@ def _unavailable(exc: BoardSourceError) -> dict:
     ``tasks_total`` is null too: even the denominator is not dressed up
     as data when the sources cannot be verified.
     """
+    # Fuzz round 22: a non-BoardSourceError crashed on .code raw
+    # instead of the honest unavailable shape.
+    if not isinstance(exc, BoardSourceError):
+        exc = _corrupt("unknown", "board source unavailable")
     return {
         "status": "unavailable",
         "generated": False,

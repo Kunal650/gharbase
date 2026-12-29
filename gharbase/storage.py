@@ -1293,6 +1293,9 @@ def _strip_url_controls(value: str) -> str:
     scheme (java<TAB>script: still runs). Spaces are kept: a
     space ends a markdown destination and is not stripped from
     an href scheme, so compacting it would refuse prose."""
+    # Fuzz round 22: non-text crashed replace() raw.
+    if not isinstance(value, str):
+        return ""
     return value.replace("\t", "").replace("\r", "") \
         .replace("\n", "")
 
@@ -1654,14 +1657,24 @@ def _ooxml_xml_has_active(text: str) -> bool:
 def _ooxml_compact(value: str) -> str:
     """Alphanumeric-compacted casefold, so macroEnabled,
     external-link and ctrlProps spellings compare equal."""
+    # Fuzz round 22: non-text crashed casefold() raw.
+    if not isinstance(value, str):
+        return ""
     return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
 def _ooxml_content_type_base(content_type: str) -> str:
+    # Fuzz round 22: non-text crashed split() raw; "" here, and
+    # the active/xml judges below fail closed on non-text.
+    if not isinstance(content_type, str):
+        return ""
     return content_type.split(";", 1)[0].strip().casefold()
 
 
 def _ooxml_content_type_active(content_type: str) -> bool:
+    # Fuzz round 22: absurd declared type judged active.
+    if not isinstance(content_type, str):
+        return True
     base = _ooxml_content_type_base(content_type)
     if base in _OOXML_ACTIVE_CONTENT_TYPES:
         return True
@@ -1677,6 +1690,8 @@ def _ooxml_content_type_active(content_type: str) -> bool:
 
 
 def _ooxml_content_type_is_xml(content_type: str) -> bool:
+    if not isinstance(content_type, str):
+        return True  # fuzz round 22: scan it, fail closed
     base = _ooxml_content_type_base(content_type)
     return (base.endswith("+xml")
             or base in ("application/xml", "text/xml")
@@ -1685,17 +1700,24 @@ def _ooxml_content_type_is_xml(content_type: str) -> bool:
 
 
 def _ooxml_content_type_is_rels(content_type: str) -> bool:
+    if not isinstance(content_type, str):
+        return True  # fuzz round 22: fail closed
     return "relationships" in _ooxml_content_type_base(
         content_type)
 
 
 def _ooxml_rel_tail(rel_type: str) -> str:
+    # Fuzz round 22: non-text crashed strip() raw.
+    if not isinstance(rel_type, str):
+        return ""
     tail = rel_type.strip().split("#", 1)[0] \
         .split("?", 1)[0].rstrip("/")
     return _ooxml_compact(tail.rsplit("/", 1)[-1])
 
 
 def _ooxml_rel_type_active(rel_type: str) -> bool:
+    if not isinstance(rel_type, str):
+        return True  # fuzz round 22: absurd rel judged active
     tail = _ooxml_rel_tail(rel_type)
     if tail == "package":
         return True
@@ -1704,6 +1726,8 @@ def _ooxml_rel_type_active(rel_type: str) -> bool:
 
 
 def _ooxml_rel_type_is_xml(rel_type: str) -> bool:
+    if not isinstance(rel_type, str):
+        return True  # fuzz round 22: scan it, fail closed
     return _ooxml_rel_tail(rel_type) not in \
         _OOXML_BINARY_REL_TAILS
 
@@ -1715,6 +1739,10 @@ def _ooxml_part_key(name: str) -> str:
     Office resolves them case-insensitively on Windows, so
     sheet%31.dat and Sheet1.DAT are the same part here,
     fail-closed."""
+    # Fuzz round 22: non-text crashed unquote()/iteration raw,
+    # and bytes b"x" keyed as a real part name.
+    if not isinstance(name, str):
+        return ""
     key = unquote(name).replace("\\", "/").strip()
     while key.startswith("./"):
         key = key[2:]
@@ -1898,7 +1926,10 @@ def _ooxml_sniffs_xml(raw: bytes) -> bool:
     part that sniffs XML is XML-scanned in full; legitimate
     media magic (PNG/JPEG/GIF/BMP/TIFF/EMF/font) never
     starts this way."""
-    head = raw[:1024]
+    # Fuzz round 22: non-bytes crashed slicing/head indexing raw.
+    if not isinstance(raw, (bytes, bytearray)):
+        return False
+    head = bytes(raw[:1024])
     text = None
     # UTF-16 without BOM whose first character is whitespace
     # or '<': the null-byte pattern decides the encoding,
@@ -1932,6 +1963,11 @@ def _decode_ooxml_bytes(raw: bytes):
     in its declared-by-shape encoding, refuse if the part
     is XML by any signal. (The .rels decoder this was
     generalised from keeps its name on UploadJail.)"""
+    # Fuzz round 22: non-bytes crashed startswith() raw; None is
+    # the undecodable/refuse signal.
+    if not isinstance(raw, (bytes, bytearray)):
+        return None
+    raw = bytes(raw)
     if raw.startswith((codecs.BOM_UTF32_LE,
                        codecs.BOM_UTF32_BE)):
         encoding = "utf-32"
@@ -2107,6 +2143,11 @@ def _ooxml_binary_has_active(raw: bytes) -> bool:
     UTF-16LE/BE readings. Legitimate media (image/font/
     printer-settings/thumbnail bytes, prose text chunks,
     stray benign tag shapes) passes."""
+    # Fuzz round 22: non-bytes crashed startswith() raw and is
+    # judged active, as the marker walk judges non-text.
+    if not isinstance(raw, (bytes, bytearray)):
+        return True
+    raw = bytes(raw)
     if raw.startswith(_OOXML_BINARY_ACTIVE_MAGICS):
         return True
     lowered = raw.lower()

@@ -203,6 +203,14 @@ def _scan_header_record(text: str, start: int = 0):
     quotes inside a quoted cell are escapes, not closers. A
     newline inside a quoted cell is part of the record, so a
     multiline quoted header is one logical record."""
+    # Fuzz round 22: non-text / absurd start crashed len()/index
+    # raw (bytes header text, start=None/-1/huge).
+    if not isinstance(text, str) or isinstance(start, bool) \
+            or not isinstance(start, int) \
+            or not 0 <= start <= len(text):
+        raise _fatal("csv_bad_header", "Header must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
     counts = {delim: 0 for delim in _DELIMITERS}
     in_quotes = False
     at_cell_start = True
@@ -255,6 +263,12 @@ def _first_logical_record(text: str) -> str:
     Leading blank physical lines are skipped (the reader skips
     them too); the record itself may span lines inside a quoted
     header cell (Audit12 data-L5)."""
+    # Fuzz round 22: None silently read as "" and bytes/int
+    # crashed StringIO raw.
+    if not isinstance(text, str):
+        raise _fatal("csv_bad_header", "Header must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
     offset = 0
     for line in io.StringIO(text):
         if line.strip():
@@ -265,6 +279,21 @@ def _first_logical_record(text: str) -> str:
 
 
 def _validate_headers(headers: list[str]) -> None:
+    # Fuzz round 22: a bare string iterated as 1-char headers,
+    # non-text items crashed len()/regex raw, and a lone
+    # surrogate header passed into the mapping UI / JSON.
+    if not isinstance(headers, (list, tuple)) or not headers \
+            or any(not isinstance(h, str) for h in headers):
+        raise _fatal("csv_bad_header", "Headers must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
+    try:
+        for h in headers:
+            h.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _fatal("csv_bad_header", "Headers must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.") from None
     if any(len(h) > MAX_HEADER_CHARS for h in headers):
         # Never echo the oversized header back (Audit3 L5).
         raise _fatal(
@@ -523,11 +552,21 @@ def _checked_columns(columns) -> list[dict]:
 
 
 def _checked_headers(headers) -> list[str]:
+    # Fuzz round 22: surrogate / 100k-char mapping headers were
+    # kept verbatim into mapping dicts and error echoes.
     if not isinstance(headers, (list, tuple)) or len(headers) > 512 \
-            or any(not isinstance(h, str) for h in headers):
+            or any(not isinstance(h, str) or len(h) > 1000
+                   for h in headers):
         raise _fatal("csv_bad_mapping", "Headers must be text.",
                      "Column mapping sahi nahi hai.",
                      "Column mapping sahi nahi hai.")
+    try:
+        for h in headers:
+            h.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _fatal("csv_bad_mapping", "Headers must be text.",
+                     "Column mapping sahi nahi hai.",
+                     "Column mapping sahi nahi hai.") from None
     return list(headers)
 
 

@@ -17,7 +17,8 @@ round 17 Wave 56 Task 428;
 round 18 Wave 57 Task 432;
 round 19 Wave 58 Task 436;
 round 20 Wave 59 Task 440;
-round 21 Wave 60 Task 444)
+round 21 Wave 60 Task 444;
+round 22 Wave 61 Task 448)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -821,6 +822,12 @@ SEEDS: dict[str, list[bytes]] = {
     "jobs_register_name": [b"ok_job", b"bad", b"huge", b""],
     "backup_copy_retention": [b"keep", b"future", b"absurd", b""],
     "email_smtp_env_config": [b"smtp", b"outbox", b"absurd", b""],
+    "proxy_port_forwarded": [b"8080", b"xff", b"absurd", b""],
+    "csv_header_scan": [b"a,b", b"quoted", b"absurd", b""],
+    "storage_ooxml_helpers": [b"docx", b"active", b"absurd", b""],
+    "app_chain_dicts": [b"ok", b"poisoned", b"huge", b""],
+    "reports_prune_clean": [b"ok", b"absurd-dir", b"huge-cap", b""],
+    "board_encoded_error": [b"clean", b"encoded", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -6151,6 +6158,230 @@ def _target_email_smtp_env_config(data: bytes) -> str:
 
 
 
+def _target_proxy_port_forwarded(data: bytes) -> str:
+    from gharbase.proxy import (_forwarded_values, _normalise_hostname,
+                                _parse_port)
+    if _parse_port("8080") != 8080 or _parse_port("00080") != 80:
+        raise Crash("legit port refused")
+    for value in (None, 123, True, ["80"], b"80", "\u0668\u0660",
+                  "9" * 5000, "", "80x"):
+        if _parse_port(value) is not None:
+            raise Crash("absurd port accepted")
+    if _normalise_hostname("EXAMPLE.com.") != "example.com":
+        raise Crash("legit hostname refused")
+    for value in (None, 123, "\ud800.com", "fe80::1%eth0",
+                  "example.com..", "x" * 100000):
+        if _normalise_hostname(value) is not None:
+            raise Crash("absurd hostname accepted")
+
+    class _Headers:
+        def __init__(self, values):
+            self._values = values
+
+        def get_all(self, name):
+            return self._values
+
+    if _forwarded_values(_Headers(["a, b", "c"]), "X") != ["a", "b", "c"]:
+        raise Crash("legit forwarded values refused")
+    for values in ([None], [123], [b"a,b"], ["\ud800"],
+                   ["a"] * 10000, ["a," * 10000], "a,b", 123):
+        out = _forwarded_values(_Headers(values), "X")
+        if out:
+            raise Crash("absurd forwarded values trusted")
+    if _forwarded_values(_Headers(["a"]), None):
+        raise Crash("absurd header name trusted")
+    return "proxy-port-forwarded-checked"
+
+
+def _target_csv_header_scan(data: bytes) -> str:
+    from gharbase.csv_import import (CsvImportError, _checked_headers,
+                                     _first_logical_record,
+                                     _scan_header_record,
+                                     _validate_headers)
+    if _first_logical_record("a,b\n1,2") != "a,b":
+        raise Crash("legit header record refused")
+    end, counts = _scan_header_record("a,b;c")
+    if end != 5 or counts[","] != 1 or counts[";"] != 1:
+        raise Crash("legit header scan changed")
+    _validate_headers(["name", "qty"])
+    for value in (None, 123, b"a,b", ["a"], True):
+        try:
+            _first_logical_record(value)
+        except CsvImportError:
+            pass
+        else:
+            raise Crash("absurd header text accepted")
+        try:
+            _scan_header_record(value)
+        except CsvImportError:
+            pass
+        else:
+            raise Crash("absurd scan text accepted")
+    for start in (None, "1", True, -1, 10 ** 30, 1.5):
+        try:
+            _scan_header_record("a,b", start)
+        except CsvImportError:
+            pass
+        else:
+            raise Crash("absurd scan start accepted")
+    for headers in (None, 123, "a,b", [None], [123], ["\ud800"],
+                    ["a", "A"], [""], ["x" * 100000]):
+        try:
+            _validate_headers(headers)
+        except CsvImportError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 500:
+                raise Crash("header error unbounded")
+        else:
+            raise Crash("absurd headers accepted")
+    if _checked_headers(["a", "b"]) != ["a", "b"]:
+        raise Crash("legit checked headers refused")
+    for headers in (["\ud800"], ["x" * 100000], ["a"] * 10000):
+        try:
+            _checked_headers(headers)
+        except CsvImportError:
+            pass
+        else:
+            raise Crash("absurd checked headers accepted")
+    return "csv-header-scan-checked"
+
+
+def _target_storage_ooxml_helpers(data: bytes) -> str:
+    from gharbase import storage as st
+    if st._ooxml_compact("macroEnabled") != "macroenabled":
+        raise Crash("legit compact refused")
+    if st._ooxml_content_type_active(
+            "application/vnd.ms-office.vbaProject"):
+        pass
+    elif st._ooxml_content_type_active("text/plain"):
+        raise Crash("plain content type judged active")
+    if st._ooxml_part_key("/Word/Sheet%31.DAT") != "word/sheet1.dat":
+        raise Crash("legit part key changed")
+    if not st._ooxml_sniffs_xml(b"<x/>") \
+            or st._decode_ooxml_bytes(b"<x/>") != "<x/>":
+        raise Crash("legit ooxml bytes refused")
+    for value in (None, 123, True, ["x"], b"x"):
+        if st._ooxml_compact(value) != "":
+            raise Crash("absurd compact kept")
+        if not st._ooxml_content_type_active(value):
+            raise Crash("absurd content type judged safe")
+        if not st._ooxml_content_type_is_xml(value):
+            raise Crash("absurd content type judged non-xml")
+        if not st._ooxml_rel_type_active(value):
+            raise Crash("absurd rel type judged safe")
+        if not st._ooxml_rel_type_is_xml(value):
+            raise Crash("absurd rel type judged non-xml")
+        if st._ooxml_part_key(value):
+            raise Crash("absurd part key kept")
+        if st._strip_url_controls(value) != "":
+            raise Crash("absurd url controls kept")
+    for raw in (None, 123, "x", True, ["x"]):
+        if st._ooxml_sniffs_xml(raw):
+            raise Crash("absurd raw sniffed as xml")
+        if st._decode_ooxml_bytes(raw) is not None:
+            raise Crash("absurd raw decoded")
+        if not st._ooxml_binary_has_active(raw):
+            raise Crash("absurd binary judged safe")
+    return "storage-ooxml-checked"
+
+
+def _target_app_chain_dicts(data: bytes) -> str:
+    import json as _json
+    from types import SimpleNamespace
+    from gharbase.app import (_chain_first, _file_dict, _key_info_dict,
+                              _reject_json_constant)
+    if list(_chain_first(1, [2, 3])) != [1, 2, 3] \
+            or list(_chain_first(None, [2])) != [2]:
+        raise Crash("legit chain changed")
+    for rest in (None, 123, "bc", {"x": 1}, b"bc"):
+        if list(_chain_first(1, rest)) != [1]:
+            raise Crash("absurd chain rest yielded")
+    info = SimpleNamespace(
+        id=1, owner_id=2, name="key", prefix="gb", scopes=["read:x"],
+        created_at="2026-01-01", expires_at=None, revoked_at=None,
+        last_used_at=None, rate_limit_per_minute=60)
+    out = _key_info_dict(info)
+    if out["scopes"] != ["read:x"] or "raw_key" in out:
+        raise Crash("legit key dict changed")
+    record = SimpleNamespace(
+        id="abc", original_name="kitab.pdf", extension="pdf",
+        content_type="application/pdf", size=10, sha256="a" * 64,
+        created_at="2026-01-01")
+    if _file_dict(record)["size"] != 10:
+        raise Crash("legit file dict changed")
+    poisoned = SimpleNamespace(
+        id=10 ** 5000, owner_id="\ud800", name="x" * 10000,
+        prefix=None, scopes="admin:*", created_at=float("nan"),
+        expires_at=float("inf"), revoked_at=123, last_used_at=None,
+        rate_limit_per_minute=-5)
+    for fn, obj in ((_key_info_dict, poisoned), (_key_info_dict, None),
+                    (_file_dict, poisoned), (_file_dict, None)):
+        out = fn(obj)
+        encoded = _json.dumps(out, allow_nan=False).encode("utf-8")
+        if len(encoded) > 2000:
+            raise Crash("poisoned dict unbounded")
+    for name in ("NaN", None, 123, "\ud800", "x" * 100000):
+        try:
+            _reject_json_constant(name)
+        except ValueError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 200:
+                raise Crash("constant error unbounded")
+        else:
+            raise Crash("json constant accepted")
+    return "app-chain-dicts-checked"
+
+
+def _target_reports_prune_clean(data: bytes) -> str:
+    from gharbase.reports import _clean_int, prune_report_outbox
+    if _clean_int(5) != 5 or _clean_int(-1) is not None:
+        raise Crash("legit clean int changed")
+    if _clean_int(10 ** 20, cap=10 ** 30) is not None:
+        raise Crash("absurd clean-int cap honoured")
+    for cap in (None, "x", True, -1, float("nan")):
+        if _clean_int(5, cap=cap) is not None:
+            raise Crash("absurd cap accepted")
+    for bad_dir in (None, 123, "/nonexistent-xyz", "\ud800", True):
+        if prune_report_outbox(bad_dir, 1) != []:
+            raise Crash("absurd outbox dir pruned something")
+    return "reports-prune-clean-checked"
+
+
+def _target_board_encoded_error(data: bytes) -> str:
+    from gharbase import board as bd
+    if list(bd._encoded_plain_segments("hello world")):
+        raise Crash("prose yielded encoded segments")
+    if list(bd._wrapped_base64_candidates("hello world")):
+        raise Crash("prose yielded wrapped candidates")
+    for value in (None, 123, True, ["x"], b"x"):
+        if list(bd._encoded_plain_segments(value)):
+            raise Crash("absurd text yielded segments")
+        if list(bd._wrapped_base64_candidates(value)):
+            raise Crash("absurd text yielded candidates")
+    if not bd._shape_may_match(999, "x", "x", True):
+        raise Crash("future shape prefilter not fail-safe")
+    for args in ((None, "x", "x", True), ("0", "x", "x", True),
+                 (-1, "x", "x", True), (0, None, None, None),
+                 (0, "x", None, None), (True, "x", "x", True)):
+        if not bd._shape_may_match(*args):
+            raise Crash("absurd prefilter args skipped a shape")
+    for value in (None, 123, "\ud800", "x" * 100000, "/etc/passwd"):
+        for exc in (bd._missing(value), bd._corrupt(value, value)):
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 500 or len(str(exc.filename)) > 200:
+                raise Crash("board error unbounded/path-like")
+            out = bd._unavailable(exc)
+            if out["status"] != "unavailable" \
+                    or out["tasks_passed"] is not None:
+                raise Crash("unavailable shape changed")
+    for bad in (None, 123, "x", object()):
+        out = bd._unavailable(bad)
+        if out["status"] != "unavailable" \
+                or out["tasks_passed"] is not None:
+            raise Crash("absurd unavailable input broke shape")
+    return "board-encoded-error-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -6663,6 +6894,22 @@ def _build_targets(names):
     if "email_smtp_env_config" in names:
         targets["email_smtp_env_config"] = (
             _target_email_smtp_env_config, ())
+    if "proxy_port_forwarded" in names:
+        targets["proxy_port_forwarded"] = (
+            _target_proxy_port_forwarded, ())
+    if "csv_header_scan" in names:
+        targets["csv_header_scan"] = (_target_csv_header_scan, ())
+    if "storage_ooxml_helpers" in names:
+        targets["storage_ooxml_helpers"] = (
+            _target_storage_ooxml_helpers, ())
+    if "app_chain_dicts" in names:
+        targets["app_chain_dicts"] = (_target_app_chain_dicts, ())
+    if "reports_prune_clean" in names:
+        targets["reports_prune_clean"] = (
+            _target_reports_prune_clean, ())
+    if "board_encoded_error" in names:
+        targets["board_encoded_error"] = (
+            _target_board_encoded_error, ())
     return targets, closers
 
 

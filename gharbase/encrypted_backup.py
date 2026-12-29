@@ -717,9 +717,30 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
     # Audit10 platform L6: plaintext temp beside the destination
     # (dest parent, mirroring restore_backup's staging), never in
     # system temp.
-    dest_existed = Path(dest_dir).exists()
-    dest_parent = Path(dest_dir).parent
+    # Audit16 platform M1: validate the destination is fresh/empty
+    # BEFORE decrypting, and only clear a destination this call
+    # actually extracted into. The old code wrapped decrypt in the
+    # same try as extraction, so a wrong password emptied a
+    # pre-existing non-empty destination (data loss): decrypt and
+    # verify failures happen before anything is written and must
+    # never clear the destination. restore_backup re-validates, so
+    # a destination filled concurrently also refuses untouched.
+    dest = Path(dest_dir)
+    if dest.is_symlink():
+        raise BackupError(
+            f"restore destination is a symlink, refusing: {dest}")
+    dest_existed = dest.exists()
+    if dest_existed:
+        if not dest.is_dir():
+            raise BackupError(
+                f"restore destination is not a directory: {dest}")
+        if any(dest.iterdir()):
+            raise BackupError(
+                "restore destination is not empty, refusing to "
+                f"overwrite: {dest}")
+    dest_parent = dest.parent
     dest_parent.mkdir(parents=True, exist_ok=True)
+    extracted = False
     try:
         with tempfile.TemporaryDirectory(
                 prefix=".gharbase-enc-restore-",
@@ -727,6 +748,7 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
             plain = Path(tmp) / "backup.zip"
             decrypt_backup_file(enc_path, plain, password)
             report = restore_backup(plain, dest_dir, **restore_kwargs)
+            extracted = True
         removed = _scrub_restored_secrets(dest_dir)
         db_file = (Path(report["database_path"])
                    if report.get("database_path") else None)
@@ -735,7 +757,8 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
         if db_file is not None and db_file.is_file():
             counts = revoke_restored_credentials_detailed(db_file)
     except BaseException:
-        clear_restored_destination(dest_dir, dest_existed)
+        if extracted:
+            clear_restored_destination(dest_dir, dest_existed)
         raise
     keys_revoked = counts["api_keys_revoked"]
     mfa_codes_revoked = counts["mfa_recovery_codes_revoked"]

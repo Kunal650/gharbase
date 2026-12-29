@@ -22,6 +22,63 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 61 — Fuzzing round 22 (Task 448, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (proxy port/forwarded values,
+  CSV header scan/validate, OOXML helper judges, app
+  chain/key/file dicts, report prune/clean-int, board
+  encoded-segment/error shape). Absurd shapes now refuse
+  typed or fail closed: non-text ports and zone-id hostnames
+  refuse, absurd/unbounded forwarded header values are not
+  trusted, non-text CSV header text/start and surrogate or
+  bare-string headers refuse typed, absurd OOXML declared
+  types judge active/XML and absurd part bytes judge active,
+  poisoned key/file record fields sanitise to bounded
+  JSON-safe dicts, absurd report outbox dirs prune nothing
+  and absurd clean-int caps are not honoured, and board
+  encoded-segment scans, shape prefilters and the
+  unavailable-error shape survive absurd inputs bounded and
+  encodable (scanner mirror updated). No check weakened.
+  Merge v58 fix: the key-dict sanitiser judged id/owner_id
+  int-only and timestamps text-only, but real ApiKeyInfo
+  carries 32-hex ids, digit-string owner ids and float timestamps, so every
+  minted key id nulled (404 on rotate/revoke; caught by the
+  full app suite, 2107 tests, 11 failures + 1 error).
+  Bounded text ids, digit-string owner ids within cap and
+  finite bounded timestamps
+  pass through; absurd shapes still sanitise to None, pin
+  added to the round-22 suite.
+
+## Wave 61 — Audit16 Mediums fixed (Task 447, 2026-12-29)
+
+### Fixed
+- Auth M1: API-key verify no longer leaks an open write
+  transaction on malformed action/table — every exit commits
+  (denied-class slot still charged) or rolls back; next mint
+  no longer 500s.
+- Auth M2: report/backup schedule and jobs routes now hold
+  the write lock across actor revalidation, destructive
+  judgement, step-up and apply/enqueue (Audit15 pattern);
+  judgement and eviction races closed.
+- Auth M3: authenticate phase 3 runs under BEGIN IMMEDIATE
+  through mint/challenge; MFA acts recheck password hash and
+  active state inside their transaction, so an old-password
+  proof on another instance cannot mint a session or strip MFA.
+- Platform M1: encrypted restore (and the app restore path)
+  validates the destination before decrypt/restore and clears
+  only a tree this call extracted — wrong password no longer
+  empties a pre-existing non-empty destination.
+- Platform M2: audit-log redaction covers the own whsec_
+  shape, separator-insensitive credential keys
+  (recovery_code, mfa_code, pass_word, seed_phrase, auth/key
+  as last segment) and credential query params; legit keys
+  (author, monkey, key_id, auth_method) stay visible.
+- Platform M3: scanner and board fold recognise the own
+  gb_live_/gb_test_ API-key and whsec_ webhook-secret shapes
+  (prefilter table kept in step, lengths pinned equal).
+- Audit16 Lows 22 remain open.
+
 ## Wave 60 — Fuzzing round 21 (Task 444, 2026-12-29)
 
 ### Fixed

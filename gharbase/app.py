@@ -380,7 +380,15 @@ def _chain_first(first, rest):
     """Yield an eagerly-fetched first item, then the lazy rest."""
     if first is not None:
         yield first
-    yield from rest
+    # Fuzz round 22: a non-iterable rest crashed iteration raw,
+    # and a str/bytes/dict rest yielded chars/keys as pages.
+    if rest is None or isinstance(rest, (str, bytes, bytearray, dict)):
+        return
+    try:
+        iterator = iter(rest)
+    except TypeError:
+        return
+    yield from iterator
 
 
 _COOKIE_TOKEN_RE = re.compile(r"[A-Za-z0-9._~-]{0,512}")
@@ -679,7 +687,11 @@ def _reject_json_constant(name):
     # Audit5 M1: Python's json accepts NaN/Infinity literals, which
     # are not JSON and poison downstream numeric checks (every NaN
     # comparison is False). Refuse them at parse time.
-    raise ValueError(f"invalid JSON constant: {name}")
+    # Fuzz round 22: echoing an absurd name made the error itself
+    # unencodable (surrogate) or unbounded (100k chars).
+    shown = name if name in ("NaN", "Infinity", "-Infinity") \
+        else "absurd"
+    raise ValueError(f"invalid JSON constant: {shown}")
 
 
 def _err(status, code, en, hinglish=None, hi=None, headers=None):
@@ -2491,9 +2503,33 @@ def restore_with_session_revoke(zip_path: str | Path,
     # unrevoked API keys. On ANY failure after extraction the
     # destination tree is removed -- unrevoked credential material
     # is never left in staging/destination.
-    dest_existed = Path(dest_dir).exists()
+    # Audit16 platform M1 (same pattern as encrypted_backup):
+    # validate the destination is fresh/empty BEFORE restoring,
+    # and only clear a destination this call actually extracted
+    # into. The old code wrapped restore_backup in the same try as
+    # revocation, so a non-empty destination refused by
+    # restore_backup was then emptied by the failure handler --
+    # data loss on a refusal that wrote nothing. restore_backup
+    # re-validates, so a destination filled concurrently also
+    # refuses untouched; a post-extraction revocation failure
+    # still clears the tree this call created.
+    dest = Path(dest_dir)
+    if dest.is_symlink():
+        raise BackupError(
+            f"restore destination is a symlink, refusing: {dest}")
+    dest_existed = dest.exists()
+    if dest_existed:
+        if not dest.is_dir():
+            raise BackupError(
+                f"restore destination is not a directory: {dest}")
+        if any(dest.iterdir()):
+            raise BackupError(
+                "restore destination is not empty, refusing to "
+                f"overwrite: {dest}")
+    extracted = False
     try:
         report = restore_backup(zip_path, dest_dir)
+        extracted = True
         db_file = (Path(report["database_path"])
                    if report.get("database_path")
                    else Path(dest_dir) / "gharbase.db")
@@ -2503,7 +2539,8 @@ def restore_with_session_revoke(zip_path: str | Path,
         if db_file.is_file():
             counts = revoke_restored_credentials_detailed(db_file)
     except BaseException:
-        clear_restored_destination(dest_dir, dest_existed)
+        if extracted:
+            clear_restored_destination(dest_dir, dest_existed)
         raise
     keys_revoked = counts["api_keys_revoked"]
     mfa_codes_revoked = counts["mfa_recovery_codes_revoked"]
@@ -5427,32 +5464,47 @@ def _make_handler(app: GharBaseApp):
                 # retention stays session-only. Ill-typed values
                 # fall through to the 400 validation in
                 # set_report_schedule and change nothing.
-                _status = app.report_schedule_status()
-                _ret = body.get("retention", REPORT_RETENTION_DEFAULT)
-                _has_row = app._report_schedule_row() is not None
-                _destructive = (
-                    (body.get("enabled") is False
-                     and _status["enabled"])
-                    or (isinstance(_ret, int)
-                        and not isinstance(_ret, bool)
-                        and 1 <= _ret <= REPORT_RETENTION_MAX
-                        and ((_has_row
-                              and _ret < _status["retention"])
-                             or _ret < len(_status["history"]))))
-                if _destructive:
-                    # Audit13 L1 pattern: proof before bucket charge.
-                    self._require_step_up(
-                        user, body, "report.schedule",
-                        target=REPORT_SCHEDULE_NAME,
-                        details={"enabled": body.get("enabled"),
-                                 "retention": _ret},
-                        failure_surface="report_manage")
-                app.rate_check("report_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit4 L5
-                body.pop("admin_password", None)
-                return self._ok(200, {"schedule":
-                    app.set_report_schedule(body, actor=user["email"])},
-                    started)
+                # Audit16 auth M2: the Audit15 pattern -- hold
+                # _write_lock across revalidation + destructive
+                # judgement + step-up + rate charge + apply, so a
+                # request judged non-destructive (or proved on the
+                # old password) before a concurrent enable/raise or
+                # eviction cannot disable/prune after it: either it
+                # serialises first, or it re-judges/revalidates on
+                # fresh state and the step-up (or dead session)
+                # refuses it.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    _status = app.report_schedule_status()
+                    _ret = body.get("retention",
+                                    REPORT_RETENTION_DEFAULT)
+                    _has_row = app._report_schedule_row() is not None
+                    _destructive = (
+                        (body.get("enabled") is False
+                         and _status["enabled"])
+                        or (isinstance(_ret, int)
+                            and not isinstance(_ret, bool)
+                            and 1 <= _ret <= REPORT_RETENTION_MAX
+                            and ((_has_row
+                                  and _ret < _status["retention"])
+                                 or _ret < len(_status["history"]))))
+                    if _destructive:
+                        # Audit13 L1 pattern: proof before bucket
+                        # charge.
+                        self._require_step_up(
+                            user, body, "report.schedule",
+                            target=REPORT_SCHEDULE_NAME,
+                            details={"enabled": body.get("enabled"),
+                                     "retention": _ret},
+                            failure_surface="report_manage")
+                    app.rate_check("report_manage",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])  # Audit4 L5
+                    body.pop("admin_password", None)
+                    schedule = app.set_report_schedule(
+                        body, actor=user["email"])
+                return self._ok(200, {"schedule": schedule}, started)
             if rest == ["reports", "schedule", "run"] \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
@@ -5526,35 +5578,48 @@ def _make_handler(app: GharBaseApp):
                 # Enabling / raising retention stays session-only.
                 # Ill-typed values fall through to the 400 validation
                 # in set_backup_schedule and change nothing.
-                _status = app.backup_schedule_status()
-                _ret = body.get("retention", BACKUP_RETENTION_DEFAULT)
-                _has_row = app._backup_schedule_row() is not None
-                _destructive = (
-                    (body.get("enabled") is False
-                     and _status["enabled"])
-                    or (isinstance(_ret, int)
-                        and not isinstance(_ret, bool)
-                        and 1 <= _ret <= BACKUP_RETENTION_MAX
-                        and ((_has_row
-                              and _ret < _status["retention"])
-                             or _ret < _status["scheduled_count"])))
-                if _destructive:
-                    # Audit13 L1: proof before any bucket charge; a
-                    # failed proof spends backup_proof, never the
-                    # backup_manage bucket that gates creating a
-                    # backup.
-                    self._require_step_up(
-                        user, body, "backup.schedule",
-                        target=BACKUP_SCHEDULE_NAME,
-                        details={"enabled": body.get("enabled"),
-                                 "retention": _ret},
-                        failure_surface="backup_proof")
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit7 M6
-                body.pop("admin_password", None)
-                return self._ok(200, {"schedule":
-                    app.set_backup_schedule(body, actor=user["email"])},
-                    started)
+                # Audit16 auth M2: the Audit15 pattern -- hold
+                # _write_lock across revalidation + destructive
+                # judgement + step-up + rate charge + apply, so a
+                # request judged non-destructive (or proved on the
+                # old password) before a concurrent enable/raise or
+                # eviction cannot silently stop future backups or
+                # prune history after it.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    _status = app.backup_schedule_status()
+                    _ret = body.get("retention",
+                                    BACKUP_RETENTION_DEFAULT)
+                    _has_row = app._backup_schedule_row() is not None
+                    _destructive = (
+                        (body.get("enabled") is False
+                         and _status["enabled"])
+                        or (isinstance(_ret, int)
+                            and not isinstance(_ret, bool)
+                            and 1 <= _ret <= BACKUP_RETENTION_MAX
+                            and ((_has_row
+                                  and _ret < _status["retention"])
+                                 or _ret
+                                 < _status["scheduled_count"])))
+                    if _destructive:
+                        # Audit13 L1: proof before any bucket charge;
+                        # a failed proof spends backup_proof, never
+                        # the backup_manage bucket that gates
+                        # creating a backup.
+                        self._require_step_up(
+                            user, body, "backup.schedule",
+                            target=BACKUP_SCHEDULE_NAME,
+                            details={"enabled": body.get("enabled"),
+                                     "retention": _ret},
+                            failure_surface="backup_proof")
+                    app.rate_check("backup_manage",
+                                   ip=self._client_ip(),
+                                   user_id=user["id"])  # Audit7 M6
+                    body.pop("admin_password", None)
+                    schedule = app.set_backup_schedule(
+                        body, actor=user["email"])
+                return self._ok(200, {"schedule": schedule}, started)
             if rest == ["backup", "schedule", "run"] \
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
@@ -5824,96 +5889,109 @@ def _make_handler(app: GharBaseApp):
                 # backup_proof instead of burning the bucket that
                 # gates creating a backup.
                 body = self._read_json()
-                if rest[1] == "backup.create" \
-                        and isinstance(body, dict):
-                    # Never let a step-up password ride into jobs.db.
-                    body.pop("admin_password", None)
-                # Audit9 M3: enqueueing backup.scheduled with a
-                # lowered retention prunes on run -- the same
-                # destructive act as lowering it on the schedule
-                # route, so it needs the same step-up. The password
-                # never enters the job payload.
-                # Audit11 L2: mirror the schedule route's FULL
-                # destructive judgement, including retention below
-                # the scheduled_count already on disk (count >
-                # retention after a data-dir copy / jobs.db loss
-                # pruned history session-only via this route) and
-                # the has-row nuance; ill-typed / out-of-range
-                # values fall through to the job's own validation
-                # and prune nothing, exactly as on the schedule
-                # route they fall through to its 400.
-                if rest[1] == BACKUP_SCHEDULE_JOB:
-                    _status = app.backup_schedule_status()
-                    _ret = body.get("retention",
-                                    BACKUP_RETENTION_DEFAULT) \
-                        if isinstance(body, dict) else None
-                    _has_row = app._backup_schedule_row() is not None
-                    _destructive = (
-                        isinstance(_ret, int)
-                        and not isinstance(_ret, bool)
-                        and 1 <= _ret <= BACKUP_RETENTION_MAX
-                        and ((_has_row
-                              and _ret < _status["retention"])
-                             or _ret < _status["scheduled_count"]))
-                    if _destructive:
+                # Audit16 auth M2: the Audit15 pattern for the
+                # jobs route -- hold _write_lock across actor
+                # revalidation + destructive judgement + step-up
+                # + backup_manage charge + enqueue, so a proof on
+                # the old password (or a non-destructive judgement
+                # against since-raised retention) cannot enqueue a
+                # destructive job after eviction / a concurrent
+                # raise. job_manage above stays pre-lock (its pause
+                # window is covered by the revalidation inside);
+                # the body read also stays outside the lock.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    if rest[1] == "backup.create" \
+                            and isinstance(body, dict):
+                        # Never let a step-up password ride into jobs.db.
+                        body.pop("admin_password", None)
+                    # Audit9 M3: enqueueing backup.scheduled with a
+                    # lowered retention prunes on run -- the same
+                    # destructive act as lowering it on the schedule
+                    # route, so it needs the same step-up. The password
+                    # never enters the job payload.
+                    # Audit11 L2: mirror the schedule route's FULL
+                    # destructive judgement, including retention below
+                    # the scheduled_count already on disk (count >
+                    # retention after a data-dir copy / jobs.db loss
+                    # pruned history session-only via this route) and
+                    # the has-row nuance; ill-typed / out-of-range
+                    # values fall through to the job's own validation
+                    # and prune nothing, exactly as on the schedule
+                    # route they fall through to its 400.
+                    if rest[1] == BACKUP_SCHEDULE_JOB:
+                        _status = app.backup_schedule_status()
+                        _ret = body.get("retention",
+                                        BACKUP_RETENTION_DEFAULT) \
+                            if isinstance(body, dict) else None
+                        _has_row = app._backup_schedule_row() is not None
+                        _destructive = (
+                            isinstance(_ret, int)
+                            and not isinstance(_ret, bool)
+                            and 1 <= _ret <= BACKUP_RETENTION_MAX
+                            and ((_has_row
+                                  and _ret < _status["retention"])
+                                 or _ret < _status["scheduled_count"]))
+                        if _destructive:
+                            self._require_step_up(
+                                user, body, "backup.schedule",
+                                target=BACKUP_SCHEDULE_NAME,
+                                details={"retention": _ret,
+                                         "via": "job_enqueue"},
+                                failure_surface="backup_proof")
+                        if isinstance(body, dict):
+                            body.pop("admin_password", None)
+                    # Audit10 auth L1: enqueueing report.scheduled with
+                    # a lowered retention prunes reports + outbox on
+                    # run -- same destructive act, same step-up as the
+                    # backup.scheduled branch above. The password never
+                    # enters the job payload.
+                    if rest[1] == REPORT_SCHEDULE_JOB:
+                        _ret = body.get("retention",
+                                        REPORT_RETENTION_DEFAULT) \
+                            if isinstance(body, dict) else None
+                        if isinstance(_ret, int) \
+                                and not isinstance(_ret, bool) \
+                                and _ret < app.report_schedule_status(
+                                )["retention"]:
+                            self._require_step_up(
+                                user, body, "report.schedule",
+                                target=REPORT_SCHEDULE_NAME,
+                                details={"retention": _ret,
+                                         "via": "job_enqueue"},
+                                failure_surface="report_manage")
+                        if isinstance(body, dict):
+                            body.pop("admin_password", None)
+                    # Audit12 L11: deliver/prune/cleanup kinds were
+                    # session-only while backup/report got step-up
+                    # judgements. webhooks.deliver forces immediate
+                    # delivery to configured endpoints (webhook test
+                    # already needs step-up); the prunes/cleanup delete
+                    # delivery history, used-OTP/outbox files, rate
+                    # events and expired sessions/throttle rows. A
+                    # stolen admin session alone must not enqueue them.
+                    # (Scheduled/internal enqueues bypass this route and
+                    # are unaffected; backup.create keeps its existing
+                    # bucket-only judgement.)
+                    if rest[1] in ("webhooks.deliver", "webhooks.prune",
+                                   "email_otp.prune", "rate_limit.prune",
+                                   "sessions.cleanup"):
                         self._require_step_up(
-                            user, body, "backup.schedule",
-                            target=BACKUP_SCHEDULE_NAME,
-                            details={"retention": _ret,
-                                     "via": "job_enqueue"},
-                            failure_surface="backup_proof")
+                            user, body if isinstance(body, dict) else {},
+                            "job.enqueue", target=f"job:{rest[1]}",
+                            details={"name": rest[1],
+                                     "via": "job_enqueue"})
+                    # Never let a step-up password ride into jobs.db,
+                    # whatever kind was enqueued (Audit13 L2: all kinds;
+                    # jobs._validate_payload also refuses a nested copy).
                     if isinstance(body, dict):
                         body.pop("admin_password", None)
-                # Audit10 auth L1: enqueueing report.scheduled with
-                # a lowered retention prunes reports + outbox on
-                # run -- same destructive act, same step-up as the
-                # backup.scheduled branch above. The password never
-                # enters the job payload.
-                if rest[1] == REPORT_SCHEDULE_JOB:
-                    _ret = body.get("retention",
-                                    REPORT_RETENTION_DEFAULT) \
-                        if isinstance(body, dict) else None
-                    if isinstance(_ret, int) \
-                            and not isinstance(_ret, bool) \
-                            and _ret < app.report_schedule_status(
-                            )["retention"]:
-                        self._require_step_up(
-                            user, body, "report.schedule",
-                            target=REPORT_SCHEDULE_NAME,
-                            details={"retention": _ret,
-                                     "via": "job_enqueue"},
-                            failure_surface="report_manage")
-                    if isinstance(body, dict):
-                        body.pop("admin_password", None)
-                # Audit12 L11: deliver/prune/cleanup kinds were
-                # session-only while backup/report got step-up
-                # judgements. webhooks.deliver forces immediate
-                # delivery to configured endpoints (webhook test
-                # already needs step-up); the prunes/cleanup delete
-                # delivery history, used-OTP/outbox files, rate
-                # events and expired sessions/throttle rows. A
-                # stolen admin session alone must not enqueue them.
-                # (Scheduled/internal enqueues bypass this route and
-                # are unaffected; backup.create keeps its existing
-                # bucket-only judgement.)
-                if rest[1] in ("webhooks.deliver", "webhooks.prune",
-                               "email_otp.prune", "rate_limit.prune",
-                               "sessions.cleanup"):
-                    self._require_step_up(
-                        user, body if isinstance(body, dict) else {},
-                        "job.enqueue", target=f"job:{rest[1]}",
-                        details={"name": rest[1],
-                                 "via": "job_enqueue"})
-                # Never let a step-up password ride into jobs.db,
-                # whatever kind was enqueued (Audit13 L2: all kinds;
-                # jobs._validate_payload also refuses a nested copy).
-                if isinstance(body, dict):
-                    body.pop("admin_password", None)
-                if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
-                    app.rate_check("backup_manage",
-                                   ip=self._client_ip(),
-                                   user_id=user["id"])
-                job_id = app.jobs.enqueue(rest[1], body)  # registered only
+                    if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
+                        app.rate_check("backup_manage",
+                                       ip=self._client_ip(),
+                                       user_id=user["id"])
+                    job_id = app.jobs.enqueue(rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
                                 target=f"job:{job_id}",
                                 details={"name": rest[1]})
@@ -6419,21 +6497,86 @@ def _row_id(raw: str) -> int:
     return value
 
 
+def _dict_text(value, cap: int = 512):
+    # Fuzz round 22: poisoned record fields (surrogate / 100k-char
+    # name, NaN timestamp, huge-int id) went verbatim into the
+    # JSON response and crashed or bloated encoding there.
+    if not isinstance(value, str) or len(value) > cap:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def _dict_int(value, cap: int = 10 ** 15):
+    # Merge v58 fix: real ApiKeyInfo id/owner_id are digit
+    # strings ("2"), so an int-only judge nulled every minted
+    # key id (404 on rotate/revoke). Digit strings within the
+    # cap pass through unchanged; absurd shapes still None.
+    if isinstance(value, str):
+        if value.isascii() and value.isdigit() and len(value) <= 19 \
+                and int(value) <= cap:
+            return value
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 0 <= value <= cap:
+        return None
+    return value
+
+
+def _dict_id(value):
+    # Real key ids are 32-hex text; bounded text or a bounded
+    # int passes, absurd shapes sanitise to None.
+    if isinstance(value, str):
+        return _dict_text(value, 128)
+    return _dict_int(value)
+
+
+def _dict_time(value):
+    # Merge v58 fix: real ApiKeyInfo timestamps are floats, so
+    # a text-only judge nulled them all. Finite bounded numbers
+    # and short text pass; NaN/inf/absurd still None.
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if value == value and abs(value) <= 10 ** 12 \
+            else None
+    return _dict_text(value, 64)
+
+
 def _key_info_dict(info) -> dict:
     """Key metadata only — never the raw key or its hash."""
-    return {"id": info.id, "owner_id": info.owner_id, "name": info.name,
-            "prefix": info.prefix, "scopes": list(info.scopes),
-            "created_at": info.created_at, "expires_at": info.expires_at,
-            "revoked_at": info.revoked_at,
-            "last_used_at": info.last_used_at,
-            "rate_limit_per_minute": info.rate_limit_per_minute}
+    scopes = getattr(info, "scopes", None)
+    clean_scopes = [scope for scope in scopes[:64]
+                    if _dict_text(scope, 128) is not None] \
+        if isinstance(scopes, (list, tuple)) else []
+    return {"id": _dict_id(getattr(info, "id", None)),
+            "owner_id": _dict_int(getattr(info, "owner_id", None)),
+            "name": _dict_text(getattr(info, "name", None)),
+            "prefix": _dict_text(getattr(info, "prefix", None), 128),
+            "scopes": clean_scopes,
+            "created_at": _dict_time(getattr(info, "created_at", None)),
+            "expires_at": _dict_time(getattr(info, "expires_at", None)),
+            "revoked_at": _dict_time(getattr(info, "revoked_at", None)),
+            "last_used_at": _dict_time(getattr(info, "last_used_at", None)),
+            "rate_limit_per_minute": _dict_int(
+                getattr(info, "rate_limit_per_minute", None), 10 ** 9)}
 
 
 def _file_dict(record) -> dict:
-    return {"id": record.id, "original_name": record.original_name,
-            "extension": record.extension,
-            "content_type": record.content_type, "size": record.size,
-            "sha256": record.sha256, "created_at": record.created_at}
+    return {"id": _dict_text(getattr(record, "id", None), 128),
+            "original_name": _dict_text(
+                getattr(record, "original_name", None)),
+            "extension": _dict_text(
+                getattr(record, "extension", None), 32),
+            "content_type": _dict_text(
+                getattr(record, "content_type", None), 128),
+            "size": _dict_int(getattr(record, "size", None)),
+            "sha256": _dict_text(getattr(record, "sha256", None), 128),
+            "created_at": _dict_text(
+                getattr(record, "created_at", None), 64)}
 
 
 def serve(data_dir: str | Path = "./data", *, host: str | None = None,

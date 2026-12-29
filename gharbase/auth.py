@@ -1711,12 +1711,16 @@ class AuthService:
     def _clear_throttle(self, email: str, ip: str) -> None:
         # Success clears the account-scoped keys. The pure-IP key is kept
         # so one valid login cannot launder a credential-stuffing run.
+        # Audit16 auth M3: no commit here -- authenticate() phase 3
+        # owns the BEGIN IMMEDIATE transaction and commits the clear
+        # atomically with the session/challenge mint; committing
+        # here would reopen the cross-instance eviction window
+        # between the clear and the mint.
         keys = self._throttle_keys(email, ip)[:2]
         for key_hash, _threshold in keys:
             self._conn.execute(
                 "DELETE FROM login_throttle WHERE key_hash = ?", (key_hash,)
             )
-        self._conn.commit()
 
     # -- sessions --------------------------------------------------------------
 
@@ -2106,6 +2110,26 @@ class AuthService:
             raise StepUpFailed()
         return snapshot
 
+    def _recheck_proof_locked(self, snapshot: dict) -> None:
+        """Audit16 auth M3: revalidate a password proof inside the
+        act's own BEGIN IMMEDIATE transaction. _verify_user_password
+        verifies against a snapshot outside any cross-instance
+        transaction, so a password change / deactivation on another
+        AuthService instance could land between the proof and the
+        act, and the act (MFA disable/regenerate/reset/enrol)
+        completed on the old credential. Caller holds _lock AND
+        has begun BEGIN IMMEDIATE: the current row is re-read under
+        the write lock, so the eviction either committed first
+        (hash/active mismatch -> StepUpFailed, nothing acts, no
+        MFA code is burned) or waits behind this transaction (and
+        then evicts whatever this act left)."""
+        row = self._conn.execute(
+            "SELECT password_hash, is_active FROM users WHERE id = ?",
+            (snapshot["id"],)).fetchone()
+        if row is None or not row["is_active"] \
+                or row["password_hash"] != snapshot["password_hash"]:
+            raise StepUpFailed()
+
     def begin_mfa_enrolment(self, user_id: int, password: str) -> dict:
         """Start enrolment: password proof first, then a fresh pending
         secret shown ONCE (plus its otpauth URI as text -- no QR
@@ -2116,23 +2140,35 @@ class AuthService:
         snapshot = self._verify_user_password(user_id, password)
         secret_b32 = generate_secret_b32()
         with self._lock:
-            row = self._mfa_row(user_id)
-            if row is not None and row["status"] == "active":
-                raise MfaAlreadyEnabled(
-                    "MFA pehle se chalu hai. Naya authenticator lagana "
-                    "hai to pehle purana band karo (password + code).")
-            now = self._now()
-            self._conn.execute(
-                "INSERT INTO mfa_totp (user_id, secret_b32, status,"
-                " created_at, confirmed_at, last_counter, attempts)"
-                " VALUES (?, ?, 'pending', ?, NULL, -1, 0)"
-                " ON CONFLICT(user_id) DO UPDATE SET"
-                "  secret_b32 = excluded.secret_b32,"
-                "  status = 'pending', created_at = excluded.created_at,"
-                "  confirmed_at = NULL, last_counter = -1, attempts = 0,"
-                "  attempts_locked_until = 0",
-                (user_id, secret_b32, now))
-            self._conn.commit()
+            # Audit16 auth M3: BEGIN IMMEDIATE + proof recheck, so
+            # a pending secret is never minted on a password that
+            # another instance has already replaced.
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                self._recheck_proof_locked(snapshot)
+                row = self._mfa_row(user_id)
+                if row is not None and row["status"] == "active":
+                    raise MfaAlreadyEnabled(
+                        "MFA pehle se chalu hai. Naya authenticator "
+                        "lagana hai to pehle purana band karo "
+                        "(password + code).")
+                now = self._now()
+                self._conn.execute(
+                    "INSERT INTO mfa_totp (user_id, secret_b32, status,"
+                    " created_at, confirmed_at, last_counter, attempts)"
+                    " VALUES (?, ?, 'pending', ?, NULL, -1, 0)"
+                    " ON CONFLICT(user_id) DO UPDATE SET"
+                    "  secret_b32 = excluded.secret_b32,"
+                    "  status = 'pending',"
+                    " created_at = excluded.created_at,"
+                    "  confirmed_at = NULL, last_counter = -1,"
+                    " attempts = 0, attempts_locked_until = 0",
+                    (user_id, secret_b32, now))
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
         return {
             "expires_at": now + self.config.mfa_pending_ttl_seconds,
             "secret": secret_b32,
@@ -2217,11 +2253,23 @@ class AuthService:
         refused exactly like a wrong password, never skipped, so a
         stolen session + pending enrolment cannot activate MFA and
         mint recovery codes without the account password."""
-        self._verify_user_password(
+        snapshot = self._verify_user_password(
             user_id, password if isinstance(password, str) else "")
         with self._lock:
             # Audit5 M3: serialise read-check-write across instances.
-            self._conn.execute("BEGIN IMMEDIATE")
+            # Audit16 auth M3: recheck the proof inside the
+            # transaction (see _recheck_proof_locked) -- a pending
+            # enrolment begun under the old password must not
+            # activate on stale proof after a cross-instance
+            # password change (which also deletes pending rows, so
+            # this is belt-and-braces on the same shape).
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                self._recheck_proof_locked(snapshot)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             now = self._now()
             row = self._purge_expired_pending_locked(user_id, now)
             if row is None or row["status"] != "pending":
@@ -2325,9 +2373,17 @@ class AuthService:
                     keep_session_token: Optional[str] = None) -> None:
         """Turn MFA off: password AND a valid code (TOTP or recovery).
         Other sessions and pending challenges are revoked."""
-        self._verify_user_password(user_id, password)
+        snapshot = self._verify_user_password(user_id, password)
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                # Audit16 auth M3: proof recheck inside the
+                # transaction, before the code gate burns a code.
+                self._recheck_proof_locked(snapshot)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             now = self._now()
             row = self._mfa_row(user_id)
             if row is None or row["status"] != "active":
@@ -2366,9 +2422,16 @@ class AuthService:
         codes. The caller's session survives only when named via
         ``keep_session_token``; library callers who name none lose
         all sessions (fail closed, like confirm)."""
-        self._verify_user_password(user_id, password)
+        snapshot = self._verify_user_password(user_id, password)
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                # Audit16 auth M3: see disable_mfa.
+                self._recheck_proof_locked(snapshot)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             now = self._now()
             row = self._mfa_row(user_id)
             if row is None or row["status"] != "active":
@@ -2414,12 +2477,25 @@ class AuthService:
         admin and audit-log loudly. False if nothing to reset."""
         # Step-up first (unchanged); only then does an absurd target
         # id (Audit15 L1) read as "nothing to reset", never overflow.
-        self._verify_user_password(admin_id, admin_password)
+        snapshot = self._verify_user_password(admin_id, admin_password)
         if not _valid_user_id(user_id):
             return False
-        if admin_id == user_id:
-            with self._lock:
+        # Audit16 auth M3: ONE BEGIN IMMEDIATE covers the admin
+        # proof recheck, the self-reset code gate and the
+        # deletions. Previously the code gate committed in its own
+        # transaction and the deletions ran in a second, implicit
+        # one with no proof recheck at all, so an admin password
+        # change on another instance between proof and delete
+        # still stripped the target's MFA on stale proof.
+        with self._lock:
+            try:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                self._recheck_proof_locked(snapshot)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
+            if admin_id == user_id:
                 row = self._mfa_row(user_id)
                 if row is not None and row["status"] == "active":
                     # Audit5 L8: self-reset guesses go through the
@@ -2428,10 +2504,8 @@ class AuthService:
                         self._mfa_code_gate_locked(
                             user_id, code, self._now(), commit=False)
                     except InvalidMfaCode:
-                        self._conn.commit()
+                        self._conn.commit()  # persist attempt count
                         raise
-                self._conn.commit()
-        with self._lock:
             existed = self._mfa_row(user_id) is not None
             self._conn.execute(
                 "DELETE FROM mfa_totp WHERE user_id = ?", (user_id,))
@@ -2713,8 +2787,22 @@ class AuthService:
         # one that was verified: if the password changed or the account
         # was deactivated/deleted during phase 2, this login fails
         # generically instead of minting a session on stale proof.
+        # Audit16 auth M3: phase 3 runs under BEGIN IMMEDIATE from
+        # the current-row re-read through the mint/challenge insert
+        # (one commit at the end; _record_login_failure /
+        # _clear_throttle / create_session all join this
+        # transaction). The per-instance _lock alone did not
+        # serialise against a second AuthService instance/process
+        # on the same DB: its password change could commit between
+        # the re-read here and create_session (which rechecks only
+        # is_active), minting a session on the old password that
+        # survived the eviction. Under BEGIN IMMEDIATE the eviction
+        # either commits first (re-read sees the new hash -> generic
+        # refusal) or waits behind this transaction (and then
+        # revokes the session/challenge minted here).
         with self._lock:
             try:
+                self._conn.execute("BEGIN IMMEDIATE")
                 now = self._now()
                 current = None
                 if snapshot is not None:
@@ -2726,6 +2814,7 @@ class AuthService:
                         or not current["is_active"]
                         or current["password_hash"] != snapshot["password_hash"]):
                     self._record_login_failure(email, ip, now)
+                    self._conn.commit()  # persist the failure record
                     raise InvalidCredentials()
                 self._clear_throttle(email, ip)
                 if upgraded_hash is not None:
@@ -2735,7 +2824,6 @@ class AuthService:
                         (upgraded_hash, now, current["id"],
                          snapshot["password_hash"]),
                     )
-                    self._conn.commit()
                 mfa = self._mfa_row(current["id"])
                 if mfa is not None and mfa["status"] == "active":
                     # Task 92 second step: challenge, not a session.
@@ -2764,6 +2852,10 @@ class AuthService:
                     }
                 token = self.create_session(current["id"], ip=ip,
                                             user_agent=user_agent)
+                # create_session joined this transaction (Audit9 L4
+                # shape); commit throttle-clear + hash upgrade +
+                # mint atomically, still under the write lock.
+                self._conn.commit()
                 ttl = (self.config.admin_session_ttl_seconds
                        if current["role"] == "admin"
                        else self.config.session_ttl_seconds)
@@ -2772,5 +2864,14 @@ class AuthService:
                     "user": self._public_user(current),
                     "expires_at": now + ttl,
                 }
+            except BaseException:
+                # Roll back anything still open (the failure path
+                # above already committed its record; a failed
+                # BEGIN -- leaked transaction -- is cleared here
+                # too, Audit15 M1 shape) so no exit leaks the
+                # write lock.
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             finally:
                 self._release_login(admitted)

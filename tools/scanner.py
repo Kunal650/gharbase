@@ -228,6 +228,18 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b")),
     ("stripe-live-key", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b")),
+    # Audit16 platform M3: own shapes (api_keys.py format is
+    # "recognisable by secret scanners" yet neither scanner nor
+    # board knew it; webhooks.py whsec_ likewise). Exact formats:
+    # gb_live_/gb_test_<16 hex lookup>.<secret, token_urlsafe(32)
+    # = 43 chars, parser accepts 32+>; whsec_<urlsafe-b64 body,
+    # 43 chars for the generated 32-byte secret, 22 = the 16-byte
+    # minimum webhooks.py accepts>. Mirror in gharbase/board.py
+    # -- keep patterns identical, prefilters at same position.
+    ("gharbase-api-key",
+     re.compile(r"\bgb_(?:live|test)_[0-9a-f]{16}\.[A-Za-z0-9_\-]{32,}")),
+    ("gharbase-webhook-secret",
+     re.compile(r"\bwhsec_[A-Za-z0-9_\-]{22,}")),
     # Audit8 M7: shapes this project plausibly meets (Razorpay
     # for dukaan payments, registry tokens for SDK publishing,
     # GitLab/SendGrid/Telegram/Twilio).
@@ -619,6 +631,9 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
     text length: one tokenisation pass, each chunk joined once
     (Audit11 M2: the old all-sub-sequences candidate generation
     was quadratic-ish on repeated equal chunks)."""
+    # Fuzz round 22: non-text crashed finditer/len raw.
+    if not isinstance(text, str):
+        return
     chunks = [(m.start(), m.end(), m.group(0))
               for m in chunk_re.finditer(text)]
     if not chunks:
@@ -675,7 +690,7 @@ def _wrapped_base64_candidates(text: str):
     widened Audit11 M1). Kept for callers/tests that want the
     candidate tokens; detection uses _encoded_plain_segments,
     which also covers every decode offset of each run."""
-    if len(text) < 27:
+    if not isinstance(text, str) or len(text) < 27:
         return
     yield from _encoded_runs(text, _B64_CHUNK_RE, 24, 4)
 
@@ -697,6 +712,9 @@ def _encoded_plain_segments(text: str):
     urlsafe alphabets decode; the original copy keeps hyphen as
     a separator. Segments are deduped and windowed so repeated
     tokens cannot multiply caller work."""
+    # Fuzz round 22: non-text crashed len()/translate raw.
+    if not isinstance(text, str):
+        return
     seen: set[str] = set()
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
              # Audit13 L1: 32 base32 chars = 20 bytes, the shortest

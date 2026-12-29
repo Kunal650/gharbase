@@ -162,9 +162,40 @@ MAX_QUERY_LIMIT = 500
 _SENSITIVE_KEY_RE = re.compile(
     r"(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
     r"private[_-]?key|authorization|cookie|session|otp|cvv|pin|"
-    r"credential|auth[_-]?key|bearer|signature|salt|hash)",
+    r"credential|auth[_-]?key|bearer|signature|salt|hash|whsec)",
     re.IGNORECASE,
 )
+
+# Audit16 platform M2: separator-insensitive sensitive keys. The
+# regex above missed whsec / recovery_code / mfa_code / auth / key /
+# pass_word / seed_phrase, so their values were stored verbatim.
+# Keys are split into word segments (separators and camelCase), so
+# pass_word / passWord / recovery-code / seed phrase all join to
+# the same sensitive name, while lookalike legit fields stay
+# visible: author / monkey / keyboard (auth/key are not a whole
+# segment), key_id / auth_error (auth/key is not the last segment),
+# keys_revoked (plural count). A key whose LAST segment is auth or
+# key (auth, x-auth, userAuth, key, encryption_key) holds the
+# credential itself and is redacted whole.
+_KEY_SEGMENT_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|[0-9]+")
+_SENSITIVE_JOINED_KEYS = (
+    "whsec", "recoverycode", "mfacode", "seedphrase", "password",
+    "apikey", "accesskey", "privatekey", "authkey", "authcode",
+    "accountkey",
+)
+
+
+def _is_sensitive_key(raw_key: str) -> bool:
+    if _SENSITIVE_KEY_RE.search(raw_key):
+        return True
+    segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(raw_key)]
+    if not segments:
+        return False
+    joined = "".join(segments)
+    if any(name in joined for name in _SENSITIVE_JOINED_KEYS):
+        return True
+    return segments[-1] in ("auth", "key")
+
 
 # Value patterns scrubbed out of any free-text string, even under an
 # innocent-looking key. Order matters: specific shapes first.
@@ -173,12 +204,42 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer " + REDACTED),
     # JWT (three base64url segments, header starts eyJ)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"), REDACTED),
-    # key=value / key: value secrets in text
+    # Audit16 platform M2: credential query / connection-string
+    # params (key= / auth= / signature= / Azure AccountKey= were
+    # stored verbatim). Value stops at the next param separator so
+    # following innocent params survive; a bare key=/auth= with no
+    # query punctuation is still a credential assignment.
     (re.compile(
-        r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|otp|pin|cvv)"
-        r"(\s*[:=]\s*)\S+"), r"\1\2" + REDACTED),
-    # Well-known token prefixes (GitHub, OpenAI-style, GharBase keys)
-    (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test|gb_live|gb_test)"
+        r"(?i)(^|[\s?&#;(\[{,])"
+        r"((?:key|auth|signature|accountkey|api[_-]?key|"
+        r"access[_-]?token|token|secret|password)=)"
+        r"[^&\s#;\"'<>]+"), r"\1\2" + REDACTED),
+    # Quoted plain key/auth in JSON-ish free text ("key": "...").
+    (re.compile(
+        r"(?i)([\"'](?:key|auth)[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
+        r"\1" + REDACTED + r"\2"),
+    # key=value / key: value secrets in text (Audit16 M2: the
+    # separator-insensitive names from _is_sensitive_key too)
+    (re.compile(
+        r"(?i)\b(password|passwd|pwd|pass[ _.\-]?word|secret|token|"
+        r"api[_-]?key|otp|pin|cvv|whsec|signature|accountkey|"
+        r"recovery[ _.\-]?code|mfa[ _.\-]?code|seed[ _.\-]?phrase)"
+        # Never re-eat a value the query-param pass already
+        # redacted (its \S+ would swallow following &params).
+        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)\S+"), r"\1\2" + REDACTED),
+    # Audit16 platform M2: own shapes. The GharBase API key is
+    # gb_live_/gb_test_<16 hex lookup>.<43-char secret>; the old
+    # generic prefix pattern below matched only the lookup half
+    # and left the secret after the dot verbatim. The fallback arm
+    # covers malformed/short-secret variants of the same prefix.
+    # whsec_ is the webhook signing secret (43-char body for the
+    # generated 32-byte secret; 8+ here, redaction errs wide).
+    (re.compile(r"\bgb_(?:live|test)_[0-9a-f]{16}\.[A-Za-z0-9_\-]{32,}"
+                r"|\bgb_(?:live|test)_[A-Za-z0-9_\-]+"
+                r"(?:\.[A-Za-z0-9_\-]+)?"), REDACTED),
+    (re.compile(r"\bwhsec_[A-Za-z0-9_\-]{8,}"), REDACTED),
+    # Well-known token prefixes (GitHub, OpenAI-style)
+    (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test)"
                 r"_[A-Za-z0-9_]{8,}\b"), REDACTED),
     (re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"), REDACTED),
     # Email (PII in details/free text; the actor field is kept as-is
@@ -270,7 +331,7 @@ def redact(value: Any, _depth: int = 0, _key_hint: str = "") -> Any:
             else:
                 raw_key = f"<{type(key).__name__}>"
             key_str = _redact_string(raw_key)
-            if _SENSITIVE_KEY_RE.search(raw_key):
+            if _is_sensitive_key(raw_key):
                 out[key_str] = REDACTED
             else:
                 out[key_str] = redact(item, _depth + 1, raw_key)

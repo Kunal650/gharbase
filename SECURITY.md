@@ -58,8 +58,8 @@ canonical v52, Task 423 —
 fixed in canonical v55, Task 435; Lows fixed in
 canonical v56, Task 439 —
 `docs/audits/AUDIT15.md`), and Wave 60 Task 443 Audit16
-(28 findings: 0 Critical, 0 High, 6 Medium, 22 Low; findings
-open, fixes are Wave 61 work —
+(28 findings: 0 Critical, 0 High, 6 Medium, 22 Low; Mediums
+fixed in canonical v58, Task 447; Lows open —
 `docs/audits/AUDIT16.md`).
 None is an external
 audit, and no real

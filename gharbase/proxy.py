@@ -77,6 +77,11 @@ def _normalise_hostname(name: str) -> str | None:
     """Lowercase + IDNA-normalise a hostname, or None if invalid."""
     if not isinstance(name, str):  # fuzz round 12: never AttributeError
         return None
+    # Fuzz round 22: a zone id (fe80::1%eth0) is interface-local
+    # spelling, not a Host/allowlist name; ip_address() accepts it
+    # and it used to normalise into an allowlist-matchable string.
+    if "%" in name:
+        return None
     name = name.strip().lower()
     # Audit15 platform L6: one trailing dot is the FQDN root and
     # stays allowed; a double trailing dot (example.com..) is a
@@ -164,8 +169,10 @@ def _parse_port(text: str) -> int | None:
     Ports are ASCII, at most 10 chars (leading zeros tolerated);
     the 1..65535 range check stays with the caller.
     """
-    if not text or len(text) > 10 or not text.isascii() \
-            or not text.isdigit():
+    # Fuzz round 22: non-text crashed len()/isascii() raw, and
+    # bytes b"80" parsed as a port no header sent.
+    if not isinstance(text, str) or not text or len(text) > 10 \
+            or not text.isascii() or not text.isdigit():
         return None
     return int(text)
 
@@ -250,6 +257,11 @@ def is_loopback_peer(peer_ip: str) -> bool:
 
 def _forwarded_values(headers, name: str) -> list[str]:
     """All values of a possibly repeated/comma-joined header."""
+    # Fuzz round 22: absurd name / non-text or unbounded repeated
+    # values were str()-ed into trusted forwarded entries (10,000
+    # repeats, None -> "None", surrogates kept). Trust none.
+    if not isinstance(name, str) or not name or len(name) > 128:
+        return []
     raw_values = []
     get_all = getattr(headers, "get_all", None)
     if get_all is not None:
@@ -266,12 +278,23 @@ def _forwarded_values(headers, name: str) -> list[str]:
             raw_values = [value]
     # fuzz round 15: a non-mapping headers object (None/str/list)
     # used to crash .get; no headers means no forwarded values.
-    if isinstance(raw_values, (str, bytes)) \
-            or not hasattr(raw_values, "__iter__"):
-        raw_values = [raw_values]
+    # Fuzz round 22: get_all returning a bare string was wrapped
+    # and trusted as forwarded entries; only a list/tuple of
+    # header values (what email.message returns) counts.
+    if not isinstance(raw_values, (list, tuple)):
+        return []
     values: list[str] = []
     for raw in raw_values:
-        values.extend(part.strip() for part in str(raw).split(","))
+        if len(values) > 64 or not isinstance(raw, str) \
+                or len(raw) > 4096:
+            return []
+        try:
+            raw.encode("utf-8")
+        except UnicodeEncodeError:
+            return []
+        values.extend(part.strip() for part in raw.split(","))
+        if len(values) > 64:
+            return []
     return values
 
 
