@@ -44,6 +44,10 @@ DEFAULT_WEEK_START = "2026-12-21"  # Monday of 2026-W52, project start week
 
 
 def report_relpath(week_start: date) -> str:
+    # Fuzz round 27 (Task 468): an absurd week_start crashed raw
+    # AttributeError instead of the chain refusal.
+    if not isinstance(week_start, date):
+        raise chain.ChainError("week_start must be a date")
     iso = week_start.isocalendar()
     return os.path.join("reports", f"{iso.year}-W{iso.week:02d}.md")
 

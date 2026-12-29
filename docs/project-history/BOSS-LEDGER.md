@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **337 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **339 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -483,7 +483,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 466 | QA engineer | Clean-clone v62 (UNCOUNTED) | wave66/task466-clean-clone/ | DONE-UNCOUNTED (v61, 1 timing) | 2026-12-29 |
 | 467 | Security engineer | Security audit 18 | wave66/task467-audit18/ | PASS (Audit18 0C/0H/5M/20L) | 2026-12-29 |
 | 468 | QA engineer | Fuzzing round 27 | wave66/task468-fuzz27/ | PASS (fuzz27, 2 fixed) | 2026-12-29 |
-| 469 | Merge engineer | Merge v63 (UNCOUNTED) | wave67/task469-merge-v63/ | RUNNING | 2026-12-29 |
-| 470 | QA engineer | Clean-clone v63 (UNCOUNTED) | wave67/task470-clean-clone/ | RUNNING | 2026-12-29 |
-| 471 | Security engineer | Audit18 Mediums fix | wave67/task471-fix/ | RUNNING | 2026-12-29 |
-| 472 | QA engineer | Fuzzing round 28 | wave67/task472-fuzz28/ | RUNNING | 2026-12-29 |
+| 469 | Merge engineer | Merge v63 (UNCOUNTED) | wave67/task469-merge-v63/ | DONE-UNCOUNTED (canonical v63 board 337) | 2026-12-29 |
+| 470 | QA engineer | Clean-clone v63 (UNCOUNTED) | wave67/task470-clean-clone/ | DONE-UNCOUNTED (v62, 1 timing) | 2026-12-29 |
+| 471 | Security engineer | Audit18 Mediums fix | wave67/task471-fix/ | PASS (Audit18 Mediums 5/5) | 2026-12-29 |
+| 472 | QA engineer | Fuzzing round 28 | wave67/task472-fuzz28/ | PASS (fuzz28, 2 fixed) | 2026-12-29 |
+| 473 | Merge engineer | Merge v64 (UNCOUNTED) | wave68/task473-merge-v64/ | RUNNING | 2026-12-29 |
+| 474 | QA engineer | Clean-clone v64 (UNCOUNTED) | wave68/task474-clean-clone/ | RUNNING | 2026-12-29 |
+| 475 | Security engineer | Audit18 Lows fix | wave68/task475-lows/ | RUNNING | 2026-12-29 |
+| 476 | QA engineer | Fuzzing round 29 | wave68/task476-fuzz29/ | RUNNING | 2026-12-29 |

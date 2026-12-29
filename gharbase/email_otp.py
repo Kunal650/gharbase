@@ -246,7 +246,10 @@ def render_template(name: str, *, app: str = "GharBase",
     # Fuzz round 5 (Task 317): an unhashable template name raised
     # raw TypeError; unknown names refuse typed either way.
     if not isinstance(name, str) or name not in _TEMPLATES:
-        raise EmailError(f"Template nahi mila: {name!r:.80}")
+        # Fuzz round 27 (Task 468): repr() of an evil name raised
+        # raw RuntimeError inside the refusal itself.
+        raise EmailError(
+            f"Template nahi mila ({type(name).__name__})")
     subject, body = _TEMPLATES[name]
     app = _clean_header(app, "App naam", 80)
     # Fuzz round 12 (Task 407): absurd code/minutes rendered raw --
@@ -292,15 +295,30 @@ class OutboxTransport:
     def __init__(self, outbox_dir: str | Path):
         # Fuzz round 9 (Task 368): an int/None path crashed Path()
         # untyped instead of the config refusal.
-        if not isinstance(outbox_dir, (str, Path)) or not str(outbox_dir):
+        if not isinstance(outbox_dir, (str, Path)) or not str(outbox_dir) \
+                or len(str(outbox_dir)) > 4096:
             raise EmailConfigError("Outbox folder sahi nahi hai.")
+        try:
+            str(outbox_dir).encode("utf-8")
+        except UnicodeEncodeError:
+            # Fuzz round 27: a surrogate dir crashed raw
+            # UnicodeEncodeError, an overlong one raw OSError
+            # echoing the whole path.
+            raise EmailConfigError(
+                "Outbox folder sahi nahi hai.") from None
         self.outbox_dir = Path(outbox_dir)
         # Audit3 L5: never follow a symlinked outbox -- its target
         # would be chmodded and receive live-code mail. Fail closed.
-        if self.outbox_dir.is_symlink():
+        try:
+            if self.outbox_dir.is_symlink():
+                raise EmailConfigError(
+                    "Outbox folder symlink hai; asli folder do.")
+            self.outbox_dir.mkdir(parents=True, exist_ok=True)
+        except EmailConfigError:
+            raise
+        except (OSError, ValueError):
             raise EmailConfigError(
-                "Outbox folder symlink hai; asli folder do.")
-        self.outbox_dir.mkdir(parents=True, exist_ok=True)
+                "Outbox folder sahi nahi hai.") from None
         if self.outbox_dir.is_symlink():  # swapped under us
             raise EmailConfigError(
                 "Outbox folder symlink hai; asli folder do.")
@@ -344,6 +362,23 @@ class OutboxTransport:
 
     def prune(self, *, older_than_seconds: float,
               now: Optional[float] = None) -> int:
+        # Fuzz round 27: a negative age deleted fresh mail, and
+        # absurd age/clock shapes crashed raw TypeError mid-prune.
+        # Validate before touching any file: refusal deletes
+        # nothing.
+        import math as _math
+        if isinstance(older_than_seconds, bool) \
+                or not isinstance(older_than_seconds, (int, float)) \
+                or not 0 <= older_than_seconds <= 10 ** 9 \
+                or (isinstance(older_than_seconds, float)
+                    and not _math.isfinite(older_than_seconds)):
+            raise EmailError("Prune age sahi nahi hai.")
+        if now is not None and (isinstance(now, bool)
+                                or not isinstance(now, (int, float))
+                                or not 0 <= now <= 4102444800
+                                or (isinstance(now, float)
+                                    and not _math.isfinite(now))):
+            raise EmailError("Prune clock sahi nahi hai.")
         now = time.time() if now is None else now
         removed = 0
         for path in self.outbox_dir.glob("*.eml*"):

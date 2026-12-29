@@ -180,10 +180,15 @@ def format_sse(event: Event) -> str:
     try:
         payload = json.dumps(event.data, ensure_ascii=False,
                              separators=(",", ":"), allow_nan=False)
-        payload.encode("utf-8")
+        payload_bytes = payload.encode("utf-8")
     except (ValueError, TypeError, RecursionError,
             UnicodeEncodeError) as exc:
         raise RealtimeError(f"event data is not strict JSON: {exc}") from None
+    # Fuzz round 27 (Task 468): publish() caps payloads at
+    # DEFAULT_MAX_PAYLOAD_BYTES, but a directly-built Event
+    # rendered an unbounded frame here.
+    if len(payload_bytes) > DEFAULT_MAX_PAYLOAD_BYTES:
+        raise RealtimeError("event data exceeds size cap")
     return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"
 
 

@@ -828,12 +828,19 @@ def verify_signature(secret_display: str, body: bytes, header: str,
     # always False, accepting an ancient signature (replay window
     # silently disabled). Non-finite/negative tolerance or now
     # fails verification, never passes it.
-    # Audit17 L5: huge-int now/tolerance overflowed isfinite raw;
-    # _finite_number bounds by comparison and fails closed.
-    if not _finite_number(tolerance_seconds) \
-            or tolerance_seconds < 0:
+    # Audit17 L5 / fuzz round 27 (Task 468): bound before isfinite -- a huge
+    # int now/tolerance raised raw OverflowError there.
+    if isinstance(tolerance_seconds, bool) \
+            or not isinstance(tolerance_seconds, (int, float)) \
+            or not 0 <= tolerance_seconds <= 10 ** 9 \
+            or (isinstance(tolerance_seconds, float)
+                and not math.isfinite(tolerance_seconds)):
         return False
-    if now is not None and not _finite_number(now):
+    if now is not None and (isinstance(now, bool)
+                            or not isinstance(now, (int, float))
+                            or not 0 <= now <= 4102444800
+                            or (isinstance(now, float)
+                                and not math.isfinite(now))):
         return False
     fields = {}
     for part in header.split(","):
@@ -1019,6 +1026,14 @@ def default_transport(request: WebhookRequest) -> WebhookResponse:
 # -- service -------------------------------------------------------------------
 
 def _iso(epoch: float) -> str:
+    # Fuzz round 27: absurd epochs leaked raw TypeError/
+    # OverflowError/ValueError; refuse typed like _safe_iso's
+    # range (which returns None instead for stored values).
+    if isinstance(epoch, bool) or not isinstance(epoch, (int, float)) \
+            or not 0 <= epoch <= 4102444800 \
+            or (isinstance(epoch, float)
+                and not math.isfinite(epoch)):
+        raise WebhookError("Samay sahi nahi hai.")
     return datetime.fromtimestamp(epoch, timezone.utc).isoformat() \
         .replace("+00:00", "Z")
 

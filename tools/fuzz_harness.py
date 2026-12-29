@@ -22,7 +22,8 @@ round 22 Wave 61 Task 448;
 round 23 Wave 62 Task 452;
 round 24 Wave 63 Task 456;
 round 25 Wave 64 Task 460;
-round 26 Wave 65 Task 464)
+round 26 Wave 65 Task 464;
+round 27 Wave 66 Task 468)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -856,6 +857,12 @@ SEEDS: dict[str, list[bytes]] = {
     "weekly_report_entry_helpers": [b"ok", b"absurd", b"huge", b""],
     "board_pct_render": [b"ok", b"absurd", b"huge", b""],
     "books_redact_counterparty": [b"ok", b"absurd", b"huge", b""],
+    "zipbound_evil_stream": [b"ok", b"evil-seek", b"huge-cap", b""],
+    "email_template_outbox": [b"otp", b"evil-name", b"prune", b""],
+    "webhook_iso_verify_clock": [b"ok", b"huge-now", b"absurd", b""],
+    "public_relpath_books_path": [b"ok", b"absurd-date", b"bad-path", b""],
+    "realtime_sse_format_cap": [b"ok", b"huge-data", b"absurd", b""],
+    "board_format_inr_error": [b"ok", b"huge", b"evil", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7186,6 +7193,248 @@ def _target_books_redact_counterparty(data: bytes) -> str:
     return "books-redact-counterparty-checked"
 
 
+def _target_zipbound_evil_stream(data: bytes) -> str:
+    import io as _io
+    import zipfile as _zipfile
+    from gharbase._zipbound import ZipBoundError, bounded_zip_entry_count
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("a.txt", "hi")
+        zf.writestr("b.txt", "yo")
+    raw = buf.getvalue()
+    if bounded_zip_entry_count(_io.BytesIO(raw), 10) != 2:
+        raise Crash("legit zip count broken")
+    try:
+        bounded_zip_entry_count(_io.BytesIO(raw), 1)
+        raise Crash("over-cap zip allowed")
+    except ZipBoundError as exc:
+        _bounded_error(exc)
+        if exc.kind != "too_many":
+            raise Crash("over-cap zip wrong kind")
+
+    class _Evil:
+        def __init__(self, mode):
+            self.mode = mode
+            self.pos = 0
+
+        def seek(self, *args):
+            if self.mode == "seek_raise":
+                raise RuntimeError("boom")
+            self.pos = args[0] if args else 0
+            return self.pos
+
+        def tell(self):
+            if self.mode == "tell_raise":
+                raise RuntimeError("boom")
+            if self.mode == "tell_huge":
+                return 10 ** 30
+            return self.pos
+
+        def read(self, count=-1):
+            if self.mode == "read_raise":
+                raise RuntimeError("boom")
+            if self.mode == "read_huge":
+                return b"x" * 10 ** 7
+            if count is None or count < 0:
+                chunk = raw[self.pos:]
+            else:
+                chunk = raw[self.pos:self.pos + count]
+            self.pos += len(chunk)
+            return chunk
+
+    modes = ["seek_raise", "tell_raise", "tell_huge", "read_raise",
+             "read_huge", None, 123, "x", object()]
+    mode = _pick(data, modes, 0)
+    stream = _Evil(mode) if isinstance(mode, str) else mode
+    try:
+        bounded_zip_entry_count(stream, 10)
+        raise Crash("evil zip stream accepted")
+    except ZipBoundError as exc:
+        _bounded_error(exc)
+    caps = [None, True, 0, -1, 1.5, "10", 10 ** 400, object()]
+    cap = _pick(data, caps, 1)
+    try:
+        bounded_zip_entry_count(_io.BytesIO(raw), cap)
+        raise Crash("absurd zip cap accepted")
+    except ValueError as exc:
+        _bounded_error(exc)
+    return "zipbound-evil-stream-ok"
+
+
+def _target_email_template_outbox(data: bytes) -> str:
+    import tempfile as _tempfile
+    import time as _time
+    from pathlib import Path as _Path
+    from gharbase.email_otp import (EmailError, OutboxTransport,
+                                    render_template)
+    subject, body = render_template("otp", code="123456", minutes=10)
+    if "123456" not in body or "GharBase" not in subject:
+        raise Crash("legit template render broken")
+
+    class _Evil:
+        def __repr__(self):
+            raise RuntimeError("boom")
+
+    names = [None, 123, True, b"otp", _Evil(), ["otp"], "\ud800",
+             "x" * 100000, object()]
+    name = _pick(data, names, 0)
+    try:
+        render_template(name)
+        raise Crash("absurd template name accepted")
+    except EmailError as exc:
+        _bounded_error(exc)
+    dirs = [None, 123, True, b"x", "", "\ud800", "x" * 100000,
+            object()]
+    outbox_dir = _pick(data, dirs, 1)
+    try:
+        OutboxTransport(outbox_dir)
+        raise Crash("absurd outbox dir accepted")
+    except EmailError as exc:
+        _bounded_error(exc)
+    with _tempfile.TemporaryDirectory() as tmp:
+        fresh = _Path(tmp) / "fresh.eml"
+        fresh.write_text("hello", encoding="utf-8")
+        transport = OutboxTransport(tmp)
+        ages = [None, "x", True, -1, float("nan"), float("inf"),
+                10 ** 400, object(), ["x"]]
+        age = _pick(data, ages, 2)
+        try:
+            transport.prune(older_than_seconds=age)
+            raise Crash("absurd prune age accepted")
+        except EmailError as exc:
+            _bounded_error(exc)
+        if not fresh.exists():
+            raise Crash("absurd prune deleted fresh mail")
+        nows = ["x", True, float("nan"), float("inf"), 10 ** 400,
+                object()]
+        now = _pick(data, nows, 3)
+        try:
+            transport.prune(older_than_seconds=60, now=now)
+            raise Crash("absurd prune clock accepted")
+        except EmailError as exc:
+            _bounded_error(exc)
+        if not fresh.exists():
+            raise Crash("absurd prune clock deleted fresh mail")
+        old = _time.time() - 7200
+        import os as _os
+        _os.utime(fresh, (old, old))
+        if transport.prune(older_than_seconds=3600) != 1 \
+                or fresh.exists():
+            raise Crash("legit prune broken")
+    return "email-template-outbox-ok"
+
+
+def _target_webhook_iso_verify_clock(data: bytes) -> str:
+    from gharbase.webhooks import (WebhookError, _derive_secret_bytes,
+                                   _iso, _secret_display, sign_payload,
+                                   verify_signature)
+    if _iso(1700000000) != "2023-11-14T22:13:20Z":
+        raise Crash("legit webhook iso broken")
+    absurd = [None, True, "x", b"x", object(), ["x"], float("nan"),
+              float("inf"), -1, 10 ** 400, 4102444801]
+    value = _pick(data, absurd, 0)
+    try:
+        _iso(value)
+        raise Crash("absurd webhook iso accepted")
+    except WebhookError as exc:
+        _bounded_error(exc)
+    disp = _secret_display(
+        _derive_secret_bytes("server-secret-xyz", "ep1", "nonce1"))
+    header = sign_payload(disp, b"{}", 1700000000)
+    if not verify_signature(disp, b"{}", header, now=1700000000):
+        raise Crash("legit webhook verify broken")
+    clocks = [True, "x", float("nan"), float("inf"), 10 ** 400,
+              object(), ["x"]]
+    now = _pick(data, clocks, 1)
+    if verify_signature(disp, b"{}", header, now=now):
+        raise Crash("absurd verify clock accepted")
+    tolerances = [True, "x", -1, float("nan"), float("inf"),
+                  10 ** 400, object()]
+    tolerance = _pick(data, tolerances, 2)
+    if verify_signature(disp, b"{}", header, now=1700000000,
+                        tolerance_seconds=tolerance):
+        raise Crash("absurd verify tolerance accepted")
+    return "webhook-iso-verify-clock-ok"
+
+
+def _target_public_relpath_books_path(data: bytes) -> str:
+    import os as _os
+    from datetime import date as _date
+    from pathlib import Path as _Path
+    import build_public as _build
+    import chain as _chain
+    import generate_public as _generate
+    if _generate.report_relpath(_date(2026, 12, 21)) != _os.path.join(
+            "reports", "2026-W52.md"):
+        raise Crash("legit report relpath broken")
+    absurd_dates = [None, 123, True, "2026-12-21", b"x", object(),
+                    ["x"], float("nan")]
+    value = _pick(data, absurd_dates, 0)
+    try:
+        _generate.report_relpath(value)
+        raise Crash("absurd report date accepted")
+    except _chain.ChainError as exc:
+        _bounded_error(exc)
+    legit = _os.path.join("public", "ledger.jsonl")
+    if _build.default_books_path(legit) != _os.path.join(
+            _os.path.dirname(_os.path.abspath(legit)),
+            "open-books.jsonl"):
+        raise Crash("legit books path broken")
+    if _build.default_books_path(_Path(legit)) != \
+            _build.default_books_path(legit):
+        raise Crash("path books path broken")
+    absurd_paths = [None, 123, True, b"x", "", "\ud800",
+                    "x" * 100000, object(), ["x"], float("nan")]
+    path = _pick(data, absurd_paths, 1)
+    try:
+        _build.default_books_path(path)
+        raise Crash("absurd books path accepted")
+    except _chain.ChainError as exc:
+        _bounded_error(exc)
+    return "public-relpath-books-path-ok"
+
+
+def _target_realtime_sse_format_cap(data: bytes) -> str:
+    from gharbase.realtime import Event, RealtimeError, format_sse
+    legit = Event(id=1, topic="t", type="message", data={"a": 1},
+                  published_at=1700000000.0)
+    if format_sse(legit) != \
+            'id: 1\nevent: message\ndata: {"a":1}\n\n':
+        raise Crash("legit sse frame broken")
+    payloads = ["x" * 100000, {"x": "y" * 100000},
+                ["x" * 1000] * 100, "x" * 70000]
+    payload = _pick(data, payloads, 0)
+    event = Event(id=2, topic="t", type="message", data=payload,
+                  published_at=1700000000.0)
+    try:
+        frame = format_sse(event)
+        raise Crash(f"oversize sse frame emitted: {len(frame)}")
+    except RealtimeError as exc:
+        _bounded_error(exc)
+    return "realtime-sse-format-cap-ok"
+
+
+def _target_board_format_inr_error(data: bytes) -> str:
+    from gharbase.board import BoardSourceError, format_inr
+    if format_inr(0) != "\u20b90" or format_inr(299900) != \
+            "\u20b92,999" or format_inr(-50000) != "-\u20b9500":
+        raise Crash("legit board inr broken")
+
+    class _Evil:
+        def __repr__(self):
+            raise RuntimeError("boom")
+
+    absurd = [None, True, 1.5, b"x", _Evil(), ["x"], "\ud800",
+              "x" * 100000, float("nan"), 10 ** 400, object()]
+    value = _pick(data, absurd, 0)
+    try:
+        format_inr(value)
+        raise Crash("absurd board inr accepted")
+    except BoardSourceError as exc:
+        _bounded_error(exc)
+    return "board-format-inr-error-ok"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -7783,6 +8032,24 @@ def _build_targets(names):
     if "books_redact_counterparty" in names:
         targets["books_redact_counterparty"] = (
             _target_books_redact_counterparty, ())
+    if "zipbound_evil_stream" in names:
+        targets["zipbound_evil_stream"] = (
+            _target_zipbound_evil_stream, ())
+    if "email_template_outbox" in names:
+        targets["email_template_outbox"] = (
+            _target_email_template_outbox, ())
+    if "webhook_iso_verify_clock" in names:
+        targets["webhook_iso_verify_clock"] = (
+            _target_webhook_iso_verify_clock, ())
+    if "public_relpath_books_path" in names:
+        targets["public_relpath_books_path"] = (
+            _target_public_relpath_books_path, ())
+    if "realtime_sse_format_cap" in names:
+        targets["realtime_sse_format_cap"] = (
+            _target_realtime_sse_format_cap, ())
+    if "board_format_inr_error" in names:
+        targets["board_format_inr_error"] = (
+            _target_board_format_inr_error, ())
     return targets, closers
 
 

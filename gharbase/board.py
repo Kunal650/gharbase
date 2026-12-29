@@ -1625,9 +1625,13 @@ def format_inr(paise: int) -> str:
     Mirror of tools/open_books.format_inr incl. fuzz-round-7 guard."""
     if isinstance(paise, bool) or not isinstance(paise, int) \
             or abs(paise) > 10 ** 18:
+        # Fuzz round 27 (Task 468): mirror open_books -- type
+        # name only; repr() echoed 100k/huge-int values and an
+        # evil repr raised raw inside the refusal.
         raise BoardSourceError(
             "board_source_corrupt", BOOKS_FILENAME,
-            f"amount_paise must be a sane integer, got {paise!r}")
+            "amount_paise must be a sane integer, got "
+            f"{type(paise).__name__}")
     sign = "-" if paise < 0 else ""
     rupees, rem = divmod(abs(paise), 100)
     if rem:

@@ -90,8 +90,17 @@ def _read_exactly(stream, count: int) -> bytes:
     chunks = []
     remaining = count
     while remaining > 0:
-        chunk = stream.read(remaining)
-        if not isinstance(chunk, (bytes, bytearray)):
+        # Fuzz round 27 (Task 468): an evil stream raised raw
+        # RuntimeError from read/seek/tell, and a chunk larger
+        # than requested was joined whole (unbounded allocation
+        # before the malformed verdict).
+        try:
+            chunk = stream.read(remaining)
+        except Exception:
+            raise _malformed(
+                "archive stream is not readable") from None
+        if not isinstance(chunk, (bytes, bytearray)) \
+                or len(chunk) > remaining:
             raise _malformed("archive stream did not return bytes")
         if not chunk:
             break
@@ -180,12 +189,13 @@ def bounded_zip_entry_count(stream, cap: int) -> int:
     and truncated/corrupt directories. The stream position is
     left wherever the walk stopped; callers seek before use.
     """
-    if not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+    if not isinstance(cap, int) or isinstance(cap, bool) \
+            or not 0 < cap <= 10 ** 7:
         raise ValueError("cap must be a positive integer")
     try:
         stream.seek(0, 2)
         size = stream.tell()
-    except (OSError, AttributeError, TypeError, ValueError):
+    except Exception:
         raise _malformed("archive stream is not seekable") from None
     if not isinstance(size, int) or isinstance(size, bool) \
             or size < 0:
@@ -248,8 +258,9 @@ def bounded_zip_entry_count(stream, cap: int) -> int:
             pos += record_len
     except ZipBoundError:
         raise
-    except (OSError, AttributeError, TypeError, ValueError,
-            struct.error):
+    except Exception:
+        # Fuzz round 27: evil seek/read raised raw RuntimeError
+        # mid-walk; any stream failure is malformed input here.
         raise _malformed("not a valid zip archive") from None
     if count != total:
         raise _malformed(

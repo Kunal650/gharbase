@@ -22,6 +22,48 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 66 — Fuzzing round 27 (Task 468, 2026-12-29)
+
+### Fixed
+- Fuzz round 27 (6 new targets: zipbound_evil_stream,
+  email_template_outbox, webhook_iso_verify_clock,
+  public_relpath_books_path, realtime_sse_format_cap,
+  board_format_inr_error): typed-error leaks (evil zip stream
+  seek/tell/read raising raw RuntimeError and an over-long read
+  chunk joined whole before refusal; evil template-name repr
+  raising inside the refusal; surrogate/overlong outbox dir raw
+  UnicodeEncodeError/OSError; absurd prune age/clock raw
+  TypeError; webhook `_iso` absurd epoch raw
+  TypeError/OverflowError and huge-int verify now/tolerance
+  OverflowError in `math.isfinite`; absurd report week_start
+  raw AttributeError and ledger path raw TypeError) and
+  nonsense acceptance (negative outbox prune age deleted fresh
+  mail; absurd zip cap accepted; directly-built realtime Event
+  rendered an unbounded SSE frame past the publish payload cap;
+  board `format_inr` refusal echoed the whole absurd value)
+  now refuse typed or fail closed, deleting nothing. Legit zip
+  counts, templates, prune, signatures, paths, frames and
+  amounts unchanged. No check weakened.
+
+## Wave 66 — Security audit 18 (Task 467, 2026-12-29)
+
+### Security
+- Audit18 recorded (`docs/audits/AUDIT18.md`): 0 Critical /
+  0 High / 5 Medium / 20 Low on canonical v61. Findings are
+  **open** in this tree (Mediums fix is Wave 67 Task 471).
+  Mediums: read-side eviction residual (table export and file
+  download run to completion after logout-all); cross-instance
+  stale proof (change-password, user-create and MFA confirm
+  after eviction on another instance); cross-instance
+  `rotate_key` non-atomicity (new key survives a mid-rotation
+  revoke-all, un-claim resurrects the old key); audit-log
+  redaction residual, next shape set (csrf/2fa/jwt/refresh/
+  magic-link keys, Cookie/Set-Cookie/Digest/Negotiate,
+  private_key, aws_secret_access_key, PEM body stored
+  verbatim); claimed webhook delivery still sends after
+  disable/rotate/delete/URL-change while in DNS. Audit17 is
+  fully fixed canonical (Mediums v61, Lows v62).
+
 ## Wave 65 — Fuzzing round 26 (Task 464, 2026-12-29)
 
 ### Fixed

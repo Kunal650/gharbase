@@ -219,6 +219,16 @@ def render_ledger(entries: list[dict], tasks: dict, totals: dict) -> str:
 
 
 def default_books_path(ledger_path: str) -> str:
+    # Fuzz round 27 (Task 468): absurd ledger paths leaked raw
+    # TypeError, and surrogate/overlong paths rendered nonsense.
+    from pathlib import Path as _Path
+    if not isinstance(ledger_path, (str, _Path)) \
+            or not str(ledger_path) or len(str(ledger_path)) > 4096:
+        raise chain.ChainError("ledger path malformed")
+    try:
+        str(ledger_path).encode("utf-8")
+    except UnicodeEncodeError:
+        raise chain.ChainError("ledger path malformed") from None
     return os.path.join(os.path.dirname(os.path.abspath(ledger_path)),
                         "open-books.jsonl")
 
