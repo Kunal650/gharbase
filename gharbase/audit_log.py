@@ -186,6 +186,16 @@ _SENSITIVE_JOINED_KEYS = (
 
 
 def _is_sensitive_key(raw_key: str) -> bool:
+    # Fuzz round 24: a non-text key crashed the regex raw and a
+    # huge key scanned unbounded. An absurd key judges sensitive
+    # (its value redacts whole), never safe. The shipped caller
+    # already truncates keys to 64 chars.
+    if not isinstance(raw_key, str) or len(raw_key) > 256:
+        return True
+    try:
+        raw_key.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
     if _SENSITIVE_KEY_RE.search(raw_key):
         return True
     segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(raw_key)]

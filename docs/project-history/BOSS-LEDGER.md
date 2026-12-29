@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **331 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **333 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -471,7 +471,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 454 | QA engineer | Clean-clone v59 (UNCOUNTED) | wave63/task454-clean-clone/ | DONE-UNCOUNTED (v58 39/39, 19/19) | 2026-12-29 |
 | 455 | Security engineer | Security audit 17 | wave63/task455-audit17/ | PASS (Audit17 0C/0H/5M/27L) | 2026-12-29 |
 | 456 | QA engineer | Fuzzing round 24 | wave63/task456-fuzz24/ | PASS (fuzz24, 2 fixed) | 2026-12-29 |
-| 457 | Merge engineer | Merge v60 (UNCOUNTED) | wave64/task457-merge-v60/ | RUNNING | 2026-12-29 |
-| 458 | QA engineer | Clean-clone v60 (UNCOUNTED) | wave64/task458-clean-clone/ | RUNNING | 2026-12-29 |
-| 459 | Security engineer | Audit17 Mediums fix | wave64/task459-fix/ | RUNNING | 2026-12-29 |
-| 460 | QA engineer | Fuzzing round 25 | wave64/task460-fuzz25/ | RUNNING | 2026-12-29 |
+| 457 | Merge engineer | Merge v60 (UNCOUNTED) | wave64/task457-merge-v60/ | DONE-UNCOUNTED (canonical v60 board 331) | 2026-12-29 |
+| 458 | QA engineer | Clean-clone v60 (UNCOUNTED) | wave64/task458-clean-clone/ | DONE-UNCOUNTED (v59 39/39, 19/19) | 2026-12-29 |
+| 459 | Security engineer | Audit17 Mediums fix | wave64/task459-fix/ | PASS (Audit17 Mediums 5/5) | 2026-12-29 |
+| 460 | QA engineer | Fuzzing round 25 | wave64/task460-fuzz25/ | PASS (fuzz25, 2 fixed) | 2026-12-29 |
+| 461 | Merge engineer | Merge v61 (UNCOUNTED) | wave65/task461-merge-v61/ | RUNNING | 2026-12-29 |
+| 462 | QA engineer | Clean-clone v61 (UNCOUNTED) | wave65/task462-clean-clone/ | RUNNING | 2026-12-29 |
+| 463 | Security engineer | Audit17 Lows fix | wave65/task463-lows/ | RUNNING | 2026-12-29 |
+| 464 | QA engineer | Fuzzing round 26 | wave65/task464-fuzz26/ | RUNNING | 2026-12-29 |

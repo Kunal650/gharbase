@@ -19,7 +19,8 @@ round 19 Wave 58 Task 436;
 round 20 Wave 59 Task 440;
 round 21 Wave 60 Task 444;
 round 22 Wave 61 Task 448;
-round 23 Wave 62 Task 452)
+round 23 Wave 62 Task 452;
+round 24 Wave 63 Task 456)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -835,6 +836,12 @@ SEEDS: dict[str, list[bytes]] = {
     "backup_manifest_shape": [b"ok", b"bool-version", b"huge", b""],
     "board_verified_doc_dir": [b"ok", b"absurd-dir", b"bad-name", b""],
     "preview_pdf_size_handle": [b"ok", b"absurd-size", b"bad-handle", b""],
+    "table_json_depth_constant": [b"ok", b"dag", b"nan", b""],
+    "storage_image_dimensions": [b".png", b".gif", b"absurd", b""],
+    "audit_sensitive_key": [b"api_key", b"author", b"absurd", b""],
+    "csv_columns_fatal": [b"ok", b"surrogate", b"absurd", b""],
+    "webhook_json_safe_depth": [b"ok", b"deep", b"absurd", b""],
+    "auth_policy_variants_userid": [b"pass.word", b"surrogate", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -6593,6 +6600,164 @@ def _target_board_encoded_error(data: bytes) -> str:
     return "board-encoded-error-checked"
 
 
+def _target_table_json_depth_constant(data: bytes) -> str:
+    from gharbase.table_api import _json_depth_exceeded, _reject_constant
+    if _json_depth_exceeded({"a": [1, {"b": 2}]}) \
+            or not _json_depth_exceeded([[[[[1]]]]] * 1) is False:
+        raise Crash("legit depth judgement changed")
+    deep = 1
+    for _ in range(150):
+        deep = [deep]
+    if not _json_depth_exceeded(deep):
+        raise Crash("deep nesting judged shallow")
+    # Shared-reference DAG: depth 24, expansion 2**24 -- the walk
+    # must be budget-bounded, never exponential (slow = crash).
+    dag = [1]
+    for _ in range(24):
+        dag = [dag, dag]
+    _json_depth_exceeded(dag)
+    cycle = []
+    cycle.append(cycle)
+    if not _json_depth_exceeded(cycle):
+        raise Crash("cycle judged shallow")
+    for name in ("NaN", "Infinity", None, 123, True, "\ud800",
+                 "x" * 100000):
+        try:
+            _reject_constant(name)
+        except ValueError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 200:
+                raise Crash("constant error unbounded")
+        else:
+            raise Crash("json constant accepted")
+    return "table-json-depth-checked"
+
+
+def _target_storage_image_dimensions(data: bytes) -> str:
+    import struct as _struct
+    from gharbase.storage import (_image_dimensions,
+                                 _image_dimensions_too_large)
+    png = (b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR"
+           + _struct.pack(">II", 10, 20))
+    if _image_dimensions(".png", png) != (10, 20) \
+            or _image_dimensions_too_large(".png", png):
+        raise Crash("legit png dimensions refused")
+    gif = b"GIF89a" + _struct.pack("<HH", 5, 6)
+    if _image_dimensions(".gif", gif) != (5, 6):
+        raise Crash("legit gif dimensions refused")
+    huge = (b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR"
+            + _struct.pack(">II", 100000, 100000))
+    if not _image_dimensions_too_large(".png", huge):
+        raise Crash("huge image judged small")
+    zero = (b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR"
+            + _struct.pack(">II", 0, 0))
+    if _image_dimensions(".png", zero) is not None:
+        raise Crash("zero geometry yielded dimensions")
+    for ext, head in ((".png", None), (".png", 123), (".png", "x" * 40),
+                      (".gif", None), (".webp", "x" * 40),
+                      (".jpg", None), (".jpg", ["x"]), (None, png),
+                      (123, png), ("\ud800", png), ("x" * 100000, png)):
+        if _image_dimensions(ext, head) is not None:
+            raise Crash("absurd image head yielded dimensions")
+        if ext in (".png", ".gif", ".webp", ".jpg") \
+                and not _image_dimensions_too_large(ext, head):
+            raise Crash("absurd image head judged safe")
+    return "storage-image-dimensions-checked"
+
+
+def _target_audit_sensitive_key(data: bytes) -> str:
+    from gharbase.audit_log import _is_sensitive_key
+    for key in ("api_key", "password", "recovery_code", "auth", "key"):
+        if not _is_sensitive_key(key):
+            raise Crash("sensitive key judged safe")
+    for key in ("author", "monkey", "key_id", "auth_method", ""):
+        if _is_sensitive_key(key):
+            raise Crash("innocent key judged sensitive")
+    for key in (None, 123, True, b"password", ["x"], {"x": 1},
+                "\ud800", "x" * 100000):
+        if not _is_sensitive_key(key):
+            raise Crash("absurd key judged safe")
+    return "audit-sensitive-key-checked"
+
+
+def _target_csv_columns_fatal(data: bytes) -> str:
+    from gharbase.csv_import import (CsvImportError, _checked_columns,
+                                     _fatal, _importable_columns)
+    cols = [{"name": "qty", "writable": True},
+            {"name": "secret", "writable": True, "hidden": True},
+            {"name": "ro", "writable": False}]
+    if [c["name"] for c in _importable_columns(cols)] != ["qty"]:
+        raise Crash("legit importable columns changed")
+    for bad in (None, 123, "cols", [None], ["qty"],
+                [{"name": 123}], [{"name": ""}],
+                [{"name": "\ud800"}], [{"name": "x" * 100000}],
+                [{"name": "qty", "writable": "yes"}],
+                [{"name": "qty", "writable": 1}],
+                [{"name": "qty", "hidden": "no"}]):
+        try:
+            _checked_columns(bad)
+        except CsvImportError as exc:
+            str(exc).encode("utf-8")
+            if len(str(exc)) > 500:
+                raise Crash("columns error unbounded")
+        else:
+            raise Crash("absurd columns accepted")
+    err = _fatal("csv_invalid", "en", "hi", "hinglish")
+    if err.code != "csv_invalid" or str(err) != "en":
+        raise Crash("legit fatal changed")
+    for args in ((None, None, None, None), (123, ["x"], "\ud800", "y"),
+                 ("x" * 100000, "y" * 100000, "z", "w"),
+                 ("code", "en", "hi", None)):
+        err = _fatal(*args)
+        for field in (err.code, err.message_en, err.message_hi,
+                      err.message_hinglish, str(err)):
+            if not isinstance(field, str) or len(field) > 500:
+                raise Crash("absurd fatal kept verbatim")
+            field.encode("utf-8")
+    return "csv-columns-fatal-checked"
+
+
+def _target_webhook_json_safe_depth(data: bytes) -> str:
+    from gharbase.webhooks import _json_safe, _json_safe_inner
+    if _json_safe({"a": [1, "x"]}) != {"a": [1, "x"]}:
+        raise Crash("legit json-safe changed")
+    deep = 1
+    for _ in range(50):
+        deep = [deep]
+    if _json_safe(deep, -100) is not None:
+        raise Crash("negative depth bypassed the budget")
+    for depth in ("x", None, True, float("nan"), float("inf"), -1,
+                  10 ** 30, [0]):
+        if _json_safe({"a": 1}, depth) is not None:
+            raise Crash("absurd depth sanitised a value")
+        if _json_safe_inner({"a": 1}, depth) is not None:
+            raise Crash("absurd inner depth sanitised a value")
+    return "webhook-json-safe-depth-checked"
+
+
+def _target_auth_policy_variants_userid(data: bytes) -> str:
+    from gharbase.auth import _policy_variants, _valid_user_id
+    variants = _policy_variants("pass.word.12345")
+    if "password12345" not in variants:
+        raise Crash("separator variant lost")
+    for value in (None, 123, True, b"pass", ["x"], "x" * 100000):
+        try:
+            _policy_variants(value)
+        except ValueError:
+            pass
+        else:
+            raise Crash("absurd policy text accepted")
+    for variant in _policy_variants("\ud800password"):
+        variant.encode("utf-8")
+    if not _valid_user_id(1) or not _valid_user_id(2 ** 63 - 1):
+        raise Crash("legit user id refused")
+    for value in (None, True, False, 0, -1, 2 ** 63, "1", 1.0,
+                  float("nan")):
+        if _valid_user_id(value):
+            raise Crash("absurd user id accepted")
+    return "auth-policy-variants-checked"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -7138,6 +7303,23 @@ def _build_targets(names):
     if "preview_pdf_size_handle" in names:
         targets["preview_pdf_size_handle"] = (
             _target_preview_pdf_size_handle, ())
+    if "table_json_depth_constant" in names:
+        targets["table_json_depth_constant"] = (
+            _target_table_json_depth_constant, ())
+    if "storage_image_dimensions" in names:
+        targets["storage_image_dimensions"] = (
+            _target_storage_image_dimensions, ())
+    if "audit_sensitive_key" in names:
+        targets["audit_sensitive_key"] = (
+            _target_audit_sensitive_key, ())
+    if "csv_columns_fatal" in names:
+        targets["csv_columns_fatal"] = (_target_csv_columns_fatal, ())
+    if "webhook_json_safe_depth" in names:
+        targets["webhook_json_safe_depth"] = (
+            _target_webhook_json_safe_depth, ())
+    if "auth_policy_variants_userid" in names:
+        targets["auth_policy_variants_userid"] = (
+            _target_auth_policy_variants_userid, ())
     return targets, closers
 
 

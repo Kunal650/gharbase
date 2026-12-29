@@ -22,6 +22,45 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 63 — Fuzzing round 24 (Task 456, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (table JSON depth/constant,
+  storage image dimensions, audit sensitive-key judge, CSV
+  columns/fatal error, webhook json-safe depth, auth policy
+  variants/user-id). Absurd shapes now refuse typed or fail
+  closed: the JSON depth walk is node-budget-bounded so a
+  shared-reference DAG cannot expand exponentially (and the
+  dumps after it is protected), absurd JSON constant names
+  echo bounded/encodable, absurd image heads judge too large
+  and declared zero geometry yields no dimensions (zero/
+  truncated headers keep the documented magic-only limit),
+  absurd audit keys judge
+  sensitive, surrogate/overlong CSV column names and non-bool
+  writable/hidden flags refuse typed, absurd CSV fatal fields
+  sanitise to bounded fallbacks, absurd/negative webhook
+  json-safe depths sanitise to None instead of bypassing the
+  budget, and password policy variants are encodable only.
+  No check weakened.
+
+## Wave 63 — Audit17 (Task 455, 2026-12-29)
+
+### Security
+- Audit17 recorded in `docs/audits/AUDIT17.md`: Critical 0,
+  High 0, Medium 5, Low 27 (auth 0/0/2/4, data 0/0/1/14,
+  platform 0/0/2/9), target canonical v58. Mediums: mutations
+  authenticated before body read act after eviction (slow-body
+  insert/change-password after password-change/logout-all/API-key
+  revocation); cross-instance credential verify stale read + raw
+  lock error; zip entry cap fires only after `infolist()`
+  materialises all entries (archive preview has no cap);
+  audit-log redaction residual (passphrase, verification/reset
+  codes, mnemonic, connection-string passwords, Basic auth);
+  jobs close/reopen concurrent duplicate execution. Findings
+  are **open**; fixes are Wave 64 Task 459 (Mediums) and the
+  following Lows task. Audit16 is fully fixed canonical.
+  No check weakened.
+
 ## Wave 62 — Fuzzing round 23 (Task 452, 2026-12-29)
 
 ### Fixed

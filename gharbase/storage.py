@@ -177,7 +177,26 @@ _IMAGE_HEAD_BYTES = 256 * 1024
 def _image_dimensions(extension: str, head: bytes):
     """(width, height) from fixed header fields, or None when
     the header does not declare parseable geometry. Header-only,
-    mirroring preview.py; nothing is decoded."""
+    mirroring preview.py; nothing is decoded.
+
+    Fuzz round 24: an absurd head (None/int/str/list) crashed
+    len() raw for a real image extension, and declared zero
+    geometry returned (0, 0) judged safe. Absurd heads and
+    zero geometry are no dimensions (preview.py's _dims agrees:
+    1 <= width). _image_dimensions_too_large judges an absurd
+    head too large (fail closed); zero/truncated geometry
+    declares nothing a decoder can allocate from, so it keeps
+    the documented magic-only limit."""
+    if not isinstance(head, (bytes, bytearray, memoryview)):
+        return None
+    head = bytes(head[:_IMAGE_HEAD_BYTES])
+    dims = _image_dimensions_raw(extension, head)
+    if dims is None or dims[0] < 1 or dims[1] < 1:
+        return None
+    return dims
+
+
+def _image_dimensions_raw(extension: str, head: bytes):
     if extension == ".png":
         if len(head) >= 24 and head[12:16] == b"IHDR":
             return (int.from_bytes(head[16:20], "big"),
@@ -235,9 +254,15 @@ def _image_dimensions(extension: str, head: bytes):
 
 def _image_dimensions_too_large(extension: str,
                                 head: bytes) -> bool:
-    dims = _image_dimensions(extension, head)
-    if dims is None:
+    if extension in (".png", ".gif", ".webp", ".jpg", ".jpeg") \
+            and not isinstance(head, (bytes, bytearray, memoryview)):
+        return True  # fuzz round 24: absurd head, fail closed
+    if not isinstance(head, (bytes, bytearray, memoryview)):
         return False
+    dims = _image_dimensions_raw(
+        extension, bytes(head[:_IMAGE_HEAD_BYTES]))
+    if dims is None:
+        return False  # truncated header: magic-only limit above
     width, height = dims
     return (width > MAX_IMAGE_DIMENSION
             or height > MAX_IMAGE_DIMENSION

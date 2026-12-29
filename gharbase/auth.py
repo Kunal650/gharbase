@@ -336,7 +336,12 @@ def _policy_variants(lowered: str) -> set[str]:
                 lowered.translate(_LEET_L)}
     variants |= {"".join(c for c in v if c.isalnum())
                  for v in tuple(variants)}
-    return variants
+    # Fuzz round 24: a lone-surrogate spelling stayed in the set
+    # unencodable. Deny checks judge encodable variants only;
+    # the surrogate password itself already refuses as a
+    # control-format problem before these checks matter.
+    return {v for v in variants
+            if not any(0xD800 <= ord(c) <= 0xDFFF for c in v)}
 
 
 def _common_password_hit(lowered: str) -> bool:

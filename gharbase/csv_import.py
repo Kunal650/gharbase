@@ -169,16 +169,33 @@ def _shown(value: Any, limit: int = 50) -> str:
     return repr(text)
 
 
+def _fatal_field(value, fallback: str, cap: int) -> str:
+    # Fuzz round 24: absurd fatal fields (None/int/list code,
+    # surrogate or 100k messages) were stored verbatim into the
+    # error the API serialises. A field is short encodable text
+    # or the bounded fallback, never str()-ed nonsense.
+    if isinstance(value, str) and value and len(value) <= cap:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return fallback
+        return value
+    return fallback
+
+
 class CsvImportError(Exception):
     """Fatal import problem (file/mapping level, not one row)."""
 
     def __init__(self, code: str, message_en: str, message_hi: str,
                  message_hinglish: str):
-        super().__init__(message_en)
-        self.code = code
-        self.message_en = message_en
-        self.message_hi = message_hi
-        self.message_hinglish = message_hinglish
+        self.code = _fatal_field(code, "csv_invalid", 64)
+        self.message_en = _fatal_field(
+            message_en, "CSV import sahi nahi hai.", 500)
+        self.message_hi = _fatal_field(
+            message_hi, "CSV import sahi nahi hai.", 500)
+        self.message_hinglish = _fatal_field(
+            message_hinglish, "CSV import sahi nahi hai.", 500)
+        super().__init__(self.message_en)
 
 
 def _fatal(code: str, en: str, hi: str, hinglish: str) -> CsvImportError:
@@ -547,13 +564,27 @@ def _checked_columns(columns) -> list[dict]:
                      "Column mapping sahi nahi hai.",
                      "Column mapping sahi nahi hai.")
     for col in columns:
+        # Fuzz round 24: a surrogate / 100k column name was kept
+        # verbatim into mapping dicts, and a truthy non-bool
+        # writable ("yes"/1) or hidden flag judged importable.
+        # Real column names are identifiers (<=128) and real
+        # flags are bools; anything else refuses typed.
         if not isinstance(col, dict) \
                 or not isinstance(col.get("name"), str) \
-                or not col["name"]:
+                or not col["name"] or len(col["name"]) > 128 \
+                or any(not isinstance(col.get(flag, False), bool)
+                       for flag in ("writable", "hidden")):
             raise _fatal("csv_bad_mapping",
                          "Every column needs a name.",
                          "Column mapping sahi nahi hai.",
                          "Column mapping sahi nahi hai.")
+        try:
+            col["name"].encode("utf-8")
+        except UnicodeEncodeError:
+            raise _fatal("csv_bad_mapping",
+                         "Every column needs a name.",
+                         "Column mapping sahi nahi hai.",
+                         "Column mapping sahi nahi hai.") from None
     return list(columns)
 
 

@@ -505,7 +505,17 @@ def _now_iso() -> str:
 # --------------------------------------------------------------------------
 
 def _reject_constant(name: str) -> Any:
-    raise ValueError(f"non-standard JSON constant {name}")
+    # Fuzz round 24: an absurd name echoed verbatim made the
+    # refusal unbounded/unencodable; only a short encodable
+    # constant name (NaN/Infinity) is echoed.
+    if isinstance(name, str) and len(name) <= 32:
+        try:
+            name.encode("utf-8")
+        except UnicodeEncodeError:
+            pass
+        else:
+            raise ValueError(f"non-standard JSON constant {name}")
+    raise ValueError("non-standard JSON constant")
 
 
 def _finite_float(text: str) -> float:
@@ -538,18 +548,29 @@ def _json_depth_exceeded(value: Any) -> bool:
     MAX_JSON_DEPTH (Audit11 data-M4). Iterative walk: the check
     itself must not recurse on the hostile shape it refuses.
     Shared/cyclic containers cannot loop forever -- depth grows
-    on every descent, so a cycle trips the cap."""
+    on every descent, so a cycle trips the cap.
+
+    Fuzz round 24: a shared-reference DAG (depth 24, expansion
+    2**24) never trips the depth cap, so the walk itself was
+    exponential and the json.dumps after it would expand the
+    same way. Node visits are budget-bounded: a value that
+    encodes within MAX_JSON_LEN has far fewer nodes than the
+    budget, so over-budget judges exceeded (refused), never a
+    partial walk judged shallow."""
     stack = [(value, 0)]
+    visits = 0
     while stack:
         item, depth = stack.pop()
-        if isinstance(item, dict):
+        visits += 1
+        if visits > MAX_JSON_LEN:
+            return True
+        if isinstance(item, (dict, list, tuple)):
             if depth >= MAX_JSON_DEPTH:
                 return True
-            stack.extend((v, depth + 1) for v in item.values())
-        elif isinstance(item, (list, tuple)):
-            if depth >= MAX_JSON_DEPTH:
+            children = item.values() if isinstance(item, dict) else item
+            if visits + len(children) > MAX_JSON_LEN:
                 return True
-            stack.extend((v, depth + 1) for v in item)
+            stack.extend((v, depth + 1) for v in children)
     return False
 
 

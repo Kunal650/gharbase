@@ -734,8 +734,16 @@ def _contains_surrogate(value) -> bool:
     return False
 
 
+def _valid_json_safe_depth(depth) -> bool:
+    # Fuzz round 24: an absurd depth (text/None/bool/NaN) crashed
+    # the compare raw, and a negative depth bypassed both the
+    # budget check in _json_safe and the depth cap here.
+    return isinstance(depth, int) and not isinstance(depth, bool) \
+        and 0 <= depth <= _JSON_SAFE_MAX_DEPTH
+
+
 def _json_safe_inner(value, _depth: int):
-    if _depth > _JSON_SAFE_MAX_DEPTH:
+    if not _valid_json_safe_depth(_depth):
         return None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
@@ -779,6 +787,8 @@ def _json_safe(value, _depth: int = 0):
     node-visit/estimated-size budget is exceeded sanitises to
     None whole (never a silently cut subtree); callers turn that
     into an honest id-only truncation or a drop."""
+    if not _valid_json_safe_depth(_depth):
+        return None
     if _depth == 0 and not _json_estimate_within_budget(value):
         return None
     return _json_safe_inner(value, _depth)
