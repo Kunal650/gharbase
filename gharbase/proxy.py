@@ -23,6 +23,9 @@ Design (fail closed, off by default):
   the same machine). From any other peer they are ignored completely;
   the socket peer stays the client IP. ``X-Forwarded-Host`` is never
   trusted: the proxy must forward the real ``Host``.
+- Duplicate X-Forwarded-For / X-Forwarded-Proto header instances
+  are refused at the HTTP layer and distrusted here (Audit20 auth
+  L3): only one instance, comma-joined by the proxy, counts.
 - The client IP is the LAST X-Forwarded-For entry -- the address the
   trusted proxy itself saw and appended (Caddy appends; nginx with
   ``$proxy_add_x_forwarded_for`` appends). Earlier entries can be
@@ -328,6 +331,17 @@ def _forwarded_values(headers, name: str) -> list[str]:
     # and trusted as forwarded entries; only a list/tuple of
     # header values (what email.message returns) counts.
     if not isinstance(raw_values, (list, tuple)):
+        return []
+    if len(raw_values) > 1:
+        # Audit20 auth L3: duplicate header instances are a
+        # proxy/app disagreement shape -- if the proxy appends the
+        # real client to the FIRST instance, concatenating all
+        # instances and taking the last entry lets a client-seeded
+        # second instance win client-IP / proto identity. Trust
+        # none of it (the HTTP layer also refuses duplicates
+        # outright with 400; this is the library-level backstop).
+        # A single comma-joined instance -- what coalescing
+        # proxies send -- is unaffected.
         return []
     values: list[str] = []
     for raw in raw_values:

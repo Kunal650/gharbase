@@ -236,14 +236,19 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("age-secret-key",
      re.compile(r"(?i)\bAGE-SECRET-KEY-1"
                 r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}\b")),
-    ("aws-access-key-id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    # Audit20 platform L1: ABIA/ACCA are AWS access-key id
+    # prefixes too; GOCSPX- is the Google OAuth client secret
+    # (board had no entropy arm to catch it); Shopify shpss_/
+    # shpca_ join shpat_; Square sq0csp- joins sq0atp-. All
+    # widen existing entries -- no index shift. Mirror board.
+    ("aws-access-key-id", re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b")),
     ("github-token",
      re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b"
                 r"|\bgithub_pat_[A-Za-z0-9_]{22,}\b")),
     ("openai-style-key",
      re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}\b")),
     ("anthropic-style-key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}\b")),
-    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b|\bGOCSPX-[A-Za-z0-9_\-]{20,}\b")),
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b")),
     ("stripe-live-key", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b")),
     # Audit16 platform M3: own shapes (api_keys.py format is
@@ -282,7 +287,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("digitalocean-token",
      re.compile(r"\bdop_v1_[0-9a-fA-F]{40,}\b")),
     ("shopify-token",
-     re.compile(r"\bshpat_[0-9a-fA-F]{24,}\b")),
+     re.compile(r"\bshp(?:at|ss|ca)_[0-9a-fA-F]{24,}\b")),
     ("groq-key", re.compile(r"\bgsk_[A-Za-z0-9]{40,}\b")),
     ("xai-key", re.compile(r"\bxai-[A-Za-z0-9]{40,}\b")),
     ("supabase-token",
@@ -299,13 +304,13 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # and Square access token shapes. Mirror in gharbase/board.py
     # -- keep patterns identical, prefilters at same position.
     ("yaml-block-scalar-secret",
-     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
+     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
     ("basic-auth-credential",
      re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")),
     ("airtable-token",
      re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b")),
     ("square-token",
-     re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b")),
+     re.compile(r"\bsq0(?:atp|csp)-[A-Za-z0-9_-]{22,}\b")),
     # Audit16 platform L6: more provider shapes that passed
     # bare (Resend, Mailchimp, Docker Hub PAT, HashiCorp Vault,
     # Azure connection-string AccountKey/SharedAccessKey).
@@ -356,30 +361,36 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # keeps the Audit13 documented trade-off, pinned there. Exact fixture values the widened arms
     # flag in this repo's own tests are in the fixture allowlist
     # above.
+    # Audit20 platform L1: webhook_url / signed_url / hmac /
+    # service_ticket / key_blob / auth_blob / bank_account /
+    # passport_number join the core names in every arm (bare,
+    # quoted, env, XML, lowercase-prefixed, YAML block scalar
+    # above) -- low-entropy values under those names passed
+    # both scanner and board clean.
     # Mirror in gharbase/board.py -- keep patterns identical.
     ("credential-assignment",
      re.compile(
-                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b"
+                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)\b"
                 r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]?\s*(?::=|=>)\s*"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)\b['\"`]?\s*(?::=|=>)\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
+                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER)"
                 r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER)"
                 r"(?:[_-][A-Z0-9]+)*[:=])"
                 r"(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
+                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)"
                 r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                 r"\s*[^\s<]{8,}\s*</\1\s*>"
-                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
+                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)"
                 r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))")),
+                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
     # hash and stays exempt, but hex assigned to a credential name is a key.
     ("labelled-hex-secret",

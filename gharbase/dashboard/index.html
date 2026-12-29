@@ -585,9 +585,9 @@
       <h3 id="webhook-form-title" data-i18n="webhook_create_title">नया webhook बनाओ</h3>
       <label for="webhook-name" data-i18n="webhook_name">नाम (जैसे dukaan-suchna)</label>
       <input id="webhook-name" name="webhook_name" type="text" autocomplete="off" maxlength="80" required>
-      <label for="webhook-url" data-i18n="webhook_url">पता (https वाला public पता)</label>
-      <input id="webhook-url" name="webhook_url" type="url" autocomplete="off" spellcheck="false" placeholder="hooks.example.com/gharbase" data-i18n-placeholder="webhook_url_placeholder" aria-describedby="webhook-url-note">
-      <p class="note" id="webhook-url-note" data-i18n="webhook_url_note">पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।</p>
+      <label for="webhook-url" data-i18n="webhook_address">पता (https वाला public पता)</label>
+      <input id="webhook-url" name="webhook_url" type="url" autocomplete="off" spellcheck="false" placeholder="hooks.example.com/gharbase" data-i18n-placeholder="webhook_address_placeholder" aria-describedby="webhook-url-note">
+      <p class="note" id="webhook-url-note" data-i18n="webhook_address_note">पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।</p>
       <fieldset class="column-row">
         <legend data-i18n="webhook_events">कब सूचना जाए</legend>
         <label class="check" for="webhook-event-created">

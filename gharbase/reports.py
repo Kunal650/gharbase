@@ -928,6 +928,56 @@ def outbox_message(*, sender: str, to: str, report: dict) -> EmailMessage:
     return msg
 
 
+_HEADER_LINE_RE = re.compile(r"^([!-9;-~]+):[ \t]?(.*)$")
+
+
+def _is_report_outbox_head(head: str) -> bool:
+    """Audit20 platform L7: is this .eml head a report copy?
+
+    The old check was a marker SUBSTRING anywhere in the header
+    block, so non-report mail merely mentioning
+    ``X-GharBase-Report:`` (in another header's value, a folded
+    continuation, ...) was retention-pruned as a report. Parse
+    real headers instead: unfolded ``name: value`` lines, the
+    marker only as an exact header NAME (case-insensitive), and
+    the legacy subject only inside an actual Subject value
+    (encoded-words decoded, as EmailMessage serialises the
+    Hindi subject that way)."""
+    headers: list[tuple[str, str]] = []
+    block = head.split("\r\n\r\n", 1)[0].split("\n\n", 1)[0]
+    for line in block.replace("\r\n", "\n").replace("\r", "\n") \
+            .split("\n"):
+        if line[:1] in (" ", "\t") and headers:
+            name, value = headers[-1]
+            headers[-1] = (name, value + " " + line.strip())
+            continue
+        match = _HEADER_LINE_RE.match(line)
+        if match:
+            headers.append((match.group(1).casefold(),
+                            match.group(2).strip()))
+        else:
+            # A non-header line ends the header block in a real
+            # message; anything after it is body, never a marker.
+            break
+    marker = REPORT_OUTBOX_MARKER.casefold()
+    if any(name == marker for name, _value in headers):
+        return True
+    for name, value in headers:
+        if name != "subject":
+            continue
+        try:
+            from email.header import decode_header
+            value = "".join(
+                part.decode(charset or "ascii", "replace")
+                if isinstance(part, bytes) else part
+                for part, charset in decode_header(value))
+        except Exception:
+            pass  # undecodable subject: judge the raw value
+        if "GharBase" in value and "रिपोर्ट" in value:
+            return True
+    return False
+
+
 def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
     """Audit4 L5: keep only the newest ``retention`` report .eml
     copies in the local outbox (OTP/other mail is never touched).
@@ -958,10 +1008,7 @@ def prune_report_outbox(outbox_dir: Path, retention: int) -> list[str]:
                 head = fh.read(4096).decode("utf-8", "replace")
         except OSError:
             continue
-        headers = head.split("\r\n\r\n", 1)[0].split("\n\n", 1)[0]
-        if f"{REPORT_OUTBOX_MARKER}:" in headers or (
-                "Subject:" in headers and "रिपोर्ट" in headers
-                and "GharBase" in headers):
+        if _is_report_outbox_head(head):
             copies.append((mtime, path.name, path))
     copies.sort(key=lambda row: (row[0], row[1]))
     excess = copies[:max(0, len(copies) - retention)]

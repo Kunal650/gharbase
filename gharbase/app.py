@@ -176,7 +176,8 @@ from dataclasses import replace as _dc_replace
 
 from .preview import preview_metadata
 from .realtime import EventBus, RealtimeError
-from .scheduler import Scheduler, SchedulerError
+from .scheduler import (SYSTEM_INTERVAL_SCHEDULES, Scheduler,
+                        SchedulerError)
 from .storage import (NotFoundError as StorageNotFound,
                       QuotaExceededError, StorageError, UploadJail)
 from .storage import ValidationError as StorageValidation
@@ -1028,17 +1029,11 @@ class GharBaseApp:
         self.jobs.start_worker()
         # ensure_* (not add_*): persisted schedules keep their next_run
         # across restarts instead of being re-armed or duplicated.
-        self.scheduler.ensure_interval("sessions-cleanup-hourly",
-                                       "sessions.cleanup", 3600)
-        self.scheduler.ensure_interval("rate-limit-prune-daily",
-                                       "rate_limit.prune", 86400)
-        self.scheduler.ensure_interval("email-otp-prune-daily",
-                                       "email_otp.prune", 86400)
-        # Task 117: webhook outbox drain + daily history prune.
-        self.scheduler.ensure_interval("webhooks-deliver",
-                                       "webhooks.deliver", 30)
-        self.scheduler.ensure_interval("webhooks-prune-daily",
-                                       "webhooks.prune", 86400)
+        # Audit20 L3: one shared system-schedule definition
+        # (scheduler.SYSTEM_INTERVAL_SCHEDULES), also used by
+        # backup restore validation.
+        for _name, _job, _seconds in SYSTEM_INTERVAL_SCHEDULES:
+            self.scheduler.ensure_interval(_name, _job, _seconds)
         self.scheduler.start()
         self._background_started = True
 
@@ -1235,10 +1230,73 @@ class GharBaseApp:
         finally:
             conn.close()
 
+    def _prune_manual_backups(self, keep_name: str) -> int:
+        """Newest-20 cap for manual backups (see create_backup_file
+        for the trust rules). Returns files pruned."""
+        horizon = datetime.now(timezone.utc) + timedelta(days=2)
+        horizon_stamp = horizon.strftime("%Y%m%d")
+        made = []
+        for q in self.backups_dir.glob("gharbase-backup-*.zip"):
+            if _SCHEDULED_BACKUP_NAME_RE.match(q.name) \
+                    or _SAFETY_BACKUP_NAME_RE.match(q.name) \
+                    or not _BACKUP_NAME_RE.match(q.name) \
+                    or q.is_symlink() or not q.is_file():
+                continue
+            stamp = q.name[len("gharbase-backup-"):-len(".zip")]
+            if q.name != keep_name and (
+                    stamp[:8] > horizon_stamp
+                    or q.stat().st_mtime > horizon.timestamp()):
+                continue
+            made.append(q)
+        made.sort(key=lambda q: q.name)
+        made.sort(key=lambda q: q.name == keep_name)
+        manual_pruned = 0
+        for old in made[:-20] if len(made) > 20 else []:
+            try:
+                old.unlink()
+                manual_pruned += 1
+            except OSError:
+                pass
+        return manual_pruned
+
+    def _finalize_backup_create(self, pending: dict) -> None:
+        """Audit20 auth L2: the destructive/audited tail of a
+        backup create -- manual retention prune + the
+        backup.create SUCCESS audit row. Split from creation so
+        the HTTP routes can run it only AFTER the post-create
+        actor guard passes (inside that guard, so an eviction
+        cannot interleave between the recheck and the prune):
+        an admin evicted cross-instance during creation is
+        refused 401 and the new file deleted, with no oldest
+        backups pruned and no success row for a refused create.
+        System/scheduled/safety callers finalize immediately
+        inside create_*_backup_file, as before."""
+        if pending["encrypted"]:
+            self.audit_event(
+                pending["actor"], "backup.create", "success",
+                target=pending["name"],
+                details={"file_count": pending["file_count"],
+                         "total_bytes": pending["total_bytes"],
+                         "encrypted": True})
+            return
+        manual_pruned = (self._prune_manual_backups(pending["name"])
+                         if pending["manual"] else 0)
+        self.audit_event(
+            pending["actor"], "backup.create", "success",
+            target=pending["name"],
+            details={"file_count": pending["file_count"],
+                     "total_bytes": pending["total_bytes"],
+                     "encrypted": False,
+                     "scheduled": pending["scheduled"],
+                     "retention_pruned": manual_pruned,
+                     "pruned_count": len(pending["pruned"]),
+                     "prune_errors": pending["prune_errors"]})
+
     def create_backup_file(self, actor: str = "system", *,
                            scheduled: bool = False,
                            safety: bool = False,
-                           retention: int | None = None) -> dict:
+                           retention: int | None = None,
+                           defer_finalize: bool = False) -> dict:
         pruned: list[str] = []
         prune_errors: list[str] = []
         try:
@@ -1266,7 +1324,6 @@ class GharBaseApp:
         # above); other server-made (manual) backups are capped at
         # the newest 20 so repeated creation cannot fill the disk.
         # Encrypted/safety/pre-restore files are never touched here.
-        manual_pruned = 0
         # Audit3: a scheduled run must never prune manual/safety
         # backups; the manual newest-20 cap applies only when a
         # manual backup is created, and safety files are excluded.
@@ -1277,38 +1334,17 @@ class GharBaseApp:
         # toward the newest 20 nor get pruned, so they cannot
         # displace legitimate backups. The just-made file is kept
         # within the 20 even under clock skew.
-        made = []
-        if not (scheduled or safety):
-            horizon = datetime.now(timezone.utc) + timedelta(days=2)
-            horizon_stamp = horizon.strftime("%Y%m%d")
-            for q in self.backups_dir.glob("gharbase-backup-*.zip"):
-                if _SCHEDULED_BACKUP_NAME_RE.match(q.name) \
-                        or _SAFETY_BACKUP_NAME_RE.match(q.name) \
-                        or not _BACKUP_NAME_RE.match(q.name) \
-                        or q.is_symlink() or not q.is_file():
-                    continue
-                stamp = q.name[len("gharbase-backup-"):-len(".zip")]
-                if q.name != name and (
-                        stamp[:8] > horizon_stamp
-                        or q.stat().st_mtime > horizon.timestamp()):
-                    continue
-                made.append(q)
-            made.sort(key=lambda q: q.name)
-            made.sort(key=lambda q: q.name == name)
-        for old in made[:-20] if len(made) > 20 else []:
-            try:
-                old.unlink()
-                manual_pruned += 1
-            except OSError:
-                pass
-        self.audit_event(actor, "backup.create", "success", target=name,
-                         details={"file_count": manifest["file_count"],
-                                  "total_bytes": manifest["total_bytes"],
-                                  "encrypted": False,
-                                  "scheduled": scheduled,
-                                  "retention_pruned": manual_pruned,
-                                  "pruned_count": len(pruned),
-                                  "prune_errors": prune_errors})
+        # Audit20 auth L2: prune + success audit live in
+        # _finalize_backup_create; defer_finalize (HTTP manual
+        # route) runs them only after the post-create guard.
+        pending = {"actor": actor, "name": name,
+                   "file_count": manifest["file_count"],
+                   "total_bytes": manifest["total_bytes"],
+                   "encrypted": False, "scheduled": scheduled,
+                   "manual": not (scheduled or safety),
+                   "pruned": pruned, "prune_errors": prune_errors}
+        if not defer_finalize:
+            self._finalize_backup_create(pending)
         result = {"filename": name, "file_count": manifest["file_count"],
                   "total_bytes": manifest["total_bytes"],
                   "created_at": manifest["created_at"],
@@ -1318,6 +1354,10 @@ class GharBaseApp:
             result["retention"] = retention
             result["pruned"] = pruned
             result["prune_errors"] = prune_errors
+        if defer_finalize:
+            # Internal hand-off to the route, popped there before
+            # the response is built; never client-visible.
+            result["_pending_finalize"] = pending
         return result
 
     # -- backup schedule (Task 87) ---------------------------------------
@@ -1783,7 +1823,8 @@ class GharBaseApp:
             if path.is_file():
                 self._checkpoint(path)
 
-    def create_encrypted_backup_file(self, password, actor: str = "system") -> dict:
+    def create_encrypted_backup_file(self, password, actor: str = "system",
+                                     *, defer_finalize: bool = False) -> dict:
         """Task 66: opt-in encrypted backup beside the plain ones.
 
         Fail-closed: weak password / missing libsodium refuse BEFORE any
@@ -1821,14 +1862,22 @@ class GharBaseApp:
             self.audit_event(actor, "backup.create", "error",
                              details={"encrypted": True})
             raise
-        self.audit_event(actor, "backup.create", "success", target=name,
-                         details={"file_count": info["manifest_file_count"],
-                                  "total_bytes": info["manifest_total_bytes"],
-                                  "encrypted": True})
-        return {"filename": name,
-                "file_count": info["manifest_file_count"],
-                "total_bytes": info["manifest_total_bytes"],
-                "encrypted": True, **ENC_BACKUP_NOTE}
+        # Audit20 auth L2: same deferred success-audit shape as
+        # the plain route (no prune here, but a refused create
+        # must not record success either).
+        pending = {"actor": actor, "name": name,
+                   "file_count": info["manifest_file_count"],
+                   "total_bytes": info["manifest_total_bytes"],
+                   "encrypted": True}
+        if not defer_finalize:
+            self._finalize_backup_create(pending)
+        result = {"filename": name,
+                  "file_count": info["manifest_file_count"],
+                  "total_bytes": info["manifest_total_bytes"],
+                  "encrypted": True, **ENC_BACKUP_NOTE}
+        if defer_finalize:
+            result["_pending_finalize"] = pending
+        return result
 
     def _decrypt_if_encrypted(self, path, password):
         """(plain_path, encrypted, temp_to_delete) for an uploaded backup.
@@ -2062,16 +2111,8 @@ class GharBaseApp:
         self._register_jobs()
         # Re-arm the system schedules if the restored jobs.db predates
         # them; ensure_* keeps persisted next_run otherwise.
-        self.scheduler.ensure_interval("sessions-cleanup-hourly",
-                                       "sessions.cleanup", 3600)
-        self.scheduler.ensure_interval("rate-limit-prune-daily",
-                                       "rate_limit.prune", 86400)
-        self.scheduler.ensure_interval("email-otp-prune-daily",
-                                       "email_otp.prune", 86400)
-        self.scheduler.ensure_interval("webhooks-deliver",
-                                       "webhooks.deliver", 30)
-        self.scheduler.ensure_interval("webhooks-prune-daily",
-                                       "webhooks.prune", 86400)
+        for _name, _job, _seconds in SYSTEM_INTERVAL_SCHEDULES:
+            self.scheduler.ensure_interval(_name, _job, _seconds)
 
     def restore_uploaded_backup(self, zip_path: str | Path, *,
                                 admin_id=None, password=None) -> dict:
@@ -2880,8 +2921,58 @@ def _make_handler(app: GharBaseApp):
                 started, extra_headers, head_only,
                 chunk_revalidate=chunk_revalidate)
 
+        def _revalidate_read_identity(self, identity=None) -> None:
+            """Audit20 auth L1: post-computation revalidation for a
+            plain authenticated GET/HEAD read. _require_user /
+            _require_admin / the API-key branch of _actor record
+            the identity the request authenticated as; before the
+            computed payload is disclosed (centrally, in _ok --
+            every plain read returns through it: rows list incl.
+            search_hi, reference-options, audit query/verify,
+            table list/describe/row-get/force-preview, files list,
+            reports/jobs/webhooks detail+list, users list,
+            api-keys list, backup list/schedule status, quota,
+            auth/me, MFA status, admin health detail) the session
+            or key is rechecked on fresh rows. A cross-instance
+            eviction (logout-all / password change / deactivation
+            / key revocation / role change) committed during the
+            computation therefore refuses 401 instead of disclosing
+            after eviction -- the export/file-download/audit-export
+            per-page pattern, extended to the next-shape reads.
+            Read-only (AuthService.recheck_actor_read): no write
+            transaction, eviction is never blocked behind a read.
+            Mutating routes record nothing (their acts already
+            revalidate inside their own transactions/guards), and
+            error responses (_fail) never pass through here."""
+            if identity is None:
+                identity = getattr(self, "_read_identity", None)
+            if identity is None:
+                return
+            try:
+                app.auth.recheck_actor_read(
+                    identity["user_id"],
+                    actor_session_token=identity["token"],
+                    actor_key_id=identity["key_id"],
+                    require_admin=identity["admin"],
+                    expected_role=identity["role"])
+            except ActorEvicted:
+                # Shape from the recorded identity, not _key_scopes
+                # (which a prior keep-alive request may have left).
+                if identity["key_id"] is not None:
+                    raise _err(401, "invalid_api_key",
+                               "Invalid API key.") from None
+                raise _err(401, "unauthenticated",
+                           "Login required.", "Pehle login karo.") from None
+
         def _ok(self, status, data, started, extra_headers=None,
                 chunk_revalidate=None):
+            # Audit20 auth L1: see _revalidate_read_identity. The
+            # record is consumed first so a refusal (handled by
+            # _dispatch -> _fail) can never re-enter here.
+            identity = getattr(self, "_read_identity", None)
+            if identity is not None:
+                self._read_identity = None
+                self._revalidate_read_identity(identity)
             return self._send_json(
                 status, {"ok": True, "data": data}, started,
                 extra_headers, chunk_revalidate=chunk_revalidate)
@@ -3059,6 +3150,13 @@ def _make_handler(app: GharBaseApp):
                 self._charge_auth_failure()
                 raise _err(401, "unauthenticated",
                            "Login required.", "Pehle login karo.")
+            if self.command in ("GET", "HEAD"):
+                # Audit20 auth L1: identity for the post-compute
+                # revalidation in _ok (admin flag raised by
+                # _require_admin where the route needs it).
+                self._read_identity = {
+                    "user_id": user["id"], "role": user["role"],
+                    "admin": False, "token": token, "key_id": None}
             return user, token
 
         def _charge_authz_failure(self, user: dict, action: str,
@@ -3085,6 +3183,9 @@ def _make_handler(app: GharBaseApp):
                                            "admin_only")
                 raise _err(403, "forbidden", "Admin only.",
                            "Ye sirf admin kar sakta hai.")
+            identity = getattr(self, "_read_identity", None)
+            if identity is not None:
+                identity["admin"] = True
             return user, token
 
         def _denied_audit_allowed(self, action: str,
@@ -3616,6 +3717,7 @@ def _make_handler(app: GharBaseApp):
 
         # -- routing ------------------------------------------------------------
         def _dispatch(self, head_only=False):
+            self._read_identity = None  # Audit20 auth L1, per request
             started = time.monotonic()
             self._rid = secrets.token_hex(8)
             _AUDIT_CTX.set({"ip": self._client_ip(), "rid": self._rid})
@@ -3645,11 +3747,17 @@ def _make_handler(app: GharBaseApp):
                 # were first-wins -- same disagreement shape (which
                 # password proof did the proxy see?), refuse duplicates
                 # of those too, including the -B64 encoded forms.
+                # Audit20 auth L3: X-Forwarded-For/-Proto too -- in
+                # trusted-proxy mode a client-seeded second instance
+                # otherwise wins client-IP/proto identity over the
+                # proxy-appended first instance (proxy.py also
+                # distrusts duplicates as a backstop).
                 for name in ("Host", "Origin", "Authorization", "Cookie",
                              "X-CSRF-Token", "Content-Type",
                              "X-Admin-Password", "X-Admin-Password-B64",
                              "X-Backup-Password", "X-Backup-Password-B64",
-                             "X-Confirm-Restore", "X-Filename"):
+                             "X-Confirm-Restore", "X-Filename",
+                             "X-Forwarded-For", "X-Forwarded-Proto"):
                     if len(self.headers.get_all(name) or []) > 1:
                         self.close_connection = True
                         raise _err(400, "bad_request",
@@ -3827,6 +3935,13 @@ def _make_handler(app: GharBaseApp):
                     user = (app.auth.validate_session(token)
                             if token else None)
                     if user is not None and user["role"] == "admin":
+                        # Audit20 auth L1: admin health detail is a
+                        # plain read too; _ok revalidates before
+                        # disclosing it.
+                        self._read_identity = {
+                            "user_id": user["id"], "role": user["role"],
+                            "admin": True, "token": token,
+                            "key_id": None}
                         health.update({
                             "version": __version__,
                             "uptime_seconds": app.uptime_seconds,
@@ -4940,6 +5055,16 @@ def _make_handler(app: GharBaseApp):
                             and has_scope(info.scopes, "admin", key_table))
                 actor = Actor(user_id=str(owner["id"]),
                               role="admin" if is_admin else "member")
+                if self.command in ("GET", "HEAD"):
+                    # Audit20 auth L1: key reads revalidate the key
+                    # (live, owner active, admin owner where the
+                    # actor is admin) before disclosure in _ok.
+                    # Owner role itself is not pinned: the key's
+                    # scopes cap the actor either way.
+                    self._read_identity = {
+                        "user_id": owner["id"], "role": None,
+                        "admin": is_admin, "token": None,
+                        "key_id": info.id}
                 return owner, actor
             self._key_scopes = None
             self._key_id = None
@@ -5120,6 +5245,7 @@ def _make_handler(app: GharBaseApp):
                             "reference.options", "forbidden",
                             target=f"table:{name}")
                         raise
+                    self._revalidate_read_identity()  # Audit20 L1
                     app.audit_event(
                         user["email"], "reference.options", "success",
                         target=f"table:{name}",
@@ -5732,6 +5858,7 @@ def _make_handler(app: GharBaseApp):
                             "only an admin can preview force-delete")
                     preview = app.tables.force_delete_preview(
                         name, _row_id(rest[3]), actor)
+                    self._revalidate_read_identity()  # Audit20 L1
                     app.audit_event(
                         user["email"], "row.force_preview", "success",
                         target=f"table:{name}",
@@ -6316,7 +6443,8 @@ def _make_handler(app: GharBaseApp):
                     user = self._revalidate_actor_locked(
                         user, admin=True)
                     backup = app.create_backup_file(
-                        actor=user["email"])
+                        actor=user["email"], defer_finalize=True)
+                    pending = backup.pop("_pending_finalize", None)
                     # Audit19 auth M2: creation is a long snapshot
                     # read, so the guard is not held across it
                     # (that would block eviction writes for the
@@ -6324,11 +6452,15 @@ def _make_handler(app: GharBaseApp):
                     # immediately after -- an admin evicted
                     # cross-instance during creation gets no
                     # backup: the file just made is deleted and
-                    # the request refuses 401.
+                    # the request refuses 401. Audit20 auth L2:
+                    # retention prune + success audit are deferred
+                    # into that guard, so the refusal undoes the
+                    # whole create, not just the new file.
                     try:
                         with self._actor_write_guard(
                                 user, admin=True):
-                            pass
+                            if pending is not None:
+                                app._finalize_backup_create(pending)
                     except ApiError:
                         (app.backups_dir
                          / backup["filename"]).unlink(
@@ -6348,12 +6480,16 @@ def _make_handler(app: GharBaseApp):
                     user = self._revalidate_actor_locked(
                         user, admin=True)
                     backup = app.create_encrypted_backup_file(
-                        body.get("password"), actor=user["email"])
-                    # Audit19 auth M2: see backup create above.
+                        body.get("password"), actor=user["email"],
+                        defer_finalize=True)
+                    pending = backup.pop("_pending_finalize", None)
+                    # Audit19 auth M2 + Audit20 auth L2: see backup
+                    # create above.
                     try:
                         with self._actor_write_guard(
                                 user, admin=True):
-                            pass
+                            if pending is not None:
+                                app._finalize_backup_create(pending)
                     except ApiError:
                         (app.backups_dir
                          / backup["filename"]).unlink(

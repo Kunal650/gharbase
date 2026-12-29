@@ -37,8 +37,11 @@ class ProxyTest(unittest.TestCase):
                 return self._values
 
         self.assertEqual(
-            _forwarded_values(Headers(["a, b", "c"]), "X"),
-            ["a", "b", "c"])
+            _forwarded_values(Headers(["a, b"]), "X"),
+            ["a", "b"])
+        # Audit20 auth L3: duplicate instances distrusted.
+        self.assertEqual(
+            _forwarded_values(Headers(["a, b", "c"]), "X"), [])
         for values in ([None], [123], [b"a,b"], [SURR],
                        ["a"] * 10000, "a,b", 123):
             self.assertEqual(_forwarded_values(Headers(values), "X"), [])

@@ -140,11 +140,14 @@ class ProxyUnitTest(unittest.TestCase):
         bad = headers_of([("X-Forwarded-For", "not-an-ip, 203.0.113.9")])
         self.assertEqual(resolve_client_ip("127.0.0.1", bad,
                                            trusted_proxy=True), "127.0.0.1")
-        # Repeated headers join in order; absent header = peer.
+        # Audit20 auth L3: repeated header instances are a
+        # proxy/app disagreement shape (a client-seeded second
+        # instance would win over the proxy-appended first), so
+        # they are distrusted entirely; absent header = peer.
         two = headers_of([("X-Forwarded-For", "198.51.100.1"),
                           ("X-Forwarded-For", "203.0.113.9")])
         self.assertEqual(resolve_client_ip("127.0.0.1", two,
-                                           trusted_proxy=True), "203.0.113.9")
+                                           trusted_proxy=True), "127.0.0.1")
         self.assertEqual(resolve_client_ip("127.0.0.1", headers_of([]),
                                            trusted_proxy=True), "127.0.0.1")
 

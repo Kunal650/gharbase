@@ -1531,7 +1531,8 @@ class AuthService:
                               actor_password_hash: object = None,
                               require_admin: bool = True,
                               conn=None,
-                              actor_key_id: object = None) -> None:
+                              actor_key_id: object = None,
+                              expected_role: object = None) -> None:
         """Audit18 auth M2 + Audit19 auth M1/M2: revalidate the
         ACTING user inside the act's BEGIN IMMEDIATE (caller holds
         that transaction, on ``conn`` -- this service's connection
@@ -1554,6 +1555,8 @@ class AuthService:
                 "SELECT role, is_active, password_hash FROM users"
                 " WHERE id = ?", (actor_user_id,)).fetchone()
         if row is None or not row["is_active"] \
+                or (expected_role is not None
+                    and row["role"] != expected_role) \
                 or (require_admin and row["role"] != "admin") \
                 or (actor_password_hash is not None
                     and row["password_hash"] != actor_password_hash) \
@@ -1657,6 +1660,27 @@ class AuthService:
                     conn.rollback()
         finally:
             conn.close()
+
+    def recheck_actor_read(self, actor_user_id: int, *,
+                           actor_session_token: str | None = None,
+                           actor_key_id: object = None,
+                           require_admin: bool = False,
+                           expected_role: object = None) -> None:
+        """Audit20 auth L1: read-only post-computation revalidation
+        for a plain GET disclosure. Same fresh-row judgement as
+        _recheck_actor_locked (active, admin where required, role
+        unchanged since the request authenticated, session/key
+        still live) but takes no write transaction and writes
+        nothing -- in particular no session last_seen touch, so it
+        is safe inside an actor_write_guard another connection
+        holds and never blocks eviction. Raises ActorEvicted."""
+        with self._lock:
+            self._recheck_actor_locked(
+                actor_user_id,
+                actor_session_token=actor_session_token,
+                require_admin=require_admin,
+                actor_key_id=actor_key_id,
+                expected_role=expected_role)
 
     @contextlib.contextmanager
     def actor_write_guard(self, actor_user_id: int, *,
@@ -2483,6 +2507,24 @@ class AuthService:
             return None
         return self._public_user(fresh)
 
+    @contextlib.contextmanager
+    def _write_or_rollback(self):
+        """Audit20 auth L4: a bare DELETE+commit that fails locked
+        (another instance holding the write guard past
+        busy_timeout) left this connection in an open transaction;
+        the next login/step-up admission then failed once with
+        'cannot start a transaction within a transaction'. Every
+        exit that did not commit rolls back, so the connection is
+        always clean for the next caller. Caller-visible errors
+        are unchanged."""
+        with self._lock:
+            try:
+                yield
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
+
     def revoke_session(self, token: str) -> bool:
         if not isinstance(token, str) or not token:
             return False
@@ -2576,7 +2618,7 @@ class AuthService:
 
     def cleanup_expired_sessions(self) -> int:
         """Delete absolute-expired AND idle-expired sessions."""
-        with self._lock:
+        with self._write_or_rollback():
             now = self._now()
             cursor = self._conn.execute(
                 "DELETE FROM sessions WHERE expires_at <= ?", (now,))
@@ -2601,7 +2643,7 @@ class AuthService:
         a full failure window past the lock's expiry, matching
         _throttle_window_expired. Returns rows removed.
         Wired into the hourly sessions.cleanup job in app.py."""
-        with self._lock:
+        with self._write_or_rollback():
             now = self._now()
             cursor = self._conn.execute(
                 "DELETE FROM login_throttle"

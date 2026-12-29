@@ -58,6 +58,12 @@ def canonical_owner_id(value) -> str:
     return text
 
 
+# Audit20 platform L8: NAT64 well-known prefix (RFC 6052) embeds
+# the IPv4 in the low 32 bits, like the mapped/compatible/6to4
+# forms folded in canonical_ip below.
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+
+
 def canonical_ip(value) -> str:
     """One string form per client IP (Audit6 L11).
 
@@ -65,6 +71,14 @@ def canonical_ip(value) -> str:
     folds to the plain IPv4 form, and other addresses take the
     ``ipaddress`` canonical spelling, so throttle / rate-limit /
     OTP buckets cannot split across representations of one client.
+    Audit20 platform L8: the other transition embeddings of one
+    IPv4 fold too -- IPv4-compatible (``::cb00:7107``),
+    IPv4-translated (``::ffff:0:cb00:7107``), 6to4
+    (``2002:cb00:7107::1``), NAT64 well-known
+    (``64:ff9b::cb00:7107``) and Teredo (client IPv4 in the low
+    bits) -- or one client got a bucket per presented form.
+    ``::`` and ``::1`` are NOT folded: unspecified/loopback are
+    their own identities, not 0.0.0.0/0.0.0.1.
     Non-IP labels (``"unknown"``, ``""``) pass through stripped --
     callers that must refuse garbage validate separately."""
     # Fuzz round 10: str() of a >4300-digit int raised, and a
@@ -98,6 +112,24 @@ def canonical_ip(value) -> str:
     mapped = getattr(parsed, "ipv4_mapped", None)
     if mapped is not None:
         return str(mapped)
+    if isinstance(parsed, ipaddress.IPv6Address):
+        # Audit20 L8 embedding folds (see docstring). sixtofour /
+        # teredo are stdlib properties; compatible/translated/
+        # NAT64 are prefix checks on the high 96 bits.
+        if parsed.sixtofour is not None:
+            return str(parsed.sixtofour)
+        if parsed.teredo is not None:
+            return str(parsed.teredo[1])  # embedded client IPv4
+        number = int(parsed)
+        high = number >> 32
+        if high == 0 and number > 1:
+            # IPv4-compatible ::a.b.c.d (but not :: / ::1 above).
+            return str(ipaddress.IPv4Address(number))
+        if high == 0xFFFF0000:
+            # IPv4-translated ::ffff:0:a.b.c.d (SIIT).
+            return str(ipaddress.IPv4Address(number & 0xFFFFFFFF))
+        if parsed in _NAT64_WELL_KNOWN:
+            return str(ipaddress.IPv4Address(number & 0xFFFFFFFF))
     return str(parsed)
 
 

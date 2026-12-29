@@ -74,7 +74,11 @@ Security rules (the whole point of this module):
   that the exact registration is still live before running a queued
   event; a hook unregistered (or replaced) after dispatch is recorded
   ``skipped_unregistered`` and never runs. A hook already running
-  cannot be cancelled (threads cannot be killed). ``events``/``tables``
+  cannot be cancelled (threads cannot be killed), but Audit20
+  platform L5: a same-name re-registration's events wait for that
+  running predecessor to finish instead of executing beside it --
+  per-hook-name FIFO holds across generations, not only within
+  one registration. ``events``/``tables``
   may be any iterable (generators are materialised once, bounded);
   the row is deep-copied at dispatch, so later caller mutation cannot
   change a queued event.
@@ -194,6 +198,12 @@ class HookRegistry:
         # updated) while different hooks still run in parallel.
         # QUEUE_CAP bounds queued events registry-wide.
         self._hook_queues: dict[str, queue.Queue] = {}
+        # Audit20 platform L5: names with an execution in flight,
+        # across registrations. A re-registered same-name hook's
+        # worker waits on this condition in _run_one, so the new
+        # generation never runs beside a still-running old one.
+        self._running_names: set[str] = set()
+        self._running_cond = threading.Condition()
         self._queued_total = 0
         self._unfinished = 0
         self._flush_cond = threading.Condition()
@@ -605,6 +615,35 @@ class HookRegistry:
                 "ts": time.time()}
 
     def _run_one(self, hook: _Hook, base: dict) -> dict:
+        # Audit20 platform L5: claim the hook NAME before running.
+        # Unregister retires the old queue/worker, so without this
+        # a same-name re-registration got a fresh worker and ran
+        # beside the still-running old hook (old-start, new-run,
+        # old-end). Waiting here -- in the new worker, holding no
+        # registry lock and no concurrency slot -- preserves
+        # per-name FIFO across generations. A predecessor that
+        # TIMED OUT has already released the name; its zombie is
+        # then handled by the skipped_busy check in the inner run.
+        with self._running_cond:
+            while hook.name in self._running_names:
+                self._running_cond.wait()
+            self._running_names.add(hook.name)
+        try:
+            # Unregistered while waiting for the predecessor:
+            # queued-work cancellation still applies.
+            with self._lock:
+                still_registered = self._hooks.get(hook.name) is hook
+            if not still_registered:
+                return self._finish(
+                    self._result(hook, base, "skipped_unregistered"),
+                    time.monotonic())
+            return self._run_one_inner(hook, base)
+        finally:
+            with self._running_cond:
+                self._running_names.discard(hook.name)
+                self._running_cond.notify_all()
+
+    def _run_one_inner(self, hook: _Hook, base: dict) -> dict:
         started = time.monotonic()
         result = self._result(hook, base, "ok")
         if getattr(self._local, "depth", 0) >= 1:

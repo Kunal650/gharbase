@@ -23,7 +23,7 @@ Nothing in this file creates a release. The repo is live at
 https://github.com/Kunal650/gharbase, but no version below has
 been tagged, released, or given to any user yet. Users: 0. Revenue: ₹0.
 Cost: ₹0. Board in this tree: 351/10,000 (Task 100 BLOCKED; after
-Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts) (generated, `public/BOARD.md`).
+Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts) (generated, `public/BOARD.md`).
 
 ## The honest starting point
 

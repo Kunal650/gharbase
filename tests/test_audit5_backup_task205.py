@@ -114,10 +114,12 @@ class Audit5BackupTask205Test(unittest.TestCase):
         for path in ("./email.db", "./webhooks.db", "./rate.db",
                      "./outbox/evil.eml", "outbox//evil.eml",
                      "./outbox/./evil.eml", "a/./b.lock",
-                     "./jobs.db.lock", "./gharbase.db-wal"):
+                     "./jobs.db.lock", "./gharbase.db-wal",
+                     # Audit20 L2: nested runtime names too.
+                     "./sub/email.db", "sub/outbox/x.eml"):
             self.assertTrue(is_runtime_restore_path(path), path)
         for path in ("./gharbase.db", "./storage/note.txt",
-                     "./sub/email.db", "config.json"):
+                     "config.json"):
             self.assertFalse(is_runtime_restore_path(path), path)
 
     def test_m1_dot_prefixed_restore_paths_refused(self):

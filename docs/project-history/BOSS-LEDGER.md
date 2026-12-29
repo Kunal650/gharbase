@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **351 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **353 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -515,7 +515,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 498 | QA engineer | Clean-clone v70 (UNCOUNTED) | wave74/task498-clean-clone/ | DONE-UNCOUNTED (v69 39/39, 19/19) | 2026-12-29 |
 | 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | PASS (Audit20 Lows 17/17) | 2026-12-29 |
 | 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | PASS (Padding Audit 5, 2 de-counts) | 2026-12-29 |
-| 501 | Merge engineer | Merge v71 (UNCOUNTED) | wave75/task501-merge-v71/ | RUNNING | 2026-12-29 |
-| 502 | QA engineer | Clean-clone v71 (UNCOUNTED) | wave75/task502-clean-clone/ | RUNNING | 2026-12-29 |
-| 503 | Pilot engineer | Pilot-start milestone | wave75/task503-pilot-milestone/ | RUNNING | 2026-12-29 |
-| 504 | Release engineer | Gate milestone CI+phone prep | wave75/task504-gate-milestone/ | RUNNING | 2026-12-29 |
+| 501 | Merge engineer | Merge v71 (UNCOUNTED) | wave75/task501-merge-v71/ | DONE-UNCOUNTED (canonical v71 board 351, Rejected 24) | 2026-12-29 |
+| 502 | QA engineer | Clean-clone v71 (UNCOUNTED) | wave75/task502-clean-clone/ | DONE-UNCOUNTED (v70 39/39, 19/19) | 2026-12-29 |
+| 503 | Pilot engineer | Pilot-start milestone | wave75/task503-pilot-milestone/ | PASS (pilot startable) | 2026-12-29 |
+| 504 | Release engineer | Gate milestone CI+phone prep | wave75/task504-gate-milestone/ | PASS (gate: CI red found, prep packs) | 2026-12-29 |
+| 505 | Merge engineer | Merge v72 (UNCOUNTED) | wave76/task505-merge-v72/ | RUNNING | 2026-12-30 |
+| 506 | QA engineer | Clean-clone v72 (UNCOUNTED) | wave76/task506-clean-clone/ | RUNNING | 2026-12-30 |
+| 507 | Release engineer | CI green fix (UNCOUNTED small fix) | wave76/task507-ci-fix/ | RUNNING | 2026-12-30 |
+| 508 | QA engineer | Fuzzing round 35 (reachable only) | wave76/task508-fuzz35/ | RUNNING | 2026-12-30 |

@@ -22,6 +22,39 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 74 — Padding Audit 5 (Task 500, 2026-12-29)
+
+### Changed
+- Padding Audit 5 (Tasks 395-499): audit+fuzz was 94% of counted
+  progress; gate stuck 17/24, users 0. Boss accepted 2 de-counts
+  (Task 404 split Mediums, Task 408 one-field gemspec fix) as
+  CORRECTION entries — Rejected 22 to 24, board stays 351 after
+  Tasks 499+500 PASS. New caps: fuzz counted at most 1 per
+  2 waves and only on a reachable-surface bug; no new audit until
+  the previous is fully canonical plus a non-audit milestone;
+  audit cycle at most 3 counted, Mediums never split; at least
+  1 of every 4 counted non-audit/non-fuzz; small config fixes
+  uncounted by default; next padding audit Task 600 (550 if the
+  gate is still 17/24). Full report:
+  `docs/audits/PADDING-AUDIT-5-task500.md`.
+
+## Wave 74 — Audit20 Lows fix (Task 499, 2026-12-29)
+
+### Security
+- Audit20 Lows 17/17 fixed (auth 4, data 5, platform 8):
+  plain reads revalidate after cross-instance eviction; backup-create
+  prune/audit deferred inside actor guard; duplicate
+  X-Forwarded-For/-Proto refused; locked revoke rolls back; slash
+  handler/ping refused; HYPERLINK javascript: via CHAR/CONCAT/
+  TEXTJOIN/UNICHAR statically evaluated; OOXML vocab next shapes;
+  zip inner extensions next set; CSV header width cap during scan;
+  scanner/board next secret shapes; backup nested secret trees + TLS
+  keys excluded any-depth; crafted jobs.db restore neutralised;
+  webhook caps atomic cross-instance; hook re-register waits for
+  predecessor; poisoned enabled never sends; report-outbox marker
+  header-parsed; canonical_ip folds IPv4 embeddings.
+  Audit20 is now fully fixed canonical (High+Mediums v70 Task 495, Lows here).
+
 ## Wave 73 — Fuzzing round 34 (Task 496, 2026-12-29)
 
 Target registry unioned with rounds 12-33 at merge

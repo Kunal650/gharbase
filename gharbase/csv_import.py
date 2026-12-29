@@ -245,7 +245,18 @@ def _ascii_digits(text: str) -> str:
 # Parsing
 # ----------------------------------------------------------------------
 
-def _scan_header_record(text: str, start: int = 0):
+def _too_wide() -> CsvImportError:
+    return _fatal(
+        "csv_too_wide",
+        f"Too many columns in CSV (max {MAX_IMPORT_HEADERS}).",
+        f"CSV में बहुत ज़्यादा column हैं (ज़्यादा से ज़्यादा "
+        f"{MAX_IMPORT_HEADERS})।",
+        f"CSV me bahut zyada column hain (zyada se zyada "
+        f"{MAX_IMPORT_HEADERS}).")
+
+
+def _scan_header_record(text: str, start: int = 0,
+                        max_delimiters=None):
     """Scan one logical CSV record from ``start``.
 
     Returns ``(end, counts)``: ``end`` is the offset of the record
@@ -257,12 +268,27 @@ def _scan_header_record(text: str, start: int = 0):
     toggle quote state and hide the real delimiter. Doubled
     quotes inside a quoted cell are escapes, not closers. A
     newline inside a quoted cell is part of the record, so a
-    multiline quoted header is one logical record."""
+    multiline quoted header is one logical record.
+    Audit20 data-L5: with ``max_delimiters`` set, the scan
+    refuses csv_too_wide the moment any candidate delimiter
+    count passes it -- the chosen delimiter is the largest
+    count, so the header width is then certainly over the cap,
+    and refusing here means a multi-million-cell header is
+    never materialised by csv.reader, stripped, or validated
+    cell by cell first. Trades: a first record wider than the
+    cap refuses even if every cell is blank (it would have
+    been skipped as a leading empty row), and width is
+    reported before an over-long/spoofing header in the same
+    record."""
     # Fuzz round 22: non-text / absurd start crashed len()/index
     # raw (bytes header text, start=None/-1/huge).
     if not isinstance(text, str) or isinstance(start, bool) \
             or not isinstance(start, int) \
-            or not 0 <= start <= len(text):
+            or not 0 <= start <= len(text) \
+            or max_delimiters is not None and (
+                isinstance(max_delimiters, bool)
+                or not isinstance(max_delimiters, int)
+                or max_delimiters < 0):
         raise _fatal("csv_bad_header", "Header must be text.",
                      "Header text hona chahiye.",
                      "Header text hona chahiye.")
@@ -284,6 +310,9 @@ def _scan_header_record(text: str, start: int = 0):
             at_cell_start = False
         elif ch in counts:
             counts[ch] += 1
+            if max_delimiters is not None \
+                    and counts[ch] > max_delimiters:
+                raise _too_wide()
             at_cell_start = True
         elif ch in "\r\n":
             break
@@ -305,6 +334,10 @@ def _detect_delimiter(header_record: str) -> str:
                      "Header text hona chahiye.",
                      "Header text hona chahiye.")
     _, counts = _scan_header_record(header_record)
+    return _delimiter_from_counts(counts)
+
+
+def _delimiter_from_counts(counts: dict) -> str:
     best, best_count = ",", 0
     for delim in _DELIMITERS:
         if counts[delim] > best_count:
@@ -312,12 +345,23 @@ def _detect_delimiter(header_record: str) -> str:
     return best
 
 
-def _first_logical_record(text: str) -> str:
+def _first_logical_record(text: str, max_delimiters=None) -> str:
     """First non-blank logical record of ``text`` ("" if none).
 
     Leading blank physical lines are skipped (the reader skips
     them too); the record itself may span lines inside a quoted
     header cell (Audit12 data-L5)."""
+    record, _counts = _first_logical_record_counts(
+        text, max_delimiters)
+    return record
+
+
+def _first_logical_record_counts(text: str,
+                                 max_delimiters=None):
+    """_first_logical_record plus its delimiter counts, so the
+    caller need not scan the record a second time to detect
+    the delimiter (Audit20 data-L5: the old flow Python-scanned
+    the whole first record twice before the width cap fired)."""
     # Fuzz round 22: None silently read as "" and bytes/int
     # crashed StringIO raw.
     if not isinstance(text, str):
@@ -329,18 +373,29 @@ def _first_logical_record(text: str) -> str:
     # physical lines here exactly as the reader below sees them.
     for line in io.StringIO(text, newline=""):
         if line.strip():
-            end, _ = _scan_header_record(text, offset)
-            return text[offset:end]
+            end, counts = _scan_header_record(
+                text, offset, max_delimiters)
+            return text[offset:end], counts
         offset += len(line)
-    return ""
+    return "", {delim: 0 for delim in _DELIMITERS}
 
 
 def _validate_headers(headers: list[str]) -> None:
     # Fuzz round 22: a bare string iterated as 1-char headers,
     # non-text items crashed len()/regex raw, and a lone
     # surrogate header passed into the mapping UI / JSON.
-    if not isinstance(headers, (list, tuple)) or not headers \
-            or any(not isinstance(h, str) for h in headers):
+    if not isinstance(headers, (list, tuple)) or not headers:
+        raise _fatal("csv_bad_header", "Headers must be text.",
+                     "Header text hona chahiye.",
+                     "Header text hona chahiye.")
+    # Audit20 data-L5: width before every per-header check, so
+    # a materialised over-wide header is refused in O(1), not
+    # after encoding/length/spoofing scans over millions of
+    # cells. (parse_csv_bytes refuses earlier still, during
+    # the first-record scan.)
+    if len(headers) > MAX_IMPORT_HEADERS:
+        raise _too_wide()
+    if any(not isinstance(h, str) for h in headers):
         raise _fatal("csv_bad_header", "Headers must be text.",
                      "Header text hona chahiye.",
                      "Header text hona chahiye.")
@@ -377,14 +432,6 @@ def _validate_headers(headers: list[str]) -> None:
             "पहली line में column के नाम फिर से लिखो।",
             "Header me chhipe hue direction/zero-width akshar "
             "hain. Pehli line me column ke naam phir se likho.")
-    if len(headers) > MAX_IMPORT_HEADERS:
-        raise _fatal(
-            "csv_too_wide",
-            f"Too many columns in CSV (max {MAX_IMPORT_HEADERS}).",
-            f"CSV में बहुत ज़्यादा column हैं (ज़्यादा से ज़्यादा "
-            f"{MAX_IMPORT_HEADERS})।",
-            f"CSV me bahut zyada column hain (zyada se zyada "
-            f"{MAX_IMPORT_HEADERS}).")
     if any(not h for h in headers):
         raise _fatal(
             "csv_bad_header",
@@ -465,12 +512,17 @@ def parse_csv_bytes(data: bytes) -> dict:
     # Audit12 data-L5: detect over the first LOGICAL record, not
     # the first physical line -- a quoted header cell may contain
     # newlines (``"a\nb";c`` is a semicolon file).
-    first = _first_logical_record(text)
+    # Audit20 data-L5: the width cap fires DURING that scan
+    # (max_delimiters), before csv.reader materialises the
+    # header cells; the counts from the same scan pick the
+    # delimiter, so the record is scanned once, not twice.
+    first, counts = _first_logical_record_counts(
+        text, MAX_IMPORT_HEADERS - 1)
     if not first.strip():
         raise _fatal("csv_empty", "The CSV file has no header row.",
                      "CSV फ़ाइल में header वाली पहली line नहीं है।",
                      "CSV file me header wali pehli line nahi hai.")
-    delimiter = _detect_delimiter(first)
+    delimiter = _delimiter_from_counts(counts)
 
     def _too_many():
         return _fatal(
@@ -526,6 +578,13 @@ def parse_csv_bytes(data: bytes) -> dict:
                 continue
             previous_end = reader.line_num
             if headers is None:
+                # Audit20 data-L5: a wide header hiding behind a
+                # leading blank row reaches the reader, so judge
+                # its width before stripping/scanning its cells.
+                # (An all-blank wide row here is likewise
+                # refused, the first-record trade above.)
+                if len(cells) > MAX_IMPORT_HEADERS:
+                    raise _too_wide()
                 if not any(c.strip() for c in cells):
                     leading_empty += 1
                     if leading_empty > MAX_IMPORT_ROWS:

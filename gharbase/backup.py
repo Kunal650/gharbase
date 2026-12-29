@@ -68,6 +68,7 @@ from pathlib import Path, PurePosixPath
 
 from . import __version__
 from ._zipbound import ZipBoundError, bounded_zip_entry_count
+from .scheduler import SYSTEM_INTERVAL_SCHEDULES
 
 __all__ = [
     "BackupError",
@@ -113,7 +114,22 @@ DEFAULT_SECRET_EXCLUDES = (
     # not only the recognised *.db/*.sqlite3 spellings.
     "*/config.json", "*/config.json.tmp",
     "*-wal", "*-shm", "*-journal",
-    "storage/tmp", "storage/extracts", "backups",
+    # Audit20 platform L2: nested runtime/secret trees ship in a
+    # plain backup when the excludes are root-scoped -- a copy
+    # of the data tree under sub/ carried sub/outbox OTP mail,
+    # sub/backups old archives and sub/webhooks.db verbatim.
+    # Every tree below is excluded at ANY depth (dir pattern
+    # prunes the walk; contents pattern covers the alias
+    # pre-pass and any file reached without its parent dir).
+    # TLS/private-key files in the data dir (key.pem & friends)
+    # are secrets too: excluded by default at any depth, like
+    # config.json; include_secrets=True is the explicit opt-in.
+    "*.pem", "*.key", "*.p12", "*.pfx",
+    "storage/tmp", "storage/tmp/*",
+    "*/storage/tmp", "*/storage/tmp/*",
+    "storage/extracts", "storage/extracts/*",
+    "*/storage/extracts", "*/storage/extracts/*",
+    "backups", "backups/*", "*/backups", "*/backups/*",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -125,24 +141,37 @@ DEFAULT_SECRET_EXCLUDES = (
 # contain them still verify (hashes checked) but restore ignores them
 # (see is_runtime_restore_path).
 DEFAULT_RUNTIME_EXCLUDES = (
-    "rate.db", "rate.db-wal", "rate.db-shm", "rate.db-journal",
+    # Audit20 platform L2: each runtime file/tree at ANY depth
+    # ("*/" forms; fnmatch "*" crosses "/"), not only the data
+    # root -- a nested copy of the tree is the same OTP/webhook/
+    # rate state. Sidecars likewise, so include_secrets=True
+    # cannot resurrect them either.
+    "rate.db", "*/rate.db",
+    "rate.db-wal", "rate.db-shm", "rate.db-journal",
+    "*/rate.db-wal", "*/rate.db-shm", "*/rate.db-journal",
     "*.lock",
     # Audit3 H1: OTP state is never archivable, whoever calls us --
     # email.db holds OTP hashes, outbox/*.eml may hold the live code
     # in plaintext. Unconditional (even include_secrets=True): a used
     # OTP must stay dead across backup/restore.
-    "email.db", "email.db-wal", "email.db-shm", "email.db-journal",
-    "outbox",
+    "email.db", "*/email.db",
+    "email.db-wal", "email.db-shm", "email.db-journal",
+    "*/email.db-wal", "*/email.db-shm", "*/email.db-journal",
+    "outbox", "outbox/*", "*/outbox", "*/outbox/*",
     # Restore staging/output trees must never nest into a new backup.
-    "restored", "restore-tmp",
+    "restored", "restored/*", "*/restored", "*/restored/*",
+    "restore-tmp", "restore-tmp/*",
+    "*/restore-tmp", "*/restore-tmp/*",
     # Task 117: webhook endpoints/deliveries never travel in a backup
     # and never resurrect on restore (outbound URLs + signing salts);
     # re-create endpoints after restore, like API keys (Audit2 M17).
-    "webhooks.db", "webhooks.db-wal", "webhooks.db-shm",
-    "webhooks.db-journal",
+    "webhooks.db", "*/webhooks.db",
+    "webhooks.db-wal", "webhooks.db-shm", "webhooks.db-journal",
+    "*/webhooks.db-wal", "*/webhooks.db-shm",
+    "*/webhooks.db-journal",
     # Task 118: scheduled-report summaries are regenerable, and a
     # restored old summary is not current truth.
-    "reports",
+    "reports", "reports/*", "*/reports", "*/reports/*",
 )
 # Single shared source (Audit3 H1): app, CLI and scheduled backups all
 # use exactly this tuple; no layer keeps its own list to drift.
@@ -214,12 +243,17 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
         # pinned by the round-5 restore_path target.)
         return True
     restore_rel = fold_restore_path(restore_rel)
-    if restore_rel in ("rate.db", "email.db", "webhooks.db"):
+    # Audit20 platform L2: runtime names at ANY depth, matching
+    # the create-side excludes -- sub/outbox/otp.eml and
+    # sub/webhooks.db in an old/hand-made archive are ignored
+    # on restore exactly like their root spellings.
+    parts = restore_rel.split("/")
+    if parts[-1] in ("rate.db", "email.db", "webhooks.db"):
         return True
-    if restore_rel.split("/", 1)[0] in (
-            "outbox", "restored", "restore-tmp", "reports"):
+    if any(part in ("outbox", "restored", "restore-tmp",
+                    "reports") for part in parts):
         return True
-    name = restore_rel.rsplit("/", 1)[-1]
+    name = parts[-1]
     # Audit18 platform L1: sidecars of a SQLite copy under ANY
     # name (copy.bin-wal) are runtime state, like *.db-wal.
     return name.endswith((
@@ -244,12 +278,19 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # Audit18 platform L1: config.json at ANY depth is the secret
     # file (a nested copy restored verbatim before); basename
     # match, folded, so sub/CONFIG.JSON is ignored too.
-    if restore_rel.rsplit("/", 1)[-1] in (
-            "config.json", "config.json.tmp"):
+    # Audit20 platform L2: TLS/private-key files likewise, and
+    # the backups / storage-tmp / storage-extracts trees at any
+    # depth, matching the create-side excludes.
+    name = restore_rel.rsplit("/", 1)[-1]
+    if name in ("config.json", "config.json.tmp") \
+            or name.endswith((".pem", ".key", ".p12", ".pfx")):
         return True
     parts = restore_rel.split("/")
-    return parts[:1] == ["backups"] or parts[:2] in (
-        ["storage", "tmp"], ["storage", "extracts"])
+    if "backups" in parts:
+        return True
+    return any(parts[i:i + 2] in (["storage", "tmp"],
+                                   ["storage", "extracts"])
+               for i in range(len(parts) - 1))
 
 
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
@@ -778,6 +819,172 @@ def _check_restored_database(db_file: Path,
             f"manifest={expected_counts!r} restored={counts!r}"
         )
     return counts
+
+
+# Audit20 platform L3: canonical auxiliary databases. jobs.db /
+# audit.db at the data root are opened by the app as live state
+# (job queue + schedules; hash-chained audit log), so an archive
+# entry landing there is not an ordinary payload file: restore
+# validates the DEFINITIONS that can execute (pending jobs,
+# system-schedule rows, triggers on the live tables) and
+# neutralises them in staging, below. A foreign/damaged file
+# under a canonical name (plain bytes, unrelated tables) stays
+# a faithful copy, exactly as before: it carries no executable
+# definition, the app creates its tables on open, and refusing
+# it would also refuse to back up a damaged install at all
+# (create_backup self-verifies through verify_backup).
+_CANONICAL_AUX_NAMES = frozenset({"jobs.db", "audit.db"})
+# Tables the app writes in each canonical DB; a trigger on one
+# is code that fires on the app's own writes. The audit log's
+# own append-only triggers are the only expected ones.
+_CANONICAL_AUX_LIVE_TABLES = {
+    "jobs.db": frozenset({"jobs", "schedules"}),
+    "audit.db": frozenset({"audit_events", "audit_checkpoints"}),
+}
+_CANONICAL_AUX_TRIGGERS = {
+    "jobs.db": frozenset(),
+    "audit.db": frozenset({
+        "audit_events_no_update", "audit_events_no_delete",
+        "audit_checkpoints_no_update",
+        "audit_checkpoints_no_delete"}),
+}
+
+
+def _canonical_aux_name(restore_rel: str) -> str | None:
+    """'jobs.db'/'audit.db' if restore_rel is that canonical
+    root path (folded), else None. Nested copies are ordinary
+    payload -- the app never opens them as live state."""
+    if not isinstance(restore_rel, str):
+        return None
+    folded = fold_restore_path(restore_rel)
+    return folded if folded in _CANONICAL_AUX_NAMES else None
+
+
+def _aux_table_columns(conn, table: str) -> set | None:
+    """Column names (casefolded) of `table`, or None if the
+    table does not exist as a table in this database."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name=? COLLATE NOCASE", (table,)).fetchone()
+    if row is None or not isinstance(row[0], str):
+        return None
+    return {r[1].casefold() for r in conn.execute(
+        f"PRAGMA table_info({_quoted_ident(row[0])})")
+        if isinstance(r[1], str)}
+
+
+def _check_canonical_aux_triggers(db_file: Path, canonical: str,
+                                  label: str) -> None:
+    """Audit20 L3: refuse unexpected triggers on the live
+    tables of a restored canonical aux DB (staging, pre-swap).
+    Non-SQLite/foreign files carry no triggers to check and
+    restore faithfully (see block comment above)."""
+    try:
+        with open(db_file, "rb") as fh:
+            if fh.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER:
+                return
+    except OSError:
+        return
+    from urllib.parse import quote as _q
+    try:
+        conn = sqlite3.connect(
+            f"file:{_q(str(db_file))}?mode=ro", uri=True)
+        try:
+            unexpected = sorted(
+                name for name, tbl in conn.execute(
+                    "SELECT name, tbl_name FROM sqlite_master "
+                    "WHERE type='trigger'")
+                if isinstance(name, str)
+                and isinstance(tbl, str)
+                and tbl.casefold()
+                in _CANONICAL_AUX_LIVE_TABLES[canonical]
+                and name.casefold()
+                not in _CANONICAL_AUX_TRIGGERS[canonical])
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError:
+        return  # header-shaped but unreadable: faithful copy
+    if unexpected:
+        raise TamperedBackupError(
+            f"{label} restores to canonical {canonical} but "
+            f"carries unexpected trigger(s) {unexpected!r} on "
+            "its live tables; refusing")
+
+
+def _sanitize_restored_jobs_db(db_file: Path) -> dict:
+    """Audit20 L3: neutralise execution state in a restored
+    canonical jobs.db, in staging before the swap.
+
+    A crafted archive's pending ``backup.create`` job fired on
+    the first worker pass and a poisoned system-schedule
+    definition broke ensure_interval at startup; a legit backup
+    can carry both shapes too, so restore does not refuse --
+    it makes them inert and reports the counts, like session
+    revocation for the main DB:
+    - queued/running jobs are dead-lettered (never carried
+      over: queued work from another install must not fire
+      here; the admin re-queues deliberately);
+    - a system-named schedule whose definition differs from
+      SYSTEM_INTERVAL_SCHEDULES is deleted, so startup
+      ensure_* recreates the canonical definition. Matching
+      system schedules and admin schedules (backup/report)
+      keep their rows and next_run untouched.
+    Each half applies only when its table carries the columns
+    a definition needs to execute; a foreign/damaged schema
+    has no executable definition and restores faithfully."""
+    result = {"jobs_dead_lettered": 0, "system_schedules_reset": 0}
+    try:
+        with open(db_file, "rb") as fh:
+            if fh.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER:
+                return result
+    except OSError:
+        return result
+    conn = sqlite3.connect(str(db_file))
+    try:
+        job_cols = _aux_table_columns(conn, "jobs")
+        if job_cols is not None and {"status", "finished_at",
+                                     "last_error"} <= job_cols:
+            cur = conn.execute(
+                "UPDATE jobs SET status='dead', finished_at=?, "
+                "last_error='restore: pending job not carried "
+                "over' WHERE status IN ('queued','running')",
+                (time.time(),))
+            result["jobs_dead_lettered"] = cur.rowcount
+        sched_cols = _aux_table_columns(conn, "schedules")
+        if sched_cols is not None and {
+                "name", "job_name", "payload_json",
+                "interval_seconds", "daily_at"} <= sched_cols:
+            for name, job_name, seconds in \
+                    SYSTEM_INTERVAL_SCHEDULES:
+                row = conn.execute(
+                    "SELECT job_name, payload_json, "
+                    "interval_seconds, daily_at FROM schedules "
+                    "WHERE name=?", (name,)).fetchone()
+                if row is None:
+                    continue
+                if row[0] == job_name and row[1] == "{}" \
+                        and row[2] == float(seconds) \
+                        and row[3] is None:
+                    continue
+                conn.execute(
+                    "DELETE FROM schedules WHERE name=?", (name,))
+                result["system_schedules_reset"] += 1
+        conn.commit()
+        return result
+    except sqlite3.Error as exc:
+        conn.rollback()
+        raise BackupError(
+            f"restored jobs.db sanitisation failed, restore "
+            f"refused: {exc}") from exc
+    finally:
+        conn.close()
+        # The landed file was 0600 from extraction; any sidecar
+        # this connection created must stay private too.
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            try:
+                os.chmod(str(db_file) + suffix, 0o600)
+            except OSError:
+                pass
 
 
 def _is_utf8_encodable(text: str) -> bool:
@@ -2071,6 +2278,25 @@ def restore_backup(
                 staging / aux["restore_path"], aux["row_counts"],
                 label=f"auxiliary database {aux['restore_path']!r}")
             auxiliary_restored.append(aux["restore_path"])
+        # Audit20 platform L3: canonical aux DBs that landed in
+        # staging get definition validation on the landed
+        # bytes (triggers on live tables refuse), and jobs.db
+        # execution state is neutralised before swap.
+        canonical_aux_sanitized = {
+            "jobs_dead_lettered": 0, "system_schedules_reset": 0}
+        for entry in manifest["files"]:
+            canonical = _canonical_aux_name(entry["restore_path"])
+            if canonical is None or entry["restore_path"] \
+                    in ignored_files:
+                continue
+            landed = staging / entry["restore_path"]
+            _check_canonical_aux_triggers(
+                landed, canonical,
+                label=f"auxiliary database "
+                      f"{entry['restore_path']!r}")
+            if canonical == "jobs.db":
+                canonical_aux_sanitized = \
+                    _sanitize_restored_jobs_db(landed)
 
         # Audit19 platform L4: re-check at swap time -- a
         # destination filled during verify/extract made rmdir()
@@ -2116,6 +2342,9 @@ def restore_backup(
         ),
         "row_counts": row_counts,
         "auxiliary_databases": sorted(auxiliary_restored),
+        # Audit20 L3: execution state neutralised in a restored
+        # canonical jobs.db (zeros when none landed).
+        "canonical_aux_sanitized": canonical_aux_sanitized,
         "created_at": manifest.get("created_at"),
         "version": manifest.get("version"),
     }

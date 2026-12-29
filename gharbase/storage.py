@@ -644,6 +644,21 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".vdi", ".ova", ".emf", ".wmf", ".sqlite", ".db", ".class",
     ".dex", ".ko", ".efi", ".ax", ".xht", ".dhtml", ".kml",
     ".svgz", ".rss", ".atom", ".dtd", ".ent", ".ttf", ".otf",
+    # Audit20 data-L4: the next set -- Office data-query /
+    # connection files (.iqy/.oqy/.dqy/.odc/.udl/.dsn, a query
+    # or connection string a spreadsheet/database tool runs on
+    # open), Excel add-in / macro-sheet (.xll/.xlc), automation
+    # scripts (.ahk/.au3; .wsc landed with Audit19), Windows
+    # app packages (.msix/.appx), a mountable Windows image
+    # (.wim; .qcow2/.vdi/.ova landed with Audit19), a macOS
+    # web-location shortcut (.webloc, the .url twin) and
+    # private-key material (.pem/.key/.p12 -- a shared archive
+    # is not the place for a private key, and a Keynote .key
+    # presentation is refused fail-closed like the disk-image
+    # trade above).
+    ".iqy", ".oqy", ".dqy", ".odc", ".udl", ".dsn", ".xll",
+    ".xlc", ".ahk", ".au3", ".msix", ".appx", ".wim",
+    ".webloc", ".pem", ".key", ".p12",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -684,8 +699,22 @@ _ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
 # refused fail-closed (a custom attribute literally named e.g.
 # onion= is refused too -- rename it; quoted values are stripped
 # before this check, so alt="onerror=x" stays allowed).
+# Audit20 data-L1: a slash is also an attribute separator to
+# the HTML tokeniser -- after a quoted value (src="x"/onerror=)
+# or a boolean attribute (open/ontoggle=) the "/" enters the
+# self-closing state and a non-">" reconsumes in
+# before-attribute-name, so the handler is a real attribute.
+# Slashes after the tag name (the Audit13 shape, generalised
+# to //), after a quoted value and after a boolean attribute
+# name therefore separate too. A slash inside an unquoted
+# value (src=photo/onerror=x, where the value itself carries
+# the slash) is not a separator: the boolean-attribute
+# alternative requires the name before the slash not to be
+# preceded by "=", "/" or a word character, so a value token
+# never matches it.
 _ACTIVE_HANDLER_RE = re.compile(
-    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)on[a-z][a-z0-9]*\s*=")
+    r"(?:[\s\"']|[\"']/+|^<[a-z][a-z0-9-]*/+"
+    r"|(?<![\w=/-])[a-z][a-z0-9-]*/+)on[a-z][a-z0-9]*\s*=")
 # Audit15 data-L6: <a ping="https://..."> makes the browser POST
 # a beacon to the ping target on click -- tracking / SSRF-shaped
 # active content with no handler or script. A ping= attribute
@@ -694,7 +723,8 @@ _ACTIVE_HANDLER_RE = re.compile(
 # outside a tag stay allowed; a valueless ping attribute beacons
 # nowhere and stays allowed).
 _ACTIVE_PING_RE = re.compile(
-    r"(?:[\s\"']|^<[a-z][a-z0-9-]*/)ping\s*=")
+    r"(?:[\s\"']|[\"']/+|^<[a-z][a-z0-9-]*/+"
+    r"|(?<![\w=/-])[a-z][a-z0-9-]*/+)ping\s*=")
 # Audit14 data-L2: browsers strip tab/CR/LF inside a URL scheme,
 # so java<TAB>script: (literal, or an entity tab after decoding)
 # still runs. Scheme words below allow those controls between
@@ -1085,7 +1115,14 @@ _OOXML_CONTENT_TAG_RE = re.compile(
     # spellings of the same elements stay allowed.
     r"hyperlink|frame|dataRef|webPublishItem|shapetype|shape|"
     r"roundrect|rect|oval|polyline|line|curve|arc|image|"
-    r"group|background)\b",
+    r"group|background|"
+    # Audit20 data-L3: a:hlinkMouseOver is a hover hyperlink
+    # action (the click-only hlinkClick stays allowed) and is
+    # refused on sight below; w:updateFields is judged on its
+    # w:val by _ooxml_attr_shape_has_active (fields refresh on
+    # open, the FILENAME/USERNAME disclosure above; an explicit
+    # val="false" stays allowed).
+    r"hlinkMouseOver|updateFields)\b",
     re.IGNORECASE)
 # Audit13 data-M2: fail-closed active elements, refused on sight
 # in any XML part (see _OOXML_CONTENT_TAG_RE comment above the
@@ -1123,6 +1160,8 @@ _OOXML_REFUSE_TAGS = frozenset({
     "ddeitems", "ddeitem", "ddelink", "ocx",
     "script", "iframe", "embed", "object", "form", "base",
     "meta",
+    # Audit20 data-L3: hover hyperlink action (see above).
+    "hlinkmouseover",
 })
 _MAX_OOXML_TAG_CHARS = 16384
 _MAX_OOXML_CONTENT_CHARS = 65536
@@ -1148,7 +1187,16 @@ _FORMULA_ACTIVE_FN_RE = re.compile(
     # WEBSERVICE. HYPERLINK stays allowed (Audit14 decision:
     # click-only, no fetch on open).
     r"|DETECTLANGUAGE|IMPORTDATA|IMPORTXML|IMPORTHTML"
-    r"|IMPORTFEED|IMPORTRANGE|GOOGLEFINANCE)"
+    r"|IMPORTFEED|IMPORTRANGE|GOOGLEFINANCE"
+    # Audit20 data-L3: PY() runs Python in a cloud service and
+    # COPILOT() sends cell content to a remote AI service at
+    # calc time; FIELDVALUE() refreshes rich-data (stock /
+    # geography) values from the service. Same remote class as
+    # WEBSERVICE, including _xlfn. spellings (\b after the dot).
+    # CELL("filename")/INFO("directory") are judged separately
+    # below: only those info types leak the opener's path, so
+    # ordinary CELL("width") stays allowed.
+    r"|PY|COPILOT|FIELDVALUE)"
     r"\s*\(", re.IGNORECASE)
 # Audit15 data-L1: IMAGE(url), STOCKHISTORY(...) and
 # TRANSLATE(...) fetch from the network / a remote service at
@@ -1176,19 +1224,356 @@ _FORMULA_ACTIVE_FN_RE = re.compile(
 # &-concatenated literals -- runs on that click, the Word-field
 # shape in spreadsheet form. A cell-reference target cannot be
 # judged statically and stays allowed.
+# Audit20 data-L2: the same scheme assembled statically --
+# CHAR(106)&"avascript:...", "java"&CHAR(115)&"cript:...",
+# CONCAT("java","script:..."), TEXTJOIN("",TRUE,...),
+# UNICHAR(106)&... (and the CONCATENATE twin, _xlfn. spellings
+# included) -- is just as statically known, so the first
+# argument is evaluated by the bounded static-string parser
+# below instead of matching literals only. The parser returns
+# the statically known PREFIX and whether it is complete: a
+# known active-scheme prefix refuses even when an unknown tail
+# follows (CONCAT("javascript:",A1)), while a target that
+# starts unknown (HYPERLINK(A1,...), "java"&A1) stays allowed
+# -- the cell-reference limit above. Other text functions
+# (MID/REPLACE/LET/...) are not evaluated.
+_FORMULA_FN_PREFIX = r"(?:_xlfn\._xlws\.|_xlfn\.|_xlws\.)?"
 _FORMULA_HYPERLINK_RE = re.compile(
-    r'\bHYPERLINK\s*\(\s*((?:"(?:[^"]|"")*"\s*(?:&\s*)?)+)',
+    r"\b" + _FORMULA_FN_PREFIX + r"HYPERLINK\s*\(",
     re.IGNORECASE)
-_FORMULA_STRING_RE = re.compile(r'"((?:[^"]|"")*)"')
+# Audit20 data-L3 (cont.): CELL("filename") and
+# INFO("directory") disclose the opener's file path/directory
+# at calc time (and leak it if the file is returned); judged
+# on the statically evaluated first argument, so the CHAR/
+# CONCAT spellings of the info type refuse too.
+_FORMULA_CELL_INFO_RE = re.compile(
+    r"\b" + _FORMULA_FN_PREFIX + r"(CELL|INFO)\s*\(",
+    re.IGNORECASE)
+_FORMULA_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+_FORMULA_NUMBER_RE = re.compile(r"\d+(?:\.\d*)?|\.\d+")
+_STATIC_DEPTH_CAP = 100
+
+
+def _skip_formula_space(text: str, pos: int) -> int:
+    while pos < len(text) and text[pos] in " \t\r\n":
+        pos += 1
+    return pos
+
+
+def _static_number(text: str, pos: int, depth: int):
+    """Statically known arithmetic value (CHAR/UNICHAR code):
+    numbers, + - * / % ^ with Excel precedence, parentheses,
+    unary sign. Returns (value or None, end). Anything else
+    (cell reference, function, ...) is unknown."""
+    return _static_sum(text, pos, depth)
+
+
+def _static_sum(text: str, pos: int, depth: int):
+    if depth > _STATIC_DEPTH_CAP:
+        return None, pos
+    left, pos = _static_product(text, pos, depth + 1)
+    if left is None:
+        return None, pos
+    while True:
+        pos = _skip_formula_space(text, pos)
+        if pos >= len(text) or text[pos] not in "+-":
+            return left, pos
+        op = text[pos]
+        right, end = _static_product(text, pos + 1, depth + 1)
+        if right is None:
+            return None, end
+        left = left + right if op == "+" else left - right
+        pos = end
+
+
+def _static_product(text: str, pos: int, depth: int):
+    if depth > _STATIC_DEPTH_CAP:
+        return None, pos
+    left, pos = _static_power(text, pos, depth + 1)
+    if left is None:
+        return None, pos
+    while True:
+        pos = _skip_formula_space(text, pos)
+        if pos >= len(text) or text[pos] not in "*/%":
+            return left, pos
+        op = text[pos]
+        right, end = _static_power(text, pos + 1, depth + 1)
+        if right is None:
+            return None, end
+        try:
+            if op == "*":
+                left = left * right
+            elif op == "/":
+                left = left / right
+            else:
+                left = left % right
+        except ArithmeticError:
+            return None, end
+        if left != left or left in (float("inf"),
+                                    float("-inf")):
+            return None, end
+        pos = end
+
+
+def _static_power(text: str, pos: int, depth: int):
+    if depth > _STATIC_DEPTH_CAP:
+        return None, pos
+    left, pos = _static_factor(text, pos, depth + 1)
+    if left is None:
+        return None, pos
+    pos = _skip_formula_space(text, pos)
+    if pos >= len(text) or text[pos] != "^":
+        return left, pos
+    right, end = _static_power(text, pos + 1, depth + 1)
+    if right is None:
+        return None, end
+    try:
+        value = left ** right
+    except (ArithmeticError, OverflowError):
+        return None, end
+    if not isinstance(value, float) or value != value \
+            or value in (float("inf"), float("-inf")):
+        return None, end
+    return value, end
+
+
+def _static_factor(text: str, pos: int, depth: int):
+    if depth > _STATIC_DEPTH_CAP:
+        return None, pos
+    pos = _skip_formula_space(text, pos)
+    if pos < len(text) and text[pos] in "+-":
+        value, end = _static_factor(text, pos + 1, depth + 1)
+        if value is None:
+            return None, end
+        return (-value if text[pos] == "-" else value), end
+    if pos < len(text) and text[pos] == "(":
+        value, end = _static_sum(text, pos + 1, depth + 1)
+        end = _skip_formula_space(text, end)
+        if value is None or end >= len(text) \
+                or text[end] != ")":
+            return None, end
+        return value, end + 1
+    match = _FORMULA_NUMBER_RE.match(text, pos)
+    if match is None:
+        return None, pos
+    return float(match.group()), match.end()
+
+
+def _static_string_term(text: str, pos: int, depth: int):
+    """One statically known string term. Returns
+    (known_prefix, end, complete); complete is False when an
+    unknown tail (cell reference, unevaluated function, ...)
+    follows the known prefix."""
+    if depth > _STATIC_DEPTH_CAP:
+        return "", pos, False
+    pos = _skip_formula_space(text, pos)
+    if pos >= len(text):
+        return "", pos, False
+    char = text[pos]
+    if char == '"':
+        parts = []
+        i = pos + 1
+        while i < len(text):
+            if text[i] == '"':
+                if text[i + 1:i + 2] == '"':
+                    parts.append('"')
+                    i += 2
+                    continue
+                return "".join(parts), i + 1, True
+            parts.append(text[i])
+            i += 1
+        return "".join(parts), i, False  # unclosed literal
+    if char == "(":
+        value, end, complete = _static_string(
+            text, pos + 1, depth + 1)
+        end = _skip_formula_space(text, end)
+        if complete and end < len(text) and text[end] == ")":
+            return value, end + 1, True
+        return value, end, False
+    if char == "+":
+        return _static_string_term(text, pos + 1, depth + 1)
+    if char.isdigit() or char == ".":
+        match = _FORMULA_NUMBER_RE.match(text, pos)
+        if match is not None:
+            number = float(match.group())
+            shown = str(int(number)) if number == int(number) \
+                else repr(number)
+            return shown, match.end(), True
+        return "", pos, False
+    match = _FORMULA_NAME_RE.match(text, pos)
+    if match is None:
+        return "", pos, False
+    name = match.group().upper()
+    for prefix in ("_XLFN._XLWS.", "_XLFN.", "_XLWS."):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    end = _skip_formula_space(text, match.end())
+    if end >= len(text) or text[end] != "(":
+        if name in ("TRUE", "FALSE"):
+            return name, match.end(), True
+        return "", match.end(), False  # cell ref / name
+    args = end + 1
+    if name in ("CHAR", "UNICHAR"):
+        value, end = _static_number(text, args, depth + 1)
+        end = _skip_formula_space(text, end)
+        if value is None or end >= len(text) \
+                or text[end] != ")":
+            return "", end, False
+        code = int(value)
+        limit = 255 if name == "CHAR" else 0x10FFFF
+        if not 1 <= code <= limit \
+                or 0xD800 <= code <= 0xDFFF:
+            return "", end + 1, False  # reader error value
+        return chr(code), end + 1, True
+    if name in ("CONCAT", "CONCATENATE"):
+        return _static_concat(text, args, depth + 1)
+    if name == "TEXTJOIN":
+        return _static_textjoin(text, args, depth + 1)
+    return "", args, False  # unevaluated function
+
+
+def _static_string(text: str, pos: int, depth: int):
+    """Statically known string expression: terms joined by &.
+    Returns (known_prefix, end, complete)."""
+    value, end, complete = _static_string_term(
+        text, pos, depth)
+    while complete:
+        nxt = _skip_formula_space(text, end)
+        if nxt >= len(text) or text[nxt] != "&":
+            return value, end, True
+        tail, end, complete = _static_string_term(
+            text, nxt + 1, depth)
+        value += tail
+    return value, end, False
+
+
+def _static_arg(text: str, pos: int, depth: int):
+    """One function argument; an empty argument is the number
+    0 to Excel, not the empty string."""
+    pos = _skip_formula_space(text, pos)
+    if pos < len(text) and text[pos] in ",;)":
+        return "0", pos, True
+    return _static_string(text, pos, depth)
+
+
+def _static_concat(text: str, pos: int, depth: int):
+    """CONCAT/CONCATENATE argument list from just after "("."""
+    parts = []
+    while True:
+        value, end, complete = _static_arg(text, pos, depth)
+        parts.append(value)
+        if not complete:
+            return "".join(parts), end, False
+        end = _skip_formula_space(text, end)
+        if end < len(text) and text[end] in ",;":
+            pos = end + 1
+            continue
+        if end < len(text) and text[end] == ")":
+            return "".join(parts), end + 1, True
+        return "".join(parts), end, False
+
+
+def _skip_formula_arg(text: str, pos: int) -> int:
+    """Offset of the top-level , ; or ) ending the argument
+    at ``pos`` (quote- and paren-aware, one forward pass)."""
+    depth = 0
+    i = pos
+    while i < len(text):
+        char = text[i]
+        if char == '"':
+            i += 1
+            while i < len(text):
+                if text[i] == '"':
+                    if text[i + 1:i + 2] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif char in ",;" and depth == 0:
+            return i
+        i += 1
+    return i
+
+
+def _static_textjoin(text: str, pos: int, depth: int):
+    """TEXTJOIN(delim, ignore_empty, ...) from just after
+    "(". An unknown delimiter still leaves the first joined
+    value as the known prefix; an unknown ignore_empty only
+    matters when a value is empty."""
+    delim, end, delim_complete = _static_arg(
+        text, pos, depth)
+    end = _skip_formula_arg(text, end)
+    if end >= len(text) or text[end] not in ",;":
+        return "", end, False
+    ignore, end, ignore_complete = _static_arg(
+        text, end + 1, depth)
+    end = _skip_formula_arg(text, end)
+    if end >= len(text) or text[end] not in ",;":
+        return "", end, False
+    skip_empty = ignore_complete and ignore.upper() \
+        in ("TRUE", "1")
+    parts: list[str] = []
+    pos = end + 1
+    while True:
+        value, end, complete = _static_arg(text, pos, depth)
+        if value == "" and complete:
+            if not ignore_complete:
+                # Whether this empty value (and its delimiter)
+                # is skipped is unknown: stop at the prefix.
+                return (delim.join(parts) if delim_complete
+                        else (parts[0] if parts else "")), \
+                    end, False
+            if not skip_empty:
+                parts.append(value)
+        else:
+            parts.append(value)
+        if not complete:
+            if delim_complete:
+                return delim.join(parts), end, False
+            return (parts[0] if parts else ""), end, False
+        end = _skip_formula_space(text, end)
+        if end < len(text) and text[end] in ",;":
+            pos = end + 1
+            continue
+        if end < len(text) and text[end] == ")":
+            if delim_complete:
+                return delim.join(parts), end + 1, True
+            return (parts[0] if parts else ""), end + 1, False
+        return (delim.join(parts) if delim_complete
+                else (parts[0] if parts else "")), end, False
 
 
 def _formula_hyperlink_has_active(text: str) -> bool:
     for match in _FORMULA_HYPERLINK_RE.finditer(text):
-        target = "".join(
-            literal.replace('""', '"')
-            for literal in _FORMULA_STRING_RE.findall(
-                match.group(1)))
+        target, _end, _complete = _static_string(
+            text, match.end(), 0)
         if _active_url_scheme(target):
+            return True
+    return False
+
+
+def _formula_cell_info_has_active(text: str) -> bool:
+    """CELL("filename") / INFO("directory") (Audit20 data-L3)."""
+    for match in _FORMULA_CELL_INFO_RE.finditer(text):
+        value, _end, complete = _static_string(
+            text, match.end(), 0)
+        if not complete:
+            continue
+        info = value.strip().casefold()
+        if match.group(1).upper() == "CELL" \
+                and info == "filename":
+            return True
+        if match.group(1).upper() == "INFO" \
+                and info == "directory":
             return True
     return False
 
@@ -2172,7 +2557,13 @@ def _field_instruction_has_active(instruction: str) -> bool:
     click -- the same scheme rule the external hyperlink
     relationship scan already applies. MACROBUTTON and the
     external-rel scheme check landed with Audit17; pinned by
-    the Task 475 tests."""
+    the Task 475 tests.
+    Audit20 data-L3: FILENAME (with \\p, the opener's full
+    path), USERNAME, USERADDRESS and USERINITIALS disclose
+    the opener's path/identity when fields update on open
+    (w:updateFields, judged in the OOXML walk below) and leak
+    it if the file is returned or shared -- refused always,
+    like the CELL("filename")/INFO("directory") formulas."""
     if not isinstance(instruction, str):
         return True  # fuzz round 16: fail closed
     text = _xml_unescape_value(instruction).strip()
@@ -2180,7 +2571,9 @@ def _field_instruction_has_active(instruction: str) -> bool:
         return True
     first = re.match(r"([A-Za-z]+)\b", text)
     if first and first.group(1).upper() in (
-            "DATABASE", "MACROBUTTON", "GOTOBUTTON", "PRINT"):
+            "DATABASE", "MACROBUTTON", "GOTOBUTTON", "PRINT",
+            "FILENAME", "USERNAME", "USERADDRESS",
+            "USERINITIALS"):
         return True
     if first and first.group(1).upper() == "HYPERLINK":
         return _hyperlink_field_has_active(text[first.end():])
@@ -2224,12 +2617,19 @@ def _formula_has_active(content: str) -> bool:
                     "image", "stockhistory", "translate",
                     "detectlanguage", "importdata", "importxml",
                     "importhtml", "importfeed", "importrange",
-                    "googlefinance", "hyperlink")):
+                    "googlefinance", "hyperlink",
+                    # Audit20 data-L3: PY/COPILOT/FIELDVALUE
+                    # and the CELL/INFO info types defeat the
+                    # fast path too ("py" as a substring only
+                    # costs the full scan, never a refusal).
+                    "py", "copilot", "fieldvalue", "cell",
+                    "info")):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):
         text = text[1:]
-    if _formula_hyperlink_has_active(text):
+    if _formula_hyperlink_has_active(text) \
+            or _formula_cell_info_has_active(text):
         return True
     no_strings = re.sub(r'"(?:[^"]|"")*"', '""', text)
     if _FORMULA_ACTIVE_FN_RE.search(no_strings):
@@ -2466,6 +2866,8 @@ _OOXML_ATTR_SHAPE_TAGS = frozenset({
     "shapetype", "shape", "roundrect", "rect", "oval",
     "polyline", "line", "curve", "arc", "image", "group",
     "background",
+    # Audit20 data-L3: w:updateFields w:val (see below).
+    "updatefields",
 })
 _DATAREF_EXTERNAL_RE = re.compile(
     r"\[|://|^[a-z]:[\\/]|^\\\\|^//|^(?:file|https?|ftp):",
@@ -2485,7 +2887,11 @@ def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
       URL, drive/UNC path) refuses; internal consolidation
       (Sheet1!A1:B2) passes.
     * webPublishItem destinationFile: publishing writes to
-      that target, so any non-empty destination refuses."""
+      that target, so any non-empty destination refuses.
+    * w:updateFields (Audit20 data-L3): fields refresh on
+      open unless w:val is an explicit off spelling
+      (false/0/off/no); a missing val defaults on in OOXML,
+      and an unrecognised val refuses fail-closed."""
     if not isinstance(name, str) or not isinstance(attrs, dict):
         return True  # fail closed, as the other scan judges
     for attr in ("href", "location"):
@@ -2503,6 +2909,12 @@ def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
     if name == "webpublishitem":
         dest = attrs.get("destinationfile", "")
         return not isinstance(dest, str) or bool(dest.strip())
+    if name == "updatefields":
+        val = attrs.get("val")
+        if val is None:
+            return True
+        return not isinstance(val, str) or val.strip() \
+            .casefold() not in ("false", "0", "off", "no")
     return False
 
 
@@ -3031,6 +3443,9 @@ _OOXML_MARKER_KEYWORDS = (
     # hyperlink location).
     b"href", b"hyperlink", b"dataref", b"webpublish",
     b"<v:frame", b":frame", b"gotobutton",
+    # Audit20 data-L3: hover action / update-on-open shapes
+    # in a binary-declared part.
+    b"hlinkmouseover", b"updatefields",
 )
 
 

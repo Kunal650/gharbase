@@ -63,6 +63,21 @@ MIN_INTERVAL_SECONDS = 10          # no sub-10s cron hammering an old laptop
 MAX_INTERVAL_SECONDS = 366 * 24 * 3600
 DEFAULT_MAX_SCHEDULES = 200
 
+# Audit20 platform L3: the app's system interval schedules, one
+# definition shared by every ensure_* call site (app startup +
+# post-restore re-arm) and by backup restore validation, which
+# resets a restored jobs.db row that claims one of these names
+# with a different definition (a crafted archive otherwise
+# breaks ensure_interval at startup). (name, job_name, seconds);
+# payload is always {} for system schedules.
+SYSTEM_INTERVAL_SCHEDULES = (
+    ("sessions-cleanup-hourly", "sessions.cleanup", 3600),
+    ("rate-limit-prune-daily", "rate_limit.prune", 86400),
+    ("email-otp-prune-daily", "email_otp.prune", 86400),
+    ("webhooks-deliver", "webhooks.deliver", 30),
+    ("webhooks-prune-daily", "webhooks.prune", 86400),
+)
+
 
 class SchedulerError(ValueError):
     pass

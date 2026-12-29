@@ -150,10 +150,10 @@ var STRINGS = {
     "webhook_create_title": "नया webhook बनाओ",
     "webhook_edit_title": "Webhook बदलो",
     "webhook_name": "नाम (जैसे dukaan-suchna)",
-    "webhook_url": "पता (https वाला public पता)",
-    "webhook_url_placeholder": "hooks.example.com/gharbase",
-    "webhook_url_note": "पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।",
-    "webhook_url_keep_note": "पते का गुप्त हिस्सा (? के बाद वाला) छिपा है। पता खाली छोड़ोगे तो पुराना पता वैसा ही रहेगा; नया पता लिखोगे तो वही लगेगा।",
+    "webhook_address": "पता (https वाला public पता)",
+    "webhook_address_placeholder": "hooks.example.com/gharbase",
+    "webhook_address_note": "पूरा पता https से शुरू करके लिखो। Private/local पता (जैसे 192.168 वाला या localhost) नहीं चलेगा — delivery रोक दी जाएगी।",
+    "webhook_address_keep_note": "पते का गुप्त हिस्सा (? के बाद वाला) छिपा है। पता खाली छोड़ोगे तो पुराना पता वैसा ही रहेगा; नया पता लिखोगे तो वही लगेगा।",
     "webhook_events": "कब सूचना जाए",
     "webhook_event_created": "नई row बने (row.created)",
     "webhook_event_updated": "Row बदले (row.updated)",
@@ -579,10 +579,10 @@ var STRINGS = {
     "webhook_create_title": "Naya webhook banao",
     "webhook_edit_title": "Webhook badlo",
     "webhook_name": "Naam (jaise dukaan-suchna)",
-    "webhook_url": "Pata (https wala public pata)",
-    "webhook_url_placeholder": "hooks.example.com/gharbase",
-    "webhook_url_note": "Poora pata https se shuru karke likho. Private/local pata (jaise 192.168 wala ya localhost) nahi chalega — delivery rok di jayegi.",
-    "webhook_url_keep_note": "Pate ka gupt hissa (? ke baad wala) chhipa hai. Pata khali chhodoge to purana pata vaisa hi rahega; naya pata likhoge to wahi lagega.",
+    "webhook_address": "Pata (https wala public pata)",
+    "webhook_address_placeholder": "hooks.example.com/gharbase",
+    "webhook_address_note": "Poora pata https se shuru karke likho. Private/local pata (jaise 192.168 wala ya localhost) nahi chalega — delivery rok di jayegi.",
+    "webhook_address_keep_note": "Pate ka gupt hissa (? ke baad wala) chhipa hai. Pata khali chhodoge to purana pata vaisa hi rahega; naya pata likhoge to wahi lagega.",
     "webhook_events": "Kab suchna jaye",
     "webhook_event_created": "Nayi row bane (row.created)",
     "webhook_event_updated": "Row badle (row.updated)",
@@ -1008,10 +1008,10 @@ var STRINGS = {
     "webhook_create_title": "Create a webhook",
     "webhook_edit_title": "Edit webhook",
     "webhook_name": "Name (e.g. dukaan-suchna)",
-    "webhook_url": "Address (public https address)",
-    "webhook_url_placeholder": "hooks.example.com/gharbase",
-    "webhook_url_note": "Write the full address starting with https. A private/local address (like a 192.168 one or localhost) will not work — delivery will be refused.",
-    "webhook_url_keep_note": "The secret part of the address (after ?) is hidden. Leave the address empty to keep the old one; type a new address to replace it.",
+    "webhook_address": "Address (public https address)",
+    "webhook_address_placeholder": "hooks.example.com/gharbase",
+    "webhook_address_note": "Write the full address starting with https. A private/local address (like a 192.168 one or localhost) will not work — delivery will be refused.",
+    "webhook_address_keep_note": "The secret part of the address (after ?) is hidden. Leave the address empty to keep the old one; type a new address to replace it.",
     "webhook_events": "When to notify",
     "webhook_event_created": "Row created (row.created)",
     "webhook_event_updated": "Row updated (row.updated)",
@@ -4757,8 +4757,8 @@ function resetWebhookForm() {
   el("webhook-form").reset();
   webhookEventBoxes().forEach(function (box) { box.checked = true; });
   el("webhook-enabled").checked = true;
-  el("webhook-url").placeholder = t("webhook_url_placeholder");
-  el("webhook-url-note").textContent = t("webhook_url_note");
+  el("webhook-url").placeholder = t("webhook_address_placeholder");
+  el("webhook-url-note").textContent = t("webhook_address_note");
   el("webhook-form-title").textContent = t("webhook_create_title");
   el("webhook-submit").textContent = t("webhook_create_btn");
   el("webhook-cancel-edit").hidden = true;
@@ -4769,9 +4769,9 @@ function startEditWebhook(hook) {
   var masked = String(hook.url || "").indexOf("?…") !== -1;
   el("webhook-url").value = masked ? "" : (hook.url || "");
   el("webhook-url").placeholder = masked
-    ? String(hook.url || "") : t("webhook_url_placeholder");
+    ? String(hook.url || "") : t("webhook_address_placeholder");
   el("webhook-url-note").textContent = masked
-    ? t("webhook_url_keep_note") : t("webhook_url_note");
+    ? t("webhook_address_keep_note") : t("webhook_address_note");
   webhookEventBoxes().forEach(function (box) {
     box.checked = (hook.events || []).indexOf(box.value) !== -1;
   });

@@ -151,7 +151,8 @@ class BackupFixesTask68Test(unittest.TestCase):
         self.assertTrue(is_runtime_restore_path("gharbase.db-wal"))
         self.assertFalse(is_runtime_restore_path("gharbase.db"))
         self.assertFalse(is_runtime_restore_path("audit.db"))
-        self.assertFalse(is_runtime_restore_path("sub/rate.db"))
+        # Audit20 L2: nested runtime names are runtime too.
+        self.assertTrue(is_runtime_restore_path("sub/rate.db"))
         self.assertFalse(is_runtime_restore_path("storage/files/note.txt"))
 
 

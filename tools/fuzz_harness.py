@@ -6469,8 +6469,12 @@ def _target_proxy_port_forwarded(data: bytes) -> str:
         def get_all(self, name):
             return self._values
 
-    if _forwarded_values(_Headers(["a, b", "c"]), "X") != ["a", "b", "c"]:
+    if _forwarded_values(_Headers(["a, b, c"]), "X") != ["a", "b", "c"]:
         raise Crash("legit forwarded values refused")
+    # Audit20 auth L3: duplicate header instances are distrusted
+    # whole (proxy/app disagreement shape), never last-wins.
+    if _forwarded_values(_Headers(["a, b", "c"]), "X"):
+        raise Crash("duplicate forwarded headers trusted")
     for values in ([None], [123], [b"a,b"], ["\ud800"],
                    ["a"] * 10000, ["a," * 10000], "a,b", 123):
         out = _forwarded_values(_Headers(values), "X")

@@ -237,7 +237,7 @@ for key in ("nav_webhooks", "webhooks_title", "webhooks_note",
             "webhook_secret_warning", "webhook_create_btn",
             "webhook_save_btn", "webhook_test", "webhook_rotate",
             "webhook_delete", "webhooks_empty",
-            "webhook_url_keep_note", "webhook_confirm_delete"):
+            "webhook_address_keep_note", "webhook_confirm_delete"):
     check(f"key string in all 3 languages: {key}",
           all(key in key_sets[lang] for lang in key_sets))
 check("webhooks endpoint referenced", '"/api/v1/webhooks"' in JS)
@@ -250,7 +250,7 @@ check("secret reveal + clear on hide, never in state",
       and "state.webhookSecret" not in JS)
 check("masked-query edit omits address",
       "if (url) payload.url = url;" in JS
-      and "webhook_url_keep_note" in JS)
+      and "webhook_address_keep_note" in JS)
 check("webhooks nav admin-only", "webhooksNav.hidden" in JS)
 check("webhook Hindi SSRF note in shell", "private/local" in HTML)
 

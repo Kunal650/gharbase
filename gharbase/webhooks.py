@@ -1137,6 +1137,16 @@ def _safe_iso(value) -> str | None:
         return None
 
 
+def _stored_enabled(value) -> bool:
+    """Audit20 platform L6: a stored endpoint is enabled ONLY
+    when ``enabled`` is exactly integer 1 -- the same test the
+    SQL paths use (``enabled=1`` in enqueue_event/_claim).
+    Truthiness let a poisoned ``enabled=2`` or text ``'false'``
+    row send test/manual deliveries while event/due paths
+    skipped it. Every Python-side read goes through here."""
+    return value is True or (type(value) is int and value == 1)
+
+
 def _valid_cap(cap) -> bool:
     return isinstance(cap, int) and not isinstance(cap, bool) \
         and 0 <= cap <= 10000
@@ -1453,7 +1463,7 @@ class WebhookService:
             "fields": _stored_str_list(
                 row["fields_json"], cap=MAX_FIELDS,
                 pattern=_FIELD_RE) or [],
-            "enabled": bool(row["enabled"]),
+            "enabled": _stored_enabled(row["enabled"]),
             "consecutive_dead": row["consecutive_dead"],
             "created_by": row["created_by"],
             "created_at": _ts(row["created_at"]),
@@ -1514,23 +1524,32 @@ class WebhookService:
         endpoint_id = uuid.uuid4().hex
         salt = secrets.token_hex(16)
         with self._lock:
-            count = self._conn.execute(
-                "SELECT COUNT(*) FROM webhook_endpoints").fetchone()[0]
-            if count >= MAX_ENDPOINTS:
-                raise WebhookError(
-                    f"Zyada se zyada {MAX_ENDPOINTS} webhook ban sakte "
-                    "hain. Pehle koi purana hatao.",
-                    code="webhook_quota")
-            self._conn.execute(
+            # Audit20 platform L4: the cap check and the insert
+            # are ONE statement. Count-then-insert under only
+            # this instance's lock let two services on one DB
+            # both pass at 19 and land 21 endpoints; the
+            # INSERT..SELECT..WHERE evaluates the count under
+            # SQLite's write lock, so the cap holds across
+            # instances/processes. rowcount 0 = cap reached.
+            was_in_txn = self._conn.in_transaction
+            cur = self._conn.execute(
                 "INSERT INTO webhook_endpoints (id,name,url,host,"
                 "events_json,tables_json,fields_json,enabled,"
                 "secret_salt,created_by,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE "
+                "(SELECT COUNT(*) FROM webhook_endpoints) < ?",
                 (endpoint_id, name, parsed.url, parsed.host,
                  json.dumps(events), json.dumps(tables),
                  json.dumps(fields), int(enabled), salt,
                  str(actor)[:128],
-                 now, now))
+                 now, now, MAX_ENDPOINTS))
+            if cur.rowcount == 0:
+                if not was_in_txn:
+                    self._conn.rollback()
+                raise WebhookError(
+                    f"Zyada se zyada {MAX_ENDPOINTS} webhook ban sakte "
+                    "hain. Pehle koi purana hatao.",
+                    code="webhook_quota")
             self._conn.commit()
             row = self._get_row(endpoint_id)
         self._audit({"event": "webhook.create", "result": "success",
@@ -1589,7 +1608,8 @@ class WebhookService:
                 raise WebhookError(
                     "enabled must be true or false (boolean), "
                     f"got {enabled!r}")
-            new_enabled = bool(row["enabled"]) if enabled is None \
+            new_enabled = _stored_enabled(row["enabled"]) \
+                if enabled is None \
                 else enabled
             # Audit4 M4: pending payloads were frozen under the old
             # config. If the admin narrows what may leave (field /
@@ -1624,7 +1644,7 @@ class WebhookService:
                 (new_name, parsed.url, parsed.host,
                  json.dumps(new_events), json.dumps(new_tables),
                  json.dumps(new_fields), int(new_enabled),
-                 int(new_enabled and not row["enabled"]),
+                 int(new_enabled and not _stored_enabled(row["enabled"])),
                  self._now(), endpoint_id))
             pending_dropped = 0
             sending_dropped = 0
@@ -1639,7 +1659,7 @@ class WebhookService:
             # is the backstop for cross-instance edits; this
             # marking revokes the
             # claim so its conditional finish also writes nothing.
-            if new_enabled and not row["enabled"]:
+            if new_enabled and not _stored_enabled(row["enabled"]):
                 narrowing = True
             if narrowing:
                 sending_dropped = self._conn.execute(
@@ -1813,22 +1833,49 @@ class WebhookService:
             if self._outbox_bytes() + len(blob) \
                     > self._outbox_byte_budget:
                 reason = "outbox_byte_cap"
-        if reason is not None:
-            if audit_drop:
-                self._audit({"event": "webhook.enqueue_dropped",
-                             "result": "denied", "outcome": "dropped",
-                             "endpoint_id": row["id"],
-                             "host": row["host"], "table": table,
-                             "reason": reason, "dropped": 1})
-            return None
-        self._conn.execute(
-            "INSERT INTO webhook_deliveries (id,event_id,endpoint_id,"
-            "event,table_name,payload_json,payload_bytes,status,"
-            "attempts,next_attempt_at,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,'pending',0,?,?,?)",
-            (delivery_id, event_id, row["id"], event, table,
-             blob.decode("utf-8"), len(blob), now, now, now))
-        return delivery_id
+        if reason is None:
+            # Audit20 platform L4: re-check both caps inside the
+            # INSERT statement itself. The counts above are a
+            # fast path (and drive history pruning); on their
+            # own they are check-then-insert under only this
+            # instance's lock, so two services on one DB could
+            # both pass at 999 pending and land 1001. The
+            # INSERT..SELECT..WHERE evaluates pending + bytes
+            # under SQLite's write lock; rowcount 0 = a cap
+            # filled concurrently, classified by a re-read.
+            cur = self._conn.execute(
+                "INSERT INTO webhook_deliveries (id,event_id,"
+                "endpoint_id,event,table_name,payload_json,"
+                "payload_bytes,status,attempts,next_attempt_at,"
+                "created_at,updated_at) "
+                "SELECT ?,?,?,?,?,?,?,'pending',0,?,?,? WHERE "
+                "(SELECT COUNT(*) FROM webhook_deliveries WHERE "
+                "endpoint_id=? AND status IN "
+                "('pending','sending')) < ? AND "
+                "(SELECT COALESCE(SUM(payload_bytes),0) FROM "
+                "webhook_deliveries) + ? <= ?",
+                (delivery_id, event_id, row["id"], event, table,
+                 blob.decode("utf-8"), len(blob), now, now, now,
+                 row["id"], MAX_PENDING_PER_ENDPOINT,
+                 len(blob), self._outbox_byte_budget))
+            if cur.rowcount:
+                return delivery_id
+            pending = self._conn.execute(
+                "SELECT COUNT(*) FROM webhook_deliveries WHERE "
+                "endpoint_id=? AND status IN ('pending','sending')",
+                (row["id"],)).fetchone()[0]
+            reason = "pending_cap" \
+                if pending >= MAX_PENDING_PER_ENDPOINT \
+                or self._outbox_bytes() + len(blob) \
+                <= self._outbox_byte_budget \
+                else "outbox_byte_cap"
+        if audit_drop:
+            self._audit({"event": "webhook.enqueue_dropped",
+                         "result": "denied", "outcome": "dropped",
+                         "endpoint_id": row["id"],
+                         "host": row["host"], "table": table,
+                         "reason": reason, "dropped": 1})
+        return None
 
     def enqueue_event(self, table: str, event: str, row_data: dict,
                       *, hidden_fields: Sequence[str] = ()) -> dict:
@@ -1941,7 +1988,7 @@ class WebhookService:
         now = self._now()
         with self._lock:
             row = self._get_row(endpoint_id)
-            if not row["enabled"]:
+            if not _stored_enabled(row["enabled"]):
                 raise WebhookError(
                     "Ye webhook band hai; pehle chalu karo.",
                     code="webhook_disabled")
@@ -2074,7 +2121,7 @@ class WebhookService:
                     "SELECT consecutive_dead,host,enabled FROM "
                     "webhook_endpoints WHERE id=?",
                     (row["endpoint_id"],)).fetchone()
-                if ep and ep["enabled"] and \
+                if ep and _stored_enabled(ep["enabled"]) and \
                         ep["consecutive_dead"] >= AUTO_DISABLE_DEAD:
                     self._conn.execute(
                         "UPDATE webhook_endpoints SET enabled=0,"
@@ -2294,7 +2341,7 @@ class WebhookService:
                 "WHERE id=?", (endpoint_id,)).fetchone()
             if ep is None:
                 return "endpoint_deleted"
-            if not ep["enabled"]:
+            if not _stored_enabled(ep["enabled"]):
                 return "endpoint_disabled"
             if ep["url"] != ep_url or ep["host"] != ep_host:
                 return "endpoint_url_changed"
@@ -2617,7 +2664,7 @@ class WebhookService:
         row = self._claim(str(delivery_id), self._now())
         if row is None:
             raise WebhookNotFound("Delivery nahi mili ya chal rahi hai.")
-        if not row["ep_enabled"]:
+        if not _stored_enabled(row["ep_enabled"]):
             with self._lock:
                 self._conn.execute(
                     "UPDATE webhook_deliveries SET status='pending',"

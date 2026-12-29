@@ -1,0 +1,188 @@
+{
+ "passed": 34,
+ "total": 34,
+ "checks": [
+  {
+   "name": "server up + setup token printed",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "board loads logged out, passed=351 (v71)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "setup creates admin + logs in",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "setup password+token cleared after submit",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "seed admin2+member via API step-up",
+   "ok": true,
+   "detail": "{'status': 201, 'ok': True} {'status': 201, 'ok': True}"
+  },
+  {
+   "name": "seed member-owned finite key via API",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "keys view + member key visible to admin",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site1 key-mint never: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site1 cancel removes dialog, no key minted",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site1 key-mint wrong-pw: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site1 wrong step-up refused, no key minted",
+   "ok": true,
+   "detail": "#/keys"
+  },
+  {
+   "name": "session alive after wrong step-up (keys reload)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site1 key-mint correct: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site1 correct step-up mints never key + reveal",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site2 rotate clicked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site2 key-rotate never: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site2 rotate succeeds, new raw key revealed",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site3 revoke clicked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site3 key-revoke cross-owner: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site3 cross-owner revoke succeeds (buttons gone)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "account view + admin2 in users list",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site4 deactivate clicked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site4 admin-deactivate: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site4 admin2 deactivated",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site5 activate clicked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site5 admin-activate: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site5 admin2 active again",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site6 mfa-reset clicked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "site6 mfa-reset other: masked dialog (type=password, autocomplete, Hindi label, focused)",
+   "ok": true,
+   "detail": "{'open': True, 'type': 'password', 'autocomplete': 'current-password', 'aria': 'पुष्टि के लिए अपना admin password लिखो:', 'label': None, 'focused': True, 'buttons': 'ठीक है, आगे बढ़ो|बदलाव रद्द करो'}"
+  },
+  {
+   "name": "site6 reset done, still logged in, no second dialog",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "typed wrong password not in DOM text",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no native window.prompt anywhere (only confirm)",
+   "ok": true,
+   "detail": "['confirm: पुरानी key तुरंत बंद हो जाएगी और नई key सिर्फ़ एक बार दिखेगी। पक्का?', 'confirm: ये key तुरंत बंद हो जाएगी। जो app इसे इस्तेमाल कर रहा है, वह रुक जाएगा। पक्का?', 'confirm: पक्का? qa280-admin2@example.test के session और API keys तुरंत बंद हो जाएँगे और login भी बंद हो जाएगा।', 'confirm: पक्"
+  },
+  {
+   "name": "mobile masked dialog, no h-overflow",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no console errors/exceptions",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "console_errors": [
+  "log: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+  "log: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+ ],
+ "native_dialogs": [
+  "confirm: पुरानी key तुरंत बंद हो जाएगी और नई key सिर्फ़ एक बार दिखेगी। पक्का?",
+  "confirm: ये key तुरंत बंद हो जाएगी। जो app इसे इस्तेमाल कर रहा है, वह रुक जाएगा। पक्का?",
+  "confirm: पक्का? qa280-admin2@example.test के session और API keys तुरंत बंद हो जाएँगे और login भी बंद हो जाएगा।",
+  "confirm: पक्का? qa280-admin2@example.test फिर login कर सकेगा, पर पुराने session और API keys वापस नहीं आएँगे।",
+  "confirm: qa280-member@example.test का MFA reset होगा और उसके सारे session बंद होंगे। Password नहीं बदलेगा। पक्का?",
+  "confirm: पक्का? qa280-admin2@example.test के session और API keys तुरंत बंद हो जाएँगे और login भी बंद हो जाएगा।"
+ ]
+}

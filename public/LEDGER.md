@@ -333,10 +333,10 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 394 | Template engineer | 4 templates batch16 | wave49/task394-templates/ | PASS | 2026-12-28 |
 | 397 | Auditor | Audit13 scope + run | wave50/task397-audit13/ | PASS | 2026-12-28 |
 | 401 | Auditor | Padding Audit 4 | wave50/task401-padding/ | PASS | 2026-12-28 |
-| 404 | Security engineer | Audit13 auth+data Mediums fix | wave51/task404-fix1/ | PASS | 2026-12-28 |
+| 404 | Security engineer | Audit13 auth+data Mediums fix | wave51/task404-fix1/ | REJECT † | 2026-12-29 |
 | 405 | Security engineer | Audit13 platform Mediums fix | wave51/task405-fix2/ | PASS | 2026-12-28 |
 | 407 | QA engineer | Fuzzing round 12 | wave51/task407-fuzz12/ | PASS | 2026-12-28 |
-| 408 | SDK engineer | Ruby gemspec authors fix | wave51/task408-ruby-gemspec/ | PASS | 2026-12-28 |
+| 408 | SDK engineer | Ruby gemspec authors fix | wave51/task408-ruby-gemspec/ | REJECT † | 2026-12-29 |
 | 411 | Security engineer | Audit13 Lows batch | wave52/task411-lows/ | PASS | 2026-12-28 |
 | 412 | QA engineer | Fuzzing round 13 | wave52/task412-fuzz13/ | PASS | 2026-12-28 |
 | 415 | Auditor | Audit14 scope + run | wave53/task415-audit14/ | PASS | 2026-12-28 |
@@ -381,6 +381,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 492 | QA engineer | Fuzzing round 33 | wave72/task492-fuzz33/ | PASS | 2026-12-29 |
 | 495 | Security engineer | Audit20 High+Mediums fix | wave73/task495-fix/ | PASS | 2026-12-29 |
 | 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | PASS | 2026-12-29 |
+| 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | PASS | 2026-12-29 |
+| 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | PASS | 2026-12-29 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -1836,10 +1838,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000628` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000629` 2026-12-28 · attempt 1 · PASS
 
-### Task 404 — standing state: PASS
+### Task 404 — standing state: REJECT
 
 - `L-000635` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000636` 2026-12-28 · attempt 1 · PASS
+- `L-000737` 2026-12-29 · attempt 1 · CORRECTION of L-000636 → verdict revised to REJECT — De-counted per Task 500 padding audit 5, accepted by boss\: Audit13 Mediums were split into two counted tasks \(404 auth+data, 405 platform\); every later audit fixed all Mediums in one counted task. Inconsistent splitting does not increment the count; Task 405 keeps the count and the first REWORK-to-PASS history. Not a quality rejection of the work itself.
 
 ### Task 405 — standing state: PASS
 
@@ -1853,10 +1856,11 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000641` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000642` 2026-12-28 · attempt 1 · PASS
 
-### Task 408 — standing state: PASS
+### Task 408 — standing state: REJECT
 
 - `L-000643` 2026-12-28 · attempt 1 · ASSIGNED
 - `L-000644` 2026-12-28 · attempt 1 · PASS
+- `L-000738` 2026-12-29 · attempt 1 · CORRECTION of L-000644 → verdict revised to REJECT — De-counted per Task 500 padding audit 5, accepted by boss\: a one-field config fix counted as a full task; precedent Task 328 de-counted in padding audit 4. Real fix, wrong weight; small config fixes are uncounted by default under the new caps. Not a quality rejection of the work itself.
 
 ### Task 411 — standing state: PASS
 
@@ -2078,8 +2082,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000731` 2026-12-29 · attempt 1 · ASSIGNED
 - `L-000732` 2026-12-29 · attempt 1 · PASS
 
+### Task 499 — standing state: PASS
+
+- `L-000733` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000734` 2026-12-29 · attempt 1 · PASS
+
+### Task 500 — standing state: PASS
+
+- `L-000735` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000736` 2026-12-29 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (732 entries, head `1b1ff739b45b`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (738 entries, head `98a5dea915ea`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

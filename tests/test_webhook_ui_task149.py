@@ -70,7 +70,7 @@ class TestWebhookUiStatic(unittest.TestCase):
         # Masked-query edit omits the address instead of overwriting
         # the stored URL with the masked display value.
         self.assertIn("if (url) payload.url = url;", JS)
-        self.assertIn("webhook_url_keep_note", JS)
+        self.assertIn("webhook_address_keep_note", JS)
         # Admin-only nav + routing.
         self.assertIn("webhooksNav.hidden", JS)
         self.assertIn('"webhooks"', JS)
@@ -81,7 +81,7 @@ class TestWebhookUiStatic(unittest.TestCase):
                     "webhook_secret_warning", "webhook_create_btn",
                     "webhook_save_btn", "webhook_test",
                     "webhook_rotate", "webhook_delete",
-                    "webhooks_empty", "webhook_url_keep_note"):
+                    "webhooks_empty", "webhook_address_keep_note"):
             self.assertEqual(JS.count(f'"{key}":'), 3, key)
 
 

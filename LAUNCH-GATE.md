@@ -397,6 +397,13 @@ round 34 Task 496) into this canonical v70 tree, appended PASS
 synced ledger/board to 351/10,000 with Blocked: 1,
 Rejected: 22. Audit20 High and Mediums are fixed here; Lows
 open. No gate box is ticked by this merge.
+Task 501 (Wave 75, uncounted routine merge) merged the Wave 74
+counted branches (Audit20 Lows fix Task 499; Padding Audit 5
+Task 500) into this canonical v71 tree, appended PASS 499, 500
+plus CORRECTION de-counts for Tasks 404 and 408 (Tasks 497 and
+498 uncounted, no PASS entries), and synced ledger/board to
+351/10,000 with Blocked: 1, Rejected: 24. Audit20 is fully
+fixed here. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -486,7 +493,7 @@ this pack never contains them).
 ## Honest README
 
 - [x] Board block matches the ledger+books (351/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 497; Task 100
+      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 501; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and
