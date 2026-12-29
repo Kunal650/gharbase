@@ -420,6 +420,13 @@ Task 507 fix removes the Python-version-dependent loopback gate
 that kept HEAD CI red since v52; the first green CI after the
 boss push is the fresh proof, not this merge. Gate still BLOCKED
 17/24. No gate box is ticked by this merge.
+Task 513 (Wave 78, uncounted routine merge) merged the Wave 77
+counted branches (Security Audit21 Task 511; Hindi onboarding
+Task 512) into this canonical v74 tree, appended PASS 511, 512
+(Tasks 509 and 510 uncounted, no PASS entries), and synced
+ledger/board to 356/10,000 with Blocked: 1, Rejected: 24.
+Audit21 findings are open here (Mediums fix Wave 78 Task 515).
+Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -508,8 +515,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (354/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-30, synced at Task 509; Task 100
+- [x] Board block matches the ledger+books (356/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-30, synced at Task 513; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

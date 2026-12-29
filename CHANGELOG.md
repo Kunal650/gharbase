@@ -22,6 +22,42 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 77 — Hindi onboarding milestone (Task 512, 2026-12-30)
+
+Non-audit/non-fuzz user milestone per Padding Audit 5.
+
+### Added
+
+- Dashboard first-run flow (`#/start`, nav "शुरुआत"): three Hindi
+  steps — pick a starter pack (kirana / chai / tailor / salon /
+  coaching / repair), add the first row, make a backup. Starter
+  tables are created empty through the normal table API, so they
+  start admin-only (deny-by-default), with no seed rows and no
+  permission widening; money columns are integer paise. Re-running
+  a pack skips existing tables, never overwrites.
+- A brand-new admin with no tables lands on `#/start` after
+  setup/login (dismissible; anyone with tables goes to `#/tables`).
+- Step state is read from the server (tables + backups), never a
+  remembered flag. Backup reminder shows the real backup count.
+- Accessibility: labelled radio group, `aria-current="step"`,
+  aria-live result, tick-in-text done state (never colour-only),
+  forced-colors outline, big touch targets. Trilingual
+  (hi/hinglish/en, 47 new keys each).
+
+## Wave 77 — Security Audit21 (Task 511, 2026-12-30)
+
+### Security
+- Audit21 recorded (`docs/audits/AUDIT21.md`): 0 Critical /
+  0 High / 5 Medium / 16 Low on canonical v72 (auth 0/0/2/8,
+  data 0/0/1/4, platform 0/0/2/4). Findings are **open** in
+  this tree; Mediums fix is Wave 78 Task 515. Audit20 is fully
+  fixed canonical. Highlights: backup snapshot holds the write
+  lock against eviction; MFA code-gate lockout also refuses
+  recovery codes; upload validation is slow on quote/tag-dense
+  shapes; audit-log redaction quoted-name/XML/token shapes;
+  IDNA2003 transitional mapping left in the Python SDK and
+  SMTP host.
+
 ## Wave 76 — Fuzzing round 35 (Task 508, 2026-12-30)
 
 ### Fixed

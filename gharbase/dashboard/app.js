@@ -8,7 +8,8 @@
 
 var STRINGS = {
   "hi": {
-    "skip": "मुख्य भाग पर जाएँ", "tagline": "एक लैपटॉप, पूरा क्लाउड",
+    "skip": "मुख्य भाग पर जाएँ",
+    "nav_start": "शुरुआत", "start_title": "शुरुआत — तीन आसान कदम", "start_note": "पहली बार के लिए: अपने काम जैसा छोटा table-set चुनो, पहली row डालो, फिर backup बनाओ। सब कुछ इसी machine पर रहता है।", "start_step1": "1. काम चुनो — table अपने-आप बनेंगे", "start_step2": "2. पहली row डालो", "start_step3": "3. Backup बनाओ", "start_step_done": "हो गया", "start_need_login": "Table बनाने के लिए पहले admin login चाहिए।", "start_go_login": "Login करो", "start_go_setup": "पहला admin बनाओ", "start_need_admin": "तुम login हो, पर table सिर्फ़ admin बना सकता है। Admin से कहो, या अपनी tables देखो।", "start_pack_legend": "तुम्हारा काम कौन-सा है?", "start_pack_note": "चुने हुए table खाली बनेंगे (कोई नकली data नहीं) और शुरू में सिर्फ़ admin को दिखेंगे। बाद में नाम/column बदल सकते हो, और पूरा template pack pilot से भी लग सकता है।", "start_create_btn": "ये table बनाओ", "start_own_table": "अपनी table खुद बनाओ", "start_row_title": "पहली row डालो", "start_row_note": "Table बन जाए तो उसे खोलकर पहली असली row डालो — जैसे पहला सामान या पहला ग्राहक।", "start_open_tables": "Tables खोलो", "start_open_first": "पहली table खोलो", "start_backup_title": "Backup याद रखो", "start_backup_note": "Data डालने के बाद एक backup ज़रूर बनाओ और उसे pen-drive जैसी निजी जगह रखो। साधारण backup encrypted नहीं होता।", "start_backup_btn": "अभी backup बनाओ", "start_backup_page": "Backup page (schedule भी)", "start_backup_none": "अभी कोई backup नहीं बना है — पहला backup अभी बना लो।", "start_backup_some": "Backup बना हुआ है ({n})। नया data डालो तो नया backup भी बनाओ।", "start_backup_unknown": "Backup की हालत नहीं देख पाए — backup page पर जाँच लो।", "start_done_btn": "हो गया / बाद में करूँगा", "start_pack_kirana": "किराना दुकान", "start_pack_kirana_desc": "सामान, ग्राहक और उधार खाता", "start_pack_chai": "चाय की दुकान", "start_pack_chai_desc": "चाय की चीज़ें और रोज़ की बिक्री", "start_pack_tailor": "दर्ज़ी", "start_pack_tailor_desc": "ग्राहक और सिलाई के order", "start_pack_salon": "सैलून", "start_pack_salon_desc": "सेवाएँ और appointment", "start_pack_coaching": "कोचिंग", "start_pack_coaching_desc": "विद्यार्थी और fees", "start_pack_repair": "मरम्मत की दुकान", "start_pack_repair_desc": "ग्राहक और मरम्मत के काम", "start_tables_word": "table", "start_created": "बन गया", "start_exists": "पहले से है, छोड़ा", "start_failed": "नहीं बना", "start_result_ok": "तैयार! अब पहली row डालो।", "start_result_partial": "कुछ table बने, कुछ नहीं — ऊपर सूची देखो, फिर दोबारा कोशिश करो।", "start_choose_first": "पहले अपना काम चुनो।", "start_all_done": "तीनों कदम हो गए। अब tables में अपना काम चलाओ।", "tagline": "एक लैपटॉप, पूरा क्लाउड",
     "logout": "लॉगआउट", "nav_board": "सच्चा बोर्ड", "nav_tables": "तालिकाएँ",
     "nav_files": "फ़ाइलें", "nav_backup": "Backup", "nav_login": "लॉगिन",
     "status_title": "Server की हालत", "status_checking": "जाँच हो रही है…",
@@ -437,7 +438,8 @@ var STRINGS = {
     "footer": "GharBase open source है (MIT). तुम्हारा डेटा तुम्हारे laptop पर रहता है — कोई lock-in नहीं, कोई telemetry नहीं।"
   },
   "hinglish": {
-    "skip": "Main hisse par jao", "tagline": "Ek laptop, pura cloud",
+    "skip": "Main hisse par jao",
+    "nav_start": "Shuruaat", "start_title": "Shuruaat — teen aasaan kadam", "start_note": "Pehli baar ke liye: apne kaam jaisa chhota table-set chuno, pehli row dalo, phir backup banao. Sab kuch isi machine par rehta hai.", "start_step1": "1. Kaam chuno — table apne-aap banenge", "start_step2": "2. Pehli row dalo", "start_step3": "3. Backup banao", "start_step_done": "ho gaya", "start_need_login": "Table banane ke liye pehle admin login chahiye.", "start_go_login": "Login karo", "start_go_setup": "Pehla admin banao", "start_need_admin": "Tum login ho, par table sirf admin bana sakta hai. Admin se kaho, ya apni tables dekho.", "start_pack_legend": "Tumhara kaam kaun-sa hai?", "start_pack_note": "Chune hue table khaali banenge (koi nakli data nahi) aur shuru mein sirf admin ko dikhenge. Baad mein naam/column badal sakte ho, aur poora template pack pilot se bhi lag sakta hai.", "start_create_btn": "Ye table banao", "start_own_table": "Apni table khud banao", "start_row_title": "Pehli row dalo", "start_row_note": "Table ban jaye to use kholkar pehli asli row dalo — jaise pehla saaman ya pehla grahak.", "start_open_tables": "Tables kholo", "start_open_first": "Pehli table kholo", "start_backup_title": "Backup yaad rakho", "start_backup_note": "Data dalne ke baad ek backup zaroor banao aur use pen-drive jaisi niji jagah rakho. Saadhaaran backup encrypted nahi hota.", "start_backup_btn": "Abhi backup banao", "start_backup_page": "Backup page (schedule bhi)", "start_backup_none": "Abhi koi backup nahi bana hai — pehla backup abhi bana lo.", "start_backup_some": "Backup bana hua hai ({n}). Naya data dalo to naya backup bhi banao.", "start_backup_unknown": "Backup ki haalat nahi dekh paye — backup page par jaanch lo.", "start_done_btn": "Ho gaya / baad mein karunga", "start_pack_kirana": "Kirana dukaan", "start_pack_kirana_desc": "Saaman, grahak aur udhaar khata", "start_pack_chai": "Chai ki dukaan", "start_pack_chai_desc": "Chai ki cheezein aur roz ki bikri", "start_pack_tailor": "Darzi", "start_pack_tailor_desc": "Grahak aur silai ke order", "start_pack_salon": "Salon", "start_pack_salon_desc": "Sevaayein aur appointment", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Vidyarthi aur fees", "start_pack_repair": "Marammat ki dukaan", "start_pack_repair_desc": "Grahak aur marammat ke kaam", "start_tables_word": "table", "start_created": "ban gaya", "start_exists": "pehle se hai, chhoda", "start_failed": "nahi bana", "start_result_ok": "Taiyaar! Ab pehli row dalo.", "start_result_partial": "Kuch table bane, kuch nahi — upar soochi dekho, phir dobara koshish karo.", "start_choose_first": "Pehle apna kaam chuno.", "start_all_done": "Teenon kadam ho gaye. Ab tables mein apna kaam chalao.", "tagline": "Ek laptop, pura cloud",
     "logout": "Logout", "nav_board": "Sachcha Board", "nav_tables": "Tables",
     "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Login",
     "status_title": "Server ki halat", "status_checking": "Jaanch ho rahi hai…",
@@ -866,7 +868,8 @@ var STRINGS = {
     "footer": "GharBase open source hai (MIT). Tumhara data tumhare laptop par rehta hai — koi lock-in nahi, koi telemetry nahi."
   },
   "en": {
-    "skip": "Skip to main content", "tagline": "One laptop, a whole cloud",
+    "skip": "Skip to main content",
+    "nav_start": "Get started", "start_title": "Get started — three easy steps", "start_note": "First time here: pick a small table set for your work, add your first row, then make a backup. Everything stays on this machine.", "start_step1": "1. Pick your work — tables are created for you", "start_step2": "2. Add your first row", "start_step3": "3. Make a backup", "start_step_done": "done", "start_need_login": "Creating tables needs an admin login first.", "start_go_login": "Log in", "start_go_setup": "Create the first admin", "start_need_admin": "You are logged in, but only an admin can create tables. Ask your admin, or look at your tables.", "start_pack_legend": "What is your work?", "start_pack_note": "The chosen tables are created empty (no fake data) and are visible only to the admin at first. You can change names/columns later, and the full template pack can also be applied through the pilot.", "start_create_btn": "Create these tables", "start_own_table": "Make your own table", "start_row_title": "Add your first row", "start_row_note": "Once a table exists, open it and add your first real row — like your first item or first customer.", "start_open_tables": "Open tables", "start_open_first": "Open the first table", "start_backup_title": "Remember your backup", "start_backup_note": "After adding data, always make a backup and keep it somewhere private, like a pen drive. A plain backup is not encrypted.", "start_backup_btn": "Make a backup now", "start_backup_page": "Backup page (schedules too)", "start_backup_none": "No backup exists yet — make the first one now.", "start_backup_some": "A backup exists ({n}). When you add new data, make a new backup too.", "start_backup_unknown": "Could not check backup status — check on the backup page.", "start_done_btn": "Done / I will do it later", "start_pack_kirana": "Kirana shop", "start_pack_kirana_desc": "Items, customers and the udhaar (credit) ledger", "start_pack_chai": "Tea stall", "start_pack_chai_desc": "Tea items and daily sales", "start_pack_tailor": "Tailor", "start_pack_tailor_desc": "Customers and stitching orders", "start_pack_salon": "Salon", "start_pack_salon_desc": "Services and appointments", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Students and fees", "start_pack_repair": "Repair shop", "start_pack_repair_desc": "Customers and repair jobs", "start_tables_word": "tables", "start_created": "created", "start_exists": "already exists, skipped", "start_failed": "could not create", "start_result_ok": "Ready! Now add your first row.", "start_result_partial": "Some tables were created, some were not — see the list above and try again.", "start_choose_first": "Pick your work first.", "start_all_done": "All three steps are done. Run your work from the tables page.", "tagline": "One laptop, a whole cloud",
     "logout": "Log out", "nav_board": "Honest Board", "nav_tables": "Tables",
     "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Log in",
     "status_title": "Server status", "status_checking": "Checking…",
@@ -1484,6 +1487,7 @@ function applyLang(lang) {
   if (!el("view-board").hidden && state.boardLoaded) {
     renderBoard(state.lastBoard, state.boardFetchedAt);
   }
+  if (!el("view-start").hidden) loadStart();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -2372,7 +2376,20 @@ function loadMe() {
 }
 function afterAuth(data) {
   state.user = (data && data.user) || state.user; renderUser();
-  flash("logged_in"); location.hash = "#/tables";
+  flash("logged_in");
+  /* Task 512: a brand-new admin (no tables yet, onboarding not
+     dismissed) lands on the Hindi first-run flow, not an empty
+     tables page. Anyone with tables goes straight to work. */
+  var dismissed = false;
+  try { dismissed = localStorage.getItem("gb_onboard_done") === "1"; }
+  catch (e) { dismissed = false; }
+  if (dismissed || !state.user || state.user.role !== "admin") {
+    location.hash = "#/tables"; return;
+  }
+  api("GET", "/api/v1/tables").then(function (data) {
+    var names = Array.isArray(data) ? data : (data.tables || []);
+    location.hash = names.length ? "#/tables" : "#/start";
+  }).catch(function () { location.hash = "#/tables"; });
 }
 el("login-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -2462,6 +2479,193 @@ el("logout-btn").addEventListener("click", function () {
     }
     handleErr(e, false);
   });
+});
+
+
+/* ---------------- first-run onboarding (Task 512) ----------------
+   Starter packs are deliberately small subsets of the full template
+   packs in templates/. They are created through the normal table
+   API, so every table starts admin-only (deny-by-default), with no
+   seed rows and no permission widening. Money columns are integer
+   paise, like the templates. Existing tables are skipped, never
+   overwritten, so re-running a pack is safe. */
+var STARTER_PACKS = [
+  { id: "kirana", tables: [
+    { name: "kirana_saaman", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "daam_paise", type: "int" },
+      { name: "stock", type: "int" } ] },
+    { name: "kirana_grahak", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "phone", type: "text" } ] },
+    { name: "kirana_udhaar", columns: [
+      { name: "grahak_naam", type: "text", required: true },
+      { name: "rakam_paise", type: "int", required: true },
+      { name: "tareekh", type: "datetime" } ] } ] },
+  { id: "chai", tables: [
+    { name: "chai_items", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "daam_paise", type: "int" } ] },
+    { name: "chai_roz_bikri", columns: [
+      { name: "tareekh", type: "datetime", required: true },
+      { name: "kul_paise", type: "int" },
+      { name: "note", type: "text" } ] } ] },
+  { id: "tailor", tables: [
+    { name: "tailor_grahak", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "phone", type: "text" } ] },
+    { name: "tailor_order", columns: [
+      { name: "grahak_naam", type: "text", required: true },
+      { name: "kaam", type: "text" },
+      { name: "kul_paise", type: "int" },
+      { name: "delivery_tareekh", type: "datetime" } ] } ] },
+  { id: "salon", tables: [
+    { name: "salon_seva", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "daam_paise", type: "int" } ] },
+    { name: "salon_appointment", columns: [
+      { name: "grahak_naam", type: "text", required: true },
+      { name: "seva", type: "text" },
+      { name: "samay", type: "datetime" } ] } ] },
+  { id: "coaching", tables: [
+    { name: "coaching_vidyarthi", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "class_naam", type: "text" } ] },
+    { name: "coaching_fees", columns: [
+      { name: "vidyarthi_naam", type: "text", required: true },
+      { name: "rakam_paise", type: "int", required: true },
+      { name: "mahina", type: "text" } ] } ] },
+  { id: "repair", tables: [
+    { name: "repair_grahak", columns: [
+      { name: "naam", type: "text", required: true },
+      { name: "phone", type: "text" } ] },
+    { name: "repair_kaam", columns: [
+      { name: "grahak_naam", type: "text", required: true },
+      { name: "samasya", type: "text" },
+      { name: "kul_paise", type: "int" },
+      { name: "halat", type: "text" } ] } ] }
+];
+function renderStarterPacks() {
+  var list = el("start-pack-list"); if (!list) return;
+  var chosen = list.querySelector("input:checked");
+  var chosenId = chosen ? chosen.value : "kirana";
+  clear(list);
+  STARTER_PACKS.forEach(function (pack) {
+    var label = make("label", "start-pack");
+    label.htmlFor = "start-pack-" + pack.id;
+    var radio = make("input");
+    radio.type = "radio"; radio.name = "start-pack";
+    radio.id = "start-pack-" + pack.id; radio.value = pack.id;
+    radio.checked = pack.id === chosenId;
+    var text = make("span");
+    text.appendChild(make("span", "pack-name",
+      t("start_pack_" + pack.id) + " (" + pack.tables.length + " " +
+      t("start_tables_word") + ")"));
+    text.appendChild(make("span", "pack-desc",
+      t("start_pack_" + pack.id + "_desc") + " — " +
+      pack.tables.map(function (tb) { return tb.name; }).join(", ")));
+    label.appendChild(radio); label.appendChild(text);
+    list.appendChild(label);
+  });
+}
+/* Step state comes from the server (tables + backups), never from a
+   remembered flag: a fresh machine honestly shows step 1 again. */
+function renderStartSteps(hasTables, backupCount) {
+  var states = [hasTables, hasTables, backupCount > 0];
+  var current = states.indexOf(false);
+  [1, 2, 3].forEach(function (n) {
+    var li = el("start-step-" + n); if (!li) return;
+    li.textContent = t("start_step" + n) +
+      (states[n - 1] ? " ✓ (" + t("start_step_done") + ")" : "");
+    if (n - 1 === current) li.setAttribute("aria-current", "step");
+    else li.removeAttribute("aria-current");
+  });
+  return current === -1;
+}
+function loadStart() {
+  renderStarterPacks();
+  var loggedIn = !!state.user;
+  var admin = loggedIn && state.user.role === "admin";
+  el("start-login-note").hidden = loggedIn;
+  el("start-admin-note").hidden = !loggedIn || admin;
+  el("start-create-btn").disabled = !admin;
+  el("start-backup-btn").disabled = !admin;
+  if (!loggedIn) { renderStartSteps(false, 0); return; }
+  api("GET", "/api/v1/tables").then(function (data) {
+    var names = (Array.isArray(data) ? data : (data.tables || []))
+      .map(function (e) { return typeof e === "string" ? e : e.name; });
+    var link = el("start-first-table-link");
+    if (names.length) {
+      link.href = "#/table/" + encodeURIComponent(names[0]);
+      link.textContent = t("start_open_first") + ": " + names[0];
+    } else {
+      link.href = "#/tables";
+      link.textContent = t("start_open_tables");
+    }
+    if (!admin) { renderStartSteps(names.length > 0, 0); return; }
+    return api("GET", "/api/v1/backup").then(function (bdata) {
+      var count = ((bdata && bdata.backups) || []).length +
+        ((bdata && bdata.encrypted_backups) || []).length;
+      el("start-backup-note").textContent = count
+        ? t("start_backup_some").replace("{n}", count)
+        : t("start_backup_none");
+      if (renderStartSteps(names.length > 0, count)) {
+        el("start-result").textContent = t("start_all_done");
+      }
+    }).catch(function () {
+      el("start-backup-note").textContent = t("start_backup_unknown");
+      renderStartSteps(names.length > 0, 0);
+    });
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("start-create-btn").addEventListener("click", function () {
+  var chosen = el("start-pack-list").querySelector("input:checked");
+  if (!chosen) { showError(t("start_choose_first")); return; }
+  var pack = STARTER_PACKS.filter(function (pk) {
+    return pk.id === chosen.value; })[0];
+  if (!pack) { showError(t("start_choose_first")); return; }
+  var results = [];
+  var chain = Promise.resolve();
+  pack.tables.forEach(function (table) {
+    chain = chain.then(function () {
+      return api("POST", "/api/v1/tables",
+          { name: table.name, columns: table.columns })
+        .then(function () { results.push([table.name, "start_created"]); })
+        .catch(function (e) {
+          var code = errorCode(e);
+          results.push([table.name,
+            code === "conflict" || (e && e.status === 409)
+              ? "start_exists" : "start_failed"]);
+        });
+    });
+  });
+  busy(el("start-create-btn"), chain).then(function () {
+    var list = el("start-created"); clear(list);
+    var failed = 0;
+    results.forEach(function (r) {
+      if (r[1] === "start_failed") failed += 1;
+      var li = make("li", "card", r[0] + " — " + t(r[1]) + " ");
+      if (r[1] !== "start_failed") {
+        var a = make("a", null, t("open_table"));
+        a.href = "#/table/" + encodeURIComponent(r[0]);
+        a.setAttribute("aria-label", t("open_table") + ": " + r[0]);
+        li.appendChild(a);
+      }
+      list.appendChild(li);
+    });
+    el("start-result").textContent =
+      failed ? t("start_result_partial") : t("start_result_ok");
+    loadStart();
+  });
+});
+el("start-backup-btn").addEventListener("click", function () {
+  busy(el("start-backup-btn"), api("POST", "/api/v1/backup", {}))
+    .then(function () { flash("backup_done"); loadStart(); })
+    .catch(function (e) { handleErr(e, true); });
+});
+el("start-done-btn").addEventListener("click", function () {
+  try { localStorage.setItem("gb_onboard_done", "1"); } catch (e) { /* private mode */ }
+  location.hash = "#/tables";
 });
 
 /* ---------------- tables ---------------- */
@@ -5004,8 +5208,8 @@ el("webhook-form").addEventListener("submit", function (event) {
 });
 
 /* ---------------- routing ---------------- */
-var VIEWS = ["board", "ledger", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
-var VIEW_HEADINGS = { board: "board-title", ledger: "ledger-title",
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
+var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", keys: "keys-title",
@@ -5067,6 +5271,7 @@ function route() {
   if (VIEWS.indexOf(page) === -1) page = "board";
   showView(page);
   if (page === "board") { loadHealth(); loadBoard(); }
+  if (page === "start") loadStart();
   if (page === "ledger") loadLedgerDoc(parts[1] || "ledger", parts[2]);
   if (page === "tables") loadTables();
   if (page === "files") loadFiles();

@@ -308,3 +308,21 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
 @media (forced-colors: active) {
   .secret-dialog { border: 1px solid ButtonText; }
 }
+
+/* Task 512: first-run onboarding. Big touch targets, one column on
+   phones, step state never colour-only (done steps get a tick in
+   text from JS and aria-current marks the active step). */
+.start-steps { display: grid; gap: .4rem; padding-left: 1.4rem; font-weight: 600; }
+.start-steps li[aria-current="step"] { color: var(--accent); }
+.start-pack-list { display: grid; gap: .5rem; }
+.start-pack { display: flex; gap: .7rem; align-items: flex-start;
+  border: 1px solid var(--border); border-radius: .8rem; padding: .8rem;
+  cursor: pointer; min-height: 2.75rem; }
+.start-pack:has(input:checked) { border-color: var(--accent);
+  background: var(--accent-soft); }
+.start-pack input { width: 1.3rem; height: 1.3rem; margin-top: .2rem; flex: none; }
+.start-pack .pack-name { font-weight: 700; display: block; }
+.start-pack .pack-desc { color: var(--muted); display: block; }
+@media (forced-colors: active) {
+  .start-pack:has(input:checked) { outline: 2px solid Highlight; }
+}

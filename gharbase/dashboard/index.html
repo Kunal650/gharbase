@@ -31,6 +31,7 @@
 
 <nav class="mainnav" aria-label="GharBase">
   <a href="#/board" data-nav="board" data-i18n="nav_board">सच्चा बोर्ड</a>
+  <a href="#/start" data-nav="start" data-i18n="nav_start">शुरुआत</a>
   <a href="#/tables" data-nav="tables" data-i18n="nav_tables">तालिकाएँ</a>
   <a href="#/files" data-nav="files" data-i18n="nav_files">फ़ाइलें</a>
   <a href="#/backup" data-nav="backup" data-i18n="nav_backup">Backup</a>
@@ -107,6 +108,58 @@
     </p>
     <p class="note" id="board-source"></p>
     <div id="board-categories"></div>
+  </section>
+
+
+  <!-- First-run Hindi onboarding (Task 512): template chooser ->
+       first table/row -> backup reminder. Starter tables are created
+       through the normal table API, so they start admin-only
+       (deny-by-default); no seed rows, no permission widening. -->
+  <section id="view-start" class="view" aria-labelledby="start-title" hidden>
+    <h2 id="start-title" tabindex="-1" data-i18n="start_title">शुरुआत — तीन आसान कदम</h2>
+    <p class="note" data-i18n="start_note">पहली बार के लिए: अपने काम जैसा छोटा table-set चुनो, पहली row डालो, फिर backup बनाओ। सब कुछ इसी machine पर रहता है।</p>
+    <ol class="start-steps" id="start-steps">
+      <li id="start-step-1" data-i18n="start_step1">1. काम चुनो — table अपने-आप बनेंगे</li>
+      <li id="start-step-2" data-i18n="start_step2">2. पहली row डालो</li>
+      <li id="start-step-3" data-i18n="start_step3">3. Backup बनाओ</li>
+    </ol>
+    <p class="note" id="start-login-note" hidden>
+      <span data-i18n="start_need_login">Table बनाने के लिए पहले admin login चाहिए।</span>
+      <a href="#/login" data-i18n="start_go_login">Login करो</a> ·
+      <a href="#/setup" data-i18n="start_go_setup">पहला admin बनाओ</a>
+    </p>
+    <p class="note" id="start-admin-note" hidden data-i18n="start_need_admin">तुम login हो, पर table सिर्फ़ admin बना सकता है। Admin से कहो, या अपनी tables देखो।</p>
+    <div class="card form">
+      <fieldset class="column-row" id="start-packs">
+        <legend data-i18n="start_pack_legend">तुम्हारा काम कौन-सा है?</legend>
+        <div id="start-pack-list" class="start-pack-list"></div>
+      </fieldset>
+      <p class="note" data-i18n="start_pack_note">चुने हुए table खाली बनेंगे (कोई नकली data नहीं) और शुरू में सिर्फ़ admin को दिखेंगे। बाद में नाम/column बदल सकते हो, और पूरा template pack pilot से भी लग सकता है।</p>
+      <div class="row-actions">
+        <button type="button" id="start-create-btn" class="btn primary" data-i18n="start_create_btn">ये table बनाओ</button>
+        <a href="#/tables" class="btn ghost" data-i18n="start_own_table">अपनी table खुद बनाओ</a>
+      </div>
+      <p class="note" id="start-result" role="status" aria-live="polite"></p>
+      <ul id="start-created" class="file-list"></ul>
+    </div>
+    <div class="card form">
+      <h3 data-i18n="start_row_title">पहली row डालो</h3>
+      <p class="note" id="start-row-note" data-i18n="start_row_note">Table बन जाए तो उसे खोलकर पहली असली row डालो — जैसे पहला सामान या पहला ग्राहक।</p>
+      <div class="row-actions">
+        <a id="start-first-table-link" href="#/tables" class="btn primary" data-i18n="start_open_tables">Tables खोलो</a>
+      </div>
+    </div>
+    <div class="card form">
+      <h3 data-i18n="start_backup_title">Backup याद रखो</h3>
+      <p class="note" id="start-backup-note" aria-live="polite" data-i18n="start_backup_note">Data डालने के बाद एक backup ज़रूर बनाओ और उसे pen-drive जैसी निजी जगह रखो। साधारण backup encrypted नहीं होता।</p>
+      <div class="row-actions">
+        <button type="button" id="start-backup-btn" class="btn primary" data-i18n="start_backup_btn">अभी backup बनाओ</button>
+        <a href="#/backup" class="btn ghost" data-i18n="start_backup_page">Backup page (schedule भी)</a>
+      </div>
+    </div>
+    <p class="note">
+      <button type="button" id="start-done-btn" class="btn ghost" data-i18n="start_done_btn">हो गया / बाद में करूँगा</button>
+    </p>
   </section>
 
   <!-- Rendered ledger (Task 192): same generated public documents,
