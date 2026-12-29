@@ -22,6 +22,48 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 75 — Gate milestone (Task 504, 2026-12-29)
+
+Non-audit/non-fuzz milestone per Padding Audit 5. Gate abhi bhi
+BLOCKED 17/24, koi criterion band nahi hua; imaandaar findings
+record hue.
+
+### Added
+- `docs/gate-prep/PHONE-SCREENREADER-10MIN-HI.md`: owner ke 10
+  minute phone + TalkBack test ke Hindi steps (sirf fake data).
+  Test abhi hua NAHI hai.
+- `docs/gate-prep/IP-INDIA-CHECK-PREP.md`: IP India trademark
+  search ki taiyaari (Class 9+42 matrix); search OTP-gated hai,
+  owner ka step, abhi hui NAHI hai. Koi registration/spend nahi.
+
+### Known issues
+- HEAD CI v52 se red hai (19 runs; chaaron SDK jobs green, sirf
+  `test` job ke 2 tests): Python 3.12.16 me
+  `ipaddress.is_loopback` IPv4-mapped form par True ho gaya,
+  jabki `normalise_loopback_host` ka iraada mapped forms ko
+  loopback NA manna hai (fail closed). Fix Wave 76 Task 507
+  (uncounted small fix). Pehli fully-green CI v48 thi — Ruby/SDK
+  compile proof ho chuka hai; "awaits green CI" purani line thi.
+
+## Wave 75 — Pilot-start milestone (Task 503, 2026-12-29)
+
+Non-audit/non-fuzz milestone per Padding Audit 5. Pilot ab ek command
+se taiyaar ho sakta hai; pilot shuru NAHI hua, koi outreach nahi,
+users 0, revenue ₹0.
+
+### Added
+- `pilot/start_pilot.py`: doctor, bhara-folder refusal (overwrite
+  kabhi nahi), template schema+permission bina seed rows, khaali +
+  private-table verify, backup→restore proof, Hindi agle kadam,
+  `pilot-manifest.json` (status prepared_not_started).
+- `pilot/CONSENT-AND-CHECKLIST-hi.md`: chhapne layak Hindi consent +
+  checklist (muft 14–30 din, parallel register, sensitive data mana,
+  kabhi bhi chhod sakte ho, testimonial alag likhit permission).
+- `pilot/restore_proof.py`: nakli demo backup→restore proof dobara,
+  count + udhaar-privacy verify.
+- `pilot/tracker.py`: success tracker, sirf ginati/haan-na, tay
+  mapdand; natija safal/beech-ka/asafal/adhura imaandaari se.
+
 ## Wave 74 — Padding Audit 5 (Task 500, 2026-12-29)
 
 ### Changed

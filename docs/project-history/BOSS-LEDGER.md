@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **353 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **354 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -519,7 +519,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 502 | QA engineer | Clean-clone v71 (UNCOUNTED) | wave75/task502-clean-clone/ | DONE-UNCOUNTED (v70 39/39, 19/19) | 2026-12-29 |
 | 503 | Pilot engineer | Pilot-start milestone | wave75/task503-pilot-milestone/ | PASS (pilot startable) | 2026-12-29 |
 | 504 | Release engineer | Gate milestone CI+phone prep | wave75/task504-gate-milestone/ | PASS (gate: CI red found, prep packs) | 2026-12-29 |
-| 505 | Merge engineer | Merge v72 (UNCOUNTED) | wave76/task505-merge-v72/ | RUNNING | 2026-12-30 |
-| 506 | QA engineer | Clean-clone v72 (UNCOUNTED) | wave76/task506-clean-clone/ | RUNNING | 2026-12-30 |
-| 507 | Release engineer | CI green fix (UNCOUNTED small fix) | wave76/task507-ci-fix/ | RUNNING | 2026-12-30 |
-| 508 | QA engineer | Fuzzing round 35 (reachable only) | wave76/task508-fuzz35/ | RUNNING | 2026-12-30 |
+| 505 | Merge engineer | Merge v72 (UNCOUNTED) | wave76/task505-merge-v72/ | DONE-UNCOUNTED (canonical v72 board 353) | 2026-12-30 |
+| 506 | QA engineer | Clean-clone v72 (UNCOUNTED) | wave76/task506-clean-clone/ | DONE-UNCOUNTED (v71, 2 timing) | 2026-12-30 |
+| 507 | Release engineer | CI green fix (UNCOUNTED small fix) | wave76/task507-ci-fix/ | DONE-UNCOUNTED (CI fix ready) | 2026-12-30 |
+| 508 | QA engineer | Fuzzing round 35 (reachable only) | wave76/task508-fuzz35/ | PASS (fuzz35 reachable, 1 fixed) | 2026-12-30 |
+| 509 | Merge engineer | Merge v73 (UNCOUNTED) | wave77/task509-merge-v73/ | RUNNING | 2026-12-30 |
+| 510 | QA engineer | Clean-clone v73 (UNCOUNTED) | wave77/task510-clean-clone/ | RUNNING | 2026-12-30 |
+| 511 | Security engineer | Security audit 21 | wave77/task511-audit21/ | RUNNING | 2026-12-30 |
+| 512 | Product engineer | User milestone: Hindi onboarding | wave77/task512-onboarding/ | RUNNING | 2026-12-30 |

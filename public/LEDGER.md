@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **351 / 10,000 tasks passed (3.51%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **353 / 10,000 tasks passed (3.53%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-29 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -383,6 +383,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | PASS | 2026-12-29 |
 | 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | PASS | 2026-12-29 |
 | 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | PASS | 2026-12-29 |
+| 503 | Pilot engineer | Pilot-start milestone | wave75/task503-pilot-milestone/ | PASS | 2026-12-29 |
+| 504 | Release engineer | Gate milestone CI+phone prep | wave75/task504-gate-milestone/ | PASS | 2026-12-29 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2092,8 +2094,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000735` 2026-12-29 · attempt 1 · ASSIGNED
 - `L-000736` 2026-12-29 · attempt 1 · PASS
 
+### Task 503 — standing state: PASS
+
+- `L-000739` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000740` 2026-12-29 · attempt 1 · PASS
+
+### Task 504 — standing state: PASS
+
+- `L-000741` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000742` 2026-12-29 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (738 entries, head `98a5dea915ea`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (742 entries, head `bdf95aeb1b69`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

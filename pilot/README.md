@@ -14,6 +14,10 @@ push/spend nahi, koi asli personal data nahi.** Users 0, revenue ₹0.
 | `rehearse_demo.py` | 12-minute demo script ki timed rehearsal: har segment asli local server par nakli data se, samay ke saath (Task 144). |
 | `PILOT-CHECKLIST-hi.md` | Hindi checklist: gate, dukaan/school/NGO setup, kya data nahi daalna, feedback sawal, 14–30 din success criteria, testimonial permission format. |
 | `RISKS-AND-ROLLBACK-hi.md` | Imandaar jokhim, kabhi-na-vaada list, rollback + emergency rollback. |
+| `start_pilot.py` | **Ek command pilot taiyaari (Task 503):** doctor → khaali folder jaanch (bhara = ruk jao) → template schema+permission (seed rows NAHI) → khaali/private verify → backup→restore proof → Hindi agle kadam. `--serve` se server 127.0.0.1 par. Pilot shuru nahi karta — consent + boss/Kunal faisla pehle. |
+| `CONSENT-AND-CHECKLIST-hi.md` | Chhapne layak Hindi consent + setup checklist: muft 14–30 din, parallel register, sensitive data mana, kabhi bhi chhod sakte ho, testimonial alag permission. |
+| `restore_proof.py` | Demo backup→restore proof dobara: nakli data load, backup, restore, count+privacy verify, saaf. |
+| `tracker.py` | Pilot success tracker: sirf ginati/haan-na (naam/phone kabhi nahi), tay mapdand, natija safal/beech-ka/asafal/adhura — jhoothi safalta nahi. |
 | `tests/test_pilot_readiness.py` | Doctor failure cases + loader count/privacy/idempotency/refusal tests. |
 
 ## Chalao (repo root se, local, internet nahi chahiye)
@@ -22,6 +26,9 @@ push/spend nahi, koi asli personal data nahi.** Users 0, revenue ₹0.
 python3 pilot/doctor.py --data ./demo-data --create
 python3 pilot/demo.py            # doctor + nakli data + server health, phir band
 python3 pilot/demo.py --serve    # browser: http://127.0.0.1:8765 (Ctrl+C band)
+python3 pilot/start_pilot.py --data ./pilot-data   # asli pilot taiyaari (khaali schema)
+python3 pilot/restore_proof.py                     # backup→restore proof dobara
+python3 pilot/tracker.py status                    # pilot natija (adhura/safal/...)
 python3 -m unittest discover -s pilot/tests -v
 ```
 

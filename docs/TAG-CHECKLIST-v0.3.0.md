@@ -1,8 +1,8 @@
 # v0.3.0 tag checklist — DO NOT TAG YET
 
 Prepared 2026-12-27 (Task 176, Wave 22); refreshed 2026-12-28
-(Task 328, Wave 41; synced at Task 501 merge) on canonical v71 (board 351/10,000 · 0 users ·
-Revenue ₹0 · Cost ₹0 · Blocked 1 · Rejected 22, after padding-audit
+(Task 328, Wave 41; synced at Task 505 merge) on canonical v72 (board 353/10,000 · 0 users ·
+Revenue ₹0 · Cost ₹0 · Blocked 1 · Rejected 24, after padding-audit
 de-counts).
 **No tag and no GitHub Release were created by this task.**
 This checklist is the gate the boss/owner runs at tag time;
