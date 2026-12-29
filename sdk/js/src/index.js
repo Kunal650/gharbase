@@ -1731,7 +1731,24 @@ export class GharBaseClient {
       }
     }
     if (payload && typeof payload === "object" && "ok" in payload) {
-      if (payload.ok) return payload.data ?? null;
+      if (payload.ok) {
+        // Merge v65: MFA confirm/disable/regenerate rotate the
+        // acting session (Audit18 auth L2) and return the fresh
+        // csrf_token; adopt csrf/user from every ok envelope like
+        // the Python/Dart/Go SDKs, or the next mutation sends the
+        // dead session's CSRF and 403s. Token capture stays with
+        // the explicit auth calls (_captureAuth).
+        const data = payload.data;
+        if (data && typeof data === "object") {
+          if (typeof data.csrf_token === "string" && data.csrf_token) {
+            this._csrfToken = data.csrf_token;
+          }
+          if (data.user && typeof data.user === "object") {
+            this.user = data.user;
+          }
+        }
+        return payload.data ?? null;
+      }
       throw errorFromEnvelope(res.status, payload.error, res.headers);
     }
     if (!res.ok) throw errorFromEnvelope(res.status, null, res.headers);

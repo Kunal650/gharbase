@@ -3106,6 +3106,31 @@ def _make_handler(app: GharBaseApp):
             except ApiError:
                 pass  # bucket full: the proof outcome stands
 
+        @staticmethod
+        def _sse_session_key(token) -> str | None:
+            """Audit18 auth L3: opaque SSE identity for one session --
+            SHA-256 of the token (the same digest auth stores), never
+            the raw token in the bus."""
+            if not isinstance(token, str) or not token:
+                return None
+            return hashlib.sha256(
+                token.encode("utf-8", "surrogatepass")).hexdigest()
+
+        def _rotated_session_headers(self, user: dict, new_token):
+            """Audit18 auth L2: Set-Cookie for a rotated acting
+            session (MFA confirm/disable/regenerate), or a cleared
+            cookie when no live session earned a replacement. The
+            caller adds the matching csrf_token to the JSON body."""
+            if not new_token:
+                return {"Set-Cookie": clear_cookie_header(
+                    secure=app.secure_cookies)}
+            ttl = (app.auth.config.admin_session_ttl_seconds
+                   if user["role"] == "admin"
+                   else app.auth.config.session_ttl_seconds)
+            return {"Set-Cookie": session_cookie_header(
+                new_token, secure=app.secure_cookies,
+                max_age=int(ttl))}
+
         def _revalidate_session_locked(self, token, user: dict,
                                        *, admin: bool = False) -> dict:
             """Audit14 auth M1: caller holds app._write_lock (the same
@@ -3882,6 +3907,10 @@ def _make_handler(app: GharBaseApp):
                     # the same lock across revalidate+step-up+mint.
                     with app._write_lock:
                         app.auth.revoke_session(token)
+                        # Audit18 auth L3: this session's SSE streams
+                        # end now, not at the 30 s reauthorization.
+                        app.bus.close_session_key(
+                            self._sse_session_key(token))
                     app.audit_event(user["email"], "auth.logout", "success",
                                     target=f"user:{user['id']}")
                     return self._ok(200, {"logged_out": True}, started,
@@ -3927,6 +3956,11 @@ def _make_handler(app: GharBaseApp):
                                 str(user["id"]),
                                 actor=KeyActor(user_id=str(user["id"]),
                                                is_admin=user["role"] == "admin"))
+                            # Audit18 auth L3: every old session is
+                            # evicted, so its SSE streams end inside
+                            # this lock hold (the rotated session
+                            # reconnects under its fresh cookie).
+                            app.bus.close_owner(str(user["id"]))
                     except StepUpFailed:
                         try:
                             app.rate_check(
@@ -3991,6 +4025,13 @@ def _make_handler(app: GharBaseApp):
                         removed = app.auth.revoke_all_sessions(
                             user["id"],
                             created_before=authenticated_at)
+                        # Audit18 auth L3: evicted sessions' SSE
+                        # streams end now (see change-password).
+                        # A stream subscribed by a session minted
+                        # after authenticated_at (the Audit16 L2
+                        # survivor) also closes -- fail closed, it
+                        # reconnects; no post-eviction row leaks.
+                        app.bus.close_owner(str(user["id"]))
                     app.audit_event(user["email"], "auth.logout_all",
                                     "success", target=f"user:{user['id']}",
                                     details={"sessions_revoked": removed})
@@ -4061,7 +4102,10 @@ def _make_handler(app: GharBaseApp):
                             confirmed = app.auth.confirm_mfa_enrolment(
                                 user["id"], body.get("code", ""),
                                 password=body.get("password", ""),
-                                keep_session_token=token)
+                                keep_session_token=token,
+                                ip=self._client_ip(),
+                                user_agent=self.headers.get(
+                                    "User-Agent", ""))
                             # Audit17 auth L1: confirm evicts other
                             # sessions, but a key minted by a stolen
                             # session (no step-up at mint, up to 365
@@ -4077,6 +4121,9 @@ def _make_handler(app: GharBaseApp):
                                 actor=KeyActor(
                                     user_id=str(user["id"]),
                                     is_admin=user["role"] == "admin"))
+                            # Audit18 auth L3: old sessions evicted;
+                            # their SSE streams end in this hold.
+                            app.bus.close_owner(str(user["id"]))
                             confirmed["api_keys_revoked"] = keys_revoked
                             if keys_revoked:
                                 confirmed["warning_hinglish"] += (
@@ -4100,7 +4147,18 @@ def _make_handler(app: GharBaseApp):
                                              True,
                                              "api_keys_revoked":
                                              keys_revoked})
-                    return self._ok(200, confirmed, started)
+                    # Audit18 auth L2: the kept session rotated --
+                    # fresh cookie + CSRF; the raw token never rides
+                    # in the JSON body.
+                    new_token = confirmed.pop("session_token", None)
+                    if new_token:
+                        confirmed["csrf_token"] = \
+                            app.csrf_token(new_token)
+                    else:
+                        confirmed["login_required"] = True
+                    return self._ok(
+                        200, confirmed, started,
+                        self._rotated_session_headers(user, new_token))
                 if rest == ["auth", "mfa", "disable"] and method == "POST":
                     user, token = self._require_user()
                     self._check_csrf(token)
@@ -4116,10 +4174,15 @@ def _make_handler(app: GharBaseApp):
                             # an evicted session cannot strip MFA.
                             user = self._revalidate_session_locked(
                                 token, user)
-                            app.auth.disable_mfa(
+                            new_token = app.auth.disable_mfa(
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
-                                keep_session_token=token)
+                                keep_session_token=token,
+                                ip=self._client_ip(),
+                                user_agent=self.headers.get(
+                                    "User-Agent", ""))
+                            # Audit18 auth L3 (see confirm).
+                            app.bus.close_owner(str(user["id"]))
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4132,7 +4195,16 @@ def _make_handler(app: GharBaseApp):
                     app.audit_event(user["email"], "auth.mfa_disable",
                                     "success",
                                     target=f"user:{user['id']}")
-                    return self._ok(200, {"enabled": False}, started)
+                    # Audit18 auth L2: rotated cookie + CSRF (above).
+                    payload = {"enabled": False}
+                    if new_token:
+                        payload["csrf_token"] = \
+                            app.csrf_token(new_token)
+                    else:
+                        payload["login_required"] = True
+                    return self._ok(
+                        200, payload, started,
+                        self._rotated_session_headers(user, new_token))
                 if rest == ["auth", "mfa", "recovery-codes"] \
                         and method == "POST":
                     user, token = self._require_user()
@@ -4152,7 +4224,12 @@ def _make_handler(app: GharBaseApp):
                             codes = app.auth.regenerate_recovery_codes(
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
-                                keep_session_token=token)
+                                keep_session_token=token,
+                                ip=self._client_ip(),
+                                user_agent=self.headers.get(
+                                    "User-Agent", ""))
+                            # Audit18 auth L3 (see confirm).
+                            app.bus.close_owner(str(user["id"]))
                             # Audit17 auth L1 (same question):
                             # regeneration is an eviction act (codes
                             # may have leaked; Audit12 L3 evicts other
@@ -4191,7 +4268,13 @@ def _make_handler(app: GharBaseApp):
                                "ho gayi hain -- nayi key chahiye to "
                                "dobara banao."
                                if keys_revoked else "")),
-                    }, started)
+                        # Audit18 auth L2: rotated cookie + CSRF.
+                        **({"csrf_token": app.csrf_token(
+                                codes.session_token)}
+                           if getattr(codes, "session_token", None)
+                           else {"login_required": True}),
+                    }, started, self._rotated_session_headers(
+                        user, getattr(codes, "session_token", None)))
                 if len(rest) == 4 and rest[:2] == ["auth", "users"] \
                         and rest[3] == "reset-mfa" and method == "POST":
                     # Admin rescue: phone + recovery codes both lost.
@@ -4234,6 +4317,9 @@ def _make_handler(app: GharBaseApp):
                                     actor=KeyActor(
                                         user_id=str(user["id"]),
                                         is_admin=True))
+                            # Audit18 auth L3: target sessions are
+                            # revoked; their SSE streams end now.
+                            app.bus.close_owner(str(target_id))
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4338,6 +4424,8 @@ def _make_handler(app: GharBaseApp):
                                     actor=KeyActor(
                                         user_id=str(user["id"]),
                                         is_admin=True))
+                            # Audit18 auth L3 (see reset-mfa).
+                            app.bus.close_owner(str(target_id))
                         else:
                             updated = app.auth.set_user_active(
                                 target_id, True)
@@ -5119,6 +5207,15 @@ def _make_handler(app: GharBaseApp):
                         webhook_enqueued += result.get("enqueued", 0)
 
                     if mode == "all_or_nothing" and error_count:
+                        # Audit18 auth L1: this return discloses the
+                        # same mapping/plan/per-row errors as preview,
+                        # so it revalidates inside the lock exactly
+                        # like preview/execute -- an evicted session
+                        # or key gets 401, not the plan.
+                        with app._write_lock:
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                         app.audit_event(
                             user["email"], "data.import", "error",
                             target=f"table:{name}",
@@ -5220,6 +5317,14 @@ def _make_handler(app: GharBaseApp):
                                        "imported_ids": [],
                                        "errors": errors,
                                        "error_count": error_count})
+                        # Audit18 auth L1: same disclosure, same
+                        # revalidation (the insert ran under the
+                        # lock, but a cross-instance eviction can
+                        # land before this return).
+                        with app._write_lock:
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                         return self._ok(200, {"import": public},
                                         started)
                     except PermissionDenied:
@@ -5254,6 +5359,14 @@ def _make_handler(app: GharBaseApp):
                         "errors": errors, "error_count": error_count,
                         "quota_exceeded": quota_exceeded,
                         "not_attempted": not_attempted})
+                    # Audit18 auth L1: rows already landed stay
+                    # landed (audited above), but the plan/errors
+                    # are not disclosed to a session evicted during
+                    # the publish loop.
+                    with app._write_lock:
+                        user, actor = \
+                            self._revalidate_actor_fresh_locked(
+                                user, actor)
                     return self._ok(200, {"import": public}, started)
                 if len(rest) == 3 and rest[2] == "rows" and method == "GET":
                     user, actor = self._actor(mutating=False,
@@ -5655,29 +5768,45 @@ def _make_handler(app: GharBaseApp):
             if not table:
                 raise _err(400, "validation",
                            "table query parameter is required.")
-            # Permission check BEFORE subscribing (deny by default):
-            # describe_table raises PermissionDenied/NotFound as appropriate.
-            desc = app.tables.describe_table(table, actor)
-            if actor.is_admin or not desc["owner_only"]:
-                topic = f"table.{table}"
-            else:
-                topic = f"table.{table}.owner.{actor.user_id}"
-            # Task 74 (audit H2/M16): per-user cap with an honest
-            # refusal, and a per-subscriber filter so this stream can
-            # only ever carry rows as THIS user may see them.
-            try:
-                sub = app.bus.subscribe(
-                    topic, owner_key=str(user["id"]),
-                    transform=app.sse_event_filter(table, user["id"]))
-            except RealtimeError as exc:
-                if "cap reached" in str(exc):
-                    raise _err(
-                        429, "too_many_streams",
-                        "Too many live streams open at once. Close "
-                        "some and try again.",
-                        headers={"Retry-After": "30"}) from exc
-                raise
             session_token = self._session_token()
+            # Audit18 auth L3: revalidate + permission-check +
+            # subscribe inside _write_lock -- the same lock every
+            # eviction route holds while revoking sessions and
+            # closing this owner's streams. A subscribe therefore
+            # serialises either before the eviction (and the
+            # eviction then closes it) or after it (and the dead
+            # session refuses here), never slipping in between and
+            # streaming post-eviction rows until reauthorization.
+            with app._write_lock:
+                user, actor = self._revalidate_actor_fresh_locked(
+                    user, actor)
+                # Permission check BEFORE subscribing (deny by
+                # default): describe_table raises
+                # PermissionDenied/NotFound as appropriate.
+                desc = app.tables.describe_table(table, actor)
+                if actor.is_admin or not desc["owner_only"]:
+                    topic = f"table.{table}"
+                else:
+                    topic = f"table.{table}.owner.{actor.user_id}"
+                # Task 74 (audit H2/M16): per-user cap with an honest
+                # refusal, and a per-subscriber filter so this
+                # stream can only ever carry rows as THIS user may
+                # see them.
+                try:
+                    sub = app.bus.subscribe(
+                        topic, owner_key=str(user["id"]),
+                        transform=app.sse_event_filter(
+                            table, user["id"]),
+                        session_key=self._sse_session_key(
+                            session_token))
+                except RealtimeError as exc:
+                    if "cap reached" in str(exc):
+                        raise _err(
+                            429, "too_many_streams",
+                            "Too many live streams open at once. Close "
+                            "some and try again.",
+                            headers={"Retry-After": "30"}) from exc
+                    raise
             self.send_response(200)
             for name, value in SECURITY_HEADERS.items():
                 if name != "Cache-Control":
@@ -5756,9 +5885,23 @@ def _make_handler(app: GharBaseApp):
                     _history_count = max(
                         len(_status["history"]),
                         count_reports(app.reports_dir))
+                    # Audit18 auth L4: weakening cadence daily ->
+                    # weekly on a live schedule, or turning
+                    # deliver_outbox on for an existing schedule,
+                    # is destructive too -- a stolen session must
+                    # not cut report frequency 7x or start outbox
+                    # delivery alone. First creation / strengthening
+                    # (weekly -> daily, deliver off) stays
+                    # session-only, like enabling.
                     _destructive = (
                         (body.get("enabled") is False
                          and _status["enabled"])
+                        or (_status["enabled"]
+                            and _status["cadence"] == "daily"
+                            and body.get("cadence") == "weekly")
+                        or (_has_row
+                            and body.get("deliver_outbox") is True
+                            and not _status["deliver_outbox"])
                         or (isinstance(_ret, int)
                             and not isinstance(_ret, bool)
                             and 1 <= _ret <= REPORT_RETENTION_MAX
@@ -5772,6 +5915,9 @@ def _make_handler(app: GharBaseApp):
                             user, body, "report.schedule",
                             target=REPORT_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
+                                     "cadence": body.get("cadence"),
+                                     "deliver_outbox":
+                                         body.get("deliver_outbox"),
                                      "retention": _ret},
                             failure_surface="report_manage")
                     app.rate_check("report_manage",
@@ -5884,9 +6030,17 @@ def _make_handler(app: GharBaseApp):
                     _ret = body.get("retention",
                                     BACKUP_RETENTION_DEFAULT)
                     _has_row = app._backup_schedule_row() is not None
+                    # Audit18 auth L4: daily -> weekly on a live
+                    # schedule is the Audit9 M3 harm in weaker form
+                    # (future backups cut 7x by a stolen session);
+                    # first creation / weekly -> daily stays
+                    # session-only, like enabling.
                     _destructive = (
                         (body.get("enabled") is False
                          and _status["enabled"])
+                        or (_status["enabled"]
+                            and _status["cadence"] == "daily"
+                            and body.get("cadence") == "weekly")
                         or (isinstance(_ret, int)
                             and not isinstance(_ret, bool)
                             and 1 <= _ret <= BACKUP_RETENTION_MAX
@@ -5903,6 +6057,7 @@ def _make_handler(app: GharBaseApp):
                             user, body, "backup.schedule",
                             target=BACKUP_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
+                                     "cadence": body.get("cadence"),
                                      "retention": _ret},
                             failure_surface="backup_proof")
                     app.rate_check("backup_manage",
@@ -6003,6 +6158,9 @@ def _make_handler(app: GharBaseApp):
                         result = app.restore_uploaded_backup(
                             upload, admin_id=user["id"],
                             password=self._password_header("X-Backup-Password"))
+                        # Audit18 auth L3: restore revokes every
+                        # session; every SSE stream ends with them.
+                        app.bus.close_all()
                 finally:
                     upload.unlink(missing_ok=True)
                 return self._ok(200, {"restore": result}, started,
@@ -6274,14 +6432,28 @@ def _make_handler(app: GharBaseApp):
                         _history_count = max(
                             len(_status["history"]),
                             count_reports(app.reports_dir))
-                        if isinstance(_ret, int) \
-                                and not isinstance(_ret, bool) \
+                        # Audit18 auth L4 mirror: a one-off
+                        # report.scheduled payload with
+                        # deliver_outbox on (while the schedule has
+                        # it off) must not bypass the schedule
+                        # route's step-up for turning delivery on.
+                        _deliver_flip = (
+                            isinstance(body, dict)
+                            and body.get("deliver_outbox") is True
+                            and not _status["deliver_outbox"])
+                        if (isinstance(_ret, int)
+                                and not isinstance(_ret, bool)
                                 and (_ret < _status["retention"]
-                                     or _ret < _history_count):
+                                     or _ret < _history_count)) \
+                                or _deliver_flip:
                             self._require_step_up(
                                 user, body, "report.schedule",
                                 target=REPORT_SCHEDULE_NAME,
                                 details={"retention": _ret,
+                                         "deliver_outbox":
+                                             body.get("deliver_outbox")
+                                             if isinstance(body, dict)
+                                             else None,
                                          "via": "job_enqueue"},
                                 failure_surface="report_manage")
                         if isinstance(body, dict):

@@ -33,6 +33,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import getaddresses, parseaddr
 from pathlib import Path
 from urllib.parse import quote as _url_quote
 
@@ -45,6 +46,17 @@ REPORT_NAME_RE = re.compile(
 MAX_TABLES_IN_REPORT = 200
 MAX_REPORT_BYTES = 1024 * 1024  # Audit4 L9: stored-report read cap
 REPORT_OUTBOX_MARKER = "X-GharBase-Report"
+# Audit18 platform L11: one bare addr-spec. Local part is the
+# RFC 5322 atext set plus dots (no leading/trailing/double dot,
+# checked by the label shape); domain is dot-separated labels
+# (a single label is allowed: the app sender is
+# gharbase at localhost). No spaces, commas, angle brackets,
+# quotes or comments can match.
+_BARE_ADDR_RE = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+    r"(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 
 
 # Audit16 platform L3: aggregate conversions were bare int(...)
@@ -327,6 +339,10 @@ def _human_bytes(n) -> str:
     # rendered as "nan GB" in a user-facing report.
     if isinstance(n, bool) or not isinstance(n, (int, float)):
         return "?"
+    # Fuzz round 29: a fractional byte count (1.5) rendered as
+    # "2 B"; sizes are whole bytes, anything else is absurd.
+    if isinstance(n, float) and not n.is_integer():
+        return "?"
     try:
         n = float(n)
     except (TypeError, ValueError, OverflowError):
@@ -485,7 +501,18 @@ def _reports_dir_path(value, what: str = "reports_dir") -> Path:
     where pruning deletes) refuses typed."""
     if not isinstance(value, (str, Path)):
         raise ValueError(f"{what} must be a path")
-    text = str(value)
+    try:
+        text = str(value)
+    except Exception:
+        raise ValueError(f"{what} must be a path") from None
+    # Fuzz round 29: a surrogate / 100k-char dir was accepted here
+    # and crashed raw UnicodeEncodeError/OSError at first use.
+    if len(text) > 4096:
+        raise ValueError(f"{what} must be a path")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{what} must be a path") from None
     if not text.strip() or text.strip() in (".", "./"):
         raise ValueError(f"{what} must name a folder, not the "
                          "current directory")
@@ -861,10 +888,18 @@ def outbox_message(*, sender: str, to: str, report: dict) -> EmailMessage:
     # "From: None", header injection, or raw UnicodeEncodeError /
     # KeyError. Refuse cleanly with ValueError.
     for label, addr in (("sender", sender), ("to", to)):
+        # Audit18 platform L11: multi-recipient ("a@x, b@y") and
+        # display-name ("Evil <a@x>") addresses were accepted --
+        # header-shape spoofing / multi-send inherited by any
+        # future SMTP wiring. Exactly one bare addr-spec, equal
+        # to the input, parseaddr/getaddresses agreeing.
         if not isinstance(addr, str) or not addr.strip() \
-                or len(addr) > 254 or "@" not in addr or any(
-                    ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF
-                    for c in addr):
+                or addr != addr.strip() or len(addr) > 254 \
+                or any(ord(c) < 32 or ord(c) == 127
+                       or 0xD800 <= ord(c) <= 0xDFFF for c in addr) \
+                or not _BARE_ADDR_RE.fullmatch(addr) \
+                or parseaddr(addr) != ("", addr) \
+                or getaddresses([addr]) != [("", addr)]:
             raise ValueError(f"{label} must be a plain email address")
     # Only a schema-valid summary may be mailed, and the body is
     # the regenerated text_hi -- never caller-supplied text.

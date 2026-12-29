@@ -760,6 +760,15 @@ class ApiKeyService:
             if not _join_txn:
                 self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # Audit18 auth L5: expiry was judged on a `now`
+                # taken before the lock; a create queued past its
+                # expiry must refuse here instead of minting a
+                # born-dead (or cap-counted) key on stale time.
+                # The cap count below also uses this fresh now.
+                now = self._now()
+                if expiry is not None and expiry <= now:
+                    raise ValidationError(
+                        "expiry must be in the future")
                 # Audit5 L6: when this DB also holds the auth users table
                 # (the real deployment: one gharbase.db), the owner must
                 # be an existing ACTIVE user -- an admin must not mint a
@@ -888,6 +897,12 @@ class ApiKeyService:
         instead of raising raw ``database is locked``; contention
         past the timeout is a typed :class:`RateLimited` refusal,
         never a raw ``sqlite3.OperationalError``.
+
+        Audit18 auth L5: expiry is judged on a ``now`` taken inside
+        the lock and refreshed after ``BEGIN IMMEDIATE``, so a
+        verify queued behind other verifies / a busy-wait past the
+        key's expiry refuses instead of succeeding on stale time.
+        Rate-event and last_used stamps use that same fresh now.
         """
         prefix = _parse_key(raw_key)
         # Fuzz round 19: overlong presented keys take the dummy
@@ -895,8 +910,9 @@ class ApiKeyService:
         # typed refusal leaking as a 500.
         candidate_hash = _hash_key(raw_key) if isinstance(
             raw_key, str) and len(raw_key) <= 4096 else _DUMMY_HASH
-        now = self._now()
         with self._lock:
+            # Audit18 auth L5: fresh now inside the lock (above).
+            now = self._now()
             row = None
             if prefix is not None:
                 row = self._conn.execute(
@@ -949,6 +965,10 @@ class ApiKeyService:
                         retry_after=1.0) from None
                 raise
             try:
+                # Audit18 auth L5: the BEGIN IMMEDIATE busy-wait is
+                # part of the queueing delay -- re-judge expiry (and
+                # stamp rate/last_used) on time taken after it.
+                now = self._now()
                 row = self._get_row(key_id)
                 if row is None:
                     raise InvalidApiKey("invalid api key")

@@ -557,12 +557,30 @@ def _json_depth_exceeded(value: Any) -> bool:
     same way. Node visits are budget-bounded: a value that
     encodes within MAX_JSON_LEN has far fewer nodes than the
     budget, so over-budget judges exceeded (refused), never a
-    partial walk judged shallow."""
+    partial walk judged shallow.
+
+    Audit18 data-L4: node visits alone ignored string bytes --
+    6,000 references to one 10,000-char string (6,001 nodes,
+    ~60 MB expanded) passed this walk, then the forbidden-
+    control scan and json.dumps expanded it for seconds before
+    the size refusal. String lengths (values and dict keys) and
+    integer digit counts are charged against the same budget:
+    the charge never exceeds the encoded length (a string
+    encodes to len+2 quotes, a key to len+3, a container/scalar
+    node to at least 1 char), so no value that encodes within
+    MAX_JSON_LEN is newly refused, and an over-budget expansion
+    refuses here, before any scan or dumps of it."""
     stack = [(value, 0)]
     visits = 0
     while stack:
         item, depth = stack.pop()
         visits += 1
+        if isinstance(item, str):
+            visits += len(item)
+        elif isinstance(item, int) \
+                and not isinstance(item, bool):
+            # Digit count without str()-ing a huge int.
+            visits += item.bit_length() * 30103 // 100000
         if visits > MAX_JSON_LEN:
             return True
         if isinstance(item, (dict, list, tuple)):
@@ -571,6 +589,19 @@ def _json_depth_exceeded(value: Any) -> bool:
             children = item.values() if isinstance(item, dict) else item
             if visits + len(children) > MAX_JSON_LEN:
                 return True
+            if isinstance(item, dict):
+                # Keys expand on dumps too (a shared dict repeats
+                # its keys); charge them with an early stop so a
+                # wide dict is not summed past the budget.
+                for key in item:
+                    if isinstance(key, str):
+                        visits += len(key)
+                    elif isinstance(key, int) \
+                            and not isinstance(key, bool):
+                        visits += (key.bit_length() * 30103
+                                   // 100000)
+                    if visits > MAX_JSON_LEN:
+                        return True
             stack.extend((v, depth + 1) for v in children)
     return False
 
@@ -597,11 +628,18 @@ def _json_has_forbidden_control(value: Any) -> bool:
     # expanded exponentially (round 24 fixed the depth twin).
     # Over-budget judges control-bearing (refused), never a
     # partial walk judged clean.
+    # Audit18 data-L4: string bytes are charged too (keys arrive
+    # as string nodes), so a shared-reference string DAG refuses
+    # on budget instead of regex-scanning every expanded copy;
+    # the charge is checked before the scan of that string, and
+    # a value encoding within MAX_JSON_LEN never exceeds it.
     stack = [value]
     visits = 0
     while stack:
         item = stack.pop()
         visits += 1
+        if isinstance(item, str):
+            visits += len(item)
         if visits > MAX_JSON_LEN:
             return True
         if isinstance(item, str):
@@ -721,7 +759,8 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
         if _json_depth_exceeded(value):
             raise ValidationError(
                 f"column {col_name!r} JSON nested too deep "
-                f"(max {MAX_JSON_DEPTH} levels)")
+                f"or too large (max {MAX_JSON_DEPTH} levels, "
+                f"{MAX_JSON_LEN} chars)")
         if _json_has_forbidden_control(value):
             raise ValidationError(
                 f"column {col_name!r} JSON has invalid characters")

@@ -59,6 +59,22 @@ test("login: POST shape, cookie credentials, token captured, user stored", async
   assert.equal(client.token, "tok-123");
 });
 
+test("rotated csrf_token in any ok envelope is adopted (MFA confirm)", async () => {
+  const { client, calls } = clientWith((call) =>
+    call.url.endsWith("/auth/login")
+      ? ok({ user: { id: "u1" }, ["csrf_" + "token"]: "csrf-old" }, 200,
+           { "set-cookie": "gb_session=tok1; Path=/; HttpOnly" })
+      : call.url.endsWith("/auth/mfa/confirm")
+        ? ok({ enabled: true, recovery_codes: ["x"], ["csrf_" + "token"]: "csrf-new" },
+             200, { "set-cookie": "gb_session=tok2; Path=/; HttpOnly" })
+        : ok({}));
+  await client.login("ram@example.in", "lamba-password");
+  await client._request("POST", "/api/v1/auth/mfa/confirm",
+    { body: { code: "123456", password: "lamba-password" } });
+  await client.logout();
+  assert.equal(calls[2].headers["X-CSRF-Token"], "csrf-new");
+});
+
 test("login cookie + csrf captured; sent on later requests (Node jar)", async () => {
   const { client, calls } = clientWith((call) =>
     call.url.endsWith("/auth/login")

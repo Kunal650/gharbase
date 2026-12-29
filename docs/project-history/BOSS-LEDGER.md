@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **341 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **343 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -491,7 +491,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 474 | QA engineer | Clean-clone v64 (UNCOUNTED) | wave68/task474-clean-clone/ | DONE-UNCOUNTED (v63, 2 timing) | 2026-12-29 |
 | 475 | Security engineer | Audit18 Lows fix | wave68/task475-lows/ | PASS (Audit18 Lows 20/20) | 2026-12-29 |
 | 476 | QA engineer | Fuzzing round 29 | wave68/task476-fuzz29/ | PASS (fuzz29, 2 fixed) | 2026-12-29 |
-| 477 | Merge engineer | Merge v65 (UNCOUNTED) | wave69/task477-merge-v65/ | RUNNING | 2026-12-29 |
-| 478 | QA engineer | Clean-clone v65 (UNCOUNTED) | wave69/task478-clean-clone/ | RUNNING | 2026-12-29 |
-| 479 | Security engineer | Security audit 19 | wave69/task479-audit19/ | RUNNING | 2026-12-29 |
-| 480 | QA engineer | Fuzzing round 30 | wave69/task480-fuzz30/ | RUNNING | 2026-12-29 |
+| 477 | Merge engineer | Merge v65 (UNCOUNTED) | wave69/task477-merge-v65/ | DONE-UNCOUNTED (canonical v65 board 341) | 2026-12-29 |
+| 478 | QA engineer | Clean-clone v65 (UNCOUNTED) | wave69/task478-clean-clone/ | DONE-UNCOUNTED (v64 39/39, 19/19) | 2026-12-29 |
+| 479 | Security engineer | Security audit 19 | wave69/task479-audit19/ | PASS (Audit19 0C/0H/7M/18L) | 2026-12-29 |
+| 480 | QA engineer | Fuzzing round 30 | wave69/task480-fuzz30/ | PASS (fuzz30, 2 fixed) | 2026-12-29 |
+| 481 | Merge engineer | Merge v66 (UNCOUNTED) | wave70/task481-merge-v66/ | RUNNING | 2026-12-29 |
+| 482 | QA engineer | Clean-clone v66 (UNCOUNTED) | wave70/task482-clean-clone/ | RUNNING | 2026-12-29 |
+| 483 | Security engineer | Audit19 Mediums fix | wave70/task483-fix/ | RUNNING | 2026-12-29 |
+| 484 | QA engineer | Fuzzing round 31 | wave70/task484-fuzz31/ | RUNNING | 2026-12-29 |

@@ -297,14 +297,18 @@ class ServiceTest(unittest.TestCase):
         mine = self.auth.authenticate(MEMBER_EMAIL, MEMBER_PASSWORD)
         start = self.auth.begin_mfa_enrolment(self.user["id"],
                                               MEMBER_PASSWORD)
-        self.auth.confirm_mfa_enrolment(
+        confirmed = self.auth.confirm_mfa_enrolment(
             self.user["id"], code_for(start["secret"], self.clock),
             password=MEMBER_PASSWORD,
             keep_session_token=mine["session_token"])
         self.assertIsNone(
             self.auth.validate_session(other["session_token"]))
-        self.assertIsNotNone(
+        # Audit18 auth L2: kept session rotated -- old token dead,
+        # fresh replacement validates.
+        self.assertIsNone(
             self.auth.validate_session(mine["session_token"]))
+        self.assertIsNotNone(
+            self.auth.validate_session(confirmed["session_token"]))
 
     def test_password_change_keeps_mfa_kills_challenge(self):
         secret, _ = self.enrol()
@@ -399,10 +403,12 @@ class HttpMfaTest(unittest.TestCase):
         self.assertEqual(status, 200, parsed)
         secret = parsed["data"]["secret"]
         self.assertIn("otpauth://totp/", parsed["data"]["otpauth_uri"])
-        status, _, parsed = client.request(
+        status, headers, parsed = client.request(
             "POST", "/api/v1/auth/mfa/confirm",
             {"code": code_for(secret, self.clock), "password": password})
         self.assertEqual(status, 200, parsed)
+        # Audit18 auth L2: confirm rotates the acting session.
+        client.adopt(headers, parsed)
         return secret, parsed["data"]["recovery_codes"]
 
     def test_full_http_flow(self):

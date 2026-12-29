@@ -22,6 +22,58 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 68 — Fuzzing round 29 (Task 476, 2026-12-29)
+
+### Fixed
+- Fuzz round 29 (6 new targets: proxy_allowed_hosts_echo,
+  decisions_poisoned_entries, board_chain_md_escape_bound,
+  storage_char_ref_strip, reports_dir_human_bytes,
+  hindi_expand_fold_surrogate):
+  typed-error leaks (absurd char-ref match object raw
+  AttributeError in the upload scan; evil allowed-host repr
+  raising inside the refusal) and nonsense acceptance /
+  unbounded echoes (100k/surrogate allowed host echoed verbatim
+  in the startup refusal and a 100k-entry allowlist validated
+  entry by entry; 100k decision title/alternatives/task_refs
+  rendered unbounded into DECISIONS.md with 100k-char refusal
+  echoes; board/chain Markdown escape twins rendered a 100k
+  field unbounded; surrogate URL-control strip passed through
+  unencodable; surrogate/100k reports dir accepted then crashed
+  at first use and a fractional byte count rendered as a whole
+  number; a surrogate-only Hindi search term folded to the
+  needle "?" and matched literal question marks). All
+  typed/fail-closed, no check weakened: refusal echoes bounded
+  encodable, allowlist capped at 1000 entries, decision text
+  fields capped at 8192 chars (alternatives 50, task_refs
+  1000), Markdown escape output capped at 8192 in both twins,
+  reports dir must be encodable and at most 4096 chars,
+  fractional byte sizes render "?", surrogates drop at Hindi
+  fold time as the comment always said.
+
+## Wave 68 — Audit18 Lows fix (Task 475, 2026-12-29)
+
+### Security
+- Audit18 Lows 20/20 fixed (auth 5, data 4, platform
+  11; Mediums fixed in Wave 67 Task 471): CSV import
+  error returns revalidate before disclosing the plan; MFA
+  confirm/regenerate/disable rotate the acting session token;
+  SSE streams close on eviction instead of waiting for the 30 s
+  reauth; backup/report cadence weakening needs step-up;
+  API-key/OTP expiry judged on a post-lock clock; text scan
+  covers background/dynsrc/srcset/style-url() javascript:
+  targets; Word HYPERLINK javascript: fields refused; formula
+  lead-junk covers U+034F/U+061C/tag chars; JSON DAG budget
+  charges string bytes; backup scrub sniffs SQLite by header at
+  any name/depth and excludes config.json anywhere; incident
+  card filters in SQL with truncation labelled; checkpoint hash
+  covers reason/created_ts; jobs payload/result credential
+  screening widened; scanner+board provider/assignment shapes
+  widened (prefilters pinned equal); webhook zone-id answers
+  refused and signature fields exact; ensure_interval
+  re-enables disabled system schedules; hooks flush() waits
+  for zombies; config reload tightens data-dir to 0700 and
+  data_dir-as-file is a typed ConfigError; open-books dates
+  monotonic; report outbox takes one bare address only.
 ## Wave 67 — Fuzzing round 28 (Task 472, 2026-12-29)
 
 ### Fixed
@@ -72,8 +124,7 @@ Honesty notes that apply to every entry below:
   endpoint immediately before transport — disable, delete,
   URL change or secret rotation during DNS drops the
   delivery typed instead of sending to the old host with
-  the old secret. Audit18 Lows 20 remain open.
-
+  the old secret. Audit18 Lows fixed in Wave 68 Task 475.
 ## Wave 66 — Fuzzing round 27 (Task 468, 2026-12-29)
 
 ### Fixed

@@ -169,10 +169,12 @@ class TestL1MfaConfirmRevokesKeys(unittest.TestCase):
 
     def test_recovery_regen_revokes_keys(self):
         secret = self.begin_enrol()
-        status, _, parsed = self.admin.request(
+        status, headers, parsed = self.admin.request(
             "POST", "/api/v1/auth/mfa/confirm",
             {"code": code_for(secret, self.clock), "password": ADMIN_PW})
         self.assertEqual(status, 200, parsed)
+        # Audit18 auth L2: confirm rotates the acting session.
+        self.admin.adopt(headers, parsed)
         self.assertEqual(parsed["data"]["api_keys_revoked"], 0)
         created = self.mint_own_key("before-regen")
         self.clock.advance(30)  # fresh TOTP counter (no replay)

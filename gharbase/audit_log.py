@@ -424,7 +424,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?i)([\"'](?:key|auth)[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
     # Audit17 platform M1: quoted Audit17 names in JSON-ish free
-    # text ("verification_code": "...", "mnemonic": "word word",
+    # text (quoted verification-code / mnemonic assignments,
     # "database_url": "scheme://..."). The whole quoted value
     # goes, so multi-word phrases inside quotes are covered.
     (re.compile(
@@ -767,6 +767,39 @@ def _require_admin(caller_role: Any) -> None:
             "Audit log sirf admin dekh sakta hai. (admin-only)")
 
 
+def _checkpoint_chain_hash(prev_chain: str, checkpoint_hash: str,
+                           pruned_through_seq: int, pruned_count: int,
+                           created_ts: str, reason: str) -> str:
+    """Audit18 platform L3: the checkpoint chain hash covers the
+    WHOLE checkpoint record -- reason and created_ts included --
+    so editing either after prune breaks verification. Canonical
+    JSON list encoding (no newline-ambiguity between fields).
+    Raises ValueError on unencodable/absurd fields; verify_chain
+    turns that into a mismatch, prune only passes clean values."""
+    for value in (prev_chain, checkpoint_hash, created_ts, reason):
+        if not isinstance(value, str) or len(value) > 4096:
+            raise ValueError("bad checkpoint hash input")
+    canonical = json.dumps(
+        [prev_chain, checkpoint_hash, pruned_through_seq,
+         pruned_count, created_ts, reason],
+        ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _legacy_checkpoint_chain_hash(prev_chain, checkpoint_hash,
+                                  pruned_through_seq,
+                                  pruned_count) -> str:
+    """Pre-Audit18-L3 form (reason/created_ts unhashed). Verify
+    accepts it ONLY so checkpoints written before the fix still
+    verify; prune never writes it again. A tamperer with file
+    access can recompute either form -- the external head-hash
+    anchor is what catches a rewritten chain (module docstring)."""
+    return hashlib.sha256(
+        f"{prev_chain}\n{checkpoint_hash}\n"
+        f"{pruned_through_seq}\n{pruned_count}"
+        .encode("utf-8")).hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # AuditLog
 # ---------------------------------------------------------------------------
@@ -1106,17 +1139,26 @@ class AuditLog:
                 return VerifyResult(
                     False, 0, len(checkpoints),
                     reason="checkpoint hash mismatch (prune record tampered)")
+            # Audit18 platform L3: new checkpoints hash reason +
+            # created_ts too; legacy checkpoints (written before
+            # the fix) verify via the old form. Poisoned
+            # non-text/overlong reason/created_ts can match
+            # neither form cleanly and report as tampered.
             try:
-                chain = hashlib.sha256(
-                    f"{prev_chain}\n{cp['checkpoint_hash']}\n"
-                    f"{cp['pruned_through_seq']}\n{cp['pruned_count']}"
-                    .encode("utf-8")).hexdigest()
-            except UnicodeEncodeError:
+                chain = _checkpoint_chain_hash(
+                    prev_chain, cp["checkpoint_hash"],
+                    cp["pruned_through_seq"], cp["pruned_count"],
+                    cp["created_ts"], cp["reason"])
+                legacy_chain = _legacy_checkpoint_chain_hash(
+                    prev_chain, cp["checkpoint_hash"],
+                    cp["pruned_through_seq"], cp["pruned_count"])
+            except (ValueError, UnicodeEncodeError):
                 return VerifyResult(
                     False, 0, len(checkpoints),
                     first_bad_seq=cp["pruned_through_seq"],
                     reason="checkpoint hash mismatch (prune record tampered)")
-            if not _hash_eq(cp["chain_hash"], chain) or \
+            if not (_hash_eq(cp["chain_hash"], chain)
+                    or _hash_eq(cp["chain_hash"], legacy_chain)) or \
                     not _hash_eq(cp["prev_chain_hash"], prev_chain):
                 return VerifyResult(
                     False, 0, len(checkpoints),
@@ -1246,17 +1288,20 @@ class AuditLog:
                 prev_chain = prev_cp["chain_hash"] if prev_cp else GENESIS_HASH
                 total_pruned = (prev_cp["pruned_count"] if prev_cp else 0) \
                     + len(prunable)
-                chain_hash = hashlib.sha256(
-                    f"{prev_chain}\n{last['entry_hash']}\n"
-                    f"{last['seq']}\n{total_pruned}".encode("utf-8")
-                ).hexdigest()
+                # Audit18 platform L3: hash the exact stored
+                # created_ts/reason, computed before the insert.
+                created_ts = _iso(self._clock())
+                stored_reason = _redact_string(str(reason))[
+                    :MAX_TARGET_LEN]
+                chain_hash = _checkpoint_chain_hash(
+                    prev_chain, last["entry_hash"], last["seq"],
+                    total_pruned, created_ts, stored_reason)
                 cur.execute(
                     "INSERT INTO audit_checkpoints(pruned_through_seq, "
                     "checkpoint_hash, prev_chain_hash, chain_hash, "
                     "pruned_count, created_ts, reason) VALUES (?,?,?,?,?,?,?)",
                     (last["seq"], last["entry_hash"], prev_chain, chain_hash,
-                     total_pruned, _iso(self._clock()),
-                     _redact_string(str(reason))[:MAX_TARGET_LEN]))
+                     total_pruned, created_ts, stored_reason))
                 cur.execute("UPDATE audit_meta SET value='1' "
                             "WHERE key='prune_in_progress'")
                 cur.execute("DELETE FROM audit_events WHERE seq <= ?",
@@ -1360,12 +1405,23 @@ class AuditLog:
         limit = max(1, min(limit, 200))
         self.append(actor=actor, action="audit.export", result="success",
                     details={"format": "hindi_incident_card", "limit": limit})
-        # Pull a generous window, then keep security events only.
-        page = self.query(caller_role="admin", limit=MAX_QUERY_LIMIT,
-                          order="desc")
-        security = [e for e in page["events"]
-                    if e["action"] in SECURITY_ACTIONS
-                    or e["result"] in ("failure", "denied")][:limit]
+        # Audit18 platform L2: filter security events in SQL.
+        # The old newest-500 window hid an older login failure
+        # behind 510 routine successes and reported the window
+        # as the security history, with no truncation note.
+        actions = sorted(SECURITY_ACTIONS)
+        placeholders = ",".join("?" for _ in actions)
+        where = (f"(action IN ({placeholders}) "
+                 "OR result IN ('failure', 'denied'))")
+        with self._lock:
+            total_security = self._conn.execute(
+                f"SELECT COUNT(*) AS n FROM audit_events WHERE {where}",
+                actions).fetchone()["n"]
+            rows = self._conn.execute(
+                f"SELECT * FROM audit_events WHERE {where} "
+                "ORDER BY seq DESC LIMIT ?",
+                [*actions, limit]).fetchall()
+        security = [self._row_to_event(r) for r in rows]
         verify = self.verify_chain()
 
         lines = [
@@ -1384,6 +1440,11 @@ class AuditLog:
             "",
             f"## आखिरी {len(security)} सुरक्षा घटनाएँ (नयी पहले)",
         ]
+        if total_security > len(security):
+            lines.append(
+                f"(कुल {total_security} सुरक्षा घटनाएँ हैं; "
+                f"सिर्फ़ आखिरी {len(security)} दिख रही हैं — "
+                "पुरानी घटनाएँ इससे पहले की हैं।)")
         if not security:
             lines.append("- कोई सुरक्षा घटना नहीं मिली। सब शांत है।")
         for e in security:

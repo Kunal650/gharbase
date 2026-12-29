@@ -76,7 +76,7 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
         # Board shapes mirror scanner patterns, then email +
         # long-digit extras; prefilters stay parallel (Task 427).
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:42]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:52]],
             [rx.pattern for _name, rx in scanner._PATTERNS])
         self.assertEqual(len(board_mod._SECRET_SHAPES),
                          len(board_mod._SHAPE_PREFILTERS))
@@ -84,7 +84,7 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
         self.assertEqual(
             board_mod._SECRET_SHAPES[40].pattern, mobile.pattern)
         self.assertEqual(
-            board_mod._SECRET_SHAPES[42].pattern,
+            board_mod._SECRET_SHAPES[52].pattern,
             scanner._EMAIL_RE.pattern)
 
 

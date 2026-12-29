@@ -760,6 +760,23 @@ def _token_hash(token: str) -> str:
         token.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+class RecoveryCodes(list):
+    """Fresh recovery codes (plaintext, shown once) plus the rotated
+    acting-session token.
+
+    Audit18 auth L2: ``regenerate_recovery_codes`` historically
+    returned a plain ``list[str]``; this subclass keeps that exact
+    shape (len / iteration / JSON) while carrying
+    ``session_token`` -- the fresh replacement for the kept session,
+    or None when no live session was named. The old kept token is
+    dead either way, so a stolen copy cannot survive regeneration.
+    """
+
+    def __init__(self, codes, session_token=None):
+        super().__init__(codes)
+        self.session_token = session_token
+
+
 def _normalize_email(email: str, *, strict: bool = True) -> str:
     if not isinstance(email, str):
         raise AuthError("Email sahi nahi hai.")
@@ -2355,8 +2372,45 @@ class AuthService:
                         self._now(), row["role"]) != "live"):
             raise StepUpFailed()
 
+    def _evict_and_rotate_locked(self, user_id: int,
+                                 keep_session_token, now: float,
+                                 role: str, *, ip: str = "",
+                                 user_agent: str = ""):
+        """Audit18 auth L2: delete EVERY session of the user and, iff
+        ``keep_session_token`` was a live session of theirs, mint its
+        fresh replacement in the same transaction -- the
+        change-password rotation pattern. The kept token itself
+        dies, so a stolen copy of it does not survive the MFA
+        confirm / disable / recovery-regenerate upgrade (it used to
+        stay valid, bypassing MFA for its remaining life). A dead,
+        idle-expired or foreign kept token earns no replacement
+        (fail closed, Audit6 L5 shape). Caller holds _lock AND owns
+        the transaction; returns the new token or None."""
+        rotate = False
+        if isinstance(keep_session_token, str) and keep_session_token:
+            row = self._conn.execute(
+                "SELECT created_at, expires_at, last_seen_at"
+                " FROM sessions WHERE token_hash = ? AND user_id = ?",
+                (_token_hash(keep_session_token), user_id),
+            ).fetchone()
+            rotate = (
+                row is not None and row["expires_at"] > now
+                and self.config.session_policy(role).evaluate(
+                    created_at=row["created_at"],
+                    last_seen_at=row["last_seen_at"],
+                    now=now).valid)
+        self._conn.execute(
+            "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        if not rotate:
+            return None
+        try:
+            return self._insert_session_locked(
+                user_id, ip=ip, user_agent=user_agent)
+        except InvalidCredentials:
+            return None
+
     def begin_mfa_enrolment(self, user_id: int, password: str,
-                            keep_session_token: Optional[str] = None
+                            keep_session_token=None
                             ) -> dict:
         """Start enrolment: password proof first, then a fresh pending
         secret shown ONCE (plus its otpauth URI as text -- no QR
@@ -2467,13 +2521,17 @@ class AuthService:
 
     def confirm_mfa_enrolment(self, user_id: int, code: object,
                               keep_session_token: Optional[str] = None,
-                              password: Optional[str] = None
+                              password: Optional[str] = None,
+                              *, ip: str = "", user_agent: str = "",
                               ) -> dict:
         """Activate a pending enrolment with the authenticator's code.
         Returns the shown-once recovery codes. Wrong codes burn the
-        pending secret after mfa_max_attempts. Other sessions are
+        pending secret after mfa_max_attempts. Every session is
         revoked (enrolling MFA is exactly when a possibly-stolen
-        second session must die); the caller's session survives.
+        second session must die); Audit18 auth L2: the caller's kept
+        session is ROTATED -- the result's ``session_token`` is its
+        fresh replacement (None if the named token was not live) and
+        the old token, stolen copy included, is dead.
         Audit17 auth L1: the HTTP layer additionally revokes the
         user's API keys on confirm (and on recovery-code
         regeneration), so a key minted by that stolen session does
@@ -2544,20 +2602,17 @@ class AuthService:
                 " attempts_locked_until = 0"
                 " WHERE user_id = ?", (now, counter, user_id))
             codes = self._mint_recovery_codes_locked(user_id, now)
-            if keep_session_token:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?"
-                    " AND token_hash != ?",
-                    (user_id, _token_hash(keep_session_token)))
-            else:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            # Audit18 auth L2: rotate the kept session (see docstring).
+            new_token = self._evict_and_rotate_locked(
+                user_id, keep_session_token, now, snapshot["role"],
+                ip=ip, user_agent=user_agent)
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
             self._conn.commit()
             return {
                 "enabled": True,
                 "recovery_codes": codes,
+                "session_token": new_token,
                 "warning_hinglish": (
                     "Recovery codes sirf ek baar dikh rahe hain. "
                     "Kagaz par likhkar surakshit jagah rakho -- phone "
@@ -2605,9 +2660,14 @@ class AuthService:
         return method
 
     def disable_mfa(self, user_id: int, password: str, code: object,
-                    keep_session_token: Optional[str] = None) -> None:
+                    keep_session_token: Optional[str] = None,
+                    *, ip: str = "", user_agent: str = "",
+                    ) -> Optional[str]:
         """Turn MFA off: password AND a valid code (TOTP or recovery).
-        Other sessions and pending challenges are revoked."""
+        Every session and pending challenge is revoked; Audit18
+        auth L2: the kept session is rotated and its fresh token
+        returned (None if the named token was not live), so a stolen
+        copy of the old token does not survive the downgrade."""
         snapshot = self._verify_user_password(user_id, password)
         with self._lock:
             try:
@@ -2639,26 +2699,30 @@ class AuthService:
                 (user_id,))
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
-            if keep_session_token:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?"
-                    " AND token_hash != ?",
-                    (user_id, _token_hash(keep_session_token)))
+            # Audit18 auth L2: rotate the kept session (see docstring).
+            # No keep token named: every session dies, as before.
+            new_token = self._evict_and_rotate_locked(
+                user_id, keep_session_token, now, snapshot["role"],
+                ip=ip, user_agent=user_agent)
             self._conn.commit()
+            return new_token
 
     def regenerate_recovery_codes(self, user_id: int, password: str,
                                   code: object,
-                                  keep_session_token: Optional[str] = None
-                                  ) -> list[str]:
+                                  keep_session_token: Optional[str] = None,
+                                  *, ip: str = "", user_agent: str = "",
+                                  ) -> RecoveryCodes:
         """Fresh recovery-code set (password + valid code required);
         every old code dies, used or not. Plaintext returned once.
 
         Audit12 L3: regeneration is an eviction act (codes may have
-        leaked), so -- mirroring confirm/disable -- every OTHER
-        session and every pending MFA challenge dies with the old
-        codes. The caller's session survives only when named via
-        ``keep_session_token``; library callers who name none lose
-        all sessions (fail closed, like confirm)."""
+        leaked), so -- mirroring confirm/disable -- every session
+        and every pending MFA challenge dies with the old codes.
+        Audit18 auth L2: the caller's named session is ROTATED, not
+        kept -- the returned RecoveryCodes carries the fresh
+        ``session_token`` (None when none was named / it was not
+        live); library callers who name none lose all sessions
+        (fail closed, like confirm)."""
         snapshot = self._verify_user_password(user_id, password)
         with self._lock:
             try:
@@ -2683,22 +2747,17 @@ class AuthService:
                 self._conn.commit()  # persist the attempt count
                 raise
             codes = self._mint_recovery_codes_locked(user_id, now)
-            # Audit12 L3 (see docstring): evict other sessions and
-            # all pending challenges in the same transaction.
+            # Audit12 L3 + Audit18 auth L2 (see docstring): evict
+            # every session (rotating the named one) and all pending
+            # challenges in the same transaction.
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?",
                 (user_id,))
-            if keep_session_token:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?"
-                    " AND token_hash != ?",
-                    (user_id, _token_hash(keep_session_token)))
-            else:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?",
-                    (user_id,))
+            new_token = self._evict_and_rotate_locked(
+                user_id, keep_session_token, now, snapshot["role"],
+                ip=ip, user_agent=user_agent)
             self._conn.commit()
-            return codes
+            return RecoveryCodes(codes, session_token=new_token)
 
     def admin_reset_mfa(self, user_id: int, *, admin_id: int,
                         admin_password: str, code: object = None,

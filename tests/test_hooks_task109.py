@@ -118,16 +118,21 @@ class TestDispatch(unittest.TestCase):
         self.assertFalse(finished.is_set())
         self.assertLess(time.monotonic() - started, 0.5)
         self.assertEqual(results[0]["status"], "queued")
-        self.assertTrue(reg.flush())
+        # Audit18 platform L8: flush() waits for the timed-out
+        # zombie too and reports False while it is still alive
+        # (it used to return True with the zombie running).
+        self.assertFalse(reg.flush(2))
         self.assertEqual(reg.recent_results()[-1]["status"], "timeout")
         self.assertEqual(reg.stats()["zombie_threads"], 1)
         # Slot still held by the zombie: next hook skips, not queues
         # behind it unboundedly (worker records skipped_busy).
         reg.dispatch("notes", "row.created", {"id": 2})
-        self.assertTrue(reg.flush())
+        self.assertFalse(reg.flush(0.5))
         self.assertEqual(reg.recent_results()[-1]["status"],
                          "skipped_busy")
         release.set()
+        self.assertTrue(reg.flush(5))
+        self.assertTrue(finished.is_set())
 
     def test_recursion_guard(self):
         reg = HookRegistry()

@@ -3572,11 +3572,15 @@ el("sched-save-btn").addEventListener("click", function () {
     return loadBackups();
   }).catch(function (e) { handleErr(e, true); });
   };
-  /* Audit9 M3: disabling the schedule or lowering retention
-     (immediate prune) needs the admin password again, matching
-     the server rule; enabling/raising stays session-only. */
+  /* Audit9 M3 + Audit18 auth L4: disabling the schedule, lowering
+     retention (immediate prune), or weakening cadence daily ->
+     weekly on a live schedule needs the admin password again,
+     matching the server rule; enabling/raising/strengthening
+     stays session-only. */
   var last = state.lastSchedule || {};
   var destructive = (!payload.enabled && last.enabled)
+    || (last.enabled && last.cadence === "daily"
+        && payload.cadence === "weekly")
     || retention < (last.retention || 7)
     || retention < (last.scheduled_count || 0);
   if (!destructive) { send(); return; }
@@ -3792,13 +3796,18 @@ el("report-save-btn").addEventListener("click", function () {
     }
   }).catch(function (e) { handleErr(e, true); });
   };
-  /* Audit10 auth L1: disabling the report schedule or lowering
-     retention (immediate prune) needs the admin password again,
-     matching the server rule; enabling/raising stays
+  /* Audit10 auth L1 + Audit18 auth L4: disabling the report
+     schedule, lowering retention (immediate prune), weakening
+     cadence daily -> weekly on a live schedule, or turning
+     deliver_outbox on needs the admin password again, matching
+     the server rule; enabling/raising/strengthening stays
      session-only. */
   var last = state.lastReportSchedule || {};
   var historyCount = (last.history && last.history.length) || 0;
   var destructive = (!payload.enabled && last.enabled)
+    || (last.enabled && last.cadence === "daily"
+        && payload.cadence === "weekly")
+    || (payload.deliver_outbox && !last.deliver_outbox)
     || retention < (last.retention || 30)
     || retention < historyCount;
   if (!destructive) { send(); return; }

@@ -21,6 +21,14 @@ Security notes (Wave 1 Task 5):
   subscriber at publish time (return None = do not deliver), an
   ``owner_key`` caps subscriptions per user, and ``stream`` can
   periodically reauthorize and close the stream when it fails.
+- Audit18 auth L3: eviction closes streams NOW, not at the next
+  periodic reauthorization. ``close_owner`` / ``close_session_key``
+  / ``close_all`` end every matching subscription (queued events
+  discarded, Audit5 L5); the HTTP layer calls them inside the same
+  write lock that revokes the sessions, and subscribes inside that
+  lock after revalidating, so no stream can slip in after the close
+  on a dead session. ``session_key`` is an opaque hash of the
+  session token, never the token itself.
 - Audit10 data-L3: one publish snapshots the payload once and
   shares that single immutable (deep-frozen) payload with every
   subscriber -- no per-subscriber deepcopy in the writer thread
@@ -159,6 +167,51 @@ def _freeze_payload(value: Any, _depth: int = 0) -> Any:
     return value
 
 
+def _payload_expansion_exceeds(value: Any, cap: int) -> bool:
+    """True when a payload's expanded size provably exceeds
+    ``cap`` bytes (Audit18 data-L4).
+
+    publish()/format_sse() used to json.dumps first and compare
+    length after, so a library caller handing a shared-reference
+    DAG ([big_string] * 6000, ~60 MB expanded) burned seconds
+    and hundreds of MB transiently for a payload refused anyway
+    (wire JSON cannot share references; this is the library
+    shape). Iterative walk charging 1 per node plus string/key
+    lengths and integer digit counts: the charge never exceeds
+    the encoded byte length, so no within-cap payload is newly
+    refused, and an over-cap expansion refuses before dumps.
+    Cycles charge a node per lap and trip the cap."""
+    stack = [value]
+    charge = 0
+    while stack:
+        item = stack.pop()
+        charge += 1
+        if isinstance(item, str):
+            charge += len(item)
+        elif isinstance(item, int) \
+                and not isinstance(item, bool):
+            charge += item.bit_length() * 30103 // 100000
+        if charge > cap:
+            return True
+        if isinstance(item, dict):
+            if charge + 2 * len(item) > cap:
+                return True
+            for key in item:
+                if isinstance(key, str):
+                    charge += len(key)
+                elif isinstance(key, int) \
+                        and not isinstance(key, bool):
+                    charge += key.bit_length() * 30103 // 100000
+                if charge > cap:
+                    return True
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            if charge + len(item) > cap:
+                return True
+            stack.extend(item)
+    return False
+
+
 def format_sse(event: Event) -> str:
     """Render one event as an SSE frame. Data is single-line JSON, so a
     payload can never inject extra SSE fields via embedded newlines.
@@ -177,6 +230,9 @@ def format_sse(event: Event) -> str:
     # Fuzz round 7: strict JSON only -- NaN/Infinity, lone
     # surrogates, >4300-digit ints and deep nesting refuse typed
     # instead of emitting a frame clients cannot parse/encode.
+    if _payload_expansion_exceeds(
+            event.data, DEFAULT_MAX_PAYLOAD_BYTES):
+        raise RealtimeError("event data exceeds size cap")
     try:
         payload = json.dumps(event.data, ensure_ascii=False,
                              separators=(",", ":"), allow_nan=False)
@@ -203,11 +259,16 @@ class Subscription:
 
     def __init__(self, bus: "EventBus", topic: str, max_queue: int,
                  owner_key: Optional[str] = None,
-                 transform: Optional[Callable[[Event], Optional[Event]]] = None
+                 transform: Optional[Callable[[Event], Optional[Event]]] = None,
+                 session_key: Optional[str] = None
                  ) -> None:
         self._bus = bus
         self.topic = topic
         self.owner_key = owner_key
+        # Audit18 auth L3: opaque session identity (a hash, never the
+        # raw token) so a single-session logout closes exactly that
+        # session's streams, not the owner's other live sessions.
+        self.session_key = session_key
         # Audit17 data-L11: a non-callable transform was accepted
         # here and only failed at first publish, silently
         # dropping the event and closing as filter-error. A
@@ -433,22 +494,26 @@ class EventBus:
 
     # -- subscribe / unsubscribe ---------------------------------------
     def subscribe(self, topic: str, owner_key: Optional[str] = None,
-                  transform: Optional[Callable[[Event], Optional[Event]]] = None
+                  transform: Optional[Callable[[Event], Optional[Event]]] = None,
+                  session_key: Optional[str] = None
                   ) -> Subscription:
         self.validate_topic(topic)
         # Fuzz round 21: owner_key was str()-ed blindly -- a list
         # became its repr as a cap bucket, a surrogate/huge key
         # polluted counts. Owner keys are short text ids.
-        if owner_key is not None and (
-                not isinstance(owner_key, str)
-                or not owner_key or len(owner_key) > 256):
-            raise RealtimeError("owner_key must be short text")
-        if owner_key is not None:
-            try:
-                owner_key.encode("utf-8")
-            except UnicodeEncodeError:
-                raise RealtimeError(
-                    "owner_key must be short text") from None
+        # Audit18 auth L3: session_key gets the same shape rule.
+        for _name, _key in (("owner_key", owner_key),
+                            ("session_key", session_key)):
+            if _key is not None and (
+                    not isinstance(_key, str)
+                    or not _key or len(_key) > 256):
+                raise RealtimeError(f"{_name} must be short text")
+            if _key is not None:
+                try:
+                    _key.encode("utf-8")
+                except UnicodeEncodeError:
+                    raise RealtimeError(
+                        f"{_name} must be short text") from None
         owner = owner_key
         with self._lock:
             if self._subscriber_count >= self._max_subscribers:
@@ -459,7 +524,8 @@ class EventBus:
             if topic not in self._topics and len(self._topics) >= self._max_topics:
                 raise RealtimeError("topic cap reached")
             sub = Subscription(self, topic, self._max_queue,
-                               owner_key=owner, transform=transform)
+                               owner_key=owner, transform=transform,
+                               session_key=session_key)
             self._topics.setdefault(topic, set()).add(sub)
             self._subscriber_count += 1
             if owner is not None:
@@ -491,6 +557,44 @@ class EventBus:
         for sub in targets:
             sub.close(reason=reason)
         return len(targets)
+
+    def _close_matching(self, predicate, reason: str) -> int:
+        with self._lock:
+            targets = [sub for subs in self._topics.values()
+                       for sub in subs if predicate(sub)]
+        for sub in targets:
+            sub.close(reason=reason)
+        return len(targets)
+
+    def close_owner(self, owner_key: str,
+                    reason: str = "session-evicted") -> int:
+        """Audit18 auth L3: close every subscription of one owner.
+
+        Called by the HTTP layer when that user's sessions are
+        evicted wholesale (logout-all, password change, MFA
+        confirm/disable/regenerate, admin MFA reset, deactivation),
+        inside the same write lock as the revocation + subscribe
+        revalidation, so an evicted stream receives no post-eviction
+        row instead of streaming until the periodic reauthorization.
+        An ill-typed key closes nothing (never every stream)."""
+        if not isinstance(owner_key, str) or not owner_key:
+            return 0
+        return self._close_matching(
+            lambda sub: sub.owner_key == owner_key, reason)
+
+    def close_session_key(self, session_key: str,
+                          reason: str = "session-evicted") -> int:
+        """Audit18 auth L3: close one session's subscriptions (single
+        logout); the owner's other live sessions keep streaming."""
+        if not isinstance(session_key, str) or not session_key:
+            return 0
+        return self._close_matching(
+            lambda sub: sub.session_key == session_key, reason)
+
+    def close_all(self, reason: str = "session-evicted") -> int:
+        """Audit18 auth L3: close every subscription (restore-upload
+        revokes every restored session)."""
+        return self._close_matching(lambda sub: True, reason)
 
     def _remove(self, sub: Subscription) -> None:
         with self._lock:
@@ -544,6 +648,9 @@ class EventBus:
                 or not _EVENT_TYPE_RE.match(event_type):
             raise RealtimeError(
                 f"invalid event_type {_short_repr(event_type)}")
+        if _payload_expansion_exceeds(
+                data, self._max_payload_bytes):
+            raise RealtimeError("payload exceeds size cap")
         try:
             encoded = json.dumps(data, ensure_ascii=False,
                                  allow_nan=False)

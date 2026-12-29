@@ -156,9 +156,12 @@ def main() -> int:
             assert s == 200, (s, p)
             secret = p["data"]["secret"]
             code = totp_at(decode_secret_b32(secret), time.time())
-            s, _, p = c.req("POST", "/api/v1/auth/mfa/confirm",
+            s, h, p = c.req("POST", "/api/v1/auth/mfa/confirm",
                             {"code": code, "password": PASSWORD})
             assert s == 200 and len(p["data"]["recovery_codes"]) == 10, (s, p)
+            # Audit18 auth L2: confirm rotates the acting session;
+            # adopt the fresh cookie like the dashboard does.
+            c.adopt(h, p)
             state["recovery"] = p["data"]["recovery_codes"]
             s, _, p = c.req("POST", "/api/v1/auth/logout", {})
             assert s == 200, (s, p)

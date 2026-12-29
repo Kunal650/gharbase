@@ -73,6 +73,17 @@ class ProxyConfigError(ValueError):
     """Trusted-proxy settings are unsafe/incomplete. Refuse to start."""
 
 
+def _short_host(value) -> str:
+    """Bounded encodable echo for refusal messages (fuzz round 29:
+    a 100k-char or surrogate host made the refusal itself huge /
+    unencodable, and an evil str subclass crashed repr())."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = "<unprintable>"
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 def _normalise_hostname(name: str) -> str | None:
     """Lowercase + IDNA-normalise a hostname, or None if invalid."""
     if not isinstance(name, str):  # fuzz round 12: never AttributeError
@@ -123,27 +134,32 @@ def normalise_allowed_hosts(hosts) -> tuple[str, ...]:
         # silently coerced entries (None -> host "none"); refuse typed.
         raise ProxyConfigError(
             "Allowed hosts galat hai / invalid allowed hosts")
+    if len(hosts) > 1000:
+        # Fuzz round 29: an absurd allowlist (100k entries) made
+        # startup validation crawl; no operator names 1000 hosts.
+        raise ProxyConfigError(
+            "Allowed hosts galat hai / invalid allowed hosts")
     result: list[str] = []
     for raw in hosts:
         if not isinstance(raw, str):
             raise ProxyConfigError(
-                f"Allowed host galat hai / invalid allowed host: {raw!r}")
+                f"Allowed host galat hai / invalid allowed host: {_short_host(raw)}")
         entry = raw.strip()
         if not entry:
             continue
         if any(ch in entry for ch in "/*@?#\\ \t"):
             raise ProxyConfigError(
-                f"Allowed host galat hai / invalid allowed host: {raw!r} "
+                f"Allowed host galat hai / invalid allowed host: {_short_host(raw)} "
                 "(sirf domain naam do, jaise meri-dukaan.example.com; "
                 "wildcard/scheme/path mana hai)")
         hostname, port = split_host_port(entry)
         normalised = _normalise_hostname(hostname) if hostname else None
         if normalised is None:
             raise ProxyConfigError(
-                f"Allowed host galat hai / invalid allowed host: {raw!r}")
+                f"Allowed host galat hai / invalid allowed host: {_short_host(raw)}")
         if port is not None and not (0 < port <= 65535):
             raise ProxyConfigError(
-                f"Allowed host ka port galat hai / invalid port: {raw!r}")
+                f"Allowed host ka port galat hai / invalid port: {_short_host(raw)}")
         # Audit5 L4: IPv6 entries stay bracketed even without a port,
         # else split_host_port refuses the stored entry as malformed
         # and the exact host never matches (fail-closed config trap).

@@ -390,7 +390,10 @@ class RateLimiter:
         """
         if not buckets:
             raise ValueError("check_many needs at least one bucket")
-        now = self._now()
+        # Audit18 auth L5: `now` is taken inside the lock after
+        # BEGIN IMMEDIATE below -- a queued check must judge its
+        # windows and stamp its event on fresh time, not on time
+        # from before the queue.
         # Audit12 L10 bundle: ill-typed buckets/rules refuse typed
         # instead of AttributeError/TypeError mid-transaction.
         prepared = []
@@ -413,6 +416,7 @@ class RateLimiter:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
             try:
+                now = self._now()  # Audit18 auth L5 (see above)
                 # Audit6 L9: record the longest window in use so
                 # prune() never resets a custom long-window rule.
                 cur.execute(
@@ -477,9 +481,9 @@ class RateLimiter:
         """What ``hit`` would decide right now, without consuming a slot."""
         if not isinstance(rule, Rule):
             raise ValueError("bucket rule must be a Rule")
-        now = self._now()
         bucket_hash = _hash_key(key)
         with self._lock:
+            now = self._now()  # Audit18 auth L5: fresh inside lock
             count, oldest = self._conn.execute(
                 "SELECT COUNT(*), MIN(ts) FROM rate_events"
                 " WHERE bucket_hash = ? AND ts > ?",

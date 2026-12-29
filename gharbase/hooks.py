@@ -425,7 +425,13 @@ class HookRegistry:
 
     def flush(self, timeout: float = 10.0) -> bool:
         """Wait until queued hooks finish (tests/shutdown). True if
-        drained within timeout. Never called on the request path."""
+        drained within timeout. Never called on the request path.
+
+        Audit18 platform L8: timed-out zombie threads are waited
+        for too -- flush() used to return True while a zombie
+        hook was still running, so shutdown/test code trusting
+        it lost the side effect silently. False while any zombie
+        is alive at the deadline."""
         # Audit8 L4: flush(NaN) never returned (deadline arithmetic
         # with NaN); inf/negative/non-number likewise refuse cleanly.
         if isinstance(timeout, bool) \
@@ -439,7 +445,24 @@ class HookRegistry:
                 if remaining <= 0:
                     return False
                 self._flush_cond.wait(remaining)
-            return True
+        # L8: join zombies within the same deadline.
+        while True:
+            with self._lock:
+                self._zombies = {t for t in self._zombies
+                                 if t.is_alive()}
+                zombies = list(self._zombies)
+            if not zombies:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            for thread in zombies:
+                if thread is threading.current_thread():
+                    return False  # cannot join ourselves
+                thread.join(min(remaining, 0.05))
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
 
     @staticmethod
     def _bounded_row_estimate(row: dict) -> bool:

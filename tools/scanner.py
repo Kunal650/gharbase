@@ -36,7 +36,8 @@ Exemptions (Task 26, audit H3 + M1 — narrowed, fail-closed):
     (ledger.py `_scan_entry`): text inside an entry can never exempt the
     entry, or any field of it.
   * The fixture allowlist below is exact-value only and applies solely to
-    email-address / india-mobile / credential-assignment. It can never
+    email-address / india-mobile / credential-assignment /
+    credential-code-assignment (Audit18 L5, one exact fake code). It can never
     hide a real key shape (private-key, AWS/GitHub/OpenAI/... tokens, JWT,
     bearer, connection strings, cards, PAN/Aadhaar/UPI, high-entropy):
     `_is_allowlisted` returns False for every other pattern by construction.
@@ -108,11 +109,17 @@ ALLOWED_EMAIL_DOMAINS = ("example.invalid", "example.com", "example.org",
 _RESERVED_EMAIL_SUFFIXES = (".invalid", ".example", ".test", ".localhost")
 
 # Exact-value fixture allowlist (audit M1). Narrow by design:
-#   - only the three patterns below are allowlistable, ever;
+#   - only the patterns below are allowlistable, ever;
 #   - only the exact values listed, each with its recorded reason;
 #   - adding a value here is a boss-reviewed code change, not a data edit.
 # Key/token shapes are NOT allowlistable: no entry here can hide one.
 _FIXTURE_ALLOWLIST: dict[str, dict[str, str]] = {
+    # Audit18 platform L5: the SDK MFA-login fixtures all use
+    # this exact fake code; any other code value still blocks,
+    # and board.py (no allowlist) blocks it in a ledger entry.
+    "credential-code-assignment": {
+        "123456": "fixture",  # sdk MFA login fixtures
+    },
     "india-mobile": {
         "9876543210": "common-password deny-list entry, wave2/task11-auth/auth.py",
         "9000000001": "fake customer phone fixture, wave2/task12-db-api tests",
@@ -292,7 +299,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # and Square access token shapes. Mirror in gharbase/board.py
     # -- keep patterns identical, prefilters at same position.
     ("yaml-block-scalar-secret",
-     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
+     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
     ("basic-auth-credential",
      re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")),
     ("airtable-token",
@@ -352,27 +359,27 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # Mirror in gharbase/board.py -- keep patterns identical.
     ("credential-assignment",
      re.compile(
-                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b"
                 r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]?\s*(?::=|=>)\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
                 r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
                 r"(?:[_-][A-Z0-9]+)*[:=])"
                 r"(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
                 r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                 r"\s*[^\s<]{8,}\s*</\1\s*>"
-                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
                 r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))")),
+                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
     # hash and stays exempt, but hex assigned to a credential name is a key.
     ("labelled-hex-secret",
@@ -403,6 +410,50 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # by the email pattern; @mentions have no local part and don't match.
     ("upi-id", re.compile(r"(?<![A-Za-z0-9._\-/])[A-Za-z0-9.\-_]{2,}@[A-Za-z]{2,}\b"
                           r"(?!\.[A-Za-z])")),
+    # Audit18 platform L5: current provider shapes + webhook
+    # URLs that passed bare, and short credential-code
+    # assignments (the core-name arms above require 8+ chars, so
+    # a quoted 6-digit otp/verification code slipped). Mirrored
+    # in board.py at the same index, prefilters inserted at the
+    # same position (board fixture-shape indexes moved +10).
+    # Lengths are realistic token bodies with slack below.
+    ("linear-api-key",
+     re.compile(r"\blin_api_[A-Za-z0-9]{32,}\b")),
+    ("notion-token",
+     re.compile(r"\bntn_[A-Za-z0-9]{40,}\b"
+                r"|\bsecret_[A-Za-z0-9]{40,}\b")),
+    ("figma-token",
+     re.compile(r"\bfigd_[A-Za-z0-9_\-]{32,}\b")),
+    ("postman-api-key",
+     re.compile(r"\bPMAK-[A-Za-z0-9]{20,}-[A-Za-z0-9]{30,}\b")),
+    ("slack-app-token",
+     re.compile(r"\bxapp-[A-Za-z0-9\-]{20,}\b")),
+    ("slack-webhook-url",
+     re.compile(r"https://hooks\.slack\.com/services/"
+                r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b")),
+    ("discord-webhook-url",
+     re.compile(r"https://(?:canary\.|ptb\.)?discord(?:app)?"
+                r"\.com/api/webhooks/\d{17,20}/"
+                r"[A-Za-z0-9_\-]{50,}\b")),
+    ("gitlab-runner-token",
+     re.compile(r"\b(?:glrt|gldt)-[A-Za-z0-9_\-]{20,}\b")),
+    ("credential-code-assignment",
+     re.compile(r"(?i)\b(?:verification|reset|otp|totp|"
+                r"authenticator|confirmation|security|login|"
+                r"access|backup|invite|one[_-]?time|mfa|2fa)"
+                r"[_-]?code\b['\"`]?\s*[:=]\s*"
+                r"(?:['\"]\d{4,10}['\"]|\d{4,10}\b"
+                r"|['\"][A-Za-z0-9]{6,}['\"])")),
+    # Cookie/Set-Cookie header carrying a session value. Not a
+    # core assignment name: session_cookie: "gb_session" (the
+    # cookie NAME in SDK code) is not a credential. Value floor
+    # 16 keeps short fixture values clean; a real session id is
+    # far longer (recorded trade-off).
+    ("cookie-header",
+     re.compile(r"(?i)\b(?:set-)?cookie\s*:\s*"
+                r"[A-Za-z0-9_-]+=[A-Za-z0-9._~+/=-]{16,}"
+                r"|['\"](?:set-)?cookie['\"]\s*:\s*['\"]"
+                r"[A-Za-z0-9_-]+=[A-Za-z0-9._~+/=-]{16,}")),
 ]
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
@@ -496,7 +547,8 @@ def _is_allowlisted(pattern: str, matched: str) -> bool:
         if len(digits) == 11 and digits.startswith("0"):
             digits = digits[1:]
         return digits in allowed
-    if pattern == "credential-assignment":
+    if pattern in ("credential-assignment",
+                   "credential-code-assignment"):
         m = re.search(r"['\"]([^'\"]*)['\"]\s*$", matched)
         return bool(m) and m.group(1) in allowed
     return matched in allowed

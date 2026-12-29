@@ -774,7 +774,9 @@ class EmailOtpService:
         if purpose not in PURPOSES:
             raise EmailError(f"OTP purpose sahi nahi hai: {purpose}")
         email = _normalize_email(email)
-        now = self._clock()
+        # Audit18 auth L5: `now` is taken inside the reservation
+        # lock below, not here -- a queued issue must judge its
+        # budget window and stamp created/expires on fresh time.
         # Audit3 L9: plus-tags fold into one rate bucket (the code
         # itself is still bound to the full address), and a missing
         # IP shares ONE bucket instead of no IP cap at all -- callers
@@ -822,6 +824,7 @@ class EmailOtpService:
             # cross-instance transaction, not per-instance only.
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                now = self._clock()  # Audit18 auth L5 (see above)
                 self._conn.execute(
                     "DELETE FROM otp_codes WHERE pending=1 AND created_at<?",
                     (now - 120,))
@@ -855,10 +858,12 @@ class EmailOtpService:
             # Audit3 L8: one failure event (purpose+transport only).
             self._audit("otp.issued", "failure", purpose)
             raise
-        commit_now = self._clock()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # Audit18 auth L5: commit-time expiry judged after
+                # the lock/BEGIN queue, not before it.
+                commit_now = self._clock()
                 # Audit17 auth L4: commit-order guard. If a NEWER
                 # reservation (higher row id -- ids are allocated in
                 # reservation order while our pending row exists) has
@@ -936,12 +941,19 @@ class EmailOtpService:
         except EmailError:
             return False
         code = code.strip()
-        now = self._clock()
         with self._lock:
             # Audit5 M3: BEGIN IMMEDIATE serialises read-check-write
             # across instances; the CAS updates below are the second
             # line of defence. Exactly one verify can succeed.
             self._conn.execute("BEGIN IMMEDIATE")
+            # Audit18 auth L5: expiry judged on time taken after
+            # the lock/BEGIN queue -- a verify queued past the
+            # code's TTL refuses instead of consuming it.
+            try:
+                now = self._clock()
+            except BaseException:
+                self._conn.rollback()
+                raise
             row = self._conn.execute(
                 "SELECT * FROM otp_codes WHERE purpose=? AND email=? "
                 "AND used_at IS NULL AND pending=0 ORDER BY id DESC LIMIT 1",
@@ -957,8 +969,8 @@ class EmailOtpService:
                 cursor = self._conn.execute(
                     "UPDATE otp_codes SET used_at=? WHERE id=? "
                     "AND used_at IS NULL AND pending=0 "
-                    "AND attempts<?",
-                    (now, row["id"], self.otp_max_attempts))
+                    "AND attempts<? AND expires_at>=?",
+                    (now, row["id"], self.otp_max_attempts, now))
                 ok = cursor.rowcount == 1
             else:
                 self._conn.execute(

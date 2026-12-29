@@ -18,8 +18,12 @@ table in jobs.py), so a restart loses nothing:
   next tick retries. The run is delayed, never silently dropped.
 - ensure_interval()/ensure_daily() are the startup path: declare the
   schedule on every boot; if it already exists with the same
-  definition, its persisted next_run/last_fired/enabled are kept
-  untouched (no reset, no duplicate). A different definition under
+  definition, its persisted next_run/last_fired are kept
+  untouched (no reset, no duplicate) and a disabled row is
+  re-enabled (Audit18 platform L7: ensure_* declares a system
+  schedule that must run; a restored/poisoned jobs.db with it
+  disabled silently stopped cleanup/prune/drain forever). A
+  different definition under
   the same name raises instead of silently changing behaviour;
   use remove_schedule() + add_* to change a schedule deliberately.
 
@@ -242,7 +246,14 @@ class PersistentScheduler:
                         "different definition; remove_schedule() it "
                         "first to change it deliberately"
                     )
-                return False  # keep persisted next_run/last_fired/enabled
+                # Audit18 platform L7: re-enable a disabled (or
+                # poisoned non-1 enabled) system schedule; the
+                # persisted next_run/last_fired stay untouched.
+                if existing["enabled"] != 1:
+                    queue._conn.execute(
+                        "UPDATE schedules SET enabled=1 WHERE name=?",
+                        (name,))
+                return False  # existed already (state repaired)
             count = queue._conn.execute(
                 "SELECT COUNT(*) FROM schedules").fetchone()[0]
             if count >= self._max:
@@ -280,7 +291,8 @@ class PersistentScheduler:
         payload: Optional[dict] = None, *, start_at: Optional[datetime] = None,
     ) -> bool:
         """Startup-safe add_interval: True if created, False if an
-        identical schedule already existed (state preserved)."""
+        identical schedule already existed (next_run preserved;
+        a disabled row is re-enabled, Audit18 L7)."""
         # Audit6 L13: type-check before comparing -- "60" raised a
         # raw TypeError instead of SchedulerError. Bool refused too.
         if isinstance(interval_seconds, bool) or not isinstance(
@@ -316,7 +328,8 @@ class PersistentScheduler:
         payload: Optional[dict] = None,
     ) -> bool:
         """Startup-safe add_daily: True if created, False if an
-        identical schedule already existed (state preserved)."""
+        identical schedule already existed (next_run preserved;
+        a disabled row is re-enabled, Audit18 L7)."""
         # Audit8 L8: non-str daily_at was a raw TypeError.
         if not isinstance(daily_at, str) or not _DAILY_RE.match(daily_at):
             raise SchedulerError("daily_at must be 'HH:MM' 24h")

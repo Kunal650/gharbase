@@ -258,31 +258,34 @@ class TestFieldValidation(BooksCase):
 
 class TestWeeklyReport(BooksCase):
     def synthetic(self):
+        # Merge v65: Audit18 platform L10 made open-books dates
+        # monotonic, and the opening entry is dated 2026-12-27,
+        # so this fixture now lives in W53 (from 2026-12-28) with
+        # every books entry chronological after the opening.
         ledger = make_ledger([
-            # Audit14 L3: ledger dates never regress, so the
-            # previous-week task is appended first, chronologically.
-            assigned(5, day="2026-12-14", brief="Earlier thing"),
-            task_entry(5, "PASS", day="2026-12-14",  # previous week
+            assigned(5, day="2026-12-21", brief="Earlier thing"),
+            task_entry(5, "PASS", day="2026-12-21",  # previous week
                        artifact="wave1/t5.md"),
-            assigned(1, brief="Build thing"),
-            task_entry(1, "PASS", artifact="wave1/task01.md"),
-            assigned(2, day="2026-12-23", brief="Second thing"),
-            task_entry(2, "PASS", day="2026-12-23", artifact="wave1/t2.md"),
-            assigned(3, day="2026-12-24", brief="Third thing"),
-            task_entry(3, "REWORK", day="2026-12-24",
+            assigned(1, day="2026-12-29", brief="Build thing"),
+            task_entry(1, "PASS", day="2026-12-29",
+                       artifact="wave1/task01.md"),
+            assigned(2, day="2026-12-30", brief="Second thing"),
+            task_entry(2, "PASS", day="2026-12-30", artifact="wave1/t2.md"),
+            assigned(3, day="2026-12-31", brief="Third thing"),
+            task_entry(3, "REWORK", day="2026-12-31",
                        reason="Tests missing for edge case"),
-            assigned(4, day="2026-12-24", brief="Fourth thing"),
-            task_entry(4, "REJECT", day="2026-12-24",
+            assigned(4, day="2026-12-31", brief="Fourth thing"),
+            task_entry(4, "REJECT", day="2026-12-31",
                        reason="Padded micro-task, no real outcome"),
-            assigned(6, day="2026-12-26", wave=2, brief="Next thing"),
+            assigned(6, day="2027-01-02", wave=2, brief="Next thing"),
         ])
-        self.append(date="2026-12-23")  # in week: revenue ₹2,999
-        self.append(date="2026-12-14", counterparty="Customer #2",
+        self.append(date="2026-12-27", counterparty="Customer #2",
                     amount_paise=100000, note="Earlier week sale")
-        self.append(date="2026-12-24", type="cost", amount_paise=49900,
+        self.append(date="2026-12-30")  # in week: revenue ₹2,999
+        self.append(date="2026-12-31", type="cost", amount_paise=49900,
                     category="hosting", counterparty="Example Hosting Co",
                     note="VPS", approved_by="Kunal")
-        self.append(date="2026-12-25", type="user", amount_paise=0,
+        self.append(date="2027-01-01", type="user", amount_paise=0,
                     category="users", counterparty="User #1",
                     note="Evidence on file")
         return ledger, self.entries()
@@ -290,8 +293,8 @@ class TestWeeklyReport(BooksCase):
     def test_report_numbers_match_inputs(self):
         ledger, books = self.synthetic()
         report = weekly_report.generate_report(
-            ledger, books, date(2026, 12, 21))
-        self.assertIn("2026-W52", report)
+            ledger, books, date(2026, 12, 28))
+        self.assertIn("2026-W53", report)
         # Standing: 3 passed (incl. previous week) of 10,000.
         self.assertIn("3 / 10,000 tasks passed", report)
         self.assertIn("1 users", report)
@@ -311,13 +314,13 @@ class TestWeeklyReport(BooksCase):
 
     def test_report_is_deterministic(self):
         ledger, books = self.synthetic()
-        a = weekly_report.generate_report(ledger, books, date(2026, 12, 21))
-        b = weekly_report.generate_report(ledger, books, date(2026, 12, 21))
+        a = weekly_report.generate_report(ledger, books, date(2026, 12, 28))
+        b = weekly_report.generate_report(ledger, books, date(2026, 12, 28))
         self.assertEqual(a, b)
 
     def test_zero_state_report_is_honest(self):
         books = self.entries()  # opening only
-        report = weekly_report.generate_report([], books, date(2026, 12, 21))
+        report = weekly_report.generate_report([], books, date(2026, 12, 28))
         self.assertIn("0 / 10,000 tasks passed (0%) · 0 users · "
                       "Revenue ₹0 · Cost ₹0", report)
         self.assertIn("+0 PASS · 0 REWORK · 0 REJECT", report)

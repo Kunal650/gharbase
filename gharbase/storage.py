@@ -419,11 +419,98 @@ _DATA_HTML_SCHEME = (_scheme_pattern("data") + r"[\t\r\n]*:"
 # below accepts the whole C0-or-space range either way. The
 # anchors (href=, ](, [ref]:, <) keep prose mentions allowed.
 _URL_LEAD = r"[\x00-\x20]*"
+# Audit18 data-L1: the URL-bearing attribute vocabulary was only
+# href/src/action/formaction/xlink:href, so legacy background= /
+# dynsrc= / lowsrc=, srcset=, poster=, cite= and kin carrying a
+# javascript:/vbscript:/data:text/html target stored as text.
+# Every attribute a browser (incl. legacy engines) resolves as a
+# URL is judged by the same scheme rule; an https/relative/data:
+# image target on any of them stays allowed. ``data``/``code``/
+# ``classid`` etc. sit on already-refused object/applet tags, but
+# the attribute alone is refused fail-closed wherever it appears.
+_ACTIVE_URL_ATTRS = (
+    r"(?:href|src|action|formaction|xlink:href|background|dynsrc"
+    r"|lowsrc|srcset|imagesrcset|poster|cite|longdesc|manifest"
+    r"|data|code|codebase|archive|classid|profile)")
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
-    r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?"
+    r"\b" + _ACTIVE_URL_ATTRS + r"\s*=\s*[\"']?"
     + _URL_LEAD + _JS_SCHEME + r"\s*:"
-    r"|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?"
-    + _URL_LEAD + _DATA_HTML_SCHEME)
+    r"|\b" + _ACTIVE_URL_ATTRS + r"\s*=\s*[\"']?"
+    + _URL_LEAD + _DATA_HTML_SCHEME, re.IGNORECASE)
+# Audit18 data-L1 (cont.): a srcset value is a candidate LIST --
+# the scheme rule above only judges the first candidate, so
+# srcset="a.png 1x, javascript:..." stored. Every comma-split
+# candidate's URL token is judged. Likewise an inline style=
+# value: url(javascript:...) / url(data:text/html...) and the
+# legacy-IE expression(...) script form refuse, while ordinary
+# style="color:..." and url(https://...)/url(data:image/...)
+# stay allowed. CSS comments and backslash escapes inside the
+# style value are normalised before judging (url(\6aavascript:)
+# is the same target to a CSS parser).
+_SRCSET_ATTR_RE = re.compile(
+    r"\b(?:srcset|imagesrcset)\s*=\s*"
+    r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]*))", re.IGNORECASE)
+_STYLE_ATTR_RE = re.compile(
+    r"\bstyle\s*=\s*"
+    r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]*))", re.IGNORECASE)
+_STYLE_URL_ACTIVE_RE = re.compile(
+    r"url\s*\(\s*[\"']?" + _URL_LEAD + _JS_SCHEME + r"\s*:"
+    r"|url\s*\(\s*[\"']?" + _URL_LEAD + _DATA_HTML_SCHEME,
+    re.IGNORECASE)
+_STYLE_EXPRESSION_RE = re.compile(r"expression\s*\(", re.IGNORECASE)
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_ESCAPE_RE = re.compile(
+    r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?|\\(.)", re.DOTALL)
+
+
+def _css_unescape_for_scan(value: str) -> str:
+    """Decode CSS backslash escapes for the style scan only."""
+    def repl(match):
+        if match.group(1) is not None:
+            code = int(match.group(1), 16)
+            if code == 0 or code > 0x10FFFF \
+                    or 0xD800 <= code <= 0xDFFF:
+                return "\ufffd"
+            return chr(code)
+        char = match.group(2)
+        return " " if char in "\r\n\f" else char
+    return _CSS_ESCAPE_RE.sub(repl, value)
+
+
+def _style_value_has_active(value: str) -> bool:
+    """Active url()/expression() inside one style= value."""
+    if not isinstance(value, str):
+        return True  # fail closed, as the other scan judges
+    cleaned = _css_unescape_for_scan(
+        _CSS_COMMENT_RE.sub("", value)).casefold()
+    return bool(_STYLE_EXPRESSION_RE.search(cleaned)
+                or _STYLE_URL_ACTIVE_RE.search(cleaned))
+
+
+def _srcset_value_has_active(value: str) -> bool:
+    """Any srcset candidate carrying an active scheme."""
+    if not isinstance(value, str):
+        return True  # fail closed
+    for candidate in value.split(","):
+        token = candidate.strip().split()
+        if token and _active_url_scheme(
+                token[0].strip("\"'")):
+            return True
+    return False
+
+
+def _tag_style_srcset_has_active(compact: str) -> bool:
+    """style=/srcset= active shapes in one compacted tag."""
+    for match in _STYLE_ATTR_RE.finditer(compact):
+        value = next(g for g in match.groups() if g is not None)
+        if _style_value_has_active(value):
+            return True
+    for match in _SRCSET_ATTR_RE.finditer(compact):
+        value = next(g for g in match.groups() if g is not None)
+        if _srcset_value_has_active(value):
+            return True
+    return False
+
 _ACTIVE_MD_LINK_RE = re.compile(
     r"\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _JS_SCHEME + r"\s*:"
     r"|\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _DATA_HTML_SCHEME
@@ -727,6 +814,29 @@ _FORMULA_ACTIVE_FN_RE = re.compile(
 # \[[^\]]+\.(?:xlsx|...)\] regex -- that pattern retries from
 # every "[" and scans to end-of-content looking for "]", so a
 # 60k-"[" formula (522-byte .xlsx) took 7.6 s to validate.
+# Audit18 data-L2 (adjacent): an Excel HYPERLINK formula is
+# click-only for https (Audit14/16 decision), but a literal
+# javascript:/vbscript:/data:text/html first argument -- incl.
+# &-concatenated literals -- runs on that click, the Word-field
+# shape in spreadsheet form. A cell-reference target cannot be
+# judged statically and stays allowed.
+_FORMULA_HYPERLINK_RE = re.compile(
+    r'\bHYPERLINK\s*\(\s*((?:"(?:[^"]|"")*"\s*(?:&\s*)?)+)',
+    re.IGNORECASE)
+_FORMULA_STRING_RE = re.compile(r'"((?:[^"]|"")*)"')
+
+
+def _formula_hyperlink_has_active(text: str) -> bool:
+    for match in _FORMULA_HYPERLINK_RE.finditer(text):
+        target = "".join(
+            literal.replace('""', '"')
+            for literal in _FORMULA_STRING_RE.findall(
+                match.group(1)))
+        if _active_url_scheme(target):
+            return True
+    return False
+
+
 _FORMULA_EXTERNAL_BOOK_EXTS = (
     ".xlsx", ".xlsm", ".xlsb", ".xls", ".csv", ".ods")
 # Audit14 data-M2: what may sit between an external-book bracket
@@ -1309,16 +1419,30 @@ def _char_ref_code(match) -> int | None:
     (&#999...;) raised raw ValueError from int()'s digit limit
     inside the upload scan; leading zeros are stripped and any
     overlong digit run is out of range without converting it."""
-    if match.group(1):
-        digits = match.group(1).lstrip("0")
-        if len(digits) > 6:
+    # Fuzz round 29: an absurd match object (None/int/evil group)
+    # crashed raw AttributeError; not a char ref, so no code point.
+    try:
+        hex_digits, dec_digits = match.group(1), match.group(2)
+    except Exception:
+        return None
+    if not isinstance(hex_digits, (str, type(None))) or \
+            not isinstance(dec_digits, (str, type(None))):
+        return None
+    try:
+        if hex_digits:
+            digits = hex_digits.lstrip("0")
+            if len(digits) > 6:
+                return None
+            code = int(digits or "0", 16)
+        elif dec_digits:
+            digits = dec_digits.lstrip("0")
+            if len(digits) > 7:
+                return None
+            code = int(digits or "0", 10)
+        else:
             return None
-        code = int(digits or "0", 16)
-    else:
-        digits = match.group(2).lstrip("0")
-        if len(digits) > 7:
-            return None
-        code = int(digits or "0", 10)
+    except ValueError:
+        return None
     if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
         return None
     return code
@@ -1408,6 +1532,10 @@ def _strip_url_controls(value: str) -> str:
     # Fuzz round 22: non-text crashed replace() raw.
     if not isinstance(value, str):
         return ""
+    # Fuzz round 29: lone surrogates passed through unencodable;
+    # replace them (scan text only, never stored). No length cap:
+    # the active scan must see the whole tag.
+    value = value.encode("utf-8", errors="replace").decode("utf-8")
     return value.replace("\t", "").replace("\r", "") \
         .replace("\n", "")
 
@@ -1469,16 +1597,24 @@ def _text_has_active(window: str) -> bool:
         # and run the scheme. Generic on* handlers (marquee
         # onstart/onfinish/onbounce included) are judged below
         # on the decoded tag.
-        tag = _html_decode_for_scan(raw_tag) \
+        # Audit18 data-L1: lower the decoded tag -- an entity
+        # spelling of an uppercase letter (&#74;avascript:,
+        # on&#67;lick=) decodes past the window lowercasing and
+        # past every lowercase scheme/handler pattern.
+        tag = _html_decode_for_scan(raw_tag).lower() \
             if "&" in raw_tag else raw_tag
         compact = _strip_url_controls(tag)
         # Fast path: no handler name or active scheme substring
         # in the decoded, compacted tag means it cannot match
-        # either rule.
+        # either rule. Audit18 data-L1: style=/srcset= tags are
+        # judged regardless -- a CSS-escaped scheme
+        # (url(\6aavascript:...)) carries no scheme substring.
         if "on" in compact or "javascript" in compact \
                 or "vbscript" in compact or "data" in compact \
-                or "ping" in compact:
-            if _ACTIVE_ATTR_SCHEME_RE.search(compact):
+                or "ping" in compact or "style" in compact \
+                or "srcset" in compact:
+            if _ACTIVE_ATTR_SCHEME_RE.search(compact) \
+                    or _tag_style_srcset_has_active(compact):
                 return True
             # Event handlers count only outside quoted attribute
             # values: alt="onerror=x" is a caption, not a handler.
@@ -1494,6 +1630,39 @@ def _text_has_active(window: str) -> bool:
             pos = match.start() + 1
 
 
+_FIELD_TOKEN_RE = re.compile(r'''"([^"]*)"|'([^']*)'|(\S+)''')
+
+
+def _hyperlink_field_has_active(rest: str) -> bool:
+    """HYPERLINK field target scheme (Audit18 data-L2).
+
+    The target is the first positional token; switch arguments
+    (bookmark/tooltip/frame switch args) are not targets, so
+    a bookmark jump and a tooltip mentioning a scheme stay
+    allowed, while the positional target is judged by the
+    active-scheme rule however it is quoted."""
+    if not isinstance(rest, str):
+        return True  # fail closed
+    tokens = []
+    for match in _FIELD_TOKEN_RE.finditer(rest):
+        tokens.append(next(
+            g for g in match.groups() if g is not None))
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if len(token) >= 2 and token[0] == "\\" \
+                and token[1].isalpha():
+            # Switch: l/o/t consume one argument token, unless
+            # the argument is attached (\\o"tip").
+            if token[1].casefold() in "lot" and len(token) == 2:
+                index += 2
+            else:
+                index += 1
+            continue
+        return _active_url_scheme(token)
+    return False
+
+
 def _field_instruction_has_active(instruction: str) -> bool:
     """One Word field instruction (Audit11 data-L3): DDE/DDEAUTO
     fields always; INCLUDETEXT/INCLUDEPICTURE/LINK/IMPORT/RD/
@@ -1505,9 +1674,15 @@ def _field_instruction_has_active(instruction: str) -> bool:
     MACROBUTTON (runs a named macro on double-click) and PRINT
     (PostScript to the printer) are active by definition, with
     no local-only shape, so they refuse always like DDE. The
-    remaining field codes (PAGE/TOC/REF/HYPERLINK click-only/
-    ASK/FILLIN/GOTOBUTTON/AUTOTEXT/eq/form fields...) fetch
-    nothing and run nothing."""
+    remaining field codes (PAGE/TOC/REF/ASK/FILLIN/GOTOBUTTON/
+    AUTOTEXT/eq/form fields...) fetch nothing and run nothing.
+    Audit18 data-L2: a HYPERLINK field is click-only for an
+    ordinary https/mailto/bookmark target, but a
+    javascript:/vbscript:/data:text/html target runs on that
+    click -- the same scheme rule the external hyperlink
+    relationship scan already applies. MACROBUTTON and the
+    external-rel scheme check landed with Audit17; pinned by
+    the Task 475 tests."""
     if not isinstance(instruction, str):
         return True  # fuzz round 16: fail closed
     text = _xml_unescape_value(instruction).strip()
@@ -1517,6 +1692,8 @@ def _field_instruction_has_active(instruction: str) -> bool:
     if first and first.group(1).upper() in (
             "DATABASE", "MACROBUTTON", "PRINT"):
         return True
+    if first and first.group(1).upper() == "HYPERLINK":
+        return _hyperlink_field_has_active(text[first.end():])
     if first and first.group(1).upper() in (
             "INCLUDETEXT", "INCLUDEPICTURE", "LINK", "IMPORT",
             "RD", "SUBDOCUMENT"):
@@ -1557,11 +1734,13 @@ def _formula_has_active(content: str) -> bool:
                     "image", "stockhistory", "translate",
                     "detectlanguage", "importdata", "importxml",
                     "importhtml", "importfeed", "importrange",
-                    "googlefinance")):
+                    "googlefinance", "hyperlink")):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):
         text = text[1:]
+    if _formula_hyperlink_has_active(text):
+        return True
     no_strings = re.sub(r'"(?:[^"]|"")*"', '""', text)
     if _FORMULA_ACTIVE_FN_RE.search(no_strings):
         return True
@@ -3293,10 +3472,13 @@ class UploadJail:
     # One character class (not an alternation) so a long junk
     # run is consumed at C speed: FORMULA_LEAD_JUNK minus the
     # tab, with \s spelled out (\s itself would re-add \t).
+    # Audit18 data-L3: U+034F/U+061C/U+180E/tag chars included,
+    # matching FORMULA_LEAD_JUNK (csv_import) exactly.
     _SCAN_LEAD_JUNK = (
-        r"[ \x00-\x08\x0a-\x1f\x7f-\x9f\xa0\u00ad\u1680"
-        r"\u2000-\u200f\u2028\u2029\u202a-\u202e\u202f\u205f"
-        r"\u2060-\u2064\u2066-\u2069\u3000\ufeff]")
+        r"[ \x00-\x08\x0a-\x1f\x7f-\x9f\xa0\u00ad\u034f\u061c"
+        r"\u1680\u180e\u2000-\u200f\u2028\u2029\u202a-\u202e"
+        r"\u202f\u205f\u2060-\u2064\u2066-\u2069\u3000\ufeff"
+        r"\U000e0001\U000e0020-\U000e007f]")
     _CSV_FORMULA_PATTERN = (
         r"(?:^|[,;\t|])[\"']?" + _SCAN_LEAD_JUNK + r"*+[\"']?"
         r"([=@|]|[+-][^,;\t|\"\r\n]*)")

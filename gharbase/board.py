@@ -274,7 +274,7 @@ _SECRET_SHAPES = [
     # Audit15 platform L2: mirror scanner YAML block-scalar,
     # Basic-auth, Airtable and Square shapes (identical patterns;
     # prefilters inserted at the same position below).
-    re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}"),
+    re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}"),
     re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])"),
     re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b"),
     re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b"),
@@ -297,27 +297,27 @@ _SECRET_SHAPES = [
     # assignment arm, mirrored.
     # Keep this pattern identical to scanner credential-assignment.
     re.compile(
-               r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+               r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b"
                r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))\b['\"`]?\s*(?::=|=>)\s*"
                r"['\"][^'\"]{8,}['\"]"
-               r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
                r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
-               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET))"
                r"(?:[_-][A-Z0-9]+)*[:=])"
                r"(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-               r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
                r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                r"\s*[^\s<]{8,}\s*</\1\s*>"
-               r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))"
                r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
                r"['\"][^'\"]{8,}['\"]"
-               r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))"),
+               r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret))(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))"),
     re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"
@@ -334,6 +334,32 @@ _SECRET_SHAPES = [
                r"|[6-9][0-9]{3}[\s\-][0-9]{3}[\s\-][0-9]{3})(?!\d)"),
     re.compile(r"(?<![A-Za-z0-9._\-/])[A-Za-z0-9.\-_]{2,}@[A-Za-z]{2,}\b"
                r"(?!\.[A-Za-z])"),
+    # Audit18 platform L5: mirror scanner provider/webhook/code
+    # shapes, at the same index as scanner (before the
+    # board-only email/digit extras; prefilters inserted at
+    # the same position below; identical patterns).
+    re.compile(r"\blin_api_[A-Za-z0-9]{32,}\b"),
+    re.compile(r"\bntn_[A-Za-z0-9]{40,}\b"
+               r"|\bsecret_[A-Za-z0-9]{40,}\b"),
+    re.compile(r"\bfigd_[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bPMAK-[A-Za-z0-9]{20,}-[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\bxapp-[A-Za-z0-9\-]{20,}\b"),
+    re.compile(r"https://hooks\.slack\.com/services/"
+               r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b"),
+    re.compile(r"https://(?:canary\.|ptb\.)?discord(?:app)?"
+               r"\.com/api/webhooks/\d{17,20}/"
+               r"[A-Za-z0-9_\-]{50,}\b"),
+    re.compile(r"\b(?:glrt|gldt)-[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"(?i)\b(?:verification|reset|otp|totp|"
+               r"authenticator|confirmation|security|login|"
+               r"access|backup|invite|one[_-]?time|mfa|2fa)"
+               r"[_-]?code\b['\"`]?\s*[:=]\s*"
+               r"(?:['\"]\d{4,10}['\"]|\d{4,10}\b"
+               r"|['\"][A-Za-z0-9]{6,}['\"])"),
+    re.compile(r"(?i)\b(?:set-)?cookie\s*:\s*"
+               r"[A-Za-z0-9_-]+=[A-Za-z0-9._~+/=-]{16,}"
+               r"|['\"](?:set-)?cookie['\"]\s*:\s*['\"]"
+               r"[A-Za-z0-9_-]+=[A-Za-z0-9._~+/=-]{16,}"),
     re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"),
     re.compile(r"(?<!\d)\d{11,}(?!\d)"),
 ]
@@ -350,8 +376,8 @@ _FIXTURE_PHONES = {"9000000001", "9000000002", "9000000011", "9000000012",
 # credential or connection string built around a fixture phone
 # entered the public ledger. If shapes are inserted above, these
 # positions move with them (pinned by the Task 463 tests).
-_FIXTURE_PHONE_SHAPE_INDEXES = frozenset({39, 40, 43})
-_EXAMPLE_EMAIL_SHAPE_INDEX = 42
+_FIXTURE_PHONE_SHAPE_INDEXES = frozenset({39, 40, 53})
+_EXAMPLE_EMAIL_SHAPE_INDEX = 52
 
 
 _MAX_ENTRY_DEPTH = 32
@@ -701,7 +727,9 @@ _SHAPE_PREFILTERS = [
     # other substrings, so without it the shape would be
     # skipped for a passphrase-only text.
     ("lower", ("api", "secret", "client", "password", "passwd",
-               "pwd", "pass", "token", "auth", "access", "private")),
+               "pwd", "pass", "token", "auth", "access", "private",
+               "mnemonic", "seed", "verification", "reset", "otp",
+               "totp")),
     ("lower", ("basic",)),
     ("any", ("pat",)),
     ("any", ("sq0atp-",)),
@@ -712,7 +740,9 @@ _SHAPE_PREFILTERS = [
     ("any", ("hvs.", "hvb.", "hvr.")),
     ("lower", ("accountkey", "sharedaccesskey")),
     ("lower", ("api", "secret", "client", "password", "passwd",
-               "pwd", "pass", "token", "auth", "access", "private")),
+               "pwd", "pass", "token", "auth", "access", "private",
+               "mnemonic", "seed", "verification", "reset", "otp",
+               "totp")),
     ("lower", ("api", "secret", "token", "auth", "access",
                "private", "signing")),
     ("any", ("://",)),
@@ -720,6 +750,17 @@ _SHAPE_PREFILTERS = [
     ("digit",),
     ("digit",),
     ("any", ("@",)),
+    # Audit18 platform L5 shapes -- prefilters at same position.
+    ("any", ("lin_api_",)),
+    ("any", ("ntn_", "secret_")),
+    ("any", ("figd_",)),
+    ("any", ("PMAK-",)),
+    ("any", ("xapp-",)),
+    ("any", ("hooks.slack.com",)),
+    ("any", ("discord",)),
+    ("any", ("glrt-", "gldt-")),
+    ("lower", ("code",)),
+    ("lower", ("cookie",)),
     ("any", ("@",)),
     ("digit",),
 ]
@@ -1454,6 +1495,7 @@ def _fold_books(entries: list[dict]) -> dict:
     seen_users: set[str] = set()
     effective: dict[str, int] = {}
     revenue = cost = 0
+    prev_date: str | None = None
     for entry in entries:
         where = f"{BOOKS_FILENAME} entry {entry.get('entry_id', '?')}"
         # Audit4 board L2: allowlist + key/value scanning.
@@ -1461,6 +1503,17 @@ def _fold_books(entries: list[dict]) -> dict:
             raise _corrupt(BOOKS_FILENAME,
                            f"{where}: unknown field(s) present")
         _check_date(entry.get("date"), BOOKS_FILENAME, where)
+        # Audit18 platform L10: mirror the ledger date-regression
+        # check (Audit14 L3) -- backdated revenue/user entries
+        # after a later opening folded clean into the public
+        # board. Books dates never go backwards across the chain.
+        if prev_date is not None and entry["date"] < prev_date:
+            raise _corrupt(BOOKS_FILENAME,
+                           f"{where}: date {entry['date']} goes "
+                           f"backwards (previous entry {prev_date}) "
+                           "— open-books dates never regress "
+                           "(Audit18 L10)")
+        prev_date = entry["date"]
         _scan_entry_text(entry, BOOKS_FILENAME, where)
         note = entry.get("note")
         if not isinstance(note, str) or not note.strip() or \
@@ -2035,7 +2088,9 @@ def _md_escape(text) -> str:
     # the dot renders "www." literally and breaks the autolink;
     # done after backslash doubling so this escape survives.
     out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
-    return out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # Fuzz round 29: bounded like tools/chain.py md_escape (twins).
+    return out[:8192]
 
 
 def _check_regenerable_ledger(entries: list[dict]) -> None:

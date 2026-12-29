@@ -17,6 +17,11 @@ GET /api/v1/events?table=<table-naam>
   मिलेगी; admin को सबकी।
 - सूचना के प्रकार: `row.created`, `row.updated`, `row.deleted` —
   साथ में table का नाम और पंक्ति का data आता है।
+- Logout, "सब device से logout", password बदलना, MFA
+  confirm/बंद/नए recovery codes, admin द्वारा MFA reset या user
+  बंद (deactivate) होते ही उस session की धारा **उसी क्षण** बंद हो
+  जाती है — बाद की पंक्तियाँ उस धारा पर नहीं जातीं। सही session
+  से दोबारा जुड़ना होगा।
 - धारा ज़िंदा रखने के लिए server बीच-बीच में heartbeat भेजता है।
   Connection टूटे तो program को खुद दोबारा जुड़ना चाहिए (SDK यह
   संभालने में मदद करते हैं — `sdk/python`, `sdk/js`)।

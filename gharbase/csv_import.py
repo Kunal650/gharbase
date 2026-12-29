@@ -125,9 +125,15 @@ _DATE_FORMATS = (
 # formula regexes import this exact class instead of keeping their
 # own narrower copies (NBSP / word-joiner / ideographic-space
 # prefixes were refused as .csv but stored as .txt/.md).
+# Audit18 data-L3: the Audit16 spoofing additions (U+034F, U+061C,
+# U+180E, tag chars U+E0001/U+E0020-U+E007F) join the class too --
+# an invisible-prefixed formula cell passed both the upload
+# refusal and the export quoting. The storage scan copy
+# (_SCAN_LEAD_JUNK) carries the same additions.
 FORMULA_LEAD_JUNK = (
-    r"[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad"
-    r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069]")
+    r"[\s\x00-\x1f\x7f-\x9f\ufeff\u00ad\u034f\u061c\u180e"
+    r"\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069"
+    r"\U000e0001\U000e0020-\U000e007f]")
 _FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
 # Audit12 data-L3: bidi-control / zero-width spoofing characters,
 # the same set preview.py strips from preview text (Audit6 L9).

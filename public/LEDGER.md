@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **339 / 10,000 tasks passed (3.39%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **341 / 10,000 tasks passed (3.41%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-29 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -369,6 +369,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 468 | QA engineer | Fuzzing round 27 | wave66/task468-fuzz27/ | PASS | 2026-12-29 |
 | 471 | Security engineer | Audit18 Mediums fix | wave67/task471-fix/ | PASS | 2026-12-29 |
 | 472 | QA engineer | Fuzzing round 28 | wave67/task472-fuzz28/ | PASS | 2026-12-29 |
+| 475 | Security engineer | Audit18 Lows fix | wave68/task475-lows/ | PASS | 2026-12-29 |
+| 476 | QA engineer | Fuzzing round 29 | wave68/task476-fuzz29/ | PASS | 2026-12-29 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2006,8 +2008,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000707` 2026-12-29 · attempt 1 · ASSIGNED
 - `L-000708` 2026-12-29 · attempt 1 · PASS
 
+### Task 475 — standing state: PASS
+
+- `L-000709` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000710` 2026-12-29 · attempt 1 · PASS
+
+### Task 476 — standing state: PASS
+
+- `L-000711` 2026-12-29 · attempt 1 · ASSIGNED
+- `L-000712` 2026-12-29 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (708 entries, head `ea9b99b2b0cc`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (712 entries, head `7a36d2c50bf0`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

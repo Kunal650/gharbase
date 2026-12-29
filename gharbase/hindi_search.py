@@ -108,9 +108,12 @@ def fold_text(value):
     if isinstance(value, int) and value.bit_length() > 4096:
         return None
     # Fuzz round 7: lone surrogates cannot encode/store; drop them
-    # at fold time so folded text is always UTF-8 clean.
+    # at fold time so folded text is always UTF-8 clean. Fuzz
+    # round 29: errors="replace" folded a surrogate-only term to
+    # the needle "?", matching literal question marks; drop means
+    # ignore, so such a term folds to empty and expands to [].
     text = unicodedata.normalize(
-        "NFC", str(value).encode("utf-8", errors="replace")
+        "NFC", str(value).encode("utf-8", errors="ignore")
         .decode("utf-8"))
     return text.translate(_FOLD_TABLE).lower()
 

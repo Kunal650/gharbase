@@ -24,7 +24,8 @@ round 24 Wave 63 Task 456;
 round 25 Wave 64 Task 460;
 round 26 Wave 65 Task 464;
 round 27 Wave 66 Task 468;
-round 28 Wave 67 Task 472)
+round 28 Wave 67 Task 472;
+round 29 Wave 68 Task 476)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -870,6 +871,12 @@ SEEDS: dict[str, list[bytes]] = {
     "jobs_db_identity_path": [b"ok", b"absurd", b"evil", b""],
     "backup_fold_backslash_path": [b"ok", b"windows", b"huge", b""],
     "chain_md_escape_bound": [b"ok", b"escape", b"huge", b""],
+    "proxy_allowed_hosts_echo": [b"ok", b"huge", b"surrogate", b""],
+    "decisions_poisoned_entries": [b"ok", b"huge-title", b"extra", b""],
+    "board_chain_md_escape_bound": [b"ok", b"huge", b"surrogate", b""],
+    "storage_char_ref_strip": [b"ok", b"absurd", b"surrogate", b""],
+    "reports_dir_human_bytes": [b"ok", b"surrogate-dir", b"float", b""],
+    "hindi_expand_fold_surrogate": [b"kitab", b"surrogate", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7636,6 +7643,153 @@ def _target_chain_md_escape_bound(data: bytes) -> str:
     return "chain-md-escape-checked"
 
 
+def _target_proxy_allowed_hosts_echo(data: bytes) -> str:
+    from gharbase.proxy import ProxyConfigError, normalise_allowed_hosts
+    if normalise_allowed_hosts(["Meri-Dukaan.example.com:8443"]) != \
+            ("meri-dukaan.example.com:8443",):
+        raise Crash("legit allowed host broken")
+
+    class _Evil(str):
+        def __repr__(self):
+            raise RuntimeError("boom")
+
+    absurd = [["x" * 100000], ["\ud800" * 1000], [None], [123],
+              [_Evil("bad host!")], "x" * 100000,
+              ["a.example.com"] * 100000, ["*.example.com"],
+              ["ok.example.com:99999"]]
+    value = _pick(data, absurd, 0)
+    try:
+        result = normalise_allowed_hosts(value)
+    except ProxyConfigError as exc:
+        _bounded_error(exc)
+        return "proxy-hosts-refused"
+    if value != ["a.example.com"] * 100000:
+        raise Crash("absurd allowed hosts accepted")
+    if result != ("a.example.com",):
+        raise Crash("duplicate hosts not deduped")
+    return "proxy-hosts-ok"
+
+
+def _target_decisions_poisoned_entries(data: bytes) -> str:
+    import decisions
+    base = {"decision_id": "D-0001", "date_ist": "2026-12-29",
+            "title": "t", "decision": "d", "reason": "r",
+            "alternatives_considered": ["a"], "reverses": None,
+            "task_refs": [476], "boss": "Muse"}
+    sealed = decisions.seal_entries([dict(base)])
+    decisions.validate(sealed)
+    if "D-0001" not in decisions.render(sealed):
+        raise Crash("legit decision render broken")
+    muts = [{"title": "x" * 100000},
+            {"alternatives_considered": ["a"] * 100000},
+            {"decision_id": "x" * 100000},
+            {"date_ist": "x" * 100000},
+            {"task_refs": [476] * 100000},
+            {"reverses": "x" * 100000}]
+    entry = dict(base)
+    entry.update(_pick(data, muts, 0))
+    try:
+        decisions.validate(decisions.seal_entries([entry]))
+        raise Crash("poisoned decision accepted")
+    except decisions.DecisionError as exc:
+        _bounded_error(exc)
+    extra = dict(sealed[0])
+    extra["k" * 100000] = 1
+    try:
+        decisions.validate([extra])
+        raise Crash("extra-field decision accepted")
+    except decisions.DecisionError as exc:
+        _bounded_error(exc)
+    return "decisions-poisoned-ok"
+
+
+def _target_board_chain_md_escape_bound(data: bytes) -> str:
+    import chain
+    from gharbase.board import _md_escape
+    if _md_escape("a|b") != chain.md_escape("a|b"):
+        raise Crash("md_escape twins diverged on legit text")
+    absurd = ["x" * 100000, "\ud800" * 1000, None, 123, b"x",
+              ["x"], 10 ** 400, float("nan")]
+    value = _pick(data, absurd, 0)
+    for out in (_md_escape(value), chain.md_escape(value),
+                chain.md_code_escape(value)):
+        out.encode("utf-8")
+        if len(out) > 8192:
+            raise Crash(f"md escape unbounded: {len(out)} chars")
+    if _md_escape(value) != chain.md_escape(value):
+        raise Crash("md_escape twins diverged")
+    return "md-escape-bound-ok"
+
+
+def _target_storage_char_ref_strip(data: bytes) -> str:
+    from gharbase.storage import (_char_ref_code, _html_decode_for_scan,
+                                  _strip_url_controls,
+                                  _xml_unescape_value)
+    if _xml_unescape_value("&#106;avascript") != "javascript":
+        raise Crash("legit char ref decode broken")
+    absurd = [None, 123, True, 1.5, b"x", [], {}, "\ud800",
+              "x" * 100000, object()]
+    value = _pick(data, absurd, 0)
+    if _char_ref_code(value) is not None:
+        raise Crash("absurd char ref match judged a code point")
+    stripped = _strip_url_controls(value)
+    stripped.encode("utf-8")  # encodable; no cap: scan sees whole tag
+    for fn in (_xml_unescape_value, _html_decode_for_scan):
+        try:
+            fn(value)
+        except Exception as exc:
+            if type(exc).__name__ != "ValidationError":
+                raise
+    return "storage-char-ref-ok"
+
+
+def _target_reports_dir_human_bytes(data: bytes) -> str:
+    from pathlib import Path
+
+    from gharbase.reports import _human_bytes, _reports_dir_path
+    if _human_bytes(0) != "0 B" or _human_bytes(2048) != "2.0 KB":
+        raise Crash("legit human bytes broken")
+    if _reports_dir_path("reports") != Path("reports"):
+        raise Crash("legit reports dir broken")
+    absurd_dirs = [None, 123, True, b"x", [], {}, "\ud800",
+                   "x" * 100000, "", ".", "./"]
+    value = _pick(data, absurd_dirs, 0)
+    try:
+        _reports_dir_path(value)
+        raise Crash("absurd reports dir accepted")
+    except ValueError as exc:
+        _bounded_error(exc)
+    absurd_sizes = [None, True, 1.5, -1, float("nan"), float("inf"),
+                    10 ** 400, "5", b"5", []]
+    size = _pick(data, absurd_sizes, 1)
+    if _human_bytes(size) != "?":
+        raise Crash("absurd byte size rendered as a number")
+    return "reports-dir-bytes-ok"
+
+
+def _target_hindi_expand_fold_surrogate(data: bytes) -> str:
+    from gharbase.hindi_search import expand_term, fold_text
+    if "kitab" not in expand_term("\u0915\u093f\u0924\u093e\u092c"):
+        raise Crash("legit hindi expand broken")
+    absurd = ["\ud800", "\ud800\udfff", "a\ud800b", None, 123,
+              b"x", [], {}, "x" * 100000]
+    value = _pick(data, absurd, 0)
+    folded = fold_text(value)
+    if folded is not None:
+        folded.encode("utf-8")
+        if "?" in folded and value != "?":
+            raise Crash("surrogate folded to a ? needle")
+    try:
+        needles = expand_term(value)
+    except ValueError:
+        return "hindi-expand-refused"
+    for needle in needles:
+        needle.encode("utf-8")
+        if needle == "?":
+            raise Crash("surrogate expanded to a ? needle")
+    return "hindi-expand-ok"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -8269,6 +8423,24 @@ def _build_targets(names):
     if "chain_md_escape_bound" in names:
         targets["chain_md_escape_bound"] = (
             _target_chain_md_escape_bound, ())
+    if "proxy_allowed_hosts_echo" in names:
+        targets["proxy_allowed_hosts_echo"] = (
+            _target_proxy_allowed_hosts_echo, ())
+    if "decisions_poisoned_entries" in names:
+        targets["decisions_poisoned_entries"] = (
+            _target_decisions_poisoned_entries, ())
+    if "board_chain_md_escape_bound" in names:
+        targets["board_chain_md_escape_bound"] = (
+            _target_board_chain_md_escape_bound, ())
+    if "storage_char_ref_strip" in names:
+        targets["storage_char_ref_strip"] = (
+            _target_storage_char_ref_strip, ())
+    if "reports_dir_human_bytes" in names:
+        targets["reports_dir_human_bytes"] = (
+            _target_reports_dir_human_bytes, ())
+    if "hindi_expand_fold_surrogate" in names:
+        targets["hindi_expand_fold_surrogate"] = (
+            _target_hindi_expand_fold_surrogate, ())
     return targets, closers
 
 

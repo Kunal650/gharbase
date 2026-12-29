@@ -36,11 +36,21 @@ class TestHooksAsync(unittest.TestCase):
         self.assertLess(elapsed, 0.6)
         self.assertEqual([r["status"] for r in results],
                          ["queued"] * 4)
+        # Merge v65: Audit18 platform L8 -- flush() now also
+        # waits for timed-out zombie threads and returns False
+        # while one is alive. Wait for the timeouts to record,
+        # pin flush False while zombies block, then release.
+        deadline = time.monotonic() + 10
+        while [r["status"] for r in reg.recent_results()] != \
+                ["timeout"] * 4:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
+        self.assertFalse(reg.flush(timeout=0.2))
+        release.set()
         self.assertTrue(reg.flush())
         self.assertEqual(
             [r["status"] for r in reg.recent_results()],
             ["timeout"] * 4)
-        release.set()
 
     def test_many_dispatches_bounded_queue(self):
         release = threading.Event()

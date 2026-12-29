@@ -318,6 +318,14 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     "pwd", "secret", "secrets", "token", "tokens", "credential",
     "credentials", "authorization", "cookie", "cookies", "otp",
     "totp", "cvv", "auth", "bearer", "session", "pin",
+    # Audit18 platform L4: the Audit17/18 credential names the
+    # payload check missed (mnemonic/private/seed/dsn/csrf/jwt/
+    # refresh/mfa/key as the final segment hold the credential
+    # itself, mirroring audit_log._is_sensitive_key). Metadata
+    # with the word non-final (seed_count, csrf_enabled) stays
+    # allowed, like token_count before.
+    "mnemonic", "private", "seed", "dsn", "csrf", "xsrf", "jwt",
+    "refresh", "mfa", "key",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -328,12 +336,33 @@ _CREDENTIAL_PAIRS = frozenset({
     ("mfa", "code"), ("otp", "code"), ("totp", "code"),
     ("pin", "code"), ("auth", "code"), ("password", "hash"),
     ("secret", "hash"), ("token", "hash"),
+    # Audit18 platform L4: verification/reset/confirmation/
+    # security/login/access/backup/invite/one-time/authenticator/
+    # 2fa codes, security answer, backup phrase, key material,
+    # magic link, session id, database url, connection string.
+    ("verification", "code"), ("reset", "code"),
+    ("confirmation", "code"), ("security", "code"),
+    ("security", "answer"), ("login", "code"),
+    ("access", "code"), ("backup", "code"),
+    ("backup", "phrase"), ("invite", "code"),
+    ("time", "code"), ("authenticator", "code"),
+    ("2fa", "code"), ("key", "material"),
+    ("magic", "link"), ("session", "id"),
+    ("database", "url"), ("connection", "string"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
     "accesstoken", "authtoken", "refreshtoken", "sessiontoken",
     "privatekey", "accesskey", "authkey", "signingkey",
     "clientsecret", "credentials", "credential", "authorization",
+    # Audit18 platform L4: separator-free spellings of the new
+    # names (verificationcode, sessionid, databaseurl, ...).
+    "verificationcode", "resetcode", "confirmationcode",
+    "securitycode", "securityanswer", "logincode", "accesscode",
+    "backupcode", "backupphrase", "invitecode", "onetimecode",
+    "authenticatorcode", "mnemonic", "seedphrase",
+    "recoveryphrase", "keymaterial", "magiclink", "sessionid",
+    "databaseurl", "connectionstring",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -379,12 +408,31 @@ def _is_credential_payload_key(key: str) -> bool:
     segments = [seg for seg in
                 re.split(r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
     segments = [seg.rstrip("0123456789") or seg for seg in segments]
+    # Audit18 platform L4: judge pairs/suffixes BEFORE stripping
+    # value-style trailing segments -- "string" is itself a
+    # trailing segment, so connection_string stripped to a bare
+    # "connection" and slipped the pair check.
+    if len(segments) >= 2 \
+            and (segments[-2], segments[-1]) in _CREDENTIAL_PAIRS:
+        return True
+    joined_raw = "".join(segments)
+    if any(joined_raw.endswith(suffix)
+           for suffix in _CREDENTIAL_SUFFIXES):
+        return True
     while segments and (segments[-1].isdigit()
                         or segments[-1]
-                        in _CREDENTIAL_TRAILING_SEGMENTS):
+                        in _CREDENTIAL_TRAILING_SEGMENTS) \
+            and not (len(segments) >= 2
+                     and (segments[-2], segments[-1])
+                     in _CREDENTIAL_PAIRS):
         segments.pop()
     if not segments:
         return False
+    # Audit18 platform L4: a bare "code" key holds the code
+    # itself; *_code metadata (status_code) is judged by its
+    # pair above, not by this arm.
+    if segments == ["code"]:
+        return True
     if segments[-1] in _CREDENTIAL_FINAL_SEGMENTS:
         return True
     if len(segments) >= 2 \
@@ -449,6 +497,102 @@ def _acquire_owner_lock(db_path: str):
     return fh
 
 
+# Audit18 platform L4: handler results and error text were
+# stored verbatim -- a result {"api_key": ..., "verification_
+# code": "731905"} and an exception carrying a bare token both
+# persisted into jobs.db (which is backed up). Results are
+# screened recursively before encoding: credential-named keys
+# redact whole, string values scrub credential assignments /
+# header shapes / URI userinfo / provider prefixes. Error text
+# additionally redacts long mixed letter+digit tokens (the bare
+# secret-in-exception shape); ordinary prose and short ids stay.
+_RESULT_REDACTED = "[REDACTED]"
+_RESULT_STRING_PATTERNS = (
+    # PEM block, whole
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+                r".*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
+                re.DOTALL), _RESULT_REDACTED),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
+     "Bearer " + _RESULT_REDACTED),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*basic\s+)"
+                r"[A-Za-z0-9+/=_-]{4,}"), r"\1" + _RESULT_REDACTED),
+    (re.compile(r"(?i)\b(?:cookie|set-cookie)\s*:\s*[^\r\n;]+"
+                r"(?:;[^\r\n]*)?"),
+     "Cookie: " + _RESULT_REDACTED),
+    # URI userinfo password
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,31}://)"
+                r"([^\s/@:\"'<>]{0,128}):([^\s/\"'<>]{1,256})@"),
+     r"\1\2:" + _RESULT_REDACTED + "@"),
+    # credential assignments (Audit17/18 names included)
+    (re.compile(
+        r"(?i)\b(password|passwd|pwd|pass[_\- ]?phrase|secret|"
+        r"token|api[_\-]?key|access[_\-]?key|private[_\-]?key|"
+        r"auth[_\-]?key|client[_\-]?secret|authorization|cookie|"
+        r"session[_\-]?id|csrf|xsrf|jwt|mnemonic|seed[_\-]?phrase|"
+        r"recovery[_\-]?phrase|backup[_\-]?phrase|dsn|"
+        r"database[_\-]?url|connection[_\-]?string|"
+        r"magic[_\-]?link|key[_\-]?material|"
+        r"(?:verification|reset|confirmation|security|login|"
+        r"access|backup|invite|one[_\-]?time|authenticator|"
+        r"totp|otp|mfa|2fa|recovery|auth)[_\-]?code|otp|totp)"
+        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)"
+        r"(?:'[^']*'|\"[^\"]*\"|\S+)"),
+     r"\1\2" + _RESULT_REDACTED),
+    # provider / own token prefixes, bare
+    (re.compile(
+        r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"
+        r"|\bgithub_pat_[A-Za-z0-9_]{20,}\b"
+        r"|\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{16,}\b"
+        r"|\bgb_(?:live|test)_[A-Za-z0-9_.\-]{16,}"
+        r"|\bwhsec_[A-Za-z0-9_\-]{16,}\b"
+        r"|\b(?:lin_api|ntn|secret|figd)_[A-Za-z0-9_\-]{20,}\b"
+        r"|\bPMAK-[A-Za-z0-9\-]{20,}\b"
+        r"|\b(?:glrt|gldt|glpat)-[A-Za-z0-9_\-]{16,}\b"
+        r"|\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"
+        r"|\bxapp-[A-Za-z0-9\-]{16,}\b"
+        r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"
+        r"\.[A-Za-z0-9_\-]{4,}\b"),
+     _RESULT_REDACTED),
+)
+_LONG_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_\-+/=])"
+    r"(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+    r"(?=[A-Za-z0-9_\-+/=]*\d)"
+    r"[A-Za-z0-9][A-Za-z0-9_\-+/=]{19,}"
+    r"(?![A-Za-z0-9_\-+/=])")
+
+
+def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
+    out = value
+    for pattern, replacement in _RESULT_STRING_PATTERNS:
+        out = pattern.sub(replacement, out)
+    if bare_tokens:
+        out = _LONG_TOKEN_RE.sub(_RESULT_REDACTED, out)
+    return out
+
+
+def _screen_job_result(value, _depth: int = 0):
+    """Copy of a handler result safe to persist (L4). Bounded:
+    the caller already size-estimates the result; depth past 32
+    redacts rather than recursing on a hostile structure."""
+    if _depth > 32:
+        return _RESULT_REDACTED
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if isinstance(key, str) and _is_credential_payload_key(key):
+                out[key] = _RESULT_REDACTED
+            else:
+                out[key] = _screen_job_result(item, _depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_screen_job_result(item, _depth + 1)
+                for item in value]
+    if isinstance(value, str):
+        return _scrub_result_string(value)
+    return value
+
+
 def _safe_error_text(exc: BaseException) -> str:
     """Audit13 L4: "TypeName: message" for last_error, sanitised.
 
@@ -464,6 +608,9 @@ def _safe_error_text(exc: BaseException) -> str:
     except BaseException:
         message = "<unprintable exception>"
     text = f"{type(exc).__name__}: {message}"
+    # Audit18 platform L4: screen credential shapes (and bare
+    # long tokens) out of the stored error text.
+    text = _scrub_result_string(text, bare_tokens=True)
     return text.encode("utf-8", errors="replace") \
         .decode("utf-8")[:500]
 
@@ -1504,8 +1651,12 @@ class PersistentJobQueue:
                             # over-cap ones.
                             if self._bounded_json_estimate(
                                     result, self._max_payload_bytes):
+                                # Audit18 platform L4: never
+                                # persist credential-shaped
+                                # result keys/values verbatim.
                                 encoded = json.dumps(
-                                    result, ensure_ascii=False,
+                                    _screen_job_result(result),
+                                    ensure_ascii=False,
                                     allow_nan=False)
                                 if len(encoded.encode("utf-8")) \
                                         <= self._max_payload_bytes:

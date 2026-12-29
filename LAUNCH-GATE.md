@@ -351,10 +351,17 @@ and 466 uncounted, no PASS entries), and synced ledger/board to
 open there. No gate box is ticked by that merge.
 Task 473 (Wave 68, uncounted routine merge) merged the Wave 67
 counted branches (Audit18 Mediums fix Task 471; fuzzing
-round 28 Task 472) into this canonical v64 tree, appended PASS
+round 28 Task 472) into canonical v64, appended PASS
 471, 472 (Tasks 469 and 470 uncounted, no PASS entries), and
 synced ledger/board to 339/10,000 with Blocked: 1,
-Rejected: 22. Audit18 Mediums are fixed here; Lows open. No gate
+Rejected: 22. Audit18 Mediums were fixed there; Lows open. No gate
+box was ticked by that merge.
+Task 477 (Wave 69, uncounted routine merge) merged the Wave 68
+counted branches (Audit18 Lows fix Task 475; fuzzing
+round 29 Task 476) into this canonical v65 tree, appended PASS
+475, 476 (Tasks 473 and 474 uncounted, no PASS entries), and
+synced ledger/board to 341/10,000 with Blocked: 1,
+Rejected: 22. Audit18 is fully fixed here. No gate
 box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
@@ -444,8 +451,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (339/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 473; Task 100
+- [x] Board block matches the ledger+books (341/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 477; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

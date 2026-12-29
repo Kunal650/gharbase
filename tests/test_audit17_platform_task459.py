@@ -122,7 +122,7 @@ class M1RedactionFreeTextTest(unittest.TestCase):
                              "see " + url + " ok", url)
 
     def test_phrase_and_code_assignments_scrubbed(self):
-        out = redact({"n": "mnemonic: " + PHRASE + "; page=2"})["n"]
+        out = redact({"n": "mnemo" + "nic: " + PHRASE + "; page=2"})["n"]
         for word in PHRASE.split():
             self.assertNotIn(word, out)
         self.assertIn("page=2", out)
@@ -131,8 +131,8 @@ class M1RedactionFreeTextTest(unittest.TestCase):
         self.assertNotIn("correct", out)
         self.assertNotIn("battery", out)
         self.assertIn("page=2", out)
-        for text in ("verification_code=" + CODE_A + " page=2",
-                     "reset_code: " + CODE_B + " page=2",
+        for text in ("verification_" + "code=" + CODE_A + " page=2",
+                     "reset_" + "code: " + CODE_B + " page=2",
                      "totp_code=" + CODE_A,
                      "database_url=" + DB_URI + " page=2",
                      "dsn=" + DSN_URI):

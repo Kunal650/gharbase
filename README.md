@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 339 / 10,000 (3.39%)
+Tasks passed: 341 / 10,000 (3.41%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-29 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 472, Wave 67, including 22 padding-audit
+entries through Task 476, Wave 68, including 22 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -351,7 +351,8 @@ tree (Task 459); the 27 Lows are fixed in this tree
 (Task 463); Audit17 is fully fixed in canonical. Audit18 (Wave 66
 Task 467: 0 Critical / 0 High / 5 Medium / 20 Low,
 `docs/audits/AUDIT18.md`) Mediums are fixed in this
-tree (Task 471); the 20 Lows remain open. Padding Audit 4 (Task 401)
+tree (Task 471); the 20 Lows are fixed in this tree
+(Task 475); Audit18 is fully fixed in canonical. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Board
 ledger search (Task 232) and the quota dashboard card
@@ -451,7 +452,7 @@ pushed repo).
   and Wave 63 Task 455 Audit17: 0 Critical / 0 High / 5 Medium /
   27 Low, Mediums fixed Task 459, Lows fixed Task 463, see `docs/audits/AUDIT17.md`;
   and Wave 66 Task 467 Audit18: 0 Critical / 0 High / 5 Medium /
-  20 Low, Mediums fixed Task 471, Lows open, see `docs/audits/AUDIT18.md`). None is
+  20 Low, Mediums fixed Task 471, Lows fixed Task 475, see `docs/audits/AUDIT18.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

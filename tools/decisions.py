@@ -65,6 +65,16 @@ class DecisionError(ValueError):
     """Validation failure; message is safe to print (no secret values)."""
 
 
+def _short(value) -> str:
+    """Bounded encodable echo (fuzz round 29: a 100k decision_id /
+    date / extra field name made the refusal itself 100k chars)."""
+    try:
+        text = repr(value)
+    except Exception:
+        text = "<unprintable>"
+    return text.encode("utf-8", "replace").decode("utf-8")[:80]
+
+
 def load_decisions(path: str) -> list[dict]:
     entries: list[dict] = []
     # Fuzz round 6: invalid UTF-8 raised raw UnicodeDecodeError
@@ -113,7 +123,7 @@ def validate(entries: list[dict]) -> None:
             raise DecisionError(
                 f"{where}: fields must be exactly "
                 f"{sorted(set(FIELDS) | set(CHAIN_FIELDS))}, "
-                f"got {sorted(e)}")
+                f"got {_short(sorted(str(k) for k in e))}")
         if e["prev_hash"] != prev_hash:
             raise DecisionError(
                 f"{where}: prev_hash mismatch — an earlier decision "
@@ -134,36 +144,43 @@ def validate(entries: list[dict]) -> None:
         if not m or int(m.group(1)) != i:
             raise DecisionError(
                 f"{where}: decision_id must be D-{i:04d} "
-                f"(sequential, append-only), got {e['decision_id']!r}")
+                f"(sequential, append-only), got {_short(e['decision_id'])}")
         if not isinstance(e["date_ist"], str) or \
                 not _DATE_RE.match(e["date_ist"]):
             raise DecisionError(
                 f"{where}: date_ist must be YYYY-MM-DD exactly, "
-                f"got {e['date_ist']!r}")
+                f"got {_short(e['date_ist'])}")
         try:
             d = date.fromisoformat(e["date_ist"])
         except ValueError:
             raise DecisionError(
-                f"{where}: date_ist is not YYYY-MM-DD: {e['date_ist']!r}"
+                f"{where}: date_ist is not YYYY-MM-DD: {_short(e['date_ist'])}"
             ) from None
         if prev_date is not None and d < prev_date:
             raise DecisionError(f"{where}: date_ist goes backwards")
         prev_date = d
         for field in ("title", "decision", "reason"):
-            if not isinstance(e[field], str) or not e[field].strip():
-                raise DecisionError(f"{where}: {field} must be non-empty text")
+            if not isinstance(e[field], str) or not e[field].strip() \
+                    or len(e[field]) > 8192:
+                # Fuzz round 29: a 100k title rendered unbounded
+                # into DECISIONS.md; legit entries are <600 chars.
+                raise DecisionError(
+                    f"{where}: {field} must be non-empty text "
+                    "of at most 8192 chars")
         alts = e["alternatives_considered"]
-        if (not isinstance(alts, list) or not alts
-                or not all(isinstance(a, str) and a.strip() for a in alts)):
+        if (not isinstance(alts, list) or not alts or len(alts) > 50
+                or not all(isinstance(a, str) and a.strip()
+                           and len(a) <= 8192 for a in alts)):
             raise DecisionError(
                 f"{where}: alternatives_considered must be a non-empty "
                 "list of non-empty strings")
         if e["reverses"] is not None and not (
-                isinstance(e["reverses"], str) and e["reverses"].strip()):
+                isinstance(e["reverses"], str) and e["reverses"].strip()
+                and len(e["reverses"]) <= 8192):
             raise DecisionError(
                 f"{where}: reverses must be null or non-empty text")
         refs = e["task_refs"]
-        if (not isinstance(refs, list)
+        if (not isinstance(refs, list) or len(refs) > 1000
                 or not all(isinstance(t, int)
                            and not isinstance(t, bool)
                            and 1 <= t <= 10000 for t in refs)):

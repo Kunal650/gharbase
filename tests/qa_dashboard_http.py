@@ -996,8 +996,10 @@ def main():
         check("confirm wrong code refused trilingual",
               s == 401 and bool(p["error"].get("message_hi")), (s, p))
         good_code = totp_at(decode_secret_b32(mfa_secret), time.time())
-        s, _, p, _ = mc.req("POST", "/api/v1/auth/mfa/confirm",
+        s, h, p, _ = mc.req("POST", "/api/v1/auth/mfa/confirm",
                            {"code": good_code, "password": mfa_pw})
+        if s == 200:
+            mc.adopt(h, p)  # Audit18 auth L2: session rotated
         recovery = p["data"].get("recovery_codes", []) if s == 200 else []
         check("confirm ok + 10 recovery codes once",
               s == 200 and p["data"]["enabled"] is True
@@ -1034,8 +1036,10 @@ def main():
         check("recovery code spent (9 left)",
               p["data"]["recovery_codes_remaining"] == 9, p)
         # regenerate: old codes die, new shown once
-        s, _, p, _ = mc.req("POST", "/api/v1/auth/mfa/recovery-codes",
+        s, h, p, _ = mc.req("POST", "/api/v1/auth/mfa/recovery-codes",
                            {"password": mfa_pw, "code": recovery[1]})
+        if s == 200:
+            mc.adopt(h, p)  # Audit18 auth L2: session rotated
         new_recovery = p["data"].get("recovery_codes", []) if s == 200 else []
         check("regen ok + 10 new codes, old set replaced",
               s == 200 and len(new_recovery) == 10
@@ -1046,11 +1050,13 @@ def main():
                            {"password": member_pw})
         member_secret = p["data"].get("secret", "") if s == 200 else ""
         check("member enrol ok", s == 200 and bool(member_secret), (s, p))
-        s, _, p, _ = m.req("POST", "/api/v1/auth/mfa/confirm",
+        s, h, p, _ = m.req("POST", "/api/v1/auth/mfa/confirm",
                            {"code": totp_at(decode_secret_b32(member_secret),
                                             time.time()),
                             "password": member_pw})
         check("member confirm ok", s == 200, (s, p))
+        if s == 200:
+            m.adopt(h, p)  # Audit18 auth L2: session rotated
         s, _, p, _ = m.req("GET", "/api/v1/auth/users")
         check("member cannot list users for reset (403)", s == 403, (s, p))
         s, _, p, _ = mc.req("GET", "/api/v1/auth/users")
@@ -1075,8 +1081,10 @@ def main():
               s == 200 and bool(p["data"].get("csrf_token"))
               and not p["data"].get("mfa_required"), (s, p))
         # disable admin MFA so the plain logout/login checks below hold
-        s, _, p, _ = mc.req("POST", "/api/v1/auth/mfa/disable",
+        s, h, p, _ = mc.req("POST", "/api/v1/auth/mfa/disable",
                            {"password": mfa_pw, "code": new_recovery[0]})
+        if s == 200:
+            mc.adopt(h, p)  # Audit18 auth L2: session rotated
         check("disable mfa with password+code",
               s == 200 and p["data"]["enabled"] is False, (s, p))
         s, _, p, _ = mc.req("GET", "/api/v1/auth/mfa/status")

@@ -273,7 +273,11 @@ def md_escape(text) -> str:
     # the dot renders "www." literally and breaks the autolink;
     # done after backslash doubling so this escape survives.
     out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
-    return out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # Fuzz round 29: a 100k field rendered unbounded into generated
+    # public Markdown; upstream field caps are far below 8192.
+    # Byte-identical with gharbase/board.py _md_escape.
+    return out[:8192]
 
 
 def md_code_escape(text) -> str:
@@ -282,8 +286,9 @@ def md_code_escape(text) -> str:
     invisible controls are removed and newlines flattened instead."""
     out = _md_text(text).translate(_INVISIBLE)
     out = out.encode("utf-8", errors="replace").decode("utf-8")
-    return out.replace("`", "").replace("\r\n", " ") \
+    out = out.replace("`", "").replace("\r\n", " ") \
         .replace("\n", " ").replace("\r", " ")
+    return out[:8192]  # fuzz round 29: bounded like md_escape
 
 
 # --------------------------------------------------------------------------

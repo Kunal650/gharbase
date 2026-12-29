@@ -137,10 +137,12 @@ class Audit15AuthTest(unittest.TestCase):
         self.assertEqual(s, 200, p)
         secret = p["data"]["secret"]
         code = totp_at(decode_secret_b32(secret), time.time())
-        s, _, p, _ = client.request(
+        s, h, p, _ = client.request(
             "POST", "/api/v1/auth/mfa/confirm",
             {"password": pw, "code": code})
         self.assertEqual(s, 200, p)
+        # Audit18 auth L2: confirm rotates the acting session.
+        client.adopt(h, p)
         return secret, p["data"]["recovery_codes"]
 
     # -- deterministic race helpers (Audit14 shape) -------------------

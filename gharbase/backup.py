@@ -103,9 +103,14 @@ DEFAULT_MAX_TOTAL_BYTES = 10 * 1024**3
 # include_secrets=True (red-warning territory) turns this off.
 DEFAULT_SECRET_EXCLUDES = (
     "config.json", "config.json.tmp",
-    "*.db-wal", "*.db-shm", "*.db-journal",
-    "*.sqlite3-wal", "*.sqlite3-shm", "*.sqlite3-journal",
-    "*.sqlite-wal", "*.sqlite-shm", "*.sqlite-journal",
+    # Audit18 platform L1: a nested copy (sub/config.json) holds
+    # the same server secret as the root one; fnmatch "*" crosses
+    # "/", so these cover every depth. Sidecars likewise: a
+    # SQLite copy under any name (copy.bin) keeps committed rows
+    # in copy.bin-wal, so every *-wal/-shm/-journal is excluded,
+    # not only the recognised *.db/*.sqlite3 spellings.
+    "*/config.json", "*/config.json.tmp",
+    "*-wal", "*-shm", "*-journal",
     "storage/tmp", "storage/extracts", "backups",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
@@ -213,11 +218,10 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
             "outbox", "restored", "restore-tmp", "reports"):
         return True
     name = restore_rel.rsplit("/", 1)[-1]
+    # Audit18 platform L1: sidecars of a SQLite copy under ANY
+    # name (copy.bin-wal) are runtime state, like *.db-wal.
     return name.endswith((
-        ".lock",
-        ".db-wal", ".db-shm", ".db-journal",
-        ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal",
-        ".sqlite-wal", ".sqlite-shm", ".sqlite-journal",
+        ".lock", "-wal", "-shm", "-journal",
     ))
 def is_secret_restore_path(restore_rel: str) -> bool:
     """True for secret/derived paths restore must never write.
@@ -235,7 +239,11 @@ def is_secret_restore_path(restore_rel: str) -> bool:
         # Fuzz round 28: absurd string shapes protected (above).
         return True
     restore_rel = fold_restore_path(restore_rel)
-    if restore_rel in ("config.json", "config.json.tmp"):
+    # Audit18 platform L1: config.json at ANY depth is the secret
+    # file (a nested copy restored verbatim before); basename
+    # match, folded, so sub/CONFIG.JSON is ignored too.
+    if restore_rel.rsplit("/", 1)[-1] in (
+            "config.json", "config.json.tmp"):
         return True
     parts = restore_rel.split("/")
     return parts[:1] == ["backups"] or parts[:2] in (
@@ -1110,8 +1118,14 @@ def create_backup(
         # no live sidecar) is still a plain file copy.
         auxiliary_info: list[dict] = []
         for index, (source, arcname, restore_rel) in enumerate(payload):
-            if not _is_aux_db_name(restore_rel) \
-                    or not _looks_like_sqlite(source):
+            # Audit18 platform L1: sniff the SQLite header on
+            # EVERY payload file, whatever its name -- copy.bin,
+            # copy.db.bak and extensionless copies shipped live
+            # sessions/api_keys verbatim (and lost their WAL)
+            # because the snapshot+scrub gate was suffix-scoped.
+            # _looks_like_sqlite reads only the 16-byte header
+            # (plus sidecar sizes), so plain files cost one open.
+            if not _looks_like_sqlite(source):
                 continue
             aux_snapshot = tmp_dir / f"aux-snapshot-{index}.db"
             aux_counts = _snapshot_database(source, aux_snapshot)
@@ -1721,7 +1735,6 @@ def verify_backup(
             aux_entry = expected[aux_arc]
             if aux_entry.get("restore_path") != aux_restore \
                     or aux_entry.get("kind") != "file" \
-                    or not _is_aux_db_name(aux_restore) \
                     or is_runtime_restore_path(aux_restore) \
                     or is_secret_restore_path(aux_restore):
                 raise TamperedBackupError(
@@ -1743,18 +1756,21 @@ def verify_backup(
             db_checks[aux_arc] = (
                 aux_counts, f"auxiliary database {aux_restore!r}",
                 True)
+        # Audit18 platform L1: an UNLISTED payload entry gets the
+        # integrity check whenever its bytes carry a SQLite
+        # header, whatever its restore name (copy.bin) -- the
+        # tee below is lazy (first chunk decides), so plain
+        # files are never copied to the verify temp dir.
+        sniff_checks: dict[str, str] = {}
         for arcname, entry in expected.items():
             if arcname not in db_checks \
                     and entry.get("kind") == "file" \
-                    and _is_aux_db_name(entry["restore_path"]) \
                     and not is_runtime_restore_path(
                         entry["restore_path"]) \
                     and not is_secret_restore_path(
                         entry["restore_path"]):
-                db_checks[arcname] = (
-                    None,
-                    f"auxiliary database {entry['restore_path']!r}",
-                    False)
+                sniff_checks[arcname] = (
+                    f"auxiliary database {entry['restore_path']!r}")
 
         actual_total = 0
         # Audit14 platform M2: DB payloads are teed to a temp file
@@ -1790,6 +1806,12 @@ def verify_backup(
                                 chunk = fh.read(_CHUNK)
                                 if not chunk:
                                     break
+                                if tee is None and arcname in sniff_checks \
+                                        and chunk.startswith(
+                                            _SQLITE_HEADER):
+                                    tee_path = Path(verify_tmp) \
+                                        / "payload.db"
+                                    tee = open(tee_path, "wb")
                                 size += len(chunk)
                                 actual_total += len(chunk)
                                 if size > entry["size"]:
@@ -1823,10 +1845,15 @@ def verify_backup(
                         f"sha256={entry['sha256']}, archive has "
                         f"size={size} sha256={sha256}")
                 if tee_path is not None:
-                    counts, label, required = db_checks[arcname]
-                    if required or _looks_like_sqlite(tee_path):
+                    if arcname in db_checks:
+                        counts, label, required = db_checks[arcname]
+                        if required or _looks_like_sqlite(tee_path):
+                            _check_restored_database(
+                                tee_path, counts, label=label)
+                    else:
                         _check_restored_database(
-                            tee_path, counts, label=label)
+                            tee_path, None,
+                            label=sniff_checks[arcname])
                     tee_path.unlink(missing_ok=True)
         finally:
             shutil.rmtree(verify_tmp, ignore_errors=True)

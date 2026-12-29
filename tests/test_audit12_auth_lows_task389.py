@@ -219,7 +219,12 @@ class TestL3RegenerateEvicts(AuthLibraryCase):
             user["id"], MEMBER_PW, codes[0],
             keep_session_token=keep)
         self.assertEqual(len(new_codes), 10)
-        self.assertIsNotNone(auth.validate_session(keep))
+        # Audit18 auth L2: kept session is rotated, not kept --
+        # the old token (stolen copy included) is dead and the
+        # fresh replacement validates.
+        self.assertIsNone(auth.validate_session(keep))
+        self.assertIsNotNone(
+            auth.validate_session(new_codes.session_token))
         self.assertIsNone(auth.validate_session(other))
         with self.assertRaises(InvalidMfaCode):
             auth.complete_mfa_login(challenge, new_codes[0],

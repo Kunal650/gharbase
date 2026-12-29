@@ -58,6 +58,9 @@ Backup पन्ने पर admin समय तय कर सकता है:
 एक साथ नहीं चलेंगे। कितने scheduled backup रखने हैं (1–100) यह भी
 तय होता है — उससे ज़्यादा पुराने **scheduled** backup अपने-आप मिट
 जाएँगे। खुद बनाए, encrypted और safety backup कभी नहीं मिटते।
+चालू schedule को **रोज़ से हर-हफ़्ते** करना, बंद करना, या retention
+घटाना हो तो admin password दोबारा देना होगा — सिर्फ़ चोरी हुआ
+session backup की रफ़्तार चुपके से नहीं घटा सकता।
 
 > **Schedule वाला backup password से encrypted नहीं होता।** वजह
 > साफ़ है: अपने-आप बनने के लिए password machine पर रखना पड़ेगा, और

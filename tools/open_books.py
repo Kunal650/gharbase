@@ -366,7 +366,17 @@ def validate_books(entries: list[dict]) -> dict:
     seen_users: set[str] = set()
     effective: dict[str, int] = {}  # entry_id -> amount after corrections
     revenue = cost = 0
+    prev_date = None
     for entry in entries:
+        # Audit18 platform L10: dates never regress (mirror of
+        # the runtime board fold), so validate/render refuse a
+        # backdated entry, not only append.
+        if prev_date is not None and entry["date"] < prev_date:
+            raise BooksError(
+                f"{entry['entry_id']}: date {entry['date']} goes "
+                f"backwards (previous entry {prev_date}) — "
+                "open-books dates never regress")
+        prev_date = entry["date"]
         if entry.get("corrects") is not None:
             target = by_id.get(entry["corrects"])
             if target is None:

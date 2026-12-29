@@ -268,6 +268,13 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
     # data_dir, and non-path shapes refuse typed before anything
     # is read, written or chmodded.
     data_dir = _validate_data_dir(data_dir)
+    # Audit18 platform L9: data_dir naming a regular file died
+    # with a raw FileExistsError from mkdir on the create path.
+    # Refuse typed up front (save_config wraps mkdir too).
+    if data_dir.exists() and not data_dir.is_dir():
+        raise ConfigError(
+            "Data dir ek file hai, folder nahi / data_dir is a "
+            "file, not a folder; name a real folder.")
     path = data_dir / CONFIG_FILENAME
     if path.is_symlink():
         # Audit7 L3: never read the server secret through a link a
@@ -323,7 +330,14 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
         if not isinstance(raw, dict):
             raise ConfigError(f"Config file kharab hai / corrupt: {path}")
         # Tighten permissions if someone loosened them.
+        # Audit18 platform L9: the data DIR too -- reload
+        # tightened config.json to 0600 but left a 0755 data
+        # dir world-readable, contra the module's 0700 promise.
+        # Group/other bits are stripped; owner bits preserved.
         try:
+            dir_mode = stat.S_IMODE(data_dir.stat().st_mode)
+            if dir_mode & 0o077:
+                os.chmod(data_dir, dir_mode & ~0o077)
             if stat.S_IMODE(path.stat().st_mode) & 0o077:
                 os.chmod(path, 0o600)
         except OSError:

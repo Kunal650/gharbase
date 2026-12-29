@@ -244,12 +244,14 @@ class L4HookZombieTest(unittest.TestCase):
         reg = HookRegistry(max_concurrent=4)
         reg.register("slow", slow, timeout=0.15)
         reg.dispatch("notes", "row.created", {"id": 1})
-        self.assertTrue(reg.flush())
+        # Audit18 platform L8: flush() reports False while the
+        # timed-out zombie is still alive.
+        self.assertFalse(reg.flush(1))
         self.assertEqual(reg.recent_results()[-1]["status"], "timeout")
         # Next event for the same hook: skip-recorded, not run
         # concurrently with the zombie.
         reg.dispatch("notes", "row.created", {"id": 2})
-        self.assertTrue(reg.flush())
+        self.assertFalse(reg.flush(1))
         self.assertEqual(reg.recent_results()[-1]["status"],
                          "skipped_busy")
         self.assertEqual(starts, [1])

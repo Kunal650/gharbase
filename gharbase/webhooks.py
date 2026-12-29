@@ -382,6 +382,12 @@ def is_public_ip(value: str) -> bool:
     # crash, int-as-IP nonsense) -- only bounded text is an address.
     if not isinstance(value, str) or len(value) > 64:
         return False
+    # Audit18 platform L6: a zone id ("%eth0") on a DNS answer
+    # was judged public and would be pinned/connected via that
+    # interface. URL-literal zones were already refused; refuse
+    # "%" here so every caller (literal + resolver) fails closed.
+    if "%" in value:
+        return False
     try:
         ip = ipaddress.ip_address(value.strip())
     except ValueError:
@@ -850,10 +856,21 @@ def verify_signature(secret_display: str, body: bytes, header: str,
                             or (isinstance(now, float)
                                 and not math.isfinite(now))):
         return False
+    # Audit18 platform L6: duplicate fields (t=1,<valid>) and
+    # unknown extra fields (v0=...) were accepted, last-wins.
+    # The issued header is exactly "t=<ts>,v1=<hex>": require
+    # exactly those two fields, each once, no empty parts.
+    if len(header) > 256:
+        return False
     fields = {}
     for part in header.split(","):
-        key, _, value = part.strip().partition("=")
+        key, sep, value = part.strip().partition("=")
+        if not sep or key not in ("t", "v1") or key in fields \
+                or not value or value != value.strip():
+            return False
         fields[key] = value
+    if set(fields) != {"t", "v1"}:
+        return False
     # Audit5 L3: validate shape before comparing. A non-ASCII v1
     # used to raise TypeError inside compare_digest; unicode-digit
     # or underscored t values int() would happily parse are not a
