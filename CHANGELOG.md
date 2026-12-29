@@ -22,6 +22,58 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 67 — Fuzzing round 28 (Task 472, 2026-12-29)
+
+### Fixed
+- Six new seeded fuzz targets (CSV export hidden columns,
+  ledger/open-books counts+totals, build-public board line +
+  books path, jobs DB-file identity, backup restore-path fold,
+  chain Markdown escape bound). A described column flagged
+  hidden in any truthy shape no longer reaches a non-admin CSV
+  export header even if describe_table failed to drop it, and
+  duplicate/system export column names refuse instead of
+  shadowing id/owner/timestamp columns. `ledger.counts` mirrors
+  `task_ledger.counts` typed validation instead of leaking
+  AttributeError/KeyError, and `open_books.totals` refuses
+  missing/unknown entry types, amounts past the board sanity
+  cap, non-zero opening/user amounts and uncorrected negative
+  movements instead of leaking KeyError or totalling absurd
+  amounts verbatim. The build-public board line and default
+  books path refuse absurd shapes typed (an empty ledger path
+  no longer silently resolves against the caller's cwd). Jobs
+  DB-file identity returns no identity for absurd path shapes
+  instead of leaking TypeError/UnicodeEncodeError. The backup
+  restore-path fold treats backslash as a separator, so
+  Windows spellings (`outbox\x.eml`) cannot smuggle runtime/
+  secret paths past the protected-path checks, and absurd string
+  path shapes judge protected (fail closed) with a bounded fold.
+  Chain Markdown escaping truncates absurd fields at 8192
+  chars instead of rendering them unbounded into generated
+  public Markdown (upstream field caps are far below this).
+
+## Wave 67 — Audit18 Mediums fix (Task 471, 2026-12-29)
+
+### Fixed
+- Audit18 Mediums 5/5 fixed (branch on canonical v62). Table
+  export (JSON+CSV) and file download/preview revalidate the
+  session/API key during the read — logout-all eviction or
+  key revocation mid-read aborts instead of completing.
+  Change-password, user-create and MFA acts recheck the
+  acting session/admin/password hash inside the act
+  transaction, so cross-instance eviction cannot be raced.
+  API-key rotation claim+mint is one transaction; a
+  revoke-all serialises wholly before or after and the old
+  key is never resurrected by an un-claim. Audit-log
+  redaction covers the next shape set (csrf/xsrf/2fa_code/
+  seed/private/jwt/refresh/magic_link/backup_phrase/
+  invite_code/one_time_code keys; session_id=/Cookie:/
+  Digest/Negotiate/private_key:/aws_secret_access_key=/PEM
+  free text). Claimed webhook deliveries re-read the
+  endpoint immediately before transport — disable, delete,
+  URL change or secret rotation during DNS drops the
+  delivery typed instead of sending to the old host with
+  the old secret. Audit18 Lows 20 remain open.
+
 ## Wave 66 — Fuzzing round 27 (Task 468, 2026-12-29)
 
 ### Fixed
@@ -49,8 +101,7 @@ Honesty notes that apply to every entry below:
 
 ### Security
 - Audit18 recorded (`docs/audits/AUDIT18.md`): 0 Critical /
-  0 High / 5 Medium / 20 Low on canonical v61. Findings are
-  **open** in this tree (Mediums fix is Wave 67 Task 471).
+  0 High / 5 Medium / 20 Low on canonical v61. Mediums fixed in Wave 67 Task 471; Lows 20 remain open.
   Mediums: read-side eviction residual (table export and file
   download run to completion after logout-all); cross-instance
   stale proof (change-password, user-create and MFA confirm

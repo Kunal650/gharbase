@@ -1342,11 +1342,84 @@ class AuthService:
         ).fetchone()
         return self._public_user(row)
 
-    def create_user(self, email: str, password: str, role: str = "user") -> dict:
+    def _session_state_locked(self, user_id: int, token: object,
+                              now: float, role: str) -> str:
+        """Audit18 auth M2: classify a named session on the CURRENT
+        rows. Caller holds _lock and a BEGIN IMMEDIATE transaction, so
+        a cross-instance eviction (logout-all / deactivation /
+        password change, which DELETE the session row) either
+        committed first -- ``absent`` here -- or waits behind this
+        transaction and then evicts whatever the act left. Returns
+        ``live`` / ``expired`` (row present, idle/absolute past) /
+        ``absent`` (revoked, evicted, another user's, malformed)."""
+        if not isinstance(token, str) or not token \
+                or not _valid_user_id(user_id):
+            return "absent"
+        row = self._conn.execute(
+            "SELECT created_at, expires_at, last_seen_at FROM sessions"
+            " WHERE token_hash = ? AND user_id = ?",
+            (_token_hash(token), user_id)).fetchone()
+        if row is None:
+            return "absent"
+        # Audit6 L5: idle expiry counts too, judged on the fresh
+        # role's policy exactly as validate_session judges it. A
+        # poisoned non-numeric expiry is expired, never a TypeError.
+        if isinstance(row["expires_at"], (int, float)) \
+                and not isinstance(row["expires_at"], bool) \
+                and row["expires_at"] > now \
+                and self.config.session_policy(
+                    role).evaluate(created_at=row["created_at"],
+                               last_seen_at=row["last_seen_at"],
+                               now=now).valid:
+            return "live"
+        return "expired"
+
+    def _recheck_actor_locked(self, actor_user_id: int, *,
+                              actor_session_token: object = None,
+                              actor_password_hash: object = None,
+                              require_admin: bool = True) -> None:
+        """Audit18 auth M2: revalidate the ACTING user inside the
+        act's BEGIN IMMEDIATE (caller holds _lock + transaction):
+        still exists, still active, still admin where required, the
+        password hash the step-up proved is still current, and the
+        named acting session is still live. Any mismatch raises
+        StepUpFailed and the act inserts/acts on nothing -- an admin
+        evicted on another instance during the scrypt hash/proof
+        window cannot plant a user on stale proof."""
+        row = None
+        if _valid_user_id(actor_user_id):
+            row = self._conn.execute(
+                "SELECT role, is_active, password_hash FROM users"
+                " WHERE id = ?", (actor_user_id,)).fetchone()
+        if row is None or not row["is_active"] \
+                or (require_admin and row["role"] != "admin") \
+                or (actor_password_hash is not None
+                    and row["password_hash"] != actor_password_hash) \
+                or (actor_session_token is not None
+                    and self._session_state_locked(
+                        actor_user_id, actor_session_token,
+                        self._now(), row["role"]) != "live"):
+            raise StepUpFailed()
+
+    def create_user(self, email: str, password: str, role: str = "user",
+                    *, actor_user_id: Optional[int] = None,
+                    actor_session_token: Optional[str] = None,
+                    actor_password_hash: Optional[str] = None) -> dict:
         """Create a user. Caller (HTTP layer) must authorise this action;
-        public signup is off by default per task05 section 3.7."""
+        public signup is off by default per task05 section 3.7.
+
+        Audit18 auth M2: when the caller names the acting admin
+        (the HTTP user-create route always does: id + session token
+        + the password hash its step-up proved), that actor is
+        rechecked inside the insert's BEGIN IMMEDIATE -- see
+        _recheck_actor_locked. Library callers naming no actor keep
+        the caller-authorises contract above."""
         if role not in ("admin", "user"):
             raise AuthError("Role sahi nahi hai.")
+        if actor_user_id is None and (actor_session_token is not None
+                                      or actor_password_hash is not None):
+            # A proof fragment without its actor proves nothing.
+            raise StepUpFailed()
         email = _normalize_email(email)
         problems = check_password_policy(password, email)
         if role == "admin":
@@ -1354,10 +1427,17 @@ class AuthService:
         if problems:
             raise PasswordPolicyError(problems)
         # Hash outside the lock (Task 59 semaphore queue must not stall
-        # session validation); caller already authorised this action.
+        # session validation); the actor recheck below is what makes
+        # this hash window safe against cross-instance eviction.
         password_hash = self._hash(password)
         with self._lock:
             try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                if actor_user_id is not None:
+                    self._recheck_actor_locked(
+                        actor_user_id,
+                        actor_session_token=actor_session_token,
+                        actor_password_hash=actor_password_hash)
                 user = self._insert_user(email, password, role=role,
                                          now=self._now(),
                                          password_hash=password_hash)
@@ -1365,8 +1445,11 @@ class AuthService:
             except BaseException:
                 # Audit15 auth M1: no path out of create_user may
                 # leak an open write transaction (duplicate email
-                # above all -- see _insert_user).
-                self._conn.rollback()
+                # above all -- see _insert_user, whose own rollback
+                # already ended this transaction; this one is then
+                # a no-op).
+                if self._conn.in_transaction:
+                    self._conn.rollback()
                 raise
             return user
 
@@ -1451,6 +1534,12 @@ class AuthService:
         is dead, so a stolen copy of it does not survive the change);
         otherwise None is returned and the user logs in fresh. The
         HTTP layer additionally revokes the user's API keys.
+
+        Audit18 auth M2: hash + is_active + the named session are
+        rechecked inside the act's BEGIN IMMEDIATE (see below),
+        so a cross-instance eviction during the hash window
+        refuses the change; a named session already revoked
+        refuses too, instead of merely suppressing rotation.
         """
         # Audit9 M2: current-password proof draws on the same
         # per-account step-up failure budget as every other
@@ -1477,64 +1566,81 @@ class AuthService:
                 raise PasswordPolicyError(strong_problems)
         new_hash = self._hash(new_password)  # scrypt, outside the lock
         with self._lock:
-            now = self._now()
-            cursor = self._conn.execute(
-                "UPDATE users SET password_hash = ?, password_strong = ?,"
-                " updated_at = ? WHERE id = ? AND password_hash = ?",
-                (new_hash,
-                 0 if check_strong_password(new_password) else 1,
-                 now, user_id, snapshot["password_hash"]),
-            )
-            if cursor.rowcount == 0:
-                self._conn.rollback()
-                raise InvalidCredentials()
-            # Was the kept token a live session of this user? Only then
-            # mint its replacement; every old token dies either way.
-            rotate = False
-            if keep_session_token:
-                row = self._conn.execute(
-                    "SELECT created_at, expires_at, last_seen_at"
-                    " FROM sessions"
-                    " WHERE token_hash = ? AND user_id = ?",
-                    (_token_hash(keep_session_token), user_id),
-                ).fetchone()
-                # Audit6 L5: idle expiry counts too -- a session idle
-                # past its limit is dead even if never validated
-                # since, and must not earn a fresh rotated session.
-                rotate = (
-                    row is not None and row["expires_at"] > now
-                    and self.config.session_policy(
-                        snapshot["role"]).evaluate(
-                            created_at=row["created_at"],
-                            last_seen_at=row["last_seen_at"],
-                            now=now).valid)
-            self._conn.execute(
-                "DELETE FROM sessions WHERE user_id = ?", (user_id,))
-            # Task 92: challenges minted on the old password die with
-            # it. The ACTIVE MFA enrolment survives a password
-            # change; Audit12 L4: a PENDING enrolment does not -- it
-            # was begun under the old credential, and confirming it
-            # with the new password would activate a secret shown
-            # to whoever held the old one.
-            self._conn.execute(
-                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
-            self._conn.execute(
-                "DELETE FROM mfa_totp WHERE user_id = ?"
-                " AND status = 'pending'", (user_id,))
-            # Audit9 L4 (same race class): mint the rotated session
-            # inside this transaction, not after commit, so an
-            # eviction landing in between cannot be outlived by the
-            # replacement session. An inactive user earns no session
-            # but the password change itself still commits.
-            token = None
-            if rotate:
-                try:
+            # Audit18 auth M2: the whole act runs in ONE BEGIN
+            # IMMEDIATE, rechecking on fresh rows what the proof
+            # snapshot claimed -- password hash unchanged, account
+            # still active, and (where a session is named) that
+            # session not evicted. A deactivation / logout-all /
+            # password change on another instance during the hash
+            # window above therefore refuses the change instead of
+            # committing an attacker-chosen password after eviction;
+            # an eviction arriving later waits behind this
+            # transaction and then revokes the rotated session too.
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                now = self._now()
+                fresh = self._conn.execute(
+                    "SELECT role, is_active, password_hash FROM users"
+                    " WHERE id = ?", (user_id,)).fetchone()
+                if fresh is None or not fresh["is_active"] \
+                        or fresh["password_hash"] \
+                        != snapshot["password_hash"]:
+                    raise InvalidCredentials()
+                # Was the kept token a live session of this user?
+                # Only then mint its replacement. A named token
+                # whose row is GONE was revoked/evicted after the
+                # proof (logout-all deletes rows): refuse the whole
+                # change, never merely suppress rotation. A row
+                # present but idle/absolute-expired is not an
+                # eviction -- the password proof stands, the change
+                # proceeds, and no fresh session is minted (Audit6
+                # L5, unchanged).
+                rotate = False
+                if keep_session_token:
+                    state = self._session_state_locked(
+                        user_id, keep_session_token, now, fresh["role"])
+                    if state == "absent":
+                        raise InvalidCredentials()
+                    rotate = state == "live"
+                cursor = self._conn.execute(
+                    "UPDATE users SET password_hash = ?,"
+                    " password_strong = ?, updated_at = ?"
+                    " WHERE id = ? AND password_hash = ?"
+                    " AND is_active = 1",
+                    (new_hash,
+                     0 if check_strong_password(new_password) else 1,
+                     now, user_id, snapshot["password_hash"]),
+                )
+                if cursor.rowcount == 0:
+                    raise InvalidCredentials()
+                self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?", (user_id,))
+                # Task 92: challenges minted on the old password die
+                # with it. The ACTIVE MFA enrolment survives a
+                # password change; Audit12 L4: a PENDING enrolment
+                # does not -- it was begun under the old credential,
+                # and confirming it with the new password would
+                # activate a secret shown to whoever held the old one.
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE user_id = ?",
+                    (user_id,))
+                self._conn.execute(
+                    "DELETE FROM mfa_totp WHERE user_id = ?"
+                    " AND status = 'pending'", (user_id,))
+                # Audit9 L4 (same race class): mint the rotated
+                # session inside this transaction, not after commit,
+                # so an eviction landing in between cannot be
+                # outlived by the replacement session.
+                token = None
+                if rotate:
                     token = self._insert_session_locked(
                         user_id, ip=ip, user_agent=user_agent)
-                except InvalidCredentials:
-                    token = None
-            self._conn.commit()
-            return token
+                self._conn.commit()
+                return token
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
 
     # -- login throttling ----------------------------------------------------
 
@@ -2214,7 +2320,9 @@ class AuthService:
             raise StepUpFailed()
         return snapshot
 
-    def _recheck_proof_locked(self, snapshot: dict) -> None:
+    def _recheck_proof_locked(self, snapshot: dict, *,
+                              keep_session_token: object = None,
+                              require_admin: bool = False) -> None:
         """Audit16 auth M3: revalidate a password proof inside the
         act's own BEGIN IMMEDIATE transaction. _verify_user_password
         verifies against a snapshot outside any cross-instance
@@ -2226,15 +2334,30 @@ class AuthService:
         the write lock, so the eviction either committed first
         (hash/active mismatch -> StepUpFailed, nothing acts, no
         MFA code is burned) or waits behind this transaction (and
-        then evicts whatever this act left)."""
+        then evicts whatever this act left).
+
+        Audit18 auth M2: a logout-all changes neither hash nor
+        is_active, so hash/active alone let MFA confirm deliver
+        recovery codes to a session evicted cross-instance during
+        the proof. Where the caller names the acting session
+        (HTTP always does), it must still be LIVE on the fresh
+        rows in this same transaction; require_admin likewise
+        rechecks the acting admin's role (admin MFA reset)."""
         row = self._conn.execute(
-            "SELECT password_hash, is_active FROM users WHERE id = ?",
-            (snapshot["id"],)).fetchone()
+            "SELECT role, password_hash, is_active FROM users"
+            " WHERE id = ?", (snapshot["id"],)).fetchone()
         if row is None or not row["is_active"] \
-                or row["password_hash"] != snapshot["password_hash"]:
+                or row["password_hash"] != snapshot["password_hash"] \
+                or (require_admin and row["role"] != "admin") \
+                or (keep_session_token is not None
+                    and self._session_state_locked(
+                        snapshot["id"], keep_session_token,
+                        self._now(), row["role"]) != "live"):
             raise StepUpFailed()
 
-    def begin_mfa_enrolment(self, user_id: int, password: str) -> dict:
+    def begin_mfa_enrolment(self, user_id: int, password: str,
+                            keep_session_token: Optional[str] = None
+                            ) -> dict:
         """Start enrolment: password proof first, then a fresh pending
         secret shown ONCE (plus its otpauth URI as text -- no QR
         library in stdlib, and none is claimed). Refused while MFA is
@@ -2249,7 +2372,9 @@ class AuthService:
             # another instance has already replaced.
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
-                self._recheck_proof_locked(snapshot)
+                self._recheck_proof_locked(
+                    snapshot,
+                    keep_session_token=keep_session_token)
                 row = self._mfa_row(user_id)
                 if row is not None and row["status"] == "active":
                     raise MfaAlreadyEnabled(
@@ -2373,7 +2498,9 @@ class AuthService:
             # this is belt-and-braces on the same shape).
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
-                self._recheck_proof_locked(snapshot)
+                self._recheck_proof_locked(
+                    snapshot,
+                    keep_session_token=keep_session_token)
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()
@@ -2487,7 +2614,9 @@ class AuthService:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
                 # Audit16 auth M3: proof recheck inside the
                 # transaction, before the code gate burns a code.
-                self._recheck_proof_locked(snapshot)
+                self._recheck_proof_locked(
+                    snapshot,
+                    keep_session_token=keep_session_token)
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()
@@ -2535,7 +2664,9 @@ class AuthService:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
                 # Audit16 auth M3: see disable_mfa.
-                self._recheck_proof_locked(snapshot)
+                self._recheck_proof_locked(
+                    snapshot,
+                    keep_session_token=keep_session_token)
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()
@@ -2570,7 +2701,8 @@ class AuthService:
             return codes
 
     def admin_reset_mfa(self, user_id: int, *, admin_id: int,
-                        admin_password: str, code: object = None) -> bool:
+                        admin_password: str, code: object = None,
+                        admin_session_token: Optional[str] = None) -> bool:
         """Admin rescue for a user who lost phone AND recovery codes.
 
         Audit3 M2 step-up: the acting admin must prove their own
@@ -2598,7 +2730,14 @@ class AuthService:
         with self._lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
-                self._recheck_proof_locked(snapshot)
+                # Role recheck only where an acting session is
+                # named (HTTP admin route): unnamed library callers
+                # keep the caller-authorises contract (self-reset
+                # with password + code is a library shape).
+                self._recheck_proof_locked(
+                    snapshot,
+                    keep_session_token=admin_session_token,
+                    require_admin=admin_session_token is not None)
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()

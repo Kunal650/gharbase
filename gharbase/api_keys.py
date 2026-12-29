@@ -640,7 +640,8 @@ class ApiKeyService:
                     rate_limit_per_minute: int = (
                         DEFAULT_RATE_LIMIT_PER_MINUTE),
                     _replacing_key_id: Optional[str] = None,
-                    _preserve_existing_scopes: bool = False
+                    _preserve_existing_scopes: bool = False,
+                    _join_txn: bool = False
                     ) -> CreatedApiKey:
         # Fuzz11: absurd actor is a typed refusal, not AttributeError
         # (public create_key delegates here, so both paths are covered).
@@ -748,8 +749,16 @@ class ApiKeyService:
             # Audit6 M3: BEGIN IMMEDIATE serialises cap-count + insert
             # across instances sharing one DB (per-instance RLock alone
             # let two rotates/creates both pass).
+            # Audit18 auth M3: rotate_key owns ONE BEGIN IMMEDIATE
+            # across claim + mint and passes _join_txn, so this mint
+            # joins that transaction -- no commit/rollback/audit
+            # here; the caller commits (then audits the rotation) or
+            # rolls the whole rotation back.
             self._conn.execute("PRAGMA busy_timeout=5000")
-            self._conn.execute("BEGIN IMMEDIATE")
+            if _join_txn and not self._conn.in_transaction:
+                raise ValidationError("rotate transaction sahi nahi hai")
+            if not _join_txn:
+                self._conn.execute("BEGIN IMMEDIATE")
             try:
                 # Audit5 L6: when this DB also holds the auth users table
                 # (the real deployment: one gharbase.db), the owner must
@@ -809,6 +818,11 @@ class ApiKeyService:
                     prefix = f"gb_{env}_{lookup}"
                     raw_key = f"{prefix}.{secrets.token_urlsafe(SECRET_BYTES)}"
                     key_id = secrets.token_hex(16)
+                    # Audit18 auth M3: a SAVEPOINT per attempt, so a
+                    # prefix clash rolls back only this insert --
+                    # never the caller's whole rotation transaction
+                    # (claim included) when _join_txn.
+                    self._conn.execute("SAVEPOINT gb_create_key_insert")
                     try:
                         self._conn.execute(
                             "INSERT INTO api_keys (id, owner_id, name, prefix,"
@@ -817,18 +831,25 @@ class ApiKeyService:
                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
                             (key_id, owner, name, prefix, _hash_key(raw_key),
                              json.dumps(list(canonical)), now, expiry, rate))
-                        self._conn.commit()
-                        break
                     except sqlite3.IntegrityError:
-                        self._conn.rollback()
+                        self._conn.execute(
+                            "ROLLBACK TO gb_create_key_insert")
+                        self._conn.execute(
+                            "RELEASE gb_create_key_insert")
                         continue
+                    self._conn.execute("RELEASE gb_create_key_insert")
+                    break
                 else:  # pragma: no cover - 64-bit lookup collision x5
                     raise ApiKeyError("could not allocate a unique key prefix")
                 info = self._row_to_info(self._get_row(key_id))
+                if not _join_txn:
+                    self._conn.commit()
             except BaseException:
-                self._conn.rollback()
+                if not _join_txn and self._conn.in_transaction:
+                    self._conn.rollback()
                 raise
-        self._emit_audit("api_key.created", info, actor)
+        if not _join_txn:
+            self._emit_audit("api_key.created", info, actor)
         return CreatedApiKey(info=info, raw_key=raw_key)
 
     # -- verify / authorise --------------------------------------------------
@@ -1387,15 +1408,30 @@ class ApiKeyService:
                 from None
         now = self._now()
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM api_keys WHERE owner_id = ?"
-                " AND revoked_at IS NULL", (owner,)).fetchall()
-            if rows:
-                self._conn.execute(
-                    "UPDATE api_keys SET revoked_at = ?"
-                    " WHERE owner_id = ? AND revoked_at IS NULL",
-                    (now, owner))
-                self._conn.commit()
+            # Audit18 auth M3: SELECT + UPDATE in one BEGIN
+            # IMMEDIATE, so a rotation committing cross-instance
+            # serialises wholly before this revocation (its new key
+            # is selected and revoked here) or wholly after it
+            # (rotate then refuses the revoked old key) -- never
+            # between the select and the update.
+            own_txn = not self._conn.in_transaction
+            if own_txn:
+                self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self._conn.execute(
+                    "SELECT * FROM api_keys WHERE owner_id = ?"
+                    " AND revoked_at IS NULL", (owner,)).fetchall()
+                if rows:
+                    self._conn.execute(
+                        "UPDATE api_keys SET revoked_at = ?"
+                        " WHERE owner_id = ? AND revoked_at IS NULL",
+                        (now, owner))
+                if own_txn:
+                    self._conn.commit()
+            except BaseException:
+                if own_txn and self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             # Audit16 auth L3: eviction must complete even when a
             # revoked row's stored scopes are poisoned.
             infos = [self._row_to_info(self._get_row(r["id"]),
@@ -1414,75 +1450,97 @@ class ApiKeyService:
         :class:`KeyNotLive` and mints nothing — revocation is the
         compromise/abuse response and must not be undoable by the key
         owner. A rotated-away key is revoked, so it can never mint
-        again either. The whole check+create+revoke runs under the
-        lock, so concurrent rotates of one live key mint exactly one
-        replacement. To get a working key after revocation/expiry,
+        again either. To get a working key after revocation/expiry,
         create a fresh key (a deliberate, audited act).
 
         Audit2 M1: a legacy key minted before the actor caps (member
         never-expiring, or rate above the member ceiling) rotates into
         a clamped replacement — finite TTL, rate capped — so rotation
         stays possible but never perpetuates over-cap access.
+
+        Audit18 auth M3: claim + mint are ONE BEGIN IMMEDIATE
+        transaction. The old shape committed the claim, minted in a
+        second transaction, and un-claimed on mint failure, so a
+        cross-instance revoke_all landing between claim and mint
+        either left the new key live after the revocation or (after
+        deactivation) saw the un-claim resurrect the old key. Now a
+        revocation/deactivation serialises wholly before this
+        transaction (rotate refuses the dead key / inactive owner)
+        or wholly after its commit (and then revokes the new key
+        too). A mint failure rolls the claim back atomically --
+        there is no un-claim update, and no eviction can have
+        committed in between to be undone by the rollback.
         """
         with self._lock:
-            old = self._row_to_info(self._visible_row(actor, key_id))
-            now = self._now()
-            reason = None
-            if old.revoked_at is not None:
-                reason = "revoked"
-            elif old.is_expired(now):
-                reason = "expired"
-            if reason is not None:
-                self._emit_audit("api_key.rotate_denied", old, actor,
-                                 result="denied")
-                raise KeyNotLive(reason)
-            # Audit6 M3: claim the old key atomically BEFORE minting.
-            # The conditional UPDATE is the cross-instance CAS: exactly
-            # one concurrent rotate wins; the loser mints nothing.
-            claimed = self._conn.execute(
-                "UPDATE api_keys SET revoked_at = ?"
-                " WHERE id = ? AND revoked_at IS NULL",
-                (now, key_id)).rowcount
-            self._conn.commit()
-            if claimed != 1:
-                self._emit_audit("api_key.rotate_denied", old, actor,
-                                 result="denied")
-                raise KeyNotLive("revoked")
-            rate = old.rate_limit_per_minute
-            if not actor.is_admin:
-                rate = min(rate, MEMBER_MAX_RATE_LIMIT_PER_MINUTE)
-            env = "test" if old.prefix.startswith("gb_test_") else "live"
+            self._conn.execute("PRAGMA busy_timeout=5000")
+            self._conn.execute("BEGIN IMMEDIATE")
             try:
+                old = self._row_to_info(
+                    self._visible_row(actor, key_id))
+                now = self._now()
+                reason = None
+                if old.revoked_at is not None:
+                    reason = "revoked"
+                elif old.is_expired(now):
+                    reason = "expired"
+                if reason is not None:
+                    self._conn.rollback()
+                    self._emit_audit("api_key.rotate_denied", old,
+                                     actor, result="denied")
+                    raise KeyNotLive(reason)
+                # Claim the old key inside this transaction (the
+                # conditional UPDATE stays the cross-instance CAS:
+                # exactly one concurrent rotate can win it, and the
+                # loser -- serialised after the winner commits --
+                # already refused above on the revoked row).
+                claimed = self._conn.execute(
+                    "UPDATE api_keys SET revoked_at = ?"
+                    " WHERE id = ? AND revoked_at IS NULL",
+                    (now, key_id)).rowcount
+                if claimed != 1:  # pragma: no cover - BEGIN serialises
+                    self._conn.rollback()
+                    self._emit_audit("api_key.rotate_denied", old,
+                                     actor, result="denied")
+                    raise KeyNotLive("revoked")
+                rate = old.rate_limit_per_minute
+                if not actor.is_admin:
+                    rate = min(rate, MEMBER_MAX_RATE_LIMIT_PER_MINUTE)
+                env = ("test" if old.prefix.startswith("gb_test_")
+                       else "live")
                 if old.expires_at is not None:
                     # Live key: expiry is in the future (checked above).
                     expires_at = old.expires_at
                     if not actor.is_admin:
-                        expires_at = min(expires_at,
-                                         now + MEMBER_MAX_TTL_SECONDS)
+                        expires_at = min(
+                            expires_at, now + MEMBER_MAX_TTL_SECONDS)
                     # Audit12 L7: identical scopes preserved for the
                     # owner (no widening); rate/expiry clamped above.
                     created = self._create_key(
-                        actor, old.name, old.scopes, owner_id=old.owner_id,
-                        env=env, expires_at=expires_at,
+                        actor, old.name, old.scopes,
+                        owner_id=old.owner_id, env=env,
+                        expires_at=expires_at,
                         rate_limit_per_minute=rate,
                         _replacing_key_id=key_id,
-                        _preserve_existing_scopes=True)
+                        _preserve_existing_scopes=True,
+                        _join_txn=True)
                 else:
-                    # Never-expiring survives rotation only for an admin
-                    # actor (M1); a member gets the default finite TTL.
-                    ttl = (None if actor.is_admin else DEFAULT_TTL_SECONDS)
+                    # Never-expiring survives rotation only for an
+                    # admin actor (M1); a member gets the default
+                    # finite TTL.
+                    ttl = (None if actor.is_admin
+                           else DEFAULT_TTL_SECONDS)
                     created = self._create_key(
-                        actor, old.name, old.scopes, owner_id=old.owner_id,
-                        env=env, ttl_seconds=ttl,
+                        actor, old.name, old.scopes,
+                        owner_id=old.owner_id, env=env,
+                        ttl_seconds=ttl,
                         rate_limit_per_minute=rate,
                         _replacing_key_id=key_id,
-                        _preserve_existing_scopes=True)
-            except BaseException:
-                # Mint failed: un-claim so the old key stays live.
-                self._conn.execute(
-                    "UPDATE api_keys SET revoked_at = NULL"
-                    " WHERE id = ? AND revoked_at = ?", (key_id, now))
+                        _preserve_existing_scopes=True,
+                        _join_txn=True)
                 self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
                 raise
         self._emit_audit("api_key.rotated", created.info, actor)
         return created

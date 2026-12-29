@@ -73,10 +73,20 @@ def export_columns(described_columns: Sequence[dict], *,
             col["name"].encode("utf-8")
         except UnicodeEncodeError:
             raise ValueError("described column needs a name") from None
+    # Fuzz round 28 (Task 472): a described column flagged hidden
+    # (any truthy shape) never reaches a non-admin header even if
+    # describe_table failed to drop it, and duplicate/system names
+    # would shadow the id/owner/timestamp columns added here.
+    seen = {"id", "owner_id", "created_at", "updated_at"}
+    for col in described_columns:
+        if col["name"] in seen:
+            raise ValueError("described column name is reserved")
+        seen.add(col["name"])
     names = ["id"]
     if is_admin:
         names.append("owner_id")
-    names.extend(c["name"] for c in described_columns)
+    names.extend(c["name"] for c in described_columns
+                 if is_admin or not c.get("hidden"))
     names.extend(["created_at", "updated_at"])
     return names
 
@@ -105,6 +115,9 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
             c.encode("utf-8")
         except UnicodeEncodeError:
             raise ValueError("column name not encodable") from None
+    if len(set(columns)) != len(columns):
+        # Fuzz round 28: duplicate headers shadow each other.
+        raise ValueError("columns must not repeat")
     if isinstance(rows, (dict, str, bytes)) or rows is None:
         raise ValueError("rows must be an iterable of dicts")
     try:

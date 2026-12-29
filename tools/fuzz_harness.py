@@ -23,7 +23,8 @@ round 23 Wave 62 Task 452;
 round 24 Wave 63 Task 456;
 round 25 Wave 64 Task 460;
 round 26 Wave 65 Task 464;
-round 27 Wave 66 Task 468)
+round 27 Wave 66 Task 468;
+round 28 Wave 67 Task 472)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -863,6 +864,12 @@ SEEDS: dict[str, list[bytes]] = {
     "public_relpath_books_path": [b"ok", b"absurd-date", b"bad-path", b""],
     "realtime_sse_format_cap": [b"ok", b"huge-data", b"absurd", b""],
     "board_format_inr_error": [b"ok", b"huge", b"evil", b""],
+    "csv_export_hidden_columns": [b"ok", b"hidden", b"dup", b""],
+    "ledger_books_counts_totals": [b"ok", b"absurd", b"huge", b""],
+    "build_public_board_line_path": [b"ok", b"absurd", b"huge", b""],
+    "jobs_db_identity_path": [b"ok", b"absurd", b"evil", b""],
+    "backup_fold_backslash_path": [b"ok", b"windows", b"huge", b""],
+    "chain_md_escape_bound": [b"ok", b"escape", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7433,6 +7440,200 @@ def _target_board_format_inr_error(data: bytes) -> str:
     except BoardSourceError as exc:
         _bounded_error(exc)
     return "board-format-inr-error-ok"
+def _target_csv_export_hidden_columns(data: bytes) -> str:
+    from gharbase.csv_export import export_columns, render_csv
+    cols = [{"name": "naam"}, {"name": "rakam", "hidden": False}]
+    if export_columns(cols, is_admin=False) != [
+            "id", "naam", "rakam", "created_at", "updated_at"]:
+        raise Crash("legit export columns changed")
+    # A described column flagged hidden (any truthy shape a
+    # poisoned/restored describe could carry) must never reach a
+    # non-admin header, even if describe_table failed to drop it.
+    for flag in (True, "yes", 1, [1]):
+        poisoned = [{"name": "naam"},
+                    {"name": "secret", "hidden": flag}]
+        if "secret" in export_columns(poisoned, is_admin=False):
+            raise Crash("hidden column in non-admin export header")
+        if "secret" not in export_columns(poisoned, is_admin=True):
+            raise Crash("hidden column missing for admin")
+    # Duplicate / system names would shadow the id/owner/timestamp
+    # columns the export itself adds.
+    for bad in ([{"name": "a"}, {"name": "a"}], [{"name": "id"}],
+                [{"name": "owner_id"}], [{"name": "created_at"}],
+                [{"name": "updated_at"}]):
+        try:
+            export_columns(bad, is_admin=True)
+        except ValueError:
+            pass
+        else:
+            raise Crash("duplicate/system export column accepted")
+    try:
+        render_csv(["a", "a"], [{"a": 1}])
+    except ValueError:
+        pass
+    else:
+        raise Crash("duplicate render columns accepted")
+    return "csv-export-hidden-checked"
+
+
+def _target_ledger_books_counts_totals(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "tools"))
+    import ledger as _ledger
+    import open_books as _ob
+    if _ledger.counts({})["passed"] != 0 \
+            or _ob.totals([])["revenue_paise"] != 0:
+        raise Crash("legit empty counts/totals changed")
+    legit = [{"type": "revenue", "amount_paise": 299900,
+              "counterparty": "User #1"},
+             {"type": "cost", "amount_paise": 100,
+              "counterparty": "User #1"},
+             {"type": "user", "amount_paise": 0,
+              "counterparty": "User #1"}]
+    totals = _ob.totals(legit)
+    if totals["revenue_paise"] != 299900 or totals["users"] != 1:
+        raise Crash("legit totals changed")
+    for bad in (None, 123, "x", {1: object()}, {"a": object()}):
+        try:
+            _ledger.counts(bad)
+        except _ledger.LedgerError:
+            pass
+        else:
+            raise Crash("absurd ledger counts accepted")
+    bogus = _ledger.TaskState.__new__(_ledger.TaskState)
+    bogus.state = "BOGUS"
+    bogus.category = None
+    bogus.first_verdict = None
+    bogus.first_verdict_attempt = None
+    try:
+        _ledger.counts({1: bogus})
+    except _ledger.LedgerError:
+        pass
+    else:
+        raise Crash("bogus task state counted")
+    for bad_entries in ([{"amount_paise": 1}], [{"type": "bogus"}],
+                        [{"type": None}],
+                        [{"type": "revenue",
+                          "amount_paise": 10 ** 30,
+                          "counterparty": "User #1"}],
+                        [{"type": "revenue", "amount_paise": -5,
+                          "counterparty": "User #1"}]):
+        try:
+            _ob.totals(bad_entries)
+        except _ob.BooksError:
+            pass
+        else:
+            raise Crash("absurd books totals accepted")
+    return "ledger-books-counts-checked"
+
+
+def _target_build_public_board_line_path(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "tools"))
+    import build_public as _bp
+    import chain as _chain
+    line = _bp._board_line(
+        {"passed": 335, "total": 10000},
+        {"users": 0, "revenue_paise": 0, "cost_paise": 0})
+    if "335 / 10,000" not in line or "0 users" not in line:
+        raise Crash("legit board line changed")
+    for counts, totals in (
+            (None, None), ({}, {}), ({"passed": "x", "total": 1},
+             {"users": 0, "revenue_paise": 0, "cost_paise": 0}),
+            ({"passed": 10 ** 30, "total": 1},
+             {"users": 0, "revenue_paise": 0, "cost_paise": 0}),
+            ({"passed": 1, "total": 10},
+             {"users": "x", "revenue_paise": 0, "cost_paise": 0}),
+            ({"passed": 1, "total": 10},
+             {"users": -1, "revenue_paise": 0, "cost_paise": 0}),
+            ({"passed": True, "total": 10},
+             {"users": 0, "revenue_paise": 0, "cost_paise": 0})):
+        try:
+            _bp._board_line(counts, totals)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd board line accepted")
+    if not _bp.default_books_path("public/ledger.jsonl").endswith(
+            "public/open-books.jsonl"):
+        raise Crash("legit books path changed")
+    for bad in (None, 123, "", "\ud800", "x" * 100000, True):
+        try:
+            _bp.default_books_path(bad)
+        except _chain.ChainError:
+            pass
+        else:
+            raise Crash("absurd books path accepted")
+    return "build-public-board-line-checked"
+
+
+def _target_jobs_db_identity_path(data: bytes) -> str:
+    import os as _os
+    from gharbase.jobs import _db_file_identity
+    if _db_file_identity(":memory:") is not None \
+            or _db_file_identity("/nonexistent-gharbase/x.db") \
+            is not None:
+        raise Crash("legit db identity changed")
+    identity = _db_file_identity(__file__)
+    if not (isinstance(identity, tuple) and len(identity) == 2):
+        raise Crash("real file identity missing")
+
+    class _EvilPath(_os.PathLike):
+        def __fspath__(self):
+            raise RuntimeError("boom")
+
+    for bad in (None, 123, True, "", "\ud800", "x" * 100000,
+                b"/tmp/x.db", _EvilPath(), object()):
+        if _db_file_identity(bad) is not None:
+            raise Crash("absurd db identity accepted")
+    return "jobs-db-identity-checked"
+
+
+def _target_backup_fold_backslash_path(data: bytes) -> str:
+    from gharbase.backup import (fold_restore_path,
+                                 is_runtime_restore_path,
+                                 is_secret_restore_path)
+    if fold_restore_path("Storage/Kitab.TXT") != "storage/kitab.txt" \
+            or not is_runtime_restore_path("email.db") \
+            or not is_secret_restore_path("config.json") \
+            or is_runtime_restore_path("kitab.txt"):
+        raise Crash("legit restore fold changed")
+    # Windows spellings name the same files: backslash separators
+    # must not smuggle runtime/secret paths past the fold.
+    for path in ("outbox\\x.eml", ".\\email.db",
+                 "storage\\tmp\\x", "backups\\x.zip"):
+        if not (is_runtime_restore_path(path)
+                or is_secret_restore_path(path)):
+            raise Crash("windows-spelled protected path missed")
+    if fold_restore_path("a\\b\\c.txt") != "a/b/c.txt":
+        raise Crash("backslash fold changed")
+    # Absurd shapes fail closed: never judged an ordinary file.
+    for bad in ("\ud800", "x" * 100000,
+                "/".join(["x"] * 10000)):
+        if not is_runtime_restore_path(bad) \
+                and not is_secret_restore_path(bad):
+            raise Crash("absurd restore path judged ordinary")
+        folded = fold_restore_path(bad)
+        if len(folded) > 8192:
+            raise Crash("absurd fold unbounded")
+        folded.encode("utf-8")
+    return "backup-fold-backslash-checked"
+
+
+def _target_chain_md_escape_bound(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "tools"))
+    import chain as _chain
+    if _chain.md_escape("a|b") != "a\\|b" \
+            or _chain.md_code_escape("a`b") != "ab":
+        raise Crash("legit md escape changed")
+    for bad in ("x" * 100000, "|" * 100000, "`" * 100000):
+        for fn in (_chain.md_escape, _chain.md_code_escape):
+            out = fn(bad)
+            if not isinstance(out, str) or len(out) > 20000:
+                raise Crash("absurd md escape unbounded")
+            out.encode("utf-8")
+    return "chain-md-escape-checked"
 
 
 def _build_targets(names):
@@ -8050,6 +8251,24 @@ def _build_targets(names):
     if "board_format_inr_error" in names:
         targets["board_format_inr_error"] = (
             _target_board_format_inr_error, ())
+    if "csv_export_hidden_columns" in names:
+        targets["csv_export_hidden_columns"] = (
+            _target_csv_export_hidden_columns, ())
+    if "ledger_books_counts_totals" in names:
+        targets["ledger_books_counts_totals"] = (
+            _target_ledger_books_counts_totals, ())
+    if "build_public_board_line_path" in names:
+        targets["build_public_board_line_path"] = (
+            _target_build_public_board_line_path, ())
+    if "jobs_db_identity_path" in names:
+        targets["jobs_db_identity_path"] = (
+            _target_jobs_db_identity_path, ())
+    if "backup_fold_backslash_path" in names:
+        targets["backup_fold_backslash_path"] = (
+            _target_backup_fold_backslash_path, ())
+    if "chain_md_escape_bound" in names:
+        targets["chain_md_escape_bound"] = (
+            _target_chain_md_escape_bound, ())
     return targets, closers
 
 

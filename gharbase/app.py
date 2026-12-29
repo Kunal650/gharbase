@@ -3178,11 +3178,44 @@ def _make_handler(app: GharBaseApp):
                 actor = app.actor_for_user(fresh)
             return fresh, actor
 
+        def _revalidate_read_actor_locked(self, user: dict, actor):
+            """Audit18 auth M1: fresh-state revalidation for a long
+            READ (table export paging). Caller holds app._write_lock.
+            Session/key liveness is rechecked exactly as for
+            mutations, so logout-all / password change / deactivation
+            / key revocation that serialised first refuses the next
+            page (and the final send) instead of the export running
+            to completion on the snapshot actor. A session actor
+            whose role changed mid-export aborts (PermissionDenied):
+            pages already materialised under the old role must not
+            be disclosed under the new one -- retry as the new role.
+            A key actor keeps its scopes, but an admin-scoped key
+            actor still requires an admin owner on fresh state."""
+            key_caller = getattr(self, "_key_scopes", None) is not None
+            fresh = self._revalidate_actor_locked(
+                user, admin=(key_caller and actor.role == "admin"))
+            if not key_caller:
+                fresh_actor = app.actor_for_user(fresh)
+                if fresh_actor.role != actor.role:
+                    raise PermissionDenied(
+                        "role changed during export; retry")
+                actor = fresh_actor
+            return fresh, actor
+
+        def _revalidate_read_actor(self, user: dict, actor):
+            """_revalidate_read_actor_locked under a brief
+            _write_lock hold (per export page: eviction routes take
+            the same lock, so each page either serialises before an
+            eviction or refuses after it; paging itself stays
+            lock-free so eviction is never blocked by a long read)."""
+            with app._write_lock:
+                return self._revalidate_read_actor_locked(user, actor)
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
                              supplied: str | None = None,
-                             failure_surface: str | None = None) -> None:
+                             failure_surface: str | None = None) -> dict:
             """Audit7 M1 + Audit8 M1 + Audit9 L6: one shared
             password step-up for every act a stolen admin session
             could use to persist, lock responders out, destroy or
@@ -3202,7 +3235,10 @@ def _make_handler(app: GharBaseApp):
             X-Admin-Password-B64 base64url-UTF-8 form, Audit11 L3,
             for non-Latin-1 passwords); ``supplied``
             carries it explicitly where the caller already read it
-            from the header."""
+            from the header. Returns the verified user snapshot
+            (internal only -- it carries the password hash the proof
+            checked, which Audit18 auth M2 rechecks inside the
+            act's own transaction; never log or audit it)."""
             # Only admin_password: on user-create, "password" is the
             # NEW user's password and must never double as step-up.
             if supplied is None:
@@ -3210,7 +3246,8 @@ def _make_handler(app: GharBaseApp):
                 if supplied is None:
                     supplied = body.get("admin_password", "")
             try:
-                app.auth.verify_user_password(user["id"], supplied)
+                return app.auth.verify_user_password(
+                    user["id"], supplied)
             except Exception:
                 # Audit8 L2: through the denied-audit cap, like
                 # every other denied append (Audit7 M2).
@@ -3991,7 +4028,8 @@ def _make_handler(app: GharBaseApp):
                             user = self._revalidate_session_locked(
                                 token, user)
                             enrolment = app.auth.begin_mfa_enrolment(
-                                user["id"], body.get("password", ""))
+                                user["id"], body.get("password", ""),
+                                keep_session_token=token)
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4184,7 +4222,8 @@ def _make_handler(app: GharBaseApp):
                             existed = app.auth.admin_reset_mfa(
                                 target_id, admin_id=user["id"],
                                 admin_password=body.get("password", ""),
-                                code=body.get("code"))
+                                code=body.get("code"),
+                                admin_session_token=token)
                             # Audit7 L1: MFA reset is a credential-
                             # eviction act -- target API keys die
                             # too, like password change /
@@ -4342,7 +4381,7 @@ def _make_handler(app: GharBaseApp):
                     with app._write_lock:
                         user = self._revalidate_session_locked(
                             token, user, admin=True)
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "user.create",
                             details={"role": role
                                      if isinstance(role, str)
@@ -4351,9 +4390,17 @@ def _make_handler(app: GharBaseApp):
                         app.rate_check("credential_change",
                                        ip=self._client_ip(),
                                        user_id=user["id"])
+                        # Audit18 auth M2: name the acting admin +
+                        # session + proved password hash, so
+                        # create_user rechecks all three inside its
+                        # BEGIN IMMEDIATE after the new-user hash --
+                        # an admin evicted cross-instance in that
+                        # window plants nobody.
                         created = app.auth.create_user(
                             body.get("email", ""), body.get("password", ""),
-                            role=role)
+                            role=role, actor_user_id=user["id"],
+                            actor_session_token=token,
+                            actor_password_hash=_proof["password_hash"])
                     app.audit_event(user["email"], "user.create", "success",
                                     target=f"user:{created['id']}",
                                     details={"role": created["role"]})
@@ -4792,6 +4839,13 @@ def _make_handler(app: GharBaseApp):
                     exported = 0
                     try:
                         while exported < EXPORT_MAX_ROWS:
+                            # Audit18 auth M1: revalidate the
+                            # session/key on fresh state before every
+                            # page (see helper) -- an eviction during
+                            # paging aborts the export, it does not
+                            # disclose the remaining pages.
+                            user, actor = self._revalidate_read_actor(
+                                user, actor)
                             # Keyset paging: deep exports stay index seeks
                             # and concurrent inserts cannot shift pages.
                             # Audit13 data-L8: count once, on
@@ -4820,16 +4874,11 @@ def _make_handler(app: GharBaseApp):
                             cursor = page["next_cursor"]
                             if stop or cursor is None or not page["rows"]:
                                 break
-                    except PermissionDenied:
+                    except (PermissionDenied, ApiError):
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}")
                         raise
                     truncated = total > exported
-                    app.audit_event(
-                        user["email"], "data.export", "success",
-                        target=f"table:{name}",
-                        details={"rows_exported": exported, "total": total,
-                                 "truncated": truncated})
                     body = (
                         b'{"ok": true, "data": {"table": '
                         + json.dumps(name, ensure_ascii=False).encode()
@@ -4838,9 +4887,34 @@ def _make_handler(app: GharBaseApp):
                         + b', "exported_rows": ' + str(exported).encode()
                         + b', "truncated": '
                         + (b"true" if truncated else b"false") + b"}}")
-                    return self._send(
-                        200, body, "application/json; charset=utf-8",
-                        started)
+                    # Audit18 auth M1: final revalidation AFTER
+                    # paging (the last page may have been read across
+                    # an eviction), held across the send like backup
+                    # download -- the materialised body either goes
+                    # out wholly before an eviction serialises, or
+                    # the dead session/key is refused and nothing is
+                    # disclosed. (Trade-off, as backup: a slow export
+                    # client holds the write lock for the bounded
+                    # 16 MiB send.)
+                    try:
+                        with app._write_lock:
+                            user, actor = \
+                                self._revalidate_read_actor_locked(
+                                    user, actor)
+                            app.audit_event(
+                                user["email"], "data.export", "success",
+                                target=f"table:{name}",
+                                details={"rows_exported": exported,
+                                         "total": total,
+                                         "truncated": truncated})
+                            return self._send(
+                                200, body,
+                                "application/json; charset=utf-8",
+                                started)
+                    except (PermissionDenied, ApiError):
+                        app.audit_event(user["email"], "data.export",
+                                        "denied", target=f"table:{name}")
+                        raise
 
                 if len(rest) == 3 and rest[2] == "export.csv" \
                         and method == "GET":
@@ -4861,14 +4935,20 @@ def _make_handler(app: GharBaseApp):
                     # Audit6 data-M3: render_csv consumes a lazy
                     # page generator and stops pulling pages once
                     # its byte/row cap is hit.
-                    state = {"total": 0}
+                    state = {"total": 0, "user": user, "actor": actor}
 
                     def _export_pages():
                         cursor = None
                         seen = 0
                         while seen < EXPORT_MAX_ROWS:
+                            # Audit18 auth M1: per-page revalidation,
+                            # as the JSON export above.
+                            state["user"], state["actor"] = \
+                                self._revalidate_read_actor(
+                                    state["user"], state["actor"])
                             page = app.tables.list_rows(
-                                name, actor, limit=100, cursor=cursor,
+                                name, state["actor"], limit=100,
+                                cursor=cursor,
                                 skip_total=cursor is not None)
                             if page["total"] is not None:
                                 state["total"] = page["total"]
@@ -4895,32 +4975,48 @@ def _make_handler(app: GharBaseApp):
                                            is_admin=actor.is_admin),
                             _chain_first(first, pages))
                         total = state["total"]
-                    except PermissionDenied:
-                        app.audit_event(user["email"], "data.export",
+                        user, actor = state["user"], state["actor"]
+                    except (PermissionDenied, ApiError):
+                        app.audit_event(state["user"]["email"],
+                                        "data.export",
                                         "denied", target=f"table:{name}",
                                         details={"format": "csv"})
                         raise
                     truncated = bool(rendered["truncated"]
                                      or total > rendered["exported_rows"])
-                    app.audit_event(
-                        user["email"], "data.export", "success",
-                        target=f"table:{name}",
-                        details={"format": "csv",
-                                 "rows_exported":
-                                     rendered["exported_rows"],
-                                 "total": total,
-                                 "truncated": truncated})
                     safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", name)
-                    return self._send(
-                        200, rendered["body"],
-                        "text/csv; charset=utf-8", started,
-                        {"Content-Disposition":
-                             f'attachment; filename="{safe_name}.csv"',
-                         "X-GharBase-Exported-Rows":
-                             str(rendered["exported_rows"]),
-                         "X-GharBase-Total-Rows": str(total),
-                         "X-GharBase-Truncated":
-                             "true" if truncated else "false"})
+                    # Audit18 auth M1: final revalidation after
+                    # rendering, held across the send (see JSON
+                    # export above).
+                    try:
+                        with app._write_lock:
+                            user, actor = \
+                                self._revalidate_read_actor_locked(
+                                    user, actor)
+                            app.audit_event(
+                                user["email"], "data.export", "success",
+                                target=f"table:{name}",
+                                details={"format": "csv",
+                                         "rows_exported":
+                                             rendered["exported_rows"],
+                                         "total": total,
+                                         "truncated": truncated})
+                            return self._send(
+                                200, rendered["body"],
+                                "text/csv; charset=utf-8", started,
+                                {"Content-Disposition":
+                                     f'attachment; '
+                                     f'filename="{safe_name}.csv"',
+                                 "X-GharBase-Exported-Rows":
+                                     str(rendered["exported_rows"]),
+                                 "X-GharBase-Total-Rows": str(total),
+                                 "X-GharBase-Truncated":
+                                     "true" if truncated else "false"})
+                    except (PermissionDenied, ApiError):
+                        app.audit_event(user["email"], "data.export",
+                                        "denied", target=f"table:{name}",
+                                        details={"format": "csv"})
+                        raise
 
                 if len(rest) in (3, 4) and rest[2] == "import" \
                         and method == "POST" \
@@ -5473,6 +5569,11 @@ def _make_handler(app: GharBaseApp):
                     str(user["id"]), rest[1])
                 with handle:
                     preview = preview_metadata(record, handle)
+                # Audit18 auth M1 (same shape, bounded scan): an
+                # eviction during the preview scan refuses the
+                # metadata instead of disclosing it after.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(user)
                 return self._ok(200, {"preview": preview}, started)
             if len(rest) == 2 and method == "GET":
                 self._check_origin_rated("file.download")  # Audit2 Low 12
@@ -5481,18 +5582,56 @@ def _make_handler(app: GharBaseApp):
                 # Task 53: stream from disk; file size is not RAM size.
                 _record, handle = app.storage.open_stream(
                     str(user["id"]), rest[1])
-                self.send_response(200)
-                sent = set()
-                for name, value in info.headers.items():
-                    self.send_header(name, value)
-                    sent.add(name.lower())
-                for name, value in SECURITY_HEADERS.items():
-                    if name.lower() not in sent:
-                        self.send_header(name, value)
-                self.send_header("X-Request-Id", self._rid)
-                self.end_headers()
                 with handle:
-                    shutil.copyfileobj(handle, self.wfile, 256 * 1024)
+                    # Audit18 auth M1: revalidate before the first
+                    # byte (an eviction during serving_info/open
+                    # refuses with a clean 401, no headers sent),
+                    # then before EVERY chunk inside _write_lock.
+                    # Logout-all / password change / deactivation
+                    # mid-stream therefore aborts the download: the
+                    # connection closes short of Content-Length and
+                    # no further chunk is read or written. Bytes
+                    # already in kernel/client buffers before the
+                    # eviction cannot be recalled -- the abort bounds
+                    # disclosure to those plus at most the one chunk
+                    # whose write was in flight, unlike the old
+                    # copyfileobj stream that ran to completion.
+                    # (Backup download instead holds the lock across
+                    # the whole stream; a user file download must not
+                    # block eviction behind a slow reader, so it
+                    # revalidates per chunk and aborts.)
+                    with app._write_lock:
+                        user = self._revalidate_actor_locked(user)
+                    self.send_response(200)
+                    sent = set()
+                    for name, value in info.headers.items():
+                        self.send_header(name, value)
+                        sent.add(name.lower())
+                    for name, value in SECURITY_HEADERS.items():
+                        if name.lower() not in sent:
+                            self.send_header(name, value)
+                    self.send_header("X-Request-Id", self._rid)
+                    self.end_headers()
+                    aborted = False
+                    while True:
+                        chunk = handle.read(64 * 1024)
+                        if not chunk:
+                            break
+                        try:
+                            with app._write_lock:
+                                user = self._revalidate_actor_locked(
+                                    user)
+                        except ApiError:
+                            aborted = True
+                            break
+                        self.wfile.write(chunk)
+                    if aborted:
+                        # Headers (200 + Content-Length) are already
+                        # out; closing short is the honest abort --
+                        # never pad, never keep-alive past it.
+                        self.close_connection = True
+                        self._log(401, started)
+                        return None
                 self._log(200, started)
                 return None
             if len(rest) == 2 and method == "DELETE":

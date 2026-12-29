@@ -86,9 +86,17 @@ events or changing its URL drops its pending *and* claimed
 (``sending``) deliveries (Audit5 M5: a stale claim must never be
 reclaimed and sent to the new URL under the new config), and the
 payload is re-filtered against the current config + hidden columns
-at delivery time (Audit4 M4) -- an attempt already on the wire when
-the admin edits cannot be recalled, but its conditional finish
-then writes nothing. DNS answers are validated at
+at delivery time (Audit4 M4). Audit18 platform M2: a claimed
+delivery re-reads its endpoint immediately before transport (and
+once before DNS), so a disable/delete/URL-change/secret-rotation/
+narrowing that lands while the attempt is still in DNS drops it
+typed, count no attempt, instead of sending row data to the old
+host signed with the old secret; disable/rotate also mark claimed
+rows dropped at edit time, like narrowing drops them.
+The honest residual is an attempt already on the wire (or in the instant between that final
+re-read and the wire) when the admin edits: it cannot be recalled,
+but its conditional finish then writes nothing. DNS
+answers are validated at
 delivery time, so a hostname that later turns private simply stops
 receiving (failures recorded, endpoint auto-disabled after repeated
 dead deliveries); the dashboard Webhooks page (admin only, Task 149)
@@ -1548,8 +1556,15 @@ class WebhookService:
             sending_dropped = 0
             # Audit6 L15: re-enabling must not send deliveries queued
             # before the disable -- they are stale by definition.
-            # Drop pending/sending on the disabled->enabled edge
-            # (disabling itself keeps rows visible for inspection).
+            # Drop pending/sending on the disabled->enabled edge.
+            # Audit18 platform M2: disabling keeps *pending* rows
+            # visible for inspection, but claimed ('sending') rows
+            # are marked dropped at once -- an attempt still in
+            # DNS must not send to an endpoint the admin just
+            # disabled. The pre-transport re-read in _attempt
+            # is the backstop for cross-instance edits; this
+            # marking revokes the
+            # claim so its conditional finish also writes nothing.
             if new_enabled and not row["enabled"]:
                 narrowing = True
             if narrowing:
@@ -1564,6 +1579,18 @@ class WebhookService:
                 # pending_dropped is the honest total dropped by
                 # this update (pending + claimed); sending_dropped
                 # breaks out the claimed share.
+                pending_dropped = cur.rowcount
+            elif not new_enabled:
+                # Mark, do not delete: the dropped claimed row
+                # stays visible in delivery history with its
+                # typed reason and unchanged attempt count.
+                cur = self._conn.execute(
+                    "UPDATE webhook_deliveries SET "
+                    "status='dropped',claimed_at=NULL,"
+                    "last_error='endpoint_disabled',updated_at=? "
+                    "WHERE endpoint_id=? AND status='sending'",
+                    (self._now(), endpoint_id))
+                sending_dropped = cur.rowcount
                 pending_dropped = cur.rowcount
             self._conn.commit()
             updated = self._get_row(endpoint_id)
@@ -1599,7 +1626,12 @@ class WebhookService:
     def rotate_secret(self, endpoint_id: str,
                       actor: str = "") -> tuple[dict, str]:
         """New salt -> new secret shown once; old secret dies at once.
-        Pending deliveries will be signed with the new secret."""
+        Pending deliveries will be signed with the new secret.
+        Audit18 platform M2: claimed ('sending') deliveries are
+        marked dropped at once -- an attempt still in DNS was
+        claimed under the old salt and must not go out signed with the old secret;
+        the pre-transport re-read in _attempt backstops
+        cross-instance rotations."""
         self._require_enabled()
         with self._lock:
             row = self._get_row(endpoint_id)
@@ -1607,12 +1639,22 @@ class WebhookService:
                 "UPDATE webhook_endpoints SET secret_salt=?,"
                 "updated_at=? WHERE id=?",
                 (secrets.token_hex(16), self._now(), endpoint_id))
+            cur = self._conn.execute(
+                "UPDATE webhook_deliveries SET "
+                "status='dropped',claimed_at=NULL,"
+                "last_error='endpoint_secret_rotated',updated_at=? "
+                "WHERE endpoint_id=? AND status='sending'",
+                (self._now(), endpoint_id))
+            sending_dropped = cur.rowcount
             self._conn.commit()
             row = self._get_row(endpoint_id)
         self._audit({"event": "webhook.rotate", "result": "success",
                      "endpoint_id": endpoint_id, "host": row["host"],
-                     "actor": str(actor)})
-        return self._endpoint_dict(row), self._secret_for(row)
+                     "actor": str(actor),
+                     "sending_dropped": sending_dropped})
+        result = self._endpoint_dict(row)
+        result["sending_dropped"] = sending_dropped
+        return result, self._secret_for(row)
 
     # -- enqueue --------------------------------------------------------------
     def _outbox_bytes(self) -> int:
@@ -2143,11 +2185,134 @@ class WebhookService:
                 UnicodeEncodeError):
             return None
 
+    def _revoked_reason(self, row) -> Optional[str]:
+        """Audit18 platform M2: re-read the endpoint (and the
+        claim itself) from the DB and judge whether this claimed
+        delivery may still go out under its claim-time snapshot.
+
+        Returns None when unchanged, else a typed reason:
+        endpoint_deleted / endpoint_disabled /
+        endpoint_url_changed / endpoint_secret_rotated /
+        endpoint_config_changed (narrowed events/tables/fields)
+        / delivery_no_longer_claimed (row deleted, reclaimed by
+        a newer attempt, or a poisoned claim snapshot). Widening
+        config and renaming do not revoke: the body was rebuilt
+        under the narrower claim-time config, so sending it
+        discloses nothing the admin has since withdrawn. Reads
+        go to the DB every call, so edits from another service
+        instance on the same file are seen too."""
+        try:
+            endpoint_id = row["endpoint_id"]
+            delivery_id = row["id"]
+            claimed_at = row["claimed_at"]
+            ep_url = row["ep_url"]
+            ep_host = row["ep_host"]
+            ep_salt = row["ep_salt"]
+            ep_events = row["ep_events"]
+            ep_tables = row["ep_tables"]
+            ep_fields = row["ep_fields"]
+        except Exception:
+            return "delivery_no_longer_claimed"
+        with self._lock:
+            ep = self._conn.execute(
+                "SELECT url,host,enabled,secret_salt,events_json,"
+                "tables_json,fields_json FROM webhook_endpoints "
+                "WHERE id=?", (endpoint_id,)).fetchone()
+            if ep is None:
+                return "endpoint_deleted"
+            if not ep["enabled"]:
+                return "endpoint_disabled"
+            if ep["url"] != ep_url or ep["host"] != ep_host:
+                return "endpoint_url_changed"
+            if ep["secret_salt"] != ep_salt:
+                return "endpoint_secret_rotated"
+            delivery = self._conn.execute(
+                "SELECT status,claimed_at FROM webhook_deliveries "
+                "WHERE id=?", (delivery_id,)).fetchone()
+            if delivery is None \
+                    or delivery["status"] != "sending" \
+                    or delivery["claimed_at"] != claimed_at:
+                return "delivery_no_longer_claimed"
+            claimed_cfg = (
+                _stored_str_list(ep_events, cap=16, allowed=EVENTS),
+                _stored_str_list(ep_tables, cap=MAX_TABLES,
+                                 pattern=_TABLE_RE),
+                _stored_str_list(ep_fields, cap=MAX_FIELDS,
+                                 pattern=_FIELD_RE))
+            current_cfg = (
+                _stored_str_list(ep["events_json"], cap=16,
+                                 allowed=EVENTS),
+                _stored_str_list(ep["tables_json"], cap=MAX_TABLES,
+                                 pattern=_TABLE_RE),
+                _stored_str_list(ep["fields_json"], cap=MAX_FIELDS,
+                                 pattern=_FIELD_RE))
+        if any(cfg is None for cfg in claimed_cfg + current_cfg):
+            return "endpoint_config_changed"
+        (old_events, old_tables, old_fields) = (
+            set(cfg) for cfg in claimed_cfg)
+        (new_events, new_tables, new_fields) = (
+            set(cfg) for cfg in current_cfg)
+        narrowing = (
+            bool(old_events - new_events)
+            or bool(old_fields - new_fields)
+            or (not old_tables and bool(new_tables))
+            or bool(old_tables - new_tables))
+        if narrowing:
+            return "endpoint_config_changed"
+        return None
+
+    def _drop_revoked(self, row, *, now: float, reason: str) -> dict:
+        """Audit18 platform M2: finish a revoked claimed delivery
+        as dropped, count no attempt, send nothing. When the
+        admin edit already deleted the row (delete cascade,
+        narrowing, disable/rotate claimed-row drop) the outcome
+        is still dropped -- no newer attempt owns it. Only a row
+        that still exists under a different claim is stale."""
+        finished = self._finish(
+            row, status="dropped", status_code=None,
+            error=reason, next_attempt_at=None,
+            now=now, count_attempt=False)
+        gone = False
+        if not finished:
+            with self._lock:
+                existing = self._conn.execute(
+                    "SELECT status FROM webhook_deliveries "
+                    "WHERE id=?", (row["id"],)).fetchone()
+                # Deleted by the edit (cascade/narrowing) or
+                # already marked dropped by it (disable/rotate):
+                # either way this delivery is dropped, not stale.
+                gone = existing is None \
+                    or existing["status"] == "dropped"
+        if finished or gone:
+            def _get(key):
+                try:
+                    return row[key]
+                except Exception:
+                    return ""
+            self._audit({
+                "event": "webhook.delivery", "result": "denied",
+                "outcome": "dropped",
+                "endpoint_id": _get("endpoint_id"),
+                "host": _get("ep_host"), "table": _get("table_name"),
+                "delivery_event": _get("event"),
+                "attempt": _safe_attempts(row),
+                "reason": reason})
+            return {"delivery_id": row["id"], "status": "dropped",
+                    "attempt": _safe_attempts(row),
+                    "status_code": None, "error": reason}
+        return {"delivery_id": row["id"], "status": "stale",
+                "attempt": _safe_attempts(row),
+                "status_code": None, "error": reason}
+
     def _attempt(self, row, *,
                  deadline_seconds: Optional[float] = None) -> dict:
         """One delivery attempt. SSRF checks run here, every time:
         URL shape, then DNS, then all-public-IPs, then pinned send.
-        Audit4 M1: the whole attempt shares one total deadline."""
+        Audit4 M1: the whole attempt shares one total deadline.
+        Audit18 platform M2: the endpoint is re-read before DNS
+        and again immediately before transport; a disable /
+        delete / URL-change / secret-rotation / narrowing after
+        claim drops the delivery typed instead of sending."""
         # Audit13 L3 + Audit17 L5: an absurd embedder clock would
         # poison next_attempt_at; fall back to the wall clock
         # rather than wedge the claimed delivery. (Not _now():
@@ -2167,28 +2332,22 @@ class WebhookService:
                 budget = min(budget,
                              max(0.05, float(deadline_seconds)))
         deadline = time.monotonic() + budget
+        # Audit18 platform M2: first re-read, before DNS. An
+        # endpoint disabled/deleted/repointed/rotated/narrowed
+        # after claim drops here without even resolving. A
+        # failed re-read fails closed (drop), never sends.
+        try:
+            reason = self._revoked_reason(row)
+        except Exception:
+            reason = "delivery_no_longer_claimed"
+        if reason is not None:
+            return self._drop_revoked(row, now=now, reason=reason)
         body = self._rebuild_body(row)
         if body is None:
             # Config narrowed past this delivery (or payload
             # corrupt): drop it, send nothing, count no attempt.
-            finished = self._finish(
-                row, status="dropped", status_code=None,
-                error="revoked_by_config", next_attempt_at=None,
-                now=now, count_attempt=False)
-            if finished:
-                self._audit({
-                    "event": "webhook.delivery", "result": "denied",
-                    "outcome": "dropped",
-                    "endpoint_id": row["endpoint_id"],
-                    "host": row["ep_host"], "table": row["table_name"],
-                    "delivery_event": row["event"],
-                    "attempt": _safe_attempts(row),
-                    "reason": "revoked_by_config"})
-            return {"delivery_id": row["id"],
-                    "status": "dropped" if finished else "stale",
-                    "attempt": _safe_attempts(row),
-                    "status_code": None,
-                    "error": "revoked_by_config"}
+            return self._drop_revoked(
+                row, now=now, reason="revoked_by_config")
         status_code: Optional[int] = None
         error = ""
         retry_after: Optional[float] = None
@@ -2237,6 +2396,27 @@ class WebhookService:
                     "Webhook host private address par ja raha hai; "
                     "delivery roki gayi.",
                     code="webhook_blocked_address")
+            # Audit18 platform M2: final re-read immediately
+            # before signing/transport. DNS may have taken up
+            # to the attempt deadline; an admin disable /
+            # delete / URL-change / rotation / narrowing in
+            # that window drops the delivery typed here --
+            # never send to the old host with the old secret.
+            # A failed re-read fails closed the same way.
+            try:
+                reason = self._revoked_reason(row)
+            except Exception:
+                reason = "delivery_no_longer_claimed"
+            if reason is not None:
+                return self._drop_revoked(
+                    row, now=now, reason=reason)
+            # Rebuild under the current hidden-column set too:
+            # a column hidden while DNS ran must not ride out
+            # in the body frozen before DNS (Audit4 M4 shape).
+            body = self._rebuild_body(row)
+            if body is None:
+                return self._drop_revoked(
+                    row, now=now, reason="revoked_by_config")
             secret = _secret_display(_derive_secret_bytes(
                 self._server_secret, row["endpoint_id"],
                 row["ep_salt"]))

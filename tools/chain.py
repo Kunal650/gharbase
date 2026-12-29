@@ -317,7 +317,12 @@ def _md_text(text) -> str:
         return "—"
     if isinstance(text, bool) or isinstance(text, (int, float)):
         return str(text) if abs(text) < 10 ** 15 else "—"
-    return text if isinstance(text, str) else "—"
+    if not isinstance(text, str):
+        return "—"
+    # Fuzz round 28 (Task 472): an absurd field rendered unbounded
+    # into generated public Markdown; upstream field caps are far
+    # below this, so only a poisoned direct call truncates.
+    return text[:8192]
 
 
 def head_anchor(entries: list[dict]) -> dict:

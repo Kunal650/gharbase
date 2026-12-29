@@ -420,11 +420,22 @@ def totals(entries: list[dict]) -> dict:
             any(not isinstance(e, dict) for e in entries):
         raise BooksError("open-books entries must be a list of objects")
     for e in entries:
-        if e.get("type") in ("revenue", "cost", "user") and (
-                isinstance(e.get("amount_paise"), bool)
-                or not isinstance(e.get("amount_paise"), int)
-                or not isinstance(e.get("counterparty"), str)):
+        # Fuzz round 28 (Task 472): a missing/unknown type leaked
+        # KeyError from the sums below, and an absurd amount was
+        # totalled verbatim past the board sanity cap.
+        if e.get("type") not in TYPES:
+            raise BooksError("open-books entry type is unknown")
+        amount = e.get("amount_paise")
+        if isinstance(amount, bool) or not isinstance(amount, int) \
+                or abs(amount) > 10 ** 14 \
+                or not isinstance(e.get("counterparty"), str):
             raise BooksError("open-books entry missing amount/counterparty")
+        if e["type"] in ("opening", "user") and amount != 0:
+            raise BooksError("open-books opening/user amount must be 0")
+        if e["type"] in ("revenue", "cost") and amount < 0 \
+                and not e.get("corrects"):
+            raise BooksError(
+                "open-books negative movement needs a correction")
     revenue = sum(e["amount_paise"] for e in entries if e["type"] == "revenue")
     cost = sum(e["amount_paise"] for e in entries if e["type"] == "cost")
     users = len({canonical_counterparty(e["counterparty"])

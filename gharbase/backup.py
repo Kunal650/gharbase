@@ -154,11 +154,21 @@ def fold_restore_path(restore_rel: str) -> str:
     if not isinstance(restore_rel, str) or any(
             0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
         # Fuzz round 5 (Task 317): str() of a huge int crashed;
-        # a non-string path folds to nothing (never secret/runtime).
+        # a non-string path folds to nothing.
         # Round 13: a lone surrogate folded to unencodable text.
+        # Round 28 (Task 472): is_runtime/is_secret judge these
+        # shapes protected (fail closed); the fold itself stays "".
         return ""
+    if len(restore_rel) > 8192:
+        # Round 28: an absurd path folds to one shared sentinel,
+        # so seen-fold dedupe refuses the second such entry and
+        # the protected-path checks below refuse it outright.
+        return "\x00oversize"
     parts = []
-    for part in restore_rel.split("/"):
+    # Round 28: backslash is a separator on Windows, so
+    # "outbox\\x.eml" names the same runtime file as the
+    # slash spelling and must fold the same way.
+    for part in restore_rel.replace("\\", "/").split("/"):
         if part in ("", "."):
             continue
         part = unicodedata.normalize("NFC", part)
@@ -189,6 +199,13 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
     """
     if not isinstance(restore_rel, str):
         return False
+    if len(restore_rel) > 8192 or any(
+            0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
+        # Fuzz round 28: absurd string shapes are protected,
+        # never an ordinary file restore may write. (Non-string
+        # stays unclassified: it cannot name an archive entry,
+        # pinned by the round-5 restore_path target.)
+        return True
     restore_rel = fold_restore_path(restore_rel)
     if restore_rel in ("rate.db", "email.db", "webhooks.db"):
         return True
@@ -213,6 +230,10 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     """
     if not isinstance(restore_rel, str):
         return False
+    if len(restore_rel) > 8192 or any(
+            0xD800 <= ord(c) <= 0xDFFF for c in restore_rel):
+        # Fuzz round 28: absurd string shapes protected (above).
+        return True
     restore_rel = fold_restore_path(restore_rel)
     if restore_rel in ("config.json", "config.json.tmp"):
         return True

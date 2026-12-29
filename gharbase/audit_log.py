@@ -196,6 +196,56 @@ _SENSITIVE_JOINED_KEYS = (
     "databaseurl", "connectionstring",
 )
 
+# Audit18 platform M1: the next credential-name shape set.
+# Joined matching covers magic_link / magicLink / magic-link,
+# key_material, backup_phrase, invite_code, one_time_code,
+# security_answer and authenticator_code however separated.
+# Kept apart from the older joined names so the metadata-tail
+# guard below applies to them (magic_link_enabled is a flag,
+# not a link); older names keep their wider net. Bare segment
+# names (csrf, seed, private, jwt, refresh, ...) are judged by
+# segment below, not substring, so seedling / refreshed_at /
+# invited_count stay visible.
+_AUDIT18_JOINED_KEYS = (
+    "magiclink", "keymaterial", "backupphrase", "invitecode",
+    "invitelink", "onetimecode", "securityanswer",
+    "authenticatorcode", "twofactorcode",
+)
+
+# Audit18 platform M1: a whole segment naming the credential
+# itself, wherever it sits (csrf, x_csrf_value, wallet_seed,
+# jwt_value, user_refresh, invite_url, authenticator_value).
+# Segment equality only: author / monkey / keyboard / seedling
+# never match. A trailing metadata segment (csrf_enabled,
+# seed_count, private_mode, refresh_interval, invite_count,
+# jwt_expires, authenticator_enabled) is a flag/count about the
+# credential, not the credential, and stays visible -- the same
+# bargain key_id / auth_method already get. The guard applies
+# only to these new segment rules; older substring rules above
+# (token_count, sessions_revoked) keep their wider net.
+_SENSITIVE_SEGMENTS = frozenset({
+    "csrf", "xsrf", "seed", "private", "jwt", "refresh",
+    "invite", "authenticator",
+})
+_METADATA_TAIL_SEGMENTS = frozenset({
+    "enabled", "disabled", "count", "counts", "method", "methods",
+    "status", "type", "mode", "interval", "expires", "expiry",
+    "expiration", "required", "present", "configured", "revoked",
+    "error", "errors", "result", "outcome", "protection",
+    "attempts", "failures", "set", "exists",
+})
+_METADATA_TAIL_SUFFIXES = frozenset({
+    "at", "on", "in", "date", "time", "seconds", "second", "ms",
+})
+
+
+def _metadata_tail(segments: list) -> bool:
+    if segments[-1] in _METADATA_TAIL_SEGMENTS:
+        return True
+    return len(segments) >= 2 \
+        and segments[-2] in _METADATA_TAIL_SEGMENTS \
+        and segments[-1] in _METADATA_TAIL_SUFFIXES
+
 
 def _is_sensitive_key(raw_key: str) -> bool:
     # Fuzz round 24: a non-text key crashed the regex raw and a
@@ -225,12 +275,88 @@ def _is_sensitive_key(raw_key: str) -> bool:
     # database_url / connection_string join above.
     if segments == ["code"] or "dsn" in segments:
         return True
-    return segments[-1] in ("auth", "key", "mfa")
+    if segments[-1] in ("auth", "key", "mfa"):
+        return True
+    # Audit18 platform M1: bare/segment credential names.
+    # "2fa" splits as ["2", "fa"] and "2fa_code" as
+    # ["2", "fa", "code"], so judge the joined form; the
+    # metadata-tail guard keeps 2fa_enabled / csrf_enabled /
+    # magic_link_enabled visible as flags, not credentials.
+    if _metadata_tail(segments):
+        return False
+    if any(name in joined for name in _AUDIT18_JOINED_KEYS):
+        return True
+    if "2fa" in joined or "twofactor" in joined:
+        return True
+    return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
+
+
+# Audit18 platform M1: Cookie / Set-Cookie header values. Every
+# cookie pair value goes (any cookie may be the session cookie);
+# Set-Cookie attribute pairs (Path/Domain/Expires/Max-Age/
+# SameSite) and flags (Secure/HttpOnly/Partitioned) stay for
+# diagnosis. In a plain Cookie header there are no attributes,
+# so a pair named Path is just another cookie and redacts.
+_COOKIE_ATTRS = frozenset({
+    "path", "domain", "expires", "max-age", "samesite",
+    "secure", "httponly", "partitioned",
+})
+
+
+def _redact_cookie_header(match: re.Match) -> str:
+    header, sep, body = match.group(1), match.group(2), match.group(3)
+    is_set_cookie = header.lower() == "set-cookie"
+    pairs = []
+    for pair in body.split(";"):
+        pair = pair.strip()
+        if not pair:
+            continue
+        name, eq, _value = pair.partition("=")
+        name = name.strip()
+        if is_set_cookie and name.lower() in _COOKIE_ATTRS:
+            pairs.append(pair)
+        elif eq:
+            pairs.append(f"{name}={REDACTED}")
+        elif is_set_cookie and pair.lower() in _COOKIE_ATTRS:
+            pairs.append(pair)
+        else:
+            pairs.append(REDACTED)
+    return header + sep + "; ".join(pairs)
 
 
 # Value patterns scrubbed out of any free-text string, even under an
 # innocent-looking key. Order matters: specific shapes first.
-_VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
+_VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
+    # Audit18 platform M1: PEM private-key blocks. The whole
+    # body goes, markers stay. The unterminated arm matters:
+    # _redact_string truncates to MAX_STR_LEN first, so a long
+    # key arrives with no END marker and must eat to the end
+    # rather than leave its first 512 chars verbatim. The
+    # orphan-END arm covers a fragment that starts mid-body.
+    (re.compile(
+        r"(-----BEGIN [A-Z0-9 ]{0,32}?PRIVATE KEY(?: BLOCK)?-----)"
+        r".*?"
+        r"(-----END [A-Z0-9 ]{0,32}?PRIVATE KEY(?: BLOCK)?-----)"),
+     r"\1 " + REDACTED + r" \2"),
+    (re.compile(
+        r"(-----BEGIN [A-Z0-9 ]{0,32}?PRIVATE KEY(?: BLOCK)?-----)"
+        # Not a block the terminated arm just scrubbed.
+        r"(?!\s*\[REDACTED\]).*$"),
+     r"\1 " + REDACTED),
+    (re.compile(
+        r"(?:[A-Za-z0-9+/=]{8,}\s+)+"
+        r"(-----END [A-Z0-9 ]{0,32}?PRIVATE KEY(?: BLOCK)?-----)"),
+     REDACTED + r" \1"),
+    # Audit18 platform M1: Cookie: / Set-Cookie: headers. The
+    # body is grammar-bounded (semicolon-separated pairs with
+    # no spaces inside a pair, quoted values excepted), so
+    # prose after the header survives; control flattening has
+    # already turned the header's newline into a space.
+    (re.compile(
+        r"(?i)\b(set-cookie|cookie)(\s*:\s*)"
+        r"((?:[^\s;=]+=\"[^\"]*\"|[^;\s]+)"
+        r"(?:\s*;\s*(?:[^\s;=]+=\"[^\"]*\"|[^;\s]+))*)"),
+     _redact_cookie_header),
     # Authorization: Bearer <token>
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer " + REDACTED),
     # Audit17 platform M1: Authorization: Basic <base64> was
@@ -243,6 +369,22 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"(?i)\bBasic\s+"
                 r"(?=[A-Za-z0-9+/]*[0-9+/=])"
                 r"[A-Za-z0-9+/]{8,}={0,2}\b"), "Basic " + REDACTED),
+    # Audit18 platform M1: Authorization: Negotiate <SPNEGO
+    # token> and Digest response=<hash> were stored verbatim
+    # (Bearer/Basic were scrubbed, these were not). Header
+    # Negotiate redacts any token; standalone Negotiate needs
+    # a base64-looking token so the English verb ("Negotiate
+    # contract") stays visible. Digest keeps username/realm/
+    # nonce for diagnosis; only the password-derived response
+    # value goes, quoted or bare.
+    (re.compile(r"(?i)(authorization\s*[:=]\s*negotiate\s+)"
+                r"[A-Za-z0-9+/=_-]{4,}"), r"\1" + REDACTED),
+    (re.compile(r"(?i)\bNegotiate\s+"
+                r"(?=[A-Za-z0-9+/]*[0-9+/=])"
+                r"[A-Za-z0-9+/]{8,}={0,2}\b"),
+     "Negotiate " + REDACTED),
+    (re.compile(r"(?i)(\bdigest\b[^;]{0,256}?\bresponse\s*=\s*)"
+                r"(?:\"[^\"]*\"|[^\s,;]+)"), r"\1" + REDACTED),
     # Audit17 platform M1: connection-string / URI userinfo
     # passwords in free text (scheme, user, password, host in
     # URI userinfo form). Only the password is replaced;
@@ -266,7 +408,16 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(
         r"(?i)(^|[\s?&#;(\[{,])"
         r"((?:key|auth|signature|accountkey|api[_-]?key|"
-        r"access[_-]?token|token|secret|password)=)"
+        r"access[_-]?token|token|secret|password|"
+        # Audit18 platform M1: session_id= and the new
+        # credential names as query/connection params.
+        r"session[_-]?id|csrf(?:[_-]?token)?|xsrf(?:[_-]?token)?|"
+        r"jwt|refresh(?:[_-]?token)?|magic[_-]?link|"
+        r"key[_-]?material|invite[_-]?code|"
+        r"one[_-]?time[_-]?code|2fa[_-]?code|"
+        r"authenticator[_-]?code|security[_-]?answer|"
+        r"backup[_-]?phrase|seed|private[_-]?key|"
+        r"aws[_-]?secret[_-]?access[_-]?key)=)"
         r"[^&\s#;\"'<>]+"), r"\1\2" + REDACTED),
     # Quoted plain key/auth in JSON-ish free text ("key": "...").
     (re.compile(
@@ -280,7 +431,16 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
         r"(?i)([\"'](?:passphrase|mnemonic|code|dsn|"
         r"verification[ _.\-]?code|reset[ _.\-]?code|"
         r"totp(?:[ _.\-]?code)?|database[ _.\-]?url|"
-        r"connection[ _.\-]?string)[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
+        r"connection[ _.\-]?string|"
+        # Audit18 platform M1: quoted Audit18 names.
+        r"csrf|xsrf|seed|private|jwt|refresh|cookie|"
+        r"session[ _.\-]?id|magic[ _.\-]?link|"
+        r"key[ _.\-]?material|backup[ _.\-]?phrase|"
+        r"invite[ _.\-]?code|one[ _.\-]?time[ _.\-]?code|"
+        r"security[ _.\-]?answer|authenticator[ _.\-]?code|"
+        r"2fa[ _.\-]?code|private[ _.\-]?key|"
+        r"aws[ _.\-]?secret[ _.\-]?access[ _.\-]?key)"
+        r"[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
     # Audit17 platform M1: phrase-valued assignments in free
     # text. A mnemonic/seed phrase is many words -- eating only
@@ -288,9 +448,15 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     # rest of the phrase verbatim. Bounded to 24 word tokens.
     (re.compile(
         r"(?i)\b(mnemonic|seed[ _.\-]?phrase|"
-        r"recovery[ _.\-]?phrase)(\s*[:=]\s*)"
+        r"recovery[ _.\-]?phrase|"
+        # Audit18 platform M1: backup_phrase / security_answer
+        # are phrase-valued too. Word tokens may carry digits
+        # (a phrase word like abc123 must not split the match
+        # and leave its tail verbatim).
+        r"backup[ _.\-]?phrase|security[ _.\-]?answer)"
+        r"(\s*[:=]\s*)"
         r"(?!\x5bREDACTED\x5d)"
-        r"(?:[A-Za-z]{2,} ){0,23}[A-Za-z]{2,}"),
+        r"(?:[A-Za-z0-9]{2,} ){0,23}[A-Za-z0-9]{2,}"),
      r"\1\2" + REDACTED),
     # A passphrase likewise contains spaces; bounded by the
     # next ";" (connection-string separator) or end of text.
@@ -309,7 +475,23 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
         r"verification[ _.\-]?code|reset[ _.\-]?code|"
         r"totp[ _.\-]?code|otp[ _.\-]?code|auth[ _.\-]?code|"
         r"confirmation[ _.\-]?code|database[ _.\-]?url|"
-        r"connection[ _.\-]?string|dsn)"
+        r"connection[ _.\-]?string|dsn|"
+        # Audit18 platform M1: session_id=, private_key:,
+        # aws_secret_access_key= and the new credential names
+        # as bare assignments (csrf=, jwt:, seed=, refresh=,
+        # magic_link=, invite_code:, one_time_code=, ...).
+        # Longest forms first so csrf_token / private_key are
+        # named whole. cookie only in cookie=value form; the
+        # Cookie: header form is handled above.
+        r"session[ _.\-]?id|csrf(?:[ _.\-]?token)?|"
+        r"xsrf(?:[ _.\-]?token)?|jwt|seed|refresh|"
+        r"magic[ _.\-]?link|key[ _.\-]?material|"
+        r"backup[ _.\-]?phrase|invite[ _.\-]?code|"
+        r"one[ _.\-]?time[ _.\-]?code|"
+        r"security[ _.\-]?answer|authenticator[ _.\-]?code|"
+        r"2fa[ _.\-]?code|private[ _.\-]?key|private|"
+        r"aws[ _.\-]?secret[ _.\-]?access[ _.\-]?key|"
+        r"cookie(?=\s*=))"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
         r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)\S+"), r"\1\2" + REDACTED),

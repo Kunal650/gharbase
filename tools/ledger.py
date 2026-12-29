@@ -528,6 +528,23 @@ def fold(entries: list[dict]) -> dict[int, TaskState]:
 
 def counts(tasks: dict[int, TaskState]) -> dict:
     """Board numbers, computed from folded state. No typed numbers anywhere."""
+    # Fuzz round 28 (Task 472): mirror task_ledger.counts -- absurd
+    # shapes leaked AttributeError/KeyError instead of LedgerError.
+    if not isinstance(tasks, dict) or any(
+            not isinstance(t, TaskState)
+            or t.state not in ("PASS", "RUNNING", "REWORK", "REJECT",
+                               "BLOCKED")
+            or (t.category is not None
+                and not isinstance(t.category, str))
+            or (t.first_verdict is not None
+                and t.first_verdict not in ("PASS", "REWORK",
+                                            "REJECT", "BLOCKED"))
+            or (t.first_verdict_attempt is not None
+                and (isinstance(t.first_verdict_attempt, bool)
+                     or not isinstance(t.first_verdict_attempt, int)
+                     or not (1 <= t.first_verdict_attempt <= 100000)))
+            for t in tasks.values()):
+        raise LedgerError("tasks must be folded TaskState values")
     by_state = {"PASS": 0, "RUNNING": 0, "REWORK": 0, "REJECT": 0, "BLOCKED": 0}
     category_passed = {c: 0 for c in CATEGORY_BUDGETS}
     uncategorised_passed = 0

@@ -53,6 +53,16 @@ def _pct(passed: int, total: int) -> str:
 
 
 def _board_line(c: dict, totals: dict) -> str:
+    # Fuzz round 28 (Task 472): absurd counts/totals leaked
+    # TypeError/KeyError/ValueError from the format string.
+    if not isinstance(c, dict) or not isinstance(totals, dict) \
+            or any(isinstance(v, bool) or not isinstance(v, int)
+                   for v in (c.get("passed"), c.get("total"),
+                             totals.get("users"),
+                             totals.get("revenue_paise"),
+                             totals.get("cost_paise"))) \
+            or not (0 <= totals["users"] <= 10 ** 9):
+        raise chain.ChainError("board line inputs malformed")
     return (f"**{c['passed']:,} / {c['total']:,} tasks passed "
             f"({_pct(c['passed'], c['total'])}) · {totals['users']} users · "
             f"Revenue {open_books.format_inr(totals['revenue_paise'])} · "

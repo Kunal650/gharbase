@@ -189,9 +189,21 @@ def _db_file_identity(db_path: str):
     the adopting queue's deferred recovery handles that row."""
     if db_path == ":memory:":
         return None
+    # Fuzz round 28 (Task 472): absurd path shapes leaked
+    # TypeError/UnicodeEncodeError; no identity is the safe
+    # answer (the outcome is then never recorded blindly).
+    if not isinstance(db_path, (str, os.PathLike)):
+        return None
     try:
-        st = os.stat(db_path)
-    except OSError:
+        text = os.fspath(db_path)
+    except Exception:
+        return None
+    if not isinstance(text, str) or not text or len(text) > 4096:
+        return None
+    try:
+        text.encode("utf-8")
+        st = os.stat(text)
+    except (OSError, UnicodeEncodeError):
         return None
     return (st.st_dev, st.st_ino)
 
