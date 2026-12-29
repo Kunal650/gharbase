@@ -467,7 +467,19 @@ class SmtpTransport:
     def send(self, msg: EmailMessage) -> str:
         cfg = self.config
         message_id = secrets.token_hex(12)
-        msg["Message-ID"] = f"<{message_id}@gharbase.local>"
+        # Audit16 auth L4: retrying send() with the same message
+        # raised raw ValueError ("at most 1 Message-ID headers")
+        # outside the EmailError wrap below. Replace any existing
+        # Message-ID (each send attempt gets a fresh one, matching
+        # the returned id); a non-message argument is EmailError.
+        try:
+            if "Message-ID" in msg:
+                del msg["Message-ID"]
+            msg["Message-ID"] = f"<{message_id}@gharbase.local>"
+        except Exception as exc:
+            raise EmailError(
+                f"Email nahi bheja gaya ({type(exc).__name__})."
+            ) from None
         # Audit3 M1: TLS must be authenticated. create_default_context
         # verifies the certificate chain and hostname; smtplib's
         # fallback context verifies neither.

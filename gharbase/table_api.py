@@ -553,6 +553,37 @@ def _json_depth_exceeded(value: Any) -> bool:
     return False
 
 
+# Audit16 data-L11: Cc controls other than tab/CR/LF/FF --
+# the same forbidden set text uploads use. Text columns
+# refuse NUL (Audit13 data-L4); a nested JSON string/key
+# carried NUL/C0 controls past every check because
+# json.dumps escapes them, so the encoded form showed no
+# literal control to refuse.
+_JSON_FORBIDDEN_CONTROL_RE = re.compile(
+    "[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
+
+
+def _json_has_forbidden_control(value: Any) -> bool:
+    """True when any string/key in a JSON-shaped value carries
+    a forbidden Cc control. Iterative (depth is capped by the
+    caller on write; a poisoned stored value is judged the
+    same way), so the check cannot recurse on hostile shape.
+    A literal backslash-u0000 six-character string is data and
+    passes -- only the actual control character refuses."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if _JSON_FORBIDDEN_CONTROL_RE.search(item):
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return False
+
+
 def _coerce(col_type: str, value: Any, col_name: str) -> Any:
     """Validate a client value and return the SQLite-storable form."""
     # Fuzz round 20: an absurd column name made every refusal
@@ -656,6 +687,9 @@ def _coerce(col_type: str, value: Any, col_name: str) -> Any:
             raise ValidationError(
                 f"column {col_name!r} JSON nested too deep "
                 f"(max {MAX_JSON_DEPTH} levels)")
+        if _json_has_forbidden_control(value):
+            raise ValidationError(
+                f"column {col_name!r} JSON has invalid characters")
         try:
             # Audit6 data-M1: allow_nan=False so a NaN/Infinity nested
             # anywhere in a json value is refused at write time instead
@@ -695,12 +729,20 @@ def _decode(col_type: str, value: Any) -> Any:
             raise ValidationError(
                 "stored JSON value is not valid strict JSON")
         try:
-            return _strict_json_loads(value)
+            decoded = _strict_json_loads(value)
         except (ValueError, RecursionError, UnicodeDecodeError):
             # Pre-fix poisoned row ({"v": NaN}): fail with a clean
             # validation error, never emit invalid JSON downstream.
             raise ValidationError(
                 "stored JSON value is not valid strict JSON") from None
+        # Audit16 data-L11: a pre-fix/poisoned stored value
+        # carrying NUL/C0 controls fails clean on read too,
+        # instead of emitting controls downstream consumers
+        # truncate or mis-handle.
+        if _json_has_forbidden_control(decoded):
+            raise ValidationError(
+                "stored JSON value has invalid characters")
+        return decoded
     if col_type in ("text", "datetime"):
         if not isinstance(value, str):
             raise ValidationError(f"stored {col_type} value is not text")
@@ -2432,7 +2474,13 @@ class TableAPI:
             deduped = []
             for f in filters:
                 key = None
-                if isinstance(f, (tuple, list)) and len(f) == 3:
+                # Audit16 data-L4: an unhashable column/operator
+                # (list/dict) crashed dedup with a raw TypeError;
+                # only str shapes dedupe, the rest are left for
+                # _filter_clause to refuse typed.
+                if isinstance(f, (tuple, list)) and len(f) == 3 \
+                        and isinstance(f[0], str) \
+                        and isinstance(f[1], str):
                     if f[1] in ("contains", "search", "search_hi") \
                             and isinstance(f[2], str):
                         key = (f[0], f[1], f[2])
@@ -3221,12 +3269,21 @@ class TableAPI:
             _validate_identifier(r["name"], "column")
             if r["type"] not in COLUMN_TYPES or r["name"] in SYSTEM_COLUMNS:
                 raise ValidationError("corrupt table registry")
+            # Audit16 data-L8: a poisoned default_json raised
+            # raw JSONDecodeError/ValueError on every load,
+            # unlike the other corrupt-registry shapes here.
+            try:
+                default = (None if r["default_json"] is None
+                           else _strict_json_loads(
+                               r["default_json"]))
+            except (ValueError, RecursionError):
+                raise ValidationError(
+                    "corrupt table registry") from None
             columns.append(Column(
                 name=r["name"], type=r["type"], required=bool(r["required"]),
                 unique=bool(r["unique_flag"]), writable=bool(r["writable"]),
                 hidden=bool(r["hidden"]),
-                default=(None if r["default_json"] is None
-                         else _strict_json_loads(r["default_json"])),
+                default=default,
                 indexed=bool(r["indexed"])
                 if "indexed" in r.keys() else None,
                 searchable=bool(r["searchable"])
@@ -3965,9 +4022,16 @@ class TableAPI:
             if not isinstance(item, (tuple, list)) or len(item) != 3:
                 raise ValidationError("each filter is (column, operator, value)")
             col_name, op, value = item
-            if col_name not in allowed:
-                raise ValidationError(f"cannot filter by column {col_name!r}")
-            if op not in OPERATORS:
+            # Audit16 data-L4: unhashable/non-str column raised
+            # raw TypeError on the membership test.
+            if not isinstance(col_name, str) \
+                    or col_name not in allowed:
+                raise ValidationError(
+                    "cannot filter by column "
+                    + (repr(col_name)[:80]
+                       if isinstance(col_name, str)
+                       else f"<{type(col_name).__name__}>"))
+            if not isinstance(op, str) or op not in OPERATORS:
                 raise ValidationError(f"operator must be one of {OPERATORS}")
             col_type = allowed[col_name]
             quoted = _quote(col_name)

@@ -31,7 +31,10 @@ from gharbase.storage import (  # noqa: E402
     _pdf_span_has_uri_action, _pdf_word_pattern, _scheme_pattern)
 
 S = "\ud800"
-STRONG = "Ab3!xY9zQwErTyUiOpAsDfGhJkLzXcVb"
+# Audit16 platform L5: the old fixture was a keyboard walk
+# (QwErTyUiOp/AsDfGhJk/ZxCv) and is now correctly judged weak;
+# this replacement is the same shape without the pattern.
+STRONG = "Ab3!xY9zQw7mZ2pL8nB4vC6xK1sD5fG9h"
 
 
 class ConfigSecretValidateTest(unittest.TestCase):

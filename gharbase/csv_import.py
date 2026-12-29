@@ -134,9 +134,15 @@ _FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
 # for correct conjunct rendering and they cannot reorder text.
 # Shared by CSV header validation here and filename / archive
 # entry-name handling in storage.py.
+# Audit16 data-L6: U+061C ARABIC LETTER MARK (a bidi control
+# like U+200E/U+200F), U+034F combining grapheme joiner,
+# U+180E and the invisible tag characters U+E0001 /
+# U+E0020-U+E007F were missing, so filename/header spoofing
+# with them passed where U+202E refused.
 SPOOFING_CHARS_RE = re.compile(
-    "[\u00ad\u200b\u200e\u200f\u202a-\u202e"
-    "\u2060-\u2064\u2066-\u2069\ufeff]")
+    "[\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff"
+    "\U000e0001\U000e0020-\U000e007f]")
 
 
 def _shown(value: Any, limit: int = 50) -> str:

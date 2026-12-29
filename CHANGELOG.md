@@ -22,6 +22,47 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 62 — Fuzzing round 23 (Task 452, 2026-12-29)
+
+### Fixed
+- Fuzz round 23 (6 new targets: totp_counter_generate,
+  config_save_repr, rate_session_stored, backup_manifest_shape,
+  board_verified_doc_dir, preview_pdf_size_handle): typed-error
+  leaks (huge-int TOTP time OverflowError, absurd config save,
+  poisoned stored session expires_at/clock/token, absurd archive
+  object, absurd public-doc dir despite the never-raises contract,
+  absurd pdf preview size/handle) and nonsense acceptance
+  (manifest version True/1.0 as version 1, unbounded manifest
+  format/version echoes, unbounded config repr, surrogate/100k
+  config values written verbatim) now refuse typed or fail closed.
+  Legit TOTP, config save, sessions, manifests, docs and pdf
+  previews unchanged. No check weakened.
+
+## Wave 62 — Audit16 Lows (Task 451, 2026-12-29)
+
+### Fixed
+- Audit16 Lows 22/22 fixed (auth 4, data 12, platform 6;
+  overlaps with Audit15 Lows already canonical pinned, not re-fixed:
+  PDF /EF, zip .shtml/.htaccess, IMAGE/STOCKHISTORY/TRANSLATE,
+  Airtable/Square scanner shapes, huge owner_id mint). Auth:
+  report.scheduled retention judgement counts history; logout-all
+  cutoff spares post-authentication sessions; poisoned credential
+  rows fail closed typed, never raw 500; absurd policy/SMTP inputs
+  typed. Data: stemless-dotfile zip scan + dangerous inner names,
+  PDF /AF shapes, entity-C0 scheme evasion, unhashable filter typed,
+  csv_export header truncation honest, spoofing charset completed,
+  poisoned storage metadata/registry defaults fail closed,
+  remote-fetch IMPORT* formulas refused, storage ctor caps validated,
+  nested-JSON controls refused, dangerous inner extensions widened.
+  Platform: jobs payload credential keys separator/case-insensitive
+  at any depth (stored payloads dead-letter unrun), audit chain
+  hashes ts_epoch with legacy consistency check and poisoned
+  details read fail-closed, report aggregates bounded, scheduler
+  start_at typed, config patterned secrets regenerate, scanner+board
+  provider shapes (Resend/Mailchimp/Docker/Vault/Azure) and bare
+  lowercase-prefixed credential assignments. Audit16 now fully fixed canonical
+  (Mediums Wave 61 Task 447, Lows here). No check weakened.
+
 ## Wave 61 — Fuzzing round 22 (Task 448, 2026-12-29)
 
 ### Fixed
@@ -77,7 +118,7 @@ Honesty notes that apply to every entry below:
 - Platform M3: scanner and board fold recognise the own
   gb_live_/gb_test_ API-key and whsec_ webhook-secret shapes
   (prefilter table kept in step, lengths pinned equal).
-- Audit16 Lows 22 remain open.
+- Audit16 Lows 22 fixed in Wave 62 Task 451.
 
 ## Wave 60 — Fuzzing round 21 (Task 444, 2026-12-29)
 

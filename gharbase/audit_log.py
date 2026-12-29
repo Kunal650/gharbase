@@ -441,6 +441,34 @@ def _entry_hash(prev_hash: str, fields: dict) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _ts_epoch_consistent(ts: Any, ts_epoch: Any) -> bool:
+    """Audit16 platform L2: ts_epoch must be the epoch of the
+    (hashed, second-precision) ts string, within its second.
+
+    New entries hash ts_epoch directly; legacy entries hashed only
+    ts, so this consistency check is what makes a poisoned legacy
+    ts_epoch (e.g. set to 0 to hide an entry from since/until
+    queries and age prune) fail verification instead of passing.
+    """
+    if isinstance(ts_epoch, bool) \
+            or not isinstance(ts_epoch, (int, float)) \
+            or not math.isfinite(ts_epoch) \
+            or not isinstance(ts, str):
+        return False
+    try:
+        epoch = _parse_ts(ts)
+    except ValueError:
+        return False
+    return epoch <= ts_epoch < epoch + 1
+
+
+def _hash_eq(stored: Any, expected: str) -> bool:
+    """compare_digest that fails closed on poisoned non-text
+    stored hashes instead of raising TypeError (Audit16 L2)."""
+    return isinstance(stored, str) \
+        and hmac.compare_digest(stored, expected)
+
+
 def _require_admin(caller_role: Any) -> None:
     if caller_role != "admin":
         raise PermissionDenied(
@@ -594,6 +622,11 @@ class AuditLog:
                 sort_keys=True)
         ts_epoch = self._clock() if timestamp is None else _parse_ts(timestamp)
         ts = _iso(ts_epoch)
+        # Audit16 platform L2: normalise to float so the hashed
+        # form matches the REAL column verify_chain reads back
+        # (an int clock hashed as 1700000000 but stored/read as
+        # 1700000000.0 would never re-verify).
+        ts_epoch = float(ts_epoch)
 
         with self._lock:
             cur = self._conn.cursor()
@@ -614,8 +647,15 @@ class AuditLog:
                         prev_hash = cp["checkpoint_hash"]
                     else:
                         seq, prev_hash = 1, GENESIS_HASH
+                # Audit16 platform L2: ts_epoch joins the hashed
+                # fields -- query/prune filter on it, so a poisoned
+                # ts_epoch must break verification, not silently
+                # hide/move entries. Legacy rows (hashed without
+                # it) still verify via the ts-consistency check in
+                # verify_chain.
                 fields = {
-                    "seq": seq, "ts": ts, "actor": actor, "action": action,
+                    "seq": seq, "ts": ts, "ts_epoch": ts_epoch,
+                    "actor": actor, "action": action,
                     "target": target, "result": result, "ip": ip,
                     "request_id": request_id, "details_json": details_json,
                 }
@@ -717,12 +757,29 @@ class AuditLog:
 
     @staticmethod
     def _row_to_event(row: sqlite3.Row) -> dict:
+        # Audit16 platform L2: a poisoned/restored details_json
+        # (non-JSON, non-object, oversized, non-text) crashed
+        # query()/export with a raw JSONDecodeError. It now reads
+        # as an explicit invalid marker -- never the raw bytes,
+        # never a crash; verify_chain still flags the row because
+        # details_json itself is hashed.
+        raw_details = row["details_json"]
+        details = {"_invalid": True,
+                   "note": "stored details unreadable"}
+        if isinstance(raw_details, str) \
+                and len(raw_details) <= MAX_DETAILS_BYTES * 16:
+            try:
+                parsed = json.loads(raw_details)
+            except (ValueError, RecursionError):
+                parsed = None
+            if isinstance(parsed, dict):
+                details = parsed
         return {
             "seq": row["seq"], "ts": row["ts"], "actor": row["actor"],
             "action": row["action"], "target": row["target"],
             "result": row["result"], "ip": row["ip"],
             "request_id": row["request_id"],
-            "details": json.loads(row["details_json"]),
+            "details": details,
             "prev_hash": row["prev_hash"], "entry_hash": row["entry_hash"],
         }
 
@@ -750,8 +807,8 @@ class AuditLog:
                 f"{prev_chain}\n{cp['checkpoint_hash']}\n"
                 f"{cp['pruned_through_seq']}\n{cp['pruned_count']}"
                 .encode("utf-8")).hexdigest()
-            if not hmac.compare_digest(chain, cp["chain_hash"]) or \
-                    not hmac.compare_digest(prev_chain, cp["prev_chain_hash"]):
+            if not _hash_eq(cp["chain_hash"], chain) or \
+                    not _hash_eq(cp["prev_chain_hash"], prev_chain):
                 return VerifyResult(
                     False, 0, len(checkpoints),
                     first_bad_seq=cp["pruned_through_seq"],
@@ -768,23 +825,40 @@ class AuditLog:
                     first_bad_seq=row["seq"],
                     reason=f"sequence gap: expected {expected_seq}, "
                            f"found {row['seq']} (entry deleted?)")
-            if not hmac.compare_digest(row["prev_hash"], expected_prev):
+            if not _hash_eq(row["prev_hash"], expected_prev):
                 return VerifyResult(
                     False, row["seq"], len(checkpoints),
                     first_bad_seq=row["seq"],
                     reason="prev_hash link broken (history rewritten?)")
             fields = {
-                "seq": row["seq"], "ts": row["ts"], "actor": row["actor"],
+                "seq": row["seq"], "ts": row["ts"],
+                "ts_epoch": row["ts_epoch"], "actor": row["actor"],
                 "action": row["action"], "target": row["target"],
                 "result": row["result"], "ip": row["ip"],
                 "request_id": row["request_id"],
                 "details_json": row["details_json"],
             }
-            try:
-                recomputed = _entry_hash(row["prev_hash"], fields)
-            except ValueError:
-                recomputed = ""
-            if not hmac.compare_digest(recomputed, row["entry_hash"]):
+            # Audit16 platform L2: new entries hash ts_epoch;
+            # legacy entries hashed the same fields without it.
+            # Either hash may match, but ts_epoch must ALSO agree
+            # with the hashed ts string -- that is what catches a
+            # poisoned legacy ts_epoch. A poisoned non-numeric
+            # ts_epoch fails the consistency check (and the new
+            # hash) instead of crashing verification.
+            legacy_fields = {k: v for k, v in fields.items()
+                             if k != "ts_epoch"}
+            matched = False
+            for candidate in (fields, legacy_fields):
+                try:
+                    recomputed = _entry_hash(row["prev_hash"],
+                                             candidate)
+                except ValueError:
+                    recomputed = ""
+                if _hash_eq(row["entry_hash"], recomputed):
+                    matched = True
+                    break
+            if not matched or not _ts_epoch_consistent(
+                    row["ts"], row["ts_epoch"]):
                 return VerifyResult(
                     False, row["seq"], len(checkpoints),
                     first_bad_seq=row["seq"],
@@ -841,8 +915,16 @@ class AuditLog:
                     limit = min(limit, max(0, len(rows) - keep_last_n))
                 prunable = []
                 for row in rows[:limit]:
-                    if cutoff_epoch is not None and \
-                            row["ts_epoch"] >= cutoff_epoch:
+                    # Audit16 platform L2: a poisoned non-numeric
+                    # ts_epoch crashed the age comparison raw;
+                    # it stops the prunable prefix (fail closed:
+                    # never prune past a row whose age is unreadable).
+                    if cutoff_epoch is not None and (
+                            isinstance(row["ts_epoch"], bool)
+                            or not isinstance(row["ts_epoch"],
+                                              (int, float))
+                            or not math.isfinite(row["ts_epoch"])
+                            or row["ts_epoch"] >= cutoff_epoch):
                         break  # prefix only: stop at first too-new entry
                     prunable.append(row)
                 if not prunable:

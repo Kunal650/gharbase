@@ -18,7 +18,8 @@ round 18 Wave 57 Task 432;
 round 19 Wave 58 Task 436;
 round 20 Wave 59 Task 440;
 round 21 Wave 60 Task 444;
-round 22 Wave 61 Task 448)
+round 22 Wave 61 Task 448;
+round 23 Wave 62 Task 452)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -828,6 +829,12 @@ SEEDS: dict[str, list[bytes]] = {
     "app_chain_dicts": [b"ok", b"poisoned", b"huge", b""],
     "reports_prune_clean": [b"ok", b"absurd-dir", b"huge-cap", b""],
     "board_encoded_error": [b"clean", b"encoded", b"absurd", b""],
+    "totp_counter_generate": [b"ok", b"huge-time", b"absurd", b""],
+    "config_save_repr": [b"ok", b"absurd-dir", b"huge-host", b""],
+    "rate_session_stored": [b"ok", b"poisoned", b"nan", b""],
+    "backup_manifest_shape": [b"ok", b"bool-version", b"huge", b""],
+    "board_verified_doc_dir": [b"ok", b"absurd-dir", b"bad-name", b""],
+    "preview_pdf_size_handle": [b"ok", b"absurd-size", b"bad-handle", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -5231,7 +5238,7 @@ def _target_config_secret_validate(data: bytes) -> str:
     from gharbase.config import (Config, ConfigError,
                                  _secret_is_weak,
                                  _validate_config_values)
-    strong = "Ab3!xY9zQwErTyUiOpAsDfGhJkLzXcVb"
+    strong = "Ab3!xY9zQw7mZ2pL8nB4vC6xK1sD5fG9h"
     if _secret_is_weak(strong):
         raise Crash("strong secret judged weak")
     for value in (None, 123, True, b"x" * 40, ["a"], "", "a" * 32,
@@ -6157,6 +6164,210 @@ def _target_email_smtp_env_config(data: bytes) -> str:
     return "email-smtp-env-config-ok"
 
 
+def _target_totp_counter_generate(data: bytes) -> str:
+    from gharbase.totp import (counter_at, decode_secret_b32,
+                               generate_secret_b32, totp_at)
+    times = [0, 59.9, 1700000000.0, -1, float("nan"), float("inf"),
+             10 ** 30, 10 ** 400, True, "x", None, 2 ** 63]
+    periods = [30, 1, 86400, 0, -30, True, 30.0, "x", 10 ** 30]
+    at_time = _pick(data, times, 0)
+    period = _pick(data, periods, 1)
+    try:
+        counter = counter_at(at_time, period=period)
+    except ValueError as exc:
+        _bounded_error(exc)
+        counter = None
+    legit = (isinstance(at_time, (int, float))
+             and not isinstance(at_time, bool)
+             and at_time == at_time and abs(at_time) != float("inf")
+             and 0 <= at_time < 2 ** 64
+             and isinstance(period, int)
+             and not isinstance(period, bool) and 1 <= period <= 86400)
+    if counter is not None and not legit:
+        raise Crash(f"absurd totp time/period counted: {counter}")
+    if counter is not None and not (0 <= counter < 2 ** 64):
+        raise Crash("totp counter out of hotp range")
+    try:
+        code = totp_at(b"12345678901234567890", at_time, period=period)
+    except ValueError as exc:
+        _bounded_error(exc)
+        code = None
+    if code is not None and not (legit and code.isdigit()
+                                 and len(code) == 6):
+        raise Crash(f"absurd totp_at produced code: {code!r}")
+    secret = generate_secret_b32()
+    if len(decode_secret_b32(secret)) != 20:
+        raise Crash("generated totp secret did not roundtrip")
+    return "totp-counter-generate-ok"
+
+
+def _target_config_save_repr(data: bytes) -> str:
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.config import Config, ConfigError, save_config
+    shown = repr(Config(_Path("/tmp"), host="x" * 100000))
+    shown.encode("utf-8")
+    if len(shown) > 512:
+        raise Crash("config repr unbounded")
+    if "K7x9Qm2Zp4" in repr(Config(_Path("/tmp"), secret="K7x9" + "Qm2Zp4Lw" + "8Rt5Yv3Nb6Hs1Jd0Fg3A")):
+        raise Crash("config repr leaked secret")
+    with _tempfile.TemporaryDirectory() as tmp:
+        dirs = [_Path(tmp) / "ok", tmp + "/str-dir", 123, None,
+                _Path(tmp) / "\ud800"]
+        secrets = ["K7x9" + "Qm2Zp4Lw" + "8Rt5Yv3Nb6Hs1Jd0Fg3A", b"x" * 40, "\ud800" * 40, None, 123,
+                   "x" * 100000]
+        hosts = ["127.0.0.1", "x" * 100000, "\ud800", None, 123]
+        data_dir = _pick(data, dirs, 0)
+        secret = _pick(data, secrets, 1)
+        host = _pick(data, hosts, 2)
+        try:
+            save_config(Config(data_dir, host=host, secret=secret))
+            saved = True
+        except ConfigError as exc:
+            _bounded_error(exc)
+            saved = False
+        legit = ((isinstance(data_dir, _Path)
+                  or data_dir == tmp + "/str-dir")
+                 and "\ud800" not in str(data_dir)
+                 and secret == "K7x9" + "Qm2Zp4Lw" + "8Rt5Yv3Nb6Hs1Jd0Fg3A"
+                 and host == "127.0.0.1")
+        if saved and not legit:
+            raise Crash("absurd config saved")
+        if legit and not saved:
+            raise Crash("legit config refused")
+    return "config-save-repr-ok"
+
+
+def _target_rate_session_stored(data: bytes) -> str:
+    import sqlite3 as _sqlite3
+    from gharbase.rate_limit import SessionPolicy, apply_session_policy
+    rows = [(900.0, 2000.0, 950.0), (900.0, "x", 950.0),
+            (900.0, None, 950.0), (900.0, float("nan"), 950.0),
+            ("x", 2000.0, 950.0), (900.0, 2000.0, None),
+            (900.0, 10 ** 18, 950.0), (900.0, True, 950.0)]
+    clocks = [lambda: 1000.0, lambda: float("nan"),
+              lambda: 10 ** 30, lambda: "x"]
+    tokens = ["abc", "\ud800", None, 123, "x" * 100000]
+    row = _pick(data, rows, 0)
+    clock = _pick(data, clocks, 1)
+    token = _pick(data, tokens, 2)
+    conn = _sqlite3.connect(":memory:")
+    try:
+        conn.execute("CREATE TABLE sessions (token_hash TEXT,"
+                     " user_id INT, created_at, expires_at,"
+                     " last_seen_at)")
+        conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?)",
+                     ("abc", 1, *row))
+        conn.commit()
+        decision = apply_session_policy(
+            conn, token, SessionPolicy(3600, 86400), clock=clock)
+        left = conn.execute(
+            "SELECT COUNT(*) FROM sessions").fetchone()[0]
+    finally:
+        conn.close()
+    legit = (row in ((900.0, 2000.0, 950.0), (900.0, 10 ** 18, 950.0))
+             and token == "abc"
+             and clock() == 1000.0)
+    if decision is not None and decision.valid and not legit:
+        raise Crash(f"poisoned session validated: {decision}")
+    if legit and not (decision is not None and decision.valid
+                      and left == 1):
+        raise Crash("legit session refused/deleted")
+    return "rate-session-stored-ok"
+
+
+def _target_backup_manifest_shape(data: bytes) -> str:
+    import io as _io
+    import json as _json
+    import zipfile as _zipfile
+    from gharbase.backup import (FORMAT_NAME, FORMAT_VERSION,
+                                 BackupError, _load_manifest)
+    manifests = [
+        {"format": FORMAT_NAME, "version": FORMAT_VERSION},
+        {"format": FORMAT_NAME, "version": True},
+        {"format": FORMAT_NAME, "version": 1.0},
+        {"format": "x" * 100000, "version": FORMAT_VERSION},
+        {"format": FORMAT_NAME, "version": "x" * 100000},
+        {"format": FORMAT_NAME, "version": FORMAT_VERSION,
+         "encrypted": "false"},
+        {"format": None, "version": None},
+        [1, 2, 3],
+    ]
+    manifest = _pick(data, manifests, 0)
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+    buf.seek(0)
+    try:
+        loaded = _load_manifest(_zipfile.ZipFile(buf))
+    except BackupError as exc:
+        _bounded_error(exc)
+        loaded = None
+    legit = manifest is manifests[0]  # True == 1 would alias version
+    if loaded is not None and not legit:
+        raise Crash(f"absurd manifest loaded: {loaded!r}")
+    if legit and loaded is None:
+        raise Crash("legit manifest refused")
+    try:
+        _load_manifest(_pick(data, [None, 123, "x"], 1))
+        raise Crash("absurd archive object loaded")
+    except BackupError as exc:
+        _bounded_error(exc)
+    return "backup-manifest-shape-ok"
+
+
+def _target_board_verified_doc_dir(data: bytes) -> str:
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.board import verified_public_doc
+    with _tempfile.TemporaryDirectory() as tmp:
+        dirs = [_Path(tmp), tmp, 123, _Path(tmp) / "x", "\ud800", b"/tmp",
+                object(), _Path(tmp) / "missing"]
+        names = ["BOARD.md", "LEDGER.md", "../etc/passwd", None,
+                 123, ["BOARD.md"], "x" * 10000, "\ud800"]
+        public_dir = _pick(data, dirs, 0)
+        filename = _pick(data, names, 1)
+        # Contract: never raises for missing/corrupt/tampered inputs.
+        result = verified_public_doc(public_dir, filename)
+        if result is not None:
+            raise Crash("empty/absurd public dir served a doc")
+    return "board-verified-doc-dir-ok"
+
+
+def _target_preview_pdf_size_handle(data: bytes) -> str:
+    import io as _io
+    from gharbase.preview import _pdf_preview, _safe_size
+
+    class _Rec:
+        pass
+
+    sizes = [13, 0, -1, 10 ** 18, "x", None, True, 1.5, float("nan")]
+    size = _pick(data, sizes, 0)
+    handle = _io.BytesIO(b"%PDF-1.7 /Type /Page hello")
+    try:
+        meta = _pdf_preview(handle, size)
+    except ValueError as exc:
+        _bounded_error(exc)
+        meta = None
+    if meta is not None:
+        if not isinstance(meta, dict) or meta.get("format") != "pdf":
+            raise Crash(f"absurd pdf preview shape: {meta!r}")
+        version = meta.get("pdf_version")
+        if version is not None and len(str(version)) > 16:
+            raise Crash("pdf version unbounded")
+    for bad_handle in (None, 123, object()):
+        try:
+            _pdf_preview(bad_handle, 13)
+            raise Crash("absurd pdf handle previewed")
+        except ValueError as exc:
+            _bounded_error(exc)
+    rec = _Rec()
+    rec.size = _pick(data, sizes, 1)
+    got = _safe_size(rec, _io.BytesIO(b"x" * 10))
+    if not isinstance(got, int) or isinstance(got, bool) or got < 0:
+        raise Crash(f"absurd safe size: {got!r}")
+    return "preview-pdf-size-handle-ok"
+
 
 def _target_proxy_port_forwarded(data: bytes) -> str:
     from gharbase.proxy import (_forwarded_values, _normalise_hostname,
@@ -6910,6 +7121,23 @@ def _build_targets(names):
     if "board_encoded_error" in names:
         targets["board_encoded_error"] = (
             _target_board_encoded_error, ())
+    if "totp_counter_generate" in names:
+        targets["totp_counter_generate"] = (
+            _target_totp_counter_generate, ())
+    if "config_save_repr" in names:
+        targets["config_save_repr"] = (_target_config_save_repr, ())
+    if "rate_session_stored" in names:
+        targets["rate_session_stored"] = (
+            _target_rate_session_stored, ())
+    if "backup_manifest_shape" in names:
+        targets["backup_manifest_shape"] = (
+            _target_backup_manifest_shape, ())
+    if "board_verified_doc_dir" in names:
+        targets["board_verified_doc_dir"] = (
+            _target_board_verified_doc_dir, ())
+    if "preview_pdf_size_handle" in names:
+        targets["preview_pdf_size_handle"] = (
+            _target_preview_pdf_size_handle, ())
     return targets, closers
 
 

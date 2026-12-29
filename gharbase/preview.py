@@ -38,9 +38,12 @@ _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # reach the UI (display spoofing via textContent is still spoofing).
 # ZWNJ/ZWJ (U+200C/U+200D) are kept: Hindi/Indic text needs them
 # for correct conjunct rendering and they cannot reorder text.
+# Audit16 data-L6: same set as csv_import.SPOOFING_CHARS_RE
+# (U+034F/U+061C/U+180E/tag chars included).
 _SPOOF_RE = re.compile(
-    "[\u00ad\u200b\u200e\u200f\u202a-\u202e"
-    "\u2060-\u2064\u2066-\u2069\ufeff]")
+    "[\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff"
+    "\U000e0001\U000e0020-\U000e007f]")
 _TEXT_EXTS = {".txt", ".md"}
 _ARCHIVE_EXTS = {".zip", ".docx", ".xlsx"}
 
@@ -288,10 +291,18 @@ def _pdf_literal(raw: bytes) -> Optional[str]:
 
 
 def _pdf_preview(handle: BinaryIO, size: int) -> dict:
+    # Fuzz round 23: an absurd size (str/None/bool/NaN/negative)
+    # or handle crashed raw TypeError/AttributeError; preview
+    # metadata is a typed refusal, never a 500 shape.
+    if isinstance(size, bool) or not isinstance(size, int) \
+            or not (0 <= size <= 10 ** 12) \
+            or not callable(getattr(handle, "seek", None)) \
+            or not callable(getattr(handle, "read", None)):
+        raise ValueError("pdf preview input sahi nahi hai")
     handle.seek(0)
     head = handle.read(1024)
     version = None
-    match = re.match(rb"%PDF-(\d+\.\d+)", head)
+    match = re.match(rb"%PDF-(\d{1,4}\.\d{1,4})", head)
     if match:
         version = match.group(1).decode("ascii")
     # Audit7 data L7: scan bounded head+tail windows only (facts

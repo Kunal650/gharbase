@@ -74,8 +74,10 @@ keys, Go ``:=``, PHP ``=>`` and XML element text join the
 credential-assignment pattern (mirrored in gharbase/board.py).
 Trade-offs, recorded at the pattern: quoted-key requires a quoted
 value, lowercase prefixed quoted keys are not an arm (i18n and
-login-fixture false positives), and this repo's own exact fixture
-values are allowlisted above.
+login-fixture false positives; Audit16 L6 added the bare
+lowercase-prefixed assignment arm and passphrase as a core name
+instead), and this repo's own exact fixture values are
+allowlisted above.
 """
 
 from __future__ import annotations
@@ -177,6 +179,15 @@ _FIXTURE_ALLOWLIST: dict[str, dict[str, str]] = {
         'tok; evil=1': "fixture",  # sdk/dart/test/gharbase_test.dart (+1 more files)
         'wrong-password-123': "fixture",  # tests/test_audit7_auth_task251.py
         'wrong-token': "fixture",  # tests/test_audit12_auth_task381.py
+        # Audit16 platform L6: the bare lowercase-prefixed arm
+        # flags this repo's own csrf_token:/signing_secret:
+        # fixture assignments. Exact-value only,
+        # like the entries above; board.py still blocks these
+        # values in a ledger entry.
+        'challenge-xyz': "fixture",  # sdk/js/test/gharbase.test.js
+        'csrf-mfa': "fixture",  # sdk/js/test/gharbase.test.js
+        'whsec-new': "fixture",  # sdk/js/test/gharbase.test.js
+        'whsec-once': "fixture",  # sdk/js/test/gharbase.test.js
     },
 }
 _ALLOWLISTABLE_PATTERNS = frozenset(_FIXTURE_ALLOWLIST) | {"email-address"}
@@ -281,13 +292,32 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # and Square access token shapes. Mirror in gharbase/board.py
     # -- keep patterns identical, prefilters at same position.
     ("yaml-block-scalar-secret",
-     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
+     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
     ("basic-auth-credential",
      re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")),
     ("airtable-token",
      re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b")),
     ("square-token",
      re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b")),
+    # Audit16 platform L6: more provider shapes that passed
+    # bare (Resend, Mailchimp, Docker Hub PAT, HashiCorp Vault,
+    # Azure connection-string AccountKey/SharedAccessKey).
+    # Lengths are the providers' realistic token bodies with a
+    # little slack below. Mirror in gharbase/board.py -- keep
+    # patterns identical, prefilters at the same position.
+    # Trade-off: Vault's legacy "s.<24>" service-token form is
+    # not an arm (indistinguishable from prose abbreviations);
+    # current hvs./hvb./hvr. forms are.
+    ("resend-key", re.compile(r"\bre_[A-Za-z0-9]{24,}\b")),
+    ("mailchimp-key",
+     re.compile(r"\b[0-9a-f]{32}-us\d{1,2}\b")),
+    ("docker-token",
+     re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{20,}\b")),
+    ("vault-token",
+     re.compile(r"\b(?:hvs|hvb|hvr)\.[A-Za-z0-9_-]{20,}\b")),
+    ("azure-connection-string-key",
+     re.compile(r"(?i)\b(?:AccountKey|SharedAccessKey)\s*=\s*"
+                r"[A-Za-z0-9+/]{40,}={0,2}")),
     # Audit13 platform M2: env-style names carry prefix/suffix
     # segments (MY_PASSWORD=..., DATABASE_PASSWORD=...,
     # APP_API_KEY=..., SECRET_KEY=...); \b alone missed all of
@@ -306,33 +336,43 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # env-style names in JSON. Lowercase prefixed quoted keys are
     # deliberately not an arm: i18n label dicts and login-payload
     # fixtures made it 272 findings on this tree (recorded
-    # trade-off, like the Audit13 env arm); exact core names
-    # (client_secret, secret_key, access_token, camelCase forms)
-    # are caught. Exact fixture values the widened arms flag in
-    # this repo's own tests are in the fixture allowlist above.
+    # trade-off, like the Audit13 env arm, pinned Audit14);
+    # exact core names (client_secret, secret_key, access_token,
+    # camelCase forms) are caught.
+    # Audit16 platform L6: passphrase joins the core names, and
+    # a bare lowercase-prefixed assignment arm (db_password,
+    # signing_secret, my_api_key -- (?-i:...) so ALL-CAPS code
+    # fixtures stay clean) closes the unquoted form the quoted
+    # trade-off left open. The separator must be spaced
+    # (``name = value`` / ``name: value``): the unspaced
+    # env/kwarg form (my_password="...", server_secret="...")
+    # keeps the Audit13 documented trade-off, pinned there. Exact fixture values the widened arms
+    # flag in this repo's own tests are in the fixture allowlist
+    # above.
     # Mirror in gharbase/board.py -- keep patterns identical.
     ("credential-assignment",
      re.compile(
-                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                 r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
                 r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
                 r"(?:[_-][A-Z0-9]+)*[:=])"
                 r"(?:['\"][^'\"]{8,}['\"]"
                 r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
                 r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                 r"\s*[^\s<]{8,}\s*</\1\s*>"
-                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
                 r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
-                r"['\"][^'\"]{8,}['\"]")),
+                r"['\"][^'\"]{8,}['\"]"
+                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
     # hash and stays exempt, but hex assigned to a credential name is a key.
     ("labelled-hex-secret",

@@ -607,9 +607,15 @@ class SessionPolicy:
         # finite and sane (cap: one year, far above shipped 30 d).
         for value in (self.idle_seconds, self.absolute_seconds,
                       self.touch_throttle_seconds):
+            # Audit16 auth L4: isfinite() on a huge int (10**400)
+            # raised OverflowError, not the documented ValueError.
+            # Only floats need the finite check; huge ints are
+            # refused by the range checks below, which compare
+            # exactly without float conversion.
             if isinstance(value, bool) \
                     or not isinstance(value, (int, float)) \
-                    or not math.isfinite(value):
+                    or (isinstance(value, float)
+                        and not math.isfinite(value)):
                 raise ValueError("session policy seconds must be finite")
         if not (0 < self.idle_seconds <= 366 * 86400
                 and 0 < self.absolute_seconds <= 366 * 86400):
@@ -623,9 +629,14 @@ class SessionPolicy:
         # session evaluated VALID. Absurd/future-dated times fail
         # closed (invalid), never raise into the auth path.
         for value in (created_at, last_seen_at, now):
+            # Audit16 auth L4: same huge-int isfinite OverflowError
+            # as SessionPolicy -- floats get the finite check, huge
+            # ints fail the epoch bound by exact comparison.
             if isinstance(value, bool) \
                     or not isinstance(value, (int, float)) \
-                    or not math.isfinite(value) or value < 0 \
+                    or (isinstance(value, float)
+                        and not math.isfinite(value)) \
+                    or value < 0 \
                     or value > 4102444800:  # 2100-01-01 epoch bound
                 return SessionDecision(False, "absolute_expired",
                                        False, 0.0, 0.0)
@@ -700,20 +711,52 @@ def apply_session_policy(conn: sqlite3.Connection, token_hash: str,
     The caller still owns user lookup / is_active checks and commits
     policy for its own connection (this helper commits its writes).
     """
+    # Fuzz round 23: a surrogate/non-text token_hash crashed the
+    # sqlite bind raw; it is simply no such session.
+    if not isinstance(token_hash, str) or len(token_hash) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in token_hash):
+        return None
     row = conn.execute(
         "SELECT created_at, expires_at, last_seen_at FROM sessions"
         " WHERE token_hash = ?", (token_hash,)).fetchone()
     if row is None:
         return None
     created_at, stored_expires_at, last_seen_at = row[0], row[1], row[2]
-    now = float(clock())
+    try:
+        now = float(clock())
+    except (TypeError, ValueError, OverflowError):
+        now = float("nan")  # evaluate() fails closed on absurd now
+    # Fuzz round 23: a poisoned stored expires_at (text/NULL/NaN --
+    # NaN lands as NULL) crashed the comparison below raw. A
+    # non-finite stored deadline is an expired session, deleted.
+    if isinstance(stored_expires_at, bool) \
+            or not isinstance(stored_expires_at, (int, float)) \
+            or not math.isfinite(stored_expires_at):
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?",
+                     (token_hash,))
+        conn.commit()
+        return SessionDecision(False, "absolute_expired", False,
+                               0.0, 0.0)
     decision = policy.evaluate(created_at=created_at,
                                last_seen_at=last_seen_at, now=now)
-    if decision.valid and now >= stored_expires_at:
-        decision = SessionDecision(False, "absolute_expired", False,
-                                   decision.idle_expires_at,
-                                   min(decision.absolute_expires_at,
-                                       stored_expires_at))
+    # Audit16 auth L3: a poisoned stored expires_at (text/blob from a
+    # restored or hand-edited DB) raised raw TypeError on every
+    # request carrying that cookie (500, not 401); NaN/inf compared
+    # False and let the session live. Invalid expiry = expired:
+    # fail closed and delete the row below, like any dead session.
+    # Huge ints compare exactly; the policy deadline still caps.
+    _expiry_poisoned = (
+        isinstance(stored_expires_at, bool)
+        or not isinstance(stored_expires_at, (int, float))
+        or (isinstance(stored_expires_at, float)
+            and not math.isfinite(stored_expires_at)))
+    if decision.valid and (_expiry_poisoned
+                           or now >= stored_expires_at):
+        decision = SessionDecision(
+            False, "absolute_expired", False,
+            decision.idle_expires_at,
+            decision.absolute_expires_at if _expiry_poisoned else min(
+                decision.absolute_expires_at, stored_expires_at))
     if not decision.valid:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?",
                      (token_hash,))

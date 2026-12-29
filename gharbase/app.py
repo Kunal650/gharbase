@@ -146,9 +146,9 @@ from .encrypted_backup import (MAGIC as ENC_BACKUP_MAGIC,
                                decrypt_backup_file, libsodium_status)
 from .board import DEFAULT_PUBLIC_DIR, build_board, verified_public_doc
 from .email_otp import EmailOtpService, OutboxTransport, transport_from_env
-from .reports import (build_report, list_reports, outbox_message,
-                      prune_report_outbox, prune_reports, read_report,
-                      write_report)
+from .reports import (build_report, count_reports, list_reports,
+                      outbox_message, prune_report_outbox,
+                      prune_reports, read_report, write_report)
 from .csv_import import (MAX_IMPORT_BYTES, CsvImportError,
                          preview_csv)
 from .csv_export import export_columns, render_csv
@@ -3898,6 +3898,10 @@ def _make_handler(app: GharBaseApp):
                         secure=app.secure_cookies)})
                 if rest == ["auth", "logout-all"] and method == "POST":
                     user, token = self._require_user()
+                    # Audit16 auth L2: remember when this request
+                    # authenticated (auth clock = session created_at
+                    # clock); only sessions from before then die.
+                    authenticated_at = app.auth.now()
                     self._check_csrf(token)
                     self._read_body(cfg.max_body_bytes)
                     # Audit11 L1: own eviction bucket, NOT
@@ -3910,7 +3914,16 @@ def _make_handler(app: GharBaseApp):
                                    ip=self._client_ip(),
                                    user_id=user["id"])
                     with app._write_lock:
-                        removed = app.auth.revoke_all_sessions(user["id"])
+                        # Audit16 auth L2: revoke only sessions that
+                        # existed when this request authenticated. A
+                        # logout-all paused while a password change
+                        # evicted it must not kill the fresh rotated
+                        # responder session minted after that moment;
+                        # everything older still dies, so a serialised
+                        # eviction after another act still completes.
+                        removed = app.auth.revoke_all_sessions(
+                            user["id"],
+                            created_before=authenticated_at)
                     app.audit_event(user["email"], "auth.logout_all",
                                     "success", target=f"user:{user['id']}",
                                     details={"sessions_revoked": removed})
@@ -5480,6 +5493,10 @@ def _make_handler(app: GharBaseApp):
                     _ret = body.get("retention",
                                     REPORT_RETENTION_DEFAULT)
                     _has_row = app._report_schedule_row() is not None
+                    # Audit16 auth L1: uncapped prunable count too.
+                    _history_count = max(
+                        len(_status["history"]),
+                        count_reports(app.reports_dir))
                     _destructive = (
                         (body.get("enabled") is False
                          and _status["enabled"])
@@ -5488,7 +5505,7 @@ def _make_handler(app: GharBaseApp):
                             and 1 <= _ret <= REPORT_RETENTION_MAX
                             and ((_has_row
                                   and _ret < _status["retention"])
-                                 or _ret < len(_status["history"]))))
+                                 or _ret < _history_count)))
                     if _destructive:
                         # Audit13 L1 pattern: proof before bucket
                         # charge.
@@ -5948,13 +5965,19 @@ def _make_handler(app: GharBaseApp):
                     # backup.scheduled branch above. The password never
                     # enters the job payload.
                     if rest[1] == REPORT_SCHEDULE_JOB:
+                        _status = app.report_schedule_status()
                         _ret = body.get("retention",
                                         REPORT_RETENTION_DEFAULT) \
                             if isinstance(body, dict) else None
+                        # Audit16 auth L1: full judgement incl.
+                        # uncapped history count.
+                        _history_count = max(
+                            len(_status["history"]),
+                            count_reports(app.reports_dir))
                         if isinstance(_ret, int) \
                                 and not isinstance(_ret, bool) \
-                                and _ret < app.report_schedule_status(
-                                )["retention"]:
+                                and (_ret < _status["retention"]
+                                     or _ret < _history_count):
                             self._require_step_up(
                                 user, body, "report.schedule",
                                 target=REPORT_SCHEDULE_NAME,

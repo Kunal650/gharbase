@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 327 / 10,000 (3.27%)
+Tasks passed: 329 / 10,000 (3.29%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-29 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 448, Wave 61, including 22 padding-audit
+entries through Task 452, Wave 62, including 22 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -276,7 +276,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(327/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
+(329/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -343,7 +343,8 @@ tree (Task 435); the 14 Lows are fixed in this tree
 (Task 439); Audit15 is fully fixed in canonical. Audit16 (Wave 60
 Task 443: 0 Critical / 0 High / 6 Medium / 22 Low,
 `docs/audits/AUDIT16.md`) Mediums are fixed in this
-tree (Task 447); the 22 Lows are open in this tree. Padding Audit 4 (Task 401)
+tree (Task 447); the 22 Lows are fixed in this tree
+(Task 451); Audit16 is fully fixed in canonical. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Board
 ledger search (Task 232) and the quota dashboard card
@@ -439,7 +440,7 @@ pushed repo).
   and Wave 57 Task 431 Audit15: 0 Critical / 0 High / 5 Medium /
   14 Low, Mediums fixed Task 435, Lows fixed Task 439, see `docs/audits/AUDIT15.md`;
   and Wave 60 Task 443 Audit16: 0 Critical / 0 High / 6 Medium /
-  22 Low, Mediums fixed Task 447, Lows open, see `docs/audits/AUDIT16.md`). None is
+  22 Low, Mediums fixed Task 447, Lows fixed Task 451, see `docs/audits/AUDIT16.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

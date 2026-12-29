@@ -67,10 +67,17 @@ class Config:
         return self.data_dir / CONFIG_FILENAME
 
     def __repr__(self) -> str:  # belt-and-braces: secret/hash never shown
+        # Fuzz round 23: a 100k-char host echoed whole into repr
+        # (logs/errors). Bounded, encodable fields only.
+        def _short(value) -> str:
+            text = repr(value)
+            return text.encode("utf-8", "backslashreplace").decode(
+                "utf-8")[:80]
         return (
-            f"Config(data_dir={self.data_dir!r}, host={self.host!r}, "
-            f"port={self.port!r}, secret=<redacted>, "
-            f"debug={self.debug!r})"
+            f"Config(data_dir={_short(self.data_dir)}, "
+            f"host={_short(self.host)}, "
+            f"port={_short(self.port)}, secret=<redacted>, "
+            f"debug={_short(self.debug)})"
         )
 
     def to_dict(self) -> dict:
@@ -160,6 +167,30 @@ def validate_bind(config: Config, *, has_strong_admin: bool = False) -> None:
 
 def save_config(config: Config) -> None:
     """Atomic write, mode 0600, data dir 0700."""
+    # Fuzz round 23: save_config never validated shape -- a str/int
+    # data_dir crashed AttributeError, a bytes secret crashed
+    # TypeError after the dir was created, a surrogate secret /
+    # 100k host was written verbatim. Shape-check (types, bounds,
+    # encodable) BEFORE touching the filesystem; secret *strength*
+    # stays load_or_create's regeneration concern, not save's.
+    if not isinstance(config, Config):
+        raise ConfigError("Config galat hai / invalid config")
+    if isinstance(config.data_dir, str) and config.data_dir:
+        config.data_dir = Path(config.data_dir)
+    if not isinstance(config.data_dir, Path) \
+            or not str(config.data_dir) \
+            or len(str(config.data_dir)) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF
+                   for c in str(config.data_dir)):
+        raise ConfigError("Data dir galat hai / invalid data_dir")
+    if not isinstance(config.secret, str) \
+            or len(config.secret) > 4096 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in config.secret):
+        raise ConfigError("Config galat hai / invalid secret in config")
+    if not isinstance(config.host, str) or not config.host.strip() \
+            or len(config.host) > 253 \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in config.host):
+        raise ConfigError("Host galat hai / invalid host")
     config.data_dir.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(config.data_dir, 0o700)
@@ -309,17 +340,76 @@ def load_or_create_config(data_dir: str | Path, *, host: str | None = None,
     return config
 
 
+_KEYBOARD_ROWS = ("1234567890", "qwertyuiop", "asdfghjkl",
+                  "zxcvbnm")
+
+
+def _is_patterned_secret(text: str) -> bool:
+    """Audit16 platform L5: patterned server secrets the
+    length/distinct floor judged strong (a repeated unit such
+    as "Ab3dEf6h" x6, a keyboard walk, a straight/constant-step
+    run). Mirrors encrypted_backup._is_patterned_password
+    (Audit13 L10) -- kept local so config, imported at startup
+    by everything, does not pull the backup/ctypes stack in;
+    keep the two in step. Checked on the casefolded,
+    whitespace-free form so spacing/case cannot disguise it.
+    A generated token_urlsafe secret does not trip any arm
+    except with negligible probability."""
+    if not isinstance(text, str):
+        return True
+    s = "".join(text[:4096].casefold().split())
+    if len(s) < 12:
+        return False
+    # Periodic: the whole secret is a repeated unit, partial
+    # final repeat included.
+    for period in range(1, len(s) // 2 + 1):
+        if s[period:] == s[:-period]:
+            return True
+    # Straight / constant-step runs within one character class.
+    def _class(ch: str):
+        if ch.isdigit():
+            return "d"
+        if "a" <= ch <= "z":
+            return "a"
+        return None
+    run = 1
+    step = None
+    for prev, cur in zip(s, s[1:]):
+        if _class(prev) is None or _class(prev) != _class(cur):
+            run, step = 1, None
+            continue
+        delta = ord(cur) - ord(prev)
+        if delta == 0:
+            run, step = 1, None
+        elif step is None or delta == step:
+            run += 1
+            step = delta
+            if (abs(step) == 1 and run >= 6) or run >= 8:
+                return True
+        else:
+            run, step = 2, delta
+    for row in _KEYBOARD_ROWS:
+        for i in range(len(s) - 5):
+            window = s[i:i + 6]
+            if window in row or window in row[::-1]:
+                return True
+    return False
+
+
 def _secret_is_weak(secret: str) -> bool:
     """Audit7 L3: length-only accepted "a"*32 / 32 spaces.
 
     Fuzz round 18 (Task 432): a non-text / surrogate / absurdly
     long secret crashed len()/strip() raw or was judged strong;
     anything that is not a plausible generated secret is weak
-    (the caller regenerates it), never a crash."""
+    (the caller regenerates it), never a crash.
+    Audit16 platform L5: patterned secrets (repeated unit,
+    keyboard/straight runs) are weak too."""
     if not isinstance(secret, str) or not (32 <= len(secret) <= 4096) \
             or any(0xD800 <= ord(c) <= 0xDFFF for c in secret):
         return True
-    return (not secret.strip() or len(set(secret)) < 8)
+    return (not secret.strip() or len(set(secret)) < 8
+            or _is_patterned_secret(secret))
 
 
 def _validate_config_values(config: Config) -> None:

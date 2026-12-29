@@ -83,6 +83,7 @@ import io
 from array import array
 from bisect import bisect_left, bisect_right
 import hashlib
+import math
 import os
 import posixpath
 import re
@@ -299,6 +300,25 @@ _DANGEROUS_INNER_EXTENSIONS = {
     # dotfile basename to ".htaccess") rode through unscanned;
     # either is active content to a downstream web server.
     ".shtml", ".htaccess",
+    # Audit16 data-L12: the rest of that class -- SSI variants
+    # (.shtm/.stm), server templates (.cshtml/.vbhtml/.razor/
+    # .cfm/.erb/.jspx), ASP.NET handlers (.ashx/.asmx/.axd),
+    # IIS/app config (.config, incl. web.config), Python
+    # launchers (.pyw/.pyz) and mountable disk images
+    # (.iso/.img/.vhd/.vhdx) rode through unscanned. A plain
+    # .img disk image in a zip is refused fail-closed like the
+    # other mountable types.
+    ".shtm", ".stm", ".cshtml", ".vbhtml", ".razor", ".cfm",
+    ".erb", ".jspx", ".ashx", ".asmx", ".axd", ".config",
+    ".pyw", ".pyz", ".iso", ".img", ".vhd", ".vhdx",
+}
+# Audit16 data-L1/L12: config files refused by full basename,
+# whatever their pseudo-extension: Apache/PHP per-directory
+# config, IIS web.config (also caught by .config above) and
+# .env (secret-bearing app config; a benign .env in a shared
+# archive is refused rather than stored-and-extracted).
+_DANGEROUS_INNER_NAMES = {
+    ".htaccess", ".env", ".user.ini", "web.config",
 }
 
 # Active-content signatures that must never pass as a text file, however
@@ -363,19 +383,27 @@ _DATA_HTML_SCHEME = (_scheme_pattern("data") + r"[\t\r\n]*:"
                      r"[\t\r\n]*" + _scheme_pattern("text")
                      + r"[\t\r\n]*/[\t\r\n]*"
                      + _scheme_pattern("html"))
+# Audit16 data-L3: browsers strip leading C0-control-or-space
+# from a URL (WHATWG), and an entity spelling (&#1;javascript:)
+# keeps the source plain ASCII past the forbidden-control scan.
+# The decoded C0 controls are normalised to space in
+# _html_decode_for_scan, and the leading run before a scheme
+# below accepts the whole C0-or-space range either way. The
+# anchors (href=, ](, [ref]:, <) keep prose mentions allowed.
+_URL_LEAD = r"[\x00-\x20]*"
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
-    r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
-    + _JS_SCHEME + r"\s*:"
-    r"|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?\s*"
-    + _DATA_HTML_SCHEME)
+    r"\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?"
+    + _URL_LEAD + _JS_SCHEME + r"\s*:"
+    r"|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?"
+    + _URL_LEAD + _DATA_HTML_SCHEME)
 _ACTIVE_MD_LINK_RE = re.compile(
-    r"\]\(\s*<?\s*" + _JS_SCHEME + r"\s*:"
-    r"|\]\(\s*<?\s*" + _DATA_HTML_SCHEME
-    + r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
-    + _JS_SCHEME + r"\s*:"
-    r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:[ \t]*<?[ \t]*"
-    + _DATA_HTML_SCHEME
-    + r"|<[ \t]*" + _JS_SCHEME + r"\s*:", re.MULTILINE)
+    r"\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _JS_SCHEME + r"\s*:"
+    r"|\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _DATA_HTML_SCHEME
+    + r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:" + _URL_LEAD + r"<?"
+    + _URL_LEAD + _JS_SCHEME + r"\s*:"
+    r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:" + _URL_LEAD + r"<?"
+    + _URL_LEAD + _DATA_HTML_SCHEME
+    + r"|<" + _URL_LEAD + _JS_SCHEME + r"\s*:", re.MULTILINE)
 # One tag is scanned quote-aware up to this many characters; the
 # chunk-overlap tail matches it so a tag split across chunks is
 # still seen whole.
@@ -636,7 +664,14 @@ _FIELD_REMOTE_TARGET_RE = re.compile(
     re.IGNORECASE)
 _FORMULA_ACTIVE_FN_RE = re.compile(
     r"\b(?:DDE(?:AUTO)?|WEBSERVICE|RTD|CALL|REGISTER(?:\.ID)?"
-    r"|SQL\.REQUEST|INDIRECT|IMAGE|STOCKHISTORY|TRANSLATE)"
+    r"|SQL\.REQUEST|INDIRECT|IMAGE|STOCKHISTORY|TRANSLATE"
+    # Audit16 data-L9: the rest of the remote-fetch class --
+    # Excel DETECTLANGUAGE and the Sheets IMPORT*/GOOGLEFINANCE
+    # family pull remote data at calc/open time like
+    # WEBSERVICE. HYPERLINK stays allowed (Audit14 decision:
+    # click-only, no fetch on open).
+    r"|DETECTLANGUAGE|IMPORTDATA|IMPORTXML|IMPORTHTML"
+    r"|IMPORTFEED|IMPORTRANGE|GOOGLEFINANCE)"
     r"\s*\(", re.IGNORECASE)
 # Audit15 data-L1: IMAGE(url), STOCKHISTORY(...) and
 # TRANSLATE(...) fetch from the network / a remote service at
@@ -701,9 +736,13 @@ _PDF_SEP_PLUS = _PDF_SEP + rb"+"
 # Fail-closed tradeoff: a producer naming an unrelated resource
 # /EF is refused too; ordinary page/link/form PDFs carry
 # neither name.
+# Audit16 data-L2: the associated-file shapes around that --
+# catalog /AF, a /Filespec dict (incl. an external /F target)
+# and /AFRelationship -- delivered attachments even with no
+# /EF or /EmbeddedFiles word present, so they refuse too.
 _PDF_ACTIVE_RE = re.compile(
     rb"/(JavaScript|JS|Launch|RichMedia|EmbeddedFiles?|AA|"
-    rb"FileAttachment|EF|"
+    rb"FileAttachment|EF|AFRelationship|Filespec|AF|"
     rb"SubmitForm|ImportData|ResetForm|GoToR|GoToE|GoTo3DView|XFA|"
     rb"Movie|Sound|Rendition|Hide|SetOCGState)"
     rb"(?![A-Za-z0-9])"
@@ -770,7 +809,8 @@ _PDF_ACTIVE_ESCAPED_RE = re.compile(
     _PDF_SLASH + rb"(?:"
     + b"|".join(_pdf_word_pattern(name) for name in (
         b"JavaScript", b"JS", b"Launch", b"RichMedia", b"AA",
-        b"FileAttachment", b"EF",
+        b"FileAttachment", b"EF", b"AFRelationship",
+        b"Filespec", b"AF",
         b"SubmitForm", b"ImportData", b"ResetForm", b"GoToR",
         b"GoToE", b"GoTo3DView", b"XFA", b"Movie", b"Sound",
         b"Rendition", b"Hide", b"SetOCGState"))
@@ -1259,7 +1299,16 @@ def _html_decode_for_scan(value: str) -> str:
         if code is None:
             return "\ufffd"
         char = chr(code)
-        return " " if char in "<>\"'&" else char
+        # Audit16 data-L3: a decoded C0/C1 control (&#1; etc.)
+        # is URL lead junk browsers strip before a scheme, so
+        # judge it as the space it effectively becomes; tab/
+        # CR/LF keep their spelling (the scheme patterns
+        # already allow them inside the scheme word).
+        if char in "<>\"'&" or (
+                (code < 0x20 or 0x7F <= code <= 0x9F)
+                and char not in "\t\r\n"):
+            return " "
+        return char
     value = _HTML_CHAR_REF_RE.sub(char_ref, _scan_text(value))
     return _HTML_NAMED_REF_RE.sub(
         lambda m: _HTML_NAMED_REFS[m.group(1)], value)
@@ -1420,7 +1469,10 @@ def _formula_has_active(content: str) -> bool:
                 name in lowered for name in (
                     "dde", "webservice", "rtd", "call",
                     "register", "sql.request", "indirect",
-                    "image", "stockhistory", "translate")):
+                    "image", "stockhistory", "translate",
+                    "detectlanguage", "importdata", "importxml",
+                    "importhtml", "importfeed", "importrange",
+                    "googlefinance")):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):
@@ -2421,15 +2473,34 @@ class UploadJail:
             if not isinstance(value, int) or isinstance(value, bool) \
                     or value <= 0:
                 raise ValueError(f"{label} must be a positive integer")
-        if max_zip_ratio <= 1:
+        # Audit16 data-L10: non-finite / non-numeric caps were
+        # accepted -- NaN comparisons are always False, so a
+        # NaN ratio/uncompressed cap silently disabled the
+        # zip-bomb checks and a NaN TTL never expired extracts;
+        # strings raised raw TypeError. Every cap is a finite
+        # number in a bounded range, refused typed, before any
+        # directory is created.
+        if isinstance(max_zip_ratio, bool) \
+                or not isinstance(max_zip_ratio, (int, float)) \
+                or not math.isfinite(max_zip_ratio) \
+                or not (1 < max_zip_ratio <= 1_000_000):
             raise ValueError("max_zip_ratio must be > 1")
+        if max_zip_uncompressed_bytes is not None and (
+                isinstance(max_zip_uncompressed_bytes, bool)
+                or not isinstance(max_zip_uncompressed_bytes, int)
+                or max_zip_uncompressed_bytes <= 0):
+            raise ValueError(
+                "max_zip_uncompressed_bytes must be positive")
         if not isinstance(extract_ttl_seconds, (int, float)) \
                 or isinstance(extract_ttl_seconds, bool) \
-                or extract_ttl_seconds < 0:
+                or not math.isfinite(extract_ttl_seconds) \
+                or not (0 <= extract_ttl_seconds
+                        <= 10 * 365 * 24 * 60 * 60):
             raise ValueError("extract_ttl_seconds must be >= 0")
         if not isinstance(quota_wait_seconds, (int, float)) \
                 or isinstance(quota_wait_seconds, bool) \
-                or quota_wait_seconds < 0:
+                or not math.isfinite(quota_wait_seconds) \
+                or not (0 <= quota_wait_seconds <= 24 * 60 * 60):
             raise ValueError("quota_wait_seconds must be >= 0")
 
         self.jail_dir = Path(jail_dir).resolve()
@@ -2454,9 +2525,7 @@ class UploadJail:
             if max_zip_uncompressed_bytes is not None
             else max_owner_bytes
         )
-        if self.max_zip_uncompressed_bytes <= 0:
-            raise ValueError("max_zip_uncompressed_bytes must be positive")
-        self.max_zip_ratio = max_zip_ratio
+        self.max_zip_ratio = float(max_zip_ratio)
         self.max_owner_extracts = max_owner_extracts
         self.extract_ttl_seconds = float(extract_ttl_seconds)
         self.quota_wait_seconds = float(quota_wait_seconds)
@@ -3967,12 +4036,28 @@ class UploadJail:
                         "suspicious compression ratio (zip bomb?)"
                     )
                 if extension == ".zip" and not entry.is_dir():
-                    inner_ext = "." + name.rpartition(".")[2].lower() \
-                        if "." in name.rsplit("/", 1)[-1] else ""
-                    if inner_ext in _DANGEROUS_INNER_EXTENSIONS:
+                    basename = name.rsplit("/", 1)[-1]
+                    inner_ext = "." + basename.rpartition(".")[2] \
+                        .lower() if "." in basename else ""
+                    if basename.lower() in _DANGEROUS_INNER_NAMES \
+                            or inner_ext in \
+                            _DANGEROUS_INNER_EXTENSIONS:
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )
+                    # Audit16 data-L1: a stemless dotfile
+                    # (.README/.notes/dir/.hidden) derived a
+                    # pseudo-extension matching no scan set, so
+                    # its payload stored unscanned while the
+                    # extensionless spelling was refused. A
+                    # leading dot drops the stem, not the
+                    # payload: judge it extensionless (text
+                    # scan), like README. A binary dotfile
+                    # (.DS_Store) refuses fail-closed, as an
+                    # extensionless binary already did.
+                    if basename.startswith(".") \
+                            and basename.count(".") == 1:
+                        inner_ext = ""
                     # Audit9 data-L3: inner entries get the same
                     # content validation as direct uploads, by
                     # extension -- image/PDF/OOXML magic, PDF EOF
@@ -4353,13 +4438,27 @@ class UploadJail:
         path = self._checked_path(record.id, record.extension)
         if not path.is_file():
             raise NotFoundError("file not found")
-        inline = ALLOWED_EXTENSIONS[record.extension][1]
+        # Audit16 data-L7: serving headers derive from the
+        # allowlist + the actual file, never verbatim from a
+        # possibly poisoned/restored metadata row (a row
+        # claiming text/html, a negative size, or CRLF in the
+        # name/type emitted all three as headers). An
+        # extension outside the allowlist fails closed.
+        allowed = ALLOWED_EXTENSIONS.get(record.extension)
+        if allowed is None:
+            raise NotFoundError("file not found")
+        content_type, inline = allowed
         disposition = "inline" if inline else "attachment"
         # Audit12 data-L3: never emit bidi/zero-width spoofing
         # characters in a download filename, including names
         # stored before the upload-side strip existed.
-        display_name = SPOOFING_CHARS_RE.sub(
-            "", record.original_name) or ("file" + record.extension)
+        # Audit16 data-L7: Cc controls (CR/LF included) never
+        # reach the Content-Disposition header either.
+        display_name = "".join(
+            ch for ch in SPOOFING_CHARS_RE.sub(
+                "", record.original_name)
+            if unicodedata.category(ch) != "Cc"
+        ) or ("file" + record.extension)
         ascii_name = (
             display_name.encode("ascii", "ignore")
             .decode("ascii")
@@ -4368,9 +4467,13 @@ class UploadJail:
             .replace(";", "_")
             .strip()
         ) or ("file" + record.extension)
+        try:
+            actual_size = path.stat().st_size
+        except OSError:
+            raise NotFoundError("file not found") from None
         headers = {
-            "Content-Type": record.content_type,
-            "Content-Length": str(record.size),
+            "Content-Type": content_type,
+            "Content-Length": str(actual_size),
             "Content-Disposition": (
                 f'{disposition}; filename="{ascii_name}"; '
                 f"filename*=UTF-8''{quote(display_name)}"

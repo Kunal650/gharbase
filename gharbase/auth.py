@@ -1087,6 +1087,11 @@ class AuthService:
     def _now(self) -> float:
         return float(self.config.now_fn())
 
+    def now(self) -> float:
+        """Current time on the same clock that stamps session
+        ``created_at`` (Audit16 auth L2 cutoff for logout-all)."""
+        return self._now()
+
     @staticmethod
     def _public_user(row: sqlite3.Row) -> dict:
         # password_hash is never exposed outside this module.
@@ -1832,27 +1837,64 @@ class AuthService:
             self._conn.commit()
             return cursor.rowcount > 0
 
-    def revoke_all_sessions(self, user_id: int) -> int:
+    def revoke_all_sessions(self, user_id: int, *,
+                            created_before: float | None = None) -> int:
         """'Sab devices se logout' — delete every session row for a user.
 
         Audit6 L3: pending MFA challenges die too (as on password
         change / deactivation) -- this is the compromise-response
         path, and a challenge minted before it must not mint a fresh
         session after it. Returns sessions removed (challenges are
-        not counted, keeping the HTTP response shape)."""
+        not counted, keeping the HTTP response shape).
+
+        Audit16 auth L2: with ``created_before`` (the moment the
+        logout-all request authenticated, on this service's clock),
+        only sessions/challenges created at or before it die. A
+        fresh session minted after that moment -- e.g. the rotated
+        responder session from a password change that evicted the
+        caller mid-flight -- survives, while eviction of everything
+        that existed when the caller authenticated still completes
+        (the Audit15 serialised-eviction semantics). Rows with a
+        poisoned non-numeric ``created_at`` die regardless (they
+        cannot prove they are fresh). An absurd cutoff fails closed
+        to revoking everything, never a bind crash.
+        """
         # Fuzz round 8 (Task 352): an absurd user_id (list/None/str)
         # crashed sqlite binding; it simply owns no sessions.
         # Audit15 L1: a huge int overflowed the bind the same way.
         if not _valid_user_id(user_id):
             return 0
+        cutoff = created_before
+        if cutoff is not None and (
+                isinstance(cutoff, bool)
+                or not isinstance(cutoff, (int, float))
+                or (isinstance(cutoff, float)
+                    and cutoff != cutoff)  # NaN proves nothing
+                or cutoff > 4102444800):  # past 2100: everything is older
+            cutoff = None
+        elif cutoff is not None and cutoff < -4102444800:
+            cutoff = -4102444800  # clamp: float() of a huge int crashes
         with self._lock:
-            cursor = self._conn.execute(
-                "DELETE FROM sessions WHERE user_id = ?", (user_id,)
-            )
-            removed = cursor.rowcount
-            self._conn.execute(
-                "DELETE FROM mfa_challenges WHERE user_id = ?",
-                (user_id,))
+            if cutoff is None:
+                cursor = self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+                )
+                removed = cursor.rowcount
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE user_id = ?",
+                    (user_id,))
+            else:
+                cursor = self._conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ? AND ("
+                    " typeof(created_at) NOT IN ('integer', 'real')"
+                    " OR created_at <= ?)",
+                    (user_id, float(cutoff)))
+                removed = cursor.rowcount
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE user_id = ? AND ("
+                    " typeof(created_at) NOT IN ('integer', 'real')"
+                    " OR created_at <= ?)",
+                    (user_id, float(cutoff)))
             self._conn.commit()
             return removed
 

@@ -138,9 +138,14 @@ def counter_at(at_time: float, *, period: int = PERIOD_SECONDS) -> int:
     if isinstance(period, bool) or not isinstance(period, int) \
             or not (1 <= period <= 86400):
         raise ValueError("TOTP period sahi nahi hai.")
+    # Fuzz round 23 (Task 452): math.isfinite(10**400) raised raw
+    # OverflowError, and a huge finite time counted past hotp's
+    # 2**64 counter bound. Bound before any float conversion.
     if isinstance(at_time, bool) \
             or not isinstance(at_time, (int, float)) \
-            or not math.isfinite(at_time) or at_time < 0:
+            or at_time < 0 or at_time >= 2 ** 64 \
+            or (isinstance(at_time, float)
+                and not math.isfinite(at_time)):
         raise ValueError("TOTP samay sahi nahi hai.")
     return int(at_time // period)
 

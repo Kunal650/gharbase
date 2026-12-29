@@ -128,10 +128,15 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     header = header_io.getvalue().encode("utf-8")
     chunks.append(header)
     exported = 0
-    truncated = False
     # BOM (3 bytes) + header already written; count bytes, not chars,
     # because Hindi text is 3 bytes per Devanagari code point.
     size = 3 + len(header)
+    # Audit16 data-L5: the header alone can exceed a small
+    # caller-set max_bytes; that is truncation too, reported
+    # even with zero rows (the header itself is still emitted
+    # -- a headerless CSV is useless -- so the body may exceed
+    # max_bytes by the header; it is never silent).
+    truncated = size > max_bytes
     for row in row_iter:
         if not isinstance(row, dict):
             raise ValueError("rows must be dicts")

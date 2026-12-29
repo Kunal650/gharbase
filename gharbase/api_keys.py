@@ -504,13 +504,54 @@ class ApiKeyService:
             pass  # audit must not break the credential operation
 
     @staticmethod
-    def _row_to_info(row: sqlite3.Row) -> ApiKeyInfo:
+    def _stored_scopes(row: sqlite3.Row) -> tuple:
+        """Audit16 auth L3: parse stored scopes fail-closed.
+
+        A poisoned row (restored/hand-edited DB: ``scopes='not
+        json'``, a JSON scalar/dict, non-string entries) raised raw
+        ``json.JSONDecodeError`` from verify/list (HTTP 500). Now it
+        is a typed :class:`ValidationError` with a bounded message
+        (the stored value is never echoed); verify() maps it to the
+        generic :class:`InvalidApiKey`. Each entry is canonicalised
+        individually so a legacy key with more than
+        ``MAX_SCOPES_PER_KEY`` stored scopes still lists/gets for
+        management (verify refuses it generically) -- only
+        unparseable shapes are refused here.
+        """
+        try:
+            parsed = json.loads(row["scopes"])
+        except (ValueError, TypeError):
+            raise ValidationError(
+                "stored api key scopes are invalid") from None
+        if not isinstance(parsed, list) or not parsed \
+                or len(parsed) > 1000:
+            raise ValidationError("stored api key scopes are invalid")
+        out = set()
+        for entry in parsed:
+            # normalize_scopes raises ValidationError on any
+            # non-string / unknown-action / bad-reach entry.
+            out.update(normalize_scopes([entry]))
+        return tuple(sorted(out))
+
+    @staticmethod
+    def _row_to_info(row: sqlite3.Row, *,
+                     strict_scopes: bool = True) -> ApiKeyInfo:
+        if strict_scopes:
+            scopes = ApiKeyService._stored_scopes(row)
+        else:
+            # Revocation paths only: the key is already dead in the
+            # DB, so reporting it with no scopes must not fail the
+            # eviction that killed it (password change / logout).
+            try:
+                scopes = ApiKeyService._stored_scopes(row)
+            except ValidationError:
+                scopes = ()
         return ApiKeyInfo(
             id=row["id"],
             owner_id=row["owner_id"],
             name=row["name"],
             prefix=row["prefix"],
-            scopes=tuple(json.loads(row["scopes"])),
+            scopes=scopes,
             created_at=row["created_at"],
             expires_at=row["expires_at"],
             revoked_at=row["revoked_at"],
@@ -785,10 +826,15 @@ class ApiKeyService:
                 row = self._conn.execute(
                     "SELECT * FROM api_keys WHERE prefix = ?",
                     (prefix,)).fetchone()
-            stored_hash = row["key_hash"] if row is not None else _DUMMY_HASH
+            # Audit16 auth L3: a poisoned key_hash (blob/text of the
+            # wrong type from a restored DB) must fail generically,
+            # not raise TypeError out of compare_digest.
+            _stored = row["key_hash"] if row is not None else None
+            stored_hash = _stored if isinstance(_stored, str) \
+                else _DUMMY_HASH
             # Constant-time compare in every path, including unknown keys.
             hash_ok = hmac.compare_digest(candidate_hash, stored_hash)
-            if row is None or not hash_ok:
+            if row is None or not isinstance(_stored, str) or not hash_ok:
                 raise InvalidApiKey("invalid api key")
             # Audit2 Low 5: gb_test_ keys never authenticate on live
             # routes; a test fixture must opt in explicitly.
@@ -796,7 +842,21 @@ class ApiKeyService:
                 raise InvalidApiKey("invalid api key")
             if row["revoked_at"] is not None:
                 raise InvalidApiKey("invalid api key")
-            if row["expires_at"] is not None and now >= row["expires_at"]:
+            # Audit16 auth L3: poisoned expiry/rate shapes fail
+            # generically -- text/blob expiry raised TypeError, NaN
+            # expiry compared False (immortal key), a text rate
+            # crashed the rate-window comparison.
+            _expires = row["expires_at"]
+            if _expires is not None and (
+                    isinstance(_expires, bool)
+                    or not isinstance(_expires, (int, float))
+                    or (isinstance(_expires, float)
+                        and not math.isfinite(_expires))
+                    or now >= _expires):
+                raise InvalidApiKey("invalid api key")
+            _rate = row["rate_limit_per_minute"]
+            if isinstance(_rate, bool) or not isinstance(_rate, int) \
+                    or _rate < 1:
                 raise InvalidApiKey("invalid api key")
             # Audit9 L8 (defence in depth; HTTP _actor() also checks):
             # when this DB holds the auth users table (the real
@@ -824,19 +884,17 @@ class ApiKeyService:
                 if _owner_row is None or not _owner_row[0]:
                     raise InvalidApiKey("invalid api key")
 
-            info = self._row_to_info(row)
+            try:
+                info = self._row_to_info(row)
+            except ValidationError:
+                # Audit16 auth L3: poisoned stored scopes are a
+                # generic authentication failure, never a 500 and
+                # never an authenticate-only success with no scopes.
+                raise InvalidApiKey("invalid api key") from None
+            if len(info.scopes) > MAX_SCOPES_PER_KEY:
+                raise InvalidApiKey("invalid api key")
             # Audit16 auth M1: every exit from the consume + scope
-            # check must commit or roll back. has_scope() raises
-            # ValidationError for a malformed action/table (e.g. a
-            # bad table name in the URL) AFTER _consume_rate_limit
-            # inserted its event row; that path used to leak the
-            # open write transaction, so the next key mint 500'd
-            # ("cannot start a transaction within a transaction")
-            # and other writers sat behind the held write lock.
-            # The malformed probe still spends its denied-class
-            # slot (Audit6 L2 / Audit13 M1 charging), persisted
-            # exactly like a scope-denied probe; any other failure
-            # rolls back instead of leaking.
+            # check must commit or roll back (see below).
             try:
                 if consume_rate_limit:
                     self._consume_rate_limit(
@@ -1157,7 +1215,18 @@ class ApiKeyService:
                     "SELECT * FROM api_keys WHERE owner_id = ?"
                     " ORDER BY created_at, rowid LIMIT ? OFFSET ?",
                     (owner_id or actor.user_id, limit, offset)).fetchall()
-        return [self._row_to_info(r) for r in rows]
+        # Audit16 auth L3: one poisoned-scopes row must not 500 the
+        # whole list and hide every live key from its owner/admin
+        # (the _aggregate_ceilings precedent). The poisoned key
+        # cannot verify; it is skipped here and get_key() on it
+        # raises the typed ValidationError.
+        infos = []
+        for r in rows:
+            try:
+                infos.append(self._row_to_info(r))
+            except ValidationError:
+                continue
+        return infos
 
     def revoke_key(self, actor: Actor, key_id: str) -> ApiKeyInfo:
         """Revoke instantly. Idempotent: revoking an already-revoked key
@@ -1170,7 +1239,10 @@ class ApiKeyService:
                     (self._now(), key_id))
                 self._conn.commit()
                 row = self._get_row(key_id)
-            info = self._row_to_info(row)
+            # Audit16 auth L3: revocation already committed; a
+            # poisoned-scopes row reports scopes=() instead of
+            # raising after the key is dead.
+            info = self._row_to_info(row, strict_scopes=False)
         self._emit_audit("api_key.revoked", info, actor)
         return info
 
@@ -1200,7 +1272,10 @@ class ApiKeyService:
                     " WHERE owner_id = ? AND revoked_at IS NULL",
                     (now, owner))
                 self._conn.commit()
-            infos = [self._row_to_info(self._get_row(r["id"]))
+            # Audit16 auth L3: eviction must complete even when a
+            # revoked row's stored scopes are poisoned.
+            infos = [self._row_to_info(self._get_row(r["id"]),
+                                       strict_scopes=False)
                      for r in rows]
         if actor is not None:
             for info in infos:

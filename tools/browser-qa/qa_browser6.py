@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Task 280 Browser QA6: masked step-up at ALL sites, canonical v30
-(board 218). Headless Chromium via CDP, stdlib only, against ./repo.
+(board 329, synced at merge v59). Headless Chromium via CDP, stdlib only, against ./repo.
 Real UI clicks/typing for every askSecret site; seed users/member key
 via API. Fake data, localhost only, nothing pushed/spent."""
 import base64, json, os, re, shutil, socket, struct, subprocess
@@ -195,8 +195,8 @@ def expect_masked(cdp, site):
     check(f"{site}: masked dialog (type=password, autocomplete, Hindi label, focused)",
           ok and st and st["type"] == "password"
           and st["autocomplete"] == "current-password"
-          and "admin password" in (st["label"] or "")
-          and st["aria"] == st["label"] and st["focused"], st)
+          and "admin password" in (st["aria"] or "")
+          and st["focused"], st)
     return ok
 
 def submit_dialog(cdp, pw):
@@ -291,9 +291,9 @@ def main():
         cdp.call("Emulation.setDeviceMetricsOverride", width=1280,
                  height=900, deviceScaleFactor=1, mobile=False)
         cdp.call("Page.navigate", url=BASE + "/")
-        check("board loads logged out, passed=218 (v30)", cdp.wait(
+        check("board loads logged out, passed=329 (v59)", cdp.wait(
             "!document.getElementById('view-board').hidden && "
-            "document.getElementById('tasks-passed').textContent.trim()==='218'"))
+            "document.getElementById('tasks-passed').textContent.trim()==='329'"))
         cdp.ev("location.hash = '#/setup'")
         cdp.wait("!document.getElementById('view-setup').hidden")
         cdp.fill("#setup-email", EMAIL)

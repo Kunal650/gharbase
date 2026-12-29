@@ -47,6 +47,33 @@ MAX_REPORT_BYTES = 1024 * 1024  # Audit4 L9: stored-report read cap
 REPORT_OUTBOX_MARKER = "X-GharBase-Report"
 
 
+# Audit16 platform L3: aggregate conversions were bare int(...)
+# over SUM(...) of poisonable columns -- users.is_active=inf made
+# build_report raise a raw OverflowError (nan/text/huge values
+# likewise), killing the scheduled report job. Every aggregate
+# now goes through _aggregate_int: a sane non-negative value
+# within cap converts, anything else (non-finite, negative,
+# over-cap, non-numeric) reads as 0, like _safe_count below.
+_MAX_AGGREGATE_COUNT = 10 ** 12
+_MAX_AGGREGATE_BYTES = 1024 ** 6  # _human_bytes ceiling
+
+
+def _aggregate_int(value, cap: int = _MAX_AGGREGATE_COUNT) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    if isinstance(value, int):
+        return value if 0 <= value <= cap else 0
+    if isinstance(value, float):
+        # SUM over REAL columns legitimately returns float
+        # (is_active 1.0s); bound before int() so inf/nan/huge
+        # can never raise.
+        if value != value or value in (float("inf"), float("-inf")) \
+                or not (0 <= value <= cap):
+            return 0
+        return int(value)
+    return 0
+
+
 def _connect_ro(db_path: Path) -> sqlite3.Connection | None:
     if not db_path.is_file():
         return None
@@ -85,11 +112,19 @@ def _table_aggregates(conn, period_start_iso: str) -> tuple[list[dict], int]:
         except sqlite3.Error:
             skipped += 1
             continue
+        if row is None:
+            skipped += 1
+            continue
+        total_rows = _aggregate_int(row["total"])
         tables.append({
             "name": name,
-            "total_rows": int(row["total"] or 0),
-            "new_rows": int(row["new_rows"] or 0),
-            "updated_rows": int(row["updated_rows"] or 0),
+            "total_rows": total_rows,
+            # Sub-counts can never exceed the total; a poisoned
+            # aggregate that claims otherwise reads bounded.
+            "new_rows": min(_aggregate_int(row["new_rows"]),
+                            total_rows),
+            "updated_rows": min(_aggregate_int(row["updated_rows"]),
+                                total_rows),
         })
     if len(names) > MAX_TABLES_IN_REPORT:
         skipped += len(names) - MAX_TABLES_IN_REPORT
@@ -108,10 +143,16 @@ def _user_aggregates(conn, period_start_epoch: float) -> dict:
             "FROM users", (period_start_epoch,)).fetchone()
     except sqlite3.Error:
         return out
-    out = {"total": int(row["total"] or 0),
-           "active": int(row["active"] or 0),
-           "admins": int(row["admins"] or 0),
-           "new_in_period": int(row["new_users"] or 0)}
+    if row is None:
+        return out
+    total = _aggregate_int(row["total"])
+    out = {"total": total,
+           # SUM(is_active) over poisoned values (inf, 5, -3)
+           # bounds to [0, total] instead of crashing/lying.
+           "active": min(_aggregate_int(row["active"]), total),
+           "admins": min(_aggregate_int(row["admins"]), total),
+           "new_in_period": min(_aggregate_int(row["new_users"]),
+                                total)}
     return out
 
 
@@ -125,9 +166,13 @@ def _file_aggregates(data_dir: Path, period_start_iso: str) -> dict:
             "SELECT COUNT(*) AS total, COALESCE(SUM(size),0) AS bytes, "
             "SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_files "
             "FROM files", (period_start_iso,)).fetchone()
-        out = {"total": int(row["total"] or 0),
-               "total_bytes": int(row["bytes"] or 0),
-               "new_in_period": int(row["new_files"] or 0)}
+        if row is not None:
+            total = _aggregate_int(row["total"])
+            out = {"total": total,
+                   "total_bytes": _aggregate_int(
+                       row["bytes"], _MAX_AGGREGATE_BYTES),
+                   "new_in_period": min(
+                       _aggregate_int(row["new_files"]), total)}
     except sqlite3.Error:
         pass
     finally:
@@ -144,7 +189,7 @@ def _job_aggregates(data_dir: Path) -> dict:
         for row in conn.execute(
                 "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
             if row["status"] in out:
-                out[row["status"]] = int(row["n"])
+                out[row["status"]] = _aggregate_int(row["n"])
     except sqlite3.Error:
         pass
     finally:
@@ -519,6 +564,38 @@ def prune_reports(reports_dir: Path, retention: int, *,
             except OSError:
                 pass
     return pruned
+
+
+def count_reports(reports_dir: Path) -> int:
+    """Audit16 auth L1: uncapped count of prunable report bases.
+
+    ``list_reports`` caps history at 20 for display, so a retention
+    judgement based on ``len(history)`` misses history above the cap
+    (e.g. 35 reports, retention 30). This counts exactly the bases
+    ``prune_reports`` would consider: own-pattern regular files,
+    json+txt pair counted once, future-dated plants excluded (they
+    are never pruned). A file that vanishes mid-scan still counts --
+    the judgement it feeds must fail closed, not open.
+    """
+    if not isinstance(reports_dir, (str, Path)):
+        raise ValueError("reports_dir must be a path")
+    reports_dir = Path(reports_dir)
+    if reports_dir.is_symlink() or not reports_dir.is_dir():
+        return 0
+    bases: dict[str, float | None] = {}
+    for path in reports_dir.iterdir():
+        if REPORT_NAME_RE.match(path.name) and path.is_file() \
+                and not path.is_symlink():
+            base = path.name.rsplit(".", 1)[0]
+            try:
+                mtime: float | None = path.stat().st_mtime
+            except OSError:
+                mtime = None  # unprovable: count it (fail closed)
+            previous = bases.get(base, 0.0)
+            bases[base] = None if (mtime is None or previous is None) \
+                else max(previous, mtime)
+    return sum(1 for base, mtime in bases.items()
+               if mtime is None or not _report_future_dated(base, mtime))
 
 
 def list_reports(reports_dir: Path, *, limit: int = 20) -> list[dict]:

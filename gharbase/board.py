@@ -274,38 +274,50 @@ _SECRET_SHAPES = [
     # Audit15 platform L2: mirror scanner YAML block-scalar,
     # Basic-auth, Airtable and Square shapes (identical patterns;
     # prefilters inserted at the same position below).
-    re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}"),
+    re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"]?\s*:\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}"),
     re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])"),
     re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[0-9a-fA-F]{64}\b"),
     re.compile(r"\bsq0atp-[A-Za-z0-9_-]{22,}\b"),
+    # Audit16 platform L6: mirror scanner Resend/Mailchimp/
+    # Docker/Vault/Azure shapes (identical patterns; prefilters
+    # inserted at the same position below).
+    re.compile(r"\bre_[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\b[0-9a-f]{32}-us\d{1,2}\b"),
+    re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\b(?:hvs|hvb|hvr)\.[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"(?i)\b(?:AccountKey|SharedAccessKey)\s*=\s*"
+               r"[A-Za-z0-9+/]{40,}={0,2}"),
     # Audit13 platform M2: mirror scanner env-style arm (ALL-CAPS
     # prefix/suffix segments, no spaces around '=').
     # Audit14 platform M3: mirror scanner quoted-key (JSON/dict),
     # :=/=>, ALL-CAPS quoted-key and XML-element arms, camelCase
     # core names included; lowercase prefixed quoted keys are not
     # an arm (i18n/fixture false positives, see scanner).
+    # Audit16 L6: passphrase core name + bare lowercase-prefixed
+    # assignment arm, mirrored.
     # Keep this pattern identical to scanner credential-assignment.
     re.compile(
-               r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
+               r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b"
                r"\s*[:=]\s*(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"]"
+               r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)\b['\"`]?\s*(?::=|=>)\s*"
                r"['\"][^'\"]{8,}['\"]"
-               r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
                r"(?:[_-][A-Z0-9]+)*['\"`]\s*[:=]\s*['\"][^'\"]{8,}['\"])"
-               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
+               r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"
                r"(?:[_-][A-Z0-9]+)*[:=])"
                r"(?:['\"][^'\"]{8,}['\"]"
                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
                r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-               r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
                r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                r"\s*[^\s<]{8,}\s*</\1\s*>"
-               r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
+               r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)"
                r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
-               r"['\"][^'\"]{8,}['\"]"),
+               r"['\"][^'\"]{8,}['\"]"
+               r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))"),
     re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                r"access[_-]?key|private[_-]?key|signing[_-]?key)\b"
                r"\s*[:=]\s*['\"]?[0-9a-f]{32,}['\"]?"
@@ -673,13 +685,23 @@ _SHAPE_PREFILTERS = [
     ("any", ("eyJ",)),
     ("lower", ("bearer",)),
     # Audit15 L2 shapes -- prefilters at the same position.
+    # Audit16 L6: "pass" joins both credential prefilters --
+    # passphrase is a core name now and contains none of the
+    # other substrings, so without it the shape would be
+    # skipped for a passphrase-only text.
     ("lower", ("api", "secret", "client", "password", "passwd",
-               "pwd", "token", "auth", "access", "private")),
+               "pwd", "pass", "token", "auth", "access", "private")),
     ("lower", ("basic",)),
     ("any", ("pat",)),
     ("any", ("sq0atp-",)),
+    # Audit16 L6 shapes -- prefilters at the same position.
+    ("any", ("re_",)),
+    ("any", ("-us",)),
+    ("any", ("dckr_pat_",)),
+    ("any", ("hvs.", "hvb.", "hvr.")),
+    ("lower", ("accountkey", "sharedaccesskey")),
     ("lower", ("api", "secret", "client", "password", "passwd",
-               "pwd", "token", "auth", "access", "private")),
+               "pwd", "pass", "token", "auth", "access", "private")),
     ("lower", ("api", "secret", "token", "auth", "access",
                "private", "signing")),
     ("any", ("://",)),
@@ -2271,9 +2293,24 @@ def verified_public_doc(public_dir: str | Path | None,
     Audit7 L11: verified bytes are cached on the content key above;
     Audit7 L6: RecursionError from a deeply nested source is a
     refusal, not a 500."""
-    if filename not in PUBLIC_DOC_FILENAMES:
+    if not isinstance(filename, str) \
+            or filename not in PUBLIC_DOC_FILENAMES:
         return None
-    base = Path(public_dir) if public_dir is not None else DEFAULT_PUBLIC_DIR
+    # Fuzz round 23: an absurd public_dir (int/bytes/object/
+    # surrogate) raised TypeError/UnicodeEncodeError despite the
+    # never-raises contract above. Refuse, like any tampered input.
+    if public_dir is None:
+        base = DEFAULT_PUBLIC_DIR
+    elif isinstance(public_dir, (str, Path)):
+        try:
+            str(public_dir).encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        if len(str(public_dir)) > 4096:
+            return None
+        base = Path(public_dir)
+    else:
+        return None
     # Task 326: read the doc file FIRST. A symlink/FIFO/oversized/
     # missing doc is refused by lstat alone, without paying the
     # full ledger fold + regeneration -- refusal latency must not

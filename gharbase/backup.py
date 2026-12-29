@@ -1243,6 +1243,10 @@ _ZIP_READ_ERRORS = (zipfile.BadZipFile, EOFError, RuntimeError,
 
 
 def _load_manifest(zf: zipfile.ZipFile) -> dict:
+    # Fuzz round 23: an absurd archive object crashed AttributeError
+    # raw; format/version echoes below were unbounded (100k chars).
+    if not isinstance(zf, zipfile.ZipFile):
+        raise TamperedBackupError("archive sahi nahi hai")
     names = zf.namelist()
     if MANIFEST_NAME not in names:
         raise TamperedBackupError("archive has no manifest.json")
@@ -1285,13 +1289,16 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict:
         raise TamperedBackupError("manifest.json is not a JSON object")
     if manifest.get("format") != FORMAT_NAME:
         raise TamperedBackupError(
-            f"unknown backup format: {manifest.get('format')!r}"
-        )
-    if manifest.get("version") != FORMAT_VERSION:
+            "unknown backup format: "
+            + repr(manifest.get("format"))[:80])
+    # Fuzz round 23: version True / 1.0 == 1 passed as version 1.
+    version = manifest.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) \
+            or version != FORMAT_VERSION:
         raise BackupError(
-            f"unsupported backup format version: {manifest.get('version')!r} "
-            f"(this module reads version {FORMAT_VERSION})"
-        )
+            "unsupported backup format version: "
+            + repr(version)[:80]
+            + f" (this module reads version {FORMAT_VERSION})")
     if manifest.get("encrypted"):
         raise BackupError(
             "manifest claims encryption, but this module never writes or "

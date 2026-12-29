@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **329 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **331 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -467,7 +467,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 450 | QA engineer | Clean-clone v58 (UNCOUNTED) | wave62/task450-clean-clone/ | DONE-UNCOUNTED (v57 39/39, 19/19) | 2026-12-29 |
 | 451 | Security engineer | Audit16 Lows fix | wave62/task451-lows/ | PASS (Audit16 Lows 22/22) | 2026-12-29 |
 | 452 | QA engineer | Fuzzing round 23 | wave62/task452-fuzz23/ | PASS (fuzz23, 2 fixed) | 2026-12-29 |
-| 453 | Merge engineer | Merge v59 (UNCOUNTED) | wave63/task453-merge-v59/ | RUNNING | 2026-12-29 |
-| 454 | QA engineer | Clean-clone v59 (UNCOUNTED) | wave63/task454-clean-clone/ | RUNNING | 2026-12-29 |
-| 455 | Security engineer | Security audit 17 | wave63/task455-audit17/ | RUNNING | 2026-12-29 |
-| 456 | QA engineer | Fuzzing round 24 | wave63/task456-fuzz24/ | RUNNING | 2026-12-29 |
+| 453 | Merge engineer | Merge v59 (UNCOUNTED) | wave63/task453-merge-v59/ | DONE-UNCOUNTED (canonical v59 board 329) | 2026-12-29 |
+| 454 | QA engineer | Clean-clone v59 (UNCOUNTED) | wave63/task454-clean-clone/ | DONE-UNCOUNTED (v58 39/39, 19/19) | 2026-12-29 |
+| 455 | Security engineer | Security audit 17 | wave63/task455-audit17/ | PASS (Audit17 0C/0H/5M/27L) | 2026-12-29 |
+| 456 | QA engineer | Fuzzing round 24 | wave63/task456-fuzz24/ | PASS (fuzz24, 2 fixed) | 2026-12-29 |
+| 457 | Merge engineer | Merge v60 (UNCOUNTED) | wave64/task457-merge-v60/ | RUNNING | 2026-12-29 |
+| 458 | QA engineer | Clean-clone v60 (UNCOUNTED) | wave64/task458-clean-clone/ | RUNNING | 2026-12-29 |
+| 459 | Security engineer | Audit17 Mediums fix | wave64/task459-fix/ | RUNNING | 2026-12-29 |
+| 460 | QA engineer | Fuzzing round 25 | wave64/task460-fuzz25/ | RUNNING | 2026-12-29 |

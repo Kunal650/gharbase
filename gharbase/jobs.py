@@ -233,6 +233,73 @@ def _short_job_name(value) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")[:80]
 
 
+# Audit16 platform L1: the payload secret-key refusal was an
+# exact-match on "admin_password", so Admin_Password,
+# admin-password, password, step_up_password and a nested api_key
+# all enqueued and persisted into jobs.db (unencrypted). The check
+# is now case/separator-insensitive at any depth: a key is a
+# credential field when its final name segment (camelCase and
+# [_-.] separators split, trailing digits / value-style suffixes
+# ignored) is a credential noun, or a credential pair
+# (api_key, recovery_code, seed_phrase, pass_word, ...), or the
+# separator-free form ends with a credential noun
+# (adminpassword, clientsecret). Metadata keys whose credential
+# word is not final (token_count, password_policy, secret-ish)
+# stay allowed: they name counts/policies, not credential values,
+# and registered jobs carry only such fields.
+_CREDENTIAL_FINAL_SEGMENTS = frozenset({
+    "password", "passwords", "passwd", "passphrase", "passphrases",
+    "pwd", "secret", "secrets", "token", "tokens", "credential",
+    "credentials", "authorization", "cookie", "cookies", "otp",
+    "totp", "cvv", "auth", "bearer", "session", "pin",
+})
+_CREDENTIAL_PAIRS = frozenset({
+    ("api", "key"), ("access", "key"), ("auth", "key"),
+    ("private", "key"), ("signing", "key"), ("encryption", "key"),
+    ("master", "key"), ("session", "key"), ("client", "key"),
+    ("pass", "word"), ("pass", "phrase"), ("seed", "phrase"),
+    ("recovery", "phrase"), ("recovery", "code"),
+    ("mfa", "code"), ("otp", "code"), ("totp", "code"),
+    ("pin", "code"), ("auth", "code"), ("password", "hash"),
+    ("secret", "hash"), ("token", "hash"),
+})
+_CREDENTIAL_SUFFIXES = (
+    "password", "passphrase", "passwd", "secret", "apikey",
+    "accesstoken", "authtoken", "refreshtoken", "sessiontoken",
+    "privatekey", "accesskey", "authkey", "signingkey",
+    "clientsecret", "credentials", "credential", "authorization",
+)
+_CREDENTIAL_TRAILING_SEGMENTS = frozenset({
+    "value", "values", "text", "string", "data",
+})
+
+
+def _is_credential_payload_key(key: str) -> bool:
+    """True when a payload key names a credential value (L1)."""
+    if not isinstance(key, str):
+        return False
+    # Split camelCase humps, then any non-alphanumeric separator.
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
+                    "_", key[:256])
+    segments = [seg for seg in
+                re.split(r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
+    segments = [seg.rstrip("0123456789") or seg for seg in segments]
+    while segments and (segments[-1].isdigit()
+                        or segments[-1]
+                        in _CREDENTIAL_TRAILING_SEGMENTS):
+        segments.pop()
+    if not segments:
+        return False
+    if segments[-1] in _CREDENTIAL_FINAL_SEGMENTS:
+        return True
+    if len(segments) >= 2 \
+            and (segments[-2], segments[-1]) in _CREDENTIAL_PAIRS:
+        return True
+    joined = "".join(segments)
+    return any(joined.endswith(suffix)
+               for suffix in _CREDENTIAL_SUFFIXES)
+
+
 class JobError(ValueError):
     """Invalid registration/enqueue, a cap was exceeded, or the
     database is already owned by a live process."""
@@ -550,9 +617,16 @@ class PersistentJobQueue:
                     # caller. The HTTP route pops the top-level field
                     # after step-up; a nested copy (or a direct
                     # enqueue) is refused here, typed, before insert.
-                    if key == "admin_password":
+                    # Audit16 platform L1: case/separator-insensitive
+                    # credential-field check (Admin_Password,
+                    # admin-password, password, step_up_password,
+                    # nested api_key all persisted before). The key
+                    # itself is not echoed: it may be secret-shaped.
+                    if _is_credential_payload_key(key):
                         raise JobError(
-                            "payload must not contain admin_password")
+                            "payload must not contain credential "
+                            "fields (password/secret/token/api-key "
+                            "style keys are refused at any depth)")
                     estimated += len(key) + 2
                     stack.append((item, depth + 1))
             elif isinstance(value, (list, tuple)):
@@ -1055,6 +1129,11 @@ class PersistentJobQueue:
             raise JobError("stored payload is not valid JSON") from None
         if not isinstance(payload, dict):
             raise JobError("stored payload is not a JSON object")
+        # Audit16 platform L1: a stored/restored row carrying a
+        # credential field (persisted before the enqueue check, or
+        # planted in a restored jobs.db) dead-letters here instead
+        # of handing the secret to the job function.
+        self._validate_payload(payload)
         return payload, effective_timeout, effective_retries
 
     def process_due(self, now: Optional[float] = None) -> int:

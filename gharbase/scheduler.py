@@ -186,9 +186,27 @@ class PersistentScheduler:
         (returns False); a conflicting one raises."""
         self._check_common(name, job_name)
         payload_json = self._validate_payload(payload)
+        # Audit16 platform L4: the interval path did
+        # start_at + timedelta with no type check, so
+        # start_at="tomorrow" raised a raw TypeError (the daily
+        # path already refused typed via _next_daily). Validate
+        # once here so add/ensure, interval and daily all refuse
+        # the same typed way; the year bound mirrors
+        # _parse_stored (a stored next_run outside 1970..2100
+        # reads as "not armed", so arming one is a silent trap).
+        if start_at is not None and (
+                not isinstance(start_at, datetime)
+                or not (1970 <= start_at.year <= 2100)):
+            raise SchedulerError(
+                "start_at must be a datetime in 1970..2100")
         next_run = None
         if interval_seconds is not None and start_at is not None:
-            next_run = (start_at + timedelta(seconds=interval_seconds)).isoformat()
+            try:
+                next_run = (start_at + timedelta(
+                    seconds=interval_seconds)).isoformat()
+            except OverflowError:
+                raise SchedulerError(
+                    "start_at + interval is out of range") from None
         elif daily_at is not None and start_at is not None:
             # Task 87: arm a daily schedule at creation so status can
             # show a real next_run before the first tick.
