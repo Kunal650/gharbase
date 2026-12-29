@@ -347,6 +347,38 @@ def _check_password_strength(password: str) -> None:
         raise EncryptedBackupError(_HI_WEAK)
 
 
+def _enc_path(value, what: str = "backup") -> Path:
+    """Fuzz round 31 (Task 484): absurd path shapes (None/int/
+    bytes/list, lone surrogate, 100k chars, empty) leaked raw
+    TypeError/OSError -- or an unencodable, unbounded echo of the
+    path itself -- out of every encrypted-backup entry point.
+    Validate shape first; the refusal names only the type."""
+    try:
+        text = os.fspath(value)
+    except (TypeError, ValueError):
+        raise EncryptedBackupError(
+            f"{what} path sahi nahi hai "
+            f"({type(value).__name__}). (Invalid {what} path.)"
+        ) from None
+    if not isinstance(text, str) or not text or len(text) > 4096:
+        raise EncryptedBackupError(
+            f"{what} path sahi nahi hai "
+            f"({type(value).__name__}). (Invalid {what} path.)")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise EncryptedBackupError(
+            f"{what} path sahi nahi hai (unencodable). "
+            f"(Invalid {what} path.)") from None
+    return Path(text)
+
+
+def _short_path(path: Path) -> str:
+    """Bounded encodable path echo for refusal messages."""
+    return str(path).encode(
+        "utf-8", "backslashreplace").decode("utf-8")[:200]
+
+
 def _atomic_write(out_path: Path, write_fn) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=out_path.name + ".", suffix=".tmp",
@@ -371,10 +403,12 @@ def _atomic_write(out_path: Path, write_fn) -> None:
 def encrypt_backup_file(plain_zip, out_path, password: str) -> dict:
     """Encrypt an existing plain backup ZIP to ``out_path`` (.gbenc)."""
     _check_password_strength(password)
+    plain_zip = _enc_path(plain_zip)
+    out_path = _enc_path(out_path, "output")
     lib = _load_libsodium()
-    plain_zip, out_path = Path(plain_zip), Path(out_path)
     if not plain_zip.is_file():
-        raise EncryptedBackupError(f"backup file nahi mili: {plain_zip}")
+        raise EncryptedBackupError(
+            f"backup file nahi mili: {_short_path(plain_zip)}")
     if plain_zip.resolve() == out_path.resolve():
         raise EncryptedBackupError(
             "Encrypted file plain file ke upar nahi likhi jayegi. "
@@ -527,10 +561,12 @@ def decrypt_backup_file(enc_path, out_zip, password: str, *,
             "max_plain_bytes must be an int >= 0")
     if not isinstance(password, str) or not password:
         raise WrongPasswordError(_HI_WRONG)
+    enc_path = _enc_path(enc_path)
+    out_zip = _enc_path(out_zip, "output")
     lib = _load_libsodium()
-    enc_path, out_zip = Path(enc_path), Path(out_zip)
     if not enc_path.is_file():
-        raise EncryptedBackupError(f"backup file nahi mili: {enc_path}")
+        raise EncryptedBackupError(
+            f"backup file nahi mili: {_short_path(enc_path)}")
     if enc_path.resolve() == out_zip.resolve():
         raise EncryptedBackupError(
             "Decrypted file encrypted file ke upar nahi likhi jayegi. "
@@ -616,9 +652,17 @@ def create_encrypted_backup(data_dir, db_path, out_path, password: str,
                             **create_kwargs) -> dict:
     """create_backup() to a temp ZIP, encrypt it, delete the plain temp."""
     _check_password_strength(password)
+    data_dir = _enc_path(data_dir, "data-dir")
+    db_path = _enc_path(db_path, "database")
+    out_path = _enc_path(out_path, "output")
     _load_libsodium()  # refuse BEFORE doing any work / writing anything
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise EncryptedBackupError(
+            "output folder nahi ban paya: "
+            f"{_short_path(out_path.parent)} "
+            "(Could not create the output folder.)") from None
     fd, tmp_name = tempfile.mkstemp(prefix=".gb-plain-", suffix=".zip",
                                     dir=str(out_path.parent))
     os.close(fd)
@@ -640,9 +684,29 @@ def verify_encrypted_backup(enc_path, password: str, **verify_kwargs) -> dict:
     encrypted file, never in system temp (/tmp is often a small
     RAM tmpfs and a wider exposure window; same rationale as the
     Task 56 backup snapshot temp)."""
-    enc_dir = Path(enc_path).parent
-    with tempfile.TemporaryDirectory(prefix=".gharbase-enc-verify-",
-                                     dir=str(enc_dir)) as tmp:
+    # Fuzz round 31: validate path + password shape BEFORE any
+    # temp dir is created beside the (possibly absurd) source.
+    enc_path = _enc_path(enc_path)
+    if not isinstance(password, str) or not password \
+            or len(password) > 1024:
+        raise WrongPasswordError(_HI_WRONG)
+    try:
+        password.encode("utf-8")
+    except UnicodeEncodeError:
+        raise WrongPasswordError(_HI_WRONG) from None
+    if not enc_path.is_file():
+        raise EncryptedBackupError(
+            f"backup file nahi mili: {_short_path(enc_path)}")
+    enc_dir = enc_path.parent
+    try:
+        tmp_ctx = tempfile.TemporaryDirectory(
+            prefix=".gharbase-enc-verify-", dir=str(enc_dir))
+    except OSError:
+        raise EncryptedBackupError(
+            "verify ke liye temp folder nahi ban paya: "
+            f"{_short_path(enc_dir)} "
+            "(Could not create a verify temp folder.)") from None
+    with tmp_ctx as tmp:
         plain = Path(tmp) / "backup.zip"
         decrypt_backup_file(enc_path, plain, password)
         return verify_backup(plain, **verify_kwargs)
@@ -725,21 +789,37 @@ def restore_encrypted_backup(enc_path, dest_dir, password: str,
     # verify failures happen before anything is written and must
     # never clear the destination. restore_backup re-validates, so
     # a destination filled concurrently also refuses untouched.
-    dest = Path(dest_dir)
+    enc_path = _enc_path(enc_path)
+    dest = _enc_path(dest_dir, "restore destination")
+    if not isinstance(password, str) or not password \
+            or len(password) > 1024:
+        raise WrongPasswordError(_HI_WRONG)
+    try:
+        password.encode("utf-8")
+    except UnicodeEncodeError:
+        raise WrongPasswordError(_HI_WRONG) from None
     if dest.is_symlink():
         raise BackupError(
-            f"restore destination is a symlink, refusing: {dest}")
+            "restore destination is a symlink, refusing: "
+            f"{_short_path(dest)}")
     dest_existed = dest.exists()
     if dest_existed:
         if not dest.is_dir():
             raise BackupError(
-                f"restore destination is not a directory: {dest}")
+                "restore destination is not a directory: "
+                f"{_short_path(dest)}")
         if any(dest.iterdir()):
             raise BackupError(
                 "restore destination is not empty, refusing to "
-                f"overwrite: {dest}")
+                f"overwrite: {_short_path(dest)}")
     dest_parent = dest.parent
-    dest_parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dest_parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise EncryptedBackupError(
+            "restore folder nahi ban paya: "
+            f"{_short_path(dest_parent)} "
+            "(Could not create the restore folder.)") from None
     extracted = False
     try:
         with tempfile.TemporaryDirectory(

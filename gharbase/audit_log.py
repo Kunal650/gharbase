@@ -212,6 +212,30 @@ _AUDIT18_JOINED_KEYS = (
     "authenticatorcode", "twofactorcode",
 )
 
+# Audit19 platform M1: the next credential-name shape set.
+# Joined matching covers passkey / keyfile / keystore /
+# code_verifier (PKCE) / device_code / user_code / pairing_code /
+# activation_code / saml_response / client_assertion (and the
+# oauth_code neighbour) however separated or camelCased:
+# codeVerifier, device-code, SAMLResponse, clientAssertion all
+# join to the same name. Bare segment names (pepper, assertion,
+# dek, kek, and passkey/keyfile/keystore as a whole segment in
+# user_passkey / keystore_value) are judged by segment below, not
+# substring, so peppermint / assertions / dekho stay visible.
+# The metadata-tail guard applies to both arms (passkey_enabled,
+# assertion_count, device_code_status are flags/counts about the
+# credential, not the credential); key_id / auth_method /
+# error_code keep their existing visibility.
+_AUDIT19_JOINED_KEYS = (
+    "passkey", "keyfile", "keystore", "codeverifier",
+    "devicecode", "usercode", "pairingcode", "activationcode",
+    "samlresponse", "clientassertion", "oauthcode",
+)
+_AUDIT19_SEGMENTS = frozenset({
+    "passkey", "keyfile", "keystore", "pepper", "assertion",
+    "dek", "kek",
+})
+
 # Audit18 platform M1: a whole segment naming the credential
 # itself, wherever it sits (csrf, x_csrf_value, wallet_seed,
 # jwt_value, user_refresh, invite_url, authenticator_value).
@@ -288,7 +312,14 @@ def _is_sensitive_key(raw_key: str) -> bool:
         return True
     if "2fa" in joined or "twofactor" in joined:
         return True
-    return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
+    # Audit19 platform M1: passkey/keyfile/keystore/pepper/
+    # code_verifier/device_code/user_code/pairing_code/
+    # activation_code/saml_response/client_assertion/assertion/
+    # dek/kek, separator- and camel-insensitive (see above).
+    if any(name in joined for name in _AUDIT19_JOINED_KEYS):
+        return True
+    return any(seg in _SENSITIVE_SEGMENTS
+               or seg in _AUDIT19_SEGMENTS for seg in segments)
 
 
 # Audit18 platform M1: Cookie / Set-Cookie header values. Every
@@ -385,6 +416,35 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
      "Negotiate " + REDACTED),
     (re.compile(r"(?i)(\bdigest\b[^;]{0,256}?\bresponse\s*=\s*)"
                 r"(?:\"[^\"]*\"|[^\s,;]+)"), r"\1" + REDACTED),
+    # Audit19 platform M1: Authorization: <any scheme> <token>
+    # (Token / ApiKey / HMAC / OAuth / AWS4-HMAC-SHA256 / ...).
+    # Bearer/Basic/Negotiate/Digest above keep their diagnosis-
+    # preserving forms; Digest is excluded here so its
+    # username/realm survive, and the already-redacted forms
+    # cannot match (the token arm does not accept "[REDACTED]").
+    # Header form redacts any 4+ char token, quoted or bare,
+    # like the Basic/Negotiate header arms above.
+    (re.compile(r"(?i)(authorization\s*[:=]\s*"
+                r"(?!digest\b)[a-z][a-z0-9._+\-]{2,31}\s+)"
+                r"(?:\"[^\"]{4,}\"|'[^']{4,}'|"
+                r"[A-Za-z0-9._~+/=\-]{4,})"),
+     r"\1" + REDACTED),
+    # Audit19 platform M1: a bare Authorization: <token> with no
+    # scheme word is still a credential header. Known scheme
+    # words and plain status words are excluded (the scheme
+    # form above already ate their token); 12+ token chars keep
+    # short prose visible.
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)"
+                r"(?!(?:bearer|basic|negotiate|digest|token|"
+                r"apikey|hmac|oauth|required|missing|failed|"
+                r"error)\b)"
+                # Whole token only, and never the scheme word
+                # the generic arm above just left in front of
+                # its [REDACTED] (a 12+ char custom scheme).
+                r"[\"']?[A-Za-z0-9._~+/=\-]{12,}[\"']?"
+                r"(?![A-Za-z0-9._~+/=\-])"
+                r"(?!\s+\x5bREDACTED\x5d)"),
+     r"\1" + REDACTED),
     # Audit17 platform M1: connection-string / URI userinfo
     # passwords in free text (scheme, user, password, host in
     # URI userinfo form). Only the password is replaced;
@@ -417,7 +477,21 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"one[_-]?time[_-]?code|2fa[_-]?code|"
         r"authenticator[_-]?code|security[_-]?answer|"
         r"backup[_-]?phrase|seed|private[_-]?key|"
-        r"aws[_-]?secret[_-]?access[_-]?key)=)"
+        r"aws[_-]?secret[_-]?access[_-]?key|"
+        # Audit19 platform M1: Azure SAS sig=, presigned-URL
+        # X-Amz-Credential=/X-Amz-Signature= (and any
+        # *-credential= param), aws_access_key_id=, and the
+        # Audit19 credential names as query params. The anchor
+        # before the name keeps design=/config= visible; the
+        # value stops at the next param so se=/page= survive.
+        r"x[_-]?amz[_-]?credential|x[_-]?amz[_-]?signature|"
+        r"aws[_-]?access[_-]?key[_-]?id|"
+        r"(?:[a-z0-9]+[_-])*credential|"
+        r"pass[_-]?key|key[_-]?file|key[_-]?store|pepper|"
+        r"code[_-]?verifier|device[_-]?code|user[_-]?code|"
+        r"pairing[_-]?code|activation[_-]?code|oauth[_-]?code|"
+        r"saml[_-]?response|client[_-]?assertion|assertion|"
+        r"dek|kek|sig)=)"
         r"[^&\s#;\"'<>]+"), r"\1\2" + REDACTED),
     # Quoted plain key/auth in JSON-ish free text ("key": "...").
     (re.compile(
@@ -439,7 +513,18 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"invite[ _.\-]?code|one[ _.\-]?time[ _.\-]?code|"
         r"security[ _.\-]?answer|authenticator[ _.\-]?code|"
         r"2fa[ _.\-]?code|private[ _.\-]?key|"
-        r"aws[ _.\-]?secret[ _.\-]?access[ _.\-]?key)"
+        r"aws[ _.\-]?secret[ _.\-]?access[ _.\-]?key|"
+        # Audit19 platform M1: quoted Audit19 names (camelCase
+        # joins too: codeVerifier, samlResponse, passKey).
+        r"pass[ _.\-]?key|key[ _.\-]?file|key[ _.\-]?store|"
+        r"pepper|code[ _.\-]?verifier|device[ _.\-]?code|"
+        r"user[ _.\-]?code|pairing[ _.\-]?code|"
+        r"activation[ _.\-]?code|oauth[ _.\-]?code|"
+        r"saml[ _.\-]?response|client[ _.\-]?assertion|"
+        r"assertion|dek|kek|credential|"
+        r"aws[ _.\-]?access[ _.\-]?key[ _.\-]?id|"
+        r"x[ _.\-]?amz[ _.\-]?credential|"
+        r"x[ _.\-]?amz[ _.\-]?signature)"
         r"[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
     # Audit17 platform M1: phrase-valued assignments in free
@@ -491,6 +576,22 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"security[ _.\-]?answer|authenticator[ _.\-]?code|"
         r"2fa[ _.\-]?code|private[ _.\-]?key|private|"
         r"aws[ _.\-]?secret[ _.\-]?access[ _.\-]?key|"
+        # Audit19 platform M1: passkey=/code_verifier=/
+        # device_code= and the rest of the Audit19 names as
+        # bare assignments, plus sig= (Azure SAS), the
+        # presigned-URL params and aws_access_key_id= when the
+        # query-param pass above did not already bound them.
+        # Longest forms first (client_assertion before
+        # assertion, x-amz-credential before credential).
+        r"x[ _.\-]?amz[ _.\-]?credential|"
+        r"x[ _.\-]?amz[ _.\-]?signature|"
+        r"aws[ _.\-]?access[ _.\-]?key[ _.\-]?id|"
+        r"client[ _.\-]?assertion|saml[ _.\-]?response|"
+        r"code[ _.\-]?verifier|device[ _.\-]?code|"
+        r"user[ _.\-]?code|pairing[ _.\-]?code|"
+        r"activation[ _.\-]?code|oauth[ _.\-]?code|"
+        r"pass[ _.\-]?key|key[ _.\-]?file|key[ _.\-]?store|"
+        r"pepper|assertion|credential|dek|kek|sig|"
         r"cookie(?=\s*=))"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
@@ -512,6 +613,19 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
                 r"|\bgb_(?:live|test)_[A-Za-z0-9_\-]+"
                 r"(?:\.[A-Za-z0-9_\-]+)?"), REDACTED),
     (re.compile(r"\bwhsec_[A-Za-z0-9_\-]{8,}"), REDACTED),
+    # Audit19 platform M1: bare provider tokens in free text
+    # (mirror scanner's shapes, redaction errs a little wider
+    # on body length like whsec_ above: a truncated/shortened
+    # copy of a live token must not survive either). Short
+    # lookalike identifiers (hf_model, a bare prefix) stay.
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}[A-Za-z0-9]*"),
+     REDACTED),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{8,}"), REDACTED),
+    (re.compile(r"\bglpat-[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"), REDACTED),
+    (re.compile(r"\bhf_[A-Za-z0-9]{16,}"), REDACTED),
+    (re.compile(r"\bya29\.[A-Za-z0-9_\-]{8,}"
+                r"(?:\.[A-Za-z0-9_\-]{4,})*"), REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
     (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test)"
                 r"_[A-Za-z0-9_]{8,}\b"), REDACTED),

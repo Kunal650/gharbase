@@ -39,6 +39,7 @@ may already see. Owner clause unchanged either way.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Optional
 
@@ -293,28 +294,27 @@ def contains_word_boundary(text, needle) -> int:
 
     Same semantics as the old GLOB shapes (``bus`` alone, or bounded
     by a non-[a-z0-9] character on each side; both inputs are
-    already folded/lower-cased), but a linear ``str.find`` walk:
-    the GLOB ``*[^a-z0-9]bus[^a-z0-9]*`` backtracked over long
-    values (1.2 s for 300 x 10k-char rows). NULL text/needle is 0,
-    matching the old NULL-propagating comparison in a WHERE."""
+    already folded/lower-cased). NULL text/needle is 0, matching
+    the old NULL-propagating comparison in a WHERE.
+
+    Audit19 data-M3: the Audit9 ``str.find`` walk advanced one
+    character per failed candidate in Python, so dense
+    near-match text (100 rows of ``"a"*10000``, needle ``aaa``)
+    cost ~2.5 s in list_rows while charged as an instr verify.
+    A C regex with fixed-width lookarounds judges every
+    position in C instead: same verdicts (needle escaped, so
+    it stays literal), linear in text length for the short
+    Latin needles (<= 4 letters) this is called with, and
+    ~15 ms/MB measured on the dense shape vs ~500 ms/MB for
+    the Python walk. table_api charges short-Latin needles
+    at SHORT_LATIN_WORD_SCAN_FACTOR so the scan budget
+    reflects the regex verify, not an instr."""
     if not isinstance(text, str) or not isinstance(needle, str) \
             or not needle:
         return 0
-    start = 0
-    width = len(needle)
-    while True:
-        pos = text.find(needle, start)
-        if pos < 0:
-            return 0
-        before_ok = pos == 0 or not (
-            "a" <= text[pos - 1] <= "z"
-            or "0" <= text[pos - 1] <= "9")
-        end = pos + width
-        after_ok = end == len(text) or not (
-            "a" <= text[end] <= "z" or "0" <= text[end] <= "9")
-        if before_ok and after_ok:
-            return 1
-        start = pos + 1
+    return 1 if re.search(
+        r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z0-9])",
+        text) else 0
 
 
 def expand_term(term: str) -> list[str]:

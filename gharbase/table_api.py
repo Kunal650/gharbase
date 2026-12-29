@@ -279,6 +279,32 @@ def _needles_scan_factor(needles: Sequence[str]) -> int:
     if not isinstance(needles, (list, tuple)):
         raise ValidationError("search needles must be a list")
     return sum(_needle_scan_factor(n) for n in needles)
+
+
+# Audit19 data-M3: a short Latin needle verifies through the
+# Python gb_hi_word UDF (C regex word-boundary scan, ~15
+# ms/MB on dense near-match text), not through instr
+# (~0.2-0.7 ms/MB no-match). It was charged as an instr
+# verify, so 100 rows x 10k chars of "a" with query "aaa"
+# took 2.5 s (pre-regex Python walk) at ~2.1 MB of the
+# 128 MiB budget. Short-Latin needles now count this factor
+# in search_hi shadow/FTS verify charges (the fallback fold
+# scan keeps its 32x weight: folding dominates there), so
+# the in-budget worst case is ~16 MB of regex-verified
+# shadow text (count + page) instead of ~64 MB, while the
+# Audit19 shape itself runs in tens of ms at its charge.
+SHORT_LATIN_WORD_SCAN_FACTOR = 4
+
+
+def _hi_needles_scan_factor(needles: Sequence[str]) -> int:
+    """search_hi verify charge multiplier: per-needle length
+    factors, with short Latin word-boundary needles at
+    SHORT_LATIN_WORD_SCAN_FACTOR (Audit19 data-M3)."""
+    if not isinstance(needles, (list, tuple)):
+        raise ValidationError("search needles must be a list")
+    return sum(
+        SHORT_LATIN_WORD_SCAN_FACTOR if _is_short_latin(n)
+        else _needle_scan_factor(n) for n in needles)
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
 # order, scan the visible set just like substring filters do --
@@ -1518,7 +1544,8 @@ class TableAPI:
         except sqlite3.Error:
             return False
 
-    def rebuild_search_index(self, name: str, actor: Actor) -> dict:
+    def rebuild_search_index(self, name: str, actor: Actor, *,
+                             actor_guard=None) -> dict:
         """Admin: rebuild one table's FTS index from the table itself.
         Recovery path if the index is ever suspected stale; normal
         insert/update/delete keep it in sync via triggers. Also
@@ -1534,6 +1561,7 @@ class TableAPI:
                 raise GharBaseError(
                     "FTS5 is not available in this SQLite build; "
                     "contains/search use the LIKE scan")
+            self._begin_write(actor_guard)
             with self._conn:
                 self._ensure_search_index(meta)
                 fts = "gb_fts_" + name
@@ -1578,6 +1606,46 @@ class TableAPI:
     def _check_open(self) -> None:
         if self._closed:
             raise GharBaseError("table API is closed")
+
+    def _begin_write(self, actor_guard) -> None:
+        """Audit19 auth M1/M2: open the act's write transaction as
+        BEGIN IMMEDIATE (not the deferred implicit BEGIN the
+        ``with self._conn`` block would otherwise take at first
+        DML) and run the caller's actor recheck on this
+        connection inside it, immediately before the write. The
+        following ``with self._conn`` block commits/rolls back
+        this same transaction. A guard refusal rolls back here
+        and propagates typed; nothing is written. Cross-instance,
+        an eviction on the shared DB file therefore serialises
+        wholly before this act (guard refuses) or wholly after
+        its commit (eviction then revokes the acting credential).
+        Library callers passing no guard keep the old contract,
+        with the write transaction still taken up front."""
+        self._check_open()
+        self._conn.execute("PRAGMA busy_timeout = 5000")
+        self._conn.execute("BEGIN IMMEDIATE")
+        if actor_guard is not None:
+            try:
+                actor_guard(self._conn)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
+
+    @contextlib.contextmanager
+    def _write_txn(self, actor_guard):
+        """Audit19 auth M2: _begin_write as a context manager for
+        acts whose meta/permission/quota reads must serialise
+        with the write: BEGIN IMMEDIATE + actor recheck first,
+        then the whole act; any refusal/error before the inner
+        ``with self._conn`` commit rolls the transaction back."""
+        self._begin_write(actor_guard)
+        try:
+            yield
+        except BaseException:
+            if self._conn.in_transaction:
+                self._conn.rollback()
+            raise
 
     @staticmethod
     def _register_hi_fold(conn: sqlite3.Connection) -> None:
@@ -2088,7 +2156,7 @@ class TableAPI:
             return summary
 
     def create_table(self, name: str, columns: Sequence[Column | dict],
-                     actor: Actor) -> dict:
+                     actor: Actor, *, actor_guard=None) -> dict:
         """Create a table. Starts PRIVATE: admin-only read/write, owner-only."""
         self._require_admin(actor, "create tables")
         _validate_identifier(name, "table")
@@ -2150,6 +2218,7 @@ class TableAPI:
         with self._lock:
             self._check_open()
             try:
+                self._begin_write(actor_guard)
                 with self._conn:  # one transaction: DDL + registry
                     self._conn.execute(ddl)
                     self._conn.execute(
@@ -2181,7 +2250,9 @@ class TableAPI:
     def set_permissions(self, name: str, actor: Actor, *,
                         read_rule: Optional[str] = None,
                         write_rule: Optional[str] = None,
-                        owner_only: Optional[bool] = None) -> dict:
+                        owner_only: Optional[bool] = None,
+                        actor_guard=None,
+                        widening_proved: bool = False) -> dict:
         """Explicitly open (or re-close) a table. Admin only.
 
         Rules: "admin" (default, private), "member" (logged-in), "public"
@@ -2207,16 +2278,46 @@ class TableAPI:
             raise ValidationError("owner_only must be a bool")
         with self._lock:
             self._check_open()
-            meta = self._load_table(name, self._conn)
-            new_read = read_rule if read_rule is not None else meta["read_rule"]
-            new_write = write_rule if write_rule is not None else meta["write_rule"]
-            new_owner = (int(owner_only) if owner_only is not None
-                         else meta["owner_only"])
-            with self._conn:
-                self._conn.execute(
-                    'UPDATE "gb_tables" SET "read_rule"=?, "write_rule"=?, '
-                    '"owner_only"=? WHERE "name"=?',
-                    (new_read, new_write, new_owner, name))
+            # Audit19 auth M1: actor recheck + fresh-meta widening
+            # re-judgement + update in ONE BEGIN IMMEDIATE. The
+            # HTTP layer judged widening (and step-up-proved where
+            # required) before calling; a narrowing committed on
+            # another instance since that judgement must not turn
+            # this session-only call into an unproved widening --
+            # it refuses here and the client retries with the
+            # password. ``widening_proved`` is only ever set after
+            # a step-up proof whose hash the actor_guard rechecks
+            # in this same transaction.
+            self._begin_write(actor_guard)
+            try:
+                meta = self._load_table(name, self._conn)
+                new_read = (read_rule if read_rule is not None
+                            else meta["read_rule"])
+                new_write = (write_rule if write_rule is not None
+                             else meta["write_rule"])
+                new_owner = (int(owner_only) if owner_only is not None
+                             else meta["owner_only"])
+                _order = {"admin": 0, "member": 1, "public": 2}
+                _widening = (
+                    _order.get(new_read, 0)
+                    > _order.get(meta["read_rule"], 0)
+                    or _order.get(new_write, 0)
+                    > _order.get(meta["write_rule"], 0)
+                    or (meta["owner_only"] and not new_owner))
+                if _widening and not widening_proved \
+                        and actor_guard is not None:
+                    raise PermissionDenied(
+                        "widening table permissions needs the "
+                        "admin password confirmation; retry with it")
+                with self._conn:
+                    self._conn.execute(
+                        'UPDATE "gb_tables" SET "read_rule"=?, '
+                        '"write_rule"=?, "owner_only"=? WHERE "name"=?',
+                        (new_read, new_write, new_owner, name))
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
         return self.describe_table(name, actor)
 
     def describe_table(self, name: str, actor: Actor) -> dict:
@@ -2331,8 +2432,11 @@ class TableAPI:
 
     # -- CRUD ---------------------------------------------------------------
 
-    def insert(self, name: str, data: dict, actor: Actor) -> dict:
-        with self._lock:
+    def insert(self, name: str, data: dict, actor: Actor, *,
+               actor_guard=None) -> dict:
+        # Audit19 auth M2: BEGIN IMMEDIATE + actor recheck
+        # before meta/permission/quota reads (see _write_txn).
+        with self._lock, self._write_txn(actor_guard):
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write")
@@ -2368,7 +2472,8 @@ class TableAPI:
 
     def insert_many(self, name: str, rows: Sequence[dict],
                     actor: Actor, *,
-                    return_ids_only: bool = False) -> list[dict]:
+                    return_ids_only: bool = False,
+                    actor_guard=None) -> list[dict]:
         """Insert many rows atomically (Task 95 CSV import).
 
         Same permission check, owner assignment and payload validation
@@ -2392,7 +2497,9 @@ class TableAPI:
         except TypeError:
             raise ValidationError(
                 "rows must be a list of row dicts") from None
-        with self._lock:
+        # Audit19 auth M2: BEGIN IMMEDIATE + actor recheck
+        # before meta/permission/quota reads (see _write_txn).
+        with self._lock, self._write_txn(actor_guard):
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write")
@@ -2819,8 +2926,11 @@ class TableAPI:
                     "page_bytes": page_bytes,
                     "byte_truncated": byte_truncated}
 
-    def update(self, name: str, row_id: Any, data: dict, actor: Actor) -> dict:
-        with self._lock:
+    def update(self, name: str, row_id: Any, data: dict, actor: Actor,
+               *, actor_guard=None) -> dict:
+        # Audit19 auth M2: BEGIN IMMEDIATE + actor recheck
+        # before meta/permission/quota reads (see _write_txn).
+        with self._lock, self._write_txn(actor_guard):
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write", existing_row=True)
@@ -3004,7 +3114,7 @@ class TableAPI:
 
     def delete(self, name: str, row_id: Any, actor: Actor,
                effects_out: list | None = None,
-               force: bool = False) -> bool:
+               force: bool = False, actor_guard=None) -> bool:
         """Delete a row, honouring reference on_delete rules.
 
         Audit3 M10 (restrict oracle/DoS): a member deleting their own
@@ -3033,7 +3143,9 @@ class TableAPI:
             raise ValidationError("effects_out must be a list or None")
         if not isinstance(force, bool):
             raise ValidationError("force must be a bool")
-        with self._lock:
+        # Audit19 auth M2: BEGIN IMMEDIATE + actor recheck
+        # before meta/permission/quota reads (see _write_txn).
+        with self._lock, self._write_txn(actor_guard):
             self._check_open()
             meta = self._load_table(name, self._conn)
             self._check_rule(meta, actor, "write", existing_row=True)
@@ -4556,7 +4668,7 @@ class TableAPI:
                     # Audit13 data-M4: needle-length factors.
                     scan_charges.append(
                         ("hi_fts", col_name, match,
-                         _needles_scan_factor(eligible)))
+                         _hi_needles_scan_factor(eligible)))
             if rest:
                 # No trigram for <3-char needles (or owner-scoped,
                 # Audit5 M1): verify on the shadow partition
@@ -4579,7 +4691,7 @@ class TableAPI:
                     # Audit13 data-M4: needle-length factors.
                     scan_charges.append(
                         ("shadow", col_name, owner_scoped,
-                         _needles_scan_factor(rest)))
+                         _hi_needles_scan_factor(rest)))
             clauses.append("(" + " OR ".join(branches) + ")")
         return " AND ".join(clauses), params
 

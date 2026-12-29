@@ -26,7 +26,8 @@ round 26 Wave 65 Task 464;
 round 27 Wave 66 Task 468;
 round 28 Wave 67 Task 472;
 round 29 Wave 68 Task 476;
-round 30 Wave 69 Task 480)
+round 30 Wave 69 Task 480;
+round 31 Wave 70 Task 484)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -884,6 +885,12 @@ SEEDS: dict[str, list[bytes]] = {
     "pilot_doctor_absurd_checks": [b"ok", b"absurd", b"huge-host", b""],
     "template_type_validate_absurd": [b"ok", b"nan-json", b"dag", b""],
     "totp_otpauth_control_label": [b"ok", b"control", b"absurd", b""],
+    "enc_backup_absurd_paths": [b"ok", b"absurd-path", b"absurd-pw", b""],
+    "preview_pdf_object_helpers": [b"ok", b"absurd", b"regex-key", b""],
+    "app_dict_sanitise_cap": [b"ok", b"absurd-cap", b"evil-scopes", b""],
+    "jobs_result_screen_depth": [b"ok", b"absurd-depth", b"surrogate-key", b""],
+    "realtime_expansion_cap_absurd": [b"ok", b"absurd-cap", b"dag", b""],
+    "storage_style_srcset_scan": [b"ok", b"absurd", b"css-escape", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -7985,6 +7992,188 @@ def _target_totp_otpauth_control_label(data: bytes) -> str:
     return "totp-otpauth-label-checked"
 
 
+def _target_enc_backup_absurd_paths(data: bytes) -> str:
+    from gharbase.encrypted_backup import (
+        EncryptedBackupError, create_encrypted_backup,
+        restore_encrypted_backup, verify_encrypted_backup)
+    absurd_paths = [None, 123, True, 1.5, b"x", [], {}, "\ud800",
+                    "x" * 100000, ""]
+    path = _pick(data, absurd_paths, 0)
+    absurd_pws = [None, 123, b"x" * 20, "\ud800" * 20,
+                  "x" * 100000, "short"]
+    pw = _pick(data, absurd_pws, 1)
+    calls = [
+        lambda: verify_encrypted_backup(path, "MeriKitab#2026x"),
+        lambda: verify_encrypted_backup("/nonexistent/x.ghb", pw),
+        lambda: restore_encrypted_backup(path, "/tmp/gb-fuzz-dest",
+                                         "MeriKitab#2026x"),
+        lambda: restore_encrypted_backup("/nonexistent/x.ghb", path,
+                                         "MeriKitab#2026x"),
+        lambda: create_encrypted_backup(path, path, path,
+                                        "MeriKitab#2026x"),
+    ]
+    for call in calls:
+        try:
+            call()
+            raise Crash("absurd encrypted-backup input accepted")
+        except EncryptedBackupError as exc:
+            _bounded_error(exc)
+    return "enc-backup-absurd-ok"
+
+
+def _target_preview_pdf_object_helpers(data: bytes) -> str:
+    from gharbase.preview import (
+        PDF_SCAN_CAP, _pdf_info_string, _pdf_object_body,
+        _pdf_objects_scope, _pdf_trailer_ref)
+    doc = (b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj "
+           b"2 0 obj << /Count 3 >> endobj "
+           b"trailer << /Root 1 0 R /Info 3 0 R >> "
+           b"3 0 obj << /Title (Kitab) /Author (A) >> endobj")
+    if _pdf_trailer_ref(doc, b"Root") != (b"1", b"0") \
+            or _pdf_info_string(doc, b"Title") != "Kitab" \
+            or b"/Count 3" not in (_pdf_object_body(doc, b"2", b"0")
+                                   or b""):
+        raise Crash("legit pdf helpers broken")
+    absurd = [None, 123, True, 1.5, "x", [], {}, b".*", b"9" * 100000]
+    value = _pick(data, absurd, 0)
+    # Absurd data/key/num: typed None/empty, never a raw crash,
+    # and a regex-shaped key is a literal name, not a pattern.
+    if _pdf_trailer_ref(value, b"Root") is not None \
+            or _pdf_trailer_ref(doc, value) is not None \
+            or _pdf_info_string(value, b"Title") is not None \
+            or _pdf_info_string(doc, value) is not None \
+            or _pdf_object_body(value, b"1", b"0") is not None \
+            or _pdf_object_body(doc, value, b"0") is not None \
+            or _pdf_object_body(doc, b"1", value) is not None:
+        raise Crash("absurd pdf helper input judged real")
+    scope = _pdf_objects_scope(value)
+    if scope not in (b"", None):
+        raise Crash("absurd pdf scope not empty")
+    big = _pdf_objects_scope(b"1 0 obj " + b"x" * 1000000)
+    if len(big) > PDF_SCAN_CAP + 1024:
+        raise Crash("pdf objects scope unbounded")
+    return "preview-pdf-helpers-ok"
+
+
+def _target_app_dict_sanitise_cap(data: bytes) -> str:
+    from gharbase.app import _dict_int, _dict_text, _key_info_dict
+    if _dict_text("kitab") != "kitab" or _dict_int("42") != "42" \
+            or _dict_int(42) != 42:
+        raise Crash("legit dict sanitise broken")
+    absurd_caps = [None, "x", b"x", [], {}, "\ud800", float("nan"),
+                   True, -1, 10 ** 400]
+    cap = _pick(data, absurd_caps, 0)
+    # An absurd cap sanitises to None, never a raw TypeError and
+    # never a silently disabled bound.
+    if _dict_text("kitab", cap) is not None \
+            or _dict_int("42", cap) is not None \
+            or _dict_int(42, cap) is not None:
+        raise Crash("absurd dict cap accepted")
+
+    class _EvilList(list):
+        def __getitem__(self, item):
+            raise RuntimeError("boom")
+
+    class _Info:
+        id = "a" * 32
+        owner_id = 2
+        name = "k"
+        prefix = "gb"
+        scopes = _EvilList(["read"])
+
+    info = _key_info_dict(_Info())
+    if info["scopes"] != [] or info["id"] != "a" * 32:
+        raise Crash("evil scopes not sanitised to empty")
+    return "app-dict-sanitise-ok"
+
+
+def _target_jobs_result_screen_depth(data: bytes) -> str:
+    from gharbase.jobs import _screen_job_result, _scrub_result_string
+    legit = _screen_job_result({"pass" + "word": "hunter2", "ok": 1})
+    if legit != {"pass" + "word": "[REDACTED]", "ok": 1}:
+        raise Crash("legit result screen broken")
+    absurd_depths = [None, "x", b"x", [], {}, "\ud800",
+                     float("nan"), True, -10000, 10 ** 400]
+    depth = _pick(data, absurd_depths, 0)
+    deep = 1
+    for _ in range(300):
+        deep = [deep]
+    screened = _screen_job_result(deep, depth)
+    text = repr(screened)
+    if len(text) > 4096:
+        raise Crash("absurd depth screened unbounded")
+    # Poisoned keys never persist verbatim: surrogate / non-text
+    # keys are dropped or stringified bounded-encodable.
+    poisoned = _screen_job_result(
+        {"\ud800": 1, 123: 2, (1, 2): 3, "ok": 4})
+    for key in poisoned:
+        if not isinstance(key, str):
+            raise Crash("non-text result key kept")
+        key.encode("utf-8")
+    if poisoned.get("ok") != 4:
+        raise Crash("legit result key dropped")
+    absurd = [None, 123, True, b"x", [], {}, 10 ** 400]
+    value = _pick(data, absurd, 1)
+    scrubbed = _scrub_result_string(value)
+    if not isinstance(scrubbed, str):
+        raise Crash("absurd scrub not text")
+    scrubbed.encode("utf-8")
+    return "jobs-result-screen-ok"
+
+
+def _target_realtime_expansion_cap_absurd(data: bytes) -> str:
+    from gharbase.realtime import _payload_expansion_exceeds, _short_repr
+    if _payload_expansion_exceeds({"a": 1}, 65536) \
+            or not _payload_expansion_exceeds("x" * 70000, 65536):
+        raise Crash("legit expansion judge broken")
+    absurd_caps = [None, "x", b"x", [], {}, "\ud800",
+                   float("nan"), True, -1, 0]
+    cap = _pick(data, absurd_caps, 0)
+    # An absurd cap fails closed (exceeds), never a raw TypeError
+    # and never a silently disabled bound.
+    if not _payload_expansion_exceeds({"a": 1}, cap):
+        raise Crash("absurd expansion cap accepted")
+
+    class _Evil:
+        def __repr__(self):
+            raise RuntimeError("boom")
+
+    for value in (_Evil(), "x" * 100000, "\ud800" * 1000, None):
+        out = _short_repr(value)
+        out.encode("utf-8")
+        if len(out) > 80:
+            raise Crash("short repr unbounded")
+    return "realtime-expansion-cap-ok"
+
+
+def _target_storage_style_srcset_scan(data: bytes) -> str:
+    from gharbase.storage import (
+        _css_unescape_for_scan, _srcset_value_has_active,
+        _style_value_has_active)
+    if not _style_value_has_active(r"url(\6a avascript:x)") \
+            or _style_value_has_active(
+                "url(https://example.com/x.png)") \
+            or not _srcset_value_has_active("javascript:x 1x") \
+            or _srcset_value_has_active(
+                "data:image/png;base64,AAAA 1x"):
+        raise Crash("legit style/srcset judge broken")
+    absurd = [None, 123, True, 1.5, b"x", [], {}, "\ud800",
+              "x" * 100000, 10 ** 400]
+    value = _pick(data, absurd, 0)
+    # Absurd shapes fail closed in the judges; the CSS unescape
+    # helper returns bounded encodable text, never a raw crash.
+    if not isinstance(value, str) and (
+            not _style_value_has_active(value)
+            or not _srcset_value_has_active(value)):
+        raise Crash("absurd style/srcset judged safe")
+    out = _css_unescape_for_scan(value)
+    if not isinstance(out, str):
+        raise Crash("css unescape absurd not text")
+    out.encode("utf-8")
+    return "storage-style-srcset-ok"
+
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -8654,6 +8843,24 @@ def _build_targets(names):
     if "totp_otpauth_control_label" in names:
         targets["totp_otpauth_control_label"] = (
             _target_totp_otpauth_control_label, ())
+    if "enc_backup_absurd_paths" in names:
+        targets["enc_backup_absurd_paths"] = (
+            _target_enc_backup_absurd_paths, ())
+    if "preview_pdf_object_helpers" in names:
+        targets["preview_pdf_object_helpers"] = (
+            _target_preview_pdf_object_helpers, ())
+    if "app_dict_sanitise_cap" in names:
+        targets["app_dict_sanitise_cap"] = (
+            _target_app_dict_sanitise_cap, ())
+    if "jobs_result_screen_depth" in names:
+        targets["jobs_result_screen_depth"] = (
+            _target_jobs_result_screen_depth, ())
+    if "realtime_expansion_cap_absurd" in names:
+        targets["realtime_expansion_cap_absurd"] = (
+            _target_realtime_expansion_cap_absurd, ())
+    if "storage_style_srcset_scan" in names:
+        targets["storage_style_srcset_scan"] = (
+            _target_storage_style_srcset_scan, ())
     return targets, closers
 
 

@@ -100,6 +100,8 @@ __all__ = [
     "InvalidCredentials",
     "InvalidMfaCode",
     "StepUpFailed",
+    "ActorEvicted",
+    "LastAdminRefused",
     "MfaAlreadyEnabled",
     "MfaNotEnabled",
     "PasswordPolicyError",
@@ -218,6 +220,28 @@ class StepUpFailed(InvalidCredentials):
                  "hai. Tum login ho -- sahi password se phir "
                  "koshish karo."):
         AuthError.__init__(self, message)
+
+
+class ActorEvicted(StepUpFailed):
+    """Audit19 auth M1/M2: the acting session/key/account no longer
+    matches the state its proof/revalidation judged -- evicted,
+    deactivated, demoted, key-revoked, or the password changed --
+    when rechecked inside the act's own write transaction. A
+    StepUpFailed subclass so existing step-up refusal handling
+    (401) applies; the HTTP layer translates it to the plain
+    unauthenticated / invalid-api-key shape where the caller was
+    not in a step-up flow."""
+
+    def __init__(self, message: str = "Session band ho gaya hai. "
+                 "Dobara login karo."):
+        AuthError.__init__(self, message)
+
+
+class LastAdminRefused(AuthError):
+    """Audit19 auth L1 (fixed with M1): deactivating this user
+    would leave zero active admins, judged inside the act's
+    BEGIN IMMEDIATE so two instances cannot each pass a stale
+    count check. HTTP layer maps it to 409."""
 
 
 class MfaAlreadyEnabled(AuthError):
@@ -1360,7 +1384,8 @@ class AuthService:
         return self._public_user(row)
 
     def _session_state_locked(self, user_id: int, token: object,
-                              now: float, role: str) -> str:
+                              now: float, role: str,
+                              conn=None) -> str:
         """Audit18 auth M2: classify a named session on the CURRENT
         rows. Caller holds _lock and a BEGIN IMMEDIATE transaction, so
         a cross-instance eviction (logout-all / deactivation /
@@ -1372,7 +1397,7 @@ class AuthService:
         if not isinstance(token, str) or not token \
                 or not _valid_user_id(user_id):
             return "absent"
-        row = self._conn.execute(
+        row = (conn or self._conn).execute(
             "SELECT created_at, expires_at, last_seen_at FROM sessions"
             " WHERE token_hash = ? AND user_id = ?",
             (_token_hash(token), user_id)).fetchone()
@@ -1394,18 +1419,28 @@ class AuthService:
     def _recheck_actor_locked(self, actor_user_id: int, *,
                               actor_session_token: object = None,
                               actor_password_hash: object = None,
-                              require_admin: bool = True) -> None:
-        """Audit18 auth M2: revalidate the ACTING user inside the
-        act's BEGIN IMMEDIATE (caller holds _lock + transaction):
+                              require_admin: bool = True,
+                              conn=None,
+                              actor_key_id: object = None) -> None:
+        """Audit18 auth M2 + Audit19 auth M1/M2: revalidate the
+        ACTING user inside the act's BEGIN IMMEDIATE (caller holds
+        that transaction, on ``conn`` -- this service's connection
+        by default, or the act store's own connection when the act
+        writes through another service sharing this DB file):
         still exists, still active, still admin where required, the
-        password hash the step-up proved is still current, and the
-        named acting session is still live. Any mismatch raises
-        StepUpFailed and the act inserts/acts on nothing -- an admin
-        evicted on another instance during the scrypt hash/proof
-        window cannot plant a user on stale proof."""
+        password hash the step-up proved is still current (proof
+        freshness: a password change since the proof refuses), the
+        named acting session is still live, and the named acting
+        API key is still live (not revoked/expired, still owned by
+        the actor). Any mismatch raises ActorEvicted and the act
+        acts on nothing -- an actor evicted on another instance
+        during the proof/body-read window cannot act on stale
+        proof, and an eviction arriving later waits behind this
+        transaction and then revokes whatever the act left."""
+        db = conn or self._conn
         row = None
         if _valid_user_id(actor_user_id):
-            row = self._conn.execute(
+            row = db.execute(
                 "SELECT role, is_active, password_hash FROM users"
                 " WHERE id = ?", (actor_user_id,)).fetchone()
         if row is None or not row["is_active"] \
@@ -1415,8 +1450,112 @@ class AuthService:
                 or (actor_session_token is not None
                     and self._session_state_locked(
                         actor_user_id, actor_session_token,
-                        self._now(), row["role"]) != "live"):
-            raise StepUpFailed()
+                        self._now(), row["role"], conn=db) != "live"):
+            raise ActorEvicted()
+        if actor_key_id is not None:
+            # The key table lives in this same DB file in the real
+            # deployment; a named key with no table/row is dead.
+            key = None
+            if isinstance(actor_key_id, str) and actor_key_id:
+                try:
+                    key = db.execute(
+                        "SELECT owner_id, revoked_at, expires_at"
+                        " FROM api_keys WHERE id = ?",
+                        (actor_key_id,)).fetchone()
+                except sqlite3.Error:
+                    key = None
+            now = self._now()
+            if key is None or str(key["owner_id"]) != str(actor_user_id) \
+                    or key["revoked_at"] is not None \
+                    or (key["expires_at"] is not None
+                        and not (isinstance(key["expires_at"],
+                                            (int, float))
+                                 and not isinstance(
+                                     key["expires_at"], bool)
+                                 and key["expires_at"] > now)):
+                raise ActorEvicted()
+
+    def recheck_actor_on_conn(self, conn, actor_user_id: int, *,
+                              actor_session_token: object = None,
+                              actor_password_hash: object = None,
+                              require_admin: bool = False,
+                              actor_key_id: object = None) -> None:
+        """Audit19 auth M1/M2: _recheck_actor_locked on the ACT
+        store's connection. The caller must already hold a
+        BEGIN IMMEDIATE write transaction on ``conn`` (the same
+        transaction that will perform the act's write), so the
+        recheck and the write serialise together against an
+        eviction committed by any other instance/process sharing
+        the DB file. Raises ActorEvicted on any mismatch."""
+        self._recheck_actor_locked(
+            actor_user_id, actor_session_token=actor_session_token,
+            actor_password_hash=actor_password_hash,
+            require_admin=require_admin, conn=conn,
+            actor_key_id=actor_key_id)
+
+    @contextlib.contextmanager
+    def actor_write_guard(self, actor_user_id: int, *,
+                          actor_session_token: object = None,
+                          actor_password_hash: object = None,
+                          require_admin: bool = False,
+                          actor_key_id: object = None):
+        """Audit19 auth M1/M2: cross-instance guard for acts whose
+        writes land OUTSIDE this DB (webhooks.db, jobs.db, audit
+        export, files, socket sends). Holds a BEGIN IMMEDIATE
+        write transaction on the auth DB -- on a dedicated
+        connection, so this service's lock/connection stay free
+        for reads -- across the whole act, after rechecking the
+        actor on fresh rows inside it. An eviction (session/key
+        revocation, deactivation, password change: all writes to
+        this DB) therefore either committed before the guard was
+        taken (the recheck refuses, ActorEvicted, nothing acts)
+        or waits behind the guard (busy_timeout) and then evicts
+        whatever the act left. The act itself must not write to
+        this DB through another connection while the guard is
+        held (it would wait on its own guard); main-DB acts use
+        recheck_actor_on_conn inside their own transaction
+        instead. No writes are made on the guard connection;
+        commit on exit simply releases the write lock."""
+        if self.db_path == ":memory:":
+            # Library/test shape: one connection is the whole DB.
+            with self._lock:
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    self._recheck_actor_locked(
+                        actor_user_id,
+                        actor_session_token=actor_session_token,
+                        actor_password_hash=actor_password_hash,
+                        require_admin=require_admin,
+                        actor_key_id=actor_key_id)
+                    yield
+                except BaseException:
+                    if self._conn.in_transaction:
+                        self._conn.rollback()
+                    raise
+                else:
+                    self._conn.commit()
+            return
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._recheck_actor_locked(
+                    actor_user_id,
+                    actor_session_token=actor_session_token,
+                    actor_password_hash=actor_password_hash,
+                    require_admin=require_admin, conn=conn,
+                    actor_key_id=actor_key_id)
+                yield
+            except BaseException:
+                if conn.in_transaction:
+                    conn.rollback()
+                raise
+            else:
+                conn.commit()
+        finally:
+            conn.close()
 
     def create_user(self, email: str, password: str, role: str = "user",
                     *, actor_user_id: Optional[int] = None,
@@ -1492,42 +1631,88 @@ class AuthService:
                 "SELECT COUNT(*) FROM users"
                 " WHERE role = 'admin' AND is_active = 1").fetchone()[0]
 
-    def set_user_active(self, user_id: int, active: bool) -> Optional[dict]:
+    def set_user_active(self, user_id: int, active: bool, *,
+                        actor_user_id: Optional[int] = None,
+                        actor_session_token: object = None,
+                        actor_password_hash: object = None
+                        ) -> Optional[dict]:
         """Deactivating a user also revokes all of their sessions.
 
         Returns the updated public user, or None if no such user.
         Audit2 M2: the HTTP layer additionally revokes the user's API
         keys on deactivation; reactivation never revives sessions or
         keys (both are deleted/revoked, not suspended).
-        """
+
+        Audit19 auth M1: when the caller names the acting admin
+        (the HTTP deactivate/activate route always does: id +
+        session token + the password hash its step-up proved), that
+        actor is rechecked inside this act's BEGIN IMMEDIATE, so an
+        admin evicted cross-instance after proving cannot lock a
+        user out or revive one on stale proof. Audit19 auth L1:
+        the last-admin guard is judged in the same transaction --
+        two instances deactivating the last two admins cannot both
+        pass a stale count and leave zero active admins
+        (LastAdminRefused). Library callers naming no actor keep
+        the caller-authorises contract, but the last-admin guard
+        still applies to deactivation."""
         if not _valid_user_id(user_id):  # Audit15 L1
             return None
+        if actor_user_id is None and (actor_session_token is not None
+                                      or actor_password_hash is not None):
+            raise ActorEvicted()
         with self._lock:
-            cursor = self._conn.execute(
-                "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
-                (1 if active else 0, self._now(), user_id),
-            )
-            if cursor.rowcount == 0:
-                self._conn.rollback()
-                return None
-            if not active:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                if actor_user_id is not None:
+                    self._recheck_actor_locked(
+                        actor_user_id,
+                        actor_session_token=actor_session_token,
+                        actor_password_hash=actor_password_hash)
+                target = self._conn.execute(
+                    "SELECT role, is_active FROM users WHERE id = ?",
+                    (user_id,)).fetchone()
+                if target is None:
+                    self._conn.rollback()
+                    return None
+                if not active and target["role"] == "admin" \
+                        and target["is_active"]:
+                    count = self._conn.execute(
+                        "SELECT COUNT(*) FROM users"
+                        " WHERE role = 'admin'"
+                        " AND is_active = 1").fetchone()[0]
+                    if count <= 1:
+                        raise LastAdminRefused(
+                            "Cannot deactivate the last active admin.")
+                cursor = self._conn.execute(
+                    "UPDATE users SET is_active = ?, updated_at = ?"
+                    " WHERE id = ?",
+                    (1 if active else 0, self._now(), user_id),
                 )
-                # Pending second-step challenges die too (Task 92);
-                # the ACTIVE MFA enrolment itself stays, so
-                # reactivation does not silently downgrade the
-                # account. Audit12 L4: a PENDING enrolment dies --
-                # its secret was shown to whoever began it, and
-                # deactivate/reactivate must not keep that standing
-                # activation path alive.
-                self._conn.execute(
-                    "DELETE FROM mfa_challenges WHERE user_id = ?",
-                    (user_id,))
-                self._conn.execute(
-                    "DELETE FROM mfa_totp WHERE user_id = ?"
-                    " AND status = 'pending'", (user_id,))
-            self._conn.commit()
+                if cursor.rowcount == 0:  # pragma: no cover - checked
+                    self._conn.rollback()
+                    return None
+                if not active:
+                    self._conn.execute(
+                        "DELETE FROM sessions WHERE user_id = ?",
+                        (user_id,))
+                    # Pending second-step challenges die too (Task 92);
+                    # the ACTIVE MFA enrolment itself stays, so
+                    # reactivation does not silently downgrade the
+                    # account. Audit12 L4: a PENDING enrolment dies --
+                    # its secret was shown to whoever began it, and
+                    # deactivate/reactivate must not keep that standing
+                    # activation path alive.
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE user_id = ?",
+                        (user_id,))
+                    self._conn.execute(
+                        "DELETE FROM mfa_totp WHERE user_id = ?"
+                        " AND status = 'pending'", (user_id,))
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             row = self._conn.execute(
                 "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             return self._public_user(row)

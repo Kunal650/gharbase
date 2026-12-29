@@ -130,8 +130,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
-from .auth import (AuthConfig, AuthError, AuthService, InvalidCredentials,
-                   InvalidMfaCode, MfaAlreadyEnabled, MfaNotEnabled,
+from .auth import (ActorEvicted, AuthConfig, AuthError, AuthService,
+                   InvalidCredentials, InvalidMfaCode,
+                   LastAdminRefused, MfaAlreadyEnabled, MfaNotEnabled,
                    PasswordPolicyError, RateLimited, ServerBusy,
                    SetupAlreadyComplete, StepUpFailed, UserAlreadyExists)
 from .backup import (SHARED_BACKUP_EXCLUDES, BackupError, create_backup,
@@ -3288,6 +3289,68 @@ def _make_handler(app: GharBaseApp):
                     self._charge_best_effort(failure_surface, user)
                 raise
 
+        def _guard_identity(self, user: dict, *, admin: bool = False,
+                            password_hash=None):
+            """Audit19 auth M1/M2: the acting credential to recheck
+            inside an act's write transaction -- session token for
+            session callers, key id for API-key callers, plus the
+            password hash a step-up proof verified (proof
+            freshness) where the act needed one."""
+            if getattr(self, "_key_scopes", None) is not None:
+                return {"actor_user_id": user["id"],
+                        "actor_session_token": None,
+                        "actor_key_id": getattr(self, "_key_id", None),
+                        "actor_password_hash": password_hash,
+                        "require_admin": admin}
+            return {"actor_user_id": user["id"],
+                    "actor_session_token": self._session_token(),
+                    "actor_key_id": None,
+                    "actor_password_hash": password_hash,
+                    "require_admin": admin}
+
+        def _evicted_error(self):
+            if getattr(self, "_key_scopes", None) is not None:
+                return _err(401, "invalid_api_key",
+                            "Invalid API key.")
+            return _err(401, "unauthenticated",
+                        "Login required.", "Pehle login karo.")
+
+        def _actor_guard_callback(self, user: dict, *,
+                                  admin: bool = False,
+                                  password_hash=None):
+            """Audit19 auth M1/M2: callback for main-DB acts
+            (tables / api-keys services sharing gharbase.db). The
+            act service invokes it on ITS connection inside its
+            BEGIN IMMEDIATE, immediately before its write, so the
+            recheck and the write serialise together against a
+            cross-instance eviction."""
+            identity = self._guard_identity(
+                user, admin=admin, password_hash=password_hash)
+
+            def _guard(conn):
+                try:
+                    app.auth.recheck_actor_on_conn(conn, **identity)
+                except ActorEvicted:
+                    raise self._evicted_error() from None
+            return _guard
+
+        @contextlib.contextmanager
+        def _actor_write_guard(self, user: dict, *,
+                               admin: bool = False,
+                               password_hash=None):
+            """Audit19 auth M1/M2: guard for acts writing outside
+            gharbase.db (webhooks/jobs/audit/files/sends). Holds
+            the auth DB write lock across the act after rechecking
+            the actor inside it (see AuthService.actor_write_guard);
+            refusal is the plain 401 shape, nothing acts."""
+            identity = self._guard_identity(
+                user, admin=admin, password_hash=password_hash)
+            try:
+                with app.auth.actor_write_guard(**identity):
+                    yield
+            except ActorEvicted:
+                raise self._evicted_error() from None
+
         def _audit_denied(self, action: str, reason: str,
                           target: str = "") -> None:
             """Audit4 L4: one denied entry per refused admin-route /
@@ -4380,6 +4443,7 @@ def _make_handler(app: GharBaseApp):
                         if target is None:
                             raise _err(404, "not_found",
                                        "User not found.")
+                        _proof = None
                         if not (rest[3] == "deactivate"
                                 and target_id == user["id"]):
                             # Audit7 M1 (admin targets) + Audit9 L6
@@ -4391,7 +4455,7 @@ def _make_handler(app: GharBaseApp):
                             # session. Self-deactivate is refused
                             # outright below and performs no act, so
                             # it needs no step-up to refuse.
-                            self._require_step_up(
+                            _proof = self._require_step_up(
                                 user, body, f"user.{rest[3]}",
                                 target=f"user:{target_id}",
                                 failure_surface="credential_change")
@@ -4403,21 +4467,24 @@ def _make_handler(app: GharBaseApp):
                                     400, "validation",
                                     "You cannot deactivate yourself.",
                                     "Khud ko band nahi kar sakte.")
-                            # Audit11 L4: re-judge the last-admin
-                            # rule on fresh state inside the lock,
-                            # atomically with the deactivation, so
-                            # two admins deactivating each other at
-                            # once cannot leave zero active admins.
-                            if target["role"] == "admin" \
-                                    and target["is_active"] \
-                                    and app.auth.count_active_admins() \
-                                    <= 1:
-                                raise _err(
-                                    409, "conflict",
-                                    "Cannot deactivate the last "
-                                    "active admin.")
+                            # Audit11 L4 + Audit19 auth L1: the
+                            # last-admin rule is judged inside
+                            # set_user_active's BEGIN IMMEDIATE
+                            # (after the actor recheck, so an
+                            # evicted actor gets 401, not 409),
+                            # atomically with the deactivation
+                            # across instances too.
+                            # Audit19 auth M1/L1: actor + proved
+                            # hash rechecked, and the last-admin
+                            # count re-judged, inside the act's
+                            # BEGIN IMMEDIATE (set_user_active).
                             updated = app.auth.set_user_active(
-                                target_id, False)
+                                target_id, False,
+                                actor_user_id=user["id"],
+                                actor_session_token=token,
+                                actor_password_hash=(
+                                    _proof["password_hash"]
+                                    if _proof else None))
                             keys_revoked = \
                                 app.api_keys.revoke_all_for_owner(
                                     str(target_id),
@@ -4428,7 +4495,12 @@ def _make_handler(app: GharBaseApp):
                             app.bus.close_owner(str(target_id))
                         else:
                             updated = app.auth.set_user_active(
-                                target_id, True)
+                                target_id, True,
+                                actor_user_id=user["id"],
+                                actor_session_token=token,
+                                actor_password_hash=(
+                                    _proof["password_hash"]
+                                    if _proof else None))
                     if rest[3] == "deactivate":
                         app.audit_event(
                             user["email"], "user.deactivate", "success",
@@ -4561,6 +4633,8 @@ def _make_handler(app: GharBaseApp):
                            started)
             except MfaNotEnabled as exc:
                 self._fail(_err(409, "mfa_not_enabled", str(exc)), started)
+            except LastAdminRefused as exc:
+                self._fail(_err(409, "conflict", str(exc)), started)
             except StepUpFailed:
                 # Task 293: in-session password proof failed; the
                 # session is still alive. Distinct code (still 401)
@@ -4772,7 +4846,9 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._revalidate_actor_fresh_locked(
                         user, actor)
                     desc = app.tables.create_table(
-                        body.get("name"), body.get("columns") or [], actor)
+                        body.get("name"), body.get("columns") or [], actor,
+                        actor_guard=self._actor_guard_callback(
+                            user, admin=(actor.role == "admin")))
                 app.audit_event(user["email"], "table.create", "success",
                                 target=f"table:{desc['name']}")  # Audit3 V-3
                 return self._ok(201, {"table": desc}, started)
@@ -4832,19 +4908,31 @@ def _make_handler(app: GharBaseApp):
                                       _cur["write_rule"])
                             or (body.get("owner_only") is False
                                 and _cur["owner_only"]))
+                        _proof = None
                         if _widening and actor.role == "admin":
-                            self._require_step_up(
+                            _proof = self._require_step_up(
                                 user, body, "permission.change",
                                 target=f"table:{name}",
                                 details={"widening": True})
                         # Non-admin actors fall through to
                         # set_permissions' 403, never a step-up
                         # prompt their password cannot satisfy.
+                        # Audit19 auth M1: actor (+ proved hash
+                        # where widening) rechecked and widening
+                        # re-judged on fresh meta inside the
+                        # act's BEGIN IMMEDIATE.
                         desc = app.tables.set_permissions(
                             name, actor,
                             read_rule=body.get("read_rule"),
                             write_rule=body.get("write_rule"),
-                            owner_only=body.get("owner_only"))
+                            owner_only=body.get("owner_only"),
+                            actor_guard=self._actor_guard_callback(
+                                user,
+                                admin=(actor.role == "admin"),
+                                password_hash=(
+                                    _proof["password_hash"]
+                                    if _proof else None)),
+                            widening_proved=_proof is not None)
                     # Task 74 (audit M16): established SSE streams for
                     # this table end now; clients reconnect through
                     # the subscribe-time check under the new rules.
@@ -4989,16 +5077,27 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_read_actor_locked(
                                     user, actor)
-                            app.audit_event(
-                                user["email"], "data.export", "success",
-                                target=f"table:{name}",
-                                details={"rows_exported": exported,
-                                         "total": total,
-                                         "truncated": truncated})
-                            return self._send(
-                                200, body,
-                                "application/json; charset=utf-8",
-                                started)
+                            # Audit19 auth M2: guard held across
+                            # the send, so a cross-instance
+                            # eviction either committed before it
+                            # (refused here, nothing disclosed) or
+                            # waits behind the bounded send.
+                            with self._actor_write_guard(
+                                    user, admin=(
+                                        getattr(self, "_key_scopes",
+                                                None) is not None
+                                        and actor.role == "admin")):
+                                app.audit_event(
+                                    user["email"], "data.export",
+                                    "success", target=f"table:{name}",
+                                    details={
+                                        "rows_exported": exported,
+                                        "total": total,
+                                        "truncated": truncated})
+                                return self._send(
+                                    200, body,
+                                    "application/json; charset=utf-8",
+                                    started)
                     except (PermissionDenied, ApiError):
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}")
@@ -5081,25 +5180,33 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_read_actor_locked(
                                     user, actor)
-                            app.audit_event(
-                                user["email"], "data.export", "success",
-                                target=f"table:{name}",
-                                details={"format": "csv",
-                                         "rows_exported":
-                                             rendered["exported_rows"],
-                                         "total": total,
-                                         "truncated": truncated})
-                            return self._send(
-                                200, rendered["body"],
-                                "text/csv; charset=utf-8", started,
-                                {"Content-Disposition":
-                                     f'attachment; '
-                                     f'filename="{safe_name}.csv"',
-                                 "X-GharBase-Exported-Rows":
-                                     str(rendered["exported_rows"]),
-                                 "X-GharBase-Total-Rows": str(total),
-                                 "X-GharBase-Truncated":
-                                     "true" if truncated else "false"})
+                            # Audit19 auth M2: see JSON export.
+                            with self._actor_write_guard(
+                                    user, admin=(
+                                        getattr(self, "_key_scopes",
+                                                None) is not None
+                                        and actor.role == "admin")):
+                                app.audit_event(
+                                    user["email"], "data.export",
+                                    "success", target=f"table:{name}",
+                                    details={"format": "csv",
+                                             "rows_exported":
+                                                 rendered[
+                                                     "exported_rows"],
+                                             "total": total,
+                                             "truncated": truncated})
+                                return self._send(
+                                    200, rendered["body"],
+                                    "text/csv; charset=utf-8", started,
+                                    {"Content-Disposition":
+                                         f'attachment; '
+                                         f'filename="{safe_name}.csv"',
+                                     "X-GharBase-Exported-Rows":
+                                         str(rendered["exported_rows"]),
+                                     "X-GharBase-Total-Rows": str(total),
+                                     "X-GharBase-Truncated":
+                                         "true" if truncated
+                                         else "false"})
                     except (PermissionDenied, ApiError):
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}",
@@ -5182,8 +5289,13 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_actor_fresh_locked(
                                     user, actor)
-                        return self._ok(200, {"import": public},
-                                        started)
+                            # Audit19 auth M2: disclosure held
+                            # under the cross-instance guard.
+                            with self._actor_write_guard(
+                                    user,
+                                    admin=(actor.role == "admin")):
+                                return self._ok(
+                                    200, {"import": public}, started)
                     errors = list(plan["errors"])
                     error_count = plan["error_count"]
                     # Audit7 data-M1/M3: track ids only, never the
@@ -5194,6 +5306,7 @@ def _make_handler(app: GharBaseApp):
                     # can audit exactly what landed -- never a 413
                     # that implies nothing landed while rows did.
                     imported_ids: list[int] = []
+                    _evicted = None
                     quota_exceeded = False
                     not_attempted = 0
                     webhook_enqueued = 0
@@ -5224,8 +5337,10 @@ def _make_handler(app: GharBaseApp):
                                      "total_rows": plan["total_rows"]})
                         public.update({"mode": mode, "imported": 0,
                                        "imported_ids": []})
-                        return self._ok(200, {"import": public},
-                                        started)
+                        with self._actor_write_guard(
+                                user, admin=(actor.role == "admin")):
+                            return self._ok(200, {"import": public},
+                                            started)
                     try:
                         with app._write_lock:
                             # Audit17 auth M1: revalidate session/key
@@ -5238,7 +5353,12 @@ def _make_handler(app: GharBaseApp):
                                     name,
                                     [row for _ln, row
                                      in plan["valid_rows"]],
-                                    actor, return_ids_only=True)
+                                    actor, return_ids_only=True,
+                                    actor_guard=(
+                                        self._actor_guard_callback(
+                                            user, admin=(
+                                                actor.role
+                                                == "admin"))))
                                 imported_ids = [r["id"]
                                                 for r in receipts]
                             else:
@@ -5246,7 +5366,24 @@ def _make_handler(app: GharBaseApp):
                                 for index, (line, row) in enumerate(valid):
                                     try:
                                         landed = app.tables.insert(
-                                            name, row, actor)
+                                            name, row, actor,
+                                            actor_guard=(
+                                                self
+                                                ._actor_guard_callback(
+                                                    user, admin=(
+                                                        actor.role
+                                                        == "admin"))))
+                                    except ApiError as exc:
+                                        # Audit19 auth M2: evicted
+                                        # cross-instance mid-import.
+                                        # Rows already landed stay
+                                        # (published/audited below);
+                                        # no further row lands and
+                                        # the plan is not disclosed.
+                                        _evicted = exc
+                                        not_attempted = \
+                                            len(valid) - index
+                                        break
                                     except TableQuotaExceeded as exc:
                                         # Stop at the cap: earlier rows
                                         # landed and are published
@@ -5325,8 +5462,11 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_actor_fresh_locked(
                                     user, actor)
-                        return self._ok(200, {"import": public},
-                                        started)
+                            with self._actor_write_guard(
+                                    user,
+                                    admin=(actor.role == "admin")):
+                                return self._ok(
+                                    200, {"import": public}, started)
                     except PermissionDenied:
                         app.audit_event(user["email"], "data.import",
                                         "denied", target=f"table:{name}")
@@ -5363,11 +5503,16 @@ def _make_handler(app: GharBaseApp):
                     # landed (audited above), but the plan/errors
                     # are not disclosed to a session evicted during
                     # the publish loop.
+                    if _evicted is not None:
+                        raise _evicted
                     with app._write_lock:
                         user, actor = \
                             self._revalidate_actor_fresh_locked(
                                 user, actor)
-                    return self._ok(200, {"import": public}, started)
+                        with self._actor_write_guard(
+                                user, admin=(actor.role == "admin")):
+                            return self._ok(200, {"import": public},
+                                            started)
                 if len(rest) == 3 and rest[2] == "rows" and method == "GET":
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
@@ -5411,7 +5556,10 @@ def _make_handler(app: GharBaseApp):
                         user, actor = \
                             self._revalidate_actor_fresh_locked(
                                 user, actor)
-                        row = app.tables.insert(name, body, actor)
+                        row = app.tables.insert(
+                            name, body, actor,
+                            actor_guard=self._actor_guard_callback(
+                                user, admin=(actor.role == "admin")))
                     app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
                     return self._ok(201, {"row": row}, started)
                 if len(rest) == 5 and rest[2] == "rows" \
@@ -5463,7 +5611,11 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_actor_fresh_locked(
                                     user, actor)
-                            row = app.tables.update(name, row_id, body, actor)
+                            row = app.tables.update(
+                                name, row_id, body, actor,
+                                actor_guard=self._actor_guard_callback(
+                                    user,
+                                    admin=(actor.role == "admin")))
                         app.publish_row_event(name, "row.updated", row, actor=str(user["id"]))
                         return self._ok(200, {"row": row}, started)
                     if method == "DELETE":
@@ -5500,7 +5652,12 @@ def _make_handler(app: GharBaseApp):
                             try:
                                 app.tables.delete(
                                     name, row_id, actor,
-                                    effects_out=effects, force=force)
+                                    effects_out=effects, force=force,
+                                    actor_guard=(
+                                        self._actor_guard_callback(
+                                            user, admin=(
+                                                actor.role
+                                                == "admin"))))
                             except PermissionDenied:
                                 if force:  # Audit4 L4
                                     self._audit_denied(
@@ -5653,9 +5810,16 @@ def _make_handler(app: GharBaseApp):
                 # stored file is left behind.
                 @contextlib.contextmanager
                 def _commit_guard():
+                    # Audit19 auth M2: revalidate fresh, then hold
+                    # the cross-instance guard across the commit --
+                    # an eviction committed on another instance
+                    # while the body streamed refuses here and no
+                    # stored file is left behind; one arriving
+                    # during the commit waits behind the guard.
                     with app._write_lock:
                         self._revalidate_actor_locked(user)
-                        yield
+                        with self._actor_write_guard(user):
+                            yield
 
                 record = app.storage.store(
                     str(user["id"]), filename,
@@ -5687,7 +5851,9 @@ def _make_handler(app: GharBaseApp):
                 # metadata instead of disclosing it after.
                 with app._write_lock:
                     user = self._revalidate_actor_locked(user)
-                return self._ok(200, {"preview": preview}, started)
+                    with self._actor_write_guard(user):
+                        return self._ok(200, {"preview": preview},
+                                        started)
             if len(rest) == 2 and method == "GET":
                 self._check_origin_rated("file.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False)
@@ -5752,10 +5918,14 @@ def _make_handler(app: GharBaseApp):
                 self._read_body(cfg.max_body_bytes)
                 with app._write_lock:
                     # Audit17 auth M1: revalidate inside the lock
-                    # before the delete.
+                    # before the delete. Audit19 auth M2: the
+                    # cross-instance guard is held across the
+                    # delete itself.
                     user, actor = self._revalidate_actor_fresh_locked(
                         user, actor)
-                    app.storage.delete(str(user["id"]), rest[1])
+                    with self._actor_write_guard(
+                            user, admin=(actor.role == "admin")):
+                        app.storage.delete(str(user["id"]), rest[1])
                 app.audit_event(user["email"], "file.delete", "success",
                                 target=f"file:{rest[1]}")  # Audit3 V-3
                 return self._ok(200, {"deleted": True, "id": rest[1]},
@@ -5780,33 +5950,40 @@ def _make_handler(app: GharBaseApp):
             with app._write_lock:
                 user, actor = self._revalidate_actor_fresh_locked(
                     user, actor)
-                # Permission check BEFORE subscribing (deny by
-                # default): describe_table raises
-                # PermissionDenied/NotFound as appropriate.
-                desc = app.tables.describe_table(table, actor)
-                if actor.is_admin or not desc["owner_only"]:
-                    topic = f"table.{table}"
-                else:
-                    topic = f"table.{table}.owner.{actor.user_id}"
-                # Task 74 (audit H2/M16): per-user cap with an honest
-                # refusal, and a per-subscriber filter so this
-                # stream can only ever carry rows as THIS user may
-                # see them.
-                try:
-                    sub = app.bus.subscribe(
-                        topic, owner_key=str(user["id"]),
-                        transform=app.sse_event_filter(
-                            table, user["id"]),
-                        session_key=self._sse_session_key(
-                            session_token))
-                except RealtimeError as exc:
-                    if "cap reached" in str(exc):
-                        raise _err(
-                            429, "too_many_streams",
-                            "Too many live streams open at once. Close "
-                            "some and try again.",
-                            headers={"Retry-After": "30"}) from exc
-                    raise
+                # Audit19 auth M2: subscribe under the
+                # cross-instance guard (brief; the stream itself
+                # reauthorizes on its interval, and a cross-
+                # instance eviction cannot close this process's
+                # bus -- see REPORT limits).
+                with self._actor_write_guard(
+                        user, admin=(actor.role == "admin")):
+                    # Permission check BEFORE subscribing (deny
+                    # by default): describe_table raises
+                    # PermissionDenied/NotFound as appropriate.
+                    desc = app.tables.describe_table(table, actor)
+                    if actor.is_admin or not desc["owner_only"]:
+                        topic = f"table.{table}"
+                    else:
+                        topic = f"table.{table}.owner.{actor.user_id}"
+                    # Task 74 (audit H2/M16): per-user cap with an honest
+                    # refusal, and a per-subscriber filter so this
+                    # stream can only ever carry rows as THIS user may
+                    # see them.
+                    try:
+                        sub = app.bus.subscribe(
+                            topic, owner_key=str(user["id"]),
+                            transform=app.sse_event_filter(
+                                table, user["id"]),
+                            session_key=self._sse_session_key(
+                                session_token))
+                    except RealtimeError as exc:
+                        if "cap reached" in str(exc):
+                            raise _err(
+                                429, "too_many_streams",
+                                "Too many live streams open at once. Close "
+                                "some and try again.",
+                                headers={"Retry-After": "30"}) from exc
+                        raise
             self.send_response(200)
             for name, value in SECURITY_HEADERS.items():
                 if name != "Cache-Control":
@@ -5877,14 +6054,33 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    _status = app.report_schedule_status()
                     _ret = body.get("retention",
                                     REPORT_RETENTION_DEFAULT)
-                    _has_row = app._report_schedule_row() is not None
-                    # Audit16 auth L1: uncapped prunable count too.
-                    _history_count = max(
-                        len(_status["history"]),
-                        count_reports(app.reports_dir))
+
+                    def _judge_report_destructive():
+                        _status = app.report_schedule_status()
+                        _has_row = (app._report_schedule_row()
+                                    is not None)
+                        # Audit16 auth L1: uncapped count too.
+                        _history_count = max(
+                            len(_status["history"]),
+                            count_reports(app.reports_dir))
+                        return (
+                            (body.get("enabled") is False
+                             and _status["enabled"])
+                            or (_status["enabled"]
+                                and _status["cadence"] == "daily"
+                                and body.get("cadence") == "weekly")
+                            or (_has_row
+                                and body.get("deliver_outbox") is True
+                                and not _status["deliver_outbox"])
+                            or (isinstance(_ret, int)
+                                and not isinstance(_ret, bool)
+                                and 1 <= _ret <= REPORT_RETENTION_MAX
+                                and ((_has_row
+                                      and _ret
+                                      < _status["retention"])
+                                     or _ret < _history_count)))
                     # Audit18 auth L4: weakening cadence daily ->
                     # weekly on a live schedule, or turning
                     # deliver_outbox on for an existing schedule,
@@ -5893,25 +6089,12 @@ def _make_handler(app: GharBaseApp):
                     # delivery alone. First creation / strengthening
                     # (weekly -> daily, deliver off) stays
                     # session-only, like enabling.
-                    _destructive = (
-                        (body.get("enabled") is False
-                         and _status["enabled"])
-                        or (_status["enabled"]
-                            and _status["cadence"] == "daily"
-                            and body.get("cadence") == "weekly")
-                        or (_has_row
-                            and body.get("deliver_outbox") is True
-                            and not _status["deliver_outbox"])
-                        or (isinstance(_ret, int)
-                            and not isinstance(_ret, bool)
-                            and 1 <= _ret <= REPORT_RETENTION_MAX
-                            and ((_has_row
-                                  and _ret < _status["retention"])
-                                 or _ret < _history_count)))
+                    _destructive = _judge_report_destructive()
+                    _proof = None
                     if _destructive:
                         # Audit13 L1 pattern: proof before bucket
                         # charge.
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "report.schedule",
                             target=REPORT_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
@@ -5924,8 +6107,25 @@ def _make_handler(app: GharBaseApp):
                                    ip=self._client_ip(),
                                    user_id=user["id"])  # Audit4 L5
                     body.pop("admin_password", None)
-                    schedule = app.set_report_schedule(
-                        body, actor=user["email"])
+                    # Audit19 auth M1: guard across re-judgement +
+                    # apply. A schedule enabled/raised on another
+                    # instance since the first judgement makes
+                    # this destructive now: unproved, it refuses
+                    # instead of disabling/pruning session-only.
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)):
+                        if _proof is None and \
+                                _judge_report_destructive():
+                            raise _err(
+                                401, "step_up_failed",
+                                "Confirmation password is wrong. "
+                                "You are still logged in -- try "
+                                "again with the correct password.")
+                        schedule = app.set_report_schedule(
+                            body, actor=user["email"])
                 return self._ok(200, {"schedule": schedule}, started)
             if rest == ["reports", "schedule", "run"] \
                     and method == "POST":
@@ -5938,8 +6138,9 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    result = app.run_report_schedule_now(
-                        actor=user["email"])
+                    with self._actor_write_guard(user, admin=True):
+                        result = app.run_report_schedule_now(
+                            actor=user["email"])
                 return self._ok(202, result, started)
             if len(rest) == 2 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
@@ -5963,6 +6164,23 @@ def _make_handler(app: GharBaseApp):
                         user, admin=True)
                     backup = app.create_backup_file(
                         actor=user["email"])
+                    # Audit19 auth M2: creation is a long snapshot
+                    # read, so the guard is not held across it
+                    # (that would block eviction writes for the
+                    # whole copy); instead recheck under the guard
+                    # immediately after -- an admin evicted
+                    # cross-instance during creation gets no
+                    # backup: the file just made is deleted and
+                    # the request refuses 401.
+                    try:
+                        with self._actor_write_guard(
+                                user, admin=True):
+                            pass
+                    except ApiError:
+                        (app.backups_dir
+                         / backup["filename"]).unlink(
+                             missing_ok=True)
+                        raise
                 return self._ok(201, {"backup": backup}, started)
             if rest == ["backup", "encrypted"] and method == "POST":
                 # Task 66: opt-in encrypted backup. Password in the JSON
@@ -5978,6 +6196,16 @@ def _make_handler(app: GharBaseApp):
                         user, admin=True)
                     backup = app.create_encrypted_backup_file(
                         body.get("password"), actor=user["email"])
+                    # Audit19 auth M2: see backup create above.
+                    try:
+                        with self._actor_write_guard(
+                                user, admin=True):
+                            pass
+                    except ApiError:
+                        (app.backups_dir
+                         / backup["filename"]).unlink(
+                             missing_ok=True)
+                        raise
                 return self._ok(201, {"backup": backup}, started)
             if len(rest) == 1 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
@@ -6026,34 +6254,40 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    _status = app.backup_schedule_status()
                     _ret = body.get("retention",
                                     BACKUP_RETENTION_DEFAULT)
-                    _has_row = app._backup_schedule_row() is not None
+
+                    def _judge_backup_destructive():
+                        _status = app.backup_schedule_status()
+                        _has_row = (app._backup_schedule_row()
+                                    is not None)
+                        return (
+                            (body.get("enabled") is False
+                             and _status["enabled"])
+                            or (_status["enabled"]
+                                and _status["cadence"] == "daily"
+                                and body.get("cadence") == "weekly")
+                            or (isinstance(_ret, int)
+                                and not isinstance(_ret, bool)
+                                and 1 <= _ret <= BACKUP_RETENTION_MAX
+                                and ((_has_row
+                                      and _ret
+                                      < _status["retention"])
+                                     or _ret
+                                     < _status["scheduled_count"])))
                     # Audit18 auth L4: daily -> weekly on a live
                     # schedule is the Audit9 M3 harm in weaker form
                     # (future backups cut 7x by a stolen session);
                     # first creation / weekly -> daily stays
                     # session-only, like enabling.
-                    _destructive = (
-                        (body.get("enabled") is False
-                         and _status["enabled"])
-                        or (_status["enabled"]
-                            and _status["cadence"] == "daily"
-                            and body.get("cadence") == "weekly")
-                        or (isinstance(_ret, int)
-                            and not isinstance(_ret, bool)
-                            and 1 <= _ret <= BACKUP_RETENTION_MAX
-                            and ((_has_row
-                                  and _ret < _status["retention"])
-                                 or _ret
-                                 < _status["scheduled_count"])))
+                    _destructive = _judge_backup_destructive()
+                    _proof = None
                     if _destructive:
                         # Audit13 L1: proof before any bucket charge;
                         # a failed proof spends backup_proof, never
                         # the backup_manage bucket that gates
                         # creating a backup.
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "backup.schedule",
                             target=BACKUP_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
@@ -6064,8 +6298,22 @@ def _make_handler(app: GharBaseApp):
                                    ip=self._client_ip(),
                                    user_id=user["id"])  # Audit7 M6
                     body.pop("admin_password", None)
-                    schedule = app.set_backup_schedule(
-                        body, actor=user["email"])
+                    # Audit19 auth M1: guard across re-judgement +
+                    # apply (see report schedule).
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)):
+                        if _proof is None and \
+                                _judge_backup_destructive():
+                            raise _err(
+                                401, "step_up_failed",
+                                "Confirmation password is wrong. "
+                                "You are still logged in -- try "
+                                "again with the correct password.")
+                        schedule = app.set_backup_schedule(
+                            body, actor=user["email"])
                 return self._ok(200, {"schedule": schedule}, started)
             if rest == ["backup", "schedule", "run"] \
                     and method == "POST":
@@ -6078,8 +6326,9 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    result = app.run_backup_schedule_now(
-                        actor=user["email"])
+                    with self._actor_write_guard(user, admin=True):
+                        result = app.run_backup_schedule_now(
+                            actor=user["email"])
                 return self._ok(202, result, started)
             # Restore-from-upload: verify first (nothing changes), then
             # restore only with the explicit confirmation header.
@@ -6106,7 +6355,9 @@ def _make_handler(app: GharBaseApp):
                          "created_at=%s files=%s rid=%s",
                          user["id"], summary["created_at"],
                          summary["file_count"], self._rid)
-                return self._ok(200, {"backup": summary}, started)
+                with self._actor_write_guard(user, admin=True):
+                    return self._ok(200, {"backup": summary},
+                                    started)
             if rest == ["backup", "restore"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 # Audit13 L1: no backup_manage pre-charge -- restore
@@ -6150,11 +6401,27 @@ def _make_handler(app: GharBaseApp):
                     with app._write_lock:
                         user = self._revalidate_actor_locked(
                             user, admin=True)
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, {}, "backup.restore",
                             supplied=self._password_header(
                                 "X-Admin-Password") or "",
                             failure_surface="backup_proof")
+                        # Audit19 auth M1: recheck actor + proved
+                        # hash under the cross-instance guard
+                        # immediately before the restore. The
+                        # guard is released for the swap itself:
+                        # restore replaces the DB file the guard
+                        # locks, so holding it across would lock a
+                        # moved-aside inode (multi-instance
+                        # restore is inherently destructive to the
+                        # other instance; see REPORT limits). An
+                        # eviction committed before this point --
+                        # including during the upload read or the
+                        # proof -- refuses here.
+                        with self._actor_write_guard(
+                                user, admin=True,
+                                password_hash=_proof["password_hash"]):
+                            pass
                         result = app.restore_uploaded_backup(
                             upload, admin_id=user["id"],
                             password=self._password_header("X-Backup-Password"))
@@ -6178,7 +6445,9 @@ def _make_handler(app: GharBaseApp):
                     user = self._revalidate_actor_locked(
                         user, admin=True)
                     backup = app.verify_backup_file(rest[1])
-                return self._ok(200, {"backup": backup}, started)
+                    with self._actor_write_guard(user, admin=True):
+                        return self._ok(200, {"backup": backup},
+                                        started)
             if len(rest) == 3 and rest[2] == "verify" and method == "POST":
                 # Encrypted file verify: password in JSON body.
                 user, actor = self._actor(mutating=True, admin=True)
@@ -6191,7 +6460,8 @@ def _make_handler(app: GharBaseApp):
                         user, admin=True)
                     backup = app.verify_backup_file(
                         rest[1], password=body.get("password"))
-                return self._ok(200, {"backup": backup}, started)
+                with self._actor_write_guard(user, admin=True):
+                        return self._ok(200, {"backup": backup}, started)
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()
@@ -6205,13 +6475,18 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, body, "backup.restore", target=rest[1],
                         failure_surface="backup_proof")
                     self._charge_best_effort("backup_proof", user)
-                    restored = app.restore_backup_file(
-                        rest[1], actor=user["email"],
-                        password=body.get("password"))
+                    # Audit19 auth M1: guard across the restore
+                    # (beside live data; no main-DB writes).
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        restored = app.restore_backup_file(
+                            rest[1], actor=user["email"],
+                            password=body.get("password"))
                 return self._ok(201, {"restore": restored},
                                 started)
             if len(rest) == 3 and rest[2] == "download" and method == "GET":
@@ -6238,7 +6513,7 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, {}, "backup.download", target=rest[1],
                         supplied=self._password_header(
                             "X-Admin-Password") or "",
@@ -6248,8 +6523,16 @@ def _make_handler(app: GharBaseApp):
                     # resolved parent must be backups/ itself
                     # (symlink escape denied).
                     path = app._backup_path(rest[1])
-                    return self._send_backup_download(
-                        path, user, started)
+                    # Audit19 auth M1: guard held across the
+                    # stream, like _write_lock already was -- a
+                    # cross-instance eviction either committed
+                    # before the guard (refused, nothing sent) or
+                    # waits behind the download.
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        return self._send_backup_download(
+                            path, user, started)
             raise _err(404, "not_found", "Route not found.")
 
         def _send_backup_download(self, path, user, started):
@@ -6381,112 +6664,129 @@ def _make_handler(app: GharBaseApp):
                             and isinstance(body, dict):
                         # Never let a step-up password ride into jobs.db.
                         body.pop("admin_password", None)
-                    # Audit9 M3: enqueueing backup.scheduled with a
-                    # lowered retention prunes on run -- the same
-                    # destructive act as lowering it on the schedule
-                    # route, so it needs the same step-up. The password
-                    # never enters the job payload.
-                    # Audit11 L2: mirror the schedule route's FULL
-                    # destructive judgement, including retention below
-                    # the scheduled_count already on disk (count >
-                    # retention after a data-dir copy / jobs.db loss
-                    # pruned history session-only via this route) and
-                    # the has-row nuance; ill-typed / out-of-range
-                    # values fall through to the job's own validation
-                    # and prune nothing, exactly as on the schedule
-                    # route they fall through to its 400.
-                    if rest[1] == BACKUP_SCHEDULE_JOB:
-                        _status = app.backup_schedule_status()
-                        _ret = body.get("retention",
-                                        BACKUP_RETENTION_DEFAULT) \
-                            if isinstance(body, dict) else None
-                        _has_row = app._backup_schedule_row() is not None
-                        _destructive = (
-                            isinstance(_ret, int)
-                            and not isinstance(_ret, bool)
-                            and 1 <= _ret <= BACKUP_RETENTION_MAX
-                            and ((_has_row
-                                  and _ret < _status["retention"])
-                                 or _ret < _status["scheduled_count"]))
-                        if _destructive:
-                            self._require_step_up(
-                                user, body, "backup.schedule",
-                                target=BACKUP_SCHEDULE_NAME,
-                                details={"retention": _ret,
+
+                    def _job_step_up_need():
+                        """(action, target, details, surface) if
+                        enqueueing this job is destructive on
+                        CURRENT state, else None. Audit9 M3 /
+                        Audit10 auth L1: backup.scheduled /
+                        report.scheduled with lowered retention
+                        prunes on run (full judgement incl.
+                        scheduled_count / uncapped history count /
+                        has-row nuance; ill-typed values fall
+                        through to the job's own validation and
+                        prune nothing). Audit18 auth L4:
+                        deliver_outbox flip via payload. Audit12
+                        L11: webhooks.deliver forces delivery;
+                        prunes/cleanup delete history -- a stolen
+                        session alone must not enqueue them.
+                        Scheduled/internal enqueues bypass this
+                        route; backup.create keeps its bucket-only
+                        judgement."""
+                        if rest[1] == BACKUP_SCHEDULE_JOB:
+                            _status = app.backup_schedule_status()
+                            _ret = body.get(
+                                "retention",
+                                BACKUP_RETENTION_DEFAULT) \
+                                if isinstance(body, dict) else None
+                            _has_row = (app._backup_schedule_row()
+                                        is not None)
+                            if (isinstance(_ret, int)
+                                    and not isinstance(_ret, bool)
+                                    and 1 <= _ret
+                                    <= BACKUP_RETENTION_MAX
+                                    and ((_has_row
+                                          and _ret
+                                          < _status["retention"])
+                                         or _ret
+                                         < _status[
+                                             "scheduled_count"])):
+                                return ("backup.schedule",
+                                        BACKUP_SCHEDULE_NAME,
+                                        {"retention": _ret,
                                          "via": "job_enqueue"},
-                                failure_surface="backup_proof")
-                        if isinstance(body, dict):
-                            body.pop("admin_password", None)
-                    # Audit10 auth L1: enqueueing report.scheduled with
-                    # a lowered retention prunes reports + outbox on
-                    # run -- same destructive act, same step-up as the
-                    # backup.scheduled branch above. The password never
-                    # enters the job payload.
-                    if rest[1] == REPORT_SCHEDULE_JOB:
-                        _status = app.report_schedule_status()
-                        _ret = body.get("retention",
-                                        REPORT_RETENTION_DEFAULT) \
-                            if isinstance(body, dict) else None
-                        # Audit16 auth L1: full judgement incl.
-                        # uncapped history count.
-                        _history_count = max(
-                            len(_status["history"]),
-                            count_reports(app.reports_dir))
-                        # Audit18 auth L4 mirror: a one-off
-                        # report.scheduled payload with
-                        # deliver_outbox on (while the schedule has
-                        # it off) must not bypass the schedule
-                        # route's step-up for turning delivery on.
-                        _deliver_flip = (
-                            isinstance(body, dict)
-                            and body.get("deliver_outbox") is True
-                            and not _status["deliver_outbox"])
-                        if (isinstance(_ret, int)
-                                and not isinstance(_ret, bool)
-                                and (_ret < _status["retention"]
-                                     or _ret < _history_count)) \
-                                or _deliver_flip:
-                            self._require_step_up(
-                                user, body, "report.schedule",
-                                target=REPORT_SCHEDULE_NAME,
-                                details={"retention": _ret,
+                                        "backup_proof")
+                            return None
+                        if rest[1] == REPORT_SCHEDULE_JOB:
+                            _status = app.report_schedule_status()
+                            _ret = body.get(
+                                "retention",
+                                REPORT_RETENTION_DEFAULT) \
+                                if isinstance(body, dict) else None
+                            _history_count = max(
+                                len(_status["history"]),
+                                count_reports(app.reports_dir))
+                            _deliver_flip = (
+                                isinstance(body, dict)
+                                and body.get("deliver_outbox") is True
+                                and not _status["deliver_outbox"])
+                            if (isinstance(_ret, int)
+                                    and not isinstance(_ret, bool)
+                                    and (_ret < _status["retention"]
+                                         or _ret < _history_count)) \
+                                    or _deliver_flip:
+                                return ("report.schedule",
+                                        REPORT_SCHEDULE_NAME,
+                                        {"retention": _ret,
                                          "deliver_outbox":
                                              body.get("deliver_outbox")
                                              if isinstance(body, dict)
                                              else None,
                                          "via": "job_enqueue"},
-                                failure_surface="report_manage")
-                        if isinstance(body, dict):
-                            body.pop("admin_password", None)
-                    # Audit12 L11: deliver/prune/cleanup kinds were
-                    # session-only while backup/report got step-up
-                    # judgements. webhooks.deliver forces immediate
-                    # delivery to configured endpoints (webhook test
-                    # already needs step-up); the prunes/cleanup delete
-                    # delivery history, used-OTP/outbox files, rate
-                    # events and expired sessions/throttle rows. A
-                    # stolen admin session alone must not enqueue them.
-                    # (Scheduled/internal enqueues bypass this route and
-                    # are unaffected; backup.create keeps its existing
-                    # bucket-only judgement.)
-                    if rest[1] in ("webhooks.deliver", "webhooks.prune",
-                                   "email_otp.prune", "rate_limit.prune",
-                                   "sessions.cleanup"):
-                        self._require_step_up(
-                            user, body if isinstance(body, dict) else {},
-                            "job.enqueue", target=f"job:{rest[1]}",
-                            details={"name": rest[1],
-                                     "via": "job_enqueue"})
+                                        "report_manage")
+                            return None
+                        if rest[1] in ("webhooks.deliver",
+                                       "webhooks.prune",
+                                       "email_otp.prune",
+                                       "rate_limit.prune",
+                                       "sessions.cleanup"):
+                            return ("job.enqueue",
+                                    f"job:{rest[1]}",
+                                    {"name": rest[1],
+                                     "via": "job_enqueue"}, None)
+                        return None
+
+                    _need = _job_step_up_need()
+                    _proof = None
+                    if _need is not None:
+                        _proof = self._require_step_up(
+                            user,
+                            body if isinstance(body, dict) else {},
+                            _need[0], target=_need[1],
+                            details=_need[2],
+                            failure_surface=_need[3])
                     # Never let a step-up password ride into jobs.db,
-                    # whatever kind was enqueued (Audit13 L2: all kinds;
-                    # jobs._validate_payload also refuses a nested copy).
+                    # whatever kind was enqueued (Audit13 L2: all
+                    # kinds; jobs._validate_payload also refuses a
+                    # nested copy).
                     if isinstance(body, dict):
                         body.pop("admin_password", None)
-                    if rest[1] in ("backup.create", BACKUP_SCHEDULE_JOB):
+                    if rest[1] in ("backup.create",
+                                   BACKUP_SCHEDULE_JOB):
                         app.rate_check("backup_manage",
                                        ip=self._client_ip(),
                                        user_id=user["id"])
-                    job_id = app.jobs.enqueue(rest[1], body)  # registered only
+                    # Audit19 auth M1: guard across re-judgement +
+                    # enqueue. Retention raised / schedule enabled
+                    # on another instance since the first judgement
+                    # makes this destructive now: unproved, it
+                    # refuses instead of enqueueing a prune
+                    # session-only; an evicted actor enqueues
+                    # nothing at all.
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)):
+                        if _proof is None and \
+                                _job_step_up_need() is not None:
+                            raise _err(
+                                401, "step_up_failed",
+                                "Confirmation password is wrong. "
+                                "You are still logged in -- try "
+                                "again with the correct password.")
+                        job_id = app.jobs.enqueue(
+                            rest[1], body)  # registered only
                 app.audit_event(user["email"], "job.create", "success",
                                 target=f"job:{job_id}",
                                 details={"name": rest[1]})
@@ -6572,6 +6872,7 @@ def _make_handler(app: GharBaseApp):
                     _high_rate = isinstance(_rate, int) \
                         and not isinstance(_rate, bool) \
                         and _rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE
+                    _proof = None
                     if user["role"] == "admin" and (
                             _admin_scoped or _cross_owner or _never
                             or _long_lived or _high_rate):
@@ -6579,7 +6880,7 @@ def _make_handler(app: GharBaseApp):
                         # instead: their password could never authorise
                         # an admin-scoped / cross-owner / immortal /
                         # high-rate key.
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "api_key.create",
                             details={"cross_owner": bool(_cross_owner),
                                      "admin_scoped": bool(_admin_scoped),
@@ -6612,10 +6913,19 @@ def _make_handler(app: GharBaseApp):
                                     400, "validation",
                                     "owner_id must be an existing "
                                     "active user")
+                    # Audit19 auth M1: actor (+ proved hash for
+                    # sensitive mints) rechecked inside the mint's
+                    # BEGIN IMMEDIATE -- no permanent admin key
+                    # planted after a cross-instance eviction.
                     created = app.api_keys.create_key(
                         KeyActor(user_id=str(user["id"]),
                                  is_admin=user["role"] == "admin"),
                         body.get("name", ""), body.get("scopes") or [],
+                        actor_guard=self._actor_guard_callback(
+                            user, admin=(user["role"] == "admin"),
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)),
                         **kwargs)
                 return self._ok(201, {
                     "api_key": _key_info_dict(created.info),
@@ -6654,14 +6964,20 @@ def _make_handler(app: GharBaseApp):
                         KeyActor(user_id=str(user["id"]),
                                  is_admin=user["role"] == "admin"),
                         rest[1])
+                    _proof = None
                     if str(_existing.owner_id) != str(user["id"]):
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "api_key.revoke",
                             target=f"key:{rest[1]}")
                     info = app.api_keys.revoke_key(
                         KeyActor(user_id=str(user["id"]),
                                  is_admin=user["role"] == "admin"),
-                        rest[1])
+                        rest[1],
+                        actor_guard=self._actor_guard_callback(
+                            user, admin=(user["role"] == "admin"),
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)))
                 return self._ok(200, {"api_key": _key_info_dict(info)},
                                 started)
             if len(rest) == 3 and rest[2] == "rotate" and method == "POST":
@@ -6689,6 +7005,7 @@ def _make_handler(app: GharBaseApp):
                     # ceiling when the actor is an admin (rotation
                     # preserves it; a member actor's rotation clamps it
                     # to the ceiling in rotate_key, so no step-up there).
+                    _proof = None
                     if str(_existing.owner_id) != str(user["id"]) \
                             or any(sc.startswith("admin:")
                                    for sc in _existing.scopes) \
@@ -6698,12 +7015,18 @@ def _make_handler(app: GharBaseApp):
                             or (user["role"] == "admin"
                                 and _existing.rate_limit_per_minute
                                 > MEMBER_MAX_RATE_LIMIT_PER_MINUTE):
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "api_key.rotate",
                             target=f"key:{rest[1]}")
                     created = app.api_keys.rotate_key(
                         KeyActor(user_id=str(user["id"]),
-                             is_admin=user["role"] == "admin"), rest[1])
+                             is_admin=user["role"] == "admin"),
+                        rest[1],
+                        actor_guard=self._actor_guard_callback(
+                            user, admin=(user["role"] == "admin"),
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)))
                 return self._ok(201, {
                     "api_key": _key_info_dict(created.info),
                     "raw_key": created.raw_key,
@@ -6754,15 +7077,23 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(user, body, "webhook.create")
-                    endpoint, secret = app.webhooks.create_endpoint(
-                        body.get("name", ""), body.get("url", ""),
-                        events=body.get("events"),
-                        tables=body.get("tables"),
-                        fields=body.get("fields"),
-                        # Audit4 L3: honoured at insert, never briefly on.
-                        enabled=body.get("enabled", True),
-                        actor=user["email"])
+                    _proof = self._require_step_up(
+                        user, body, "webhook.create")
+                    # Audit19 auth M1: guard across the act
+                    # (webhooks.db write; eviction waits behind it
+                    # or already committed and refuses here).
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        endpoint, secret = \
+                            app.webhooks.create_endpoint(
+                            body.get("name", ""), body.get("url", ""),
+                            events=body.get("events"),
+                            tables=body.get("tables"),
+                            fields=body.get("fields"),
+                            # Audit4 L3: honoured at insert, never briefly on.
+                            enabled=body.get("enabled", True),
+                            actor=user["email"])
                 return self._ok(201, {
                     "webhook": endpoint,
                     "signing_secret": secret,
@@ -6803,14 +7134,20 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
+                    _proof = None
                     if (any(k in allowed for k in
                             ("url", "events", "tables", "fields"))
                             or allowed.get("enabled") is True):
-                        self._require_step_up(
+                        _proof = self._require_step_up(
                             user, body, "webhook.update",
                             target=f"webhook:{rest[1]}")
-                    updated = app.webhooks.update_endpoint(
-                        rest[1], actor=user["email"], **allowed)
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=(
+                                _proof["password_hash"]
+                                if _proof else None)):
+                        updated = app.webhooks.update_endpoint(
+                            rest[1], actor=user["email"], **allowed)
                 return self._ok(200, {"webhook": updated}, started)
             if len(rest) == 2 and method == "DELETE":
                 user, actor = self._actor(mutating=True, admin=True)
@@ -6827,11 +7164,14 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, body, "webhook.delete",
                         target=f"webhook:{rest[1]}")
-                    deleted = app.webhooks.delete_endpoint(
-                        rest[1], actor=user["email"])
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        deleted = app.webhooks.delete_endpoint(
+                            rest[1], actor=user["email"])
                 return self._ok(200, deleted, started)
             if len(rest) == 3 and rest[2] == "rotate-secret" \
                     and method == "POST":
@@ -6847,11 +7187,15 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, body, "webhook.rotate",
                         target=f"webhook:{rest[1]}")
-                    endpoint, secret = app.webhooks.rotate_secret(
-                        rest[1], actor=user["email"])
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        endpoint, secret = \
+                            app.webhooks.rotate_secret(
+                                rest[1], actor=user["email"])
                 return self._ok(200, {
                     "webhook": endpoint, "signing_secret": secret,
                     "warning_en": "Shown once only. The old secret "
@@ -6877,15 +7221,22 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, body, "webhook.test",
                         target=f"webhook:{rest[1]}")
-                    delivery_id = app.webhooks.enqueue_test(
-                        rest[1], actor=user["email"])
-                    # One bounded attempt now so the admin sees
-                    # the result; failures stay in the outbox for
-                    # retry.
-                    result = app.webhooks.deliver_one(delivery_id)
+                    # Audit19 auth M1: guard across enqueue + the
+                    # one bounded attempt, as _write_lock already
+                    # was in-process.
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        delivery_id = app.webhooks.enqueue_test(
+                            rest[1], actor=user["email"])
+                        # One bounded attempt now so the admin sees
+                        # the result; failures stay in the outbox
+                        # for retry.
+                        result = app.webhooks.deliver_one(
+                            delivery_id)
                 return self._ok(202, {"delivery": result}, started)
             raise _err(404, "not_found", "Route not found.")
 
@@ -6918,17 +7269,28 @@ def _make_handler(app: GharBaseApp):
                 with app._write_lock:
                     user = self._revalidate_session_locked(
                         token, user, admin=True)
-                    self._require_step_up(
+                    _proof = self._require_step_up(
                         user, {}, "audit.export",
                         supplied=self._password_header(
                             "X-Admin-Password") or "")
-                    blob = app.audit.export_json(
-                        caller_role=user["role"], actor=user["email"])
-                return self._send(
-                    200, blob.encode("utf-8"),
-                    "application/json; charset=utf-8", started,
-                    {"Content-Disposition":
-                     'attachment; filename="gharbase-audit.json"'})
+                    # Audit19 auth M1: guard across generation AND
+                    # send -- an eviction committed cross-instance
+                    # after the proof refuses here and no blob is
+                    # delivered; one arriving during the send
+                    # waits behind the guard.
+                    with self._actor_write_guard(
+                            user, admin=True,
+                            password_hash=_proof["password_hash"]):
+                        blob = app.audit.export_json(
+                            caller_role=user["role"],
+                            actor=user["email"])
+                        return self._send(
+                            200, blob.encode("utf-8"),
+                            "application/json; charset=utf-8",
+                            started,
+                            {"Content-Disposition":
+                             'attachment; '
+                             'filename="gharbase-audit.json"'})
             if len(rest) == 2 and rest[1] == "verify" and method == "GET":
                 user, token = self._require_admin()
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 chain-scan cap
@@ -6992,11 +7354,22 @@ def _row_id(raw: str) -> int:
     return value
 
 
+def _dict_cap(cap, ceiling: int):
+    """Fuzz round 31 (Task 484): an absurd cap (None/str/list/
+    NaN/bool/negative/10**400) crashed the sanitisers raw or
+    silently disabled the bound; it sanitises to None (refuse)."""
+    if isinstance(cap, bool) or not isinstance(cap, int) \
+            or not 0 <= cap <= ceiling:
+        return None
+    return cap
+
+
 def _dict_text(value, cap: int = 512):
     # Fuzz round 22: poisoned record fields (surrogate / 100k-char
     # name, NaN timestamp, huge-int id) went verbatim into the
     # JSON response and crashed or bloated encoding there.
-    if not isinstance(value, str) or len(value) > cap:
+    cap = _dict_cap(cap, 65536)
+    if cap is None or not isinstance(value, str) or len(value) > cap:
         return None
     try:
         value.encode("utf-8")
@@ -7010,6 +7383,9 @@ def _dict_int(value, cap: int = 10 ** 15):
     # strings ("2"), so an int-only judge nulled every minted
     # key id (404 on rotate/revoke). Digit strings within the
     # cap pass through unchanged; absurd shapes still None.
+    cap = _dict_cap(cap, 10 ** 18)
+    if cap is None:
+        return None
     if isinstance(value, str):
         if value.isascii() and value.isdigit() and len(value) <= 19 \
                 and int(value) <= cap:
@@ -7044,9 +7420,15 @@ def _dict_time(value):
 def _key_info_dict(info) -> dict:
     """Key metadata only — never the raw key or its hash."""
     scopes = getattr(info, "scopes", None)
-    clean_scopes = [scope for scope in scopes[:64]
-                    if _dict_text(scope, 128) is not None] \
-        if isinstance(scopes, (list, tuple)) else []
+    # Fuzz round 31: an evil list subclass whose slicing raises
+    # must sanitise to no scopes, never crash the response.
+    try:
+        scope_items = list(scopes[:64]) \
+            if isinstance(scopes, (list, tuple)) else []
+    except Exception:
+        scope_items = []
+    clean_scopes = [scope for scope in scope_items
+                    if _dict_text(scope, 128) is not None]
     return {"id": _dict_id(getattr(info, "id", None)),
             "owner_id": _dict_int(getattr(info, "owner_id", None)),
             "name": _dict_text(getattr(info, "name", None)),

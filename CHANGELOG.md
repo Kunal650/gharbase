@@ -22,6 +22,54 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 70 — Fuzzing round 31 (Task 484, 2026-12-29)
+
+### Fixed
+- Fuzz round 31 (6 new targets: enc_backup_absurd_paths,
+  preview_pdf_object_helpers, app_dict_sanitise_cap,
+  jobs_result_screen_depth, realtime_expansion_cap_absurd,
+  storage_style_srcset_scan): typed-error leaks (absurd
+  encrypted-backup path/password shapes leaked raw
+  TypeError/OSError, a lone-surrogate path echoed unencodable
+  and a 100k path unbounded in the refusal, and verify created
+  its temp dir before validating either; PDF preview object
+  helpers crashed raw on absurd data/key/number and compiled a
+  regex-shaped key as a pattern; app dict sanitisers crashed
+  raw on an absurd cap and an evil scopes list crashed the key
+  response; jobs result screening crashed raw on an absurd
+  depth and in the string scrub; the realtime payload-expansion
+  judge crashed raw on an absurd cap; the CSS-unescape scan
+  helper crashed raw on non-text) and nonsense acceptance
+  (poisoned job-result keys -- surrogate/non-text -- persisted
+  verbatim; one unterminated PDF object body blew the preview
+  objects scope past its scan cap). All typed/fail-closed, no
+  check weakened: encrypted-backup paths validate shape first
+  (encodable, <=4096, type-name-only refusal, bounded path
+  echo) and verify/restore validate before any temp creation;
+  PDF names are short ASCII tokens matched literally and the
+  objects scope is cap-bounded per body; absurd dict caps
+  sanitise to None; absurd screen depth redacts and poisoned
+  result keys drop; an absurd expansion cap fails closed;
+  CSS unescape returns bounded encodable text. Note: round 30
+  (Task 480) is a parallel branch, not in this tree; the
+  harness registry unions at merge.
+
+## Wave 70 — Audit19 Mediums fix (Task 483, 2026-12-29)
+
+### Security
+- Audit19 Mediums 7/7 fixed canonical (merged at Task 485):
+  cross-instance step-up/mutation revalidation inside the act
+  transaction (auth M1/M2, incl. last-admin judged in-txn); OOXML DTD
+  scan and PDF preview made linear (data M1/M2); `search_hi`
+  short-Latin verify charged honestly (data M3); audit-log redaction
+  next shape set (platform M1); backup verify/restore bounded zip
+  count before materialisation via `_zipbound` (platform M2).
+  Audit19 Lows 18 open. Gate BLOCKED 17/24. Merge fix (Task 485):
+  write acts on a closed table API refuse typed `GharBaseError`
+  again (the new `_begin_write` checked the connection first);
+  encrypted-backup fixtures create the `.gbenc` file fuzz
+  round 31 now validates before decrypt/temp creation.
+
 ## Wave 69 — Fuzzing round 30 (Task 480, 2026-12-29)
 
 ### Fixed

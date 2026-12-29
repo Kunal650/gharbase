@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **345 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **347 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -499,7 +499,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 482 | QA engineer | Clean-clone v66 (UNCOUNTED) | wave70/task482-clean-clone/ | DONE-UNCOUNTED (v65 39/39, 19/19) | 2026-12-29 |
 | 483 | Security engineer | Audit19 Mediums fix | wave70/task483-fix/ | PASS (Audit19 Mediums 7/7) | 2026-12-29 |
 | 484 | QA engineer | Fuzzing round 31 | wave70/task484-fuzz31/ | PASS (fuzz31, 2 fixed) | 2026-12-29 |
-| 485 | Merge engineer | Merge v67 (UNCOUNTED) | wave71/task485-merge-v67/ | RUNNING | 2026-12-29 |
-| 486 | QA engineer | Clean-clone v67 (UNCOUNTED) | wave71/task486-clean-clone/ | RUNNING | 2026-12-29 |
-| 487 | Security engineer | Audit19 Lows fix | wave71/task487-lows/ | RUNNING | 2026-12-29 |
-| 488 | QA engineer | Fuzzing round 32 | wave71/task488-fuzz32/ | RUNNING | 2026-12-29 |
+| 485 | Merge engineer | Merge v67 (UNCOUNTED) | wave71/task485-merge-v67/ | DONE-UNCOUNTED (canonical v67 board 345) | 2026-12-29 |
+| 486 | QA engineer | Clean-clone v67 (UNCOUNTED) | wave71/task486-clean-clone/ | DONE-UNCOUNTED (v66 39/39, 19/19) | 2026-12-29 |
+| 487 | Security engineer | Audit19 Lows fix | wave71/task487-lows/ | PASS (Audit19 Lows 18/18) | 2026-12-29 |
+| 488 | QA engineer | Fuzzing round 32 | wave71/task488-fuzz32/ | PASS (fuzz32, 2 fixed) | 2026-12-29 |
+| 489 | Merge engineer | Merge v68 (UNCOUNTED) | wave72/task489-merge-v68/ | RUNNING | 2026-12-29 |
+| 490 | QA engineer | Clean-clone v68 (UNCOUNTED) | wave72/task490-clean-clone/ | RUNNING | 2026-12-29 |
+| 491 | Security engineer | Security audit 20 | wave72/task491-audit20/ | RUNNING | 2026-12-29 |
+| 492 | QA engineer | Fuzzing round 33 | wave72/task492-fuzz33/ | RUNNING | 2026-12-29 |

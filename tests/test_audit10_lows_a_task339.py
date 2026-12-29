@@ -537,6 +537,9 @@ class TestPlatformL6EncryptedTemp(unittest.TestCase):
         enc_dir = self.root / "backups"
         enc_dir.mkdir()
         enc = enc_dir / "missing.gbenc"
+        # Fuzz round 31: verify validates the enc path (incl.
+        # existence) before creating its temp dir.
+        enc.write_bytes(b"fake-enc")
         recorded, recording = self._record_tempdirs()
         with mock.patch.object(enc_mod.tempfile, "TemporaryDirectory",
                                recording):

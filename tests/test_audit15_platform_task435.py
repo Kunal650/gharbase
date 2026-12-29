@@ -188,6 +188,10 @@ class TestM1CanonicalEntryRefused(unittest.TestCase):
                 shutil.copyfile(archive, plain)
 
             dest = root / "restored-enc"
+            # Fuzz round 31: verify/restore validate the enc path
+            # (incl. existence) before decrypting, so the fixture
+            # file must exist for the fake decrypt to run.
+            (root / "x.gbenc").write_bytes(b"fake-enc")
             with mock.patch.object(eb, "decrypt_backup_file",
                                    fake_decrypt):
                 with self.assertRaises(TamperedBackupError):

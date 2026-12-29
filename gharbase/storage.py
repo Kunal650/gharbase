@@ -464,7 +464,15 @@ _CSS_ESCAPE_RE = re.compile(
 
 
 def _css_unescape_for_scan(value: str) -> str:
-    """Decode CSS backslash escapes for the style scan only."""
+    """Decode CSS backslash escapes for the style scan only.
+
+    Fuzz round 31 (Task 484): absurd non-text shapes crashed raw
+    in the escape regex; they unescape to empty (the judges
+    themselves already fail closed on non-text). Surrogates are
+    dropped so the scan text stays encodable."""
+    if not isinstance(value, str):
+        return ""
+    value = value.encode("utf-8", "ignore").decode("utf-8")
     def repl(match):
         if match.group(1) is not None:
             code = int(match.group(1), 16)
@@ -1878,11 +1886,59 @@ def _formula_has_active(content: str) -> bool:
 # declaration (XXE / entity expansion in downstream XML
 # tooling) nor an xi:include element; a bare DOCTYPE with no
 # subset and no SYSTEM/PUBLIC external DTD stays allowed.
-_OOXML_DTD_RE = re.compile(
-    r"<!ENTITY\b"
-    r"|<!DOCTYPE[^>\[]*\["
-    r"|<!DOCTYPE[^>\[]*\b(?:SYSTEM|PUBLIC)\b",
-    re.IGNORECASE)
+# Audit19 data-M1: the old single regex
+# ``<!DOCTYPE[^>\[]*\[`` / ``...*\b(?:SYSTEM|PUBLIC)\b``
+# rescanned to end-of-part for every repeated ``<!DOCTYPE``
+# with no ``>``/``[`` after it -- quadratic in part size
+# (202k chars ~0.5-2.5 s, 16 MiB scanned-XML cap, and the
+# shape compresses to a small upload). The walk below keeps
+# the exact same verdicts in one forward pass: each
+# DOCTYPE's preamble runs to the next ``>`` or ``[``
+# (whichever first, quotes not honoured, as before); a ``[``
+# first is an internal subset, SYSTEM/PUBLIC as a word in
+# the preamble is an external DTD. DOCTYPEs inside a
+# preamble already judged share its terminator and a subset
+# of its preamble, so they cannot change the verdict and
+# are skipped; a preamble with no terminator at all is
+# judged once over the remainder and ends the walk. Every
+# character is examined by at most one preamble scan.
+_OOXML_ENTITY_RE = re.compile(r"<!ENTITY\b", re.IGNORECASE)
+_OOXML_DOCTYPE_RE = re.compile(r"<!DOCTYPE", re.IGNORECASE)
+_OOXML_DTD_EXTERNAL_RE = re.compile(
+    r"\b(?:SYSTEM|PUBLIC)\b", re.IGNORECASE)
+
+
+def _ooxml_dtd_has_active(text: str) -> bool:
+    """DTD/ENTITY verdict for one OOXML part text (Audit17
+    data-L4, linearised Audit19 data-M1; see above)."""
+    if not isinstance(text, str):
+        return True  # fail closed, as the other scan judges
+    if _OOXML_ENTITY_RE.search(text):
+        return True
+    pos = 0
+    # Next "[" at or after the last probe, cached: probing
+    # afresh per DOCTYPE rescans to end-of-part whenever no
+    # "[" exists at all (the same quadratic in C). Probes
+    # only move forward, so their scans stay disjoint.
+    bracket = -2  # not probed yet; -1 means none remains
+    while True:
+        match = _OOXML_DOCTYPE_RE.search(text, pos)
+        if match is None:
+            return False
+        gt = text.find(">", match.end())
+        if bracket != -1 and bracket < match.end():
+            bracket = text.find("[", match.end())
+        if bracket >= 0 and (gt < 0 or bracket < gt):
+            return True  # internal subset opens first
+        end = gt if gt >= 0 else len(text)
+        # pos/endpos keep \b honest at the preamble start:
+        # "<!DOCTYPESYSTEM" has no word boundary before
+        # SYSTEM and stays allowed, exactly as the old regex.
+        if _OOXML_DTD_EXTERNAL_RE.search(text, match.end(), end):
+            return True
+        if gt < 0:
+            return False  # no terminator: remainder judged once
+        pos = gt + 1
 _OOXML_XINCLUDE_RE = re.compile(
     r"<(?:" + _XML_PREFIX + r":include\b"
     r"|include\b[^>]{0,4096}?2001/XInclude)",
@@ -1982,7 +2038,7 @@ def _ooxml_xml_has_active(text: str) -> bool:
     # Audit17 data-L4/L3: DTD/XInclude declarations anywhere in
     # the part, and the SVG handler/link tier on SVG-shaped
     # parts, before the formula/field walk below.
-    if _OOXML_DTD_RE.search(text) \
+    if _ooxml_dtd_has_active(text) \
             or _OOXML_XINCLUDE_RE.search(text):
         return True
     if _OOXML_SVG_SHAPE_RE.search(text) \
@@ -2456,7 +2512,7 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
     # Audit17 data-L4/L3: same declaration/SVG markers as the
     # XML scan -- positively identified shapes, not lenient
     # unclosed-tag noise.
-    if _OOXML_DTD_RE.search(text) \
+    if _ooxml_dtd_has_active(text) \
             or _OOXML_XINCLUDE_RE.search(text):
         return True
     if _OOXML_SVG_SHAPE_RE.search(text) \

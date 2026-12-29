@@ -62,10 +62,12 @@ import time
 import unicodedata
 import zipfile
 import zlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from . import __version__
+from ._zipbound import ZipBoundError, bounded_zip_entry_count
 
 __all__ = [
     "BackupError",
@@ -1369,6 +1371,70 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict:
     return manifest
 
 
+# Audit19 platform M2: the entry cap is judged on the raw
+# central directory BEFORE zipfile.ZipFile materialises a
+# ZipInfo per entry. The old verify built the full infolist()
+# first (a 300,000-entry archive burned ~17 s / ~174 MB before
+# the 100,000 cap refused it); _zipbound walks at most cap+1
+# fixed headers, refuses a declared count over the cap from the
+# tail record alone, and refuses lying counts fail-closed.
+# Caps above _zipbound's own bound are refused typed rather
+# than materialising unboundedly; the shipped default
+# (100,000) is unchanged.
+_MAX_ENTRY_CAP = 10 ** 7
+
+
+def _validate_backup_caps(max_entries, max_total_bytes) -> None:
+    if isinstance(max_entries, bool) \
+            or not isinstance(max_entries, int) \
+            or not 1 <= max_entries <= _MAX_ENTRY_CAP:
+        raise BackupError(
+            f"max_entries must be an int in 1..{_MAX_ENTRY_CAP}, "
+            f"got {max_entries!r}"[:160])
+    if isinstance(max_total_bytes, bool) \
+            or not isinstance(max_total_bytes, int) \
+            or max_total_bytes < 0:
+        raise BackupError(
+            f"max_total_bytes must be a non-negative int, "
+            f"got {max_total_bytes!r}"[:160])
+
+
+@contextmanager
+def _bounded_zip(zip_path: Path, max_entries: int):
+    """Open an untrusted archive only after its entry count is
+    bounded on the same open handle (no path-swap window
+    between the bound and the ZipFile constructor). Over-cap
+    and malformed/lying directories refuse typed before any
+    ZipInfo is built; the exact-count/manifest checks in
+    verify_backup then run unchanged on the bounded archive.
+    """
+    try:
+        handle = open(zip_path, "rb")
+    except OSError as exc:
+        raise TamperedBackupError(
+            f"not a valid ZIP archive: {exc}") from exc
+    with handle:
+        try:
+            bounded_zip_entry_count(handle, max_entries)
+        except ZipBoundError as exc:
+            if exc.kind == "too_many":
+                raise TamperedBackupError(
+                    f"archive has more than {max_entries} "
+                    f"entries, over the {max_entries} cap"
+                ) from None
+            raise TamperedBackupError(
+                f"not a valid ZIP archive ({exc})") from exc
+        handle.seek(0)
+        try:
+            zf = zipfile.ZipFile(handle, "r")
+        except (zipfile.BadZipFile, zipfile.LargeZipFile,
+                EOFError, OSError) as exc:
+            raise TamperedBackupError(
+                f"not a valid ZIP archive: {exc}") from exc
+        with zf:
+            yield zf
+
+
 def verify_backup(
     zip_path: str | os.PathLike,
     *,
@@ -1393,16 +1459,16 @@ def verify_backup(
     path can land live credentials where revocation -- which
     follows the manifest database entry -- never reaches.
     """
+    _validate_backup_caps(max_entries, max_total_bytes)
     zip_path = Path(zip_path)
     if not zip_path.is_file():
         raise BackupError(f"backup file does not exist: {zip_path}")
-    try:
-        zf = zipfile.ZipFile(zip_path, "r")
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError,
-            OSError) as exc:
-        raise TamperedBackupError(f"not a valid ZIP archive: {exc}") from exc
 
-    with zf:
+    # Audit19 platform M2: bounded entry count on the raw
+    # stream first; infolist() below is now capped by
+    # construction (the length check stays as belt-and-braces
+    # with the exact count).
+    with _bounded_zip(zip_path, max_entries) as zf:
         infos = zf.infolist()
         if len(infos) > max_entries:
             raise TamperedBackupError(
@@ -1892,6 +1958,7 @@ def restore_backup(
     (bytes actually restored), ignored_files, database restore path
     (or None), and verified row_counts.
     """
+    _validate_backup_caps(max_entries, max_total_bytes)
     zip_path = Path(zip_path)
     dest_dir = Path(dest_dir)
     # Audit6 L10: a symlinked dest died with raw NotADirectoryError
@@ -1930,7 +1997,11 @@ def restore_backup(
         ignored_files: list[str] = []
         restored_bytes = 0
         database = manifest.get("database") or {}
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        # Audit19 platform M2: re-bound before this second
+        # ZipFile too -- the file could have been swapped for
+        # a many-entry archive since verify_backup ran, and
+        # the constructor would materialise every entry.
+        with _bounded_zip(zip_path, max_entries) as zf:
             for entry in manifest["files"]:
                 # Task 68: old archives may carry rate.db / *.lock /
                 # sidecars. Verified above; never written. The

@@ -603,7 +603,8 @@ class ApiKeyService:
                    ttl_seconds=...,  # omitted = DEFAULT_TTL_SECONDS; None = never
                    expires_at: Optional[float] = None,
                    rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
-                   _replacing_key_id: Optional[str] = None
+                   _replacing_key_id: Optional[str] = None,
+                   actor_guard=None
                    ) -> CreatedApiKey:
         """Create a key. The raw key in the result is shown this once only.
 
@@ -629,7 +630,8 @@ class ApiKeyService:
             actor, name, scopes, owner_id=owner_id, env=env,
             ttl_seconds=ttl_seconds, expires_at=expires_at,
             rate_limit_per_minute=rate_limit_per_minute,
-            _replacing_key_id=_replacing_key_id)
+            _replacing_key_id=_replacing_key_id,
+            actor_guard=actor_guard)
 
     def _create_key(self, actor: Actor, name: str,
                     scopes: Iterable[str], *,
@@ -641,7 +643,8 @@ class ApiKeyService:
                         DEFAULT_RATE_LIMIT_PER_MINUTE),
                     _replacing_key_id: Optional[str] = None,
                     _preserve_existing_scopes: bool = False,
-                    _join_txn: bool = False
+                    _join_txn: bool = False,
+                    actor_guard=None
                     ) -> CreatedApiKey:
         # Fuzz11: absurd actor is a typed refusal, not AttributeError
         # (public create_key delegates here, so both paths are covered).
@@ -760,6 +763,16 @@ class ApiKeyService:
             if not _join_txn:
                 self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # Audit19 auth M1: the HTTP layer names the acting
+                # session (+ proved password hash for sensitive
+                # mints) via actor_guard; it rechecks that actor on
+                # THIS connection inside this BEGIN IMMEDIATE, so a
+                # mint paused after its step-up proof refuses if an
+                # eviction committed on another instance meanwhile,
+                # and an eviction arriving later waits behind this
+                # transaction and then revokes the minted key too.
+                if actor_guard is not None:
+                    actor_guard(self._conn)
                 # Audit18 auth L5: expiry was judged on a `now`
                 # taken before the lock; a create queued past its
                 # expiry must refuse here instead of minting a
@@ -1393,17 +1406,36 @@ class ApiKeyService:
                 continue
         return infos
 
-    def revoke_key(self, actor: Actor, key_id: str) -> ApiKeyInfo:
+    def revoke_key(self, actor: Actor, key_id: str,
+                   actor_guard=None) -> ApiKeyInfo:
         """Revoke instantly. Idempotent: revoking an already-revoked key
-        returns its info unchanged. Cross-owner raises NotFound."""
+        returns its info unchanged. Cross-owner raises NotFound.
+
+        Audit19 auth M1: visibility judgement + actor recheck +
+        revoke run in one BEGIN IMMEDIATE; ``actor_guard`` (HTTP
+        layer: acting session + proved hash for cross-owner
+        revokes) is judged on this connection inside it, so a
+        revoke paused after its step-up proof refuses after a
+        cross-instance eviction instead of locking a responder
+        out on stale proof."""
         with self._lock:
-            row = self._visible_row(actor, key_id)
-            if row["revoked_at"] is None:
-                self._conn.execute(
-                    "UPDATE api_keys SET revoked_at = ? WHERE id = ?",
-                    (self._now(), key_id))
+            self._conn.execute("PRAGMA busy_timeout=5000")
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if actor_guard is not None:
+                    actor_guard(self._conn)
+                row = self._visible_row(actor, key_id)
+                if row["revoked_at"] is None:
+                    self._conn.execute(
+                        "UPDATE api_keys SET revoked_at = ?"
+                        " WHERE id = ?",
+                        (self._now(), key_id))
                 self._conn.commit()
                 row = self._get_row(key_id)
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             # Audit16 auth L3: revocation already committed; a
             # poisoned-scopes row reports scopes=() instead of
             # raising after the key is dead.
@@ -1462,7 +1494,8 @@ class ApiKeyService:
                 self._emit_audit("api_key.revoked", info, actor)
         return len(infos)
 
-    def rotate_key(self, actor: Actor, key_id: str) -> CreatedApiKey:
+    def rotate_key(self, actor: Actor, key_id: str,
+                   actor_guard=None) -> CreatedApiKey:
         """Mint a replacement for a LIVE key (same owner/name/scopes)
         and revoke the old key. The new raw key is shown once.
 
@@ -1495,6 +1528,12 @@ class ApiKeyService:
             self._conn.execute("PRAGMA busy_timeout=5000")
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # Audit19 auth M1: actor recheck inside the claim+
+                # mint transaction (see create_key) -- rotation on
+                # stale step-up proof mints nothing after a
+                # cross-instance eviction.
+                if actor_guard is not None:
+                    actor_guard(self._conn)
                 old = self._row_to_info(
                     self._visible_row(actor, key_id))
                 now = self._now()

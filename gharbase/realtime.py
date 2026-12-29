@@ -181,6 +181,12 @@ def _payload_expansion_exceeds(value: Any, cap: int) -> bool:
     the encoded byte length, so no within-cap payload is newly
     refused, and an over-cap expansion refuses before dumps.
     Cycles charge a node per lap and trip the cap."""
+    # Fuzz round 31 (Task 484): an absurd cap (None/str/list/
+    # NaN/bool/negative) crashed raw in the charge comparison;
+    # it fails closed -- the payload is judged over-cap.
+    if isinstance(cap, bool) or not isinstance(cap, int) \
+            or cap < 0:
+        return True
     stack = [value]
     charge = 0
     while stack:

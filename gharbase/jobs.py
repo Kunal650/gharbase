@@ -563,6 +563,10 @@ _LONG_TOKEN_RE = re.compile(
 
 
 def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
+    # Fuzz round 31 (Task 484): absurd non-text shapes crashed
+    # raw in the regex subs; they scrub to the redaction marker.
+    if not isinstance(value, str):
+        return _RESULT_REDACTED
     out = value
     for pattern, replacement in _RESULT_STRING_PATTERNS:
         out = pattern.sub(replacement, out)
@@ -575,12 +579,23 @@ def _screen_job_result(value, _depth: int = 0):
     """Copy of a handler result safe to persist (L4). Bounded:
     the caller already size-estimates the result; depth past 32
     redacts rather than recursing on a hostile structure."""
-    if _depth > 32:
+    # Fuzz round 31: an absurd depth (None/str/NaN/bool/negative/
+    # huge) crashed raw or disabled the depth bound; it redacts.
+    if isinstance(_depth, bool) or not isinstance(_depth, int) \
+            or not 0 <= _depth <= 32:
         return _RESULT_REDACTED
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
-            if isinstance(key, str) and _is_credential_payload_key(key):
+            # Poisoned keys (surrogate / non-text) never persist
+            # verbatim; only bounded encodable text keys survive.
+            if not isinstance(key, str) or len(key) > 256:
+                continue
+            try:
+                key.encode("utf-8")
+            except UnicodeEncodeError:
+                continue
+            if _is_credential_payload_key(key):
                 out[key] = _RESULT_REDACTED
             else:
                 out[key] = _screen_job_result(item, _depth + 1)

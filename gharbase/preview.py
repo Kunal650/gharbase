@@ -336,29 +336,128 @@ def _pdf_literal(raw: bytes) -> Optional[str]:
 # title/author and the /Root -> /Pages chain for the count
 # when they resolve inside the scan window, and a declared
 # count that could not be verified is labelled as such.
-_PDF_STREAM_RE = re.compile(
-    # Optional stream dictionary (one nesting level) goes too:
-    # its /Title is stream metadata, not document info.
-    rb"(?:<<(?:[^<>]|<<[^>]*>>){0,8192}>>\s*)?"
-    rb"(?<![A-Za-z])stream(?:\r\n|\n|\r|[ \t]).*?"
-    rb"(?:endstream|$)",
-    re.DOTALL)
+# Audit19 data-M2: the old stream-strip regex
+# ``(?:<<(?:[^<>]|<<[^>]*>>){0,8192}>>\s*)?stream...endstream``
+# backtracked over dict soup (``<<`` x n + ``stream``):
+# superlinear inside the 512 KiB window (n=64000 did not
+# finish in 30 s). The walk below is one forward pass:
+# ``<<``/``>>`` tokens maintain a dict stack, a ``stream``
+# keyword (same boundaries as before: no letter before, an
+# EOL/space/tab after) strips through the next
+# ``endstream`` (or end of window), and a completed dict
+# separated from the keyword by whitespace only is stripped
+# with it -- its /Title is stream metadata, not document
+# info. Balanced dicts of any nesting are stripped, where
+# the regex only handled one nesting level / 8192 units:
+# strictly more stripping, never less, so no stream fact
+# can leak into preview metadata that did not before.
+# Token search, endstream search and whitespace gaps all
+# move forward only; total work is linear in the window
+# (the stack holds at most one entry per ``<<`` token).
+_PDF_TOKEN_RE = re.compile(
+    rb"<<|>>|(?<![A-Za-z])stream(?=[\r\n \t])")
 _PDF_REF_VALUE_RE = rb"\s+(\d{1,10})\s+(\d{1,5})\s+R(?![A-Za-z0-9])"
+
+
+def _pdf_strip_streams(data: bytes) -> bytes:
+    """Stream-stripped copy of the scan window (see above)."""
+    if not isinstance(data, (bytes, bytearray)):
+        return b""  # fail closed: no facts from absurd input
+    data = bytes(data)
+    parts = []
+    segment = 0        # start of the not-yet-copied span
+    pos = 0            # token search position (forward only)
+    stack: list[int] = []      # unmatched ``<<`` starts
+    last_dict = None   # (start, end) of last completed dict
+    while True:
+        match = _PDF_TOKEN_RE.search(data, pos)
+        if match is None:
+            break
+        pos = match.end()
+        if data[match.start()] == 0x3C:  # "<": a "<<" token
+            stack.append(match.start())
+            continue
+        if data[match.start()] == 0x3E:  # ">": a ">>" token
+            if stack:
+                last_dict = (stack.pop(), match.end())
+            continue
+        # ``stream`` keyword: strip keyword..endstream, plus
+        # the immediately preceding dict when only whitespace
+        # separates it from the keyword (gaps are disjoint
+        # across streams, so checking them stays linear).
+        strip_start = match.start()
+        if last_dict is not None and not data[
+                last_dict[1]:match.start()].strip(
+                    b" \t\n\r\x0b\x0c"):
+            strip_start = last_dict[0]
+        if stack and data.find(
+                b"endobj", stack[0], match.start()) < 0:
+            # Stream inside a still-open dict (dict soup, or
+            # a ``<<`` inside a stream-dict string that ate
+            # the closing ``>>``): the open dict is stream
+            # metadata, strip from its start, fail-closed.
+            # An ``endobj`` in between means the unmatched
+            # ``<<`` belongs to an earlier object (e.g. in a
+            # title string); that object's facts stay. The
+            # searched span is disjoint per stream, so this
+            # stays linear.
+            strip_start = min(strip_start, stack[0])
+        end = data.find(b"endstream", match.end())
+        strip_end = end + len(b"endstream") if end >= 0 \
+            else len(data)
+        parts.append(data[segment:strip_start])
+        parts.append(b" ")
+        segment = pos = strip_end
+        stack.clear()
+        last_dict = None
+    parts.append(data[segment:])
+    return b"".join(parts)
+
+
+def _pdf_name(value):
+    """Fuzz round 31 (Task 484): a PDF name/number token is short
+    ASCII bytes; anything else (None/int/str/list, regex-shaped
+    b".*", 100k digits) is not a name -- helpers judge it absent
+    instead of crashing raw or compiling it as a pattern."""
+    if not isinstance(value, (bytes, bytearray)) \
+            or not 1 <= len(value) <= 32 \
+            or not all(33 <= b <= 126 and b not in b"/()<>[]{}/%"
+                       for b in bytes(value)):
+        return None
+    return bytes(value)
+
+
+def _pdf_data(value):
+    if not isinstance(value, (bytes, bytearray)):
+        return None
+    return bytes(value)
 
 
 def _pdf_object_body(data: bytes, num: bytes, gen: bytes):
     """Body of indirect object ``num gen`` in the scan window
     (bounded), or None. Last definition wins (incremental
-    updates append revised objects)."""
-    found = None
+    updates append revised objects).
+
+    Audit19 data-M2: the old loop ran a 64 KiB ``endobj``
+    search and a body slice for *every* definition, so
+    ``1 0 obj x`` x n with no ``endobj`` was quadratic.
+    Only the last definition is ever returned, so keep only
+    its end position during the scan and search/slice once.
+    """
+    data, num, gen = _pdf_data(data), _pdf_name(num), _pdf_name(gen)
+    if data is None or num is None or gen is None \
+            or not num.isdigit() or not gen.isdigit():
+        return None
     pattern = re.compile(
-        rb"(?:^|[^\d])" + num + rb"\s+" + gen + rb"\s+obj\b")
+        rb"(?:^|[^\d])" + re.escape(num) + rb"\s+"
+        + re.escape(gen) + rb"\s+obj\b")
+    last_end = None
     for match in pattern.finditer(data):
-        end = data.find(b"endobj", match.end(),
-                        match.end() + 65536)
-        found = data[match.end():end if end >= 0
-                     else match.end() + 65536]
-    return found
+        last_end = match.end()
+    if last_end is None:
+        return None
+    end = data.find(b"endobj", last_end, last_end + 65536)
+    return data[last_end:end if end >= 0 else last_end + 65536]
 
 
 def _pdf_objects_scope(data: bytes) -> bytes:
@@ -367,6 +466,9 @@ def _pdf_objects_scope(data: bytes) -> bytes:
     searches run here, not over the whole window: a /Count
     planted in a bare dict outside any object is not the
     page tree (Audit17 data-L10)."""
+    data = _pdf_data(data)
+    if data is None:
+        return b""
     parts = []
     total = 0
     pos = 0
@@ -376,6 +478,11 @@ def _pdf_objects_scope(data: bytes) -> bytes:
             continue  # inside the previous body
         end = data.find(b"endobj", match.end())
         body = data[match.end():end if end >= 0 else len(data)]
+        # Fuzz round 31: one unterminated body must not blow the
+        # scope past the scan cap on its own.
+        room = PDF_SCAN_CAP + 1024 - total
+        if len(body) > room:
+            body = body[:max(room, 0)]
         parts.append(body)
         total += len(body)
         pos = (end + 6) if end >= 0 else len(data)
@@ -386,15 +493,22 @@ def _pdf_objects_scope(data: bytes) -> bytes:
 
 def _pdf_trailer_ref(data: bytes, key: bytes):
     """(num, gen) of the last /key reference (trailer wins)."""
-    refs = re.findall(rb"/" + key + _PDF_REF_VALUE_RE, data)
+    data, key = _pdf_data(data), _pdf_name(key)
+    if data is None or key is None:
+        return None
+    refs = re.findall(rb"/" + re.escape(key) + _PDF_REF_VALUE_RE, data)
     return refs[-1] if refs else None
 
 
 def _pdf_info_string(data: bytes, key: bytes):
     """Title/Author value: literal or hex string (Audit17
     data-L10: <FEFF...> UTF-16BE hex was not parsed at all)."""
+    data, key = _pdf_data(data), _pdf_name(key)
+    if data is None or key is None:
+        return None
     found = re.search(
-        rb"/" + key + rb"\s*(?:\(((?:\\.|[^()\\]){0,400})\)"
+        rb"/" + re.escape(key)
+        + rb"\s*(?:\(((?:\\.|[^()\\]){0,400})\)"
         rb"|<([0-9A-Fa-f\s]{0,800})>)", data)
     if not found:
         return None
@@ -459,7 +573,7 @@ def _pdf_preview_read(handle: BinaryIO, size: int) -> dict:
         data = bytes(head_part) + b"\n" + bytes(tail_part)
     if not isinstance(data, (bytes, bytearray)):
         raise ValueError("pdf preview input sahi nahi hai")
-    data = _PDF_STREAM_RE.sub(b" ", bytes(data))
+    data = _pdf_strip_streams(bytes(data))
     objects = _pdf_objects_scope(data)
     page_objects = len(_PDF_PAGE_RE.findall(objects))
     declared = None
