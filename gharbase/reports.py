@@ -577,7 +577,8 @@ def _report_stamp(base: str) -> str:
     Generated stamps (%Y%m%dT%H%M%S.%fZ) sort lexicographically."""
     # Fuzz round 17: a non-text base leaked AttributeError and any
     # 4-part name yielded a stamp; only the generated shape counts.
-    if not isinstance(base, str) or len(base) > 128:
+    # Fuzz round 34: evil str subclass __len__ raised raw.
+    if type(base) is not str or len(base) > 128:
         return ""
     parts = base.split("-", 3)
     if len(parts) != 4:
@@ -597,7 +598,8 @@ def _report_future_dated(base: str, mtime: float) -> bool:
         return True
     # Fuzz round 17: an absurd mtime crashed the comparison; an
     # unprovable mtime sinks like a future-dated plant.
-    if isinstance(mtime, bool) or not isinstance(mtime, (int, float)) \
+    # Fuzz round 34: evil int/float subclass comparisons raised.
+    if type(mtime) not in (int, float) \
             or mtime != mtime or mtime in (float("inf"), float("-inf")):
         return True
     return mtime > horizon.timestamp()
@@ -715,9 +717,10 @@ def _clean_int(value, *, cap: int = 10 ** 12) -> int | None:
 def _clean_str(value, *, cap: int = 64) -> str | None:
     if value is None:
         return None
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+    if type(cap) is not int or cap < 0:
         return None
-    if not isinstance(value, str) or len(value) > cap \
+    # Fuzz round 34: evil str subclass __len__/__iter__ raised.
+    if type(value) is not str or len(value) > cap \
             or any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F
                    or 0xD800 <= ord(c) <= 0xDFFF for c in value):
         return None  # fuzz round 17: surrogate/control stored text
@@ -732,129 +735,134 @@ def validate_report(data) -> dict | None:
     ``text_hi`` is regenerated from the cleaned counts, never taken
     from disk. A legit build_report() dict round-trips unchanged.
     Returns None when the core shape is not a summary report."""
-    if not isinstance(data, dict) or data.get("kind") != "summary" \
-            or data.get("cadence") not in CADENCES:
-        return None
-    generated = _clean_str(data.get("generated_at"))
-    period_start = _clean_str(data.get("period_start"))
-    if not generated or not period_start:
-        return None
-    raw_tables = data.get("tables")
-    if not isinstance(raw_tables, list) \
-            or len(raw_tables) > MAX_TABLES_IN_REPORT:
-        return None
-    tables = []
-    for entry in raw_tables:
-        if not isinstance(entry, dict):
+    try:
+        # Fuzz round 34: evil dict/list/str subclasses raised raw
+        # from get/__iter__/__len__; a poisoned report is None.
+        if not isinstance(data, dict) or data.get("kind") != "summary" \
+                or data.get("cadence") not in CADENCES:
             return None
-        name = entry.get("name")
-        counts = [_clean_int(entry.get(k)) for k in
-                  ("total_rows", "new_rows", "updated_rows")]
-        if not isinstance(name, str) or not IDENTIFIER_RE.match(name) \
-                or name.startswith(("gb_", "sqlite_")) \
-                or any(c is None for c in counts):
+        generated = _clean_str(data.get("generated_at"))
+        period_start = _clean_str(data.get("period_start"))
+        if not generated or not period_start:
             return None
-        tables.append({"name": name, "total_rows": counts[0],
-                       "new_rows": counts[1],
-                       "updated_rows": counts[2]})
-    def _counts(raw, keys):
-        if not isinstance(raw, dict):
+        raw_tables = data.get("tables")
+        if not isinstance(raw_tables, list) \
+                or len(raw_tables) > MAX_TABLES_IN_REPORT:
             return None
-        out = {k: _clean_int(raw.get(k)) for k in keys}
-        return None if any(v is None for v in out.values()) else out
-    totals = _counts(data.get("totals"),
-                     ("tables", "rows", "new_rows", "updated_rows"))
-    users = _counts(data.get("users"),
-                    ("total", "active", "admins", "new_in_period"))
-    files = _counts(data.get("files"),
-                    ("total", "total_bytes", "new_in_period"))
-    jobs = _counts(data.get("jobs"),
-                   ("queued", "running", "done", "dead"))
-    skipped = _clean_int(data.get("tables_skipped"))
-    if None in (totals, users, files, jobs) or skipped is None:
-        return None
-    raw_backup = data.get("backup")
-    if not isinstance(raw_backup, dict):
-        return None
-    age = raw_backup.get("last_backup_age_hours")
-    if age is not None and (isinstance(age, bool)
-                            or not isinstance(age, (int, float))
-                            or not (0 <= age <= 10 ** 7)):
-        return None
-    size = raw_backup.get("last_backup_size_bytes")
-    if size is not None:
-        size = _clean_int(size)
-        if size is None:
+        tables = []
+        for entry in raw_tables:
+            if not isinstance(entry, dict):
+                return None
+            name = entry.get("name")
+            counts = [_clean_int(entry.get(k)) for k in
+                      ("total_rows", "new_rows", "updated_rows")]
+            if not isinstance(name, str) or not IDENTIFIER_RE.match(name) \
+                    or name.startswith(("gb_", "sqlite_")) \
+                    or any(c is None for c in counts):
+                return None
+            tables.append({"name": name, "total_rows": counts[0],
+                           "new_rows": counts[1],
+                           "updated_rows": counts[2]})
+        def _counts(raw, keys):
+            if not isinstance(raw, dict):
+                return None
+            out = {k: _clean_int(raw.get(k)) for k in keys}
+            return None if any(v is None for v in out.values()) else out
+        totals = _counts(data.get("totals"),
+                         ("tables", "rows", "new_rows", "updated_rows"))
+        users = _counts(data.get("users"),
+                        ("total", "active", "admins", "new_in_period"))
+        files = _counts(data.get("files"),
+                        ("total", "total_bytes", "new_in_period"))
+        jobs = _counts(data.get("jobs"),
+                       ("queued", "running", "done", "dead"))
+        skipped = _clean_int(data.get("tables_skipped"))
+        if None in (totals, users, files, jobs) or skipped is None:
             return None
-    scheduled = _clean_int(raw_backup.get("scheduled_count"))
-    failures = _clean_int(raw_backup.get("recent_failures"))
-    if scheduled is None or failures is None:
-        return None
-    # Audit6 L6: timestamp strings must really be ISO timestamps
-    # (arbitrary planted strings were regenerated into text_hi),
-    # cadence must be a known value, and totals must agree with
-    # the parts -- a planted report cannot invent counts.
-    def _iso(value):
-        if not isinstance(value, str):
+        raw_backup = data.get("backup")
+        if not isinstance(raw_backup, dict):
             return None
-        try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
+        age = raw_backup.get("last_backup_age_hours")
+        if age is not None and (isinstance(age, bool)
+                                or not isinstance(age, (int, float))
+                                or not (0 <= age <= 10 ** 7)):
             return None
-        return parsed if parsed.tzinfo is not None else None
-    generated_dt, period_dt = _iso(generated), _iso(period_start)
-    if generated_dt is None or period_dt is None \
-            or period_dt > generated_dt:
-        return None
-    next_run = raw_backup.get("next_run")
-    if next_run is not None and _iso(next_run) is None:
-        return None
-    schedule_cadence = raw_backup.get("schedule_cadence")
-    if schedule_cadence is not None \
-            and schedule_cadence not in CADENCES:
-        return None
-    if totals["tables"] != len(tables) \
-            or totals["rows"] != sum(t["total_rows"] for t in tables) \
-            or totals["new_rows"] != sum(t["new_rows"] for t in tables) \
-            or totals["updated_rows"] != sum(
-                t["updated_rows"] for t in tables):
-        return None
-    if any(t["new_rows"] + t["updated_rows"] > t["total_rows"]
-           for t in tables):
-        return None
-    if users["active"] > users["total"] \
-            or users["admins"] > users["active"] \
-            or users["new_in_period"] > users["total"] \
-            or files["new_in_period"] > files["total"]:
-        return None
-    report = {
-        "kind": "summary",
-        "cadence": data["cadence"],
-        "generated_at": generated,
-        "period_start": period_start,
-        "period_hours": PERIOD_HOURS[data["cadence"]],
-        "tables": tables,
-        "tables_skipped": skipped,
-        "totals": totals,
-        "users": users,
-        "files": files,
-        "jobs": jobs,
-        "backup": {
-            "schedule_enabled":
-                bool(raw_backup.get("schedule_enabled")),
-            "schedule_cadence": schedule_cadence,
-            "next_run": next_run,
-            "scheduled_count": scheduled,
-            "last_backup_age_hours": age,
-            "last_backup_size_bytes": size,
-            "recent_failures": failures,
-        },
-        "aggregates_only": True,
-    }
-    report["text_hi"] = render_report_hi(report)
-    return report
+        size = raw_backup.get("last_backup_size_bytes")
+        if size is not None:
+            size = _clean_int(size)
+            if size is None:
+                return None
+        scheduled = _clean_int(raw_backup.get("scheduled_count"))
+        failures = _clean_int(raw_backup.get("recent_failures"))
+        if scheduled is None or failures is None:
+            return None
+        # Audit6 L6: timestamp strings must really be ISO timestamps
+        # (arbitrary planted strings were regenerated into text_hi),
+        # cadence must be a known value, and totals must agree with
+        # the parts -- a planted report cannot invent counts.
+        def _iso(value):
+            if not isinstance(value, str):
+                return None
+            try:
+                parsed = datetime.fromisoformat(value)
+            except ValueError:
+                return None
+            return parsed if parsed.tzinfo is not None else None
+        generated_dt, period_dt = _iso(generated), _iso(period_start)
+        if generated_dt is None or period_dt is None \
+                or period_dt > generated_dt:
+            return None
+        next_run = raw_backup.get("next_run")
+        if next_run is not None and _iso(next_run) is None:
+            return None
+        schedule_cadence = raw_backup.get("schedule_cadence")
+        if schedule_cadence is not None \
+                and schedule_cadence not in CADENCES:
+            return None
+        if totals["tables"] != len(tables) \
+                or totals["rows"] != sum(t["total_rows"] for t in tables) \
+                or totals["new_rows"] != sum(t["new_rows"] for t in tables) \
+                or totals["updated_rows"] != sum(
+                    t["updated_rows"] for t in tables):
+            return None
+        if any(t["new_rows"] + t["updated_rows"] > t["total_rows"]
+               for t in tables):
+            return None
+        if users["active"] > users["total"] \
+                or users["admins"] > users["active"] \
+                or users["new_in_period"] > users["total"] \
+                or files["new_in_period"] > files["total"]:
+            return None
+        report = {
+            "kind": "summary",
+            "cadence": data["cadence"],
+            "generated_at": generated,
+            "period_start": period_start,
+            "period_hours": PERIOD_HOURS[data["cadence"]],
+            "tables": tables,
+            "tables_skipped": skipped,
+            "totals": totals,
+            "users": users,
+            "files": files,
+            "jobs": jobs,
+            "backup": {
+                "schedule_enabled":
+                    bool(raw_backup.get("schedule_enabled")),
+                "schedule_cadence": schedule_cadence,
+                "next_run": next_run,
+                "scheduled_count": scheduled,
+                "last_backup_age_hours": age,
+                "last_backup_size_bytes": size,
+                "recent_failures": failures,
+            },
+            "aggregates_only": True,
+        }
+        report["text_hi"] = render_report_hi(report)
+        return report
 
 
+    except Exception:
+        return None
 def read_report(reports_dir: Path, filename: str) -> dict | None:
     """Jailed read: strict own-pattern name, resolved parent must be
     the reports dir itself. Returns the schema-rebuilt report dict

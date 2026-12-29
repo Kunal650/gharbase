@@ -101,10 +101,11 @@ class OtpRateLimited(EmailError):
 
 def _clean_header(value: str, what: str, max_len: int) -> str:
     # Fuzz round 15: absurd cap shapes refuse typed, never TypeError.
-    if not isinstance(max_len, int) or isinstance(max_len, bool) \
+    if type(max_len) is not int \
             or not 1 <= max_len <= 10000:
         raise EmailError(f"{what} sahi nahi hai.")
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
+        # Fuzz round 34: evil str subclass rendered verbatim.
         raise EmailError(f"{what} khaali hai.")
     value = value.strip()
     # Fuzz round 5: other C0/C1/DEL controls in a header value
@@ -255,7 +256,7 @@ def render_template(name: str, *, app: str = "GharBase",
     # Fuzz round 12 (Task 407): absurd code/minutes rendered raw --
     # a lone surrogate crashed utf-8 encode, CR/LF forged body lines,
     # None/NaN/huge minutes printed nonsense expiry text.
-    if not isinstance(code, str) or len(code) > 64 or any(
+    if type(code) is not str or len(code) > 64 or any(
             ord(c) < 32 or 127 <= ord(c) <= 159
             or 0xD800 <= ord(c) <= 0xDFFF for c in code):
         raise EmailError("Code sahi nahi hai.")

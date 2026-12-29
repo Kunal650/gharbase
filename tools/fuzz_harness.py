@@ -29,7 +29,8 @@ round 29 Wave 68 Task 476;
 round 30 Wave 69 Task 480;
 round 31 Wave 70 Task 484;
 round 32 Wave 71 Task 488;
-round 33 Wave 72 Task 492)
+round 33 Wave 72 Task 492;
+round 34 Wave 73 Task 496)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -905,6 +906,12 @@ SEEDS: dict[str, list[bytes]] = {
     "sdk_cookie_bounded_lines_absurd": [b"ok", b"absurd-cap", b"evil", b""],
     "task_ledger_absurd_entries_path": [b"ok", b"evil-dict", b"absurd-path", b""],
     "identity_config_evil_text": [b"ok", b"evil-str", b"absurd", b""],
+    "scheduler_reports_stamp_evil": [b"ok", b"evil", b"absurd", b""],
+    "webhook_retry_secret_evil": [b"ok", b"evil", b"absurd", b""],
+    "csv_export_evil_iterable": [b"ok", b"evil", b"hidden", b""],
+    "totp_preview_evil_text": [b"ok", b"evil", b"absurd", b""],
+    "hindi_search_evil_text": [b"kitab", b"evil", b"absurd", b""],
+    "email_auth_evil_text": [b"ok", b"evil", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -8315,6 +8322,238 @@ def _target_app_etag_shown_evil_str(data: bytes) -> str:
         raise Crash(f"shown unbounded: {len(shown)} chars")
     return "app-etag-shown-ok"
 
+def _evil_classes():
+    class EvilStr(str):
+        def __len__(self):
+            raise RuntimeError("evil len")
+        def __iter__(self):
+            raise RuntimeError("evil iter")
+        def __repr__(self):
+            raise RuntimeError("evil repr")
+    class EvilList(list):
+        def __len__(self):
+            raise RuntimeError("evil len")
+        def __iter__(self):
+            raise RuntimeError("evil iter")
+    class EvilDict(dict):
+        def get(self, *args):
+            raise RuntimeError("evil get")
+        def __iter__(self):
+            raise RuntimeError("evil iter")
+        def __contains__(self, key):
+            raise RuntimeError("evil contains")
+    class EvilInt(int):
+        def __gt__(self, other):
+            raise RuntimeError("evil gt")
+        def __lt__(self, other):
+            raise RuntimeError("evil lt")
+    return EvilStr, EvilList, EvilDict, EvilInt
+
+
+def _target_scheduler_reports_stamp_evil(data: bytes) -> str:
+    from datetime import datetime, timezone
+    from gharbase.reports import (_clean_str, _report_future_dated,
+                                  _report_stamp, validate_report)
+    from gharbase.scheduler import _parse_stored
+    frame = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    if _parse_stored("2026-01-01T00:00:00+00:00", frame) is None:
+        raise Crash("legit stored time broken")
+    base = "gharbase-report-daily-20260101T000000.000000Z"
+    if _report_stamp(base) != "20260101T000000.000000Z":
+        raise Crash("legit report stamp broken")
+    if _clean_str("2026-01-01") != "2026-01-01":
+        raise Crash("legit clean str broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd = [EvilStr("2026-01-01"), EvilStr(base), "x" * 100000,
+              "\ud800", None, 123, [], {}]
+    value = _pick(data, absurd, 0)
+    if _parse_stored(value, frame) is not None:
+        raise Crash("absurd stored time armed")
+    if _report_stamp(value):
+        raise Crash("absurd report stamp accepted")
+    if _clean_str(value) is not None:
+        raise Crash("absurd clean str accepted")
+    if validate_report(_pick(data, [EvilDict(), EvilList(),
+                                    {"kind": EvilStr("summary")}], 1)) is not None:
+        raise Crash("absurd report validated")
+    if _report_future_dated(base, EvilInt(0)) is not True:
+        raise Crash("evil mtime not sunk as future-dated")
+    return "scheduler-reports-stamp-ok"
+
+
+def _target_webhook_retry_secret_evil(data: bytes) -> str:
+    from gharbase.webhooks import (_clean_str, _hidden_field_set,
+                                   _parse_retry_after,
+                                   _secret_bytes_from_display,
+                                   _secret_display)
+    if _parse_retry_after("30", 0) != 30.0:
+        raise Crash("legit retry-after broken")
+    if _hidden_field_set(["secret_col"]) != {"secret_col"}:
+        raise Crash("legit hidden set broken")
+    display = _secret_display(b"x" * 32)
+    if _secret_bytes_from_display(display) != b"x" * 32:
+        raise Crash("legit secret display broken")
+    if _clean_str("kitab") != "kitab":
+        raise Crash("legit clean str broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd = [EvilStr("30"), EvilStr(display), "x" * 100000,
+              "\ud800", None, [], {}]
+    value = _pick(data, absurd, 0)
+    if _parse_retry_after(value, 0) is not None:
+        raise Crash("absurd retry-after accepted")
+    if _parse_retry_after(EvilInt(5), 0) is not None:
+        raise Crash("evil retry-after int accepted")
+    if _hidden_field_set(_pick(data, [EvilList(["a"]),
+                                      [EvilStr("a")]], 1)) != {"*"}:
+        raise Crash("evil hidden set not fail-closed")
+    if _secret_bytes_from_display(value) is not None:
+        raise Crash("absurd secret display accepted")
+    cleaned = _clean_str(EvilStr("kitab"))
+    if cleaned != "":
+        raise Crash("evil clean str not emptied")
+    return "webhook-retry-secret-ok"
+
+
+def _target_csv_export_evil_iterable(data: bytes) -> str:
+    from gharbase.csv_export import export_columns, render_csv
+    cols = export_columns([{"name": "title"}], is_admin=False)
+    if cols != ["id", "title", "created_at", "updated_at"]:
+        raise Crash("legit export columns broken")
+    if export_columns([{"name": "secret", "hidden": True}],
+                      is_admin=False) != ["id", "created_at",
+                                          "updated_at"]:
+        raise Crash("hidden column leaked to member header")
+    out = render_csv(["title"], [{"title": "kitab"}])
+    if b"kitab" not in out["body"]:
+        raise Crash("legit csv render broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd_cols = [EvilList([{"name": "a"}]),
+                   [{"name": EvilStr("a")}],
+                   [{"name": "a", "hidden": EvilList([1])}],
+                   [{"name": "a", "hidden": EvilStr("x")}],
+                   EvilDict(), None, "x" * 100000]
+    value = _pick(data, absurd_cols, 0)
+    try:
+        names = export_columns(value, is_admin=False)
+    except ValueError as exc:
+        _bounded_error(exc)
+    else:
+        if "a" in names and isinstance(value, list) and value \
+                and isinstance(value[0], dict) \
+                and "hidden" in value[0]:
+            raise Crash("evil hidden flag leaked column")
+    for columns, rows in ((EvilList(["a"]), []),
+                          (["a"], EvilList([{"a": 1}])),
+                          ([EvilStr("a")], []),
+                          (["a"], [EvilDict(a=1)]),
+                          (["a"], [{"a": EvilStr("=cmd")}])):
+        try:
+            rendered = render_csv(columns, rows)
+        except ValueError as exc:
+            _bounded_error(exc)
+        else:
+            rendered["body"].decode("utf-8")
+            if b"=cmd" in rendered["body"] and \
+                    b"'=cmd" not in rendered["body"]:
+                raise Crash("evil formula cell exported raw")
+    return "csv-export-evil-ok"
+
+
+def _target_totp_preview_evil_text(data: bytes) -> str:
+    from gharbase.preview import _safe_text
+    from gharbase.totp import decode_secret_b32, generate_secret_b32
+    secret = generate_secret_b32()
+    if len(decode_secret_b32(secret)) < 10:
+        raise Crash("legit totp secret broken")
+    if _safe_text("kitab") != "kitab":
+        raise Crash("legit safe text broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd = [EvilStr(secret), "x" * 100000, "\ud800", None,
+              123, [], {}]
+    value = _pick(data, absurd, 0)
+    try:
+        decode_secret_b32(value)
+        raise Crash("absurd totp secret accepted")
+    except ValueError as exc:
+        _bounded_error(exc)
+    if _safe_text(EvilStr("kitab")) != "":
+        raise Crash("evil safe text not emptied")
+    if len(_safe_text("x" * 100000)) > 512:
+        raise Crash("safe text unbounded")
+    return "totp-preview-evil-ok"
+
+
+def _target_hindi_search_evil_text(data: bytes) -> str:
+    from gharbase.hindi_search import (contains_word_boundary,
+                                       expand_term, fold_text,
+                                       is_short_latin_needle)
+    if fold_text("Kitab") != "kitab":
+        raise Crash("legit fold broken")
+    if "kitab" not in expand_term("kitab"):
+        raise Crash("legit expand broken")
+    if contains_word_boundary("kitab hai", "kitab") != 1:
+        raise Crash("legit word boundary broken")
+    if is_short_latin_needle("bus") is not True:
+        raise Crash("legit short needle broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd = [EvilStr("kitab"), "x" * 100000, "\ud800", None,
+              123, [], {}]
+    value = _pick(data, absurd, 0)
+    if fold_text(value) not in (None, ""):
+        # A huge plain string folds to itself by design (SQL UDF);
+        # evil/absurd shapes must fold to NULL/empty.
+        if not ((type(value) is str and len(value) > 2000)
+                or type(value) is int):
+            raise Crash("absurd fold accepted")
+    try:
+        needles = expand_term(value)
+    except ValueError as exc:
+        _bounded_error(exc)
+    else:
+        if needles:
+            raise Crash("absurd term expanded")
+    if contains_word_boundary("kitab hai", EvilStr("kitab")) != 0:
+        raise Crash("evil needle matched")
+    if contains_word_boundary(EvilStr("kitab hai"), "kitab") != 0:
+        raise Crash("evil text matched")
+    if is_short_latin_needle(EvilStr("bus")) is not False:
+        raise Crash("evil short needle accepted")
+    return "hindi-search-evil-ok"
+
+
+def _target_email_auth_evil_text(data: bytes) -> str:
+    from gharbase.auth import check_password_policy
+    from gharbase.email_otp import EmailError, render_template
+    subject, body = render_template("otp", code="123456")
+    if "123456" not in body:
+        raise Crash("legit template broken")
+    if check_password_policy("Kitab-Chai-2026!Strong",
+                             "kunal@example.com"):
+        raise Crash("legit password policy broken")
+    EvilStr, EvilList, EvilDict, EvilInt = _evil_classes()
+    absurd = [EvilStr("123456"), "x" * 100000, "\ud800x", None,
+              123, [], {}]
+    value = _pick(data, absurd, 0)
+    try:
+        render_template("otp", code=value)
+        raise Crash("absurd template code accepted")
+    except EmailError as exc:
+        _bounded_error(exc)
+    try:
+        render_template("otp", app=EvilStr("GharBase"),
+                        code="123456")
+        raise Crash("evil template app accepted")
+    except EmailError as exc:
+        _bounded_error(exc)
+    problems = check_password_policy(
+        "Kitab-Chai-2026!Strong", EvilStr("kunal@example.com"))
+    if problems:
+        raise Crash("evil email poisoned password policy")
+    problems = check_password_policy(EvilStr("Kitab-Chai-2026!x"))
+    if not problems:
+        raise Crash("evil password accepted")
+    return "email-auth-evil-ok"
+
 
 def _target_app_header_query_evil_text(data: bytes) -> str:
     import base64 as _b64
@@ -9317,6 +9556,24 @@ def _build_targets(names):
     if "identity_config_evil_text" in names:
         targets["identity_config_evil_text"] = (
             _target_identity_config_evil_text, ())
+    if "scheduler_reports_stamp_evil" in names:
+        targets["scheduler_reports_stamp_evil"] = (
+            _target_scheduler_reports_stamp_evil, ())
+    if "webhook_retry_secret_evil" in names:
+        targets["webhook_retry_secret_evil"] = (
+            _target_webhook_retry_secret_evil, ())
+    if "csv_export_evil_iterable" in names:
+        targets["csv_export_evil_iterable"] = (
+            _target_csv_export_evil_iterable, ())
+    if "totp_preview_evil_text" in names:
+        targets["totp_preview_evil_text"] = (
+            _target_totp_preview_evil_text, ())
+    if "hindi_search_evil_text" in names:
+        targets["hindi_search_evil_text"] = (
+            _target_hindi_search_evil_text, ())
+    if "email_auth_evil_text" in names:
+        targets["email_auth_evil_text"] = (
+            _target_email_auth_evil_text, ())
     return targets, closers
 
 

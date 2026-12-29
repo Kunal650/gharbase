@@ -541,16 +541,27 @@ class M3RotateTest(Audit18AuthBase):
 
     def test_m3_mint_failure_rolls_claim_back_atomically(self):
         db, auth, user, ka, kb, actor, created = self.key_pair()
-        # Owner inactive (no key revocation): mint must fail and the
-        # claim must roll back with it -- old key exactly as before.
-        auth.set_user_active(user["id"], False)
-        with self.assertRaises(ValidationError):
-            ka.rotate_key(actor, created.info.id)
+        # Audit20 auth M2 superseded the old premise of this test
+        # (library deactivation leaving keys unrevoked for a later
+        # reactivation to revive): deactivation now revokes keys
+        # in its own transaction. Mint-failure rollback is pinned
+        # with an injected mint failure instead: the claim must
+        # roll back with it -- old key exactly as before.
+        orig_create = ka._create_key
+
+        def failing_create(*args, **kwargs):
+            raise ValidationError("injected mint failure")
+
+        ka._create_key = failing_create
+        try:
+            with self.assertRaises(ValidationError):
+                ka.rotate_key(actor, created.info.id)
+        finally:
+            ka._create_key = orig_create
         info = kb.get_key(
             KeyActor(user_id=str(user["id"]), is_admin=True),
             created.info.id)
         self.assertIsNone(info.revoked_at)
-        auth.set_user_active(user["id"], True)
         self.assertEqual(
             kb.verify(created.raw_key, action="read",
                       table="items").id, created.info.id)
@@ -561,6 +572,12 @@ class M3RotateTest(Audit18AuthBase):
                       table="items").id, rotated.info.id)
         with self.assertRaises(InvalidApiKey):
             kb.verify(created.raw_key, action="read", table="items")
+        # Deactivation revokes the rotated key atomically and
+        # reactivation never revives it (Audit20 auth M2).
+        auth.set_user_active(user["id"], False)
+        auth.set_user_active(user["id"], True)
+        with self.assertRaises(InvalidApiKey):
+            kb.verify(rotated.raw_key, action="read", table="items")
 
 
 if __name__ == "__main__":

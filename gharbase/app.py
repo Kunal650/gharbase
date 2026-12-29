@@ -2739,7 +2739,23 @@ def _make_handler(app: GharBaseApp):
             self._pending_body = 0
 
         def _send(self, status, body: bytes, content_type, started,
-                  extra_headers=None, head_only=False):
+                  extra_headers=None, head_only=False,
+                  chunk_revalidate=None):
+            # Audit20 auth M1: with chunk_revalidate (long
+            # disclosures: exports, audit export, guarded JSON),
+            # the body goes out in bounded 64 KiB slices with a
+            # fresh actor revalidation before the headers and
+            # before every slice, and NO write lock / guard held
+            # across the send -- a slow or trickling reader can
+            # no longer block cross-instance eviction, and an
+            # eviction committed mid-send aborts the body short
+            # of Content-Length (connection closed, nothing
+            # further disclosed; bytes already in flight before
+            # the eviction cannot be recalled, exactly the file-
+            # download pattern). Returns bytes actually sent;
+            # a pre-header revalidation refusal raises ApiError
+            # cleanly (nothing sent), a mid-send refusal returns
+            # short instead of raising into a half-sent response.
             # Audit2 M14: HEAD must never carry a body, on ANY route
             # (ok/fail/static/download-error alike). Enforced here,
             # centrally, so no route can forget it: Content-Length
@@ -2747,6 +2763,9 @@ def _make_handler(app: GharBaseApp):
             # zero body bytes are written, keeping keep-alive aligned.
             if getattr(self, "command", None) == "HEAD":
                 head_only = True
+            if chunk_revalidate is not None and body \
+                    and not head_only:
+                chunk_revalidate()
             pending = self._pending_body
             drainable = (not self.close_connection
                          and pending is not None
@@ -2770,8 +2789,25 @@ def _make_handler(app: GharBaseApp):
                 self.send_header("Connection", "close")
             self.send_header("X-Request-Id", self._rid)
             self.end_headers()
+            sent_bytes = 0
             if not head_only and body:
-                self.wfile.write(body)
+                if chunk_revalidate is None:
+                    self.wfile.write(body)
+                    sent_bytes = len(body)
+                else:
+                    for off in range(0, len(body), 64 * 1024):
+                        try:
+                            chunk_revalidate()
+                        except ApiError as exc:
+                            # Evicted mid-send: close short of
+                            # Content-Length, never pad, never
+                            # keep-alive past the abort.
+                            self.close_connection = True
+                            self._log(exc.status, started)
+                            return sent_bytes
+                        piece = body[off:off + 64 * 1024]
+                        self.wfile.write(piece)
+                        sent_bytes += len(piece)
             self._log(status, started)
             # Body was never read (early error / route that ignores it):
             # drain it now so the next request on this connection parses
@@ -2783,6 +2819,7 @@ def _make_handler(app: GharBaseApp):
                     self._lingering_close()
             elif self.close_connection and pending != 0:
                 self._lingering_close()
+            return sent_bytes
 
         def send_error(self, code, message=None, explain=None):
             # Parse-level failure (garbage request line, unknown method,
@@ -2824,7 +2861,7 @@ def _make_handler(app: GharBaseApp):
             self._lingering_close()
 
         def _send_json(self, status, payload, started, extra_headers=None,
-                       head_only=False):
+                       head_only=False, chunk_revalidate=None):
             try:
                 # Audit6 data-M1: never emit NaN/Infinity (invalid
                 # JSON strict parsers reject), whatever the payload.
@@ -2838,12 +2875,16 @@ def _make_handler(app: GharBaseApp):
                     "message_hi": "अंदर कुछ गड़बड़ हुई।",
                 }}, ensure_ascii=False).encode("utf-8")
                 status = 500
-            self._send(status, body, "application/json; charset=utf-8",
-                       started, extra_headers, head_only)
+            return self._send(
+                status, body, "application/json; charset=utf-8",
+                started, extra_headers, head_only,
+                chunk_revalidate=chunk_revalidate)
 
-        def _ok(self, status, data, started, extra_headers=None):
-            self._send_json(status, {"ok": True, "data": data}, started,
-                            extra_headers)
+        def _ok(self, status, data, started, extra_headers=None,
+                chunk_revalidate=None):
+            return self._send_json(
+                status, {"ok": True, "data": data}, started,
+                extra_headers, chunk_revalidate=chunk_revalidate)
 
         def _fail(self, exc: ApiError, started, extra_headers=None):
             headers = {**exc.headers, **(extra_headers or {})}
@@ -3366,6 +3407,57 @@ def _make_handler(app: GharBaseApp):
                     yield
             except ActorEvicted:
                 raise self._evicted_error() from None
+
+        def _chunk_revalidator(self, user: dict, *,
+                               admin: bool = False,
+                               password_hash=None,
+                               expected_role=None):
+            """Audit20 auth M1: per-chunk fresh revalidation for a
+            long disclosure sent WITHOUT the guard/write lock
+            (see _send chunk_revalidate). Same identity the guard
+            would judge -- session or API key, active, admin
+            where required, proved password hash still current
+            -- read fresh cross-instance each chunk; refusal is
+            the plain 401 shape. expected_role additionally
+            aborts a session export whose role changed mid-send
+            (Audit18 auth M1 role-change rule)."""
+            identity = self._guard_identity(
+                user, admin=admin, password_hash=password_hash)
+
+            def _revalidate():
+                try:
+                    fresh = app.auth.revalidate_actor(**identity)
+                except ActorEvicted:
+                    raise self._evicted_error() from None
+                if expected_role is not None \
+                        and getattr(self, "_key_scopes", None) is None \
+                        and fresh["role"] != expected_role:
+                    raise PermissionDenied(
+                        "role changed during export; retry")
+                return fresh
+            return _revalidate
+
+        def _key_eviction_hook(self, owner_id, actor):
+            """Audit20 auth M2: (hook, state) for a credential
+            act -- the hook revokes the owner's API keys on the
+            act transaction's connection (count + infos captured
+            in state), so act + key eviction commit or roll back
+            together. After the act returns (committed), call
+            _finish_key_eviction(state, actor) for the count and
+            the deferred per-key audit."""
+            state = {"infos": []}
+
+            def _hook(conn):
+                state["infos"] = \
+                    app.api_keys.revoke_all_for_owner_on_conn(
+                        conn, str(owner_id), actor)
+            return _hook, state
+
+        def _finish_key_eviction(self, state, actor) -> int:
+            infos = state.get("infos") or []
+            if infos:
+                app.api_keys.emit_revoked(infos, actor)
+            return len(infos)
 
         def _audit_denied(self, action: str, reason: str,
                           target: str = "") -> None:
@@ -4023,18 +4115,25 @@ def _make_handler(app: GharBaseApp):
                             # proof or not (the MFA-route pattern).
                             user = self._revalidate_session_locked(
                                 token, user)
+                            # Audit20 auth M2: keys are credentials
+                            # too, revoked INSIDE the change
+                            # transaction -- no second commit that
+                            # can fail with the password changed
+                            # and keys live.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]),
+                                is_admin=user["role"] == "admin")
+                            _hook, _kstate = self._key_eviction_hook(
+                                user["id"], _key_actor)
                             new_token = app.auth.change_password(
                                 user["id"], body.get("current_password", ""),
                                 body.get("new_password", ""),
                                 keep_session_token=token,
                                 ip=self._client_ip(),
-                                user_agent=self.headers.get("User-Agent", ""))
-                            # Keys are credentials too: a password change
-                            # (suspected compromise) evicts them all.
-                            keys_revoked = app.api_keys.revoke_all_for_owner(
-                                str(user["id"]),
-                                actor=KeyActor(user_id=str(user["id"]),
-                                               is_admin=user["role"] == "admin"))
+                                user_agent=self.headers.get("User-Agent", ""),
+                                key_eviction_hook=_hook)
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3: every old session is
                             # evicted, so its SSE streams end inside
                             # this lock hold (the rotated session
@@ -4179,28 +4278,28 @@ def _make_handler(app: GharBaseApp):
                             # Audit15 auth M2: see enrol above.
                             user = self._revalidate_session_locked(
                                 token, user)
+                            # Audit17 auth L1 + Audit20 auth M2:
+                            # a key minted by a stolen session
+                            # must not outlive the upgrade, and
+                            # the confirm cannot land with keys
+                            # live -- revoked inside the confirm
+                            # transaction. A failed confirm
+                            # revokes nothing.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]),
+                                is_admin=user["role"] == "admin")
+                            _hook, _kstate = self._key_eviction_hook(
+                                user["id"], _key_actor)
                             confirmed = app.auth.confirm_mfa_enrolment(
                                 user["id"], body.get("code", ""),
                                 password=body.get("password", ""),
                                 keep_session_token=token,
                                 ip=self._client_ip(),
                                 user_agent=self.headers.get(
-                                    "User-Agent", ""))
-                            # Audit17 auth L1: confirm evicts other
-                            # sessions, but a key minted by a stolen
-                            # session (no step-up at mint, up to 365
-                            # days) survived the security upgrade and
-                            # bypassed MFA indefinitely. Keys are
-                            # credentials too (password-change /
-                            # admin-reset precedent): revoke them all
-                            # in the same _write_lock hold, so no mint
-                            # can slip between confirm and revocation.
-                            # A failed confirm above revokes nothing.
-                            keys_revoked = app.api_keys.revoke_all_for_owner(
-                                str(user["id"]),
-                                actor=KeyActor(
-                                    user_id=str(user["id"]),
-                                    is_admin=user["role"] == "admin"))
+                                    "User-Agent", ""),
+                                key_eviction_hook=_hook)
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3: old sessions evicted;
                             # their SSE streams end in this hold.
                             app.bus.close_owner(str(user["id"]))
@@ -4301,26 +4400,26 @@ def _make_handler(app: GharBaseApp):
                                 token, user)
                             # Audit12 L3: keep only this session;
                             # other sessions + challenges evict.
+                            # Audit17 auth L1 + Audit20 auth M2:
+                            # regeneration is an eviction act, so
+                            # API keys die inside its transaction.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]),
+                                is_admin=user["role"] == "admin")
+                            _hook, _kstate = self._key_eviction_hook(
+                                user["id"], _key_actor)
                             codes = app.auth.regenerate_recovery_codes(
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
                                 keep_session_token=token,
                                 ip=self._client_ip(),
                                 user_agent=self.headers.get(
-                                    "User-Agent", ""))
+                                    "User-Agent", ""),
+                                key_eviction_hook=_hook)
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3 (see confirm).
                             app.bus.close_owner(str(user["id"]))
-                            # Audit17 auth L1 (same question):
-                            # regeneration is an eviction act (codes
-                            # may have leaked; Audit12 L3 evicts other
-                            # sessions), so API keys minted by a
-                            # possibly-stolen session die too, in the
-                            # same _write_lock hold.
-                            keys_revoked = app.api_keys.revoke_all_for_owner(
-                                str(user["id"]),
-                                actor=KeyActor(
-                                    user_id=str(user["id"]),
-                                    is_admin=user["role"] == "admin"))
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4382,22 +4481,23 @@ def _make_handler(app: GharBaseApp):
                             # an eviction could interleave with).
                             user = self._revalidate_session_locked(
                                 token, user, admin=True)
+                            # Audit7 L1 + Audit20 auth M2: MFA
+                            # reset is a credential-eviction act
+                            # -- target API keys die inside its
+                            # transaction.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]), is_admin=True)
+                            _hook, _kstate = self._key_eviction_hook(
+                                target_id, _key_actor)
                             existed = app.auth.admin_reset_mfa(
                                 target_id, admin_id=user["id"],
                                 admin_password=body.get("password", ""),
                                 code=body.get("code"),
                                 admin_session_token=token,
-                                admin_ip=self._client_ip())
-                            # Audit7 L1: MFA reset is a credential-
-                            # eviction act -- target API keys die
-                            # too, like password change /
-                            # deactivation.
-                            keys_revoked = \
-                                app.api_keys.revoke_all_for_owner(
-                                    str(target_id),
-                                    actor=KeyActor(
-                                        user_id=str(user["id"]),
-                                        is_admin=True))
+                                admin_ip=self._client_ip(),
+                                key_eviction_hook=_hook)
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3: target sessions are
                             # revoked; their SSE streams end now.
                             app.bus.close_owner(str(target_id))
@@ -4496,29 +4596,48 @@ def _make_handler(app: GharBaseApp):
                             # hash rechecked, and the last-admin
                             # count re-judged, inside the act's
                             # BEGIN IMMEDIATE (set_user_active).
+                            # Audit20 auth M2: keys revoked
+                            # inside the deactivation
+                            # transaction -- it cannot land
+                            # with keys live for a later
+                            # reactivation to revive.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]), is_admin=True)
+                            _hook, _kstate = self._key_eviction_hook(
+                                target_id, _key_actor)
                             updated = app.auth.set_user_active(
                                 target_id, False,
+                                key_eviction_hook=_hook,
                                 actor_user_id=user["id"],
                                 actor_session_token=token,
                                 actor_password_hash=(
                                     _proof["password_hash"]
                                     if _proof else None))
-                            keys_revoked = \
-                                app.api_keys.revoke_all_for_owner(
-                                    str(target_id),
-                                    actor=KeyActor(
-                                        user_id=str(user["id"]),
-                                        is_admin=True))
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3 (see reset-mfa).
                             app.bus.close_owner(str(target_id))
                         else:
+                            # Audit20 auth M2: reactivation also
+                            # kills any keys that survived a
+                            # pre-fix half-applied deactivation,
+                            # in the same transaction (auth only
+                            # invokes the hook on an inactive-to-
+                            # active transition).
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]), is_admin=True)
+                            _hook, _kstate = self._key_eviction_hook(
+                                target_id, _key_actor)
                             updated = app.auth.set_user_active(
                                 target_id, True,
+                                key_eviction_hook=_hook,
                                 actor_user_id=user["id"],
                                 actor_session_token=token,
                                 actor_password_hash=(
                                     _proof["password_hash"]
                                     if _proof else None))
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                     if rest[3] == "deactivate":
                         app.audit_event(
                             user["email"], "user.deactivate", "success",
@@ -4532,7 +4651,8 @@ def _make_handler(app: GharBaseApp):
                         target=f"user:{target_id}",
                         details={"note":
                                  "sessions and api keys stay "
-                                 "revoked; user logs in fresh"})
+                                 "revoked; user logs in fresh",
+                                 "api_keys_revoked": keys_revoked})
                     return self._ok(200, {"user": updated}, started)
                 if rest == ["auth", "users"] and method == "POST":
                     user, token = self._require_admin()
@@ -5087,44 +5207,49 @@ def _make_handler(app: GharBaseApp):
                         + b', "truncated": '
                         + (b"true" if truncated else b"false") + b"}}")
                     # Audit18 auth M1: final revalidation AFTER
-                    # paging (the last page may have been read across
-                    # an eviction), held across the send like backup
-                    # download -- the materialised body either goes
-                    # out wholly before an eviction serialises, or
-                    # the dead session/key is refused and nothing is
-                    # disclosed. (Trade-off, as backup: a slow export
-                    # client holds the write lock for the bounded
-                    # 16 MiB send.)
+                    # paging (the last page may have been read
+                    # across an eviction). Audit20 auth M1: the
+                    # send itself holds NO write lock/guard -- it
+                    # goes out in bounded chunks with fresh
+                    # revalidation per chunk, so a slow reader
+                    # cannot block cross-instance eviction and an
+                    # eviction mid-send aborts the body short.
                     try:
                         with app._write_lock:
                             user, actor = \
                                 self._revalidate_read_actor_locked(
                                     user, actor)
-                            # Audit19 auth M2: guard held across
-                            # the send, so a cross-instance
-                            # eviction either committed before it
-                            # (refused here, nothing disclosed) or
-                            # waits behind the bounded send.
-                            with self._actor_write_guard(
-                                    user, admin=(
-                                        getattr(self, "_key_scopes",
-                                                None) is not None
-                                        and actor.role == "admin")):
-                                app.audit_event(
-                                    user["email"], "data.export",
-                                    "success", target=f"table:{name}",
-                                    details={
-                                        "rows_exported": exported,
-                                        "total": total,
-                                        "truncated": truncated})
-                                return self._send(
-                                    200, body,
-                                    "application/json; charset=utf-8",
-                                    started)
+                        _revalidate = self._chunk_revalidator(
+                            user, admin=(
+                                getattr(self, "_key_scopes",
+                                        None) is not None
+                                and actor.role == "admin"),
+                            expected_role=user["role"])
+                        sent = self._send(
+                            200, body,
+                            "application/json; charset=utf-8",
+                            started, chunk_revalidate=_revalidate)
                     except (PermissionDenied, ApiError):
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}")
                         raise
+                    if self.command == "HEAD" or sent == len(body):
+                        app.audit_event(
+                            user["email"], "data.export", "success",
+                            target=f"table:{name}",
+                            details={"rows_exported": exported,
+                                     "total": total,
+                                     "truncated": truncated})
+                    else:
+                        app.audit_event(
+                            user["email"], "data.export", "denied",
+                            target=f"table:{name}",
+                            details={"rows_exported": exported,
+                                     "total": total,
+                                     "truncated": truncated,
+                                     "bytes_sent": sent,
+                                     "complete": False})
+                    return None
 
                 if len(rest) == 3 and rest[2] == "export.csv" \
                         and method == "GET":
@@ -5196,45 +5321,51 @@ def _make_handler(app: GharBaseApp):
                                      or total > rendered["exported_rows"])
                     safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", name)
                     # Audit18 auth M1: final revalidation after
-                    # rendering, held across the send (see JSON
-                    # export above).
+                    # rendering. Audit20 auth M1: chunked send
+                    # outside lock/guard (see JSON export above).
                     try:
                         with app._write_lock:
                             user, actor = \
                                 self._revalidate_read_actor_locked(
                                     user, actor)
-                            # Audit19 auth M2: see JSON export.
-                            with self._actor_write_guard(
-                                    user, admin=(
-                                        getattr(self, "_key_scopes",
-                                                None) is not None
-                                        and actor.role == "admin")):
-                                app.audit_event(
-                                    user["email"], "data.export",
-                                    "success", target=f"table:{name}",
-                                    details={"format": "csv",
-                                             "rows_exported":
-                                                 rendered[
-                                                     "exported_rows"],
-                                             "total": total,
-                                             "truncated": truncated})
-                                return self._send(
-                                    200, rendered["body"],
-                                    "text/csv; charset=utf-8", started,
-                                    {"Content-Disposition":
-                                         f'attachment; '
-                                         f'filename="{safe_name}.csv"',
-                                     "X-GharBase-Exported-Rows":
-                                         str(rendered["exported_rows"]),
-                                     "X-GharBase-Total-Rows": str(total),
-                                     "X-GharBase-Truncated":
-                                         "true" if truncated
-                                         else "false"})
+                        _revalidate = self._chunk_revalidator(
+                            user, admin=(
+                                getattr(self, "_key_scopes",
+                                        None) is not None
+                                and actor.role == "admin"),
+                            expected_role=user["role"])
+                        sent = self._send(
+                            200, rendered["body"],
+                            "text/csv; charset=utf-8", started,
+                            {"Content-Disposition":
+                                 f'attachment; '
+                                 f'filename="{safe_name}.csv"',
+                             "X-GharBase-Exported-Rows":
+                                 str(rendered["exported_rows"]),
+                             "X-GharBase-Total-Rows": str(total),
+                             "X-GharBase-Truncated":
+                                 "true" if truncated else "false"},
+                            chunk_revalidate=_revalidate)
                     except (PermissionDenied, ApiError):
                         app.audit_event(user["email"], "data.export",
                                         "denied", target=f"table:{name}",
                                         details={"format": "csv"})
                         raise
+                    _complete = (self.command == "HEAD"
+                                 or sent == len(rendered["body"]))
+                    app.audit_event(
+                        user["email"], "data.export",
+                        "success" if _complete else "denied",
+                        target=f"table:{name}",
+                        details={"format": "csv",
+                                 "rows_exported":
+                                     rendered["exported_rows"],
+                                 "total": total,
+                                 "truncated": truncated,
+                                 **({} if _complete else
+                                    {"bytes_sent": sent,
+                                     "complete": False})})
+                    return None
 
                 if len(rest) in (3, 4) and rest[2] == "import" \
                         and method == "POST" \
@@ -5312,13 +5443,13 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_actor_fresh_locked(
                                     user, actor)
-                            # Audit19 auth M2: disclosure held
-                            # under the cross-instance guard.
-                            with self._actor_write_guard(
-                                    user,
-                                    admin=(actor.role == "admin")):
-                                return self._ok(
-                                    200, {"import": public}, started)
+                        # Audit20 auth M1: chunked disclosure
+                        # outside lock/guard, revalidated per
+                        # chunk (was: guard held across send).
+                        return self._ok(
+                            200, {"import": public}, started,
+                            chunk_revalidate=self._chunk_revalidator(
+                                user, admin=(actor.role == "admin")))
                     errors = list(plan["errors"])
                     error_count = plan["error_count"]
                     # Audit7 data-M1/M3: track ids only, never the
@@ -5360,10 +5491,10 @@ def _make_handler(app: GharBaseApp):
                                      "total_rows": plan["total_rows"]})
                         public.update({"mode": mode, "imported": 0,
                                        "imported_ids": []})
-                        with self._actor_write_guard(
-                                user, admin=(actor.role == "admin")):
-                            return self._ok(200, {"import": public},
-                                            started)
+                        return self._ok(
+                            200, {"import": public}, started,
+                            chunk_revalidate=self._chunk_revalidator(
+                                user, admin=(actor.role == "admin")))
                     try:
                         with app._write_lock:
                             # Audit17 auth M1: revalidate session/key
@@ -5485,11 +5616,10 @@ def _make_handler(app: GharBaseApp):
                             user, actor = \
                                 self._revalidate_actor_fresh_locked(
                                     user, actor)
-                            with self._actor_write_guard(
-                                    user,
-                                    admin=(actor.role == "admin")):
-                                return self._ok(
-                                    200, {"import": public}, started)
+                        return self._ok(
+                            200, {"import": public}, started,
+                            chunk_revalidate=self._chunk_revalidator(
+                                user, admin=(actor.role == "admin")))
                     except PermissionDenied:
                         app.audit_event(user["email"], "data.import",
                                         "denied", target=f"table:{name}")
@@ -5532,10 +5662,10 @@ def _make_handler(app: GharBaseApp):
                         user, actor = \
                             self._revalidate_actor_fresh_locked(
                                 user, actor)
-                        with self._actor_write_guard(
-                                user, admin=(actor.role == "admin")):
-                            return self._ok(200, {"import": public},
-                                            started)
+                    return self._ok(
+                        200, {"import": public}, started,
+                        chunk_revalidate=self._chunk_revalidator(
+                            user, admin=(actor.role == "admin")))
                 if len(rest) == 3 and rest[2] == "rows" and method == "GET":
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
@@ -5874,9 +6004,9 @@ def _make_handler(app: GharBaseApp):
                 # metadata instead of disclosing it after.
                 with app._write_lock:
                     user = self._revalidate_actor_locked(user)
-                    with self._actor_write_guard(user):
-                        return self._ok(200, {"preview": preview},
-                                        started)
+                return self._ok(
+                    200, {"preview": preview}, started,
+                    chunk_revalidate=self._chunk_revalidator(user))
             if len(rest) == 2 and method == "GET":
                 self._check_origin_rated("file.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False)
@@ -6378,9 +6508,10 @@ def _make_handler(app: GharBaseApp):
                          "created_at=%s files=%s rid=%s",
                          user["id"], summary["created_at"],
                          summary["file_count"], self._rid)
-                with self._actor_write_guard(user, admin=True):
-                    return self._ok(200, {"backup": summary},
-                                    started)
+                return self._ok(
+                    200, {"backup": summary}, started,
+                    chunk_revalidate=self._chunk_revalidator(
+                        user, admin=True))
             if rest == ["backup", "restore"] and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 # Audit13 L1: no backup_manage pre-charge -- restore
@@ -6468,9 +6599,10 @@ def _make_handler(app: GharBaseApp):
                     user = self._revalidate_actor_locked(
                         user, admin=True)
                     backup = app.verify_backup_file(rest[1])
-                    with self._actor_write_guard(user, admin=True):
-                        return self._ok(200, {"backup": backup},
-                                        started)
+                return self._ok(
+                    200, {"backup": backup}, started,
+                    chunk_revalidate=self._chunk_revalidator(
+                        user, admin=True))
             if len(rest) == 3 and rest[2] == "verify" and method == "POST":
                 # Encrypted file verify: password in JSON body.
                 user, actor = self._actor(mutating=True, admin=True)
@@ -6483,8 +6615,10 @@ def _make_handler(app: GharBaseApp):
                         user, admin=True)
                     backup = app.verify_backup_file(
                         rest[1], password=body.get("password"))
-                with self._actor_write_guard(user, admin=True):
-                        return self._ok(200, {"backup": backup}, started)
+                return self._ok(
+                    200, {"backup": backup}, started,
+                    chunk_revalidate=self._chunk_revalidator(
+                        user, admin=True))
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()
@@ -6502,12 +6636,21 @@ def _make_handler(app: GharBaseApp):
                         user, body, "backup.restore", target=rest[1],
                         failure_surface="backup_proof")
                     self._charge_best_effort("backup_proof", user)
-                    # Audit19 auth M1: guard across the restore
-                    # (beside live data; no main-DB writes).
+                    # Audit19 auth M1 + Audit20 auth M1: guard
+                    # recheck immediately before the restore,
+                    # released for the swap itself (the upload-
+                    # restore pattern) -- holding it across the
+                    # long copy blocked cross-instance eviction
+                    # past busy_timeout. An eviction committed
+                    # before this point refuses; one during the
+                    # swap cannot stop it, but the restore itself
+                    # revokes sessions/keys in the restored DB
+                    # (multi-instance restore limit, as upload).
                     with self._actor_write_guard(
                             user, admin=True,
                             password_hash=_proof["password_hash"]):
-                        restored = app.restore_backup_file(
+                        pass
+                    restored = app.restore_backup_file(
                             rest[1], actor=user["email"],
                             password=body.get("password"))
                 return self._ok(201, {"restore": restored},
@@ -6526,13 +6669,13 @@ def _make_handler(app: GharBaseApp):
                 # backup; failed proofs now spend the separate
                 # backup_proof bucket after the fact, and a correct
                 # proof is never bucket-gated.
-                # Audit15 auth M2: revalidate + step-up + stream
-                # inside _write_lock, so the whole-DB download
-                # either completes before an eviction serialises
-                # or is refused after it -- never streams to a
-                # session evicted after its proof. (Trade-off,
-                # accepted: a slow download client holds the write
-                # lock, as restore/create already do.)
+                # Audit15 auth M2: revalidate + step-up inside
+                # _write_lock. Audit20 auth M1: the stream holds
+                # NO lock/guard -- bounded chunks with fresh
+                # revalidation (session + admin + proved hash)
+                # per chunk, so a slow reader cannot block
+                # cross-instance eviction and an eviction
+                # mid-stream aborts the download short.
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
@@ -6546,19 +6689,15 @@ def _make_handler(app: GharBaseApp):
                     # resolved parent must be backups/ itself
                     # (symlink escape denied).
                     path = app._backup_path(rest[1])
-                    # Audit19 auth M1: guard held across the
-                    # stream, like _write_lock already was -- a
-                    # cross-instance eviction either committed
-                    # before the guard (refused, nothing sent) or
-                    # waits behind the download.
-                    with self._actor_write_guard(
-                            user, admin=True,
-                            password_hash=_proof["password_hash"]):
-                        return self._send_backup_download(
-                            path, user, started)
+                return self._send_backup_download(
+                    path, user, started,
+                    self._chunk_revalidator(
+                        user, admin=True,
+                        password_hash=_proof["password_hash"]))
             raise _err(404, "not_found", "Route not found.")
 
-        def _send_backup_download(self, path, user, started):
+        def _send_backup_download(self, path, user, started,
+                                  revalidate=None):
             # Audit7 L12: open ONCE with O_NOFOLLOW and fstat the fd.
             # The old stat-then-open-by-path let a local swap to a
             # symlink between jail check and open serve the target,
@@ -6574,13 +6713,17 @@ def _make_handler(app: GharBaseApp):
                 if not _stat.S_ISREG(fst.st_mode):
                     raise _err(404, "not_found", "Backup not found.")
                 size = fst.st_size
+                if revalidate is not None:
+                    # Clean 401 before headers if evicted since
+                    # the proof (Audit20 auth M1).
+                    revalidate()
                 self._stream_backup_download(fd, path, user, started,
-                                             size)
+                                             size, revalidate)
             finally:
                 os.close(fd)
 
         def _stream_backup_download(self, fd, path, user, started,
-                                    size):
+                                    size, revalidate=None):
             self.send_response(200)
             for name, value in SECURITY_HEADERS.items():
                 self.send_header(name, value)
@@ -6610,7 +6753,17 @@ def _make_handler(app: GharBaseApp):
             try:
                 remaining = size
                 while remaining > 0:
-                    chunk = os.read(fd, min(1024 * 1024, remaining))
+                    # Audit20 auth M1: bounded chunk, fresh
+                    # revalidation before each -- eviction
+                    # mid-stream aborts short of Content-Length.
+                    if revalidate is not None:
+                        try:
+                            revalidate()
+                        except ApiError:
+                            self.close_connection = True
+                            result = "denied"
+                            break
+                    chunk = os.read(fd, min(64 * 1024, remaining))
                     if not chunk:
                         self.close_connection = True
                         result = "error"
@@ -6633,7 +6786,7 @@ def _make_handler(app: GharBaseApp):
                 log.info("backup download admin_id=%s filename=%s "
                          "bytes=%s rid=%s", user["id"], path.name,
                          sent, self._rid)
-            self._log(200, started)
+            self._log(401 if result == "denied" else 200, started)
 
         def _jobs_route(self, rest, method, started):
             if len(rest) == 1 and method == "GET":
@@ -7238,29 +7391,36 @@ def _make_handler(app: GharBaseApp):
                 # admin-chosen URL on demand -- step-up, so a stolen
                 # session cannot use it as an SSRF-ish oracle.
                 # Audit15 auth M2: revalidate + step-up + enqueue
-                # + the one bounded attempt inside _write_lock, so
-                # an evicted session cannot make the server call
-                # the endpoint on stale proof.
+                # inside _write_lock/guard, so an evicted session
+                # cannot make the server call the endpoint on
+                # stale proof. Audit20 auth M1: the one bounded
+                # network attempt (up to the 15 s attempt
+                # deadline) runs OUTSIDE lock/guard -- holding
+                # them blocked cross-instance eviction past
+                # busy_timeout. The result is disclosed only
+                # after a fresh revalidation; an eviction during
+                # the attempt refuses the result (the ping itself
+                # was authorised at enqueue and cannot be
+                # recalled).
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
                     _proof = self._require_step_up(
                         user, body, "webhook.test",
                         target=f"webhook:{rest[1]}")
-                    # Audit19 auth M1: guard across enqueue + the
-                    # one bounded attempt, as _write_lock already
-                    # was in-process.
                     with self._actor_write_guard(
                             user, admin=True,
                             password_hash=_proof["password_hash"]):
                         delivery_id = app.webhooks.enqueue_test(
                             rest[1], actor=user["email"])
-                        # One bounded attempt now so the admin sees
-                        # the result; failures stay in the outbox
-                        # for retry.
-                        result = app.webhooks.deliver_one(
-                            delivery_id)
-                return self._ok(202, {"delivery": result}, started)
+                # One bounded attempt now so the admin sees the
+                # result; failures stay in the outbox for retry.
+                result = app.webhooks.deliver_one(delivery_id)
+                return self._ok(
+                    202, {"delivery": result}, started,
+                    chunk_revalidate=self._chunk_revalidator(
+                        user, admin=True,
+                        password_hash=_proof["password_hash"]))
             raise _err(404, "not_found", "Route not found.")
 
 
@@ -7285,10 +7445,17 @@ def _make_handler(app: GharBaseApp):
                 # is exfiltration-shaped -- step-up via the
                 # X-Admin-Password header (GET has no body), like
                 # backup download. Query/verify stay session-only.
-                # Audit15 auth M2: revalidate + step-up + export
-                # generation inside _write_lock; the blob is
-                # materialised under the lock and only sent after
-                # it, so an evicted session exports nothing.
+                # Audit15 auth M2: revalidate + step-up inside
+                # _write_lock. Audit20 auth M1: generation and
+                # the send run OUTSIDE lock/guard (holding them
+                # blocked cross-instance eviction past
+                # busy_timeout); the chunked send revalidates
+                # session + admin + proved hash before the
+                # headers and every chunk, so an eviction after
+                # the proof -- during generation or mid-send --
+                # discloses nothing further. (export_json's own
+                # success audit row is appended before
+                # generation, as before.)
                 with app._write_lock:
                     user = self._revalidate_session_locked(
                         token, user, admin=True)
@@ -7296,24 +7463,19 @@ def _make_handler(app: GharBaseApp):
                         user, {}, "audit.export",
                         supplied=self._password_header(
                             "X-Admin-Password") or "")
-                    # Audit19 auth M1: guard across generation AND
-                    # send -- an eviction committed cross-instance
-                    # after the proof refuses here and no blob is
-                    # delivered; one arriving during the send
-                    # waits behind the guard.
-                    with self._actor_write_guard(
-                            user, admin=True,
-                            password_hash=_proof["password_hash"]):
-                        blob = app.audit.export_json(
-                            caller_role=user["role"],
-                            actor=user["email"])
-                        return self._send(
-                            200, blob.encode("utf-8"),
-                            "application/json; charset=utf-8",
-                            started,
-                            {"Content-Disposition":
-                             'attachment; '
-                             'filename="gharbase-audit.json"'})
+                _revalidate = self._chunk_revalidator(
+                    user, admin=True,
+                    password_hash=_proof["password_hash"])
+                _revalidate()
+                blob = app.audit.export_json(
+                    caller_role=user["role"], actor=user["email"])
+                return self._send(
+                    200, blob.encode("utf-8"),
+                    "application/json; charset=utf-8", started,
+                    {"Content-Disposition":
+                     'attachment; '
+                     'filename="gharbase-audit.json"'},
+                    chunk_revalidate=_revalidate)
             if len(rest) == 2 and rest[1] == "verify" and method == "GET":
                 user, token = self._require_admin()
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 chain-scan cap

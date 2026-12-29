@@ -53,11 +53,15 @@ class IdEqPushdownM1(unittest.TestCase):
             self.assertIn('s."row_id" = ?', clause)
             self.assertNotIn("gb_hi_fts", clause)
             self.assertIn(7, params)
-            # Without id equality the FTS branch stays.
+            # Without id equality, Audit20 data-M4: this small
+            # (empty) partition verifies on its own shadow rows
+            # instead of scanning the global gb_hi_fts postings;
+            # only large partitions take the FTS branch.
             clause, _ = api._filter_clause(
                 meta, ADMIN, [("name", "search_hi", "kitab")],
                 api._conn, [])
-            self.assertIn("gb_hi_fts", clause)
+            self.assertIn("gb_hi_shadow", clause)
+            self.assertNotIn("gb_hi_fts", clause)
         finally:
             api.close()
 

@@ -761,11 +761,11 @@ def _archive_preview(handle: BinaryIO, extension: str) -> dict:
 def _safe_text(value, cap: int = 512) -> str:
     # Fuzz round 10: a poisoned/restored record row must not crash
     # preview or emit unencodable JSON (surrogates, controls, huge).
-    if not isinstance(value, str):
-        return ""
+    if type(value) is not str:
+        return ""  # fuzz round 34: evil str __iter__ raised raw
     # Fuzz round 15: absurd cap shapes clamp to the shipped range
     # instead of crashing the slice.
-    if not isinstance(cap, int) or isinstance(cap, bool):
+    if type(cap) is not int:
         cap = 512
     cap = max(0, min(cap, 512))
     text = "".join(ch for ch in value

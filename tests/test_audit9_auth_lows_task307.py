@@ -212,6 +212,14 @@ class TestL8ApiKeyOwnerCheck(unittest.TestCase):
             with self.assertRaises(InvalidApiKey):
                 keys.verify(created.raw_key)
             auth.set_user_active(member["id"], True)
+            # Audit20 auth M2 superseded the old revive shape:
+            # deactivation revoked the key in its transaction, so
+            # reactivation does not revive it. A fresh key verifies.
+            with self.assertRaises(InvalidApiKey):
+                keys.verify(created.raw_key)
+            created = keys.create_key(
+                KeyActor(user_id=str(member["id"]), is_admin=False),
+                "member-key-2", ["read"])
             self.assertEqual(keys.verify(created.raw_key).owner_id,
                              str(member["id"]))
             self.assertGreaterEqual(

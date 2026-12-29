@@ -514,7 +514,8 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     project name, and the operator's own email local-part.
     """
     problems: list[str] = []
-    if not isinstance(password, str) or not password:
+    if type(password) is not str or not password:
+        # Fuzz round 34: evil str subclass __len__ raised raw.
         return ["Password khaali nahi ho sakta."]
     if len(password) > 4096:
         return [f"Password {MAX_PASSWORD_LENGTH} character se "
@@ -545,7 +546,7 @@ def check_password_policy(password: str, email: Optional[str] = None) -> list[st
     if any(word in v for v in variants
            for word in _PROJECT_WORDS + ("password",)):
         problems.append("Password me project ka naam mat rakho.")
-    if isinstance(email, str) and email and len(email) <= 320:
+    if type(email) is str and email and len(email) <= 320:
         # Fuzz round 5 (Task 317): a non-string email crashed the
         # policy check raw; it simply contributes no local-part.
         local = email.strip().lower().split("@", 1)[0]
@@ -569,7 +570,7 @@ def check_strong_password(password: str) -> list[str]:
     passwords, project/admin words and single-repeated-char rejected.
     """
     problems: list[str] = []
-    if not isinstance(password, str) or not password:
+    if type(password) is not str or not password:
         return ["Admin password khaali nahi ho sakta."]
     if len(password) > 4096:
         return [f"Admin password {MAX_PASSWORD_LENGTH} character se "
@@ -1184,6 +1185,81 @@ class AuthService:
         return self._now()
 
     @staticmethod
+    def _is_locked_error(exc: BaseException) -> bool:
+        if not isinstance(exc, sqlite3.OperationalError):
+            return False
+        msg = str(exc).lower()
+        return "locked" in msg or "busy" in msg
+
+    def _begin_immediate(self, conn=None, *,
+                         deadline_seconds: float = 30.0) -> None:
+        """Audit20 auth M1: BEGIN IMMEDIATE that a brief cross-
+        instance writer cannot make fail. Each attempt waits out
+        the connection busy_timeout; a locked/busy refusal is
+        retried with backoff until the deadline, then raised as
+        typed ServerBusy (503, retryable) -- never a raw
+        OperationalError 500, and (for the eviction acts that use
+        this) never a silently un-evicted session reported as a
+        server error. Non-contention errors (e.g. a leaked
+        transaction on this connection: "cannot start a
+        transaction within a transaction") are NOT retried: they
+        propagate at once so the caller's rollback clears the
+        leak (Audit15 auth M1 semantics preserved). Caller holds
+        _lock for the service connection."""
+        db = conn or self._conn
+        deadline = time.monotonic() + max(0.0, deadline_seconds)
+        delay = 0.05
+        while True:
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                return
+            except sqlite3.OperationalError as exc:
+                if not self._is_locked_error(exc):
+                    raise
+                if db.in_transaction:
+                    db.rollback()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ServerBusy(2) from None
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 2, 0.5)
+
+    def _revoke_api_keys_locked(self, user_id: int, hook,
+                                now: float) -> None:
+        """Audit20 auth M2: revoke the user's API keys INSIDE the
+        credential act's BEGIN IMMEDIATE (api_keys lives in this
+        same DB file in the real deployment), so the act and the
+        key eviction commit or roll back together -- a locked or
+        crashed second step can no longer leave the password
+        changed / account deactivated with keys still live, and
+        reactivation can never revive them. ``hook`` (HTTP layer:
+        ApiKeyService.revoke_all_for_owner_on_conn, for the count
+        + per-key audit) runs on this connection inside the
+        transaction; without a hook the update is done directly
+        here, so library callers get the same atomicity. A
+        database with no api_keys table (auth-only library use)
+        has no keys to revoke; a present-but-poisoned table
+        raises and the whole act rolls back (fail closed).
+        Caller holds _lock and owns the transaction."""
+        if hook is not None:
+            hook(self._conn)
+            return
+        has_keys = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'api_keys'").fetchone()
+        if has_keys is None:
+            return
+        self._conn.execute(
+            "UPDATE api_keys SET revoked_at = ?"
+            " WHERE owner_id = ? AND revoked_at IS NULL",
+            (now, str(user_id)))
+
+    @staticmethod
+    def _check_key_eviction_hook(hook) -> None:
+        if hook is not None and not callable(hook):
+            raise AuthError("key eviction hook sahi nahi hai.")
+
+    @staticmethod
     def _public_user(row: sqlite3.Row) -> dict:
         # password_hash is never exposed outside this module.
         return {
@@ -1270,7 +1346,7 @@ class AuthService:
         local access to the machine, which already wins — task05 3.2).
         """
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             try:
                 return self._issue_setup_token_locked()
             except BaseException:
@@ -1310,7 +1386,7 @@ class AuthService:
             raise PasswordPolicyError(problems)
         password_hash = self._hash(password)
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             try:
                 if self._check_setup_token_locked(setup_token) != token_hash:
                     raise InvalidCredentials(
@@ -1527,15 +1603,76 @@ class AuthService:
             require_admin=require_admin, conn=conn,
             actor_key_id=actor_key_id)
 
+    def revalidate_actor(self, actor_user_id: int, *,
+                         actor_session_token=None,
+                         actor_password_hash=None,
+                         require_admin: bool = False,
+                         actor_key_id=None) -> dict:
+        """Audit20 auth M1: fresh actor recheck WITHOUT the write
+        lock, for chunked sends / long acts that must not hold
+        actor_write_guard across client-paced or network time
+        (holding it made cross-instance eviction fail locked).
+        The same judgements as _recheck_actor_locked (exists,
+        active, admin where required, proved password hash still
+        current, named session/key still live) are read from one
+        consistent snapshot -- a deferred read transaction on a
+        dedicated connection, which in WAL never blocks a writer
+        -- so an eviction committed by any instance before this
+        check refuses (ActorEvicted), and one committing after
+        it is caught by the next chunk's check. Returns the
+        fresh public user row. This is a disclosure gate, not
+        act serialisation: brief acts that must serialise with
+        eviction still use actor_write_guard / the act's own
+        BEGIN IMMEDIATE."""
+        if self.db_path == ":memory:":
+            with self._lock:
+                self._recheck_actor_locked(
+                    actor_user_id,
+                    actor_session_token=actor_session_token,
+                    actor_password_hash=actor_password_hash,
+                    require_admin=require_admin,
+                    actor_key_id=actor_key_id)
+                row = self._conn.execute(
+                    "SELECT * FROM users WHERE id = ?",
+                    (actor_user_id,)).fetchone()
+                return self._public_user(row)
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("BEGIN")
+            try:
+                self._recheck_actor_locked(
+                    actor_user_id,
+                    actor_session_token=actor_session_token,
+                    actor_password_hash=actor_password_hash,
+                    require_admin=require_admin, conn=conn,
+                    actor_key_id=actor_key_id)
+                row = conn.execute(
+                    "SELECT * FROM users WHERE id = ?",
+                    (actor_user_id,)).fetchone()
+                return self._public_user(row)
+            finally:
+                if conn.in_transaction:
+                    conn.rollback()
+        finally:
+            conn.close()
+
     @contextlib.contextmanager
     def actor_write_guard(self, actor_user_id: int, *,
                           actor_session_token: object = None,
                           actor_password_hash: object = None,
                           require_admin: bool = False,
                           actor_key_id: object = None):
-        """Audit19 auth M1/M2: cross-instance guard for acts whose
-        writes land OUTSIDE this DB (webhooks.db, jobs.db, audit
-        export, files, socket sends). Holds a BEGIN IMMEDIATE
+        """Audit19 auth M1/M2: cross-instance guard for BRIEF acts
+        whose writes land OUTSIDE this DB (webhooks.db, jobs.db,
+        files). Audit20 auth M1: never hold this across a socket
+        send or other client-paced / network / long act -- that
+        blocked cross-instance eviction past busy_timeout and
+        the eviction failed locked with the stolen session still
+        live. Long disclosures use revalidate_actor per bounded
+        chunk instead; long acts revalidate before/after and
+        undo or refuse disclosure. Holds a BEGIN IMMEDIATE
         write transaction on the auth DB -- on a dedicated
         connection, so this service's lock/connection stay free
         for reads -- across the whole act, after rechecking the
@@ -1553,7 +1690,7 @@ class AuthService:
         if self.db_path == ":memory:":
             # Library/test shape: one connection is the whole DB.
             with self._lock:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 try:
                     self._recheck_actor_locked(
                         actor_user_id,
@@ -1573,7 +1710,10 @@ class AuthService:
         conn.row_factory = sqlite3.Row
         try:
             conn.execute("PRAGMA busy_timeout = 5000")
-            conn.execute("BEGIN IMMEDIATE")
+            # Audit20 auth M1: contention with a brief eviction /
+            # guard act retries, then typed ServerBusy -- never a
+            # raw locked 500.
+            self._begin_immediate(conn, deadline_seconds=15.0)
             try:
                 self._recheck_actor_locked(
                     actor_user_id,
@@ -1622,7 +1762,7 @@ class AuthService:
         password_hash = self._hash(password)
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 if actor_user_id is not None:
                     self._recheck_actor_locked(
                         actor_user_id,
@@ -1666,6 +1806,7 @@ class AuthService:
                 " WHERE role = 'admin' AND is_active = 1").fetchone()[0]
 
     def set_user_active(self, user_id: int, active: bool, *,
+                        key_eviction_hook=None,
                         actor_user_id: Optional[int] = None,
                         actor_session_token: object = None,
                         actor_password_hash: object = None
@@ -1673,9 +1814,15 @@ class AuthService:
         """Deactivating a user also revokes all of their sessions.
 
         Returns the updated public user, or None if no such user.
-        Audit2 M2: the HTTP layer additionally revokes the user's API
-        keys on deactivation; reactivation never revives sessions or
-        keys (both are deleted/revoked, not suspended).
+        Audit20 auth M2: API keys are revoked in this same
+        transaction on deactivation (see _revoke_api_keys_locked;
+        key_eviction_hook is the HTTP layer's count/audit form),
+        and again on an inactive-to-active transition, so keys
+        that somehow survived a pre-fix half-applied deactivation
+        are killed by reactivation instead of revived by it.
+        Activating an already-active user revokes nothing.
+        Reactivation never revives sessions (deleted, not
+        suspended).
 
         Audit19 auth M1: when the caller names the acting admin
         (the HTTP deactivate/activate route always does: id +
@@ -1689,6 +1836,7 @@ class AuthService:
         (LastAdminRefused). Library callers naming no actor keep
         the caller-authorises contract, but the last-admin guard
         still applies to deactivation."""
+        self._check_key_eviction_hook(key_eviction_hook)
         if not _valid_user_id(user_id):  # Audit15 L1
             return None
         if actor_user_id is None and (actor_session_token is not None
@@ -1704,7 +1852,7 @@ class AuthService:
             # both admins, leaving zero active admins.
             own_txn = not self._conn.in_transaction
             if own_txn:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
             try:
                 if actor_user_id is not None:
                     self._recheck_actor_locked(
@@ -1727,6 +1875,7 @@ class AuthService:
                     if count <= 1:
                         raise LastAdminError(
                             "Cannot deactivate the last active admin.")
+                was_active = bool(target["is_active"])
                 cursor = self._conn.execute(
                     "UPDATE users SET is_active = ?, updated_at = ?"
                     " WHERE id = ?",
@@ -1753,6 +1902,13 @@ class AuthService:
                     self._conn.execute(
                         "DELETE FROM mfa_totp WHERE user_id = ?"
                         " AND status = 'pending'", (user_id,))
+                if not active or not was_active:
+                    # Audit20 auth M2 (see docstring): deactivation
+                    # and reactivation both kill the user's keys
+                    # in this transaction; already-active is a
+                    # no-op and revokes nothing.
+                    self._revoke_api_keys_locked(
+                        user_id, key_eviction_hook, self._now())
                 if own_txn:
                     self._conn.commit()
             except BaseException:
@@ -1766,7 +1922,8 @@ class AuthService:
     def change_password(self, user_id: int, current_password: str,
                         new_password: str,
                         keep_session_token: Optional[str] = None,
-                        ip: str = "", user_agent: str = ""
+                        ip: str = "", user_agent: str = "",
+                        key_eviction_hook=None
                         ) -> Optional[str]:
         """Change password; evict every session, rotate the kept one.
 
@@ -1780,8 +1937,10 @@ class AuthService:
         If ``keep_session_token`` was a live session of this user, a
         fresh replacement token is minted and returned (the old token
         is dead, so a stolen copy of it does not survive the change);
-        otherwise None is returned and the user logs in fresh. The
-        HTTP layer additionally revokes the user's API keys.
+        otherwise None is returned and the user logs in fresh.
+        Audit20 auth M2: the user's API keys are revoked in this
+        same transaction (key_eviction_hook is the HTTP layer's
+        count/audit form); the change cannot land with keys live.
 
         Audit18 auth M2: hash + is_active + the named session are
         rechecked inside the act's BEGIN IMMEDIATE (see below),
@@ -1789,6 +1948,7 @@ class AuthService:
         refuses the change; a named session already revoked
         refuses too, instead of merely suppressing rotation.
         """
+        self._check_key_eviction_hook(key_eviction_hook)
         # Audit9 M2: current-password proof draws on the same
         # per-account step-up failure budget as every other
         # in-session password proof.
@@ -1826,7 +1986,7 @@ class AuthService:
             # an eviction arriving later waits behind this
             # transaction and then revokes the rotated session too.
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 now = self._now()
                 fresh = self._conn.execute(
                     "SELECT email, role, is_active, password_hash"
@@ -1903,6 +2063,9 @@ class AuthService:
                 if rotate:
                     token = self._insert_session_locked(
                         user_id, ip=ip, user_agent=user_agent)
+                # Audit20 auth M2: keys die in this transaction.
+                self._revoke_api_keys_locked(
+                    user_id, key_eviction_hook, now)
                 self._conn.commit()
                 return token
             except BaseException:
@@ -2023,7 +2186,7 @@ class AuthService:
             # failure (e.g. a transaction leaked by an earlier bug)
             # rolls that transaction back instead of leaving the
             # write lock held for every later attempt.
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             # Audit19 auth L3: resolve the shared key inside the
             # admission transaction, so the account lookup and the
             # reservation insert serialise cross-instance.
@@ -2105,7 +2268,7 @@ class AuthService:
         cfg = self.config
         own_txn = not self._conn.in_transaction
         if own_txn:
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
         try:
             # Audit19 auth L3: login failures do NOT spend the
             # shared stepup: row (see _login_keys); step-up
@@ -2190,7 +2353,7 @@ class AuthService:
         with self._lock:
             own_txn = not self._conn.in_transaction
             if own_txn:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
             try:
                 token = self._insert_session_locked(
                     user_id, ip=ip, user_agent=user_agent)
@@ -2324,12 +2487,22 @@ class AuthService:
         if not isinstance(token, str) or not token:
             return False
         with self._lock:
-            cursor = self._conn.execute(
-                "DELETE FROM sessions WHERE token_hash = ?",
-                (_token_hash(token),),
-            )
-            self._conn.commit()
-            return cursor.rowcount > 0
+            # Audit20 auth M1: eviction is never a raw locked 500
+            # and never leaks an open transaction into the next
+            # login/step-up admission on this instance.
+            try:
+                self._begin_immediate()
+                cursor = self._conn.execute(
+                    "DELETE FROM sessions WHERE token_hash = ?",
+                    (_token_hash(token),),
+                )
+                removed = cursor.rowcount > 0
+                self._conn.commit()
+                return removed
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
 
     def revoke_all_sessions(self, user_id: int, *,
                             created_before: float | None = None) -> int:
@@ -2369,28 +2542,37 @@ class AuthService:
         elif cutoff is not None and cutoff < -4102444800:
             cutoff = -4102444800  # clamp: float() of a huge int crashes
         with self._lock:
-            if cutoff is None:
-                cursor = self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ?", (user_id,)
-                )
-                removed = cursor.rowcount
-                self._conn.execute(
-                    "DELETE FROM mfa_challenges WHERE user_id = ?",
-                    (user_id,))
-            else:
-                cursor = self._conn.execute(
-                    "DELETE FROM sessions WHERE user_id = ? AND ("
-                    " typeof(created_at) NOT IN ('integer', 'real')"
-                    " OR created_at <= ?)",
-                    (user_id, float(cutoff)))
-                removed = cursor.rowcount
-                self._conn.execute(
-                    "DELETE FROM mfa_challenges WHERE user_id = ? AND ("
-                    " typeof(created_at) NOT IN ('integer', 'real')"
-                    " OR created_at <= ?)",
-                    (user_id, float(cutoff)))
-            self._conn.commit()
-            return removed
+            # Audit20 auth M1: see revoke_session -- retry past a
+            # brief cross-instance writer, typed ServerBusy after
+            # the deadline, no leaked transaction on failure.
+            try:
+                self._begin_immediate()
+                if cutoff is None:
+                    cursor = self._conn.execute(
+                        "DELETE FROM sessions WHERE user_id = ?",
+                        (user_id,))
+                    removed = cursor.rowcount
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE user_id = ?",
+                        (user_id,))
+                else:
+                    cursor = self._conn.execute(
+                        "DELETE FROM sessions WHERE user_id = ? AND ("
+                        " typeof(created_at) NOT IN ('integer', 'real')"
+                        " OR created_at <= ?)",
+                        (user_id, float(cutoff)))
+                    removed = cursor.rowcount
+                    self._conn.execute(
+                        "DELETE FROM mfa_challenges WHERE user_id = ?"
+                        " AND (typeof(created_at) NOT IN"
+                        " ('integer', 'real') OR created_at <= ?)",
+                        (user_id, float(cutoff)))
+                self._conn.commit()
+                return removed
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
 
     def cleanup_expired_sessions(self) -> int:
         """Delete absolute-expired AND idle-expired sessions."""
@@ -2542,7 +2724,7 @@ class AuthService:
             # Audit15 auth M1: BEGIN inside the try (see
             # _admit_login) -- a failed BEGIN rolls back instead
             # of leaking the write lock.
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             self._conn.execute(
                 "DELETE FROM login_inflight WHERE expires_at <= ?", (now,))
             for key_hash, threshold in keys:
@@ -2606,7 +2788,7 @@ class AuthService:
         try:
             # Audit15 auth M1: BEGIN inside the try (see
             # _admit_login).
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             if success:
                 for key_hash, _threshold in keys:
                     self._conn.execute(
@@ -2785,7 +2967,7 @@ class AuthService:
             # a pending secret is never minted on a password that
             # another instance has already replaced.
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 self._recheck_proof_locked(
                     snapshot,
                     keep_session_token=keep_session_token)
@@ -2883,7 +3065,7 @@ class AuthService:
                               keep_session_token: Optional[str] = None,
                               password: Optional[str] = None,
                               *, ip: str = "", user_agent: str = "",
-                              ) -> dict:
+                              key_eviction_hook=None) -> dict:
         """Activate a pending enrolment with the authenticator's code.
         Returns the shown-once recovery codes. Wrong codes burn the
         pending secret after mfa_max_attempts. Every session is
@@ -2892,10 +3074,11 @@ class AuthService:
         session is ROTATED -- the result's ``session_token`` is its
         fresh replacement (None if the named token was not live) and
         the old token, stolen copy included, is dead.
-        Audit17 auth L1: the HTTP layer additionally revokes the
-        user's API keys on confirm (and on recovery-code
-        regeneration), so a key minted by that stolen session does
-        not outlive the upgrade.
+        Audit17 auth L1 + Audit20 auth M2: the user's API keys
+        are revoked in this same transaction on confirm (and on
+        recovery-code regeneration), so a key minted by that
+        stolen session does not outlive the upgrade and the
+        confirm cannot land with keys live.
 
         Audit3 L1: the pending secret expires after
         mfa_pending_ttl_seconds (checked here and in mfa_status; an
@@ -2904,6 +3087,7 @@ class AuthService:
         refused exactly like a wrong password, never skipped, so a
         stolen session + pending enrolment cannot activate MFA and
         mint recovery codes without the account password."""
+        self._check_key_eviction_hook(key_eviction_hook)
         snapshot = self._verify_user_password(
             user_id, password if isinstance(password, str) else "",
             ip=ip)
@@ -2916,7 +3100,7 @@ class AuthService:
             # password change (which also deletes pending rows, so
             # this is belt-and-braces on the same shape).
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 self._recheck_proof_locked(
                     snapshot,
                     keep_session_token=keep_session_token)
@@ -2969,7 +3153,16 @@ class AuthService:
                 ip=ip, user_agent=user_agent)
             self._conn.execute(
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
-            self._conn.commit()
+            try:
+                # Audit20 auth M2: keys die in this transaction; a
+                # hook failure rolls the whole confirm back.
+                self._revoke_api_keys_locked(
+                    user_id, key_eviction_hook, now)
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             return {
                 "enabled": True,
                 "recovery_codes": codes,
@@ -3032,7 +3225,7 @@ class AuthService:
         snapshot = self._verify_user_password(user_id, password, ip=ip)
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                self._begin_immediate()  # Audit5 M3
                 # Audit16 auth M3: proof recheck inside the
                 # transaction, before the code gate burns a code.
                 self._recheck_proof_locked(
@@ -3072,6 +3265,7 @@ class AuthService:
                                   code: object,
                                   keep_session_token: Optional[str] = None,
                                   *, ip: str = "", user_agent: str = "",
+                                  key_eviction_hook=None
                                   ) -> RecoveryCodes:
         """Fresh recovery-code set (password + valid code required);
         every old code dies, used or not. Plaintext returned once.
@@ -3084,10 +3278,11 @@ class AuthService:
         ``session_token`` (None when none was named / it was not
         live); library callers who name none lose all sessions
         (fail closed, like confirm)."""
+        self._check_key_eviction_hook(key_eviction_hook)
         snapshot = self._verify_user_password(user_id, password, ip=ip)
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                self._begin_immediate()  # Audit5 M3
                 # Audit16 auth M3: see disable_mfa.
                 self._recheck_proof_locked(
                     snapshot,
@@ -3117,13 +3312,22 @@ class AuthService:
             new_token = self._evict_and_rotate_locked(
                 user_id, keep_session_token, now, snapshot["role"],
                 ip=ip, user_agent=user_agent)
-            self._conn.commit()
+            try:
+                # Audit20 auth M2: keys die in this transaction.
+                self._revoke_api_keys_locked(
+                    user_id, key_eviction_hook, now)
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             return RecoveryCodes(codes, session_token=new_token)
 
     def admin_reset_mfa(self, user_id: int, *, admin_id: int,
                         admin_password: str, code: object = None,
                         admin_session_token: Optional[str] = None,
-                        admin_ip: str = "") -> bool:
+                        admin_ip: str = "",
+                        key_eviction_hook=None) -> bool:
         """Admin rescue for a user who lost phone AND recovery codes.
 
         Audit3 M2 step-up: the acting admin must prove their own
@@ -3136,6 +3340,7 @@ class AuthService:
         enrolment, codes and challenges and revokes sessions; the
         password is never revealed or changed. Caller must authorise
         admin and audit-log loudly. False if nothing to reset."""
+        self._check_key_eviction_hook(key_eviction_hook)
         # Step-up first (unchanged); only then does an absurd target
         # id (Audit15 L1) read as "nothing to reset", never overflow.
         snapshot = self._verify_user_password(
@@ -3151,7 +3356,7 @@ class AuthService:
         # still stripped the target's MFA on stale proof.
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")  # Audit5 M3
+                self._begin_immediate()  # Audit5 M3
                 # Role recheck only where an acting session is
                 # named (HTTP admin route): unnamed library callers
                 # keep the caller-authorises contract (self-reset
@@ -3185,7 +3390,17 @@ class AuthService:
                 "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
             self._conn.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,))
-            self._conn.commit()
+            try:
+                # Audit20 auth M2: target keys die in this
+                # transaction, whether or not MFA existed (the
+                # HTTP layer's old second-step shape).
+                self._revoke_api_keys_locked(
+                    user_id, key_eviction_hook, self._now())
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             return existed
 
     def mfa_challenge_user_id(self, challenge_token: object,
@@ -3260,7 +3475,7 @@ class AuthService:
             # goes through the per-account gate below, so wrong
             # guesses count against the account across challenges
             # and IPs, not just against one challenge.
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate()
             now = self._now()
             row = self._conn.execute(
                 "SELECT c.*, u.email AS email, u.role AS role,"
@@ -3471,7 +3686,7 @@ class AuthService:
         # revokes the session/challenge minted here).
         with self._lock:
             try:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate()
                 now = self._now()
                 current = None
                 if snapshot is not None:

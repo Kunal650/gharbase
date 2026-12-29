@@ -244,7 +244,9 @@ def _hidden_field_set(value) -> set:
                 return {"*"}
             item.encode("utf-8")
             items.add(item)
-    except (TypeError, UnicodeEncodeError):
+    except Exception:
+        # Fuzz round 34: evil iterable/item __iter__/__len__
+        # raised RuntimeError raw; still fail closed.
         return {"*"}
     return items
 
@@ -259,15 +261,17 @@ def _parse_retry_after(raw, now: float) -> Optional[float]:
     (retry soon, never instantly/never negative)."""
     if raw is None or isinstance(raw, bool):
         return None
-    if isinstance(raw, int):
+    if type(raw) is int:
         # Fuzz round 19: float(10**400) raised OverflowError raw;
         # clamp by comparison, no conversion of absurd ints.
         return 3600.0 if raw > 3600 else 0.0 if raw < 0 \
             else float(raw)
-    if isinstance(raw, float):
+    if type(raw) is float:
         return min(3600.0, max(0.0, raw)) \
             if math.isfinite(raw) else None
-    if not isinstance(raw, str) or len(raw) > 200:
+    # Fuzz round 34: evil int/float/str subclasses raised raw
+    # from comparisons/__len__; only plain shapes parse.
+    if type(raw) is not str or len(raw) > 200:
         return None
     text = raw.strip()
     if not text:
@@ -498,7 +502,23 @@ def validate_webhook_url(url) -> ParsedUrl:
         host = ip.compressed
         is_ip = True
     else:
-        labels = host_raw.lower().split(".")
+        # Audit20 platform M2: judge two spellings before
+        # case-folding erases them -- urlsplit's hostname
+        # already case-folds capital sigma to sigma (the
+        # uppercase spelling unambiguously means sigma, so
+        # it stays legit; a literal final sigma still
+        # refuses below), and it case-folds the Kelvin sign
+        # to plain ASCII "k", a different domain the
+        # collapse check below cannot see -- so the Kelvin
+        # sign is judged on the raw authority, not hostname.
+        if "\u212a" in parts.netloc:
+            raise WebhookError(
+                "Webhook host ke is akshar ka punycode "
+                "(xn--) roop likho; ye spelling dusre "
+                "domain par ja sakti hai.",
+                code="webhook_invalid_url")
+        labels = host_raw.replace(
+            "\u03a3", "\u03c3").lower().split(".")
         # Decimal/octal/hex IP spellings (2130706433, 0177.0.0.1,
         # 0x7f.0.0.1) must be refused, never reinterpreted by a
         # resolver into 127.0.0.1.
@@ -517,12 +537,43 @@ def validate_webhook_url(url) -> ParsedUrl:
                     or label.endswith("-"):
                 raise WebhookError("Webhook host sahi nahi hai.",
                                    code="webhook_invalid_url")
+            # Audit20 platform M2: Python's built-in "idna"
+            # codec is IDNA2003 transitional -- it rewrote
+            # deviation characters (sharp s to "ss", final
+            # sigma to sigma; ZWJ/ZWNJ are already refused as
+            # spoof chars above) and NFKC-mapped ligature /
+            # fullwidth labels onto plain ASCII, so a webhook
+            # configured for one domain was signed and POSTed
+            # to a different ASCII domain. Fail closed typed
+            # instead of guessing the IDNA2008/UTS46
+            # non-transitional spelling: deviation characters
+            # refuse whole, and a non-ASCII label that does
+            # not encode to punycode (xn--) refuses -- the
+            # admin writes the xn-- form (or the plain ASCII
+            # domain, if that is really the one meant). Legit
+            # IDN labels still encode to xn--; delivery-time
+            # revalidation refuses a stored pre-fix endpoint
+            # the same way, so nothing sends to the wrong host.
+            if any(ch in label
+                   for ch in "\u00df\u03c2\u200c\u200d"):
+                raise WebhookError(
+                    "Webhook host ke is akshar ka punycode "
+                    "(xn--) roop likho; ye spelling dusre "
+                    "domain par ja sakti hai.",
+                    code="webhook_invalid_url")
             try:
-                ascii_labels.append(
-                    label.encode("idna").decode("ascii"))
+                ascii_label = label.encode("idna").decode("ascii")
             except (UnicodeError, ValueError):
                 raise WebhookError("Webhook host sahi nahi hai.",
                                    code="webhook_invalid_url") from None
+            if not label.isascii() \
+                    and not ascii_label.startswith("xn--"):
+                raise WebhookError(
+                    "Webhook host ke is hisse ka punycode "
+                    "(xn--) roop likho; ye spelling dusre "
+                    "domain par ja sakti hai.",
+                    code="webhook_invalid_url")
+            ascii_labels.append(ascii_label)
         host = ".".join(ascii_labels)
         # Audit4 L1 defence in depth: re-check on the IDNA-encoded
         # host, not only the raw spelling.
@@ -605,7 +656,7 @@ def _secret_bytes_from_display(display: str) -> Optional[bytes]:
     (empty) and any secret decoding to < MIN_SECRET_BYTES used to be
     accepted, making signatures trivially forgeable; junk characters
     base64 would silently ignore are refused too."""
-    if not isinstance(display, str) or len(display) > 128 \
+    if type(display) is not str or len(display) > 128 \
             or not display.startswith("whsec_"):
         return None  # fuzz round 17: unbounded body decode work
     body = display[len("whsec_"):]
@@ -661,8 +712,9 @@ def _clean_str(text: str) -> str:
     """Audit11 L1: lone surrogates cannot encode as UTF-8; replace
     them with U+FFFD so a fresh row value sanitises to strict,
     encodable JSON instead of crashing the enqueue encode."""
-    if not isinstance(text, str):
-        return ""  # fuzz round 15: absurd shape sanitises empty
+    if type(text) is not str:
+        # fuzz round 15 + 34: absurd/evil shape sanitises empty
+        return ""
     try:
         text.encode("utf-8")
         return text

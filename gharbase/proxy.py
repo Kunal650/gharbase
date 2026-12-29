@@ -93,7 +93,15 @@ def _normalise_hostname(name: str) -> str | None:
     # and it used to normalise into an allowlist-matchable string.
     if "%" in name:
         return None
-    name = name.strip().lower()
+    # Audit20 platform M2: judge two spellings before lower()
+    # erases them -- capital sigma lowercases to final sigma
+    # at a word end (a deviation char, refused below) though
+    # the uppercase spelling unambiguously means sigma, and
+    # the Kelvin sign lowercases to plain ASCII "k", a
+    # different domain the collapse check below cannot see.
+    if "\u212a" in name:
+        return None
+    name = name.strip().replace("\u03a3", "\u03c3").lower()
     # Audit15 platform L6: one trailing dot is the FQDN root and
     # stays allowed; a double trailing dot (example.com..) is a
     # Host no browser/proxy sends for that origin and must not
@@ -108,10 +116,32 @@ def _normalise_hostname(name: str) -> str | None:
         return str(ipaddress.ip_address(name))
     except ValueError:
         pass
-    try:
-        ascii_name = name.encode("idna").decode("ascii")
-    except (UnicodeError, ValueError):
+    # Audit20 platform M2: Python's built-in "idna" codec is
+    # IDNA2003 with transitional mapping -- it rewrites the
+    # deviation characters (sharp s to "ss", final sigma to
+    # sigma, ZWJ/ZWNJ dropped) and NFKC-maps other labels
+    # (ligatures, fullwidth) onto plain ASCII, so an allowlist
+    # entry for one domain silently admitted a DIFFERENT ASCII
+    # domain. Fail closed instead of guessing the modern
+    # (IDNA2008/UTS46 non-transitional) spelling: deviation
+    # characters are refused whole, and any non-ASCII label
+    # that does not encode to punycode (xn--) is refused --
+    # the operator writes the xn-- form (or the plain ASCII
+    # domain, if that is really the one meant). Legit IDN
+    # labels (umlauts, Devanagari, CJK) still encode to xn--.
+    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d"):
         return None
+    ascii_labels = []
+    for label in name.split("."):
+        try:
+            ascii_label = label.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            return None
+        if not label.isascii() \
+                and not ascii_label.startswith("xn--"):
+            return None
+        ascii_labels.append(ascii_label)
+    ascii_name = ".".join(ascii_labels)
     labels = ascii_name.split(".")
     if any(not _LABEL_RE.match(label) for label in labels):
         return None

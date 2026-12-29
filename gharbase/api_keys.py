@@ -508,6 +508,32 @@ class ApiKeyService:
         with self._lock:
             self._conn.close()
 
+    def _begin_immediate_retry(self, *,
+                               deadline_seconds: float = 30.0) -> None:
+        """Audit20 auth M1: eviction BEGIN IMMEDIATE that a brief
+        cross-instance writer cannot make fail raw. Locked/busy
+        retries until the deadline, then typed RateLimited
+        (retryable); other errors propagate at once. Caller
+        holds _lock."""
+        deadline = time.monotonic() + max(0.0, deadline_seconds)
+        delay = 0.05
+        while True:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                return
+            except sqlite3.OperationalError as exc:
+                if not _is_locked_error(exc):
+                    raise
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RateLimited(
+                        "Server vyast hai; thodi der baad phir "
+                        "try karo.", 2) from None
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 2, 0.5)
+
     # -- internal helpers --------------------------------------------------
 
     def _emit_audit(self, event: str, info: ApiKeyInfo, actor: Actor,
@@ -1466,7 +1492,7 @@ class ApiKeyService:
         out on stale proof."""
         with self._lock:
             self._conn.execute("PRAGMA busy_timeout=5000")
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._begin_immediate_retry()
             try:
                 if actor_guard is not None:
                     actor_guard(self._conn)
@@ -1489,6 +1515,56 @@ class ApiKeyService:
         self._emit_audit("api_key.revoked", info, actor)
         return info
 
+    def revoke_all_for_owner_on_conn(self, conn, owner_id: str,
+                                     actor: Optional[Actor] = None
+                                     ) -> list:
+        """Audit20 auth M2: revoke every active key of an owner on
+        the CALLER's connection, inside the caller's BEGIN
+        IMMEDIATE (the credential act's transaction on the same
+        DB file). No commit and no audit emit here: the caller
+        commits act + revocation together (or rolls both back),
+        then calls emit_revoked. Returns the revoked infos.
+        ``actor`` is accepted for symmetry; authorisation is the
+        caller's job (eviction primitive, not a user route)."""
+        try:
+            owner = canonical_owner_id(owner_id)
+        except ValueError:
+            raise ValidationError("owner_id must be a valid owner id") \
+                from None
+        now = self._now()
+        rows = conn.execute(
+            "SELECT * FROM api_keys WHERE owner_id = ?"
+            " AND revoked_at IS NULL", (owner,)).fetchall()
+        if rows:
+            conn.execute(
+                "UPDATE api_keys SET revoked_at = ?"
+                " WHERE owner_id = ? AND revoked_at IS NULL",
+                (now, owner))
+        infos = []
+        for r in rows:
+            # Audit16 auth L3: eviction must complete even when a
+            # revoked row's stored scopes are poisoned.
+            try:
+                scopes = self._stored_scopes(r)
+            except ValidationError:
+                scopes = ()
+            infos.append(ApiKeyInfo(
+                id=r["id"], owner_id=r["owner_id"], name=r["name"],
+                prefix=r["prefix"], scopes=scopes,
+                created_at=r["created_at"],
+                expires_at=r["expires_at"], revoked_at=now,
+                last_used_at=r["last_used_at"],
+                rate_limit_per_minute=r["rate_limit_per_minute"]))
+        return infos
+
+    def emit_revoked(self, infos, actor: Actor) -> None:
+        """Per-key audit for a committed revoke_all_for_owner /
+        revoke_all_for_owner_on_conn (Audit20 auth M2: deferred
+        until the act transaction that revoked them commits, so
+        the audit never claims a revocation that rolled back)."""
+        for info in infos:
+            self._emit_audit("api_key.revoked", info, actor)
+
     def revoke_all_for_owner(self, owner_id: str,
                              actor: Optional[Actor] = None) -> int:
         """Revoke every active key of an owner; returns how many.
@@ -1498,13 +1574,12 @@ class ApiKeyService:
         reactivation can never revive them. ``actor`` is only for the
         audit hook; authorisation is the caller's job (this is an
         eviction primitive, not a user-facing route).
+
+        Audit20 auth M2: credential acts no longer call this as a
+        second commit after the auth act; they revoke inside the
+        act transaction via revoke_all_for_owner_on_conn. This
+        standalone form remains for direct eviction callers.
         """
-        try:
-            owner = canonical_owner_id(owner_id)
-        except ValueError:
-            raise ValidationError("owner_id must be a valid owner id") \
-                from None
-        now = self._now()
         with self._lock:
             # Audit18 auth M3: SELECT + UPDATE in one BEGIN
             # IMMEDIATE, so a rotation committing cross-instance
@@ -1514,30 +1589,18 @@ class ApiKeyService:
             # between the select and the update.
             own_txn = not self._conn.in_transaction
             if own_txn:
-                self._conn.execute("BEGIN IMMEDIATE")
+                self._begin_immediate_retry()
             try:
-                rows = self._conn.execute(
-                    "SELECT * FROM api_keys WHERE owner_id = ?"
-                    " AND revoked_at IS NULL", (owner,)).fetchall()
-                if rows:
-                    self._conn.execute(
-                        "UPDATE api_keys SET revoked_at = ?"
-                        " WHERE owner_id = ? AND revoked_at IS NULL",
-                        (now, owner))
+                infos = self.revoke_all_for_owner_on_conn(
+                    self._conn, owner_id, actor)
                 if own_txn:
                     self._conn.commit()
             except BaseException:
                 if own_txn and self._conn.in_transaction:
                     self._conn.rollback()
                 raise
-            # Audit16 auth L3: eviction must complete even when a
-            # revoked row's stored scopes are poisoned.
-            infos = [self._row_to_info(self._get_row(r["id"]),
-                                       strict_scopes=False)
-                     for r in rows]
         if actor is not None:
-            for info in infos:
-                self._emit_audit("api_key.revoked", info, actor)
+            self.emit_revoked(infos, actor)
         return len(infos)
 
     def rotate_key(self, actor: Actor, key_id: str,

@@ -85,12 +85,16 @@ def _parse_stored(value: Optional[str], frame: datetime) -> Optional[datetime]:
     # Fuzz round 10: a poisoned stored value (non-str, bad ISO,
     # absurd offset) raised raw TypeError/ValueError out of tick
     # helpers; unparseable stored times read as "not armed".
-    if not isinstance(value, str) or len(value) > 64 \
-            or not isinstance(frame, datetime):
-        return None
+    # Fuzz round 34: an evil str/datetime subclass raised raw
+    # RuntimeError from __len__/tzinfo; poisoned stored times
+    # still read as "not armed".
     try:
+        if type(value) is not str or len(value) > 64 \
+                or not isinstance(frame, datetime):
+            return None
         parsed = datetime.fromisoformat(value)
-    except ValueError:
+        frame_tz = frame.tzinfo
+    except Exception:
         return None
     # Fuzz round 20: a poisoned year-9999 (or pre-1970) next_run
     # armed a schedule that effectively never fires and poisoned
@@ -98,8 +102,8 @@ def _parse_stored(value: Optional[str], frame: datetime) -> Optional[datetime]:
     # "not armed" like other unparseable values.
     if not (1970 <= parsed.year <= 2100):
         return None
-    if (parsed.tzinfo is None) != (frame.tzinfo is None):
-        parsed = parsed.replace(tzinfo=frame.tzinfo)
+    if (parsed.tzinfo is None) != (frame_tz is None):
+        parsed = parsed.replace(tzinfo=frame_tz)
     return parsed
 
 

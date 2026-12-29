@@ -913,13 +913,13 @@ class TestExtractQuotaM3(unittest.TestCase):
 
     def test_extract_lying_header_fails_closed_uncharged(self):
         # Craft an archive whose headers declare 10 uncompressed
-        # bytes for a 5000-byte stored entry. It passes declared-size
-        # validation, but extraction must fail closed (zipfile
-        # CRC-checks actual bytes; the reservation-grow path is
-        # defence in depth) with no partial tree and no quota charge.
-        # (.bin entry: inner .txt/.pdf/.docx are content-scanned at
-        # upload since Audit6 L3, so a lying header there is now
-        # refused even earlier, at store time.)
+        # bytes for a 5000-byte stored entry. Audit20 data-H1:
+        # actual expansion is verified against the declared size
+        # at store time for every entry (previously a lying .bin
+        # stored and only extraction failed closed), so the
+        # refusal now lands at store, uncharged, with no partial
+        # tree. Extract-time bounding is pinned separately in
+        # tests.test_audit20_data_task495 (tampered stored file).
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
             archive.writestr("a.bin", b"x" * 5000)
@@ -928,11 +928,10 @@ class TestExtractQuotaM3(unittest.TestCase):
         central = data.find(b"PK\x01\x02")
         struct.pack_into("<I", data, central + 24, 10)  # central size
         with UploadJail(self.root / "j") as jail:
-            record = jail.store("owner-a", "backup.zip", bytes(data))
             with self.assertRaises(UnsafeArchiveError):
-                jail.extract_zip("owner-a", record.id)
+                jail.store("owner-a", "backup.zip", bytes(data))
             self.assertEqual(jail.extract_usage("owner-a"), (0, 0, 0))
-            self.assertEqual(jail.usage("owner-a"), (1, len(data)))
+            self.assertEqual(jail.usage("owner-a"), (0, 0))
             self.assertEqual(
                 list((self.root / "j" / "extracts").iterdir()), []
             )

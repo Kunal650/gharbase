@@ -380,9 +380,23 @@ Task 489 (Wave 72, uncounted routine merge) merged the Wave 71
 counted branches (Audit19 Lows fix Task 487; fuzzing
 round 32 Task 488) into this canonical v68 tree, appended PASS
 487, 488 (Tasks 485 and 486 uncounted, no PASS entries), and
-synced ledger/board to 349/10,000 with Blocked: 1,
+synced ledger/board to 347/10,000 with Blocked: 1,
 Rejected: 22. Audit19 is fully fixed here. No gate
-box was ticked by this merge.
+box was ticked by that merge.
+Task 493 (Wave 73, uncounted routine merge) merged the Wave 72
+counted branches (Security Audit20 Task 491; fuzzing
+round 33 Task 492) into this canonical v69 tree, appended PASS
+491, 492 (Tasks 489 and 490 uncounted, no PASS entries), and
+synced ledger/board to 349/10,000 with Blocked: 1,
+Rejected: 22. Audit20 findings were open there. No gate
+box was ticked by that merge.
+Task 497 (Wave 74, uncounted routine merge) merged the Wave 73
+counted branches (Audit20 High+Mediums fix Task 495; fuzzing
+round 34 Task 496) into this canonical v70 tree, appended PASS
+495, 496 (Tasks 493 and 494 uncounted, no PASS entries), and
+synced ledger/board to 351/10,000 with Blocked: 1,
+Rejected: 22. Audit20 High and Mediums are fixed here; Lows
+open. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -471,8 +485,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (349/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 489; Task 100
+- [x] Board block matches the ledger+books (351/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-29, synced at Task 497; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

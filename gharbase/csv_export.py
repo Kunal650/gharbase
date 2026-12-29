@@ -62,11 +62,13 @@ def export_columns(described_columns: Sequence[dict], *,
     # untyped; described columns are a list of dicts with str names.
     if not isinstance(is_admin, bool):
         raise ValueError("is_admin must be a bool")
-    if not isinstance(described_columns, (list, tuple)):
+    # Fuzz round 34: evil list/dict/str subclasses raised raw
+    # from __iter__/get/__len__; only plain shapes describe.
+    if type(described_columns) not in (list, tuple):
         raise ValueError("described_columns must be a list")
     for col in described_columns:
-        if not isinstance(col, dict) \
-                or not isinstance(col.get("name"), str) \
+        if type(col) is not dict \
+                or type(col.get("name")) is not str \
                 or not col["name"] or len(col["name"]) > 256:
             raise ValueError("described column needs a name")
         try:
@@ -85,8 +87,16 @@ def export_columns(described_columns: Sequence[dict], *,
     names = ["id"]
     if is_admin:
         names.append("owner_id")
+    def _hidden(col) -> bool:
+        # Fuzz round 34: an evil hidden flag whose truthiness
+        # raises must fail closed (column dropped for members),
+        # never leak or crash.
+        try:
+            return bool(col.get("hidden"))
+        except Exception:
+            return True
     names.extend(c["name"] for c in described_columns
-                 if is_admin or not c.get("hidden"))
+                 if is_admin or not _hidden(c))
     names.extend(["created_at", "updated_at"])
     return names
 
@@ -105,9 +115,9 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     # None/dict/str rows and NaN/str caps crashed untyped, and a
     # lone-surrogate cell crashed utf-8 encode. Validate shapes;
     # surrogate cells export as U+FFFD instead of a 500.
-    if not isinstance(columns, (list, tuple)) or not columns \
+    if type(columns) not in (list, tuple) or not columns \
             or len(columns) > 512 or any(
-                not isinstance(c, str) or not c or len(c) > 256
+                type(c) is not str or not c or len(c) > 256
                 for c in columns):
         raise ValueError("columns must be a non-empty list of names")
     for c in columns:
@@ -122,7 +132,8 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
         raise ValueError("rows must be an iterable of dicts")
     try:
         row_iter = iter(rows)
-    except TypeError:
+    except Exception:
+        # Fuzz round 34: evil iterable __iter__ raised RuntimeError.
         raise ValueError("rows must be an iterable of dicts") from None
     if isinstance(max_rows, bool) or not isinstance(max_rows, int) \
             or not (0 <= max_rows <= 1_000_000):
@@ -151,7 +162,8 @@ def render_csv(columns: Sequence[str], rows: Iterable[dict], *,
     # max_bytes by the header; it is never silent).
     truncated = size > max_bytes
     for row in row_iter:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
+            # Fuzz round 34: evil dict get() raised raw mid-render.
             raise ValueError("rows must be dicts")
         if exported >= max_rows:
             truncated = True

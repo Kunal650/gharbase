@@ -22,6 +22,144 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 73 — Fuzzing round 34 (Task 496, 2026-12-29)
+
+Target registry unioned with rounds 12-33 at merge
+(206 targets).
+
+### Fixed
+- Six new seeded fuzz targets (scheduler/reports stamp evil,
+  webhook retry/secret evil, CSV export evil iterable,
+  TOTP/preview evil text, Hindi search evil text, email/auth
+  evil text). Hostile str/list/dict/int subclasses whose
+  __len__/__iter__/get/comparisons raise leaked raw RuntimeError
+  from stored-time/report-stamp parsing, report validation,
+  Retry-After and webhook-secret parsing, hidden-field sets,
+  CSV export columns/rows, TOTP secret decoding, preview safe
+  text, Hindi fold/expand/word-boundary, email template
+  code/app, and password policy. They now refuse typed or fail
+  closed (evil hidden flag drops the column for members; evil
+  Hindi text/needle never matches; evil email contributes no
+  local-part). No check weakened; legit shapes pinned.
+
+## Wave 73 — Audit20 data fix (Task 495, 2026-12-29)
+
+### Security
+- Audit20 data High H1 + Mediums M1–M4 fixed (Lows remain for
+  a later wave). H1: archive caps judged declared entry size
+  while bzip2/lzma decompression was unbounded — a 158-byte
+  zip declaring 100 bytes expanded to 20 MiB during the inner
+  scan. Every entry read now goes through a bounded reader
+  with our own decompressors (stored/deflate/bzip2/lzma,
+  hard cap at declared size + 1 byte, LZMA dictionary capped
+  at 64 MiB); actual size, CRC, stream end and local/central
+  header agreement are verified, and entries the content
+  scans do not read to EOF (images, unknown binary,
+  directories) are verified actual-vs-declared before the
+  archive stores, so a lying archive refuses typed at store
+  instead of expanding. Legit archives in all four methods
+  and bzip2/lzma docx still store and extract. Trade: one
+  bounded decompression pass over entries not already
+  scanned to EOF, bounded by the declared-total cap.
+- M1: CSS comment stripping in the style scan was quadratic
+  on unterminated comments (one 16 KiB tag ~2 s); the linear
+  strip is fuzz-identical to the old regex. M2: PDF
+  OpenAction object/dict scanning rescanned up to 16 KiB per
+  object on unclosed dict soup (800 objects, 2.87 s) and fed
+  each window to the action graph twice; a per-window
+  span-work budget (twice the window plus one capped span)
+  refuses soup fail-closed, each window is fed once, and
+  nested /Next array scans no longer rescan. Legit PDFs
+  (many closed objects, click-only URI links, OpenAction
+  page destinations) are unchanged.
+- M3: the exact-FTS candidate probe ran a phrase MATCH
+  before the scan budget (contains needle 500 over
+  1,000×2,000-char rows burned 8.78 s uncharged). The probe
+  now uses one single trigram — bounded doclist work,
+  candidates still a superset, instr still verifies exactly,
+  and the fallback instr scan stays charged. Trade: a needle
+  whose every trigram is common may fall back to the charged
+  scan (and refuse past the budget) where phrase narrowing
+  would have succeeded. M4: search_hi's FTS index is global
+  while its charge was per-partition, so private shadow rows
+  slowed a public query unboundedly; small partitions
+  (≤10,000 rows and ≤8 MiB folded) now verify on their own
+  shadow rows and never touch the global postings, larger
+  partitions charge global matches honestly via a
+  LIMIT-capped probe, and search_hi needles contribute one
+  trigram each instead of a phrase. New suite
+  `tests/test_audit20_data_task495.py` (25 tests); two older
+  expectations updated to the stricter behaviour (lying .bin
+  refuses at store, small search_hi partition uses the
+  shadow branch).
+
+## Wave 73 — Audit20 auth Mediums fix (Task 495, 2026-12-29)
+
+### Security
+- Audit20 auth M1 (guard held across long acts/sends made
+  cross-instance eviction fail `database is locked` past the 5 s
+  busy_timeout, stolen session still live): table export
+  (JSON/CSV), backup download, audit export, import-plan and
+  backup-verify disclosures now send in bounded 64 KiB chunks
+  with fresh cross-instance actor revalidation (session/key,
+  active, admin, proved password hash, export role) before the
+  headers and every chunk, holding no write lock/guard across
+  the send — a slow reader cannot block eviction and an
+  eviction mid-send aborts the body short of Content-Length.
+  Webhook test delivery and restore-from-file likewise run
+  outside the guard (enqueue/pre-check under it; result
+  disclosed only after fresh revalidation). Brief guard acts
+  still serialise. Eviction/credential `BEGIN IMMEDIATE`s retry
+  past brief cross-instance writers and fail typed
+  (`ServerBusy` 503 / key `RateLimited`), never raw locked,
+  never leaking an open transaction. Audit19 cross-instance
+  revalidation semantics preserved: an evicted actor's act or
+  disclosure still refuses.
+- Audit20 auth M2 (credential eviction was two commits; a failed
+  API-key revoke left the password change/deactivation landed
+  with keys live, and deactivate+reactivate revived them): API
+  keys now revoke inside the act transaction on the same DB
+  file for change-password, MFA confirm, recovery-code
+  regeneration, admin MFA reset, and deactivation — hook
+  failure rolls the whole act back. Reactivation
+  (inactive-to-active) also kills surviving keys in its
+  transaction, so pre-fix half-applied deactivations cannot
+  revive keys; activating an already-active user revokes
+  nothing. Library acts revoke keys atomically too, superseding
+  two older tests that pinned library deactivate/reactivate key
+  revival (updated to the new semantics, coverage preserved).
+  No check weakened; Audit20 Lows are not in this slice.
+
+## Wave 73 — Audit20 platform Mediums fix (Task 495, 2026-12-29)
+
+### Security
+- Audit20 platform Mediums M1–M2 fixed in this slice
+  (Lows are a later wave). M2: webhook and trusted-
+  proxy hostname handling no longer uses IDNA2003
+  transitional mapping silently — deviation characters
+  (sharp s, final sigma, ZWJ/ZWNJ) and non-ASCII labels
+  that would collapse onto a plain ASCII domain
+  (ligatures, fullwidth, Kelvin sign) refuse fail-closed
+  typed instead of delivering to / admitting a different
+  domain; the punycode (xn--) spelling and legit IDN
+  labels (umlauts, Devanagari, uppercase Greek sigma)
+  still work, and webhook SSRF checks are unchanged.
+  A stored pre-fix deviation endpoint now refuses at
+  delivery-time revalidation rather than sending to the
+  wrong host. M1: audit-log redaction covers the next
+  credential/PII shape set — key/auth material tails,
+  ticket/hmac/mac/vault/webhook/signed-URL/link names,
+  bank/identity-document names (segment-aware, legit
+  metadata keys stay visible), any *_key assignment or
+  header, Discord/Slack webhook URLs, the next provider
+  token prefixes, Hawk/OAuth credential params, PASETO
+  and five-segment JWE tokens, and compact Aadhaar,
+  lowercase PAN, GSTIN, checksum-judged IBAN, SSN,
+  dotted card and grouped +91 mobile in free text —
+  verified through live append() into stored
+  details_json/target and the admin export. No check
+  weakened.
+
 ## Wave 72 — Fuzzing round 33 (Task 492, 2026-12-29)
 
 Target registry unioned with rounds 12-32 at merge
@@ -47,8 +185,9 @@ legit pins unchanged.
 
 ### Security
 - Audit20 recorded (`docs/audits/AUDIT20.md`): 0 Critical /
-  1 High / 8 Medium / 17 Low. Findings are OPEN (fix wave
-  follows); High is lying-zip declared size + bzip2/lzma
+  1 High / 8 Medium / 17 Low. Findings were OPEN in that tree
+  (High + Mediums fixed Wave 73 Task 495, canonical v70; Lows
+  open); High is lying-zip declared size + bzip2/lzma
   unbounded decompression. Audit19 is fully fixed canonical.
 
 ## Wave 71 — Fuzzing round 32 (Task 488, 2026-12-29)

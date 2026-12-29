@@ -511,7 +511,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 494 | QA engineer | Clean-clone v69 (UNCOUNTED) | wave73/task494-clean-clone/ | DONE-UNCOUNTED (v68 39/39, 19/19) | 2026-12-29 |
 | 495 | Security engineer | Audit20 High+Mediums fix | wave73/task495-fix/ | PASS (Audit20 H+M 9/9) | 2026-12-29 |
 | 496 | QA engineer | Fuzzing round 34 | wave73/task496-fuzz34/ | PASS (fuzz34, 2 fixed) | 2026-12-29 |
-| 497 | Merge engineer | Merge v70 (UNCOUNTED) | wave74/task497-merge-v70/ | RUNNING | 2026-12-29 |
-| 498 | QA engineer | Clean-clone v70 (UNCOUNTED) | wave74/task498-clean-clone/ | RUNNING | 2026-12-29 |
-| 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | RUNNING | 2026-12-29 |
-| 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | RUNNING | 2026-12-29 |
+| 497 | Merge engineer | Merge v70 (UNCOUNTED) | wave74/task497-merge-v70/ | DONE-UNCOUNTED (canonical v70 board 351) | 2026-12-29 |
+| 498 | QA engineer | Clean-clone v70 (UNCOUNTED) | wave74/task498-clean-clone/ | DONE-UNCOUNTED (v69 39/39, 19/19) | 2026-12-29 |
+| 499 | Security engineer | Audit20 Lows fix | wave74/task499-lows/ | PASS (Audit20 Lows 17/17) | 2026-12-29 |
+| 500 | Boss auditor | Padding Audit 5 | wave74/task500-padding-audit-5/ | PASS (Padding Audit 5, 2 de-counts) | 2026-12-29 |
+| 501 | Merge engineer | Merge v71 (UNCOUNTED) | wave75/task501-merge-v71/ | RUNNING | 2026-12-29 |
+| 502 | QA engineer | Clean-clone v71 (UNCOUNTED) | wave75/task502-clean-clone/ | RUNNING | 2026-12-29 |
+| 503 | Pilot engineer | Pilot-start milestone | wave75/task503-pilot-milestone/ | RUNNING | 2026-12-29 |
+| 504 | Release engineer | Gate milestone CI+phone prep | wave75/task504-gate-milestone/ | RUNNING | 2026-12-29 |

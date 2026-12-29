@@ -69,7 +69,8 @@ def decode_secret_b32(secret_b32: str) -> bytes:
 
     Raises ValueError on anything that is not a plausible secret
     (bad alphabet, or under 10 bytes / 80 bits)."""
-    if not isinstance(secret_b32, str):
+    if type(secret_b32) is not str:
+        # Fuzz round 34: evil str subclass __len__ raised raw.
         raise ValueError("TOTP secret sahi nahi hai.")
     # Fuzz round 9 (Task 368): a megabyte of base32 decoded to a
     # huge "secret" (unbounded work/memory). Real secrets here are

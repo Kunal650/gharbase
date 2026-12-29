@@ -305,6 +305,54 @@ def _hi_needles_scan_factor(needles: Sequence[str]) -> int:
     return sum(
         SHORT_LATIN_WORD_SCAN_FACTOR if _is_short_latin(n)
         else _needle_scan_factor(n) for n in needles)
+
+
+# Audit20 data-M3/M4: FTS candidate narrowing must never run a
+# phrase MATCH. FTS5 phrase verification walks trigram
+# positions per row, so a long repetitive needle over dense
+# text burned seconds before the scan budget was even checked
+# (contains "a"*500 over 1,000x2,000-char rows: 8.78 s,
+# uncharged), and an AND of several trigrams burns the same
+# way when their doclists are large but disjoint. One single
+# trigram is the bounded shape: its doclist iteration stops
+# at the candidate LIMIT, and a row containing the term
+# necessarily contains every trigram of the term, so the
+# candidate set stays a superset and instr/verify keeps the
+# result exact. The price is selectivity: a needle whose
+# every trigram is common may exceed the candidate cap and
+# fall back to the charged instr scan (refused past the scan
+# budget) where a phrase probe would have narrowed further.
+# _best_trigram picks the trigram likeliest to be rare
+# (distinct characters, punctuation/digit/uppercase content).
+def _best_trigram(terms: Sequence[str]) -> str:
+    """Most selective-looking trigram among 3+ char terms."""
+    best = None
+    best_score = None
+    for term in terms:
+        for i in range(len(term) - 2):
+            tri = term[i:i + 3]
+            score = (len(set(tri)),
+                     sum(not ch.isalnum() for ch in tri),
+                     sum(ch.isdigit() for ch in tri),
+                     sum(ch.isupper() for ch in tri))
+            if best_score is None or score > best_score:
+                best, best_score = tri, score
+    if best is None:
+        raise ValidationError("search term needs 3+ characters")
+    return best
+
+
+# Audit20 data-M4: gb_hi_fts is global (every searchable
+# column of every table), so a search_hi MATCH scans other
+# tables' postings while the charge counted only this
+# partition (10-row public table: 0.001 s -> 0.14-0.19 s with
+# 40k private shadow rows). A partition this small is verified
+# by scanning its own shadow rows instead -- private rows
+# elsewhere then neither slow nor charge the query at all.
+# Larger partitions keep the FTS branch, whose charge now
+# counts global matches honestly (see hi_fts charge).
+HI_FTS_SHADOW_MAX_ROWS = 10000
+HI_FTS_SHADOW_MAX_BYTES = 8 * 1024 * 1024
 # Audit10 data-L1: comparison filters (eq/ne/gt/gte/lt/lte/in,
 # is_null) on a column no B-tree can seek, and sorts no index can
 # order, scan the visible set just like substring filters do --
@@ -4169,11 +4217,14 @@ class TableAPI:
           owner-scoped, Audit5 M1), plus SEARCH_HI_ROW_BYTES
           per partition row;
         - ("hi_fts", col, match, mult): search_hi FTS branch
-          verifies matched shadow rows; charged at the matched
-          share of the partition's folded bytes (count probe +
-          average row size) plus SEARCH_HI_ROW_BYTES per
-          matched row, so rare terms stay cheap and common
-          terms cannot multiply across 20 filters for free;
+          (large partitions only, Audit20 data-M4) verifies
+          matched shadow rows; charged SEARCH_HI_ROW_BYTES per
+          GLOBAL match (gb_hi_fts spans every table, probed
+          LIMIT-capped) plus the matched share of the
+          partition's folded bytes (count probe + average row
+          size) and SEARCH_HI_ROW_BYTES per matched row, so
+          rare terms stay cheap and common terms cannot
+          multiply across 20 filters for free;
         - ("weighted", col, mult, divisor, include_bytes):
           Audit10 data-L1 comparison filter / unindexed sort;
           charged (visible bytes + visible rows x
@@ -4270,6 +4321,40 @@ class TableAPI:
                            + part_rows * SEARCH_HI_ROW_BYTES)
             elif kind == "hi_fts":
                 _, col_name, match, mult = entry
+                # Audit20 data-M4: gb_hi_fts is global, so the
+                # MATCH in the count/page queries scans every
+                # table's postings, not only this partition's.
+                # Charge global matches honestly, probed with a
+                # LIMIT cap so the probe itself is bounded: past
+                # the cap the charge alone crosses the budget
+                # and the request refuses before the partition
+                # probe or the real queries repeat the scan.
+                # (Small partitions never reach here: they
+                # verify on their own shadow rows instead.)
+                global_cap = (MAX_AGGREGATE_SCAN_BYTES
+                              // SEARCH_HI_ROW_BYTES + 1)
+                gkey = ("global", match)
+                if gkey not in match_cache:
+                    try:
+                        match_cache[gkey] = conn.execute(
+                            'SELECT COUNT(*) FROM ('
+                            'SELECT 1 FROM "gb_hi_fts" f '
+                            'WHERE f."gb_hi_fts" MATCH ? '
+                            'LIMIT ?)',
+                            (match, global_cap)).fetchone()[0]
+                    except sqlite3.Error:
+                        # Unprobeable index: charge the cap
+                        # (fail closed on budget).
+                        match_cache[gkey] = global_cap
+                charge += (match_cache[gkey]
+                           * SEARCH_HI_ROW_BYTES * mult)
+                if charge > MAX_AGGREGATE_SCAN_BYTES:
+                    raise ValidationError(
+                        "search budget khatam: in filters ka kul "
+                        f"scan bahut bada hai ({charge} scan "
+                        f"bytes, max {MAX_AGGREGATE_SCAN_BYTES}); "
+                        "kam filters/terms, indexed column par "
+                        "exact filter/sort use karo")
                 total_bytes, count = shadow_stats(col_name, False)
                 if count and total_bytes:
                     key = (col_name, match)
@@ -4489,8 +4574,8 @@ class TableAPI:
         decomposed), ASCII-only case folding, %/_/\\ literal. When
         the column is searchable, FTS5 is available and a term has
         3+ characters, the trigram index first narrows to
-        candidate rowids (one combined MATCH for all eligible
-        terms) and instr() verifies each candidate -- trigram
+        candidate rowids (one single-trigram MATCH, Audit20
+        data-M3) and instr() verifies each candidate -- trigram
         case-folding is wider than instr's, so the candidate set
         can only over-include, never change the result. The owner
         clause in list_rows still bounds visibility; the FTS
@@ -4547,11 +4632,17 @@ class TableAPI:
             charge_visible()
             return like_sql, params
         fts = "gb_fts_" + meta["name"]
-        # col_name passed the identifier allowlist; terms travel as one
-        # bound parameter with FTS phrase quoting ("" = literal ").
-        match = " AND ".join(
-            f'{col_name} : "{t.replace(chr(34), chr(34) * 2)}"'
-            for t in eligible)
+        # Audit20 data-M3: probe with ONE trigram, never the
+        # term phrase -- phrase verification over dense
+        # repetitive text burned seconds before the scan
+        # budget ran (see _best_trigram). Candidates stay a
+        # superset; instr verifies every term exactly.
+        # col_name passed the identifier allowlist; the trigram
+        # travels as one bound parameter with FTS quoting
+        # ("" = literal ").
+        trigram = _best_trigram(eligible)
+        match = (f'{col_name} : "'
+                 f'{trigram.replace(chr(34), chr(34) * 2)}"')
         try:
             # Fetch the candidates themselves (capped): embedding the ids
             # avoids evaluating MATCH a second time in the main query.
@@ -4705,6 +4796,29 @@ class TableAPI:
                 f'WHERE {owner_where}{id_sql}) '
                 f'WHERE {" AND ".join(verifies)}))',
                 owner_params + list(id_eq_values) + verify_params)
+        # Audit20 data-M4: a small shadow partition verifies by
+        # scanning its own rows, never the global gb_hi_fts
+        # postings -- other tables' private shadow rows then
+        # neither slow nor charge this query. The aggregate is
+        # over this partition only (UNIQUE index prefix), the
+        # same probe the scan budget's shadow_stats runs.
+        owner_scoped = (not actor.is_admin
+                        and bool(meta["owner_only"]))
+        small_partition = False
+        if fts_ready and not owner_scoped and not id_eq_values:
+            try:
+                part_bytes, part_rows = conn.execute(
+                    'SELECT COALESCE(SUM(LENGTH(CAST("folded" '
+                    'AS BLOB))), 0), COUNT(*) '
+                    'FROM "gb_hi_shadow" '
+                    'WHERE "table_name" = ? '
+                    'AND "column_name" = ?',
+                    (meta["name"], col_name)).fetchone()
+                small_partition = (
+                    part_rows <= HI_FTS_SHADOW_MAX_ROWS
+                    and part_bytes <= HI_FTS_SHADOW_MAX_BYTES)
+            except sqlite3.Error:
+                small_partition = False
         for needles in term_needles:
             # Audit5 M1: owner-scoped actors never touch the global
             # FTS postings (work + timing oracle over other owners'
@@ -4712,8 +4826,6 @@ class TableAPI:
             # gb_hi_shadow_owner_idx, bounded by the visible-row
             # cap. Admin/public visibility is the whole table, so
             # the FTS path stays correct and bounded there.
-            owner_scoped = (not actor.is_admin
-                            and bool(meta["owner_only"]))
             # Audit10 data-M1: with an id equality present, skip
             # the FTS branch entirely -- its MATCH scan cannot be
             # narrowed by row_id (CROSS JOIN pins FTS first), so
@@ -4722,19 +4834,27 @@ class TableAPI:
             # row_id into the UNIQUE (table, column, row_id)
             # lookup, so only the named rows are verified.
             use_fts = fts_ready and not owner_scoped \
-                and not id_eq_values
+                and not id_eq_values and not small_partition
             eligible = [n for n in needles if len(n) >= 3] \
                 if use_fts else []
             rest = [n for n in needles if n not in eligible] \
                 if use_fts else list(needles)
             branches = []
             if eligible:
-                # One MATCH for all eligible needles (OR = any needle
-                # may match); verification on the shadow folded text
-                # keeps the result exact even where trigram matching
+                # One MATCH for all eligible needles (OR = any
+                # needle may match), but Audit20 data-M3/M4:
+                # each needle contributes ONE trigram, never its
+                # phrase -- phrase verification over dense
+                # repetitive folded text burns uncharged, while
+                # a single-trigram doclist is bounded work.
+                # Verification on the shadow folded text keeps
+                # the result exact even where trigram matching
                 # over-includes (case folding, punctuation).
+                trigrams = list(dict.fromkeys(
+                    _best_trigram([n]) for n in eligible))
                 match = " OR ".join(
-                    '"' + n.replace('"', '""') + '"' for n in eligible)
+                    '"' + t.replace('"', '""') + '"'
+                    for t in trigrams)
                 verify, verify_params = self._hi_verify(
                     's."folded"', eligible)
                 # CROSS JOIN pins the join order (FTS MATCH first,

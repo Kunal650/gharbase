@@ -95,8 +95,8 @@ def fold_text(value):
     # bytes/None. Numeric values fold to their text (searchable);
     # blobs and absurd shapes (bool/list/dict/NaN) fold to NULL
     # instead of str() nonsense like "b'x'" or "['x']".
-    if isinstance(value, bool) or not isinstance(
-            value, (str, int, float)):
+    if type(value) not in (str, int, float):
+        # Fuzz round 34: evil str subclass folded verbatim.
         return None
     # Audit17 data-L14: inf folded to the text "inf" and an
     # absurd int (10**5000) crashed str() on the digit limit;
@@ -265,8 +265,8 @@ for _group in SYNONYM_GROUPS:
 
 def _stem_variants(word: str) -> list[str]:
     """Stemming lite: drop a final vowel ending, keep a usable stem."""
-    if not isinstance(word, str):
-        return []  # fuzz round 15: absurd shape, no stems
+    if type(word) is not str:
+        return []  # fuzz round 15+34: absurd/evil shape, no stems
     out = []
     if len(word) >= 4 and word[-1] in "ाेी":
         out.append(word[:-1])
@@ -283,7 +283,7 @@ def is_short_latin_needle(needle: str) -> bool:
     ASCII letters only, length <= SHORT_LATIN_MAX_LEN. Digits and
     longer words keep substring matching (100 in 1000 is the
     forgiving behaviour users expect from search_hi)."""
-    return (isinstance(needle, str)
+    return (type(needle) is str
             and 0 < len(needle) <= SHORT_LATIN_MAX_LEN
             and needle.isascii() and needle.isalpha())
 
@@ -309,9 +309,9 @@ def contains_word_boundary(text, needle) -> int:
     the Python walk. table_api charges short-Latin needles
     at SHORT_LATIN_WORD_SCAN_FACTOR so the scan budget
     reflects the regex verify, not an instr."""
-    if not isinstance(text, str) or not isinstance(needle, str) \
+    if type(text) is not str or type(needle) is not str \
             or not needle:
-        return 0
+        return 0  # fuzz round 34: evil text/needle never matches
     return 1 if re.search(
         r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z0-9])",
         text) else 0
@@ -324,7 +324,7 @@ def expand_term(term: str) -> list[str]:
     group, then stemming-lite variants. Every needle is already
     folded, ready to verify against ``gb_hi_fold(column)``.
     """
-    if not isinstance(term, str) or len(term) > 2000:
+    if type(term) is not str or len(term) > 2000:
         # fuzz round 15: a search term is not a document; an
         # unbounded needle only bloats every scan charge.
         raise ValueError("search term must be text")

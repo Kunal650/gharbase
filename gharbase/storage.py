@@ -78,9 +78,14 @@ and no quota is consumed.
 
 from __future__ import annotations
 
+import binascii
+import bz2
 import codecs
 import contextlib
 import io
+import lzma
+import struct
+import zlib
 from array import array
 from bisect import bisect_left, bisect_right
 import hashlib
@@ -768,7 +773,30 @@ _STYLE_EXPRESSION_RE = re.compile(r"expression\s*\(", re.IGNORECASE)
 # requires a declaration boundary before the property name.
 _STYLE_LEGACY_SCRIPT_RE = re.compile(
     r"(?:^|[;{\s])behavior\s*:|(?:^|[;{\s])-moz-binding\s*:")
-_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+# Audit20 data-M1: the old comment-strip regex (/\*.*?\*/,
+# DOTALL) rescanned to end-of-value from every unterminated
+# /* -- quadratic (one 16 KiB style tag ~2 s). The linear
+# strip below keeps the regex semantics exactly: leftmost /*,
+# earliest */ after it, remove, repeat after the removal; an
+# unterminated /* (no */ anywhere after it, so no later /*
+# can close either) keeps the rest of the value.
+def _css_strip_comments(value: str) -> str:
+    if "/*" not in value:
+        return value
+    parts = []
+    pos = 0
+    while True:
+        start = value.find("/*", pos)
+        if start < 0:
+            parts.append(value[pos:])
+            break
+        end = value.find("*/", start + 2)
+        if end < 0:
+            parts.append(value[pos:])
+            break
+        parts.append(value[pos:start])
+        pos = end + 2
+    return "".join(parts)
 _CSS_ESCAPE_RE = re.compile(
     r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?|\\(.)", re.DOTALL)
 
@@ -800,7 +828,7 @@ def _style_value_has_active(value: str) -> bool:
     if not isinstance(value, str):
         return True  # fail closed, as the other scan judges
     cleaned = _css_unescape_for_scan(
-        _CSS_COMMENT_RE.sub("", value)).casefold()
+        _css_strip_comments(value)).casefold()
     return bool(_STYLE_EXPRESSION_RE.search(cleaned)
                 or _STYLE_LEGACY_SCRIPT_RE.search(cleaned)
                 or _STYLE_URL_ACTIVE_RE.search(cleaned))
@@ -1573,11 +1601,21 @@ def _pdf_next_refs(span: bytes) -> set:
     patterns = [_PDF_NEXT_RE]
     if b"#" in span:
         patterns.append(_PDF_NEXT_ESCAPED_RE)
+    # Audit20 data-M2: array regions already scanned. A /Next
+    # array nested inside a scanned region needs no second
+    # walk -- the outer scan's reference collection already
+    # covered every reference in the region -- and without
+    # this, /Next [ /Next [ /Next [ ... soup rescanned to the
+    # span end per match (quadratic inside one span).
+    scanned_regions: list = []
     for pattern in patterns:
         for match in pattern.finditer(span):
             if match.group(1) is not None:
                 refs.add((int(match.group(1)),
                           int(match.group(2))))
+                continue
+            if any(start <= match.start() < end
+                   for start, end in scanned_regions):
                 continue
             # Array value: scan to the matching ] (strings and
             # comments skipped, nested arrays counted), then
@@ -1609,6 +1647,7 @@ def _pdf_next_refs(span: bytes) -> set:
                 elif byte == 0x5D:  # ]
                     depth -= 1
                 i += 1
+            scanned_regions.append((match.end(), i))
             for ref in _PDF_REF_RE.finditer(span, match.end(), i):
                 refs.add((int(ref.group(1)), int(ref.group(2))))
     return refs
@@ -1674,6 +1713,26 @@ def _pdf_window_openaction(window: bytes):
     uri_objects: set = set()
     next_edges: dict = {}
     oversized: set = set()
+    # Audit20 data-M2: dict-span work budget for this window.
+    # Every object dict ran the balanced-span walk (up to the
+    # 16 KiB cap) plus the URI//Next span scans, so unclosed
+    # dict soup rescanned 16 KiB per object -- quadratic (800
+    # objects in 24 KiB, 2.87 s; a 256 KiB chunk doubles it).
+    # Legit object dicts are sequential and non-overlapping, so
+    # their spans sum to at most the window; the budget allows
+    # twice the window plus one capped span (overlap tail,
+    # false obj headers in streams, one oversized dict) and
+    # past it the window refuses fail-closed (direct hit)
+    # instead of scanning without bound. Span bytes are charged
+    # before the per-span URI//Next scans, bounding those too.
+    span_budget = 2 * len(window) + _PDF_DICT_SPAN_CAP
+    span_work = 0
+
+    def charge_span(span: bytes) -> bool:
+        nonlocal span_work
+        span_work += len(span)
+        return span_work > span_budget
+
     if _pdf_openaction_gap_hit(window):
         return True, refs, uri_objects, next_edges, oversized
     matches: dict = {}
@@ -1688,7 +1747,8 @@ def _pdf_window_openaction(window: bytes):
     for match in matches.values():
         if match.group(1) == b"<<":
             span, capped = _pdf_dict_span(window, match.start(1))
-            if capped or _pdf_span_has_uri_action(span):
+            if charge_span(span) or capped \
+                    or _pdf_span_has_uri_action(span):
                 return True, refs, uri_objects, next_edges, oversized
             refs |= _pdf_next_refs(span)
         else:
@@ -1723,6 +1783,8 @@ def _pdf_window_openaction(window: bytes):
             if window[start:start + 2] != b"<<":
                 continue
             span, capped = _pdf_dict_span(window, start)
+            if charge_span(span):
+                return True, refs, uri_objects, next_edges, oversized
             if capped:
                 oversized.add(key)
             if _pdf_span_has_uri_action(span):
@@ -1796,13 +1858,18 @@ class _PdfActionGraph:
             self.next_edges)
 
 
-def _pdf_window_has_active(window: bytes) -> bool:
+def _pdf_window_has_active(window: bytes, graph=None) -> bool:
     """Active-content keys in one PDF scan window. Raw markers
     match first; hex-escaped spellings (Audit10 data-M3) match
     via the escape-tolerant regex, only when a # is present at
     all (Audit12 data-L6: no per-#XX Python normalisation).
     Audit13 data-L1: nested/indirect /OpenAction URI actions are
-    judged by the balanced-dict walk above."""
+    judged by the balanced-dict walk above. Audit20 data-M2:
+    stream callers pass their cross-window graph so each window
+    is fed exactly once (the old shape fed it to a fresh graph
+    here and again to the caller's graph -- the accumulated
+    graph's reachability is a superset of the fresh one's, so
+    one feed judges identically at half the work)."""
     # Every marker starts with a slash, literal or hex-escaped
     # (#2F); a window with neither cannot match either regex, so
     # "#41"-filled windows skip both scans at memchr speed.
@@ -1813,7 +1880,8 @@ def _pdf_window_has_active(window: bytes) -> bool:
         return True
     if _pdf_geometry_too_large(window):
         return True  # Audit19 data-L4
-    if _PdfActionGraph().feed(window):
+    if (graph if graph is not None
+            else _PdfActionGraph()).feed(window):
         return True
     if b"#" not in window:
         return False
@@ -3167,6 +3235,382 @@ class UnsafeArchiveError(ValidationError):
     """A zip-based upload failed archive-safety validation."""
 
 
+# Audit20 data-H1: archive caps judged the declared entry size,
+# but CPython zipfile decompresses bzip2/lzma entries with no
+# max_length -- a 158-byte zip declaring 100 bytes expanded to
+# 20 MiB in RAM during the inner scan (GB-scale from a sub-KiB
+# upload), and a lying deflate/stored entry stored because the
+# scan only ever saw the declared prefix. Every entry read in
+# this module therefore goes through _BoundedZipEntryReader:
+# our own decompressors, streamed with a hard max_length cap of
+# declared-size-plus-one, so actual expansion past the declared
+# size refuses typed (UnsafeArchiveError) after producing at
+# most one byte past it, for every compression method. Reading
+# to EOF also verifies actual size == declared, the CRC, the
+# stream end, and that no compressed bytes trail the stream;
+# _validate_archive verifies every entry that the content scans
+# did not already read to EOF, so a lying archive never stores.
+# The LZMA dictionary size is capped too: it is attacker-chosen
+# in the entry header and a huge dictionary is an allocation
+# request, not data. 64 MiB is far above what zip writers emit
+# (CPython: 8 MiB).
+_MAX_LZMA_DICT_BYTES = 64 * 1024 * 1024
+_ENTRY_READ_CHUNK = 64 * 1024
+
+
+class _BoundedZipEntryReader:
+    """Streaming, hard-capped reader for one zip entry.
+
+    ``read(n)`` returns at most ``n`` bytes and never produces
+    more than ``entry.file_size + 1`` decompressed bytes in
+    total; the +1 is the probe that proves the stream expands
+    past its declared size, which refuses. ``read()`` returning
+    ``b""`` means the entry verified whole: actual size equals
+    declared, CRC matches, decompressor reached its stream end
+    exactly at the end of the compressed data. Seek supports
+    the image-geometry walk (rewind + forward skip, discarding
+    through the same bounded decompression)."""
+
+    def __init__(self, archive, entry):
+        self._entry = entry
+        self._name = getattr(entry, "filename", "?")
+        fp = getattr(archive, "fp", None)
+        if fp is None or not hasattr(fp, "seek") \
+                or not hasattr(fp, "read"):
+            raise UnsafeArchiveError(
+                f"unreadable archive entry: {self._name!r}")
+        self._fp = fp
+        declared = entry.file_size
+        compressed = entry.compress_size
+        if isinstance(declared, bool) \
+                or not isinstance(declared, int) or declared < 0 \
+                or isinstance(compressed, bool) \
+                or not isinstance(compressed, int) \
+                or compressed < 0:
+            raise UnsafeArchiveError(
+                f"archive entry has invalid sizes: {self._name!r}")
+        self._declared = declared
+        self._compressed_total = compressed
+        if entry.flag_bits & 0x1:
+            raise UnsafeArchiveError(
+                "encrypted entries not allowed")
+        if entry.compress_type not in (
+                zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            raise UnsafeArchiveError(
+                "unsupported compression method in archive: "
+                f"{self._name!r}")
+        if entry.compress_type == zipfile.ZIP_STORED \
+                and compressed != declared:
+            raise UnsafeArchiveError(
+                "archive entry size does not match its headers: "
+                f"{self._name!r}")
+        self._data_start = self._local_data_start(entry)
+        try:
+            self._fp.seek(0, os.SEEK_END)
+            file_len = self._fp.tell()
+        except (OSError, ValueError):
+            raise UnsafeArchiveError(
+                f"unreadable archive entry: {self._name!r}"
+            ) from None
+        if self._data_start < 0 or self._data_start + compressed \
+                > file_len:
+            raise UnsafeArchiveError(
+                "archive entry extends past the archive: "
+                f"{self._name!r}")
+        self._closed = False
+        self._reset()
+
+    def _fail(self, what: str):
+        raise UnsafeArchiveError(f"{what}: {self._name!r}")
+
+    def _local_data_start(self, entry) -> int:
+        """Offset of the compressed data, from the local header.
+
+        Local and central headers must agree (name, method, and
+        -- unless a data descriptor defers them -- CRC/sizes);
+        a disagreement is a lying archive, refused, not a guess
+        about which header a downstream extractor would honour.
+        Zip64 sentinel sizes in the local header are left to the
+        central directory values zipfile already resolved."""
+        try:
+            self._fp.seek(entry.header_offset)
+            header = self._fp.read(30)
+        except (OSError, ValueError):
+            self._fail("unreadable archive entry")
+        if len(header) < 30 or header[:4] != b"PK\x03\x04":
+            self._fail("archive entry has no local header")
+        (_version, flag, method, _mtime, _mdate, crc,
+         comp_size, file_size, name_len,
+         extra_len) = struct.unpack_from("<HHHHHIIIHH", header, 4)
+        if method != entry.compress_type:
+            self._fail("archive entry headers disagree")
+        if flag & 0x1:
+            raise UnsafeArchiveError(
+                "encrypted entries not allowed")
+        if not flag & 0x8:  # no data descriptor: sizes are final
+            if crc != entry.CRC \
+                    or (comp_size != 0xFFFFFFFF
+                        and comp_size != entry.compress_size) \
+                    or (file_size != 0xFFFFFFFF
+                        and file_size != entry.file_size):
+                self._fail("archive entry headers disagree")
+        try:
+            raw_name = self._fp.read(name_len)
+        except (OSError, ValueError):
+            self._fail("unreadable archive entry")
+        if len(raw_name) != name_len:
+            self._fail("archive entry has no local header")
+        encoding = "utf-8" if flag & 0x800 else "cp437"
+        try:
+            local_name = raw_name.decode(encoding)
+        except UnicodeDecodeError:
+            self._fail("archive entry headers disagree")
+        if local_name != entry.orig_filename:
+            self._fail("archive entry headers disagree")
+        return entry.header_offset + 30 + name_len + extra_len
+
+    def _reset(self) -> None:
+        self._comp_pos = 0          # compressed bytes consumed
+        self._pending = b""         # compressed bytes not yet fed
+        self._produced = 0          # decompressed bytes returned
+        self._crc = 0
+        self._verified_eof = False
+        self._decomp = None
+        self._lzma_header = b""     # buffered ZIP-LZMA header
+        method = self._entry.compress_type
+        if method == zipfile.ZIP_DEFLATED:
+            self._decomp = zlib.decompressobj(-15)
+        elif method == zipfile.ZIP_BZIP2:
+            self._decomp = bz2.BZ2Decompressor()
+        # ZIP_LZMA decompressor is built once its property
+        # header has been read from the stream (see _produce).
+
+    def _make_lzma(self, header: bytes) -> bytes:
+        """Build the raw LZMA1 decompressor from the ZIP-LZMA
+        header (2 version bytes, 2 property-size bytes, then
+        the properties); return any stream bytes past it."""
+        if len(header) < 4:
+            self._fail("archive entry is truncated")
+        prop_size = struct.unpack_from("<H", header, 2)[0]
+        if prop_size != 5 or len(header) < 4 + prop_size:
+            self._fail("archive entry has invalid LZMA properties")
+        props = header[4:4 + prop_size]
+        code = props[0]
+        if code > 224:
+            self._fail("archive entry has invalid LZMA properties")
+        lc = code % 9
+        rest = code // 9
+        lp = rest % 5
+        pb = rest // 5
+        if lc > 4 or lp > 4 or lc + lp > 4 or pb > 4:
+            self._fail("archive entry has invalid LZMA properties")
+        dict_size = struct.unpack_from("<I", props, 1)[0]
+        if dict_size > _MAX_LZMA_DICT_BYTES:
+            self._fail(
+                "archive entry LZMA dictionary is too large")
+        try:
+            self._decomp = lzma.LZMADecompressor(
+                lzma.FORMAT_RAW,
+                filters=[{"id": lzma.FILTER_LZMA1,
+                          "dict_size": max(dict_size, 4096),
+                          "lc": lc, "lp": lp, "pb": pb}])
+        except (lzma.LZMAError, ValueError):
+            self._fail("archive entry has invalid LZMA properties")
+        return header[4 + prop_size:]
+
+    def _read_compressed(self) -> bytes:
+        """Next slice of compressed data (b"" when exhausted)."""
+        remaining = self._compressed_total - self._comp_pos
+        if remaining <= 0:
+            return b""
+        try:
+            self._fp.seek(self._data_start + self._comp_pos)
+            chunk = self._fp.read(
+                min(_ENTRY_READ_CHUNK, remaining))
+        except (OSError, ValueError):
+            self._fail("unreadable archive entry")
+        if not chunk:
+            self._fail("archive entry is truncated")
+        self._comp_pos += len(chunk)
+        return chunk
+
+    def _finish(self) -> bytes:
+        """Verify the whole entry at stream end; return b""."""
+        if self._produced != self._declared:
+            self._fail(
+                "archive entry size does not match its headers")
+        if self._crc != self._entry.CRC:
+            self._fail(
+                "archive entry content does not match its headers")
+        if self._pending \
+                or self._comp_pos < self._compressed_total:
+            self._fail(
+                "archive entry has data past its stream end")
+        self._verified_eof = True
+        return b""
+
+    def _produce(self, want: int) -> bytes:
+        """Up to ``want`` decompressed bytes (want >= 1); b""
+        only at verified EOF. Never returns past declared+1
+        total bytes: the byte past declared refuses instead."""
+        if self._verified_eof:
+            return b""
+        method = self._entry.compress_type
+        if method == zipfile.ZIP_STORED:
+            if self._comp_pos >= self._compressed_total:
+                return self._finish()
+            chunk = self._read_compressed()
+            out = chunk[:want]
+            if len(chunk) > want:
+                # Rewind the unread tail of this slice.
+                self._comp_pos -= len(chunk) - want
+            self._produced += len(out)
+            self._crc = binascii.crc32(out, self._crc)
+            return out
+        empty_drain_tried = False
+        while True:
+            if self._decomp is not None and self._decomp.eof:
+                if getattr(self._decomp, "unused_data", b""):
+                    self._fail(
+                        "archive entry has data past its "
+                        "stream end")
+                return self._finish()
+            # Feed only when the decompressor wants input
+            # (bz2/lzma needs_input; zlib via unconsumed_tail,
+            # kept in _pending).
+            feed = b""
+            if self._decomp is None:
+                # ZIP-LZMA header first.
+                while len(self._lzma_header) < 9:
+                    chunk = self._read_compressed()
+                    if not chunk:
+                        self._fail("archive entry is truncated")
+                    self._lzma_header += chunk
+                feed = self._make_lzma(self._lzma_header)
+                self._lzma_header = b""
+            elif getattr(self._decomp, "needs_input", True):
+                if self._pending:
+                    feed, self._pending = self._pending, b""
+                else:
+                    feed = self._read_compressed()
+                    if not feed:
+                        # Compressed data exhausted. zlib may
+                        # still hold buffered output (input fully
+                        # consumed, output cap hit): one empty
+                        # drain per produce call; still nothing
+                        # and no stream end means truncated/lying.
+                        if empty_drain_tried:
+                            self._fail(
+                                "archive entry is truncated")
+                        empty_drain_tried = True
+                        feed = b""
+            try:
+                out = self._decomp.decompress(feed, want)
+            except Exception:
+                self._fail("archive entry cannot be decompressed")
+            tail = getattr(self._decomp, "unconsumed_tail", b"")
+            if tail:
+                self._pending = tail + self._pending
+            if out:
+                if self._produced + len(out) > self._declared:
+                    self._fail(
+                        "archive entry expands past its "
+                        "declared size")
+                self._produced += len(out)
+                self._crc = binascii.crc32(out, self._crc)
+                return out
+            # No output yet: loop to drain (needs_input False)
+            # or feed the next compressed slice. Termination is
+            # bounded by the compressed size: every feed either
+            # consumes compressed bytes or drains buffered
+            # output, and exhausted input refuses below.
+
+    def read(self, size: int = -1) -> bytes:
+        if self._closed:
+            raise ValueError("read from closed entry reader")
+        if size is None or size < 0:
+            size = self._declared - self._produced + 1
+        if size == 0:
+            return b""
+        parts = []
+        remaining = size
+        while remaining > 0:
+            # One byte past declared is the lying-stream probe;
+            # _produce refuses if that byte actually exists.
+            want = min(remaining,
+                       self._declared - self._produced + 1)
+            if want <= 0:
+                want = 1
+            chunk = self._produce(want)
+            if not chunk:
+                break
+            parts.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(parts)
+
+    def seek(self, offset: int, whence: int = os.SEEK_SET) -> int:
+        if self._closed:
+            raise ValueError("seek on closed entry reader")
+        if whence == os.SEEK_SET:
+            target = offset
+        elif whence == os.SEEK_CUR:
+            target = self._produced + offset
+        elif whence == os.SEEK_END:
+            target = self._declared + offset
+        else:
+            raise ValueError("invalid whence")
+        if target < 0:
+            raise ValueError("negative seek position")
+        if target < self._produced:
+            self._reset()
+        while self._produced < target:
+            if not self.read(
+                    min(_ENTRY_READ_CHUNK,
+                        target - self._produced)):
+                break  # EOF: position stays at declared size
+        return self._produced
+
+    def tell(self) -> int:
+        return self._produced
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        self._closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+def _open_entry_bounded(archive, entry) -> _BoundedZipEntryReader:
+    """Audit20 data-H1: the only way this module reads entry
+    data -- bounded actual decompression, never zipfile's."""
+    return _BoundedZipEntryReader(archive, entry)
+
+
+def _read_entry_bounded(archive, entry) -> bytes:
+    """Whole entry bytes, actual size verified == declared."""
+    with _open_entry_bounded(archive, entry) as handle:
+        return handle.read()
+
+
+def _verify_entry_actual(archive, entry) -> None:
+    """Read an entry to verified EOF, discarding the bytes:
+    actual expansion, size and CRC all match the headers."""
+    with _open_entry_bounded(archive, entry) as handle:
+        while handle.read(_CHUNK):
+            pass
+
+
 @dataclass(frozen=True)
 class FileRecord:
     id: str
@@ -4315,8 +4759,7 @@ class UploadJail:
             if not chunk:
                 return False
             window = tail + chunk
-            if _pdf_window_has_active(window) \
-                    or graph.feed(window):
+            if _pdf_window_has_active(window, graph):
                 return True
             tail = window[-_PDF_SCAN_TAIL:]
 
@@ -4408,7 +4851,7 @@ class UploadJail:
                         "too much document XML to validate "
                         "safely; split the document")
                 try:
-                    raws[index] = archive.read(entry)
+                    raws[index] = _read_entry_bounded(archive, entry)
                 except (OSError, RuntimeError,
                         zipfile.BadZipFile):
                     raise UnsafeArchiveError(
@@ -4574,7 +5017,7 @@ class UploadJail:
                               extension: str) -> None:
         """Audit9 data-L3: inner image magic, same as direct."""
         try:
-            with archive.open(entry) as handle:
+            with _open_entry_bounded(archive, entry) as handle:
                 head = handle.read(512)
                 # Audit19 data-L5: same whole-stream geometry
                 # walk as a direct upload (seek-skipping entry
@@ -4607,7 +5050,7 @@ class UploadJail:
         first = True
         graph = _PdfActionGraph()  # Audit13 data-L1, as direct
         try:
-            with archive.open(entry) as handle:
+            with _open_entry_bounded(archive, entry) as handle:
                 while True:
                     chunk = handle.read(_CHUNK)
                     if not chunk:
@@ -4620,8 +5063,7 @@ class UploadJail:
                                 f"{entry.filename!r}")
                         first = False
                     window = overlap + chunk
-                    if _pdf_window_has_active(window) \
-                            or graph.feed(window):
+                    if _pdf_window_has_active(window, graph):
                         raise UnsafeArchiveError(
                             "active-action PDF inside archive: "
                             f"{entry.filename!r}")
@@ -4687,7 +5129,7 @@ class UploadJail:
             return "formula" if verdict else None
 
         try:
-            with archive.open(entry) as handle:
+            with _open_entry_bounded(archive, entry) as handle:
                 while True:
                     chunk = handle.read(_CHUNK)
                     if not chunk:
@@ -4794,7 +5236,7 @@ class UploadJail:
                 f"document inside archive exceeds size cap: "
                 f"{entry.filename!r}")
         try:
-            data = archive.read(entry)
+            data = _read_entry_bounded(archive, entry)
             if not self._magic_matches(extension, data[:512]):
                 raise UnsafeArchiveError(
                     f"file content does not match its {extension} "
@@ -4881,6 +5323,13 @@ class UploadJail:
             # the entry is decompressed; split the archive instead.
             scanned_inner_bytes = 0
             max_scanned_inner = 4 * self.max_file_bytes
+            # Audit20 data-H1: entries whose content scan read
+            # them to verified EOF (text/PDF/inner OOXML, via
+            # _BoundedZipEntryReader) need no second pass; every
+            # other entry (image head-only, unknown binary,
+            # directory) is verified actual-vs-declared after
+            # the loop, so a lying header never stores.
+            verified_actual: set = set()
             # Audit11 data-L3: one scanned-XML budget for the
             # whole upload, shared by inner documents in a .zip.
             xml_budget = [_MAX_OOXML_XML_TOTAL_BYTES]
@@ -5077,8 +5526,10 @@ class UploadJail:
                             self._validate_inner_ooxml(
                                 archive, entry, inner_ext,
                                 xml_budget)
+                            verified_actual.add(id(entry))
                         elif inner_ext == ".pdf":
                             self._validate_inner_pdf(archive, entry)
+                            verified_actual.add(id(entry))
                         else:
                             verdict = self._inner_text_verdict(
                                 archive, entry,
@@ -5098,6 +5549,7 @@ class UploadJail:
                                     "active or binary content in "
                                     "text file inside archive: "
                                     f"{name!r}")
+                            verified_actual.add(id(entry))
             if total_uncompressed > self.max_zip_uncompressed_bytes:
                 raise UnsafeArchiveError(
                     "archive uncompressed size exceeds cap"
@@ -5111,6 +5563,20 @@ class UploadJail:
                 raise UnsafeArchiveError(
                     "suspicious compression ratio (zip bomb?)"
                 )
+            # Audit20 data-H1: verify actual expansion of every
+            # entry the scans did not already read to EOF. The
+            # work is bounded by the declared-total cap above
+            # (the reader refuses one byte past declared), and
+            # direct OOXML parts are exempt here only because
+            # _validate_ooxml_parts below reads every part
+            # through the same bounded reader.
+            for entry in entries:
+                if id(entry) in verified_actual:
+                    continue
+                if extension in (".docx", ".xlsx") \
+                        and not entry.is_dir():
+                    continue
+                _verify_entry_actual(archive, entry)
             if extension in (".docx", ".xlsx"):
                 required = (
                     {"[Content_Types].xml", "word/document.xml"}
@@ -5864,7 +6330,7 @@ class UploadJail:
                         0o600,
                     )
                     with os.fdopen(fd, "wb") as out, \
-                            archive.open(entry) as source:
+                            _open_entry_bounded(archive, entry) as source:
                         while True:
                             chunk = source.read(_CHUNK)
                             if not chunk:

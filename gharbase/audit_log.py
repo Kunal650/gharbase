@@ -236,6 +236,47 @@ _AUDIT19_SEGMENTS = frozenset({
     "dek", "kek",
 })
 
+# Audit20 platform M1: the next credential/PII name shape set.
+# Joined matching covers key_blob/key_bytes/key_data/key_value
+# and auth_blob/auth_value/auth_data (a key/auth whose tail
+# says "the material itself", unlike key_id/key_name),
+# service/auth/kerberos ticket, signed/presigned URL and the
+# reset/verification/activation/login link family (a link
+# that carries its credential in the URL), and the financial/
+# identity-document names bank_account/account_number/
+# passport_number/social_security_number/tax_id/pan_number/
+# aadhaar_number/digest_value however separated or camelCased.
+# Bare segment names (ticket, hmac, mac, vault, webhook,
+# iban, ssn, gstin, ntlm, signing, ssh, passport, aadhaar)
+# are judged by whole segment, not substring, so ticketing /
+# vaulted / webhooks_count / signing_method stay visible.
+# "bank"/"account" alone are NOT segments: bank_name and
+# account_id/account_type are legit diagnostics. The
+# metadata-tail guard applies, plus an Audit20-only tail
+# (id/name/host/algorithm/country: ticket_id, webhook_id,
+# vault_name, ssh_host, hmac_algorithm, iban_country are
+# about the thing, not the credential/PII itself) -- scoped
+# to this arm so older arms keep their wider net
+# (passkey_id stays redacted).
+_AUDIT20_JOINED_KEYS = (
+    "keyblob", "keybytes", "keydata", "keyvalue",
+    "authblob", "authvalue", "authdata",
+    "serviceticket", "authticket", "kerberosticket",
+    "signedurl", "presignedurl", "resetlink",
+    "verificationlink", "activationlink", "loginlink",
+    "bankaccount", "accountnumber", "passportnumber",
+    "socialsecuritynumber", "taxid", "pannumber",
+    "aadhaarnumber", "digestvalue",
+)
+_AUDIT20_SEGMENTS = frozenset({
+    "ticket", "hmac", "mac", "vault", "webhook", "iban",
+    "ssn", "gstin", "ntlm", "signing", "ssh", "passport",
+    "aadhaar",
+})
+_AUDIT20_TAIL_SEGMENTS = frozenset({
+    "id", "name", "host", "algorithm", "country", "state",
+})
+
 # Audit18 platform M1: a whole segment naming the credential
 # itself, wherever it sits (csrf, x_csrf_value, wallet_seed,
 # jwt_value, user_refresh, invite_url, authenticator_value).
@@ -324,8 +365,19 @@ def _is_sensitive_key(raw_key: str) -> bool:
     # dek/kek, separator- and camel-insensitive (see above).
     if any(name in joined for name in _AUDIT19_JOINED_KEYS):
         return True
-    return any(seg in _SENSITIVE_SEGMENTS
-               or seg in _AUDIT19_SEGMENTS for seg in segments)
+    if any(seg in _SENSITIVE_SEGMENTS
+           or seg in _AUDIT19_SEGMENTS for seg in segments):
+        return True
+    # Audit20 platform M1 (see the shape-set comment above).
+    # Joined names judge before the wider tail (tax_id ends
+    # in the tail segment "id" but is the PII itself); the
+    # tail is judged here only, after the older arms, so it
+    # cannot un-redact an older shape.
+    if any(name in joined for name in _AUDIT20_JOINED_KEYS):
+        return True
+    if segments[-1] in _AUDIT20_TAIL_SEGMENTS:
+        return False
+    return any(seg in _AUDIT20_SEGMENTS for seg in segments)
 
 
 # Audit18 platform M1: Cookie / Set-Cookie header values. Every
@@ -359,6 +411,31 @@ def _redact_cookie_header(match: re.Match) -> str:
         else:
             pairs.append(REDACTED)
     return header + sep + "; ".join(pairs)
+
+
+def _redact_iban(match: re.Match) -> str:
+    """Audit20 platform M1: IBAN shape, checksum-judged.
+
+    A bare ``[A-Z]{2}\\d{2}...`` shape also matches innocent
+    uppercase ids, so the mod-97 checksum decides: a real
+    IBAN (compact or space-grouped) redacts, a lookalike id
+    with a bad checksum stays visible for diagnosis."""
+    text = match.group(0)
+    compact = text.replace(" ", "").replace("-", "")
+    if not 15 <= len(compact) <= 34:
+        return text
+    rearranged = compact[4:] + compact[:4]
+    remainder = 0
+    for ch in rearranged:
+        if ch.isdigit():
+            remainder = (remainder * 10 + int(ch)) % 97
+        elif "A" <= ch <= "Z":
+            value = ord(ch) - 55
+            remainder = (remainder * 10 + value // 10) % 97
+            remainder = (remainder * 10 + value % 10) % 97
+        else:
+            return text
+    return "[IBAN]" if remainder == 1 else text
 
 
 # Value patterns scrubbed out of any free-text string, even under an
@@ -422,6 +499,19 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
      "Negotiate " + REDACTED),
     (re.compile(r"(?i)(\bdigest\b[^;]{0,256}?\bresponse\s*=\s*)"
                 r"(?:\"[^\"]*\"|[^\s,;]+)"), r"\1" + REDACTED),
+    # Audit20 platform M1: Hawk mac= and OAuth 1.0
+    # oauth_token=/oauth_signature=/oauth_verifier= params.
+    # The generic scheme arm below cannot see past the
+    # quoted/comma-separated params (id="x", mac="..."), so
+    # the credential param itself is scrubbed here, quoted
+    # or bare; id/realm-style diagnosis fields survive.
+    (re.compile(r"(?i)(\bhawk\b[^;]{0,256}?\bmac\s*=\s*)"
+                r"(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"),
+     r"\1" + REDACTED),
+    (re.compile(r"(?i)(\boauth[_-]?(?:token|signature|verifier)"
+                r"\s*=\s*)"
+                r"(?:\"[^\"]*\"|'[^']*'|[^\s,;\"']+)"),
+     r"\1" + REDACTED),
     # Audit19 platform M1: Authorization: <any scheme> <token>
     # (Token / ApiKey / HMAC / OAuth / AWS4-HMAC-SHA256 / ...).
     # Bearer/Basic/Negotiate/Digest above keep their diagnosis-
@@ -464,8 +554,28 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,31}://)"
                 r"([^\s/@:\"'<>]{0,128}):([^\s/\"'<>]{1,256})@"),
      r"\1\2:" + REDACTED + "@"),
-    # JWT (three base64url segments, header starts eyJ)
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"), REDACTED),
+    # Audit20 platform M1: Discord/Slack webhook URLs carry
+    # the credential as the last path segment. Host and the
+    # id segments stay for diagnosis; the token segment
+    # goes, query string included (it can only be part of
+    # the credential URL, never an innocent param here).
+    (re.compile(r"(?i)(https?://discord(?:app)?\.com/api/"
+                r"webhooks/\d+/)[^\s\"'<>]+"),
+     r"\1" + REDACTED),
+    (re.compile(r"(?i)(https?://hooks\.slack\.com/services/"
+                r"[^/\s\"'<>]+/[^/\s\"'<>]+/)[^\s\"'<>]+"),
+     r"\1" + REDACTED),
+    # JWT (three base64url segments, header starts eyJ).
+    # Audit20 platform M1: a JWE has five segments; eating
+    # only the first three left the ciphertext/tag segments
+    # verbatim, so every further dot segment goes too.
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}"
+                r"(?:\.[A-Za-z0-9_-]{4,}){2,}\b"), REDACTED),
+    # Audit20 platform M1: PASETO v1-v4 local/public tokens
+    # (optional footer segment included).
+    (re.compile(r"\bv[1-4]\.(?:local|public)\."
+                r"[A-Za-z0-9_-]{16,}"
+                r"(?:\.[A-Za-z0-9_-]{4,})?\b"), REDACTED),
     # Audit16 platform M2: credential query / connection-string
     # params (key= / auth= / signature= / Azure AccountKey= were
     # stored verbatim). Value stops at the next param separator so
@@ -497,6 +607,25 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"code[_-]?verifier|device[_-]?code|user[_-]?code|"
         r"pairing[_-]?code|activation[_-]?code|oauth[_-]?code|"
         r"saml[_-]?response|client[_-]?assertion|assertion|"
+        # Audit20 platform M1: the Audit20 names as query
+        # params (webhook_url=/signed_url= carry the
+        # credential in the value; ticket=/hmac=/iban=/...
+        # likewise). Longest forms first; ticket_count= /
+        # webhook_enabled= cannot match (the name must be
+        # followed straight by "=").
+        r"key[_-]?(?:blob|bytes|data|value)|"
+        r"auth[_-]?(?:blob|value|data)|"
+        r"(?:service|auth|kerberos)[_-]?ticket|ticket|"
+        r"hmac|mac[_-]?address|mac|key[_-]?vault|vault|"
+        r"(?:discord|slack)[_-]?webhook(?:[_-]?url)?|"
+        r"webhook(?:[_-]?url)?|signed[_-]?url|"
+        r"presigned[_-]?url|reset[_-]?link|"
+        r"verification[_-]?link|activation[_-]?link|"
+        r"login[_-]?link|bank[_-]?account|"
+        r"account[_-]?number|iban|passport(?:[_-]?number)?|"
+        r"social[_-]?security[_-]?number|ssn|tax[_-]?id|"
+        r"gstin|pan[_-]?number|aadhaar(?:[_-]?number)?|"
+        r"ntlm|digest[_-]?value|signing|ssh|"
         r"dek|kek|sig)=)"
         r"[^&\s#;\"'<>]+"), r"\1\2" + REDACTED),
     # Quoted plain key/auth in JSON-ish free text ("key": "...").
@@ -530,7 +659,29 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"assertion|dek|kek|credential|"
         r"aws[ _.\-]?access[ _.\-]?key[ _.\-]?id|"
         r"x[ _.\-]?amz[ _.\-]?credential|"
-        r"x[ _.\-]?amz[ _.\-]?signature)"
+        r"x[ _.\-]?amz[ _.\-]?signature|"
+        # Audit20 platform M1: quoted Audit20 names, plus
+        # any quoted *_key / camelCase *Key name
+        # ("access_key", "signingKey", "SharedAccessKey").
+        r"key[ _.\-]?(?:blob|bytes|data|value)|"
+        r"auth[ _.\-]?(?:blob|value|data)|"
+        r"(?:service|auth|kerberos)[ _.\-]?ticket|ticket|"
+        r"hmac|mac[ _.\-]?address|mac|key[ _.\-]?vault|"
+        r"vault|(?:discord|slack)[ _.\-]?webhook"
+        r"(?:[ _.\-]?url)?|webhook(?:[ _.\-]?url)?|"
+        r"signed[ _.\-]?url|presigned[ _.\-]?url|"
+        r"reset[ _.\-]?link|verification[ _.\-]?link|"
+        r"activation[ _.\-]?link|login[ _.\-]?link|"
+        r"bank[ _.\-]?account|account[ _.\-]?number|iban|"
+        r"passport(?:[ _.\-]?number)?|"
+        r"social[ _.\-]?security[ _.\-]?number|ssn|"
+        r"tax[ _.\-]?id|gstin|pan[ _.\-]?number|"
+        r"aadhaar(?:[ _.\-]?number)?|ntlm|"
+        r"digest[ _.\-]?value|signing|ssh|"
+        r"(?:[a-z0-9]+[ _.\-])+key|"
+        # Case-sensitive camel arm: under (?i) it would
+        # match the tail of "monkey".
+        r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*Key))"
         r"[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
     # Audit17 platform M1: phrase-valued assignments in free
@@ -598,10 +749,50 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"activation[ _.\-]?code|oauth[ _.\-]?code|"
         r"pass[ _.\-]?key|key[ _.\-]?file|key[ _.\-]?store|"
         r"pepper|assertion|credential|dek|kek|sig|"
+        # Audit20 platform M1: the Audit20 names as bare
+        # assignments (webhook_url: ..., ticket=, hmac:,
+        # iban=, ...). The name must be followed straight
+        # by the separator, so ticket_count=5 /
+        # webhook_enabled=true / hmac_algorithm=sha256 /
+        # signing_method=rsa stay visible.
+        r"key[ _.\-]?(?:blob|bytes|data|value)|"
+        r"auth[ _.\-]?(?:blob|value|data)|"
+        r"(?:service|auth|kerberos)[ _.\-]?ticket|ticket|"
+        r"hmac|mac[ _.\-]?address|mac|key[ _.\-]?vault|"
+        r"vault|(?:discord|slack)[ _.\-]?webhook"
+        r"(?:[ _.\-]?url)?|webhook(?:[ _.\-]?url)?|"
+        r"signed[ _.\-]?url|presigned[ _.\-]?url|"
+        r"reset[ _.\-]?link|verification[ _.\-]?link|"
+        r"activation[ _.\-]?link|login[ _.\-]?link|"
+        r"bank[ _.\-]?account|account[ _.\-]?number|iban|"
+        r"passport(?:[ _.\-]?number)?|"
+        r"social[ _.\-]?security[ _.\-]?number|ssn|"
+        r"tax[ _.\-]?id|gstin|pan[ _.\-]?number|"
+        r"aadhaar(?:[ _.\-]?number)?|ntlm|"
+        r"digest[ _.\-]?value|signing|ssh|"
         r"cookie(?=\s*=))"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
         r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)\S+"), r"\1\2" + REDACTED),
+    # Audit20 platform M1: any *_key / *-Key / camelCase
+    # *Key assignment or header (access_key=, Access-Key:,
+    # signing_key=, encryption_key:, shared_access_key=,
+    # SharedAccessKey=, X-Subscription-Key:,
+    # Ocp-Apim-Subscription-Key:, subscription_key=). The
+    # name must END in a whole key segment, so monkey=,
+    # keyboard=, keynote=, key_id= and key_name= stay
+    # visible; the camel arm is case-sensitive so it cannot
+    # match the tail of "monkey". Value stops at the next
+    # param separator so following innocent params survive.
+    # Tradeoff: a non-credential *_key assignment (a sort
+    # key) loses its value too -- the shape is the
+    # credential shape and redaction errs wide.
+    (re.compile(
+        r"(?i)\b((?:[a-z0-9]+[._\-])+key|"
+        r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*Key))"
+        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)"
+        r"(?:\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+)"),
+     r"\1\2" + REDACTED),
     # Audit17 platform M1: bare "code: 731905" in free text.
     # Digit codes only, so "status code: 200" (3 digits) and
     # prose "code: name" stay visible.
@@ -632,21 +823,72 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\bhf_[A-Za-z0-9]{16,}"), REDACTED),
     (re.compile(r"\bya29\.[A-Za-z0-9_\-]{8,}"
                 r"(?:\.[A-Za-z0-9_\-]{4,})*"), REDACTED),
+    # Audit20 platform M1: the next bare provider-token
+    # shapes. Anthropic/OpenAI project keys carry extra
+    # hyphen segments the old sk- arm could not cross;
+    # xai-/gsk_/GOCSPX-/npm_/dckr_pat_/Shopify sh*_ and
+    # the age secret key were stored verbatim. Bodies err
+    # a little short like whsec_ above; short lookalike
+    # identifiers (npm_cache, a bare prefix) stay visible.
+    (re.compile(r"\bsk-(?:ant-api\d{2}-|proj-|live-|test-)?"
+                r"[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bxai-[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bgsk_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bnpm_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bdckr_pat_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bshp(?:at|ss|ca|pa)_[A-Za-z0-9_\-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bAGE-SECRET-KEY-1[0-9A-Z]{20,}\b"),
+     REDACTED),
+    # Telegram bot token: <bot-id>:AA<secret>. The AA arm
+    # and 20+ secret chars keep times/ratios visible.
+    (re.compile(r"\b\d{6,12}:AA[A-Za-z0-9_\-]{20,}\b"),
+     REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
     (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test)"
                 r"_[A-Za-z0-9_]{8,}\b"), REDACTED),
-    (re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"), REDACTED),
     # Email (PII in details/free text; the actor field is kept as-is
     # because the audit log's job is to say *who* acted — see README)
     (re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"), "[EMAIL]"),
+    # Audit20 platform M1: IBAN, compact or space-grouped,
+    # checksum-judged (see _redact_iban). Judged before the
+    # Aadhaar/card digit groups, whose shapes a spaced
+    # IBAN contains, or fragments would survive.
+    (re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"),
+     _redact_iban),
+    (re.compile(r"\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}"
+                r"(?: [A-Z0-9]{1,3})?\b"), _redact_iban),
     # Aadhaar-style 4-4-4 digit groups
     (re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b"), "[AADHAAR]"),
-    # PAN
-    (re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[PAN]"),
+    # Audit20 platform M1: compact Aadhaar (12 digits, never
+    # starts 0/1 -- the same shape the numeric arm already
+    # redacts as an int). A 12-digit id starting 0/1 stays.
+    (re.compile(r"(?<!\d)[2-9]\d{11}(?!\d)"), "[AADHAAR]"),
+    # Audit20 platform M1: GSTIN (contains a PAN; judged
+    # first so no PAN-shaped middle survives either side).
+    (re.compile(r"\b\d{2}[A-Za-z]{5}\d{4}[A-Za-z]"
+                r"[A-Za-z0-9][Zz][A-Za-z0-9]\b"), "[GSTIN]"),
+    # PAN. Audit20 platform M1: case-insensitive -- a
+    # lowercase PAN is the same PII. The exact 5-letters /
+    # 4-digits / 1-letter shape keeps prose visible.
+    (re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b"), "[PAN]"),
+    # Audit20 platform M1: SSN shape 3-2-4 (a date is
+    # 4-2-2 and stays visible).
+    (re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[SSN]"),
     # Card-like 13-19 digit runs (with optional spaces/dashes)
     (re.compile(r"\b(?:\d[ -]?){12,18}\d\b"), "[CARD]"),
-    # Indian mobile: optional +91, then 10 digits starting 6-9
-    (re.compile(r"(?<!\d)(?:\+91[ -]?)?[6-9]\d{9}(?!\d)"), "[PHONE]"),
+    # Audit20 platform M1: dotted card groups 4-4-4-4 (and
+    # the 4-6-5 form). Group-bounded so an IPv4 address or
+    # a version number (short groups) stays visible.
+    (re.compile(r"\b\d{4}(?:\.\d{4}){3}\b"
+                r"|\b\d{4}\.\d{6}\.\d{5}\b"), "[CARD]"),
+    # Indian mobile: optional +91, then 10 digits starting
+    # 6-9. Audit20 platform M1: the grouped 5-5 spelling
+    # (+91 98765 43210) is the same number.
+    (re.compile(r"(?<!\d)(?:\+91[ -]?)?"
+                r"(?:[6-9]\d{9}|[6-9]\d{4}[ -]\d{5})(?!\d)"),
+     "[PHONE]"),
 ]
 
 
