@@ -20,7 +20,8 @@ round 20 Wave 59 Task 440;
 round 21 Wave 60 Task 444;
 round 22 Wave 61 Task 448;
 round 23 Wave 62 Task 452;
-round 24 Wave 63 Task 456)
+round 24 Wave 63 Task 456;
+round 25 Wave 64 Task 460)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -842,6 +843,12 @@ SEEDS: dict[str, list[bytes]] = {
     "csv_columns_fatal": [b"ok", b"surrogate", b"absurd", b""],
     "webhook_json_safe_depth": [b"ok", b"deep", b"absurd", b""],
     "auth_policy_variants_userid": [b"pass.word", b"surrogate", b"absurd", b""],
+    "backup_trigger_sql": [b"insert", b"comment", b"absurd", b""],
+    "jobs_credential_key": [b"password", b"metadata", b"long", b""],
+    "audit_hash_eq_consistent": [b"ok", b"poisoned", b"huge", b""],
+    "scanner_decode_helpers": [b"escape", b"qp", b"absurd", b""],
+    "reports_aggregate_connect": [b"ok", b"absurd-cap", b"junk-db", b""],
+    "identity_sqlite_path": [b"ok", b"evil-path", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -6758,6 +6765,276 @@ def _target_auth_policy_variants_userid(data: bytes) -> str:
     return "auth-policy-variants-checked"
 
 
+def _target_backup_trigger_sql(data: bytes) -> str:
+    import sqlite3 as _sqlite3
+    from gharbase.backup import (BackupError, _CREDENTIAL_WRITE_RE,
+                                 _normalise_trigger_sql,
+                                 _refuse_credential_views_triggers)
+    detected = [
+        "INSERT INTO sessions VALUES(1)",
+        "INSERT/**/INTO sessions VALUES(1)",
+        "INSERT INTO main.\"sessions\" VALUES(1)",
+        "INSERT INTO 'sessions' VALUES(1)",
+        "UPDATE OR IGNORE sessions SET x=1",
+        "DELETE/**/FROM api_keys",
+        "REPLACE INTO [sessions] VALUES(1)",
+    ]
+    for sql in detected:
+        if not _CREDENTIAL_WRITE_RE.search(
+                _normalise_trigger_sql(sql)):
+            raise Crash(f"credential trigger write missed: {sql}")
+    clean = [
+        "INSERT INTO notes VALUES(1)",
+        "INSERT INTO sessions_notes VALUES(1)",
+        "/* INSERT INTO sessions */ INSERT INTO notes VALUES(1)",
+        "-- INSERT INTO sessions\nINSERT INTO notes VALUES(1)",
+    ]
+    for sql in clean:
+        if _CREDENTIAL_WRITE_RE.search(_normalise_trigger_sql(sql)):
+            raise Crash(f"clean trigger write flagged: {sql}")
+    absurd = [None, 123, True, b"INSERT INTO sessions", object(),
+              ["x"], "\ud800 INSERT INTO sessions", "x" * 200000]
+    value = _pick(data, absurd, 0)
+    try:
+        out = _normalise_trigger_sql(value)
+    except BackupError as exc:
+        _bounded_error(exc)
+        out = None
+    if out is not None:
+        if not isinstance(out, str):
+            raise Crash("normalised trigger sql not text")
+        out.encode("utf-8")
+        if len(out) > 70000:
+            raise Crash("normalised trigger sql unbounded")
+    conn = _sqlite3.connect(":memory:")
+    try:
+        conn.execute("CREATE TABLE notes (x)")
+        conn.execute("CREATE TABLE sessions (x)")
+        conn.execute(
+            "CREATE TRIGGER trg AFTER INSERT ON notes BEGIN "
+            "INSERT/**/INTO sessions VALUES(NEW.x); END")
+        try:
+            _refuse_credential_views_triggers(conn)
+            raise Crash("credential-writing trigger allowed")
+        except BackupError as exc:
+            _bounded_error(exc)
+    finally:
+        conn.close()
+    return "backup-trigger-sql-ok"
+
+
+def _target_jobs_credential_key(data: bytes) -> str:
+    from gharbase.jobs import (_is_credential_payload_key,
+                               _short_job_name)
+    credential = [
+        "password", "Admin_Password", "admin-password", "api_key",
+        "adminPassword", "clientSecret", "step_up_password",
+        "x" * 300 + "password",
+        "password" + "_value" * 100,
+        "\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44",
+        "passw\u043erd",
+        "x" * 5000 + "_api_key",
+    ]
+    for key in credential:
+        if not _is_credential_payload_key(key):
+            raise Crash(f"credential payload key allowed: {key[:40]!r}")
+    metadata = [
+        "token_count", "password_policy", "secret-ish", "monkey",
+        "author", "key_id", "auth_method", "count", "x" * 1000,
+        "x" * 300 + "count", "", "---", "note_text",
+    ]
+    for key in metadata:
+        if _is_credential_payload_key(key):
+            raise Crash(f"metadata payload key refused: {key[:40]!r}")
+    absurd = [None, 123, True, b"password", object(), ["password"],
+              "\ud800password", "x" * 100000 + "password",
+              "x" * 100000]
+    value = _pick(data, absurd, 0)
+    result = _is_credential_payload_key(value)
+    if not isinstance(result, bool):
+        raise Crash("credential key verdict not bool")
+    if isinstance(value, str) and value.endswith("password") \
+            and not result:
+        raise Crash("absurd credential key allowed")
+    if value in (None, 123, True, b"password") and result:
+        raise Crash("absurd non-text key judged credential")
+
+    class _Evil:
+        def __repr__(self):
+            raise RuntimeError("boom")
+
+    class _Huge:
+        def __repr__(self):
+            return "x" * 100000
+
+    for shown in (_short_job_name(_Evil()), _short_job_name(_Huge()),
+                  _short_job_name("\ud800" * 1000)):
+        shown.encode("utf-8")
+        if len(shown) > 80:
+            raise Crash("short job name unbounded")
+    return "jobs-credential-key-ok"
+
+
+def _target_audit_hash_eq_consistent(data: bytes) -> str:
+    from gharbase.audit_log import (_hash_eq, _ts_epoch_consistent)
+    good = "a" * 64
+    if not _hash_eq(good, good) or _hash_eq(good, "b" * 64):
+        raise Crash("legit hash compare broken")
+    stored_values = [None, 123, True, b"a" * 64, "\u00e9" * 64,
+                     "\ud800" * 64, "", "x" * 100000, object()]
+    expected_values = [good, None, 123, b"a" * 64, "\u00e9" * 64, ""]
+    stored = _pick(data, stored_values, 0)
+    expected = _pick(data, expected_values, 1)
+    result = _hash_eq(stored, expected)
+    if not isinstance(result, bool):
+        raise Crash("hash_eq verdict not bool")
+    if result and not (isinstance(stored, str)
+                       and stored == expected):
+        raise Crash("absurd hash_eq matched")
+    ts = "2026-01-01T00:00:00Z"
+    epoch = 1767225600.0
+    if not _ts_epoch_consistent(ts, epoch):
+        raise Crash("legit ts_epoch refused")
+    poisoned = [10 ** 400, float("nan"), float("inf"), True, "x",
+                None, -1, epoch + 5, object()]
+    value = _pick(data, poisoned, 2)
+    if _ts_epoch_consistent(ts, value):
+        raise Crash("poisoned ts_epoch consistent")
+    for bad_ts in (None, 123, True, "", "x" * 100000, "\ud800"):
+        if _ts_epoch_consistent(bad_ts, epoch):
+            raise Crash("absurd ts consistent")
+    return "audit-hash-eq-consistent-ok"
+
+
+def _target_scanner_decode_helpers(data: bytes) -> str:
+    import scanner as _scanner
+    if _scanner._decode_escapes("\\u0073k") != "sk":
+        raise Crash("legit escape decode broken")
+    if _scanner._decode_qp("=73=6B") != "sk":
+        raise Crash("legit qp decode broken")
+    absurd = [None, 123, True, b"\\u0073k", object(), ["x"]]
+    value = _pick(data, absurd, 0)
+    for fn in (_scanner._decode_escapes, _scanner._decode_qp):
+        try:
+            out = fn(value)
+            raise Crash(f"absurd decode accepted: {out!r:.40}")
+        except ValueError as exc:
+            _bounded_error(exc)
+    line = "a" * 32
+    if not _scanner._inside_hex_token(line, 0, 10):
+        pass  # all-digit token is never exempt; checked below
+    hex_line = "0123456789abcdef" * 2
+    if not _scanner._inside_hex_token(hex_line, 0, 10):
+        raise Crash("legit hex-token exemption broken")
+    spans = [(None, 0, 1), (123, 0, 1), ("abc", -5, 999),
+             ("abc", 2, 1), ("abc", None, 1), ("abc", 0, None),
+             ("abc", 0.5, 2), ("abc", True, 2), ("abc", 0, 10 ** 30)]
+    args = _pick(data, spans, 1)
+    if _scanner._inside_hex_token(*args):
+        raise Crash("absurd hex span exempted")
+    try:
+        _scanner._high_entropy_findings(value, "s", 1)
+        raise Crash("absurd entropy line accepted")
+    except ValueError as exc:
+        _bounded_error(exc)
+    try:
+        _scanner.scan_text(value)
+        raise Crash("absurd scan text accepted")
+    except ValueError as exc:
+        _bounded_error(exc)
+    if _scanner.scan_text("kitab aur chai, sab theek hai"):
+        raise Crash("clean prose flagged")
+    return "scanner-decode-helpers-ok"
+
+
+def _target_reports_aggregate_connect(data: bytes) -> str:
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.reports import _aggregate_int, _connect_ro
+    if _aggregate_int(5) != 5 or _aggregate_int(5.9) != 5 \
+            or _aggregate_int(-1) != 0 \
+            or _aggregate_int(float("inf")) != 0:
+        raise Crash("legit aggregate int broken")
+    caps = [None, "x", -1, 0, float("nan"), float("inf"), True,
+            10 ** 400, 2.5, object()]
+    cap = _pick(data, caps, 0)
+    values = [5, 5.0, -1, None, "5", True, 10 ** 30]
+    value = _pick(data, values, 1)
+    got = _aggregate_int(value, cap)
+    if not isinstance(got, int) or isinstance(got, bool) \
+            or not (0 <= got <= 10 ** 12):
+        raise Crash(f"absurd aggregate int: {got!r}")
+    with _tempfile.TemporaryDirectory() as tmp:
+        paths = [_Path(tmp) / "missing.db", _Path(tmp), "x.db",
+                 None, 123, b"x.db", _Path(tmp) / "\ud800.db",
+                 object()]
+        path = _pick(data, paths, 2)
+        conn = _connect_ro(path)
+        if conn is not None:
+            conn.close()
+            raise Crash("absurd/missing report db connected")
+        junk = _Path(tmp) / "junk.db"
+        junk.write_bytes(b"not sqlite at all" * 100)
+        conn = _connect_ro(junk)
+        if conn is not None:
+            try:
+                conn.execute("SELECT COUNT(*) FROM sqlite_master")
+            except Exception:
+                pass
+            conn.close()
+    return "reports-aggregate-connect-ok"
+
+
+def _target_identity_sqlite_path(data: bytes) -> str:
+    import os as _os
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+    from gharbase.identity import (_sqlite_path_text,
+                                   chmod_sqlite_files,
+                                   prepare_private_sqlite)
+
+    class _Evil:
+        def __fspath__(self):
+            raise RuntimeError("boom")
+
+    class _BytesPath:
+        def __fspath__(self):
+            return b"/tmp/x.db"
+
+    class _IntPath:
+        def __fspath__(self):
+            return 123
+
+    absurd = [None, 123, True, b"/tmp/x.db", "", "x" * 100000,
+              "\ud800.db", _Evil(), _BytesPath(), _IntPath(),
+              object(), ["/tmp/x.db"]]
+    value = _pick(data, absurd, 0)
+    if _sqlite_path_text(value) is not None:
+        raise Crash("absurd sqlite path accepted")
+    with _tempfile.TemporaryDirectory() as tmp:
+        cwd = _os.getcwd()
+        _os.chdir(tmp)
+        try:
+            for bad in absurd:
+                prepare_private_sqlite(bad)
+                chmod_sqlite_files(bad)
+            if list(_Path(tmp).iterdir()):
+                raise Crash("absurd sqlite path created files")
+            legit = _Path(tmp) / "ok.db"
+            if _sqlite_path_text(legit) != str(legit):
+                raise Crash("legit sqlite path refused")
+            prepare_private_sqlite(legit)
+            if not legit.is_file():
+                raise Crash("legit sqlite file not prepared")
+            if _os.name == "posix" \
+                    and (_os.stat(legit).st_mode & 0o777) != 0o600:
+                raise Crash("prepared sqlite file not private")
+            chmod_sqlite_files(legit)
+        finally:
+            _os.chdir(cwd)
+    return "identity-sqlite-path-ok"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -7320,6 +7597,24 @@ def _build_targets(names):
     if "auth_policy_variants_userid" in names:
         targets["auth_policy_variants_userid"] = (
             _target_auth_policy_variants_userid, ())
+    if "backup_trigger_sql" in names:
+        targets["backup_trigger_sql"] = (
+            _target_backup_trigger_sql, ())
+    if "jobs_credential_key" in names:
+        targets["jobs_credential_key"] = (
+            _target_jobs_credential_key, ())
+    if "audit_hash_eq_consistent" in names:
+        targets["audit_hash_eq_consistent"] = (
+            _target_audit_hash_eq_consistent, ())
+    if "scanner_decode_helpers" in names:
+        targets["scanner_decode_helpers"] = (
+            _target_scanner_decode_helpers, ())
+    if "reports_aggregate_connect" in names:
+        targets["reports_aggregate_connect"] = (
+            _target_reports_aggregate_connect, ())
+    if "identity_sqlite_path" in names:
+        targets["identity_sqlite_path"] = (
+            _target_identity_sqlite_path, ())
     return targets, closers
 
 

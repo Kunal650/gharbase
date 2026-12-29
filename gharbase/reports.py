@@ -59,6 +59,12 @@ _MAX_AGGREGATE_BYTES = 1024 ** 6  # _human_bytes ceiling
 
 
 def _aggregate_int(value, cap: int = _MAX_AGGREGATE_COUNT) -> int:
+    # Fuzz round 25: an absurd cap (None/str/NaN/huge/bool) leaked
+    # raw TypeError from the comparisons below. An unreadable cap
+    # falls back to the default ceiling, never unbounded.
+    if isinstance(cap, bool) or not isinstance(cap, int) \
+            or not (0 <= cap <= 10 ** 15):
+        cap = _MAX_AGGREGATE_COUNT
     if isinstance(value, bool) or value is None:
         return 0
     if isinstance(value, int):
@@ -75,14 +81,32 @@ def _aggregate_int(value, cap: int = _MAX_AGGREGATE_COUNT) -> int:
 
 
 def _connect_ro(db_path: Path) -> sqlite3.Connection | None:
-    if not db_path.is_file():
+    # Fuzz round 25: an absurd db_path (str/int/None/bytes/evil
+    # PathLike) leaked raw AttributeError, and an unreadable file
+    # could raise out of connect/PRAGMA -- callers treat None as
+    # "no aggregates", so every unreadable shape reads as None.
+    try:
+        raw = os.fspath(db_path)
+    except Exception:
+        return None
+    if not isinstance(raw, str) or not raw or len(raw) > 4096:
+        return None
+    try:
+        raw.encode("utf-8")
+        path = Path(raw)
+        if not path.is_file():
+            return None
+    except (OSError, ValueError, UnicodeEncodeError):
         return None
     # Audit6 L11: quote the path -- a '?'/'#' in a directory name
     # must not become URI parameters (or redirect the open).
-    conn = sqlite3.connect(
-        f"file:{_url_quote(str(db_path))}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 5000")
+    try:
+        conn = sqlite3.connect(
+            f"file:{_url_quote(raw)}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000")
+    except (sqlite3.Error, OSError, ValueError):
+        return None
     return conn
 
 
@@ -204,6 +228,13 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     are copied out of it (never a filename)."""
     if cadence not in CADENCES:
         raise ValueError(f"cadence must be one of {CADENCES}")
+    # Fuzz round 25: a str/evil-PathLike data_dir crashed raw at
+    # data_dir / "storage" below; coerce readable paths, refuse
+    # the rest typed.
+    try:
+        data_dir = Path(os.fspath(data_dir))
+    except Exception:
+        raise ValueError("data_dir must be a path") from None
     # Fuzz round 10: absurd now raised raw AttributeError /
     # OverflowError (year 1 minus a day).
     if now is not None and not isinstance(now, datetime):

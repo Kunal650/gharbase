@@ -1,67 +1,76 @@
-# Merge v60 notes — Task 457 (Wave 64, 2026-12-29, UNCOUNTED)
+# Merge v61 notes — Task 461 (Wave 65, 2026-12-29, UNCOUNTED)
 
-Canonical v60 built from canonical v59
-(`wave63/task453-merge-v59/repo`, board 329/10,000, Blocked: 1,
-Rejected: 22), merging Wave 63 counted Tasks 455 (Audit17) and
-456 (fuzzing round 24). Branches were based on canonical v58;
-3-way merged against that base. Tasks 453 (merge v59) and 454
-(clean-clone) uncounted, no PASS entries. Routine merge,
-**uncounted**. Nothing pushed by this task (boss pushes);
+Canonical v61 built from canonical v60
+(`wave64/task457-merge-v60/repo`, board 331/10,000, Blocked: 1,
+Rejected: 22), merging Wave 64 counted Tasks 459 (Audit17
+Mediums fix) and 460 (fuzzing round 25). Branches were based on
+canonical v59; 3-way merged against that base. Tasks 457 (merge
+v60) and 458 (clean-clone) uncounted, no PASS entries. Routine
+merge, **uncounted**. Nothing pushed by this task (boss pushes);
 repo is LIVE at https://github.com/Kunal650/gharbase. Users 0,
-revenue ₹0, cost ₹0. v2-v59 notes alongside.
+revenue ₹0, cost ₹0. v2-v60 notes alongside.
 
 ## Board (generated, not typed)
 
-**331 / 10,000 tasks passed (3.31%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 22** — ledger 692 entries,
-head `4bfdfb459072`. Wave 63 Tasks 455, 456 appended
+**333 / 10,000 tasks passed (3.33%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 22** — ledger 696 entries,
+head `140515f8e68b`. Wave 64 Tasks 459, 460 appended
 ASSIGNED+PASS via `ledger.append_entry` from
-`WAVE63-REPORT.md` boss verdicts (329 + 2 = 331).
+`WAVE64-REPORT.md` boss verdicts (331 + 2 = 333).
 BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS
 regenerated.
 
 ## Merged
 
-- Audit17 (455): report-only, branch repo diff-identical to
-  v58; `docs/audits/AUDIT17.md` recorded — 0 Critical / 0 High /
-  5 Medium / 27 Low (auth 0/0/2/4, data 0/0/1/14, platform
-  0/0/2/9), findings **open**, Mediums fix Wave 64 Task 459.
-  Audit16 fully fixed canonical.
-- Fuzzing round 24 (456): 6 new targets
-  (table_json_depth_constant, storage_image_dimensions,
-  audit_sensitive_key, csv_columns_fatal,
-  webhook_json_safe_depth, auth_policy_variants_userid);
-  typed refusals / fail-closed; harness registry unioned with
-  rounds 12-23.
-- CHANGELOG Wave 63 sections 456-455 placed above Wave 62;
-  README/SECURITY/LAUNCH-GATE/VERSIONING/release/
-  tag-checklist/Hindi FAQ synced 329 to 331, Audit17 open
-  stated (README audit count Sixteen to Seventeen). No check
-  weakened.
+- Audit17 Mediums (459) 5/5 fixed: non-step-up mutating routes
+  revalidate session/API key inside the write lock after the
+  body read (evicted upload leaves no stored file);
+  cross-instance API-key verify re-reads under `BEGIN IMMEDIATE`
+  with busy timeout (typed rate-limit, never raw lock error)
+  and session validation re-reads after the policy check; zip
+  entry cap enforced before materialisation (EOCD/ZIP64 +
+  bounded central-directory walk, lying counts refused) at
+  upload, inner-OOXML and archive preview; audit-log redaction
+  covers passphrase/mnemonic, verification/reset/string code,
+  connection-string/URI-userinfo passwords and Basic auth;
+  jobs close/reopen adopts a still-running in-process attempt
+  instead of concurrent duplicate execution. Audit17 Lows 27
+  open.
+- Fuzzing round 25 (460): 6 new targets
+  (backup_trigger_sql, jobs_credential_key,
+  audit_hash_eq_consistent, scanner_decode_helpers,
+  reports_aggregate_connect, identity_sqlite_path); typed
+  refusals / fail-closed; harness registry unioned with
+  rounds 12-24 (152 targets).
+- CHANGELOG Wave 64 sections 460-459 placed above Wave 63
+  (459 "branch" wording synced; 460 parallel-branch note
+  dropped); README/SECURITY/LAUNCH-GATE/VERSIONING/release/
+  tag-checklist/Hindi FAQ synced 331 to 333, Audit17 Mediums
+  fixed / Lows open stated. No check weakened.
 
 ## Conflicts
 
-- `CHANGELOG.md`: Wave 63 sections (456, then 455) above
-  Wave 62.
-- `tools/fuzz_harness.py`: round 23 (v59) and round 24 (456)
+- `CHANGELOG.md`: Wave 64 sections (460, then 459) above
+  Wave 63.
+- `tools/fuzz_harness.py`: round 24 (v60) and round 25 (460)
   docstring/seeds/target functions/registry unioned, both
-  kept (3 conflict hunks, all union resolutions).
-- All other branch files 3-way clean vs v58 base
-  (`gharbase/audit_log.py`, `auth.py`, `csv_import.py`,
-  `storage.py`, `table_api.py`, `webhooks.py`).
+  kept (4 conflict hunks, all union resolutions).
+- `gharbase/audit_log.py` (456+459+460), `auth.py` and
+  `storage.py` (456+459), `jobs.py` (459+460): 3-way clean.
+  All other branch files clean vs v59 base.
 - `tools/browser-qa/qa_browser6.py`: board expectation synced
-  329 to 331 so the click-through runs on this tree.
-- Artefacts cleaned (browser chrome profile/screenshots/
-  data/results, pilot demo-data, `__pycache__`, ledger lock).
+  331 to 333 so the click-through runs on this tree.
+- Artefacts cleaned (pilot demo-data, browser chrome
+  profile/screenshots/data/results, `__pycache__`, ledger
+  lock). The first full-tree scanner run correctly blocked on
+  the pilot demo's generated `demo-data/`; after cleaning it,
+  both scanner modes are clean on the final tree. One runtime
+  restart interrupted the first re-run; recorded, not hidden.
 
 ## Suites — all run locally on the final tree
 
-- App **2199 tests, 1 timing failure** under shared-VM load
-  (`test_deep_path_validation_fast_and_extracts` 5.99s vs 5.0s
-  bound; isolated re-run green, 0.476s; no bound raised; an
-  earlier full run also exited 1 under heavier load with its
-  summary tail lost, recorded not hidden) · dashboard static
-  ALL PASSED · live QA **239/239**
+- App **2273/2273 OK** (2261s under shared-VM load) ·
+  dashboard static ALL PASSED · live QA **239/239**
 - Tools **134/134** · pilot **11/11** + demo PASS +
   rehearsal all segments PASS
 - Python SDK **52/52** · JS SDK **76 pass / 0 fail** ·
@@ -70,16 +79,18 @@ regenerated.
   **124/124** (conformance harnesses; compile not proven
   locally — green CI run still owed after the boss push; no
   toolchains locally)
-- Browser click-through re-run on v60: **35/35 + 44/44 +
-  34/34**
+- Browser click-through re-run on v61: **35/35 + 44/44 +
+  34/34** (browser6 first failed on the missing
+  `tools/browser-qa/repo` link it expects; with the link in
+  place it passed 34/34, board 333)
 - Templates **ALL VALID (78)** · claims **0 forbidden in
-  360 docs**
+  361 docs**
 - `generate_public --verify/--check` OK · `build_public
   --verify/--check` OK · open-books ₹0/₹0/0 · decisions 10 OK
 - Scanner clean incl. `--no-exemptions` (full tree) ·
   `node --check` OK · CI jobs exactly
   `[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`
-- Fuzz rounds 24+23 re-run seed 456 x200: 2,400 runs,
+- Fuzz rounds 25+24 re-run seed 460 x200: 2,400 runs,
   0 crashes
 
 ## Remaining blockers
@@ -87,6 +98,6 @@ regenerated.
 Launch gate not fully passed — IP India check, dedicated
 contact/conduct emails, phone/screen-reader, boss clean-clone
 of final tree, launch decision, no tag. Task 100 BLOCKED
-(gate 17/24). Audit16 fully fixed canonical; Audit17
-findings open. Ruby compile proof awaits green CI after boss
-push.
+(gate 17/24). Audit16 fully fixed canonical; Audit17 Mediums
+fixed here, Lows 27 open. Ruby compile proof awaits green CI
+after boss push.

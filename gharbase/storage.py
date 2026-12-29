@@ -79,6 +79,7 @@ and no quota is consumed.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import io
 from array import array
 from bisect import bisect_left, bisect_right
@@ -102,11 +103,13 @@ from typing import BinaryIO, Iterable, Optional, Union
 from urllib.parse import quote, unquote
 
 try:
+    from ._zipbound import ZipBoundError, bounded_zip_entry_count
     from .csv_import import (FORMULA_LEAD_JUNK, SPOOFING_CHARS_RE,
                              cell_is_formula)
     from .identity import (canonical_owner_id, chmod_sqlite_files,
                            prepare_private_sqlite)
 except ImportError:  # standalone module use (copied out of the package)
+    from _zipbound import ZipBoundError, bounded_zip_entry_count
     from csv_import import (FORMULA_LEAD_JUNK, SPOOFING_CHARS_RE,
                             cell_is_formula)
     from identity import (canonical_owner_id, chmod_sqlite_files,
@@ -3852,6 +3855,22 @@ class UploadJail:
             return check_line(pending)
         return None
 
+    def _check_entry_bound(self, stream, too_many: str,
+                           malformed: str) -> int:
+        """Audit17 data-M1: refuse over-cap / malformed central
+        directories BEFORE ``zipfile.ZipFile`` materialises a
+        ZipInfo per entry (its constructor reads the whole
+        directory). The bounded walk stops at cap+1; the
+        post-construction length checks stay as belt-and-braces.
+        """
+        try:
+            return bounded_zip_entry_count(
+                stream, self.max_zip_entries)
+        except ZipBoundError as exc:
+            raise UnsafeArchiveError(
+                too_many if exc.kind == "too_many"
+                else malformed) from None
+
     def _validate_inner_ooxml(self, archive, entry,
                               extension: str = ".docx",
                               xml_budget=None) -> None:
@@ -3869,6 +3888,13 @@ class UploadJail:
                 raise UnsafeArchiveError(
                     f"file content does not match its {extension} "
                     f"extension inside archive: {entry.filename!r}")
+            # Audit17 data-M1: bound the inner part count before
+            # ZipFile materialises every inner ZipInfo.
+            self._check_entry_bound(
+                io.BytesIO(data),
+                "document inside archive has too many parts",
+                f"unreadable document inside archive: "
+                f"{entry.filename!r}")
             with zipfile.ZipFile(io.BytesIO(data)) as inner:
                 inner_entries = inner.infolist()
                 if len(inner_entries) > self.max_zip_entries:
@@ -3904,6 +3930,21 @@ class UploadJail:
         dangerous inner extensions are all rejected here, before any
         extraction is possible.
         """
+        # Audit17 data-M1: bound the entry count on the raw
+        # stream first -- ZipFile's constructor materialises
+        # every central-directory record before infolist() could
+        # be checked, so an over-cap archive must be refused
+        # before it is constructed.
+        try:
+            with open(path, "rb") as handle:
+                self._check_entry_bound(
+                    handle, "archive has too many entries",
+                    "not a valid zip archive")
+        except UnsafeArchiveError:
+            raise
+        except OSError:
+            raise UnsafeArchiveError(
+                "not a valid zip archive") from None
         try:
             archive = zipfile.ZipFile(path)
         except zipfile.BadZipFile:
@@ -4189,6 +4230,7 @@ class UploadJail:
         data: Union[bytes, bytearray, BinaryIO],
         *,
         expected_size: Optional[int] = None,
+        commit_guard=None,
     ) -> FileRecord:
         """Validate and store one upload; return its record.
 
@@ -4202,7 +4244,18 @@ class UploadJail:
         under races because the in-flight upload holds a reservation
         (known size up front for bytes; grown chunk by chunk for
         streams) charged against the owner's quota from the start.
+
+        Audit17 auth M1: ``commit_guard`` (optional zero-arg callable
+        returning a context manager) is entered immediately before
+        the commit section and held across it. The HTTP layer passes
+        a guard that revalidates the acting session under the app
+        write lock, so a file streamed by a session evicted
+        mid-upload is refused at commit and never becomes a stored
+        file (the temp file is cleaned up like any failed store).
+        A guard that raises aborts the store with that error.
         """
+        if commit_guard is not None and not callable(commit_guard):
+            raise ValidationError("commit_guard must be callable")
         owner_id = _validate_owner(owner_id)
         display_name, extension = _sanitise_display_name(original_name)
         content_type = ALLOWED_EXTENSIONS[extension][0]
@@ -4323,7 +4376,13 @@ class UploadJail:
             # The reservation already charges exactly `size` bytes and
             # one file slot, so converting it to a DB row cannot
             # over-admit; re-check anyway as defence in depth.
-            with self._lock:
+            # Audit17 auth M1: the caller's commit guard (session
+            # revalidation under the app write lock) wraps this whole
+            # section; it is entered BEFORE the storage lock, keeping
+            # the app-wide write-lock -> storage-lock order.
+            _guard = (commit_guard() if commit_guard is not None
+                      else contextlib.nullcontext())
+            with _guard, self._lock:
                 if self._closed:
                     raise StorageError("storage is closed")
                 violation = self._quota_violation_locked(
@@ -4859,6 +4918,13 @@ class UploadJail:
             # entries are regular files created O_EXCL by us and
             # directories created by us, nothing else writes here.
             verified_parents: set = set()
+            # Audit17 data-M1: re-bound before re-opening, so a
+            # file swapped after validation still cannot make
+            # ZipFile materialise an unbounded directory here.
+            with open(archive_path, "rb") as handle:
+                self._check_entry_bound(
+                    handle, "archive has too many entries",
+                    "not a valid zip archive")
             with zipfile.ZipFile(archive_path) as archive:
                 for entry in entries:
                     if entry.is_dir():

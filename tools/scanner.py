@@ -444,6 +444,10 @@ def _high_entropy_findings(line: str, source: str,
     """(finding, match_end) pairs. Long mixed-case tokens that look random.
     Pure-hex strings (SHA-256 / git hashes, which the ledger is full of)
     are explicitly exempt."""
+    # Fuzz round 25: a non-text line leaked raw TypeError from the
+    # token regex; refuse typed like _redact does.
+    if not isinstance(line, str):
+        raise ValueError("entropy scan needs text")
     out = []
     for m in _TOKEN_RE.finditer(line):
         tok = m.group(0)
@@ -538,6 +542,13 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
     length (Audit8 L1: arbitrary hex padding around a mobile used to
     exempt it), and that token contains at least one hex letter (a long
     all-digit string is never exempted)."""
+    # Fuzz round 25: absurd line/span shapes crashed raw or sliced
+    # nonsense; an unreadable span is never exempt (fail closed).
+    if not isinstance(line, str) \
+            or isinstance(start, bool) or not isinstance(start, int) \
+            or isinstance(end, bool) or not isinstance(end, int) \
+            or not (0 <= start < end <= len(line)):
+        return False
     if not line[start:end].isdigit():
         return False
     lo = start
@@ -572,6 +583,9 @@ def _decode_escapes(text: str) -> str:
     key at runtime. Decode printable-ASCII escapes for scanning;
     leave anything else untouched. Audit13 L1: octal escapes
     ("\\163k-...") are the same shape in C/Python/JS strings."""
+    # Fuzz round 25: non-text input leaked raw TypeError.
+    if not isinstance(text, str):
+        raise ValueError("escape decode needs text")
     def repl(m):
         groups = m.groups()
         if groups[3] is not None or groups[4] is not None:
@@ -592,6 +606,8 @@ def _decode_qp(text: str) -> str:
     to the real key in mail/MIME text. Printable ASCII only, so
     ordinary "=3D" padding/equation text can only matter if the
     decoded form actually contains a key shape."""
+    if not isinstance(text, str):
+        raise ValueError("quoted-printable decode needs text")
     def repl(m):
         code = int(m.group(1), 16)
         return chr(code) if 0x20 <= code < 0x7F else m.group(0)
@@ -610,6 +626,8 @@ def _normalize(line: str) -> str:
     encoding (sk%2D…), zero-width/bidi inserts, Devanagari and
     fullwidth digits/letters (NFKC). Scanning runs on the normalized
     line; findings stay redacted."""
+    if not isinstance(line, str):
+        raise ValueError("scan normalise needs text")
     out = line
     for _ in range(3):  # double-encoded entities / percent escapes
         decoded = _unquote(html.unescape(out))
@@ -964,6 +982,15 @@ def scan_text(text: str, source: str = "<text>", *,
     exempts only matches of that one pattern ending before the marker on
     that one line. Ledger scanning passes allow_exemptions=False, so entry
     text can never exempt itself (audit H3)."""
+    # Fuzz round 25: non-text text leaked raw AttributeError /
+    # TypeError, and an absurd source (surrogate / 100k filename)
+    # echoed whole into every finding. Refuse typed; source echo
+    # bounded and encodable.
+    if not isinstance(text, str):
+        raise ValueError("scan needs text")
+    if not isinstance(source, str):
+        source = "<text>"
+    source = source.encode("utf-8", "replace").decode("utf-8")[:512]
     findings: list[Finding] = []
     # Audit8 L1: cross-line suppression keys on the EXACT match value
     # (hashed, never stored raw), not the redaction -- a documented

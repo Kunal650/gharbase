@@ -472,7 +472,17 @@ def _normalise_trigger_sql(sql: str) -> str:
     table name (``INSERT INTO 'sessions'``) stays visible to the
     pattern. An unterminated comment (impossible in stored,
     SQLite-validated trigger SQL) folds to a space to the end.
+
+    Fuzz round 25: a non-text / surrogate / overlong stored SQL
+    value (crafted schema via writable_schema) leaked raw
+    TypeError or ran the char loop unbounded; refuse typed --
+    a trigger we cannot read is never judged clean.
     """
+    if not isinstance(sql, str) or len(sql) > 65536 or any(
+            0xD800 <= ord(c) <= 0xDFFF for c in sql):
+        raise BackupError(
+            "trigger SQL padha nahi ja saka, refusing "
+            "(unreadable trigger definition)")
     out: list[str] = []
     i, n = 0, len(sql)
     while i < n:
@@ -537,26 +547,43 @@ def _refuse_credential_views_triggers(conn: sqlite3.Connection) -> None:
     they previously survived scrub/revocation unfired and
     resurrected a live session on the first ordinary delete
     from their table after restore."""
+    # Fuzz round 25: a crafted schema (writable_schema) can carry
+    # non-text name/tbl_name values; name.lower() leaked raw
+    # AttributeError and a huge name echoed unbounded into the
+    # refusal. Non-text schema names refuse typed, echoes bounded.
+    def _cred_name(value) -> bool:
+        return isinstance(value, str) \
+            and value.lower() in _CREDENTIAL_TABLE_NAMES
+
+    def _shown(names) -> str:
+        text = repr(names)
+        return text.encode("utf-8", "replace").decode("utf-8")[:200]
+
     views = sorted(
         name for (name,) in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'view'")
-        if name.lower() in _CREDENTIAL_TABLE_NAMES)
+        if _cred_name(name))
     if views:
         raise BackupError(
             "credential-named view(s) in database, refusing "
-            f"(scrub/revocation cannot empty a view): {views!r}")
-    bad = sorted(
-        name for name, tbl_name, sql in conn.execute(
+            f"(scrub/revocation cannot empty a view): {_shown(views)}")
+    bad = []
+    for name, tbl_name, sql in conn.execute(
             "SELECT name, tbl_name, sql FROM sqlite_master "
-            "WHERE type = 'trigger'")
-        if tbl_name.lower() in _CREDENTIAL_TABLE_NAMES
-        or (sql and _CREDENTIAL_WRITE_RE.search(
-            _normalise_trigger_sql(sql))))
+            "WHERE type = 'trigger'"):
+        if not isinstance(name, str) or not isinstance(tbl_name, str):
+            raise BackupError(
+                "trigger schema padha nahi ja saka, refusing "
+                "(unreadable trigger definition)")
+        if _cred_name(tbl_name) or (sql and _CREDENTIAL_WRITE_RE.search(
+                _normalise_trigger_sql(sql))):
+            bad.append(name)
+    bad.sort()
     if bad:
         raise BackupError(
             "trigger(s) on/writing credential tables in database, "
             f"refusing (rows could resurrect during scrub/"
-            f"revocation): {bad!r}")
+            f"revocation): {_shown(bad)}")
 
 
 def _assert_no_live_rows(conn: sqlite3.Connection, actual: str,

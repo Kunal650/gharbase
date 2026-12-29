@@ -396,6 +396,14 @@ def _parse_key(raw_key) -> Optional[str]:
 # Service
 # --------------------------------------------------------------------------
 
+def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
+    """True for SQLite contention (busy/locked), the one
+    OperationalError class verify() maps to a typed refusal
+    (Audit17 auth M2) instead of leaking raw."""
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
 class ApiKeyService:
     """SQLite-backed API-key store.
 
@@ -418,6 +426,12 @@ class ApiKeyService:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA foreign_keys=ON")
+            # Audit17 auth M2: like the sibling services, contended
+            # cross-instance writes (verify vs revoke) wait briefly
+            # instead of raising raw "database is locked". This was
+            # previously set only as a create_key side effect, so a
+            # fresh instance's verify was the exposed shape.
+            self._conn.execute("PRAGMA busy_timeout=5000")
             if db_path != ":memory:":
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(
@@ -812,6 +826,20 @@ class ApiKeyService:
         a stolen read key cannot burn the owner's write window with
         denied probes. On success updates ``last_used_at`` and
         returns the key metadata.
+
+        Audit17 auth M2: after the initial lookup + constant-time
+        hash compare, the row is RE-READ under ``BEGIN IMMEDIATE``
+        and every liveness check (revoked / expiry / rate shape /
+        owner active / scopes) is rechecked on that fresh row,
+        through rate-consume + last_used stamp, in ONE commit.
+        Cross-instance, a revoke therefore serialises either before
+        the re-read (this refuses ``InvalidApiKey``) or after the
+        commit (the verify legitimately completed first, and the
+        revoke then waits out only this brief transaction via
+        ``busy_timeout``). A contended verify waits the same way
+        instead of raising raw ``database is locked``; contention
+        past the timeout is a typed :class:`RateLimited` refusal,
+        never a raw ``sqlite3.OperationalError``.
         """
         prefix = _parse_key(raw_key)
         # Fuzz round 19: overlong presented keys take the dummy
@@ -832,20 +860,21 @@ class ApiKeyService:
             _stored = row["key_hash"] if row is not None else None
             stored_hash = _stored if isinstance(_stored, str) \
                 else _DUMMY_HASH
-            # Constant-time compare in every path, including unknown keys.
+            # Constant-time compare in every path, including unknown
+            # keys. Unknown/malformed/wrong-secret refuse here,
+            # before any write transaction is taken.
             hash_ok = hmac.compare_digest(candidate_hash, stored_hash)
             if row is None or not isinstance(_stored, str) or not hash_ok:
                 raise InvalidApiKey("invalid api key")
-            # Audit2 Low 5: gb_test_ keys never authenticate on live
-            # routes; a test fixture must opt in explicitly.
-            if not allow_test_keys and row["prefix"].startswith("gb_test_"):
+            # Already-dead keys refuse before taking the write
+            # transaction (revoked/test/expiry are permanent states;
+            # all three are rechecked on the fresh row inside it, so
+            # this fast path cannot admit a key that dies in flight).
+            if not allow_test_keys and isinstance(row["prefix"], str) \
+                    and row["prefix"].startswith("gb_test_"):
                 raise InvalidApiKey("invalid api key")
             if row["revoked_at"] is not None:
                 raise InvalidApiKey("invalid api key")
-            # Audit16 auth L3: poisoned expiry/rate shapes fail
-            # generically -- text/blob expiry raised TypeError, NaN
-            # expiry compared False (immortal key), a text rate
-            # crashed the rate-window comparison.
             _expires = row["expires_at"]
             if _expires is not None and (
                     isinstance(_expires, bool)
@@ -854,92 +883,158 @@ class ApiKeyService:
                         and not math.isfinite(_expires))
                     or now >= _expires):
                 raise InvalidApiKey("invalid api key")
-            _rate = row["rate_limit_per_minute"]
-            if isinstance(_rate, bool) or not isinstance(_rate, int) \
-                    or _rate < 1:
-                raise InvalidApiKey("invalid api key")
-            # Audit9 L8 (defence in depth; HTTP _actor() also checks):
-            # when this DB holds the auth users table (the real
-            # one-file deployment), the key's owner must still exist
-            # and be active -- a deactivated/deleted owner's key must
-            # not authenticate for any caller of verify(), not just
-            # the HTTP layer. Standalone module use (no users table)
-            # keeps caller-managed owner ids, like create_key. The
-            # check runs after the hash compare, so it is no oracle
-            # for invalid keys, and before rate-limit consumption, so
-            # a dead owner's key spends no budget. Non-numeric or
-            # overlong owner ids fail generically (never int() a
-            # huge digit string into a SQLite bind overflow).
-            _has_users = self._conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
-                " AND name = 'users'").fetchone()
-            if _has_users is not None:
-                _owner = row["owner_id"]
-                _owner_row = None
-                if isinstance(_owner, str) and _owner.isascii() \
-                        and _owner.isdigit() and len(_owner) <= 18:
-                    _owner_row = self._conn.execute(
-                        "SELECT is_active FROM users WHERE id = ?",
-                        (int(_owner),)).fetchone()
-                if _owner_row is None or not _owner_row[0]:
+            key_id = row["id"]
+            # Audit17 auth M2: one BEGIN IMMEDIATE from the row
+            # re-read through consume + stamp (see docstring). An
+            # already-open transaction here can only be leaked state
+            # (every verify exit commits or rolls back, Audit16 M1;
+            # no caller wraps verify in its own transaction), so
+            # roll it back rather than wedging on BEGIN.
+            if self._conn.in_transaction:
+                self._conn.rollback()
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as exc:
+                if _is_locked_error(exc):
+                    raise RateLimited(
+                        "api key verification busy; retry shortly",
+                        retry_after=1.0) from None
+                raise
+            try:
+                row = self._get_row(key_id)
+                if row is None:
                     raise InvalidApiKey("invalid api key")
-
-            try:
-                info = self._row_to_info(row)
-            except ValidationError:
-                # Audit16 auth L3: poisoned stored scopes are a
-                # generic authentication failure, never a 500 and
-                # never an authenticate-only success with no scopes.
-                raise InvalidApiKey("invalid api key") from None
-            if len(info.scopes) > MAX_SCOPES_PER_KEY:
-                raise InvalidApiKey("invalid api key")
-            # Audit16 auth M1: every exit from the consume + scope
-            # check must commit or roll back (see below).
-            try:
-                if consume_rate_limit:
-                    self._consume_rate_limit(
-                        row["id"], row["owner_id"],
-                        row["rate_limit_per_minute"], now,
-                        scopes=info.scopes, action=action, table=table,
-                        prefix=row["prefix"])
+                _stored = row["key_hash"]
+                if not isinstance(_stored, str) or not hmac.compare_digest(
+                        candidate_hash, _stored):
+                    raise InvalidApiKey("invalid api key")
+                # Audit2 Low 5: gb_test_ keys never authenticate on
+                # live routes; a test fixture must opt in explicitly.
+                if not allow_test_keys and isinstance(
+                        row["prefix"], str) \
+                        and row["prefix"].startswith("gb_test_"):
+                    raise InvalidApiKey("invalid api key")
+                if row["revoked_at"] is not None:
+                    raise InvalidApiKey("invalid api key")
+                # Audit16 auth L3: poisoned expiry/rate shapes fail
+                # generically -- text/blob expiry raised TypeError,
+                # NaN expiry compared False (immortal key), a text
+                # rate crashed the rate-window comparison.
+                _expires = row["expires_at"]
+                if _expires is not None and (
+                        isinstance(_expires, bool)
+                        or not isinstance(_expires, (int, float))
+                        or (isinstance(_expires, float)
+                            and not math.isfinite(_expires))
+                        or now >= _expires):
+                    raise InvalidApiKey("invalid api key")
+                _rate = row["rate_limit_per_minute"]
+                if isinstance(_rate, bool) or not isinstance(_rate, int) \
+                        or _rate < 1:
+                    raise InvalidApiKey("invalid api key")
+                # Audit9 L8 (defence in depth; HTTP _actor() also
+                # checks): when this DB holds the auth users table
+                # (the real one-file deployment), the key's owner
+                # must still exist and be active -- rechecked on the
+                # fresh row inside this transaction, so a
+                # cross-instance deactivation serialises the same
+                # way as a revoke. Standalone module use (no users
+                # table) keeps caller-managed owner ids, like
+                # create_key. After the hash compare, so it is no
+                # oracle for invalid keys, and before rate-limit
+                # consumption, so a dead owner's key spends no
+                # budget. Non-numeric or overlong owner ids fail
+                # generically.
+                _has_users = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = 'users'").fetchone()
+                if _has_users is not None:
+                    _owner = row["owner_id"]
+                    _owner_row = None
+                    if isinstance(_owner, str) and _owner.isascii() \
+                            and _owner.isdigit() and len(_owner) <= 18:
+                        _owner_row = self._conn.execute(
+                            "SELECT is_active FROM users WHERE id = ?",
+                            (int(_owner),)).fetchone()
+                    if _owner_row is None or not _owner_row[0]:
+                        raise InvalidApiKey("invalid api key")
                 try:
-                    allowed = action is None or has_scope(
-                        info.scopes, action, table)
+                    info = self._row_to_info(row)
                 except ValidationError:
+                    # Audit16 auth L3: poisoned stored scopes are a
+                    # generic authentication failure, never a 500.
+                    raise InvalidApiKey("invalid api key") from None
+                if len(info.scopes) > MAX_SCOPES_PER_KEY:
+                    raise InvalidApiKey("invalid api key")
+                # Audit16 auth M1 + Audit17 auth M2: every exit
+                # from consume + scope check commits exactly once
+                # (consumed slot / prune / stamp) or rolls back.
+                try:
                     if consume_rate_limit:
-                        self._conn.execute(
-                            "UPDATE api_keys SET last_used_at = ?"
-                            " WHERE id = ?", (now, row["id"]))
+                        self._consume_rate_limit(
+                            row["id"], row["owner_id"],
+                            row["rate_limit_per_minute"], now,
+                            scopes=info.scopes, action=action,
+                            table=table, prefix=row["prefix"])
+                    try:
+                        allowed = action is None or has_scope(
+                            info.scopes, action, table)
+                    except ValidationError:
+                        if consume_rate_limit:
+                            self._conn.execute(
+                                "UPDATE api_keys SET last_used_at = ?"
+                                " WHERE id = ?", (now, row["id"]))
+                        self._conn.commit()
+                        raise
+                    if not allowed:
+                        if consume_rate_limit:
+                            # Persist the consumed slot + last-used
+                            # stamp before refusing (Audit6 L2).
+                            self._conn.execute(
+                                "UPDATE api_keys SET last_used_at = ?"
+                                " WHERE id = ?", (now, row["id"]))
+                            self._conn.commit()
+                        raise ScopeDenied(
+                            f"key scopes do not allow {action}"
+                            + (f" on {table}" if table else ""))
+                    self._conn.execute(
+                        "UPDATE api_keys SET last_used_at = ?"
+                        " WHERE id = ?", (now, row["id"]))
+                    # Build the result from the in-transaction row,
+                    # before commit: a revoke serialising after
+                    # this commit must not rewrite the returned
+                    # info of a verify that completed first.
+                    info = self._row_to_info(self._get_row(row["id"]))
+                    self._conn.commit()
+                    return info
+                except RateLimited:
+                    # Persist only the prune _consume_rate_limit
+                    # already staged; no slot, no stamp. This is
+                    # the one commit for this exit.
+                    if self._conn.in_transaction:
                         self._conn.commit()
                     raise
-                if not allowed:
-                    if consume_rate_limit:
-                        # Persist the consumed slot + last-used stamp
-                        # before refusing (Audit6 L2).
-                        self._conn.execute(
-                            "UPDATE api_keys SET last_used_at = ?"
-                            " WHERE id = ?", (now, row["id"]))
-                        self._conn.commit()
-                    raise ScopeDenied(
-                        f"key scopes do not allow {action}"
-                        + (f" on {table}" if table else ""))
-                self._conn.execute(
-                    "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
-                    (now, row["id"]))
-                self._conn.commit()
-            except (ValidationError, ScopeDenied, RateLimited):
-                # Already committed above (RateLimited commits its
-                # prune inside _consume_rate_limit). Roll back if
-                # anything is still open (e.g. a ValidationError
-                # from inside the consume itself) so no exit leaks.
+                except (ValidationError, ScopeDenied):
+                    # Already committed above where a slot was
+                    # consumed; roll back anything still open (e.g.
+                    # a ValidationError from inside the consume, or
+                    # a scope denial with consume_rate_limit=False)
+                    # so no exit leaks the transaction.
+                    if self._conn.in_transaction:
+                        self._conn.rollback()
+                    raise
+            except sqlite3.OperationalError as exc:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                if _is_locked_error(exc):
+                    raise RateLimited(
+                        "api key verification busy; retry shortly",
+                        retry_after=1.0) from None
+                raise
+            except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()
                 raise
-            except BaseException:
-                self._conn.rollback()
-                raise
-            info = self._row_to_info(self._get_row(row["id"]))
-            return info
 
     @staticmethod
     def _rate_scope_class(scopes: tuple, action: Optional[str],
@@ -1128,7 +1223,9 @@ class ApiKeyService:
                 retry_after = wait if retry_after is None \
                     else max(retry_after, wait)
         if retry_after is not None:
-            self._conn.commit()  # persist the prune
+            # Audit17 auth M2: no commit here -- verify() owns the
+            # BEGIN IMMEDIATE transaction and commits the prune as
+            # its one commit for the RateLimited exit.
             raise RateLimited("api key rate limit exceeded",
                               retry_after=retry_after)
         self._conn.execute(

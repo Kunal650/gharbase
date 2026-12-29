@@ -22,7 +22,13 @@ import struct
 import zipfile
 from typing import BinaryIO, Optional
 
-__all__ = ["preview_metadata", "TEXT_PREVIEW_CHARS", "HEAD_BYTES"]
+try:
+    from ._zipbound import ZipBoundError, bounded_zip_entry_count
+except ImportError:  # standalone module use (copied out of the package)
+    from _zipbound import ZipBoundError, bounded_zip_entry_count
+
+__all__ = ["preview_metadata", "TEXT_PREVIEW_CHARS", "HEAD_BYTES",
+           "MAX_ARCHIVE_ENTRIES"]
 
 HEAD_BYTES = 256 * 1024          # image headers live far inside this
 TEXT_PREVIEW_CHARS = 4000
@@ -32,6 +38,9 @@ CSV_PREVIEW_COLS = 12
 CSV_CELL_CHARS = 120
 PDF_SCAN_CAP = 512 * 1024  # Audit7 data L7: head+tail windows only
 MAX_DIMENSION = 100_000
+# Audit17 data-M1: same entry cap as the upload jail's default
+# max_zip_entries, enforced before ZipFile materialises entries.
+MAX_ARCHIVE_ENTRIES = 1000
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # Audit6 L9: bidi controls / zero-width spoofing characters never
@@ -368,6 +377,21 @@ def _archive_preview(handle: BinaryIO, extension: str) -> dict:
     # honest unreadable-archive note with a bounded safe format.
     fmt = _safe_text(extension, 32).lstrip(".")[:32]
     try:
+        # Audit17 data-M1: bound the entry count on the raw
+        # stream first -- ZipFile's constructor materialises
+        # every central-directory record, and preview had no
+        # cap at all. Over-cap archives report the typed
+        # unknown-count shape without being materialised.
+        try:
+            bounded_zip_entry_count(handle, MAX_ARCHIVE_ENTRIES)
+        except ZipBoundError as exc:
+            if exc.kind == "too_many":
+                return {"format": fmt,
+                        "entry_count": None,
+                        "note": "archive has too many entries "
+                                "to preview"}
+            raise
+        handle.seek(0)
         with zipfile.ZipFile(handle) as archive:
             entries = archive.infolist()
             return {

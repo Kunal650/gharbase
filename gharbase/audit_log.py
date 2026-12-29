@@ -160,7 +160,8 @@ MAX_QUERY_LIMIT = 500
 # ---------------------------------------------------------------------------
 
 _SENSITIVE_KEY_RE = re.compile(
-    r"(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
+    r"(password|passwd|pwd|passphrase|mnemonic|secret|token|"
+    r"api[_-]?key|access[_-]?key|"
     r"private[_-]?key|authorization|cookie|session|otp|cvv|pin|"
     r"credential|auth[_-]?key|bearer|signature|salt|hash|whsec)",
     re.IGNORECASE,
@@ -182,6 +183,17 @@ _SENSITIVE_JOINED_KEYS = (
     "whsec", "recoverycode", "mfacode", "seedphrase", "password",
     "apikey", "accesskey", "privatekey", "authkey", "authcode",
     "accountkey",
+    # Audit17 platform M1: credential-code / connection-string
+    # names Audit16 M2 did not cover. Joined matching makes
+    # verification_code / verificationCode / verification-code
+    # (and the reset/totp/otp/confirmation/security/login/access/
+    # backup shapes) one name. "code" alone is handled by segment
+    # below, NOT as a substring: status_code / country_code /
+    # error_code stay visible.
+    "verificationcode", "resetcode", "totpcode", "otpcode",
+    "confirmationcode", "securitycode", "logincode", "accesscode",
+    "backupcode", "passcode", "recoveryphrase",
+    "databaseurl", "connectionstring",
 )
 
 
@@ -204,7 +216,16 @@ def _is_sensitive_key(raw_key: str) -> bool:
     joined = "".join(segments)
     if any(name in joined for name in _SENSITIVE_JOINED_KEYS):
         return True
-    return segments[-1] in ("auth", "key")
+    # Audit17 platform M1: a bare "code" key holds the credential
+    # itself (string codes were stored verbatim; only int codes
+    # were redacted, Audit7). Narrow by segment so innocuous
+    # *_code metadata (status/country/error) stays visible.
+    # dsn/mfa as a whole segment (dsn, database_dsn, dsn_url, mfa)
+    # likewise holds the credential/connection string itself;
+    # database_url / connection_string join above.
+    if segments == ["code"] or "dsn" in segments:
+        return True
+    return segments[-1] in ("auth", "key", "mfa")
 
 
 # Value patterns scrubbed out of any free-text string, even under an
@@ -212,6 +233,29 @@ def _is_sensitive_key(raw_key: str) -> bool:
 _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     # Authorization: Bearer <token>
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer " + REDACTED),
+    # Audit17 platform M1: Authorization: Basic <base64> was
+    # stored verbatim (Bearer was scrubbed, Basic was not). The
+    # header form redacts any token; the standalone form requires
+    # a base64-looking token (digit/+//= present, 8+ chars) so
+    # prose like "Basic english/mathematics" stays visible.
+    (re.compile(r"(?i)(authorization\s*[:=]\s*basic\s+)"
+                r"[A-Za-z0-9+/=_-]{4,}"), r"\1" + REDACTED),
+    (re.compile(r"(?i)\bBasic\s+"
+                r"(?=[A-Za-z0-9+/]*[0-9+/=])"
+                r"[A-Za-z0-9+/]{8,}={0,2}\b"), "Basic " + REDACTED),
+    # Audit17 platform M1: connection-string / URI userinfo
+    # passwords in free text (scheme, user, password, host in
+    # URI userinfo form). Only the password is replaced;
+    # scheme/user/host stay for diagnosis.
+    # A URL without a password cannot match: the user part may
+    # not cross "/" and a colon+@ must follow, so plain host
+    # paths, host:port paths and user-only userinfo are
+    # untouched. The password arm is
+    # greedy up to the last @ before "/" or whitespace, so a
+    # raw @ inside the password does not leave its tail behind.
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,31}://)"
+                r"([^\s/@:\"'<>]{0,128}):([^\s/\"'<>]{1,256})@"),
+     r"\1\2:" + REDACTED + "@"),
     # JWT (three base64url segments, header starts eyJ)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b"), REDACTED),
     # Audit16 platform M2: credential query / connection-string
@@ -228,15 +272,53 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(
         r"(?i)([\"'](?:key|auth)[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
+    # Audit17 platform M1: quoted Audit17 names in JSON-ish free
+    # text ("verification_code": "...", "mnemonic": "word word",
+    # "database_url": "scheme://..."). The whole quoted value
+    # goes, so multi-word phrases inside quotes are covered.
+    (re.compile(
+        r"(?i)([\"'](?:passphrase|mnemonic|code|dsn|"
+        r"verification[ _.\-]?code|reset[ _.\-]?code|"
+        r"totp(?:[ _.\-]?code)?|database[ _.\-]?url|"
+        r"connection[ _.\-]?string)[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
+        r"\1" + REDACTED + r"\2"),
+    # Audit17 platform M1: phrase-valued assignments in free
+    # text. A mnemonic/seed phrase is many words -- eating only
+    # the first (the generic \S+ pass below) would leave the
+    # rest of the phrase verbatim. Bounded to 24 word tokens.
+    (re.compile(
+        r"(?i)\b(mnemonic|seed[ _.\-]?phrase|"
+        r"recovery[ _.\-]?phrase)(\s*[:=]\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?:[A-Za-z]{2,} ){0,23}[A-Za-z]{2,}"),
+     r"\1\2" + REDACTED),
+    # A passphrase likewise contains spaces; bounded by the
+    # next ";" (connection-string separator) or end of text.
+    (re.compile(
+        r"(?i)\b(passphrase)(\s*[:=]\s*)"
+        r"(?!\x5bREDACTED\x5d)[^\s;][^;]{0,255}"),
+     r"\1\2" + REDACTED),
     # key=value / key: value secrets in text (Audit16 M2: the
-    # separator-insensitive names from _is_sensitive_key too)
+    # separator-insensitive names from _is_sensitive_key too;
+    # Audit17 M1: verification/reset/totp code names and
+    # database_url/dsn assignments, whose whole value goes)
     (re.compile(
         r"(?i)\b(password|passwd|pwd|pass[ _.\-]?word|secret|token|"
-        r"api[_-]?key|otp|pin|cvv|whsec|signature|accountkey|"
-        r"recovery[ _.\-]?code|mfa[ _.\-]?code|seed[ _.\-]?phrase)"
+        r"api[_-]?key|otp|totp|pin|cvv|whsec|signature|accountkey|"
+        r"recovery[ _.\-]?code|mfa[ _.\-]?code|seed[ _.\-]?phrase|"
+        r"verification[ _.\-]?code|reset[ _.\-]?code|"
+        r"totp[ _.\-]?code|otp[ _.\-]?code|auth[ _.\-]?code|"
+        r"confirmation[ _.\-]?code|database[ _.\-]?url|"
+        r"connection[ _.\-]?string|dsn)"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
         r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)\S+"), r"\1\2" + REDACTED),
+    # Audit17 platform M1: bare "code: 731905" in free text.
+    # Digit codes only, so "status code: 200" (3 digits) and
+    # prose "code: name" stay visible.
+    (re.compile(r"(?i)(?<!status )(?<!error )(?<!country )"
+                r"\b(code)(\s*[:=]\s*)\d{4,8}\b"),
+     r"\1\2" + REDACTED),
     # Audit16 platform M2: own shapes. The GharBase API key is
     # gb_live_/gb_test_<16 hex lookup>.<43-char secret>; the old
     # generic prefix pattern below matched only the lookup half
@@ -460,10 +542,16 @@ def _ts_epoch_consistent(ts: Any, ts_epoch: Any) -> bool:
     ts_epoch (e.g. set to 0 to hide an entry from since/until
     queries and age prune) fail verification instead of passing.
     """
+    # Fuzz round 25: math.isfinite(10**400) raised raw
+    # OverflowError; range-check ints before any float conversion.
     if isinstance(ts_epoch, bool) \
             or not isinstance(ts_epoch, (int, float)) \
-            or not math.isfinite(ts_epoch) \
             or not isinstance(ts, str):
+        return False
+    if isinstance(ts_epoch, int):
+        if not (0 <= ts_epoch <= 4102444801):
+            return False
+    elif not math.isfinite(ts_epoch):
         return False
     try:
         epoch = _parse_ts(ts)
@@ -474,9 +562,21 @@ def _ts_epoch_consistent(ts: Any, ts_epoch: Any) -> bool:
 
 def _hash_eq(stored: Any, expected: str) -> bool:
     """compare_digest that fails closed on poisoned non-text
-    stored hashes instead of raising TypeError (Audit16 L2)."""
-    return isinstance(stored, str) \
-        and hmac.compare_digest(stored, expected)
+    stored hashes instead of raising TypeError (Audit16 L2).
+
+    Fuzz round 25: a poisoned non-ASCII stored hash (crafted
+    audit.db) made compare_digest itself raise TypeError --
+    "comparing strings with non-ASCII characters" -- crashing
+    verify_chain instead of reporting the mismatch. Compare
+    UTF-8 bytes; anything unencodable/non-text is a mismatch.
+    """
+    if not isinstance(stored, str) or not isinstance(expected, str):
+        return False
+    try:
+        return hmac.compare_digest(stored.encode("utf-8"),
+                                   expected.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
 
 
 def _require_admin(caller_role: Any) -> None:
@@ -813,10 +913,27 @@ class AuditLog:
         expected_prev = GENESIS_HASH
         expected_seq = 1
         for cp in checkpoints:
-            chain = hashlib.sha256(
-                f"{prev_chain}\n{cp['checkpoint_hash']}\n"
-                f"{cp['pruned_through_seq']}\n{cp['pruned_count']}"
-                .encode("utf-8")).hexdigest()
+            # Fuzz round 25: poisoned checkpoint fields (surrogate
+            # hash text, non-int pruned_through_seq) crashed the
+            # f-string encode / +1 arithmetic instead of reporting
+            # the mismatch. Any unreadable checkpoint is tampered.
+            if isinstance(cp["pruned_through_seq"], bool) \
+                    or not isinstance(cp["pruned_through_seq"], int) \
+                    or isinstance(cp["pruned_count"], bool) \
+                    or not isinstance(cp["pruned_count"], int):
+                return VerifyResult(
+                    False, 0, len(checkpoints),
+                    reason="checkpoint hash mismatch (prune record tampered)")
+            try:
+                chain = hashlib.sha256(
+                    f"{prev_chain}\n{cp['checkpoint_hash']}\n"
+                    f"{cp['pruned_through_seq']}\n{cp['pruned_count']}"
+                    .encode("utf-8")).hexdigest()
+            except UnicodeEncodeError:
+                return VerifyResult(
+                    False, 0, len(checkpoints),
+                    first_bad_seq=cp["pruned_through_seq"],
+                    reason="checkpoint hash mismatch (prune record tampered)")
             if not _hash_eq(cp["chain_hash"], chain) or \
                     not _hash_eq(cp["prev_chain_hash"], prev_chain):
                 return VerifyResult(

@@ -106,7 +106,14 @@ def _sqlite_path_text(db_path) -> str | None:
     non-empty text/PathLike path is a path; anything else is a
     silent no-op (these helpers are best-effort by design)."""
     if isinstance(db_path, os.PathLike):
-        db_path = os.fspath(db_path)
+        # Fuzz round 25: an evil PathLike whose __fspath__ raises
+        # (or returns bytes/int) crashed the best-effort helpers
+        # raw; unreadable is a silent no-op like every other
+        # absurd shape here.
+        try:
+            db_path = os.fspath(db_path)
+        except Exception:
+            return None
     if not isinstance(db_path, str) or not db_path \
             or len(db_path) > 4096:
         return None

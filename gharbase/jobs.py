@@ -51,7 +51,18 @@ Honest limits (documented, not hidden):
   process-wide per database path, so close()+reopen in the same
   process (e.g. the restore service-reopen path) adopts the still-live
   zombies instead of running a retry concurrently with them; a real
-  process restart has no zombies by definition. Registered functions are
+  process restart has no zombies by definition. Audit17 platform M2:
+  the same adoption now covers a NON-timeout attempt still executing
+  when close() returns (worker join is bounded, so backup restore
+  could reopen and crash-recover a running row into a concurrent
+  duplicate). In-flight attempts are tracked process-wide per DB
+  path from claim to outcome recording; a reopened queue adopts a
+  running row whose attempt is still live in this process (no
+  recovery, no claim) until that attempt finishes, records its
+  outcome if the DB file is still the same file, and only then may
+  the row be recovered/claimed -- exactly once, never concurrently.
+  A real process restart has no in-flight registry, so crash
+  recovery there is unchanged (at-least-once). Registered functions are
   closures, so a killable subprocess pool is not possible without
   changing the registration contract; hard CPU/memory caps remain a
   future task. Job functions must still be idempotent.
@@ -82,6 +93,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -98,6 +110,20 @@ log = logging.getLogger("gharbase.jobs")
 # or the retry would execute concurrently with its own zombie.
 _PROCESS_ZOMBIES: dict[str, dict[int, threading.Thread]] = {}
 _PROCESS_ZOMBIES_LOCK = threading.Lock()
+
+# Audit17 platform M2: process-wide in-flight attempt registry,
+# keyed by canonical db path then job id, value an opaque token
+# identifying the one live attempt. Registered at claim, released
+# only after the attempt's outcome recording has been attempted
+# (finally-path, so handler/recording exceptions cannot leak an
+# entry). close() may return while an attempt is still executing
+# (bounded worker join; a direct process_due() thread is not joined
+# at all); reopening the same path in this process adopts the
+# running row instead of crash-recovering it into a concurrent
+# duplicate. A different process has an empty registry, so real
+# crash recovery is unchanged. Guarded by the same lock as the
+# zombie registry so claim/recovery snapshots are consistent.
+_PROCESS_INFLIGHT: dict[str, dict[int, object]] = {}
 
 
 def _canonical_db_path(db_path: str) -> str:
@@ -140,6 +166,34 @@ def _zombie_registry_for(db_path: str) -> dict[int, threading.Thread]:
     key = _canonical_db_path(db_path)
     with _PROCESS_ZOMBIES_LOCK:
         return _PROCESS_ZOMBIES.setdefault(key, {})
+
+
+def _inflight_registry_for(db_path: str) -> dict[int, object]:
+    """Audit17 M2: shared per-path in-flight registry (see above).
+    In-memory queues get a private dict: reopening ":memory:" is a
+    different, empty database, so there is nothing to adopt."""
+    if db_path == ":memory:":
+        return {}
+    key = _canonical_db_path(db_path)
+    with _PROCESS_ZOMBIES_LOCK:
+        return _PROCESS_INFLIGHT.setdefault(key, {})
+
+
+def _db_file_identity(db_path: str):
+    """(st_dev, st_ino) of the DB file, or None. Audit17 M2: an
+    attempt finishing after close() may record its outcome through
+    a fresh connection ONLY if the file at the path is still the
+    file it claimed from -- after a backup-restore swap the path
+    names a different file, and writing the pre-restore outcome
+    into the restored row (same id) would corrupt restored state;
+    the adopting queue's deferred recovery handles that row."""
+    if db_path == ":memory:":
+        return None
+    try:
+        st = os.stat(db_path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_.\-]{0,127}\Z")
 
@@ -274,13 +328,42 @@ _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
 })
 
 
+# Fuzz round 25: Cyrillic/Greek lookalikes of ASCII letters
+# (passw<o>rd with a Cyrillic o) split into harmless segments.
+_CREDENTIAL_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h",
+    "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0425": "X", "\u0423": "Y", "\u0406": "I",
+    "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03bf": "o",
+    "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
+    "\u03ba": "k", "\u03bd": "v",
+    "\u0391": "A", "\u0395": "E", "\u0399": "I", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+    "\u039a": "K", "\u039d": "N",
+})
+
+
 def _is_credential_payload_key(key: str) -> bool:
     """True when a payload key names a credential value (L1)."""
     if not isinstance(key, str):
         return False
+    # Fuzz round 25: the old key[:256] truncation let a padded key
+    # ("x"*300 + "password", "password" + "_value"*100) evade --
+    # the credential noun sat past the cut. The whole key is
+    # judged (linear; the payload size cap bounds reachable keys),
+    # after NFKC (fullwidth letters), confusable folding and
+    # combining-mark stripping, so disguised spellings segment
+    # like the plain one.
+    folded = unicodedata.normalize("NFKC", key)
+    folded = folded.translate(_CREDENTIAL_CONFUSABLES)
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFD", folded)
+        if unicodedata.category(ch) not in ("Mn", "Me"))
     # Split camelCase humps, then any non-alphanumeric separator.
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
-                    "_", key[:256])
+                    "_", folded)
     segments = [seg for seg in
                 re.split(r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
     segments = [seg.rstrip("0123456789") or seg for seg in segments]
@@ -429,6 +512,12 @@ class PersistentJobQueue:
         db_path = _canonical_db_path(db_path)
         # Audit M4 + Audit2 M6: shared per-path registry (see above).
         self._zombies = _zombie_registry_for(db_path)
+        # Audit17 M2: shared per-path in-flight attempts + the
+        # running rows this instance adopted at open (attempt
+        # still live in this process; deferred recovery once it
+        # finishes without recording an outcome here).
+        self._inflight = _inflight_registry_for(db_path)
+        self._adopted_running: set[int] = set()
         self._db_path = db_path
         self._max_queue = max_queue
         self._max_payload_bytes = max_payload_bytes
@@ -479,10 +568,57 @@ class PersistentJobQueue:
             raise
 
     # -- crash recovery ---------------------------------------------------
+    def _recover_one_running_locked(self, row, now: float) -> str:
+        """Requeue/dead-letter one 'running' row (lock + transaction
+        held by caller). Returns "requeued" or "dead"."""
+        # Audit5 M3: a poisoned running row (text/float/
+        # negative attempts or retries — SQLite type
+        # affinity happily stores them) must not crash
+        # open() or requeue forever; dead-letter it.
+        attempts, retries = row["attempts"], row["max_retries"]
+        if type(attempts) is not int or attempts < 0 \
+                or type(retries) is not int or retries < 0 \
+                or attempts > MAX_RETRIES_CAP + 1:
+            self._conn.execute(
+                "UPDATE jobs SET status='dead', finished_at=?, "
+                "last_error=? WHERE id=? AND status='running'",
+                (now, "PoisonedJobRow: stored attempts/"
+                      "max_retries are not sane integers; "
+                      "dead-lettered on crash recovery"[:500],
+                 row["id"]),
+            )
+            return "dead"
+        note = (
+            "CrashRecovery: process died during attempt "
+            f"{attempts}; attempt counted, "
+        )
+        if attempts > min(retries, MAX_RETRIES_CAP):
+            self._conn.execute(
+                "UPDATE jobs SET status='dead', finished_at=?, "
+                "last_error=? WHERE id=? AND status='running'",
+                (now, (note + "retry budget exhausted, "
+                       "dead-lettered")[:500], row["id"]),
+            )
+            return "dead"
+        self._conn.execute(
+            "UPDATE jobs SET status='queued', run_at=?, "
+            "last_error=? WHERE id=? AND status='running'",
+            (now, (note + "job requeued")[:500], row["id"]),
+        )
+        return "requeued"
+
     def _recover_crashed(self) -> dict:
         """Rows left 'running' by a dead process: requeue (attempt
         already counted at claim time) or dead-letter if the crashed
-        attempt exhausted the retry budget. Runs once, on open."""
+        attempt exhausted the retry budget. Runs once, on open.
+
+        Audit17 platform M2: a row whose attempt is still executing
+        in THIS process (close() returned while it ran -- bounded
+        worker join, or a direct process_due() thread) is NOT
+        crash-recovered: it is adopted, left 'running', and only
+        recovered by _recover_adopted() after that attempt finishes
+        without recording its outcome. Recovering it here was the
+        concurrent-duplicate bug."""
         now = self._clock()
         requeued = dead = 0
         with self._lock:
@@ -492,45 +628,18 @@ class PersistentJobQueue:
             ).fetchall()
             if not rows:
                 return {"requeued": 0, "dead_lettered": 0}
+            with _PROCESS_ZOMBIES_LOCK:
+                inflight_ids = set(self._inflight)
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 for row in rows:
-                    # Audit5 M3: a poisoned running row (text/float/
-                    # negative attempts or retries — SQLite type
-                    # affinity happily stores them) must not crash
-                    # open() or requeue forever; dead-letter it.
-                    attempts, retries = row["attempts"], row["max_retries"]
-                    if type(attempts) is not int or attempts < 0 \
-                            or type(retries) is not int or retries < 0 \
-                            or attempts > MAX_RETRIES_CAP + 1:
-                        self._conn.execute(
-                            "UPDATE jobs SET status='dead', finished_at=?, "
-                            "last_error=? WHERE id=? AND status='running'",
-                            (now, "PoisonedJobRow: stored attempts/"
-                                  "max_retries are not sane integers; "
-                                  "dead-lettered on crash recovery"[:500],
-                             row["id"]),
-                        )
-                        dead += 1
+                    if row["id"] in inflight_ids:
+                        self._adopted_running.add(row["id"])
                         continue
-                    note = (
-                        "CrashRecovery: process died during attempt "
-                        f"{attempts}; attempt counted, "
-                    )
-                    if attempts > min(retries, MAX_RETRIES_CAP):
-                        self._conn.execute(
-                            "UPDATE jobs SET status='dead', finished_at=?, "
-                            "last_error=? WHERE id=? AND status='running'",
-                            (now, (note + "retry budget exhausted, "
-                                   "dead-lettered")[:500], row["id"]),
-                        )
+                    if self._recover_one_running_locked(
+                            row, now) == "dead":
                         dead += 1
                     else:
-                        self._conn.execute(
-                            "UPDATE jobs SET status='queued', run_at=?, "
-                            "last_error=? WHERE id=? AND status='running'",
-                            (now, (note + "job requeued")[:500], row["id"]),
-                        )
                         requeued += 1
                 self._conn.execute("COMMIT")
             except BaseException:
@@ -543,8 +652,73 @@ class PersistentJobQueue:
 
     def recovery_report(self) -> dict:
         """What crash recovery did when this queue was opened:
-        {"requeued": n, "dead_lettered": m}."""
+        {"requeued": n, "dead_lettered": m}. Adopted rows (Audit17
+        M2: attempt still live in this process) are counted in
+        neither -- they were not recovered."""
         return dict(self._recovered)
+
+    def in_flight_count(self) -> int:
+        """Attempts claimed and still executing (or recording their
+        outcome) in this process for this database, including
+        attempts adopted across close/reopen (Audit17 M2). A row
+        with a live in-flight attempt is never recovered or claimed
+        by another queue instance in this process."""
+        with _PROCESS_ZOMBIES_LOCK:
+            return len(self._inflight)
+
+    def _release_inflight(self, job_id: int, token: object) -> None:
+        """Drop this attempt's in-flight registration. Token-checked
+        so a finishing attempt can never unregister a newer attempt
+        of the same job."""
+        with _PROCESS_ZOMBIES_LOCK:
+            if self._inflight.get(job_id) is token:
+                del self._inflight[job_id]
+
+    def _recover_adopted(self, now: float) -> None:
+        """Audit17 M2 deferred recovery, run at process_due() start.
+
+        Adopted 'running' rows whose in-flight attempt has finished
+        (and whose handler thread is not a live zombie) are
+        crash-recovered now -- requeued due immediately or
+        dead-lettered -- unless the finishing attempt already
+        recorded its outcome (row no longer 'running'), in which
+        case the adoption simply ends. While the attempt (or its
+        zombie) is still live the row is left strictly alone, so
+        recovery/claim can never overlap the original execution.
+        This is also the no-wedge backstop when outcome recording
+        after close() could not write (restore-swapped file, disk
+        error): the next process_due()/worker poll after the
+        attempt ends makes the job claimable exactly once."""
+        with self._lock:
+            self._ensure_open()
+            if not self._adopted_running:
+                return
+            with _PROCESS_ZOMBIES_LOCK:
+                inflight_ids = set(self._inflight)
+            pending = []
+            for job_id in sorted(self._adopted_running):
+                if job_id in inflight_ids \
+                        or self._zombie_alive(job_id):
+                    continue  # still executing: never touch it
+                row = self._conn.execute(
+                    "SELECT id, attempts, max_retries, status "
+                    "FROM jobs WHERE id=?", (job_id,)).fetchone()
+                self._adopted_running.discard(job_id)
+                if row is not None and row["status"] == "running":
+                    pending.append(row)
+            if not pending:
+                return
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                for row in pending:
+                    self._recover_one_running_locked(row, now)
+                self._conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
 
     # -- admin registration (code only, never user input) -----------------
     def register(
@@ -795,6 +969,9 @@ class PersistentJobQueue:
             "id": row["id"], "name": row["name"],
             "payload": payload,
             "zombie_running": self._zombie_alive(row["id"]),
+            # Audit17 M2: attempt still executing in this process
+            # (possibly adopted across close/reopen).
+            "in_flight_running": self._inflight_alive(row["id"]),
             "status": row["status"], "attempts": row["attempts"],
             "max_retries": row["max_retries"],
             "timeout_seconds": row["timeout_seconds"],
@@ -813,6 +990,10 @@ class PersistentJobQueue:
         with _PROCESS_ZOMBIES_LOCK:
             thread = self._zombies.get(job_id)
         return thread is not None and thread.is_alive()
+
+    def _inflight_alive(self, job_id: int) -> bool:
+        with _PROCESS_ZOMBIES_LOCK:
+            return job_id in self._inflight
 
     def zombie_count(self) -> int:
         """Timed-out job threads still running (audit M4). They cannot
@@ -1005,7 +1186,13 @@ class PersistentJobQueue:
             raise box["error"]
         return box.get("result")
 
-    def _claim_due(self, now: float) -> Optional[sqlite3.Row]:
+    def _claim_due(self, now: float):
+        # Returns (claimed_row, in_flight_token) or None. Audit17
+        # M2: the attempt is registered in-flight at claim time --
+        # before validation/execution -- so a close/reopen at any
+        # point during the attempt adopts the row instead of
+        # recovering it into a concurrent duplicate. The caller
+        # must _release_inflight() in a finally path.
         """Atomically claim the earliest due queued job whose name is
         currently registered: commit status='running' with attempts
         incremented BEFORE the function runs, so a crash mid-job is
@@ -1031,16 +1218,23 @@ class PersistentJobQueue:
             with _PROCESS_ZOMBIES_LOCK:
                 zombie_ids = [jid for jid, t in self._zombies.items()
                               if t.is_alive()]
+                # Audit17 M2: never claim a job whose previous
+                # attempt is still in flight in this process
+                # (e.g. a restored queued row with the same id as
+                # a pre-restore attempt still executing).
+                blocked_ids = sorted(set(zombie_ids)
+                                     | set(self._inflight))
             names = sorted(self._registry)
             name_ph = ",".join("?" * len(names))
             sql = ("SELECT id FROM jobs WHERE status='queued' "
                    "AND run_at <= ? AND name IN (" + name_ph + ")")
             params: list = [now, *names]
-            if zombie_ids:
-                # Never run a retry concurrently with its zombie.
+            if blocked_ids:
+                # Never run a retry concurrently with its zombie
+                # or with a still-executing in-flight attempt.
                 sql += (" AND id NOT IN ("
-                        + ",".join("?" * len(zombie_ids)) + ")")
-                params.extend(zombie_ids)
+                        + ",".join("?" * len(blocked_ids)) + ")")
+                params.extend(blocked_ids)
             sql += " ORDER BY run_at, id LIMIT 1"
             # The UPDATE is guarded on status='queued'; if another
             # writer claimed the row between SELECT and UPDATE (the
@@ -1072,9 +1266,13 @@ class PersistentJobQueue:
                     "WHERE id=? AND status='queued'",
                     (row["id"],))
                 if cur.rowcount == 1:
-                    return self._conn.execute(
+                    claimed = self._conn.execute(
                         "SELECT * FROM jobs WHERE id=?",
                         (row["id"],)).fetchone()
+                    token = object()
+                    with _PROCESS_ZOMBIES_LOCK:
+                        self._inflight[row["id"]] = token
+                    return claimed, token
                 lost.append(row["id"])
             return None
 
@@ -1136,13 +1334,103 @@ class PersistentJobQueue:
         self._validate_payload(payload)
         return payload, effective_timeout, effective_retries
 
+    def _record_outcome(self, job, now: float, *, status: str,
+                        error, result_json=None, run_at=None,
+                        identity=None) -> bool:
+        """Record one attempt's outcome; True if the row was updated.
+
+        Guarded on status='running' AND the claimed attempts value,
+        so a stale attempt can never overwrite a newer claim.
+
+        Audit17 platform M2: if this queue was closed while the
+        attempt executed, the outcome is still recorded -- through
+        a short-lived fresh connection -- provided the file at the
+        DB path is still the file the attempt claimed from
+        (identity captured at claim). After a backup-restore swap
+        the identity differs and nothing is written into the
+        restored tree; the adopting queue's deferred recovery
+        (_recover_adopted) then owns the restored row. A recording
+        failure likewise returns False and leaves the row for
+        deferred/crash recovery (at-least-once), never a wedge:
+        the in-flight registration is released by the caller in a
+        finally path either way."""
+        if status == "done":
+            sql = ("UPDATE jobs SET status='done', finished_at=?, "
+                   "last_error=NULL, result_json=? "
+                   "WHERE id=? AND status='running' AND attempts=?")
+            params = (now, result_json, job["id"], job["attempts"])
+        elif status == "dead":
+            sql = ("UPDATE jobs SET status='dead', finished_at=?, "
+                   "last_error=? WHERE id=? AND status='running' "
+                   "AND attempts=?")
+            params = (now, error, job["id"], job["attempts"])
+        else:  # queued retry
+            sql = ("UPDATE jobs SET status='queued', run_at=?, "
+                   "last_error=? WHERE id=? AND status='running' "
+                   "AND attempts=?")
+            params = (run_at, error, job["id"], job["attempts"])
+        with self._lock:
+            if not self._closed:
+                cur = self._conn.execute(sql, params)
+                if status == "done" and cur.rowcount == 1:
+                    self._enforce_done_retention_locked()
+                return cur.rowcount == 1
+        # Closed while the attempt ran: fresh connection, same
+        # file only (see docstring). The owner flock is advisory;
+        # SQLite WAL locking serialises against the reopened
+        # queue, and the attempts guard prevents clobbering.
+        if identity is None \
+                or _db_file_identity(self._db_path) != identity:
+            return False
+        conn = None
+        try:
+            prepare_private_sqlite(self._db_path)  # M9 sidecars 0600
+            conn = sqlite3.connect(self._db_path, timeout=5.0,
+                                   isolation_level=None)
+            conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(sql, params)
+                recorded = cur.rowcount == 1
+                if status == "done" and recorded:
+                    conn.execute(
+                        "DELETE FROM jobs WHERE status='done' AND "
+                        "id NOT IN (SELECT id FROM jobs WHERE "
+                        "status='done' ORDER BY finished_at DESC, "
+                        "id DESC LIMIT ?)",
+                        (self._max_done_rows,))
+                conn.execute("COMMIT")
+            except BaseException:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass  # Task 56: never mask original
+                raise
+            chmod_sqlite_files(self._db_path)
+            return recorded
+        except sqlite3.Error:
+            log.exception(
+                "job outcome recording after close failed; row "
+                "left for deferred/crash recovery")
+            return False
+        finally:
+            if conn is not None:
+                conn.close()
+
     def process_due(self, now: Optional[float] = None) -> int:
         """Run every due queued job once (one attempt each), committing
         each transition. Returns how many claimed attempts were
         processed (a poisoned row dead-lettered at revalidation counts
         as one: its attempt was consumed). Deterministic with an
         injected fake clock. A poisoned stored row never raises out
-        of here and never blocks healthy jobs behind it (Audit5 M3)."""
+        of here and never blocks healthy jobs behind it (Audit5 M3).
+
+        Audit17 platform M2: each claimed attempt is registered
+        in-flight process-wide until its outcome recording has been
+        attempted, so close()+reopen during execution adopts the
+        row instead of running it concurrently with itself; the
+        outcome is still recorded after close when the DB file is
+        unchanged (see _record_outcome)."""
         if now is None:
             now = self._clock()
         # Audit8 L3: process_due(now=inf) ran far-future jobs at once
@@ -1152,72 +1440,85 @@ class PersistentJobQueue:
                 or now != now or now in (math.inf, -math.inf) \
                 or not (-(10 ** 15) <= now <= 10 ** 15):
             raise JobError("process_due now must be a finite number")
+        # Audit17 M2: adopted rows whose original attempt has
+        # finished become claimable in this same pass.
+        self._recover_adopted(now)
         ran = 0
         while True:
             with self._lock:
                 self._ensure_open()
-            job = self._claim_due(now)
-            if job is None:
+            identity = _db_file_identity(self._db_path)
+            claimed = self._claim_due(now)
+            if claimed is None:
                 return ran
+            job, token = claimed
             ran += 1
-            with self._lock:
-                reg = self._registry[job["name"]]
+            recorded = False
             try:
-                payload, timeout, max_retries = \
-                    self._validate_claimed_row(job, reg)
-            except JobError as exc:
                 with self._lock:
-                    if self._closed:
-                        return ran
-                    self._conn.execute(
-                        "UPDATE jobs SET status='dead', finished_at=?, "
-                        "last_error=? WHERE id=? AND status='running'",
-                        (now, f"PoisonedJobRow: {exc}; dead-lettered "
-                              "without running"[:500], job["id"]))
-                continue
-            try:
-                result = self._run_with_timeout(
-                    reg.func, payload, timeout, job["id"])
-            except BaseException as exc:
-                error = _safe_error_text(exc)
-                with self._lock:
-                    if self._closed:
-                        return ran
-                    if job["attempts"] > max_retries:
-                        self._conn.execute(
-                            "UPDATE jobs SET status='dead', finished_at=?, "
-                            "last_error=? WHERE id=? AND status='running'",
-                            (now, error, job["id"]))
-                    else:
-                        self._conn.execute(
-                            "UPDATE jobs SET status='queued', run_at=?, "
-                            "last_error=? WHERE id=? AND status='running'",
-                            (now + self._backoff(job["attempts"]),
-                             error, job["id"]))
-            else:
-                result_json = None
+                    reg = self._registry[job["name"]]
                 try:
-                    # Audit10 platform L2: bound DAG expansion
-                    # before dumps; over-estimate results are
-                    # discarded exactly like over-cap ones.
-                    if self._bounded_json_estimate(
-                            result, self._max_payload_bytes):
-                        encoded = json.dumps(result, ensure_ascii=False,
-                                             allow_nan=False)
-                        if len(encoded.encode("utf-8")) \
-                                <= self._max_payload_bytes:
-                            result_json = encoded
-                except (TypeError, ValueError, RecursionError):
-                    result_json = None  # result kept only if JSON-safe
-                with self._lock:
-                    if self._closed:
-                        return ran
-                    self._conn.execute(
-                        "UPDATE jobs SET status='done', finished_at=?, "
-                        "last_error=NULL, result_json=? "
-                        "WHERE id=? AND status='running'",
-                        (now, result_json, job["id"]))
-                    self._enforce_done_retention_locked()
+                    payload, timeout, max_retries = \
+                        self._validate_claimed_row(job, reg)
+                except JobError as exc:
+                    recorded = self._record_outcome(
+                        job, now, status="dead",
+                        error=f"PoisonedJobRow: {exc}; dead-lettered "
+                              "without running"[:500],
+                        identity=identity)
+                else:
+                    try:
+                        result = self._run_with_timeout(
+                            reg.func, payload, timeout, job["id"])
+                    except BaseException as exc:
+                        error = _safe_error_text(exc)
+                        if job["attempts"] > max_retries:
+                            recorded = self._record_outcome(
+                                job, now, status="dead", error=error,
+                                identity=identity)
+                        else:
+                            recorded = self._record_outcome(
+                                job, now, status="queued",
+                                error=error,
+                                run_at=now + self._backoff(
+                                    job["attempts"]),
+                                identity=identity)
+                    else:
+                        result_json = None
+                        try:
+                            # Audit10 platform L2: bound DAG
+                            # expansion before dumps; over-estimate
+                            # results are discarded exactly like
+                            # over-cap ones.
+                            if self._bounded_json_estimate(
+                                    result, self._max_payload_bytes):
+                                encoded = json.dumps(
+                                    result, ensure_ascii=False,
+                                    allow_nan=False)
+                                if len(encoded.encode("utf-8")) \
+                                        <= self._max_payload_bytes:
+                                    result_json = encoded
+                        except (TypeError, ValueError,
+                                RecursionError):
+                            result_json = None  # JSON-safe only
+                        recorded = self._record_outcome(
+                            job, now, status="done", error=None,
+                            result_json=result_json,
+                            identity=identity)
+            finally:
+                if not recorded:
+                    # Outcome not written (closed+swapped file,
+                    # recording error, or an exception above):
+                    # if this instance lives on, deferred
+                    # recovery owns the row once the attempt is
+                    # released below; an adopting instance has
+                    # its own adopted set for the same row.
+                    with self._lock:
+                        self._adopted_running.add(job["id"])
+                self._release_inflight(job["id"], token)
+            with self._lock:
+                if self._closed:
+                    return ran
 
     # -- background worker (real clock use) -----------------------------------
     def start_worker(self, poll_seconds: float = 0.5) -> None:
@@ -1283,7 +1584,14 @@ class PersistentJobQueue:
         """Stop the worker, close SQLite, release the owner lock.
         Persisted state is untouched: reopening is a restart.
         Live zombie threads stay in the process-wide registry
-        (Audit2 M6) so a reopened queue adopts them."""
+        (Audit2 M6) so a reopened queue adopts them. Audit17 M2:
+        an attempt still executing when the bounded worker join
+        expires (or in a direct process_due() thread) likewise
+        stays registered in-flight; close() still returns (the
+        backup-restore flow depends on it), the reopened queue
+        adopts its row without recovering/claiming it, and the
+        finishing attempt records its outcome if the DB file is
+        unchanged -- never a concurrent duplicate."""
         with self._lock:
             if self._closed:
                 return

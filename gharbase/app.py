@@ -103,6 +103,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import contextvars
 import hashlib
 import hmac
@@ -3157,6 +3158,26 @@ def _make_handler(app: GharBaseApp):
             return self._revalidate_session_locked(
                 self._session_token(), user, admin=admin)
 
+        def _revalidate_actor_fresh_locked(self, user: dict, actor):
+            """Audit17 auth M1: _revalidate_actor_locked plus a fresh
+            table Actor for session callers, for the non-step-up
+            mutating routes (table/row/import/file) that authenticated
+            before the body read. Caller holds app._write_lock across
+            this revalidation AND the act, so an eviction (logout-all /
+            password change / deactivation, which revoke sessions and
+            API keys under the same lock) either serialises first --
+            and this refuses 401 -- or after the act, and then revokes
+            the credential that performed it. An admin actor must
+            still be admin on fresh state (the Audit15 permissions
+            pattern); a key actor's scopes are unchanged, only its
+            liveness/owner are rechecked. Returns (fresh_user, actor).
+            """
+            fresh = self._revalidate_actor_locked(
+                user, admin=(actor.role == "admin"))
+            if getattr(self, "_key_scopes", None) is None:
+                actor = app.actor_for_user(fresh)
+            return fresh, actor
+
         def _require_step_up(self, user: dict, body: dict, action: str,
                              target: str = "",
                              details: dict | None = None,
@@ -3848,6 +3869,15 @@ def _make_handler(app: GharBaseApp):
                     # budget -- it just can never gate a success.
                     try:
                         with app._write_lock:
+                            # Audit17 auth M1: revalidate the acting
+                            # session inside the lock, before the
+                            # password proof/act. A slow-body request
+                            # authenticated before a logout-all /
+                            # password-change eviction must not change
+                            # the password after it, current-password
+                            # proof or not (the MFA-route pattern).
+                            user = self._revalidate_session_locked(
+                                token, user)
                             new_token = app.auth.change_password(
                                 user["id"], body.get("current_password", ""),
                                 body.get("new_password", ""),
@@ -4562,6 +4592,10 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True, key_action="admin")
                 body = self._read_json()
                 with app._write_lock:
+                    # Audit17 auth M1: session/key revalidated on
+                    # fresh state inside the lock (see helper).
+                    user, actor = self._revalidate_actor_fresh_locked(
+                        user, actor)
                     desc = app.tables.create_table(
                         body.get("name"), body.get("columns") or [], actor)
                 app.audit_event(user["email"], "table.create", "success",
@@ -4916,6 +4950,14 @@ def _make_handler(app: GharBaseApp):
                     public["table"] = name
                     public["file_id"] = file_id
                     if preview_only:
+                        # Audit17 auth M1: preview discloses the
+                        # mapping/plan, so revalidate inside the
+                        # lock before returning it, exactly like
+                        # the execute path below.
+                        with app._write_lock:
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                         return self._ok(200, {"import": public},
                                         started)
                     errors = list(plan["errors"])
@@ -4953,6 +4995,11 @@ def _make_handler(app: GharBaseApp):
                                         started)
                     try:
                         with app._write_lock:
+                            # Audit17 auth M1: revalidate session/key
+                            # inside the lock before any row lands.
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                             if mode == "all_or_nothing":
                                 receipts = app.tables.insert_many(
                                     name,
@@ -5110,6 +5157,11 @@ def _make_handler(app: GharBaseApp):
                         only_columns=set(body) if isinstance(body, dict)
                         else None)
                     with app._write_lock:
+                        # Audit17 auth M1: revalidate session/key
+                        # inside the lock before the insert.
+                        user, actor = \
+                            self._revalidate_actor_fresh_locked(
+                                user, actor)
                         row = app.tables.insert(name, body, actor)
                     app.publish_row_event(name, "row.created", row, actor=str(user["id"]))
                     return self._ok(201, {"row": row}, started)
@@ -5158,6 +5210,10 @@ def _make_handler(app: GharBaseApp):
                             only_columns=set(body)
                             if isinstance(body, dict) else None)
                         with app._write_lock:
+                            # Audit17 auth M1: see row insert.
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                             row = app.tables.update(name, row_id, body, actor)
                         app.publish_row_event(name, "row.updated", row, actor=str(user["id"]))
                         return self._ok(200, {"row": row}, started)
@@ -5178,6 +5234,11 @@ def _make_handler(app: GharBaseApp):
                             raise PermissionDenied(
                                 "API keys cannot force-delete")
                         with app._write_lock:
+                            # Audit17 auth M1: see row insert --
+                            # revalidate before reading/deleting.
+                            user, actor = \
+                                self._revalidate_actor_fresh_locked(
+                                    user, actor)
                             try:
                                 existing = app.tables.get(
                                     name, row_id, actor)
@@ -5332,10 +5393,25 @@ def _make_handler(app: GharBaseApp):
                         self._pending_body = max(
                             0, self._pending_body - count)
 
+                # Audit17 auth M1: streaming stays lock-free (Task
+                # 53), but the commit must not land after an
+                # eviction that completed while the body streamed.
+                # storage.store enters this guard immediately before
+                # its commit section and holds it across the commit:
+                # revalidate the session inside _write_lock there, so
+                # either the file commits before the eviction
+                # serialises, or the dead session refuses and no
+                # stored file is left behind.
+                @contextlib.contextmanager
+                def _commit_guard():
+                    with app._write_lock:
+                        self._revalidate_actor_locked(user)
+                        yield
+
                 record = app.storage.store(
                     str(user["id"]), filename,
                     _BoundedBodyReader(self.rfile, length, _consumed),
-                    expected_size=length)
+                    expected_size=length, commit_guard=_commit_guard)
                 return self._ok(201, {"file": _file_dict(record)}, started)
             if len(rest) == 1 and method == "GET":
                 user, actor = self._actor(mutating=False)
@@ -5383,6 +5459,10 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True)
                 self._read_body(cfg.max_body_bytes)
                 with app._write_lock:
+                    # Audit17 auth M1: revalidate inside the lock
+                    # before the delete.
+                    user, actor = self._revalidate_actor_fresh_locked(
+                        user, actor)
                     app.storage.delete(str(user["id"]), rest[1])
                 app.audit_event(user["email"], "file.delete", "success",
                                 target=f"file:{rest[1]}")  # Audit3 V-3
@@ -5528,8 +5608,14 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("report_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit4 L5
                 self._read_body(cfg.max_body_bytes)
-                return self._ok(202, app.run_report_schedule_now(
-                    actor=user["email"]), started)
+                # Audit17 auth M1: revalidate the admin session
+                # inside _write_lock across the enqueue.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    result = app.run_report_schedule_now(
+                        actor=user["email"])
+                return self._ok(202, result, started)
             if len(rest) == 2 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
                 report = read_report(app.reports_dir, rest[1])
@@ -5544,8 +5630,15 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 self._read_body(cfg.max_body_bytes)
-                return self._ok(201, {"backup": app.create_backup_file(
-                    actor=user["email"])}, started)
+                # Audit17 auth M1: revalidate inside _write_lock
+                # across the create (create_backup_file re-enters
+                # the same RLock for the write itself).
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    backup = app.create_backup_file(
+                        actor=user["email"])
+                return self._ok(201, {"backup": backup}, started)
             if rest == ["backup", "encrypted"] and method == "POST":
                 # Task 66: opt-in encrypted backup. Password in the JSON
                 # body (never a query string, never logged); weak
@@ -5554,10 +5647,13 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
-                return self._ok(201, {"backup":
-                    app.create_encrypted_backup_file(
-                        body.get("password"), actor=user["email"])},
-                    started)
+                # Audit17 auth M1: see backup create above.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    backup = app.create_encrypted_backup_file(
+                        body.get("password"), actor=user["email"])
+                return self._ok(201, {"backup": backup}, started)
             if len(rest) == 1 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
                 names = sorted(p.name for p in app.backups_dir.glob("*.zip"))
@@ -5643,8 +5739,14 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 self._read_body(cfg.max_body_bytes)
-                return self._ok(202, app.run_backup_schedule_now(
-                    actor=user["email"]), started)
+                # Audit17 auth M1: revalidate inside _write_lock
+                # across the enqueue.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    result = app.run_backup_schedule_now(
+                        actor=user["email"])
+                return self._ok(202, result, started)
             # Restore-from-upload: verify first (nothing changes), then
             # restore only with the explicit confirmation header.
             if rest == ["backup", "restore", "verify"] and method == "POST":
@@ -5654,9 +5756,16 @@ def _make_handler(app: GharBaseApp):
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
-                    summary = app.verify_uploaded_backup(
-                        upload,
-                        password=self._password_header("X-Backup-Password"))
+                    # Audit17 auth M1: the upload read is a long
+                    # pause window; revalidate inside _write_lock
+                    # across the verify, so an evicted admin gets
+                    # no summary from stale proof.
+                    with app._write_lock:
+                        user = self._revalidate_actor_locked(
+                            user, admin=True)
+                        summary = app.verify_uploaded_backup(
+                            upload,
+                            password=self._password_header("X-Backup-Password"))
                 finally:
                     upload.unlink(missing_ok=True)
                 log.info("backup restore verify ok admin_id=%s "
@@ -5724,16 +5833,28 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=False, admin=True)
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
-                return self._ok(200, {"backup": app.verify_backup_file(
-                    rest[1])}, started)
+                # Audit17 auth M1: verify is named with the mutating
+                # backup routes -- same revalidate-inside-the-lock
+                # shape as backup download, so an evicted admin
+                # session receives no summary.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    backup = app.verify_backup_file(rest[1])
+                return self._ok(200, {"backup": backup}, started)
             if len(rest) == 3 and rest[2] == "verify" and method == "POST":
                 # Encrypted file verify: password in JSON body.
                 user, actor = self._actor(mutating=True, admin=True)
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
-                return self._ok(200, {"backup": app.verify_backup_file(
-                    rest[1], password=body.get("password"))}, started)
+                # Audit17 auth M1: see verify GET above.
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    backup = app.verify_backup_file(
+                        rest[1], password=body.get("password"))
+                return self._ok(200, {"backup": backup}, started)
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()

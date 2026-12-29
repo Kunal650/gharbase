@@ -22,6 +22,53 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 64 — Fuzzing round 25 (Task 460, 2026-12-29)
+
+### Fixed
+- Fuzz round 25 (6 new targets: backup_trigger_sql,
+  jobs_credential_key, audit_hash_eq_consistent,
+  scanner_decode_helpers, reports_aggregate_connect,
+  identity_sqlite_path): typed-error leaks (non-text/surrogate/
+  overlong stored trigger SQL, non-ASCII poisoned audit hash
+  crashing verify_chain via compare_digest, huge-int ts_epoch
+  OverflowError, poisoned checkpoint fields, absurd scanner
+  decode/hex-span/entropy/scan-text shapes, absurd report
+  aggregate cap and db path, evil PathLike sqlite path) and
+  nonsense acceptance (jobs credential-key check truncated at
+  256 chars so a padded "password" key enqueued into jobs.db;
+  fullwidth/confusable spellings segmented harmless) now refuse
+  typed or fail closed. Legit triggers, payload keys, audit
+  verification, scanning, reports and sqlite paths unchanged.
+  No check weakened.
+
+## Wave 64 — Audit17 Mediums (Task 459, 2026-12-29)
+
+### Fixed
+- Audit17 Mediums 5/5 fixed (Lows 27 remain open).
+  Auth: non-step-up mutating routes revalidate the session or
+  API key inside the write lock after the body read, across the
+  act — change-password, table create, row insert/patch/delete,
+  CSV import, file upload commit/delete, schedule-run, backup
+  create and backup verify no longer act after eviction or key
+  revocation, and an evicted upload leaves no stored file.
+  Cross-instance API-key verify re-reads under `BEGIN IMMEDIATE`
+  through rate-consume and the last-used stamp with a busy
+  timeout (contention past it is a typed rate-limit refusal,
+  never a raw sqlite lock error), and session validation
+  re-reads after the policy check so a cross-instance revoke
+  cannot return a user. Data: the zip entry-count cap is now
+  enforced before materialising entries — EOCD/ZIP64 declared
+  counts plus a bounded central-directory walk that stops at
+  cap+1 and refuses lying counts either direction — at upload
+  validation, inner-OOXML and archive preview. Platform:
+  audit-log redaction covers passphrase/mnemonic, verification/
+  reset/string code shapes, connection-string and URI-userinfo
+  passwords, and Basic authorization values, while innocuous
+  fields stay visible; jobs close/reopen adopts a still-running
+  in-process attempt instead of crash-recovering and executing
+  it concurrently, and the finishing attempt records its outcome
+  exactly once. No check weakened.
+
 ## Wave 63 — Fuzzing round 24 (Task 456, 2026-12-29)
 
 ### Fixed

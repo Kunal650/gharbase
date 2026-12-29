@@ -1798,38 +1798,84 @@ class AuthService:
         return token
 
     def validate_session(self, token: str) -> Optional[dict]:
-        """Return the session's user, or None if unknown/expired/revoked."""
+        """Return the session's user, or None if unknown/expired/revoked.
+
+        Audit17 auth M2: after the policy check the session+user row
+        is RE-READ, and the fresh row is what returns. A session
+        revoked (or a user deactivated / role-changed) on another
+        instance while this validate was in flight therefore cannot
+        return a user from the pre-revoke snapshot: the re-read sees
+        the row gone/inactive and refuses. Steady state stays
+        read-only (Task 50): the re-read is one more SELECT, no
+        write transaction is taken, and the policy touch semantics
+        are unchanged. Contention past busy_timeout on the policy
+        touch/delete is a fail-closed None, never a raw
+        ``sqlite3.OperationalError``.
+        """
         if not isinstance(token, str) or not token:
             return None
         with self._lock:
-            row = self._conn.execute(
-                "SELECT s.expires_at AS expires_at, u.* FROM sessions s"
-                " JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            try:
+                return self._validate_session_locked(token)
+            except sqlite3.OperationalError as exc:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                msg = str(exc).lower()
+                if "locked" in msg or "busy" in msg:
+                    return None
+                raise
+
+    def _validate_session_locked(self, token: str) -> Optional[dict]:
+        """validate_session body; caller holds _lock."""
+        row = self._conn.execute(
+            "SELECT s.expires_at AS expires_at, u.* FROM sessions s"
+            " JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            (_token_hash(token),),
+        ).fetchone()
+        if row is None:
+            return None
+        if not row["is_active"]:
+            self._conn.execute(
+                "DELETE FROM sessions WHERE token_hash = ?",
                 (_token_hash(token),),
-            ).fetchone()
-            if row is None:
-                return None
-            if not row["is_active"]:
-                self._conn.execute(
-                    "DELETE FROM sessions WHERE token_hash = ?",
-                    (_token_hash(token),),
-                )
-                self._conn.commit()
-                return None
-            # Task 27 wiring (audit M8): idle + absolute policy, with
-            # last_seen_at rewritten at most once per touch throttle
-            # instead of on every request. Deletes the row on expiry.
-            # Task 50: steady state is read-only -- inside the touch
-            # throttle this path performs no UPDATE/DELETE/commit at all
-            # (proven by total_changes tests), so authenticated reads
-            # are not writes; the lock is held only for two SELECTs.
-            decision = apply_session_policy(
-                self._conn, _token_hash(token),
-                self.config.session_policy(row["role"]),
-                clock=self._now)
-            if decision is None or not decision.valid:
-                return None
-            return self._public_user(row)
+            )
+            self._conn.commit()
+            return None
+        # Task 27 wiring (audit M8): idle + absolute policy, with
+        # last_seen_at rewritten at most once per touch throttle
+        # instead of on every request. Deletes the row on expiry.
+        # Task 50: steady state is read-only -- inside the touch
+        # throttle this path performs no UPDATE/DELETE/commit at all
+        # (proven by total_changes tests), so authenticated reads
+        # are not writes; the lock is held only for SELECTs.
+        decision = apply_session_policy(
+            self._conn, _token_hash(token),
+            self.config.session_policy(row["role"]),
+            clock=self._now)
+        if decision is None or not decision.valid:
+            return None
+        # Audit17 auth M2: re-read after the policy check (see
+        # validate_session). The policy helper may have touched
+        # last_seen_at; a revoke that landed before this re-read
+        # (same or another instance) removes the row, and a
+        # deactivation flips is_active -- both refuse here instead
+        # of returning the snapshot user. The fresh row also means
+        # a role change is honoured immediately.
+        fresh = self._conn.execute(
+            "SELECT s.expires_at AS expires_at, u.* FROM sessions s"
+            " JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            (_token_hash(token),),
+        ).fetchone()
+        if fresh is None:
+            return None
+        if not fresh["is_active"]:
+            self._conn.execute(
+                "DELETE FROM sessions WHERE token_hash = ?",
+                (_token_hash(token),),
+            )
+            self._conn.commit()
+            return None
+        return self._public_user(fresh)
 
     def revoke_session(self, token: str) -> bool:
         if not isinstance(token, str) or not token:
