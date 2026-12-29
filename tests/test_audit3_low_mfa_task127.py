@@ -127,15 +127,30 @@ class TestL4AttemptCaps(AuthBase):
         for _ in range(5):
             with self.assertRaises(InvalidMfaCode):
                 self.auth.disable_mfa(self.user["id"], PW, "000000")
-        # Correct code (even a recovery code) refused during lockout,
-        # and the recovery code is not consumed by the refusal.
+        # Correct TOTP refused during lockout. Audit21 auth M2
+        # (Task 515) overturned the old "even a recovery code"
+        # refusal: recovery is the designed escape path and now
+        # succeeds during the TOTP lockout, resetting it.
         with self.assertRaises(InvalidMfaCode):
             self.auth.regenerate_recovery_codes(
-                self.user["id"], PW, codes[0])
-        self.clock.advance(901)  # past 900 s lockout
+                self.user["id"], PW, code_for(secret, self.clock))
         new_codes = self.auth.regenerate_recovery_codes(
             self.user["id"], PW, codes[0])
         self.assertEqual(len(new_codes), 10)
+        # Window reset still holds for TOTP: re-lock, wait out
+        # the 900 s lockout, correct TOTP works again.
+        self.clock.advance(30)
+        for _ in range(5):
+            with self.assertRaises(InvalidMfaCode):
+                self.auth.disable_mfa(self.user["id"], PW, "000000")
+        with self.assertRaises(InvalidMfaCode):
+            self.auth.disable_mfa(
+                self.user["id"], PW, code_for(secret, self.clock))
+        self.clock.advance(901)
+        self.auth.disable_mfa(
+            self.user["id"], PW, code_for(secret, self.clock))
+        self.assertFalse(
+            self.auth.mfa_status(self.user["id"])["enabled"])
 
     def test_success_resets_counter(self):
         secret, _ = self.enrol()

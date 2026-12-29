@@ -166,19 +166,56 @@ def _parse_base_url(base_url):
         raise bad("host me underscore nahi chalega")
     if host.endswith(".."):
         raise bad("host sahi nahi hai")
+    # Audit21 platform M2: judge the Kelvin sign on the raw
+    # authority -- urlsplit's hostname case-folds it to
+    # plain ASCII "k" (a different domain) before the
+    # non-ASCII check below can see it, so credentials/API
+    # key went to k.example.com. Capital sigma folds to
+    # sigma (unambiguous, stays legit); a literal final
+    # sigma is a deviation character and refuses below.
+    if "\u212a" in parsed.netloc:
+        raise bad("host ke is akshar ka punycode (xn--) roop "
+                  "likho; ye spelling dusre domain par ja "
+                  "sakti hai")
     if not host.isascii():
         # Audit15 L5: IDN origin punycoded like the JS SDK
         # (münchen.de -> xn--mnchen-3ya.de) instead of keeping a
         # verbatim origin that fails later at connect/header
         # encoding. Stdlib idna codec; refusal stays typed.
+        # Audit21 platform M2: that codec is IDNA2003 with
+        # transitional mapping -- sharp s to "ss", final
+        # sigma to sigma, ZWJ/ZWNJ dropped, ligature/
+        # fullwidth labels NFKC-mapped onto plain ASCII --
+        # so faß.example.com silently became the DIFFERENT
+        # fass.example.com (JS SDK: xn--fa-hia). Fail closed
+        # like webhooks/proxy (Audit20 M2) instead of
+        # guessing the UTS46 non-transitional spelling:
+        # deviation characters refuse whole, and a non-ASCII
+        # label that does not encode to punycode (xn--)
+        # refuses -- write the xn-- form (or the plain
+        # ASCII domain, if that is really the one meant).
+        # Legit IDN labels still encode to xn--.
+        if any(ch in host
+               for ch in "\u00df\u03c2\u200c\u200d"):
+            raise bad("host ke is akshar ka punycode (xn--) "
+                      "roop likho; ye spelling dusre domain "
+                      "par ja sakti hai")
         trailing_dot = host.endswith(".")
         labels = host.removesuffix(".").split(".")
-        try:
-            host = ".".join(
-                label.encode("idna").decode("ascii")
-                for label in labels)
-        except (UnicodeError, ValueError):
-            raise bad("host sahi nahi hai") from None
+        ascii_labels = []
+        for label in labels:
+            try:
+                ascii_label = label.encode("idna").decode(
+                    "ascii")
+            except (UnicodeError, ValueError):
+                raise bad("host sahi nahi hai") from None
+            if not label.isascii() \
+                    and not ascii_label.startswith("xn--"):
+                raise bad("host ke is hisse ka punycode "
+                          "(xn--) roop likho; ye spelling "
+                          "dusre domain par ja sakti hai")
+            ascii_labels.append(ascii_label)
+        host = ".".join(ascii_labels)
         if trailing_dot:
             host += "."
     if parsed.path.strip("/"):

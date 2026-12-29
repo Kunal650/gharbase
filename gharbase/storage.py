@@ -853,10 +853,37 @@ def _css_unescape_for_scan(value: str) -> str:
     return _CSS_ESCAPE_RE.sub(repl, value)
 
 
+# Audit21 data-M1: built once, not per judged URL -- the old
+# _active_url_scheme rebuilt this 33-character string with a
+# chr() generator on every call, which dominated srcset scans.
+_C0_SPACE = "".join(chr(c) for c in range(0x21))
+
+
 def _style_value_has_active(value: str) -> bool:
     """Active url()/expression() inside one style= value."""
     if not isinstance(value, str):
         return True  # fail closed, as the other scan judges
+    # Audit21 data-M1: ordinary style values (color:red) paid
+    # comment-strip + CSS-unescape (encode/decode + escape-regex
+    # sub) + casefold + three regex searches per tag, so a
+    # style-dense text upload scanned at a fraction of a MB/s.
+    # With no backslash and no comment opener there is nothing
+    # to unescape or strip, and for ASCII text casefold is
+    # lower(); a value carrying none of the four trigger words
+    # cannot match any of the three rules. Anything else takes
+    # the original path unchanged (non-ASCII included: dropping
+    # a lone surrogate there can join a trigger word).
+    if "\\" not in value and "/*" not in value \
+            and value.isascii():
+        cleaned = value.lower()
+        if "expression" not in cleaned \
+                and "behavior" not in cleaned \
+                and "-moz-binding" not in cleaned \
+                and "url" not in cleaned:
+            return False
+        return bool(_STYLE_EXPRESSION_RE.search(cleaned)
+                    or _STYLE_LEGACY_SCRIPT_RE.search(cleaned)
+                    or _STYLE_URL_ACTIVE_RE.search(cleaned))
     cleaned = _css_unescape_for_scan(
         _css_strip_comments(value)).casefold()
     return bool(_STYLE_EXPRESSION_RE.search(cleaned)
@@ -868,24 +895,51 @@ def _srcset_value_has_active(value: str) -> bool:
     """Any srcset candidate carrying an active scheme."""
     if not isinstance(value, str):
         return True  # fail closed
+    # Audit21 data-M1: scheme-prefix gate. An active candidate
+    # must spell javascript:/vbscript:/data:text/html (tab/CR/LF
+    # may sit between the letters), so its first letter is
+    # j/v/d however cased; a value with none of those letters
+    # anywhere -- the ordinary a.png/b.png candidate list --
+    # needs no per-candidate split or scheme judging at all.
+    if not any(letter in value for letter in "jJvVdD"):
+        return False
     for candidate in value.split(","):
         token = candidate.strip().split()
-        if token and _active_url_scheme(
-                token[0].strip("\"'")):
+        if not token:
+            continue
+        target = token[0].strip("\"'")
+        # Same gate per candidate: skip the scheme judge unless
+        # the first character it would keep (leading C0/space
+        # and tab/CR/LF are stripped/removed there) can start
+        # an active scheme. d.png still reaches the judge,
+        # which now refuses it at the second character.
+        lead = target.lstrip(_C0_SPACE)
+        if lead and lead[0] in "jJvVdD" \
+                and _active_url_scheme(target):
             return True
     return False
 
 
 def _tag_style_srcset_has_active(compact: str) -> bool:
     """style=/srcset= active shapes in one compacted tag."""
-    for match in _STYLE_ATTR_RE.finditer(compact):
-        value = next(g for g in match.groups() if g is not None)
-        if _style_value_has_active(value):
-            return True
-    for match in _SRCSET_ATTR_RE.finditer(compact):
-        value = next(g for g in match.groups() if g is not None)
-        if _srcset_value_has_active(value):
-            return True
+    # Audit21 data-M1: substring gates before each attribute
+    # regex -- a srcset-only tag paid a style-attribute regex
+    # scan (and vice versa) for every tag in the upload. The
+    # compacted tag is lowercased by the caller, and the
+    # attribute names are literal in both patterns, so absence
+    # of the name proves the pattern cannot match.
+    if "style" in compact:
+        for match in _STYLE_ATTR_RE.finditer(compact):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if _style_value_has_active(value):
+                return True
+    if "srcset" in compact:
+        for match in _SRCSET_ATTR_RE.finditer(compact):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if _srcset_value_has_active(value):
+                return True
     return False
 
 _ACTIVE_MD_LINK_RE = re.compile(
@@ -1791,6 +1845,24 @@ _PDF_USER_UNIT_RE = re.compile(
 _PDF_USER_UNIT_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"UserUnit") + _PDF_NOT_ALNUM
     + _PDF_WS + rb"(" + _PDF_NUMBER + rb")")
+# Audit21 data-M1: gate for the hex-escaped marker/geometry
+# regexes, same argument as _PDF_OPENACTION_ESCAPED_PRESENT_RE
+# below. Those patterns also match the plain literal spelling
+# (already judged by their literal twins), so they only add
+# matches when an escape sits in a name slash/letter or in
+# the whitespace/value right after a literal marker name --
+# each spelled here. A stray #x in every dict no longer pays
+# three escaped-regex scans of the whole window. False
+# positives only run the escaped scans as before.
+_PDF_ESCAPED_MARKER_PRESENT_RE = re.compile(
+    rb"/[A-Za-z]*(?:#[0-9A-Fa-f]{2}[A-Za-z]*)+"
+    rb"|#2[Ff][A-Za-z0-9#]*"
+    rb"|/(?:F|S|Subtype|OpenAction|UserUnit)(?![A-Za-z0-9])"
+    + _PDF_SEP_STAR + rb"#"
+    # Box geometry also allows escaped whitespace inside the
+    # array brackets, so any # before the closing ] counts.
+    rb"|/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
+    rb"(?![A-Za-z0-9])[^]]*#")
 
 
 def _pdf_geometry_too_large(window: bytes) -> bool:
@@ -1802,14 +1874,18 @@ def _pdf_geometry_too_large(window: bytes) -> bool:
         return False
     units = [float(value) for value in
              _PDF_USER_UNIT_RE.findall(window)]
-    if b"#" in window:
+    # Audit21 data-M1: escaped twins only when an escape is
+    # actually present in a marker position (see gate above).
+    escaped = b"#" in window and \
+        _PDF_ESCAPED_MARKER_PRESENT_RE.search(window)
+    if escaped:
         units += [float(value) for value in
                   _PDF_USER_UNIT_ESCAPED_RE.findall(window)]
     unit = max(units, default=1.0)
     if unit > MAX_PDF_USER_UNIT or unit <= 0:
         return True
     boxes = _PDF_BOX_RE.findall(window)
-    if b"#" in window:
+    if escaped:
         boxes += _PDF_BOX_ESCAPED_RE.findall(window)
     for raw in boxes:
         x0, y0, x1, y1 = (float(value) for value in raw)
@@ -1925,6 +2001,20 @@ def _pdf_dict_span(window: bytes, start: int):
         raise ValidationError("pdf dict span is invalid")
     window = bytes(window)
     limit = min(len(window), start + _PDF_DICT_SPAN_CAP)
+    # Audit21 data-M1: flat-dict fast path. Most action dicts
+    # are << /S /GoTo >> -- no nested dict, hex string, literal
+    # string or stray > before the closing >> -- so the first
+    # >> closes the span and three C substring scans over the
+    # short body replace the per-byte Python walk. A body
+    # carrying any of (<> takes the original walk unchanged,
+    # as does a dict whose first >> sits past the span cap.
+    if window[start:start + 2] == b"<<":
+        end = window.find(b">>", start + 2, limit)
+        if end >= 0:
+            body = window[start + 2:end]
+            if b"(" not in body and b"<" not in body \
+                    and b">" not in body:
+                return window[start:end + 2], False
     depth = 0
     i = start
     while i < limit:
@@ -1965,8 +2055,15 @@ def _pdf_span_has_uri_action(span: bytes) -> bool:
     if not isinstance(span, (bytes, bytearray)):
         raise ValidationError("pdf span is invalid")
     span = bytes(span)
-    if _PDF_URI_ACTION_RE.search(span) \
-            or _PDF_NAMED_ACTION_RE.search(span):
+    # Audit21 data-M1: substring gates before the regexes. The
+    # literal shapes spell /URI or /Named and every escaped
+    # spelling carries a #; a plain /S /GoTo span -- the dense
+    # OpenAction shape -- now costs three C scans of a short
+    # span instead of two regex searches (four with a # in the
+    # window's spans, where the escaped pair also ran).
+    if b"/URI" in span and _PDF_URI_ACTION_RE.search(span):
+        return True
+    if b"/Named" in span and _PDF_NAMED_ACTION_RE.search(span):
         return True
     return b"#" in span and (
         _PDF_URI_ACTION_ESCAPED_RE.search(span) is not None
@@ -1983,6 +2080,11 @@ def _pdf_next_refs(span: bytes) -> set:
         raise ValidationError("pdf span is invalid")
     span = bytes(span)
     refs = set()
+    # Audit21 data-M1: no literal /Next and no # (every escaped
+    # spelling carries one) means no /Next shape can match;
+    # skip the regex scan every plain action dict paid.
+    if b"/Next" not in span and b"#" not in span:
+        return refs
     patterns = [_PDF_NEXT_RE]
     if b"#" in span:
         patterns.append(_PDF_NEXT_ESCAPED_RE)
@@ -2043,6 +2145,20 @@ _PDF_OPENACTION_NAME_RE = re.compile(
 _PDF_OPENACTION_NAME_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"OpenAction")
     + _PDF_NOT_ALNUM)
+# Audit21 data-M1: gate for the hex-escaped OpenAction patterns.
+# They also match the plain literal spelling, so running them
+# whenever a # sits anywhere in the window (a stray #x after
+# every dict) doubled the per-dict work for no new matches:
+# every escaped-pattern match the literal pattern misses has
+# an escape in the slash, in a name letter, or in the
+# whitespace before the value, and each of those shapes is
+# spelled here. A false positive only runs the escaped scan
+# as before; there is no false negative.
+_PDF_OPENACTION_ESCAPED_PRESENT_RE = re.compile(
+    rb"/[A-Za-z]*(?:#[0-9A-Fa-f]{2}[A-Za-z]*)+"
+    rb"|#2[Ff][A-Za-z0-9#]*"
+    rb"|/OpenAction(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"#(?:09|0[A-Da-d]|20)")
 
 
 def _pdf_openaction_gap_hit(window: bytes) -> bool:
@@ -2056,32 +2172,55 @@ def _pdf_openaction_gap_hit(window: bytes) -> bool:
     patterns = []
     if b"/OpenAction" in window:
         patterns.append(_PDF_OPENACTION_NAME_RE)
-    if b"#" in window and (b"/O" in window or b"#4F" in window
-                           or b"#4f" in window
-                           or b"penAction" in window):
+    if b"#" in window and _PDF_OPENACTION_ESCAPED_PRESENT_RE \
+            .search(window):
         patterns.append(_PDF_OPENACTION_NAME_ESCAPED_RE)
+    # Audit21 data-M1: the separator run is walked by hand
+    # instead of a regex match per /OpenAction name (the dense
+    # shape paid a match object plus three token iterations
+    # for a one-space gap). Semantics are the _PDF_SEP_RUN_RE
+    # ones exactly: whitespace bytes and %-comments to end of
+    # line (CRLF counts as one terminator, a comment running
+    # to the window end is consumed whole).
+    size = len(window)
     for pattern in patterns:
         for match in pattern.finditer(window):
             i = match.end()
+            start = match.start()
             for _token in range(3):
-                run = _PDF_SEP_RUN_RE.match(window, i)
-                gap_end = run.end()
-                if gap_end >= len(window):
-                    if gap_end - i > _PDF_GAP_CAP:
+                gap_start = i
+                while i < size:
+                    byte = window[i]
+                    if byte in b" \t\n\r\f\v":
+                        i += 1
+                        continue
+                    if byte == 0x25:  # % comment
+                        nl = window.find(b"\n", i)
+                        cr = window.find(b"\r", i)
+                        ends = [e for e in (nl, cr) if e >= 0]
+                        if not ends:
+                            i = size
+                            break
+                        end = min(ends)
+                        i = end + 2 if window[end:end + 2] \
+                            == b"\r\n" else end + 1
+                        continue
+                    break
+                gap_end = i
+                if gap_end >= size:
+                    if gap_end - gap_start > _PDF_GAP_CAP:
                         return True
                     break
                 nxt = window[gap_end:gap_end + 2]
                 if nxt == b"<<" or nxt[:1].isdigit():
-                    if gap_end - match.start() > _PDF_GAP_CAP + 64:
+                    if gap_end - start > _PDF_GAP_CAP + 64:
                         return True
                 else:
                     break
                 if nxt == b"<<":
                     break
-                j = gap_end
-                while j < len(window) and window[j:j + 1].isdigit():
-                    j += 1
-                i = j
+                while i < size and 0x30 <= window[i] <= 0x39:
+                    i += 1
     return False
 
 
@@ -2113,29 +2252,77 @@ def _pdf_window_openaction(window: bytes):
     span_budget = 2 * len(window) + _PDF_DICT_SPAN_CAP
     span_work = 0
 
-    def charge_span(span: bytes) -> bool:
-        nonlocal span_work
-        span_work += len(span)
-        return span_work > span_budget
-
-    if _pdf_openaction_gap_hit(window):
-        return True, refs, uri_objects, next_edges, oversized
-    matches: dict = {}
+    # Audit21 data-M1: the gap check used to walk every
+    # /OpenAction name before the main scan walked them again.
+    # It is now deferred: when every literal /OpenAction in
+    # the window matched the main pattern with a short match
+    # (name + gap + value within the gap cap) and no escaped
+    # spelling is present, no name can hide its value behind
+    # an over-cap gap, so the gap walk is skipped entirely.
+    # Any other shape runs it exactly as before -- on the
+    # refusal paths too, so a gap hit still returns the empty
+    # collections the original order returned. The dedupe
+    # dict is likewise only needed when both the literal and
+    # hex-escaped patterns run (same start can match both);
+    # the ordinary literal-only window iterates the regex
+    # matches directly, and the span charge is inlined
+    # instead of a closure call per dict.
+    patterns = []
     if b"/OpenAction" in window:
-        for match in _PDF_OPENACTION_RE.finditer(window):
-            matches.setdefault(match.start(), match)
-    if b"#" in window and (b"/O" in window or b"#4F" in window
-                           or b"#4f" in window
-                           or b"penAction" in window):
-        for match in _PDF_OPENACTION_ESCAPED_RE.finditer(window):
-            matches.setdefault(match.start(), match)
-    for match in matches.values():
+        patterns.append(_PDF_OPENACTION_RE)
+    if b"#" in window and _PDF_OPENACTION_ESCAPED_PRESENT_RE \
+            .search(window):
+        patterns.append(_PDF_OPENACTION_ESCAPED_RE)
+    literal_only = patterns == [_PDF_OPENACTION_RE]
+
+    def hit():
+        if _pdf_openaction_gap_hit(window):
+            return True, set(), set(), {}, set()
+        return True, refs, uri_objects, next_edges, oversized
+
+    if len(patterns) == 1:
+        matches = patterns[0].finditer(window)
+    else:
+        deduped: dict = {}
+        for pattern in patterns:
+            for match in pattern.finditer(window):
+                deduped.setdefault(match.start(), match)
+        matches = deduped.values()
+    matched = 0
+    long_match = False
+    for match in matches:
+        matched += 1
+        if match.end() - match.start() > _PDF_GAP_CAP + 64:
+            long_match = True
         if match.group(1) == b"<<":
-            span, capped = _pdf_dict_span(window, match.start(1))
-            if charge_span(span) or capped \
+            start = match.start(1)
+            # Flat benign dict inline: << /S /GoTo >> with no
+            # nested/string markers and no URI/Named/Next/#
+            # in the body is not capped, carries no action
+            # and no /Next refs, so only its span charge is
+            # owed. Anything else takes the original span
+            # walk and judges below.
+            end = window.find(b">>", start + 2,
+                              start + _PDF_DICT_SPAN_CAP)
+            if end >= 0:
+                body = window[start + 2:end]
+                if b"(" not in body and b"<" not in body \
+                        and b">" not in body \
+                        and b"/URI" not in body \
+                        and b"/Named" not in body \
+                        and b"/Next" not in body \
+                        and b"#" not in body:
+                    span_work += end + 2 - start
+                    if span_work > span_budget:
+                        return hit()
+                    continue
+            span, capped = _pdf_dict_span(window, start)
+            span_work += len(span)
+            if span_work > span_budget or capped \
                     or _pdf_span_has_uri_action(span):
-                return True, refs, uri_objects, next_edges, oversized
-            refs |= _pdf_next_refs(span)
+                return hit()
+            if b"/Next" in span or b"#" in span:
+                refs |= _pdf_next_refs(span)
         else:
             refs.add((int(match.group(2)),
                       int(match.group(3))))
@@ -2157,26 +2344,60 @@ def _pdf_window_openaction(window: bytes):
             # data-L1); a stream body is never judged as an
             # action. An over-cap gap records the object as
             # oversized instead of guessing where its dict is.
-            run = _PDF_SEP_RUN_RE.match(window, match.end())
-            start = run.end()
-            key = (int(match.group(1)), int(match.group(2)))
-            if start - match.end() > _PDF_GAP_CAP:
+            # Audit21 data-M1: the common obj<< / obj << shapes
+            # skip the separator regex; anything else (longer
+            # gaps, comments) takes the original run match.
+            end = match.end()
+            if window[end:end + 2] == b"<<":
+                start = end
+            elif window[end:end + 1] in (b" ", b"\n", b"\r",
+                                         b"\t") \
+                    and window[end + 1:end + 3] == b"<<":
+                start = end + 1
+            else:
+                start = _PDF_SEP_RUN_RE.match(window, end).end()
+            if start - end > _PDF_GAP_CAP:
                 if window[start:start + 2] == b"<<" \
                         or start >= len(window):
-                    oversized.add(key)
+                    oversized.add((int(match.group(1)),
+                                   int(match.group(2))))
                 continue
             if window[start:start + 2] != b"<<":
                 continue
+            # Flat benign dict inline, as in the OpenAction
+            # loop above: no capped/URI/Next outcome to record,
+            # only the span charge.
+            dict_end = window.find(b">>", start + 2,
+                                   start + _PDF_DICT_SPAN_CAP)
+            if dict_end >= 0:
+                body = window[start + 2:dict_end]
+                if b"(" not in body and b"<" not in body \
+                        and b">" not in body \
+                        and b"/URI" not in body \
+                        and b"/Named" not in body \
+                        and b"/Next" not in body \
+                        and b"#" not in body:
+                    span_work += dict_end + 2 - start
+                    if span_work > span_budget:
+                        return hit()
+                    continue
+            key = (int(match.group(1)), int(match.group(2)))
             span, capped = _pdf_dict_span(window, start)
-            if charge_span(span):
-                return True, refs, uri_objects, next_edges, oversized
+            span_work += len(span)
+            if span_work > span_budget:
+                return hit()
             if capped:
                 oversized.add(key)
             if _pdf_span_has_uri_action(span):
                 uri_objects.add(key)
-            edges = _pdf_next_refs(span)
-            if edges:
-                next_edges.setdefault(key, set()).update(edges)
+            if b"/Next" in span or b"#" in span:
+                edges = _pdf_next_refs(span)
+                if edges:
+                    next_edges.setdefault(key, set()).update(edges)
+    if patterns and not (literal_only and not long_match
+            and matched == window.count(b"/OpenAction")) \
+            and _pdf_openaction_gap_hit(window):
+        return True, set(), set(), {}, set()
     return False, refs, uri_objects, next_edges, oversized
 
 
@@ -2269,6 +2490,12 @@ def _pdf_window_has_active(window: bytes, graph=None) -> bool:
             else _PdfActionGraph()).feed(window):
         return True
     if b"#" not in window:
+        return False
+    # Audit21 data-M1: escaped-marker gate (see
+    # _PDF_ESCAPED_MARKER_PRESENT_RE) -- a stray # with no
+    # escape in a marker position cannot add a match the
+    # literal regex missed.
+    if not _PDF_ESCAPED_MARKER_PRESENT_RE.search(window):
         return False
     return _PDF_ACTIVE_ESCAPED_RE.search(window) is not None
 
@@ -2374,6 +2601,9 @@ def _html_decode_for_scan(value: str) -> str:
 
 _TAG_END_RE = re.compile(
     r"""(?:[^>"']++|"[^"]*+"|'[^']*+')*+>""")
+# Audit21 data-M1: compiled once instead of re.sub's pattern
+# cache lookup per judged tag.
+_QUOTED_VALUE_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
 
 
 def _tag_end(text: str, start: int, limit: int) -> int:
@@ -2406,7 +2636,17 @@ def _strip_url_controls(value: str) -> str:
     # Fuzz round 29: lone surrogates passed through unencodable;
     # replace them (scan text only, never stored). No length cap:
     # the active scan must see the whole tag.
-    value = value.encode("utf-8", errors="replace").decode("utf-8")
+    # Audit21 data-M1: ASCII text carries no surrogates, and a
+    # tag with no tab/CR/LF needs no copies at all -- the old
+    # encode/decode plus three replaces ran per tag in a
+    # tag-dense upload. Non-ASCII keeps the original path.
+    if value.isascii():
+        if "\t" not in value and "\r" not in value \
+                and "\n" not in value:
+            return value
+    else:
+        value = value.encode(
+            "utf-8", errors="replace").decode("utf-8")
     return value.replace("\t", "").replace("\r", "") \
         .replace("\n", "")
 
@@ -2453,7 +2693,12 @@ def _text_has_active(window: str) -> bool:
             return True
         limit = min(len(window), match.start()
                     + _MAX_ACTIVE_TAG_CHARS)
-        i = _tag_end(window, match.end(), limit)
+        # Audit21 data-M1: _tag_end inlined -- bounds here are
+        # already valid ints inside the window, so its fuzz
+        # validation and clamping were per-tag overhead in a
+        # tag-dense upload. Same regex, same result.
+        end_match = _TAG_END_RE.match(window, match.end(), limit)
+        i = end_match.end() - 1 if end_match else limit
         if i >= limit and limit < len(window):
             # Audit17 data-L1: over-long tag, more window
             # follows -- attribute content past the window
@@ -2474,7 +2719,15 @@ def _text_has_active(window: str) -> bool:
         # past every lowercase scheme/handler pattern.
         tag = _html_decode_for_scan(raw_tag).lower() \
             if "&" in raw_tag else raw_tag
-        compact = _strip_url_controls(tag)
+        # Audit21 data-M1: _strip_url_controls inlined for the
+        # tag loop. The tag carries no lone surrogates here
+        # (the window went through _scan_text and decoded
+        # character references refuse surrogate code points),
+        # so only tab/CR/LF removal remains, and a tag without
+        # them is already compact -- no copies per tag.
+        compact = tag.replace("\t", "").replace("\r", "") \
+            .replace("\n", "") \
+            if "\t" in tag or "\r" in tag or "\n" in tag else tag
         # Fast path: no handler name or active scheme substring
         # in the decoded, compacted tag means it cannot match
         # either rule. Audit18 data-L1: style=/srcset= tags are
@@ -2483,17 +2736,38 @@ def _text_has_active(window: str) -> bool:
         if "on" in compact or "javascript" in compact \
                 or "vbscript" in compact or "data" in compact \
                 or "ping" in compact or "style" in compact \
-                or "srcset" in compact:
-            if _ACTIVE_ATTR_SCHEME_RE.search(compact) \
-                    or _tag_style_srcset_has_active(compact):
+                or "srcset" in compact or "ſ" in compact:
+            # Audit21 data-M1: each judge is gated on the
+            # substring its pattern cannot match without, so a
+            # srcset/style tag no longer also pays the scheme
+            # regex, the quoted-value strip and both handler
+            # regexes (and an onerror caption pays no scheme
+            # regex). Compact has tab/CR/LF removed and is
+            # lowercased, so an active scheme spells its word
+            # contiguously here -- ſ for s is the one spelling
+            # the substring misses, hence its own gate (also
+            # added to the outer fast-path gate, which missed
+            # a javaſcript: href entirely before this fix). A
+            # handler/ping match likewise spells on/ping in
+            # the tag, and therefore in compact.
+            if ("javascript" in compact
+                    or "vbscript" in compact
+                    or "data" in compact
+                    or "ſ" in compact) \
+                    and _ACTIVE_ATTR_SCHEME_RE.search(compact):
+                return True
+            if _tag_style_srcset_has_active(compact):
                 return True
             # Event handlers count only outside quoted attribute
             # values: alt="onerror=x" is a caption, not a handler.
             # Audit15 data-L6: ping= beacons judged the same way.
-            unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', '""', tag)
-            if _ACTIVE_HANDLER_RE.search(unquoted) \
-                    or _ACTIVE_PING_RE.search(unquoted):
-                return True
+            if "on" in compact or "ping" in compact:
+                unquoted = _QUOTED_VALUE_RE.sub('""', tag)
+                if ("on" in compact
+                        and _ACTIVE_HANDLER_RE.search(unquoted)) \
+                        or ("ping" in compact
+                            and _ACTIVE_PING_RE.search(unquoted)):
+                    return True
         # Past this tag when it closed; past the scanned span
         # when it did not (unclosed/over-long), never backwards.
         pos = i + 1 if i < limit else limit
@@ -2846,16 +3120,38 @@ _OOXML_STYLE_IMPORT_RE = re.compile(
     re.IGNORECASE)
 
 
+# Audit21 data-M1: the _active_url_scheme judge as one anchored
+# regex. It is the old strip-controls + lstrip-C0/space +
+# casefold + startswith spelled out: leading C0/space, tab/CR/LF
+# allowed between scheme letters (and around the colon/slash),
+# letters in either case. [sSſ] is the one casefold spelling
+# beyond ASCII case (javaſcript: casefolds to javascript:);
+# explicit classes keep İ/ı out exactly as casefold did, where
+# re.IGNORECASE would have let them in.
+_ACTIVE_SCHEME_RE = re.compile(
+    r"\A[\x00-\x20]*(?:"
+    r"[jJ][\t\r\n]*[aA][\t\r\n]*[vV][\t\r\n]*[aA][\t\r\n]*"
+    r"[sSſ][\t\r\n]*[cC][\t\r\n]*[rR][\t\r\n]*[iI][\t\r\n]*"
+    r"[pP][\t\r\n]*[tT][\t\r\n]*:"
+    r"|[vV][\t\r\n]*[bB][\t\r\n]*[sSſ][\t\r\n]*[cC][\t\r\n]*"
+    r"[rR][\t\r\n]*[iI][\t\r\n]*[pP][\t\r\n]*[tT][\t\r\n]*:"
+    r"|[dD][\t\r\n]*[aA][\t\r\n]*[tT][\t\r\n]*[aA][\t\r\n]*:"
+    r"[\t\r\n]*[tT][\t\r\n]*[eE][\t\r\n]*[xX][\t\r\n]*[tT]"
+    r"[\t\r\n]*/[\t\r\n]*[hH][\t\r\n]*[tT][\t\r\n]*[mM]"
+    r"[\t\r\n]*[lL])")
+
+
 def _active_url_scheme(value: str) -> bool:
     """javascript:/vbscript:/data:text/html target, judged as a
     browser reads it: leading C0/space stripped, tab/CR/LF
-    removed inside the scheme (Audit14/16 text-scan rules)."""
+    removed inside the scheme (Audit14/16 text-scan rules).
+    Audit21 data-M1: one anchored regex match instead of
+    encode/decode + three replaces + a rebuilt lstrip set +
+    casefold of the whole value per candidate -- that constant
+    made srcset-dense uploads scan at ~0.2 MB/s."""
     if not isinstance(value, str):
         return True  # fail closed, as the other scan judges
-    compact = _strip_url_controls(value).lstrip(
-        "".join(chr(c) for c in range(0x21))).casefold()
-    return compact.startswith(
-        ("javascript:", "vbscript:", "data:text/html"))
+    return _ACTIVE_SCHEME_RE.match(value) is not None
 
 
 # Audit19 data-L1: elements whose attributes carry the active
@@ -4899,6 +5195,80 @@ class UploadJail:
     _QUOTE_RUN_RE = re.compile(r'"+')
     _DELIM_RE = re.compile(r"[,;\t|]")
     _SEGMENT_STOP_RE = re.compile(r'["\x2c;\t|\r\n]')
+    # Audit21 data-M1: formula-lead characters for the memchr
+    # gates in the per-line checks (frozenset.isdisjoint beats
+    # five generator `in` scans on ordinary short lines; long
+    # lines keep the any() memchr form, which is faster there).
+    _FORMULA_CHARS = frozenset("=@|+-")
+    _TXT_FORMULA_CHARS = frozenset("=@|")
+    # A segment starting with an ASCII letter/digit cannot be
+    # a formula (no lead junk to strip, no formula lead), so
+    # the shared predicate call is skippable for ordinary cells.
+    _ASCII_ALNUM = frozenset(
+        "abcdefghijklmnopqrstuvwxyz"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    # An odd-length quote run, anchored at the run start: its
+    # last quote is unescaped ("" pairs off), so a closing
+    # quote exists in a line iff an odd run does.
+    _ODD_QUOTE_RUN_RE = re.compile(r'(?<!")"(?:"{2})*+(?!")')
+
+    @staticmethod
+    def _closing_quote_exists(line: str, start: int) -> bool:
+        """Any unescaped quote at/after start, where start is 0
+        (entering the line inside a quoted cell) or 1 with
+        line[0] the opening quote. Audit21 data-M1 helper for
+        _quote_transition: short lines walk quote runs with
+        find(), long lines search the odd-run regex at C speed
+        instead of building the suppressor's position indexes."""
+        if len(line) > 4096:
+            if start == 0:
+                return UploadJail._ODD_QUOTE_RUN_RE.search(
+                    line) is not None
+            run = UploadJail._QUOTE_RUN_RE.match(line)
+            if run.end() % 2 == 0:
+                # Opening run of even length: entering after
+                # the first quote leaves an odd remainder, so
+                # the run's last quote closes the cell.
+                return True
+            return UploadJail._ODD_QUOTE_RUN_RE.search(
+                line, run.end()) is not None
+        i = line.find('"', start)
+        while i != -1:
+            j = i + 1
+            while j < len(line) and line[j] == '"':
+                j += 1
+            if (j - i) % 2 == 1:
+                return True
+            i = line.find('"', j)
+        return False
+
+    @staticmethod
+    def _quote_transition(line: str, in_quote: bool,
+                          segment_may_be_formula: bool = True) -> bool:
+        """still_in_quote after ``line``, without building the
+        suppressor's effective line (Audit21 data-M1).
+
+        Exactly _suppress_safe_quoted's second return value:
+        entering inside a quoted cell, the line stays in quote
+        iff no unescaped closing quote appears (after one, the
+        emitted x means no later quote sits at line start, and
+        an unclosed span after a delimiter is never suppressed,
+        so nothing re-enters). Entering outside, only an
+        unclosed suppressed span from line start enters -- a
+        quote after a delimiter does not -- so the line must
+        start with a quote whose first segment is not a formula
+        and which never closes."""
+        if in_quote:
+            return not UploadJail._closing_quote_exists(line, 0)
+        if not line.startswith('"'):
+            return False
+        if segment_may_be_formula:
+            stop = UploadJail._SEGMENT_STOP_RE.search(line, 1)
+            segment = line[1:stop.start() if stop else len(line)]
+            if segment and segment[0] not in UploadJail._ASCII_ALNUM \
+                    and cell_is_formula(segment):
+                return False
+        return not UploadJail._closing_quote_exists(line, 1)
 
 
     @staticmethod
@@ -4926,6 +5296,16 @@ class UploadJail:
         other-delimiter lookups bisect lazily built position
         indexes (quote runs, delimiter positions). Semantics are
         unchanged; equivalence is pinned by tests.
+
+        Audit21 data-M1: building those indexes per ordinary
+        short line (two regex finditers plus array appends for
+        an 8-byte "a","b" line) is what made fully-quoted CSV
+        scan at ~0.1 MB/s. Short lines now find the closing
+        quote and other-delimiter presence directly with C
+        substring scans; the indexed path still serves long
+        lines, where its linear guarantee matters. The segment
+        formula check also runs before the closing scan, so a
+        formula segment never pays for a span it cannot use.
         """
         n = len(line)
         quote_runs = None  # (run starts, run ends) arrays
@@ -4937,6 +5317,16 @@ class UploadJail:
             remaining run length leaves its last quote unescaped;
             an even one pairs off and the search moves on."""
             nonlocal quote_runs
+            if n <= 1024:
+                i = line.find('"', start)
+                while i != -1:
+                    j = i + 1
+                    while j < n and line[j] == '"':
+                        j += 1
+                    if (j - i) % 2 == 1:
+                        return j - 1
+                    i = line.find('"', j)
+                return None
             if quote_runs is None:
                 starts, ends = array("l"), array("l")
                 for match in UploadJail._QUOTE_RUN_RE.finditer(line):
@@ -4955,6 +5345,12 @@ class UploadJail:
         def span_has_other_delim(lo, hi, preceding):
             """Any delimiter != preceding in line[lo:hi]?"""
             nonlocal delim_pos
+            if n <= 1024:
+                span = line[lo:hi]
+                return (preceding != "," and "," in span) \
+                    or (preceding != ";" and ";" in span) \
+                    or (preceding != "\t" and "\t" in span) \
+                    or (preceding != "|" and "|" in span)
             if delim_pos is None:
                 delim_pos = {c: array("l") for c in ",;\t|"}
                 for match in UploadJail._DELIM_RE.finditer(line):
@@ -4967,31 +5363,31 @@ class UploadJail:
                     return True
             return False
 
+        # Audit21 data-M1: emit() inlined -- a closure call per
+        # emitted fragment was measurable on quote-dense lines.
         out: list[str] = []
         out_len = 0
         last = ""
-
-        def emit(text):
-            nonlocal out_len, last
-            if text:
-                out.append(text)
-                out_len += len(text)
-                last = text[-1]
 
         i = 0
         if in_quote:
             end = closing(0)
             if end is None:
                 return "x", True
-            emit("x")
+            out.append("x")
+            out_len = 1
+            last = "x"
             i = end + 1
         while i < n:
             if line[i] != '"':
                 nxt = line.find('"', i)
                 if nxt == -1:
-                    emit(line[i:])
+                    out.append(line[i:])
                     break
-                emit(line[i:nxt])
+                text = line[i:nxt]
+                out.append(text)
+                out_len += len(text)
+                last = text[-1]
                 i = nxt
                 continue
             if out_len == 0:
@@ -5006,27 +5402,33 @@ class UploadJail:
             if safe_context:
                 stop = UploadJail._SEGMENT_STOP_RE.search(line, i + 1)
                 segment = line[i + 1:stop.start() if stop else n]
-                end = closing(i + 1)
-                # After a delimiter P, a different delimiter
-                # inside the span would split the cell under
-                # that delimiter's parsing (x;"a,=b" is a
-                # formula cell comma-parsed), so only spans
-                # containing P alone are suppressed. A
-                # multi-line span is suppressed only from
-                # line start, where every parsing agrees the
-                # quote opens a cell.
-                span_safe = end is not None and (
-                    not preceding or not span_has_other_delim(
-                        i + 1, end, preceding))
-                if not cell_is_formula(segment) and (
-                        span_safe or (end is None
-                                      and not preceding)):
-                    if end is None:
-                        return "".join(out) + "x", True
-                    emit("x")
-                    i = end + 1
-                    continue
-            emit('"')
+                if not segment \
+                        or segment[0] in UploadJail._ASCII_ALNUM \
+                        or not cell_is_formula(segment):
+                    end = closing(i + 1)
+                    # After a delimiter P, a different delimiter
+                    # inside the span would split the cell under
+                    # that delimiter's parsing (x;"a,=b" is a
+                    # formula cell comma-parsed), so only spans
+                    # containing P alone are suppressed. A
+                    # multi-line span is suppressed only from
+                    # line start, where every parsing agrees the
+                    # quote opens a cell.
+                    span_safe = end is not None and (
+                        not preceding or not span_has_other_delim(
+                            i + 1, end, preceding))
+                    if span_safe or (end is None
+                                     and not preceding):
+                        if end is None:
+                            return "".join(out) + "x", True
+                        out.append("x")
+                        out_len += 1
+                        last = "x"
+                        i = end + 1
+                        continue
+            out.append('"')
+            out_len += 1
+            last = '"'
             i += 1
         return "".join(out), False
 
@@ -5066,13 +5468,60 @@ class UploadJail:
         # linear scan and bounds the formula regex's input cells;
         # a line that is both huge-celled and formula-bearing is
         # refused either way, now with the too-long message.
-        if UploadJail._CSV_HUGE_CELL_RE.search(line):
+        # Audit21 data-M1: the pattern needs a 131073-character
+        # cell, so shorter lines skip the regex entirely.
+        if len(line) > 131072 \
+                and UploadJail._CSV_HUGE_CELL_RE.search(line):
             return "too_large", in_quote
+        # Audit21 data-M1: suppression is only needed to judge
+        # a formula shape the raw line actually contains. The
+        # suppressor replaces safe quoted spans with a single
+        # x (and an entering quoted cell with a leading x);
+        # x is neither a delimiter, a quote, lead junk nor a
+        # formula lead, so it can only block a formula-regex
+        # match, never create or join one -- every match in
+        # the effective line is already a match in the raw
+        # line. A line with no formula-lead character at all
+        # (the ordinary fully-quoted spreadsheet export), or
+        # whose raw formula regex finds nothing (quoted
+        # "a=1","b=2" cells), is therefore clean without
+        # suppression; only the quote-state transition is
+        # owed, which _quote_transition computes directly.
+        # The old order suppressed first and ran the memchr
+        # gate after, paying per-line index builds on every
+        # quoted line: ~17 s for 1.6 MB of "a","b" lines.
+        if (UploadJail._FORMULA_CHARS.isdisjoint(line)
+                if len(line) <= 1024
+                else not any(c in line for c in "=@|+-")):
+            # No formula lead anywhere: the first segment
+            # cannot be a formula either.
+            return None, UploadJail._quote_transition(
+                line, in_quote, segment_may_be_formula=False)
+        # Same argument one step further: an effective-line
+        # formula match is already a raw match with the same
+        # captured cell (a suppressed span's x can neither sit
+        # between delimiter and formula lead nor inside a
+        # +/- capture, whose opening quote would not be at a
+        # cell start). So when every raw match is a signed
+        # number the shared predicate clears -- the ordinary
+        # "a",-5 spreadsheet line -- suppression is again
+        # owed nothing but the quote transition.
+        raw_formula = False
+        for match in UploadJail._CSV_FORMULA_RE.finditer(line):
+            cell = match.group(1)
+            if cell[0] in "=@|" or cell_is_formula(cell):
+                raw_formula = True
+                break
+        if not raw_formula:
+            return None, UploadJail._quote_transition(
+                line, in_quote)
         effective = line
         if in_quote or '"' in line:
             effective, in_quote = UploadJail._suppress_safe_quoted(
                 line, in_quote)
-        if not any(c in effective for c in "=@|+-"):
+        if (UploadJail._FORMULA_CHARS.isdisjoint(effective)
+                if len(effective) <= 1024
+                else not any(c in effective for c in "=@|+-")):
             return None, in_quote  # Audit13 data-L9 memchr gate
         for match in UploadJail._CSV_FORMULA_RE.finditer(effective):
             cell = match.group(1)
@@ -5132,6 +5581,35 @@ class UploadJail:
         """One text line -> (has_formula, still_in_quote). Shared
         by direct .txt/.md validation and inner-zip text-shaped
         entries (Audit9 data-L3)."""
+        # Audit21 data-M1: same raw-line gate as _csv_line_check.
+        # Suppression replaces safe quoted spans with x, which
+        # blocks rather than creates a formula-regex match and
+        # cannot head a tab cell as a formula (a merged cell
+        # starts with the raw cell's first character or with
+        # x), so a line whose raw formula regex finds nothing
+        # and whose raw tab cells are all non-formulas is clean
+        # without suppression. That is the tag-dense .txt shape:
+        # one multi-megabyte line of <img srcset=...> tags paid
+        # a full suppressor walk over every quote before the
+        # regex ever ran. Only the quote transition is owed.
+        if (UploadJail._FORMULA_CHARS.isdisjoint(line)
+                if len(line) <= 1024
+                else not any(c in line for c in "=@|+-")):
+            return False, UploadJail._quote_transition(
+                line, in_quote, segment_may_be_formula=False)
+        raw_formula = (
+            not (UploadJail._TXT_FORMULA_CHARS.isdisjoint(line)
+                 if len(line) <= 1024
+                 else not any(c in line for c in "=@|"))
+            and UploadJail._TXT_FORMULA_RE.search(line))
+        raw_tab_formula = False
+        if "\t" in line and ("+" in line or "-" in line):
+            raw_tab_formula = any(
+                cell.strip() and cell_is_formula(cell)
+                for cell in line.rstrip("\r\n").split("\t"))
+        if not raw_formula and not raw_tab_formula:
+            return False, UploadJail._quote_transition(
+                line, in_quote)
         effective = line
         if in_quote or '"' in line:
             effective, in_quote = UploadJail._suppress_safe_quoted(

@@ -2977,9 +2977,13 @@ function renderRows(rows) {
     var idCell = make("th", null, cellText(row.id)); idCell.scope = "row";
     tr.appendChild(idCell);
     columns.forEach(function (col) {
-      tr.appendChild(make("td", null, cellText(row[col.name])));
+      var cell = make("td", null, cellText(row[col.name]));
+      /* Task 516: phone card mode labels each cell with its column. */
+      cell.setAttribute("data-label", col.name);
+      tr.appendChild(cell);
     });
     var actions = make("td", "row-actions");
+    actions.setAttribute("data-label", t("actions"));
     var editBtn = make("button", "btn ghost", t("edit")); editBtn.type = "button";
     editBtn.setAttribute("aria-label", t("edit") + " row " + cellText(row.id));
     editBtn.addEventListener("click", function () { startEditRow(row); });

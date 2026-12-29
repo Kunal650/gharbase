@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **358 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **360 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -531,7 +531,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 514 | QA engineer | Clean-clone v74 (UNCOUNTED) | wave78/task514-clean-clone/ | DONE-UNCOUNTED (v73, 1 timing) | 2026-12-30 |
 | 515 | Security engineer | Audit21 Mediums fix | wave78/task515-fix/ | PASS (Audit21 Mediums 5/5) | 2026-12-30 |
 | 516 | Product engineer | User milestone: mobile dashboard | wave78/task516-mobile/ | PASS (mobile dashboard) | 2026-12-30 |
-| 517 | Merge engineer | Merge v75 (UNCOUNTED) | wave79/task517-merge-v75/ | RUNNING | 2026-12-30 |
-| 518 | QA engineer | Clean-clone v75 (UNCOUNTED) | wave79/task518-clean-clone/ | RUNNING | 2026-12-30 |
-| 519 | Security engineer | Audit21 Lows fix | wave79/task519-lows/ | RUNNING | 2026-12-30 |
-| 520 | QA engineer | Fuzzing round 36 (reachable only) | wave79/task520-fuzz36/ | RUNNING | 2026-12-30 |
+| 517 | Merge engineer | Merge v75 (UNCOUNTED) | wave79/task517-merge-v75/ | DONE-UNCOUNTED (canonical v75 board 358) | 2026-12-30 |
+| 518 | QA engineer | Clean-clone v75 (UNCOUNTED) | wave79/task518-clean-clone/ | DONE-UNCOUNTED (v74 39/39, 19/19) | 2026-12-30 |
+| 519 | Security engineer | Audit21 Lows fix | wave79/task519-lows/ | PASS (Audit21 Lows 16/16) | 2026-12-30 |
+| 520 | QA engineer | Fuzzing round 36 (reachable only) | wave79/task520-fuzz36/ | PASS (fuzz36 reachable, 2 fixed) | 2026-12-30 |
+| 521 | Merge engineer | Merge v76 (UNCOUNTED) | wave80/task521-merge-v76/ | RUNNING | 2026-12-30 |
+| 522 | QA engineer | Clean-clone v76 (UNCOUNTED) | wave80/task522-clean-clone/ | RUNNING | 2026-12-30 |
+| 523 | Security engineer | Security audit 22 | wave80/task523-audit22/ | RUNNING | 2026-12-30 |
+| 524 | Product engineer | User milestone: export/import wizard | wave80/task524-wizard/ | RUNNING | 2026-12-30 |

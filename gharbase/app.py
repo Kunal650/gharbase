@@ -893,8 +893,27 @@ class GharBaseApp:
         # path can supply hook code. Empty by default.
         self.hooks = HookRegistry(audit_fn=self._hook_audit)
         self._register_jobs()
-        # Serialises mutations so a backup never races an upload/insert.
+        # Serialises mutations against eviction (Audit14 pattern):
+        # credential mints / eviction acts hold it across
+        # revalidate + act, so the two serialise.
         self._write_lock = threading.RLock()
+        # Audit21 auth M1: backup-family serialisation (create /
+        # encrypted create / verify / restore) lives on its OWN
+        # lock. A snapshot or verify scales with DB/archive size
+        # and used to hold _write_lock for the whole copy, so a
+        # same-instance eviction (logout-all / password change /
+        # MFA disable / deactivate) queued unbounded behind a
+        # scheduled backup while stolen sessions kept reading.
+        # The SQLite online-backup snapshot is consistent without
+        # _write_lock, a payload file changed mid-copy fails the
+        # backup loudly (backup.py hash-then-write check), and
+        # the HTTP routes revalidate the actor briefly under
+        # _write_lock before AND after the long act (post-act
+        # guard + undo, Audit19 M2 / Audit20 L2 shape), so
+        # eviction is never blocked by the copy and an admin
+        # evicted during it gets nothing. Lock order wherever
+        # both are held: _backup_lock -> _write_lock.
+        self._backup_lock = threading.RLock()
         self.started_at = time.monotonic()
         self._background_started = False
 
@@ -1270,7 +1289,17 @@ class GharBaseApp:
         refused 401 and the new file deleted, with no oldest
         backups pruned and no success row for a refused create.
         System/scheduled/safety callers finalize immediately
-        inside create_*_backup_file, as before."""
+        inside create_*_backup_file, as before.
+        Audit21 auth M1: prune + audit run under _backup_lock
+        (re-entrant for system callers already holding it), so a
+        deferred HTTP finalize cannot prune a file another
+        backup-family act is verifying/restoring; the HTTP route
+        takes _backup_lock before _write_lock for this call
+        (the one lock order)."""
+        with self._backup_lock:
+            self._finalize_backup_create_locked(pending)
+
+    def _finalize_backup_create_locked(self, pending: dict) -> None:
         if pending["encrypted"]:
             self.audit_event(
                 pending["actor"], "backup.create", "success",
@@ -1300,7 +1329,10 @@ class GharBaseApp:
         pruned: list[str] = []
         prune_errors: list[str] = []
         try:
-            with self._write_lock:
+            # Audit21 auth M1: _backup_lock, NOT _write_lock --
+            # the snapshot scales with DB size and must not queue
+            # same-instance eviction behind it (see __init__).
+            with self._backup_lock:
                 self._checkpoint_all()
                 stamp = datetime.now(timezone.utc).strftime(
                     "%Y%m%dT%H%M%S.%fZ")
@@ -1838,7 +1870,9 @@ class GharBaseApp:
                        "a common password). A lost password means a "
                        "lost backup; there is no recovery.")
         try:
-            with self._write_lock:
+            # Audit21 auth M1: _backup_lock, not _write_lock
+            # (see create_backup_file).
+            with self._backup_lock:
                 self._checkpoint_all()
                 stamp = datetime.now(timezone.utc).strftime(
                     "%Y%m%dT%H%M%S.%fZ")
@@ -1921,16 +1955,22 @@ class GharBaseApp:
         return plain, True, plain
 
     def verify_backup_file(self, filename: str, password=None) -> dict:
-        path = self._backup_path(filename)
-        plain, encrypted, temp = self._decrypt_if_encrypted(path, password)
-        try:
-            summary = self._backup_summary(verify_backup(plain))
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
-        if encrypted:
-            summary = {**summary, "encrypted": True, **ENC_BACKUP_NOTE}
-        return {"filename": filename, **summary}
+        # Audit21 auth M1: decrypt + verify scale with archive
+        # size; _backup_lock serialises against prune/restore
+        # without queueing eviction behind the read.
+        with self._backup_lock:
+            path = self._backup_path(filename)
+            plain, encrypted, temp = self._decrypt_if_encrypted(
+                path, password)
+            try:
+                summary = self._backup_summary(verify_backup(plain))
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+            if encrypted:
+                summary = {**summary, "encrypted": True,
+                           **ENC_BACKUP_NOTE}
+            return {"filename": filename, **summary}
 
     @staticmethod
     def _backup_summary(manifest: dict) -> dict:
@@ -2036,22 +2076,26 @@ class GharBaseApp:
         Encrypted uploads are decrypted (password required) and the
         plain ZIP is verified exactly as before.
         """
-        plain, encrypted, temp = self._decrypt_if_encrypted(
-            zip_path, password)
-        try:
+        # Audit21 auth M1: see verify_backup_file.
+        with self._backup_lock:
+            plain, encrypted, temp = self._decrypt_if_encrypted(
+                zip_path, password)
             try:
-                manifest = verify_backup(plain)
-            except BackupError as exc:
-                raise _err(400, "backup_invalid",
-                           f"Backup verification failed: {exc}") from exc
-            self._check_restorable(manifest)
-            summary = self._backup_summary(manifest)
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
-        if encrypted:
-            summary = {**summary, "encrypted": True, **ENC_BACKUP_NOTE}
-        return summary
+                try:
+                    manifest = verify_backup(plain)
+                except BackupError as exc:
+                    raise _err(
+                        400, "backup_invalid",
+                        f"Backup verification failed: {exc}") from exc
+                self._check_restorable(manifest)
+                summary = self._backup_summary(manifest)
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+            if encrypted:
+                summary = {**summary, "encrypted": True,
+                           **ENC_BACKUP_NOTE}
+            return summary
 
     def _close_services(self) -> None:
         # Task 41 merge: Task 38 closed auth/tables/storage around the
@@ -2115,7 +2159,8 @@ class GharBaseApp:
             self.scheduler.ensure_interval(_name, _job, _seconds)
 
     def restore_uploaded_backup(self, zip_path: str | Path, *,
-                                admin_id=None, password=None) -> dict:
+                                admin_id=None, password=None,
+                                pre_swap_check=None) -> dict:
         """Restore a verified upload over the live data. Never silent.
 
         Order is the safety story: (1) verify the archive fully --
@@ -2128,19 +2173,25 @@ class GharBaseApp:
         and earlier backups survive. On swap failure the old tree is
         moved back. The admin must log in again afterwards.
         """
-        plain_path, was_encrypted, decrypt_temp = \
-            self._decrypt_if_encrypted(zip_path, password)
-        try:
-            return self._restore_plain_upload(
-                plain_path, admin_id=admin_id,
-                was_encrypted=was_encrypted)
-        finally:
-            if decrypt_temp is not None:
-                decrypt_temp.unlink(missing_ok=True)
+        # Audit21 auth M1: decrypt + verify + safety +
+        # staging run under _backup_lock, never _write_lock;
+        # only the swap itself takes _write_lock (below).
+        with self._backup_lock:
+            plain_path, was_encrypted, decrypt_temp = \
+                self._decrypt_if_encrypted(zip_path, password)
+            try:
+                return self._restore_plain_upload(
+                    plain_path, admin_id=admin_id,
+                    was_encrypted=was_encrypted,
+                    pre_swap_check=pre_swap_check)
+            finally:
+                if decrypt_temp is not None:
+                    decrypt_temp.unlink(missing_ok=True)
 
     def _restore_plain_upload(self, zip_path, *, admin_id=None,
-                              was_encrypted=False) -> dict:
-        with self._write_lock:
+                              was_encrypted=False,
+                              pre_swap_check=None) -> dict:
+        with self._backup_lock:  # Audit21 auth M1 (see above)
             summary = self.verify_uploaded_backup(zip_path)
             if was_encrypted:
                 summary = {**summary, "encrypted": True,
@@ -2173,59 +2224,84 @@ class GharBaseApp:
                 # credential material under restore-tmp/.
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
-            trash = self.backups_dir / f"pre-restore-{stamp}"
-            trash.mkdir(parents=True)
-            was_background = self._background_started
-            if was_background:
-                self.scheduler.stop()
-                self.jobs.stop_worker()
-            moved_old: list[str] = []
-            moved_new: list[str] = []
+            # Audit21 auth M1: verify / safety backup / staging
+            # extract above ran without _write_lock, so eviction
+            # was never queued behind them. Only the swap --
+            # close services, move trees, reopen -- takes
+            # _write_lock, and the acting admin is rechecked
+            # inside it immediately before the swap
+            # (pre_swap_check: session + admin + proved hash +
+            # cross-instance guard, supplied by the route), so
+            # an eviction during the long verify/stage aborts
+            # the restore before anything live moves; staging
+            # and the safety backup are removed, nothing swapped.
+            swap_started = False
             try:
-                self._close_services()
-                for entry in sorted(self.data_dir.iterdir()):
-                    if fold_restore_path(entry.name) \
-                            in RESTORE_PRESERVED:
-                        continue
-                    os.replace(entry, trash / entry.name)
-                    moved_old.append(entry.name)
-                for entry in sorted(staging.iterdir()):
-                    if fold_restore_path(entry.name) \
-                            in RESTORE_PRESERVED:
-                        raise RuntimeError(
-                            "staged restore entry collides with a "
-                            "preserved path")
-                    os.replace(entry, self.data_dir / entry.name)
-                    moved_new.append(entry.name)
-                staging.rmdir()
-                self._open_services()
-                if not is_loopback_host(self.config.host) and \
-                        not self.auth.has_strong_admin():
-                    raise RuntimeError(
-                        "restored data has no strong admin for a "
-                        "non-loopback bind")
-            except Exception as exc:
-                # Roll back: drop the half-swapped new tree, put the
-                # old tree back, reopen on it. Never leave a mix.
-                self._close_services()
-                for name in moved_new:
-                    target = self.data_dir / name
-                    if target.is_dir():
-                        shutil.rmtree(target, ignore_errors=True)
-                    else:
-                        target.unlink(missing_ok=True)
-                for name in moved_old:
-                    os.replace(trash / name, self.data_dir / name)
-                shutil.rmtree(staging, ignore_errors=True)
-                self._open_services()
-                log.exception("restore swap failed, rolled back")
-                raise _err(500, "restore_failed",
-                           "Restore failed mid-swap; previous data was "
-                           "put back.") from exc
-            finally:
-                if was_background:
-                    self.jobs.start_worker()
-                    self.scheduler.start()
+                with self._write_lock:
+                    if pre_swap_check is not None:
+                        pre_swap_check()
+                    swap_started = True
+                    trash = self.backups_dir / f"pre-restore-{stamp}"
+                    trash.mkdir(parents=True)
+                    was_background = self._background_started
+                    if was_background:
+                        self.scheduler.stop()
+                        self.jobs.stop_worker()
+                    moved_old: list[str] = []
+                    moved_new: list[str] = []
+                    try:
+                        self._close_services()
+                        for entry in sorted(self.data_dir.iterdir()):
+                            if fold_restore_path(entry.name) \
+                                    in RESTORE_PRESERVED:
+                                continue
+                            os.replace(entry, trash / entry.name)
+                            moved_old.append(entry.name)
+                        for entry in sorted(staging.iterdir()):
+                            if fold_restore_path(entry.name) \
+                                    in RESTORE_PRESERVED:
+                                raise RuntimeError(
+                                    "staged restore entry collides with a "
+                                    "preserved path")
+                            os.replace(entry, self.data_dir / entry.name)
+                            moved_new.append(entry.name)
+                        staging.rmdir()
+                        self._open_services()
+                        if not is_loopback_host(self.config.host) and \
+                                not self.auth.has_strong_admin():
+                            raise RuntimeError(
+                                "restored data has no strong admin for a "
+                                "non-loopback bind")
+                    except Exception as exc:
+                        # Roll back: drop the half-swapped new tree, put the
+                        # old tree back, reopen on it. Never leave a mix.
+                        self._close_services()
+                        for name in moved_new:
+                            target = self.data_dir / name
+                            if target.is_dir():
+                                shutil.rmtree(target, ignore_errors=True)
+                            else:
+                                target.unlink(missing_ok=True)
+                        for name in moved_old:
+                            os.replace(trash / name, self.data_dir / name)
+                        shutil.rmtree(staging, ignore_errors=True)
+                        self._open_services()
+                        log.exception("restore swap failed, rolled back")
+                        raise _err(500, "restore_failed",
+                                   "Restore failed mid-swap; previous data was "
+                                   "put back.") from exc
+                    finally:
+                        if was_background:
+                            self.jobs.start_worker()
+                            self.scheduler.start()
+            except ApiError:
+                if not swap_started:
+                    # Pre-swap refusal only: a swap failure keeps
+                    # its safety backup (see rollback above).
+                    shutil.rmtree(staging, ignore_errors=True)
+                    (self.backups_dir
+                     / safety["filename"]).unlink(missing_ok=True)
+                raise
             # Audit3 L10: pre-restore copy must not retain live OTP
             # material, and older copies are pruned (keep newest 1).
             for secret_name in ("email.db", "email.db-wal",
@@ -2283,53 +2359,70 @@ class GharBaseApp:
                        else BACKUP_WARNING)}
 
     def restore_backup_file(self, filename: str, actor: str,
-                            password=None) -> dict:
+                            password=None,
+                            post_restore_check=None) -> dict:
         """Restore into data/restored/<stem>-<stamp>/ — never over live
         data. Restored sessions/setup tokens are revoked (see
         restore_with_session_revoke)."""
-        path = self._backup_path(filename)
-        plain, encrypted, temp = self._decrypt_if_encrypted(path, password)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-        dest = self.data_dir / "restored" / f"{path.stem}-{stamp}"
-        try:
-            with self._write_lock:
+        # Audit21 auth M1: decrypt + extract scale with archive
+        # size; _backup_lock, not _write_lock.
+        with self._backup_lock:
+            path = self._backup_path(filename)
+            plain, encrypted, temp = self._decrypt_if_encrypted(path, password)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+            dest = self.data_dir / "restored" / f"{path.stem}-{stamp}"
+            try:
                 report = restore_with_session_revoke(plain, dest)
-        except Exception:
-            # Audit10 platform M1: no half-restored tree with
-            # unrevoked credentials left under restored/.
-            clear_restored_destination(dest, existed_before=False)
-            self.audit_event(actor, "backup.restore", "error",
-                             target=filename)
-            raise
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
-        self.audit_event(actor, "backup.restore", "success",
-                         target=filename,
-                         details={"restored_to": f"restored/{dest.name}",
-                                  "files_restored": report["files_restored"],
-                                  "sessions_revoked": True,
-                                  "keys_revoked":
-                                      report.get("api_keys_revoked", 0)})
-        return {"filename": filename, "encrypted": encrypted,
-                "restored_to": f"restored/{dest.name}",
-                "files_restored": report["files_restored"],
-                "total_bytes": report["total_bytes"],
-                "sessions_revoked": True,
-                "api_keys_revoked": report.get("api_keys_revoked", 0),
-                "mfa_enrolments_restored":
-                    report.get("mfa_enrolments_restored", 0),
-                "mfa_recovery_codes_revoked":
-                    report.get("mfa_recovery_codes_revoked", 0),
-                **MFA_RESTORE_WARNING,
-                "note_en": ("Restored beside the live data, not over it. "
-                            "Old sessions and all API keys were revoked."),
-                "note_hinglish": ("Live data ke bagal me restore hua, upar "
-                                  "nahi. Purane session aur saari API "
-                                  "keys band kar di gayi."),
-                "note_hi": ("Live data ke bagal me restore hua, upar "
-                            "nahi. Purane session aur saari API keys "
-                            "band kar di gayi.")}
+            except Exception:
+                # Audit10 platform M1: no half-restored tree with
+                # unrevoked credentials left under restored/.
+                clear_restored_destination(dest, existed_before=False)
+                self.audit_event(actor, "backup.restore", "error",
+                                 target=filename)
+                raise
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+            if post_restore_check is not None:
+                # Audit21 auth M1: the extract ran without
+                # _write_lock; the route rechecks the acting
+                # admin here, BEFORE the success audit, so an
+                # admin evicted during the extract gets no
+                # restored tree and no success row.
+                try:
+                    post_restore_check()
+                except BaseException:
+                    clear_restored_destination(
+                        dest, existed_before=False)
+                    self.audit_event(actor, "backup.restore",
+                                     "error", target=filename)
+                    raise
+            self.audit_event(actor, "backup.restore", "success",
+                             target=filename,
+                             details={"restored_to": f"restored/{dest.name}",
+                                      "files_restored": report["files_restored"],
+                                      "sessions_revoked": True,
+                                      "keys_revoked":
+                                          report.get("api_keys_revoked", 0)})
+            return {"filename": filename, "encrypted": encrypted,
+                    "restored_to": f"restored/{dest.name}",
+                    "files_restored": report["files_restored"],
+                    "total_bytes": report["total_bytes"],
+                    "sessions_revoked": True,
+                    "api_keys_revoked": report.get("api_keys_revoked", 0),
+                    "mfa_enrolments_restored":
+                        report.get("mfa_enrolments_restored", 0),
+                    "mfa_recovery_codes_revoked":
+                        report.get("mfa_recovery_codes_revoked", 0),
+                    **MFA_RESTORE_WARNING,
+                    "note_en": ("Restored beside the live data, not over it. "
+                                "Old sessions and all API keys were revoked."),
+                    "note_hinglish": ("Live data ke bagal me restore hua, upar "
+                                      "nahi. Purane session aur saari API "
+                                      "keys band kar di gayi."),
+                    "note_hi": ("Live data ke bagal me restore hua, upar "
+                                "nahi. Purane session aur saari API keys "
+                                "band kar di gayi.")}
 
     def _backup_path(self, filename: str) -> Path:
         if not (_BACKUP_NAME_RE.match(filename or "")
@@ -6431,41 +6524,70 @@ def _make_handler(app: GharBaseApp):
             raise _err(404, "not_found", "Route not found.")
 
         def _backup_route(self, rest, method, started):
-            if len(rest) == 1 and method == "POST":
-                user, actor = self._actor(mutating=True, admin=True)
-                app.rate_check("backup_manage", ip=self._client_ip(),
-                               user_id=user["id"])  # Audit7 M6
-                self._read_body(cfg.max_body_bytes)
-                # Audit17 auth M1: revalidate inside _write_lock
-                # across the create (create_backup_file re-enters
-                # the same RLock for the write itself).
+            def _create_guarded(user, make):
+                """Audit21 auth M1: backup create without holding
+                _write_lock across the snapshot. Revalidate the
+                admin briefly under _write_lock, run the long
+                create under _backup_lock only (eviction routes
+                take _write_lock, so logout-all / password change
+                / deactivate proceed during the copy), then
+                revalidate + cross-instance guard + deferred
+                finalize (Audit19 M2 / Audit20 L2) briefly under
+                _backup_lock -> _write_lock: an admin evicted
+                during creation gets no backup -- the new file
+                is deleted, nothing pruned, no success audit."""
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
-                    backup = app.create_backup_file(
-                        actor=user["email"], defer_finalize=True)
+                with app._backup_lock:
+                    backup = make(user)
                     pending = backup.pop("_pending_finalize", None)
-                    # Audit19 auth M2: creation is a long snapshot
-                    # read, so the guard is not held across it
-                    # (that would block eviction writes for the
-                    # whole copy); instead recheck under the guard
-                    # immediately after -- an admin evicted
-                    # cross-instance during creation gets no
-                    # backup: the file just made is deleted and
-                    # the request refuses 401. Audit20 auth L2:
-                    # retention prune + success audit are deferred
-                    # into that guard, so the refusal undoes the
-                    # whole create, not just the new file.
                     try:
-                        with self._actor_write_guard(
-                                user, admin=True):
-                            if pending is not None:
-                                app._finalize_backup_create(pending)
+                        with app._write_lock:
+                            user = self._revalidate_actor_locked(
+                                user, admin=True)
+                            with self._actor_write_guard(
+                                    user, admin=True):
+                                if pending is not None:
+                                    app._finalize_backup_create(
+                                        pending)
                     except ApiError:
                         (app.backups_dir
                          / backup["filename"]).unlink(
                              missing_ok=True)
                         raise
+                return backup
+
+            def _verify_guarded(user, make):
+                """Audit21 auth M1: verify without holding
+                _write_lock across the archive read (decrypt +
+                hash-verify scale with size). Brief revalidate
+                before, long verify under _backup_lock inside
+                the app method, brief revalidate + guard after:
+                an admin evicted during the verify receives no
+                summary (401), and eviction itself never queues
+                behind the read."""
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                result = make(user)
+                with app._write_lock:
+                    user = self._revalidate_actor_locked(
+                        user, admin=True)
+                    with self._actor_write_guard(
+                            user, admin=True):
+                        pass
+                return user, result
+
+            if len(rest) == 1 and method == "POST":
+                user, actor = self._actor(mutating=True, admin=True)
+                app.rate_check("backup_manage", ip=self._client_ip(),
+                               user_id=user["id"])  # Audit7 M6
+                self._read_body(cfg.max_body_bytes)
+                backup = _create_guarded(
+                    user,
+                    lambda u: app.create_backup_file(
+                        actor=u["email"], defer_finalize=True))
                 return self._ok(201, {"backup": backup}, started)
             if rest == ["backup", "encrypted"] and method == "POST":
                 # Task 66: opt-in encrypted backup. Password in the JSON
@@ -6475,26 +6597,11 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
-                # Audit17 auth M1: see backup create above.
-                with app._write_lock:
-                    user = self._revalidate_actor_locked(
-                        user, admin=True)
-                    backup = app.create_encrypted_backup_file(
-                        body.get("password"), actor=user["email"],
-                        defer_finalize=True)
-                    pending = backup.pop("_pending_finalize", None)
-                    # Audit19 auth M2 + Audit20 auth L2: see backup
-                    # create above.
-                    try:
-                        with self._actor_write_guard(
-                                user, admin=True):
-                            if pending is not None:
-                                app._finalize_backup_create(pending)
-                    except ApiError:
-                        (app.backups_dir
-                         / backup["filename"]).unlink(
-                             missing_ok=True)
-                        raise
+                backup = _create_guarded(
+                    user,
+                    lambda u: app.create_encrypted_backup_file(
+                        body.get("password"), actor=u["email"],
+                        defer_finalize=True))
                 return self._ok(201, {"backup": backup}, started)
             if len(rest) == 1 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
@@ -6628,16 +6735,15 @@ def _make_handler(app: GharBaseApp):
                 upload = self._read_upload_to_tempfile(
                     app.max_backup_upload_bytes)
                 try:
-                    # Audit17 auth M1: the upload read is a long
-                    # pause window; revalidate inside _write_lock
-                    # across the verify, so an evicted admin gets
-                    # no summary from stale proof.
-                    with app._write_lock:
-                        user = self._revalidate_actor_locked(
-                            user, admin=True)
-                        summary = app.verify_uploaded_backup(
+                    # Audit17 auth M1 + Audit21 auth M1: revalidate
+                    # before/after, verify itself without
+                    # _write_lock (see _verify_guarded).
+                    user, summary = _verify_guarded(
+                        user,
+                        lambda u: app.verify_uploaded_backup(
                             upload,
-                            password=self._password_header("X-Backup-Password"))
+                            password=self._password_header(
+                                "X-Backup-Password")))
                 finally:
                     upload.unlink(missing_ok=True)
                 log.info("backup restore verify ok admin_id=%s "
@@ -6678,16 +6784,10 @@ def _make_handler(app: GharBaseApp):
                     app.max_backup_upload_bytes)
                 try:
                     # Audit15 auth M2: the pre-upload proof above
-                    # only gates reading the body. The upload read
-                    # itself is a long pause window, so revalidate
-                    # the session AND re-prove the password inside
-                    # _write_lock immediately before the restore
-                    # (which takes the same RLock internally): an
-                    # eviction that landed during the upload
-                    # refuses here instead of restoring on stale
-                    # proof. The lock is not held during the upload
-                    # read itself, so eviction is never blocked by
-                    # a slow body.
+                    # only gates reading the body. Revalidate the
+                    # session AND re-prove the password briefly
+                    # inside _write_lock after the upload read;
+                    # an eviction during the upload refuses here.
                     with app._write_lock:
                         user = self._revalidate_actor_locked(
                             user, admin=True)
@@ -6696,28 +6796,37 @@ def _make_handler(app: GharBaseApp):
                             supplied=self._password_header(
                                 "X-Admin-Password") or "",
                             failure_surface="backup_proof")
-                        # Audit19 auth M1: recheck actor + proved
-                        # hash under the cross-instance guard
-                        # immediately before the restore. The
-                        # guard is released for the swap itself:
-                        # restore replaces the DB file the guard
-                        # locks, so holding it across would lock a
-                        # moved-aside inode (multi-instance
-                        # restore is inherently destructive to the
-                        # other instance; see REPORT limits). An
-                        # eviction committed before this point --
-                        # including during the upload read or the
-                        # proof -- refuses here.
                         with self._actor_write_guard(
                                 user, admin=True,
                                 password_hash=_proof["password_hash"]):
                             pass
-                        result = app.restore_uploaded_backup(
-                            upload, admin_id=user["id"],
-                            password=self._password_header("X-Backup-Password"))
-                        # Audit18 auth L3: restore revokes every
-                        # session; every SSE stream ends with them.
-                        app.bus.close_all()
+                    # Audit21 auth M1: decrypt / verify / safety
+                    # backup / staging extract now run under
+                    # _backup_lock only, so same-instance
+                    # eviction proceeds during them; the acting
+                    # admin is rechecked (session + admin +
+                    # proved hash + cross-instance guard) inside
+                    # _write_lock immediately before the swap
+                    # (pre_swap_check), and only the swap itself
+                    # holds _write_lock. The guard is released
+                    # for the swap: restore replaces the DB file
+                    # the guard locks (multi-instance restore
+                    # limit, as before).
+                    def _pre_swap():
+                        self._revalidate_actor_locked(
+                            user, admin=True)
+                        with self._actor_write_guard(
+                                user, admin=True,
+                                password_hash=_proof["password_hash"]):
+                            pass
+                    result = app.restore_uploaded_backup(
+                        upload, admin_id=user["id"],
+                        password=self._password_header(
+                            "X-Backup-Password"),
+                        pre_swap_check=_pre_swap)
+                    # Audit18 auth L3: restore revokes every
+                    # session; every SSE stream ends with them.
+                    app.bus.close_all()
                 finally:
                     upload.unlink(missing_ok=True)
                 return self._ok(200, {"restore": result}, started,
@@ -6727,14 +6836,10 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=False, admin=True)
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
-                # Audit17 auth M1: verify is named with the mutating
-                # backup routes -- same revalidate-inside-the-lock
-                # shape as backup download, so an evicted admin
-                # session receives no summary.
-                with app._write_lock:
-                    user = self._revalidate_actor_locked(
-                        user, admin=True)
-                    backup = app.verify_backup_file(rest[1])
+                # Audit17 auth M1 + Audit21 auth M1: see
+                # _verify_guarded.
+                user, backup = _verify_guarded(
+                    user, lambda u: app.verify_backup_file(rest[1]))
                 return self._ok(
                     200, {"backup": backup}, started,
                     chunk_revalidate=self._chunk_revalidator(
@@ -6745,12 +6850,10 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
-                # Audit17 auth M1: see verify GET above.
-                with app._write_lock:
-                    user = self._revalidate_actor_locked(
-                        user, admin=True)
-                    backup = app.verify_backup_file(
-                        rest[1], password=body.get("password"))
+                user, backup = _verify_guarded(
+                    user,
+                    lambda u: app.verify_backup_file(
+                        rest[1], password=body.get("password")))
                 return self._ok(
                     200, {"backup": backup}, started,
                     chunk_revalidate=self._chunk_revalidator(
@@ -6760,11 +6863,15 @@ def _make_handler(app: GharBaseApp):
                 body = self._read_json()
                 # Audit8 M1: step-up (admin_password; the body's
                 # "password" is the encrypted-backup password and
-                # must never double as step-up).
-                # Audit13 L1: failed proof -> backup_proof bucket;
-                # correct proof never gated by a burned bucket.
-                # Audit15 auth M2: revalidate + step-up + restore
-                # inside _write_lock (Audit14 pattern).
+                # must never double as step-up). Audit13 L1:
+                # failed proof -> backup_proof bucket; correct
+                # proof never gated by a burned bucket.
+                # Audit21 auth M1: revalidate + step-up + guard
+                # briefly under _write_lock, then the long
+                # decrypt/extract under _backup_lock only, with
+                # the acting admin rechecked before the success
+                # audit (post_restore_check): an admin evicted
+                # during the extract gets no restored tree.
                 with app._write_lock:
                     user = self._revalidate_actor_locked(
                         user, admin=True)
@@ -6772,23 +6879,23 @@ def _make_handler(app: GharBaseApp):
                         user, body, "backup.restore", target=rest[1],
                         failure_surface="backup_proof")
                     self._charge_best_effort("backup_proof", user)
-                    # Audit19 auth M1 + Audit20 auth M1: guard
-                    # recheck immediately before the restore,
-                    # released for the swap itself (the upload-
-                    # restore pattern) -- holding it across the
-                    # long copy blocked cross-instance eviction
-                    # past busy_timeout. An eviction committed
-                    # before this point refuses; one during the
-                    # swap cannot stop it, but the restore itself
-                    # revokes sessions/keys in the restored DB
-                    # (multi-instance restore limit, as upload).
                     with self._actor_write_guard(
                             user, admin=True,
                             password_hash=_proof["password_hash"]):
                         pass
-                    restored = app.restore_backup_file(
-                            rest[1], actor=user["email"],
-                            password=body.get("password"))
+
+                def _post_restore():
+                    with app._write_lock:
+                        self._revalidate_actor_locked(
+                            user, admin=True)
+                        with self._actor_write_guard(
+                                user, admin=True,
+                                password_hash=_proof["password_hash"]):
+                            pass
+                restored = app.restore_backup_file(
+                    rest[1], actor=user["email"],
+                    password=body.get("password"),
+                    post_restore_check=_post_restore)
                 return self._ok(201, {"restore": restored},
                                 started)
             if len(rest) == 3 and rest[2] == "download" and method == "GET":

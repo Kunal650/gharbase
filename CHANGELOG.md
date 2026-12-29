@@ -22,6 +22,24 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 78 — Mobile dashboard milestone (Task 516, 2026-12-30)
+
+### Changed
+- Phone-first dashboard (<=640px): bottom thumb nav with safe-area
+  padding, 48px touch targets, 16px inputs (no focus zoom), rows
+  table becomes labelled cards (data-label per column). Desktop
+  unchanged. Real-phone test still owed (gate 17/24).
+
+## Wave 78 — Audit21 Mediums fix (Task 515, 2026-12-30)
+
+### Fixed
+- Audit21 Mediums 5/5: backup family dedicated lock (eviction no
+  longer queues behind snapshot), MFA recovery codes work during
+  TOTP lockout (no renewal), upload validation speed (CSV/TXT/PDF
+  quote/tag-dense shapes), audit-log redaction core quoted/XML/
+  provider shapes, IDNA2003 transitional refusal in Python SDK +
+  SMTP host. Audit21 Lows 16 open.
+
 ## Wave 77 — Hindi onboarding milestone (Task 512, 2026-12-30)
 
 Non-audit/non-fuzz user milestone per Padding Audit 5.

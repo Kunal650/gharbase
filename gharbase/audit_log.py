@@ -584,7 +584,11 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(
         r"(?i)(^|[\s?&#;(\[{,])"
         r"((?:key|auth|signature|accountkey|api[_-]?key|"
-        r"access[_-]?token|token|secret|password|"
+        # Audit21 platform M1: core names as query params
+        # (session=/salt=/hash=/bearer= leaked; bare arm
+        # below would also eat following &params).
+        r"access[_-]?token|token|secret|password|session|"
+        r"salt|hash|bearer|authorization|otp|pin|cvv|whsec|"
         # Audit18 platform M1: session_id= and the new
         # credential names as query/connection params.
         r"session[_-]?id|csrf(?:[_-]?token)?|xsrf(?:[_-]?token)?|"
@@ -637,7 +641,32 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # "database_url": "scheme://..."). The whole quoted value
     # goes, so multi-word phrases inside quotes are covered.
     (re.compile(
-        r"(?i)([\"'](?:passphrase|mnemonic|code|dsn|"
+        # Audit21 platform M1: CORE quoted names. The bare
+        # assignment arm cannot see past the quote between
+        # name and colon, so {"password": "..."} (and
+        # secret/token/access_token/session/authorization/
+        # passwd/pwd/client_secret/refresh_token/otp/pin/
+        # cvv/signature/salt/hash/whsec/bearer) stored
+        # verbatim. Prefixed segment forms ending in a core
+        # name (api_secret, db_password, card_cvv), core +
+        # material tail (otp_code, salt_value) and camelCase
+        # endings (accessToken, clientSecret, passwordHash)
+        # join; the name must end at the closing quote, so
+        # password_enabled / token_count / hash_algorithm /
+        # session_count stay visible.
+        r"(?i)([\"'](?:password|passwd|pwd|"
+        r"pass[ _.\-]?word|secret|token|session|"
+        r"authorization|otp|pin|cvv2?|signature|salt|hash|"
+        r"whsec|bearer|set[ _.\-]?cookie|"
+        r"(?:[a-z0-9]+[ _.\-])+(?:password|passwd|pwd|"
+        r"secret|token|session|otp|pin|cvv|signature|salt|"
+        r"hash)|"
+        r"(?:otp|pin|cvv|salt|hash|secret|token|password)"
+        r"[ _.\-]?(?:code|value|data|bytes|blob)|"
+        r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*"
+        r"(?:Password|Secret|Token|Session|Signature|Salt|"
+        r"Hash|Otp|Pin|Cvv))|"
+        r"passphrase|mnemonic|code|dsn|"
         r"verification[ _.\-]?code|reset[ _.\-]?code|"
         r"totp(?:[ _.\-]?code)?|database[ _.\-]?url|"
         r"connection[ _.\-]?string|"
@@ -684,6 +713,85 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*Key))"
         r"[\"']\s*:\s*[\"'])[^\"']+([\"'])"),
         r"\1" + REDACTED + r"\2"),
+    # Audit21 platform M1: XML element text under a core
+    # credential tag (<password>...</password> stored
+    # verbatim; no assignment separator for the bare arm).
+    # Tag must END in a core name (prefixed/namespace forms
+    # included: user_password, ns:token) or be core+code/
+    # value, so <password_enabled>true</password_enabled>,
+    # <token_count>42</token_count> and <name> stay visible.
+    # Inner text goes whole, nested markup included; the
+    # closing tag must match. Value-attribute forms
+    # (<password value="..."/>, <input name="password"
+    # value="..."> in either attribute order) likewise.
+    (re.compile(
+        r"(?i)(<((?:[a-z0-9]+[_:\-])*(?:password|passwd|"
+        r"pwd|secret|token|session|authorization|otp|pin|"
+        r"cvv|signature|salt|hash|whsec|bearer|"
+        r"api[_-]?key|access[_-]?key|private[_-]?key|"
+        r"client[_-]?secret|access[_-]?token|"
+        r"refresh[_-]?token)"
+        r"|(?:otp|pin|cvv|salt|hash)[_\-]?(?:code|value))"
+        r"(?:\s[^>]*)?>)"
+        r"(?!\s*\x5bREDACTED\x5d\s*<)"
+        r"(?:(?!</\2\s*>)[\s\S]){1,512}?"
+        r"(</\2\s*>)"),
+     r"\1" + REDACTED + r"\3"),
+    (re.compile(
+        r"(?i)(<(?:(?:[a-z0-9]+[_:\-])*(?:password|passwd|"
+        r"pwd|secret|token|session|authorization|otp|pin|"
+        r"cvv|signature|salt|hash|whsec|bearer|"
+        r"api[_-]?key|access[_-]?key|private[_-]?key|"
+        r"client[_-]?secret|access[_-]?token|"
+        r"refresh[_-]?token)|"
+        r"(?:otp|pin|cvv|salt|hash)[_\-]?(?:code|value))"
+        r"\b[^>]{0,256}?\bvalue\s*=\s*[\"'])[^\"']*"
+        r"([\"'])"),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(<[^>]{0,256}?\b(?:name|id)\s*=\s*[\"']"
+        r"(?:(?:[a-z0-9]+[_\-])*(?:password|passwd|pwd|"
+        r"secret|token|session|authorization|otp|pin|cvv|"
+        r"signature|salt|hash|whsec|bearer)|"
+        r"(?:otp|pin|cvv|salt|hash)[_\-]?(?:code|value))"
+        r"[\"'][^>]{0,256}?\bvalue\s*=\s*[\"'])[^\"']*"
+        r"([\"'])"),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(<[^>]{0,256}?\bvalue\s*=\s*[\"'])[^\"']*"
+        r"([\"'][^>]{0,256}?\b(?:name|id)\s*=\s*[\"']"
+        r"(?:(?:[a-z0-9]+[_\-])*(?:password|passwd|pwd|"
+        r"secret|token|session|authorization|otp|pin|cvv|"
+        r"signature|salt|hash|whsec|bearer)|"
+        r"(?:otp|pin|cvv|salt|hash)[_\-]?(?:code|value))"
+        r"[\"'])"),
+     r"\1" + REDACTED + r"\2"),
+    # Audit21 platform M1: quoted core name with an UNQUOTED
+    # value (JSON number / bare token: {"otp": 482913},
+    # 'password': hunter2). Quoted values were eaten by the
+    # arm above and are excluded here, as is [REDACTED].
+    (re.compile(
+        r"(?i)([\"'](?:(?:[a-z0-9]+[ _.\-])*(?:password|"
+        r"passwd|pwd|secret|token|session|authorization|"
+        r"otp|pin|cvv2?|signature|salt|hash|whsec|bearer)|"
+        r"(?:otp|pin|cvv|salt|hash)[ _.\-]?(?:code|value)|"
+        r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*"
+        r"(?:Password|Secret|Token|Session|Signature|Salt|"
+        r"Hash|Otp|Pin|Cvv)))"
+        r"[\"']\s*:\s*)"
+        r"(?![\"'])(?!\x5bREDACTED\x5d)[^\s,\}\]]+"),
+     r"\1" + REDACTED),
+    # Audit21 platform M1: "otp is 482913" (SMS/log prose;
+    # no assignment separator). Digit codes only, so
+    # "otp is required" / "pin is set" stay visible. The
+    # bare space form is otp/totp only.
+    (re.compile(
+        r"(?i)\b(otp|totp|pin|cvv|"
+        r"verification[ _.\-]?code|security[ _.\-]?code)"
+        r"(\s+(?:is|hai)\s*[:=]?\s*)\d{4,8}\b"),
+     r"\1\2" + REDACTED),
+    (re.compile(r"(?i)\b(otp|totp)(\s+)\d{4,8}\b"),
+     r"\1\2" + REDACTED),
     # Audit17 platform M1: phrase-valued assignments in free
     # text. A mnemonic/seed phrase is many words -- eating only
     # the first (the generic \S+ pass below) would leave the
@@ -711,7 +819,13 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # Audit17 M1: verification/reset/totp code names and
     # database_url/dsn assignments, whose whole value goes)
     (re.compile(
+        # Audit21 platform M1: session=/salt=/hash=/bearer=
+        # bare assignments leaked (dict keys of the same
+        # names already redact whole). Metadata forms
+        # (session_count=, hash_algorithm=) cannot match:
+        # the separator must follow the name straight.
         r"(?i)\b(password|passwd|pwd|pass[ _.\-]?word|secret|token|"
+        r"session|salt|hash|bearer|"
         r"api[_-]?key|otp|totp|pin|cvv|whsec|signature|accountkey|"
         r"recovery[ _.\-]?code|mfa[ _.\-]?code|seed[ _.\-]?phrase|"
         r"verification[ _.\-]?code|reset[ _.\-]?code|"
@@ -841,6 +955,20 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
      REDACTED),
     (re.compile(r"\bAGE-SECRET-KEY-1[0-9A-Z]{20,}\b"),
      REDACTED),
+    # Audit21 platform M1: provider tokens the scanner
+    # already knows but audit redaction lagged (PyPI,
+    # Razorpay, Stripe restricted/secret underscore form,
+    # SendGrid, DigitalOcean). Bodies err short like the
+    # arms above; short lookalikes (pypi-package,
+    # rzp_live_short, SG.short.short, dop_v1_short) stay.
+    (re.compile(r"\bpypi-[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\brzp_(?:live|test)_[A-Za-z0-9]{8,}"),
+     REDACTED),
+    (re.compile(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{8,}"),
+     REDACTED),
+    (re.compile(r"\bSG\.[A-Za-z0-9_\-]{8,}"
+                r"\.[A-Za-z0-9_\-]{8,}"), REDACTED),
+    (re.compile(r"\bdop_v1_[A-Za-z0-9_\-]{16,}"), REDACTED),
     # Telegram bot token: <bot-id>:AA<secret>. The AA arm
     # and 20+ secret chars keep times/ratios visible.
     (re.compile(r"\b\d{6,12}:AA[A-Za-z0-9_\-]{20,}\b"),

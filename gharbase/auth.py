@@ -2060,6 +2060,28 @@ class AuthService:
                 self._conn.execute(
                     "DELETE FROM mfa_totp WHERE user_id = ?"
                     " AND status = 'pending'", (user_id,))
+                # Audit21 auth M2: the compromise response also
+                # clears the MFA code-gate lockout (attempts +
+                # attempts_locked_until on the ACTIVE enrolment),
+                # in this same transaction, like the login
+                # throttle below -- a lock burned against the old
+                # credential must not keep refusing the owner
+                # after they rotate it. Bound to a LIVE kept
+                # session (rotate): the HTTP owner in-session is
+                # the compromise responder, while a password-only
+                # caller with no session (exactly who the TOTP
+                # gate throttles, and who cannot mint a session
+                # without a code) must not reset the guessing
+                # budget by alternating passwords. Recovery codes
+                # work during the lockout regardless (see
+                # _mfa_code_gate_locked), so nobody with the
+                # designed escape path depends on this clear.
+                if rotate:
+                    self._conn.execute(
+                        "UPDATE mfa_totp SET attempts = 0,"
+                        " attempts_locked_until = 0"
+                        " WHERE user_id = ? AND status = 'active'",
+                        (user_id,))
                 # Audit19 auth L4: the compromise response resets
                 # the guessing budget judged against the OLD
                 # password. Clear every account-scoped throttle
@@ -3078,15 +3100,26 @@ class AuthService:
                     (counter, user_id, counter))
                 if cursor.rowcount == 1:
                     return "totp"
-        if normalize_recovery_code(code) is not None:
-            cursor = self._conn.execute(
-                "UPDATE mfa_recovery_codes SET used_at = ?"
-                " WHERE user_id = ? AND code_hash = ?"
-                " AND used_at IS NULL",
-                (now, user_id, hash_recovery_code(code)))  # type: ignore[arg-type]
-            if cursor.rowcount == 1:
-                return "recovery"
+        if self._check_recovery_code_locked(user_id, code, now):
+            return "recovery"
         return None
+
+    def _check_recovery_code_locked(self, user_id: int,
+                                    code: object,
+                                    now: float) -> bool:
+        """Spend a single-use recovery code if ``code`` is one.
+        Caller holds _lock; does not commit. Recovery codes carry
+        60 bits (totp.py), so examining one is never the 6-digit
+        guessing surface the attempt gate exists to throttle --
+        Audit21 auth M2 relies on that split."""
+        if normalize_recovery_code(code) is None:
+            return False
+        cursor = self._conn.execute(
+            "UPDATE mfa_recovery_codes SET used_at = ?"
+            " WHERE user_id = ? AND code_hash = ?"
+            " AND used_at IS NULL",
+            (now, user_id, hash_recovery_code(code)))  # type: ignore[arg-type]
+        return cursor.rowcount == 1
 
     def _mint_recovery_codes_locked(self, user_id: int,
                                     now: float) -> list[str]:
@@ -3221,12 +3254,32 @@ class AuthService:
         """Audit3 L4: code check with an auth-layer attempt cap for
         disable/regenerate. Caller holds _lock; commits on failure
         (and on the success reset) before returning/raising. After
-        mfa_max_attempts wrong codes, even the correct code is
+        mfa_max_attempts wrong codes, even the correct TOTP code is
         refused until mfa_code_lockout_seconds pass; a success or an
-        expired lockout resets the counter. Raises InvalidMfaCode."""
+        expired lockout resets the counter. Raises InvalidMfaCode.
+
+        Audit21 auth M2: the lock throttles 6-digit TOTP guessing;
+        it must not refuse the designed escape path. A recovery
+        code (60 bits, single-use) is still examined during the
+        lockout at login, disable, regenerate and self-reset
+        alike: a valid one succeeds and resets the counter, so a
+        password-knower who re-burns the TOTP budget every expiry
+        can no longer keep a sole admin with password + recovery
+        codes locked out indefinitely. A wrong recovery-shaped
+        guess during the lockout neither counts nor extends the
+        lock (mfa_locked shape, like a refused TOTP), so it cannot
+        renew the lockout either."""
         row = self._mfa_row(user_id)
         locked_until = row["attempts_locked_until"] if row else 0
         if locked_until and locked_until > now:
+            if row is not None and row["status"] == "active" \
+                    and self._check_recovery_code_locked(
+                        user_id, code, now):
+                self._conn.execute(
+                    "UPDATE mfa_totp SET attempts = 0,"
+                    " attempts_locked_until = 0 WHERE user_id = ?",
+                    (user_id,))
+                return "recovery"
             err = InvalidMfaCode()
             err.mfa_locked = True  # type: ignore[attr-defined]
             raise err
@@ -3488,7 +3541,10 @@ class AuthService:
         account (Audit5 M2: mfa_max_attempts wrong guesses across
         any challenges/IPs lock MFA guessing for
         mfa_code_lockout_seconds; password login still reaches
-        step 2, and a correct code works again after the lockout).
+        step 2, a correct TOTP works again after the lockout, and
+        Audit21 auth M2: a valid recovery code works even during
+        it -- the lock throttles TOTP guessing, never the escape
+        path).
         At mfa_max_attempts the challenge is burned and a fresh
         password login is required. Returns the authenticate()
         result shape plus ``mfa_method`` ('totp' or 'recovery').

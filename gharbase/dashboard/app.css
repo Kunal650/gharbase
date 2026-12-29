@@ -326,3 +326,40 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
 @media (forced-colors: active) {
   .start-pack:has(input:checked) { outline: 2px solid Highlight; }
 }
+/* Task 516: phone-first dashboard. Bottom thumb nav, 48px targets,
+   16px inputs (no focus zoom), rows table becomes labelled cards. */
+@media (max-width: 640px) {
+  body { padding-bottom: calc(4.2rem + env(safe-area-inset-bottom)); }
+  .mainnav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    flex-wrap: nowrap; overflow-x: auto; gap: .3rem;
+    padding: .45rem .6rem calc(.45rem + env(safe-area-inset-bottom));
+    background: var(--card); border-top: 1px solid var(--border-strong);
+    border-bottom: none;
+  }
+  .mainnav a { flex: none; min-height: 3rem; padding: .5rem .8rem; }
+  .topbar { padding: .8rem 1rem; }
+  main { padding: 1rem .8rem; }
+  input, select, textarea { font-size: 16px; min-height: 3rem; }
+  .btn, .lang button { min-height: 3rem; }
+  .row-actions .btn { flex: 1 1 auto; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  .stat-value { font-size: 1.5rem; }
+  #rows-table { min-width: 0; }
+  #rows-table thead { position: absolute; left: -9999px; }
+  #rows-table, #rows-table tbody, #rows-table tr, #rows-table td, #rows-table th {
+    display: block; width: 100%;
+  }
+  #rows-table tr {
+    border: 1px solid var(--border); border-radius: .8rem;
+    margin: .6rem; padding: .4rem .6rem; width: auto;
+  }
+  #rows-table td, #rows-table th { border-bottom: none; padding: .35rem .2rem; }
+  #rows-table td::before {
+    content: attr(data-label); display: block;
+    color: var(--muted); font-size: .85rem; font-weight: 600;
+  }
+  #rows-table td.row-actions { display: flex; }
+  #rows-table td.row-actions::before { display: none; }
+}
+@media (max-width: 380px) { .grid { grid-template-columns: 1fr; } }

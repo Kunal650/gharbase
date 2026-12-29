@@ -185,9 +185,38 @@ def _validate_smtp_host(host: str) -> str:
         return str(ipaddress.ip_address(candidate))
     except ValueError:
         pass
-    name = candidate.rstrip(".").lower()
+    # Audit21 platform M2: judge two spellings before
+    # lower() erases them -- the Kelvin sign lowercases to
+    # plain ASCII "k" (a different domain SMTP credentials
+    # and OTP mail would go to), and capital sigma
+    # lowercases to final sigma at a word end (a deviation
+    # character, refused below) though the uppercase
+    # spelling unambiguously means sigma.
+    if "\u212a" in candidate:
+        raise EmailConfigError(
+            "SMTP host ke is akshar ka punycode (xn--) roop "
+            "likho; ye spelling dusre domain par ja sakti "
+            "hai.")
+    name = candidate.rstrip(".").replace(
+        "\u03a3", "\u03c3").lower()
     if not name or len(name) > 253 or ".." in name:
         raise EmailConfigError("SMTP host sahi nahi hai.")
+    # Audit21 platform M2: Python's built-in "idna" codec
+    # is IDNA2003 transitional -- it rewrites deviation
+    # characters (sharp s to "ss", final sigma to sigma,
+    # ZWJ/ZWNJ dropped) and NFKC-maps ligature/fullwidth
+    # labels onto plain ASCII, so faß.example.com silently
+    # became fass.example.com. Fail closed like
+    # webhooks/proxy (Audit20 M2): deviation characters
+    # refuse whole, and a non-ASCII label that does not
+    # encode to punycode (xn--) refuses -- the operator
+    # writes the xn-- form. Legit IDN labels still encode
+    # to xn-- (what TLS hostname verification expects).
+    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d"):
+        raise EmailConfigError(
+            "SMTP host ke is akshar ka punycode (xn--) roop "
+            "likho; ye spelling dusre domain par ja sakti "
+            "hai.")
     labels = []
     for label in name.split("."):
         if not label or len(label) > 63:
@@ -196,6 +225,12 @@ def _validate_smtp_host(host: str) -> str:
             ascii_label = label.encode("idna").decode("ascii")
         except (UnicodeError, ValueError):
             raise EmailConfigError("SMTP host sahi nahi hai.") from None
+        if not label.isascii() \
+                and not ascii_label.startswith("xn--"):
+            raise EmailConfigError(
+                "SMTP host ke is hisse ka punycode (xn--) "
+                "roop likho; ye spelling dusre domain par "
+                "ja sakti hai.")
         if not _DOMAIN_LABEL_RE.match(ascii_label):
             raise EmailConfigError("SMTP host sahi nahi hai.")
         labels.append(ascii_label)
