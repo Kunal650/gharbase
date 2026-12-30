@@ -79,6 +79,7 @@ import re
 import secrets
 import sqlite3
 import threading
+from contextlib import ExitStack, contextmanager
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
@@ -467,6 +468,7 @@ class ApiKeyService:
                  now_fn: Callable[[], float] = time.time,
                  audit_fn: Optional[Callable[[dict], None]] = None):
         self._now = now_fn
+        self._db_path = db_path
         self._audit = audit_fn
         # RLock: rotate_key holds the lock across check-live + create +
         # revoke-old (Audit2 H1) while create/revoke re-acquire it, so
@@ -542,7 +544,35 @@ class ApiKeyService:
         with self._lock:
             self._conn.close()
 
-    def _begin_immediate_retry(self, *,
+    @contextmanager
+    def _writer_conn(self):
+        """Audit23 auth L3: connection for mint/revoke/rotate.
+
+        File DB: a fresh connection per act, used WITHOUT the
+        service lock -- BEGIN IMMEDIATE on it serialises writers
+        (same- and cross-instance) exactly as before, while the
+        30 s locked-DB retry no longer queues verify/list behind
+        ``self._lock`` (WAL reads proceed; verify's own write
+        wait is bounded separately). ``:memory:`` has no second
+        connection to the same DB, so it keeps the shared
+        connection under the lock (no cross-instance writer can
+        exist there)."""
+        if self._db_path == ":memory:":
+            with self._lock:
+                yield self._conn
+            return
+        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=5000")
+            yield conn
+        finally:
+            if conn.in_transaction:
+                conn.rollback()
+            conn.close()
+
+    def _begin_immediate_retry(self, conn=None, *,
                                deadline_seconds: float = 30.0) -> None:
         """Audit20 auth M1 + Audit21 auth L5: BEGIN IMMEDIATE that
         a cross-instance writer cannot make fail raw -- eviction,
@@ -554,27 +584,28 @@ class ApiKeyService:
         to 1 s so the deadline is honoured promptly and a writer
         releasing mid-wait is picked up on the next attempt; the
         connection's usual 5 s busy_timeout is restored on exit.
-        Caller holds _lock."""
+        Caller holds _lock only for the :memory: shape (Audit23 L3)."""
+        conn = self._conn if conn is None else conn
         deadline = time.monotonic() + max(0.0, deadline_seconds)
         delay = 0.05
-        self._conn.execute("PRAGMA busy_timeout=1000")
+        conn.execute("PRAGMA busy_timeout=1000")
         try:
             while True:
                 try:
-                    self._conn.execute("BEGIN IMMEDIATE")
+                    conn.execute("BEGIN IMMEDIATE")
                     return
                 except sqlite3.OperationalError as exc:
                     if not _is_locked_error(exc):
                         raise
-                    if self._conn.in_transaction:
-                        self._conn.rollback()
+                    if conn.in_transaction:
+                        conn.rollback()
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise ServerBusy(2) from None
                     time.sleep(min(delay, remaining))
                     delay = min(delay * 2, 0.5)
         finally:
-            self._conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA busy_timeout=5000")
 
     # -- internal helpers --------------------------------------------------
 
@@ -658,14 +689,15 @@ class ApiKeyService:
             rate_limit_per_minute=row["rate_limit_per_minute"],
         )
 
-    def _get_row(self, key_id: str) -> Optional[sqlite3.Row]:
-        return self._conn.execute(
+    def _get_row(self, key_id: str, conn=None) -> Optional[sqlite3.Row]:
+        return (self._conn if conn is None else conn).execute(
             "SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
 
-    def _visible_row(self, actor: Actor, key_id: str) -> sqlite3.Row:
+    def _visible_row(self, actor: Actor, key_id: str,
+                     conn=None) -> sqlite3.Row:
         """Fetch a key the actor may manage, else NotFound (cross-owner
         looks exactly like nonexistent)."""
-        row = self._get_row(key_id)
+        row = self._get_row(key_id, conn)
         if row is None or (not actor.is_admin and row["owner_id"] != actor.user_id):
             raise NotFound("api key not found")
         return row
@@ -729,6 +761,7 @@ class ApiKeyService:
                     _replacing_key_id: Optional[str] = None,
                     _preserve_existing_scopes: bool = False,
                     _join_txn: bool = False,
+                    _conn=None,
                     actor_guard=None
                     ) -> CreatedApiKey:
         # Fuzz11: absurd actor is a typed refusal, not AttributeError
@@ -833,22 +866,21 @@ class ApiKeyService:
                     "member key ttl must be at most "
                     f"{MEMBER_MAX_TTL_SECONDS // 86400} days")
 
-        with self._lock:
-            # Audit6 M3: BEGIN IMMEDIATE serialises cap-count + insert
-            # across instances sharing one DB (per-instance RLock alone
-            # let two rotates/creates both pass).
-            # Audit18 auth M3: rotate_key owns ONE BEGIN IMMEDIATE
-            # across claim + mint and passes _join_txn, so this mint
-            # joins that transaction -- no commit/rollback/audit
-            # here; the caller commits (then audits the rotation) or
-            # rolls the whole rotation back.
-            if _join_txn and not self._conn.in_transaction:
-                raise ValidationError("rotate transaction sahi nahi hai")
-            if not _join_txn:
+        # Audit23 auth L3: writer connection outside the service
+        # lock (file DB); cap-count + insert still serialise on
+        # BEGIN IMMEDIATE, so no duplicate/cap race is opened.
+        with ExitStack() as _stack:
+            if _join_txn:
+                conn = conn if _conn is None else _conn
+                if not conn.in_transaction:
+                    raise ValidationError(
+                        "rotate transaction sahi nahi hai")
+            else:
+                conn = _stack.enter_context(self._writer_conn())
                 # Audit21 auth L5: retry past a >5 s cross-instance
                 # writer, typed ServerBusy after the deadline --
                 # never a raw OperationalError.
-                self._begin_immediate_retry()
+                self._begin_immediate_retry(conn)
             try:
                 # Audit19 auth M1: the HTTP layer names the acting
                 # session (+ proved password hash for sensitive
@@ -859,7 +891,7 @@ class ApiKeyService:
                 # and an eviction arriving later waits behind this
                 # transaction and then revokes the minted key too.
                 if actor_guard is not None:
-                    actor_guard(self._conn)
+                    actor_guard(conn)
                 # Audit18 auth L5: expiry was judged on a `now`
                 # taken before the lock; a create queued past its
                 # expiry must refuse here instead of minting a
@@ -875,13 +907,13 @@ class ApiKeyService:
                 # live key for a future user id that silently activates
                 # when that account is created. Standalone module use
                 # (no users table) keeps caller-managed owner ids.
-                _has_users = self._conn.execute(
+                _has_users = conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE type = 'table'"
                     " AND name = 'users'").fetchone()
                 if _has_users is not None:
                     _owner_row = None
                     if owner.isascii() and owner.isdigit() and len(owner.lstrip("0") or "0") <= 18:
-                        _owner_row = self._conn.execute(
+                        _owner_row = conn.execute(
                             "SELECT is_active FROM users WHERE id = ?",
                             (int(owner),)).fetchone()
                     if _owner_row is None or not _owner_row[0]:
@@ -895,7 +927,7 @@ class ApiKeyService:
                 # live key must not exclude it from the cap below
                 # while it stays usable (cap+1 bypass).
                 if _replacing_key_id is not None:
-                    _replaced = self._conn.execute(
+                    _replaced = conn.execute(
                         "SELECT owner_id, revoked_at FROM api_keys"
                         " WHERE id = ?", (_replacing_key_id,)).fetchone()
                     if (_replaced is None
@@ -916,7 +948,7 @@ class ApiKeyService:
                 # poisoned expires_at='never' row as live forever,
                 # consuming cap it must not consume.
                 active = sum(
-                    1 for _row in self._conn.execute(
+                    1 for _row in conn.execute(
                         "SELECT expires_at FROM api_keys"
                         " WHERE owner_id = ? AND revoked_at IS NULL"
                         " AND id != ?",
@@ -936,9 +968,9 @@ class ApiKeyService:
                     # prefix clash rolls back only this insert --
                     # never the caller's whole rotation transaction
                     # (claim included) when _join_txn.
-                    self._conn.execute("SAVEPOINT gb_create_key_insert")
+                    conn.execute("SAVEPOINT gb_create_key_insert")
                     try:
-                        self._conn.execute(
+                        conn.execute(
                             "INSERT INTO api_keys (id, owner_id, name, prefix,"
                             " key_hash, scopes, created_at, expires_at,"
                             " revoked_at, last_used_at, rate_limit_per_minute)"
@@ -946,21 +978,21 @@ class ApiKeyService:
                             (key_id, owner, name, prefix, _hash_key(raw_key),
                              json.dumps(list(canonical)), now, expiry, rate))
                     except sqlite3.IntegrityError:
-                        self._conn.execute(
+                        conn.execute(
                             "ROLLBACK TO gb_create_key_insert")
-                        self._conn.execute(
+                        conn.execute(
                             "RELEASE gb_create_key_insert")
                         continue
-                    self._conn.execute("RELEASE gb_create_key_insert")
+                    conn.execute("RELEASE gb_create_key_insert")
                     break
                 else:  # pragma: no cover - 64-bit lookup collision x5
                     raise ApiKeyError("could not allocate a unique key prefix")
-                info = self._row_to_info(self._get_row(key_id))
+                info = self._row_to_info(self._get_row(key_id, conn))
                 if not _join_txn:
-                    self._conn.commit()
+                    conn.commit()
             except BaseException:
-                if not _join_txn and self._conn.in_transaction:
-                    self._conn.rollback()
+                if not _join_txn and conn.in_transaction:
+                    conn.rollback()
                 raise
         if not _join_txn:
             self._emit_audit("api_key.created", info, actor)
@@ -1061,6 +1093,11 @@ class ApiKeyService:
             # roll it back rather than wedging on BEGIN.
             if self._conn.in_transaction:
                 self._conn.rollback()
+            # Audit23 auth L3: bound verify's own write wait to
+            # ~1 s (typed RateLimited past it) instead of the
+            # connection's 5 s -- a locked DB / retrying mint must
+            # not queue authentication for the retry window.
+            self._conn.execute("PRAGMA busy_timeout=1000")
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError as exc:
@@ -1069,6 +1106,8 @@ class ApiKeyService:
                         "api key verification busy; retry shortly",
                         retry_after=1.0) from None
                 raise
+            finally:
+                self._conn.execute("PRAGMA busy_timeout=5000")
             try:
                 # Audit18 auth L5: the BEGIN IMMEDIATE busy-wait is
                 # part of the queueing delay -- re-judge expiry (and
@@ -1545,23 +1584,22 @@ class ApiKeyService:
         revoke paused after its step-up proof refuses after a
         cross-instance eviction instead of locking a responder
         out on stale proof."""
-        with self._lock:
-            self._conn.execute("PRAGMA busy_timeout=5000")
-            self._begin_immediate_retry()
+        with self._writer_conn() as conn:  # Audit23 L3
+            self._begin_immediate_retry(conn)
             try:
                 if actor_guard is not None:
-                    actor_guard(self._conn)
-                row = self._visible_row(actor, key_id)
+                    actor_guard(conn)
+                row = self._visible_row(actor, key_id, conn)
                 if row["revoked_at"] is None:
-                    self._conn.execute(
+                    conn.execute(
                         "UPDATE api_keys SET revoked_at = ?"
                         " WHERE id = ?",
                         (self._now(), key_id))
-                self._conn.commit()
-                row = self._get_row(key_id)
+                conn.commit()
+                row = self._get_row(key_id, conn)
             except BaseException:
-                if self._conn.in_transaction:
-                    self._conn.rollback()
+                if conn.in_transaction:
+                    conn.rollback()
                 raise
             # Audit16 auth L3: revocation already committed; a
             # poisoned-scopes row reports scopes=() instead of
@@ -1635,24 +1673,32 @@ class ApiKeyService:
         act transaction via revoke_all_for_owner_on_conn. This
         standalone form remains for direct eviction callers.
         """
-        with self._lock:
-            # Audit18 auth M3: SELECT + UPDATE in one BEGIN
-            # IMMEDIATE, so a rotation committing cross-instance
-            # serialises wholly before this revocation (its new key
-            # is selected and revoked here) or wholly after it
-            # (rotate then refuses the revoked old key) -- never
-            # between the select and the update.
-            own_txn = not self._conn.in_transaction
-            if own_txn:
-                self._begin_immediate_retry()
+        # Audit18 auth M3: SELECT + UPDATE in one BEGIN
+        # IMMEDIATE, so a rotation committing cross-instance
+        # serialises wholly before this revocation (its new key
+        # is selected and revoked here) or wholly after it
+        # (rotate then refuses the revoked old key) -- never
+        # between the select and the update. Audit23 L3: that
+        # transaction runs on a writer connection outside the
+        # service lock, unless a caller already opened one on
+        # the shared connection (join it under the lock).
+        with ExitStack() as _stack:
+            if self._conn.in_transaction:
+                _stack.enter_context(self._lock)
+                conn = self._conn
+                own_txn = False
+            else:
+                conn = _stack.enter_context(self._writer_conn())
+                own_txn = True
+                self._begin_immediate_retry(conn)
             try:
                 infos = self.revoke_all_for_owner_on_conn(
-                    self._conn, owner_id, actor)
+                    conn, owner_id, actor)
                 if own_txn:
-                    self._conn.commit()
+                    conn.commit()
             except BaseException:
-                if own_txn and self._conn.in_transaction:
-                    self._conn.rollback()
+                if own_txn and conn.in_transaction:
+                    conn.rollback()
                 raise
         if actor is not None:
             self.emit_revoked(infos, actor)
@@ -1688,18 +1734,18 @@ class ApiKeyService:
         there is no un-claim update, and no eviction can have
         committed in between to be undone by the rollback.
         """
-        with self._lock:
+        with self._writer_conn() as conn:  # Audit23 L3
             # Audit21 auth L5: retry + typed ServerBusy (see create).
-            self._begin_immediate_retry()
+            self._begin_immediate_retry(conn)
             try:
                 # Audit19 auth M1: actor recheck inside the claim+
                 # mint transaction (see create_key) -- rotation on
                 # stale step-up proof mints nothing after a
                 # cross-instance eviction.
                 if actor_guard is not None:
-                    actor_guard(self._conn)
+                    actor_guard(conn)
                 old = self._row_to_info(
-                    self._visible_row(actor, key_id))
+                    self._visible_row(actor, key_id, conn))
                 now = self._now()
                 reason = None
                 if old.revoked_at is not None:
@@ -1707,7 +1753,7 @@ class ApiKeyService:
                 elif old.is_expired(now):
                     reason = "expired"
                 if reason is not None:
-                    self._conn.rollback()
+                    conn.rollback()
                     self._emit_audit("api_key.rotate_denied", old,
                                      actor, result="denied")
                     raise KeyNotLive(reason)
@@ -1716,12 +1762,12 @@ class ApiKeyService:
                 # exactly one concurrent rotate can win it, and the
                 # loser -- serialised after the winner commits --
                 # already refused above on the revoked row).
-                claimed = self._conn.execute(
+                claimed = conn.execute(
                     "UPDATE api_keys SET revoked_at = ?"
                     " WHERE id = ? AND revoked_at IS NULL",
                     (now, key_id)).rowcount
                 if claimed != 1:  # pragma: no cover - BEGIN serialises
-                    self._conn.rollback()
+                    conn.rollback()
                     self._emit_audit("api_key.rotate_denied", old,
                                      actor, result="denied")
                     raise KeyNotLive("revoked")
@@ -1745,7 +1791,7 @@ class ApiKeyService:
                         rate_limit_per_minute=rate,
                         _replacing_key_id=key_id,
                         _preserve_existing_scopes=True,
-                        _join_txn=True)
+                        _join_txn=True, _conn=conn)
                 else:
                     # Never-expiring survives rotation only for an
                     # admin actor (M1); a member gets the default
@@ -1759,11 +1805,11 @@ class ApiKeyService:
                         rate_limit_per_minute=rate,
                         _replacing_key_id=key_id,
                         _preserve_existing_scopes=True,
-                        _join_txn=True)
-                self._conn.commit()
+                        _join_txn=True, _conn=conn)
+                conn.commit()
             except BaseException:
-                if self._conn.in_transaction:
-                    self._conn.rollback()
+                if conn.in_transaction:
+                    conn.rollback()
                 raise
         self._emit_audit("api_key.rotated", created.info, actor)
         return created

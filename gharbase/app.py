@@ -652,6 +652,32 @@ BACKUP_WARNING = {
     "warning_en": ("Backup is NOT encrypted: whoever has this file has "
                    "the whole data."),
 }
+
+def _backup_skipped_summary(source: dict) -> dict:
+    """Audit23 auth L2: bounded skipped-file summary for the
+    backup-create result + audit details. Counts are exact;
+    names are capped (20, 200 chars each) so a churny tree
+    cannot bloat the response/audit row -- the full list stays
+    in the archive manifest. Non-list/non-string shapes from a
+    foreign manifest dict count as nothing, never crash."""
+    def _names(key):
+        raw = source.get(key) if isinstance(source, dict) else None
+        if not isinstance(raw, list):
+            return []
+        return [item[:200] for item in raw
+                if isinstance(item, str)]
+    changed = _names("skipped_changed_during_backup")
+    non_regular = _names("skipped_non_regular")
+    return {
+        "skipped_changed_count": len(changed),
+        "skipped_changed_during_backup": changed[:20],
+        "skipped_changed_truncated": len(changed) > 20,
+        "skipped_non_regular_count": len(non_regular),
+        "skipped_non_regular": non_regular[:20],
+        "skipped_non_regular_truncated": len(non_regular) > 20,
+    }
+
+
 # Top-level data entries a restore must never replace: the server secret,
 # previous backups (incl. the safety/pre-restore copies), and upload staging.
 # Task 66: encrypted-backup honesty note, all three languages. Shown
@@ -718,6 +744,17 @@ def _reject_json_constant(name):
 
 def _err(status, code, en, hinglish=None, hi=None, headers=None):
     return ApiError(status, code, en, hinglish, hi, headers=headers)
+
+
+def _refuse_unknown_keys(body, allowed, what):
+    """Fuzz round 38 (Task 544): unknown JSON keys on
+    security-shaped creates were silently ignored, so a typo
+    ("ttl" for "ttl_seconds", "rol" for "role") saved with
+    defaults the caller never chose. Refuse typed; never echo
+    the key (it can be huge)."""
+    if set(body) - set(allowed):
+        raise _err(400, "validation",
+                   f"{what} me ajnabi (unknown) field hai.")
 
 
 def is_disk_full_error(exc: BaseException) -> bool:
@@ -1566,7 +1603,9 @@ class GharBaseApp:
                 target=pending["name"],
                 details={"file_count": pending["file_count"],
                          "total_bytes": pending["total_bytes"],
-                         "encrypted": True})
+                         "encrypted": True,
+                         **pending.get("skipped",
+                                       _backup_skipped_summary({}))})
             return
         manual_pruned = (self._prune_manual_backups(pending["name"])
                          if pending["manual"] else 0)
@@ -1579,7 +1618,9 @@ class GharBaseApp:
                      "scheduled": pending["scheduled"],
                      "retention_pruned": manual_pruned,
                      "pruned_count": len(pending["pruned"]),
-                     "prune_errors": pending["prune_errors"]})
+                     "prune_errors": pending["prune_errors"],
+                     **pending.get("skipped",
+                                   _backup_skipped_summary({}))})
 
     def create_backup_file(self, actor: str = "system", *,
                            scheduled: bool = False,
@@ -1629,19 +1670,21 @@ class GharBaseApp:
         # Audit20 auth L2: prune + success audit live in
         # _finalize_backup_create; defer_finalize (HTTP manual
         # route) runs them only after the post-create guard.
+        skipped = _backup_skipped_summary(manifest)  # Audit23 L2
         pending = {"actor": actor, "name": name,
                    "file_count": manifest["file_count"],
                    "total_bytes": manifest["total_bytes"],
                    "encrypted": False, "scheduled": scheduled,
                    "manual": not (scheduled or safety),
-                   "pruned": pruned, "prune_errors": prune_errors}
+                   "pruned": pruned, "prune_errors": prune_errors,
+                   "skipped": skipped}
         if not defer_finalize:
             self._finalize_backup_create(pending)
         result = {"filename": name, "file_count": manifest["file_count"],
                   "total_bytes": manifest["total_bytes"],
                   "created_at": manifest["created_at"],
                   "encrypted": False, "scheduled": scheduled,
-                  **BACKUP_WARNING}
+                  **skipped, **BACKUP_WARNING}
         if scheduled:
             result["retention"] = retention
             result["pruned"] = pruned
@@ -2221,16 +2264,17 @@ class GharBaseApp:
         # Audit20 auth L2: same deferred success-audit shape as
         # the plain route (no prune here, but a refused create
         # must not record success either).
+        skipped = _backup_skipped_summary(info)  # Audit23 L2
         pending = {"actor": actor, "name": name,
                    "file_count": info["manifest_file_count"],
                    "total_bytes": info["manifest_total_bytes"],
-                   "encrypted": True}
+                   "encrypted": True, "skipped": skipped}
         if not defer_finalize:
             self._finalize_backup_create(pending)
         result = {"filename": name,
                   "file_count": info["manifest_file_count"],
                   "total_bytes": info["manifest_total_bytes"],
-                  "encrypted": True, **ENC_BACKUP_NOTE}
+                  "encrypted": True, **skipped, **ENC_BACKUP_NOTE}
         if defer_finalize:
             result["_pending_finalize"] = pending
         return result
@@ -4513,6 +4557,11 @@ def _make_handler(app: GharBaseApp):
                     # bucket instead, and create_first_admin below
                     # still raises the proper error/audit path with
                     # no scrypt burned.
+                    if _token_ok:
+                        _refuse_unknown_keys(
+                            body,
+                            {"email", "password", "setup_token"},
+                            "Setup")
                     _policy_ok = _token_ok and not \
                         app.auth.first_admin_setup_problems(
                             body.get("email", ""),
@@ -5368,6 +5417,11 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_admin()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(
+                        body,
+                        {"email", "password", "role",
+                         "admin_password"},
+                        "User create")
                     role = body.get("role", "user")
                     # Audit6 M1 + Audit7 M1: user creation of ANY
                     # role is a credential act -- rate it like
@@ -5711,6 +5765,8 @@ def _make_handler(app: GharBaseApp):
                 # Key needs a global admin scope to create tables.
                 user, actor = self._actor(mutating=True, key_action="admin")
                 body = self._read_json()
+                _refuse_unknown_keys(body, {"name", "columns"},
+                                     "Table create")
                 with app._write_lock:
                     # Audit17 auth M1: session/key revalidated on
                     # fresh state inside the lock (see helper).
@@ -7748,6 +7804,12 @@ def _make_handler(app: GharBaseApp):
                 user, token = self._require_user()
                 self._check_csrf(token)
                 body = self._read_json()
+                _refuse_unknown_keys(
+                    body,
+                    {"name", "scopes", "ttl_seconds",
+                     "rate_limit_per_minute", "owner_id",
+                     "admin_password"},
+                    "API key create")
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit14 auth M1: hold _write_lock across session

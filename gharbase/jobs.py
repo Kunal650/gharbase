@@ -344,6 +344,13 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # allowed, like token_count before.
     "nonce", "hint", "vpa", "aadhar", "coordinates",
     "latlong",
+    # Audit23 platform L3: nonce / password_hint / maiden /
+    # vpa as the final segment hold the credential-adjacent
+    # value itself (nonce_value reaches here via the trailing
+    # "value" strip; nonce_count / hint_count metadata, word
+    # non-final, stays allowed like token_count). vpa is the
+    # UPI virtual payment address itself, not metadata.
+    "nonce", "hint", "maiden", "vpa",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -405,6 +412,19 @@ _CREDENTIAL_PAIRS = frozenset({
     ("account", "balance"), ("wallet", "balance"),
     ("security", "q"), ("maiden", "name"),
     ("pet", "name"), ("first", "school"), ("lat", "long"),
+    # Audit23 platform L3: security_q / maiden_name /
+    # account_no / mobile_no shapes (the pair is the shape;
+    # account_name / mobile_name / security_level stay
+    # allowed), plus the Audit21-known db_pass class --
+    # (db|user|database|admin, pass) only, so boarding_pass /
+    # gate_pass stay allowed.
+    ("security", "q"), ("security", "question"),
+    ("maiden", "name"),
+    ("account", "no"), ("account", "number"),
+    ("acct", "no"), ("acct", "number"),
+    ("mobile", "no"), ("mobile", "number"),
+    ("db", "pass"), ("user", "pass"),
+    ("database", "pass"), ("admin", "pass"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -442,6 +462,16 @@ _CREDENTIAL_SUFFIXES = (
     "bankbalance", "accountbalance", "walletbalance",
     "securityq", "maidenname", "petname", "firstschool",
     "passwordhint", "coordinates", "latlong",
+    # Audit23 platform L3 separator-free spellings. No bare
+    # "nonce"/"hint"/"vpa" suffix: final-segment matching
+    # covers nonce/password_hint/payee_vpa and camelCase
+    # forms, and a bare suffix would eat lookalike words
+    # (the "monkey" control for "key").
+    "noncevalue", "passwordhint", "securityhint",
+    "securityq", "securityquestion", "maidenname",
+    "accountno", "accountnumber", "acctno", "acctnumber",
+    "mobileno", "mobilenumber",
+    "dbpass", "userpass", "databasepass", "adminpass",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -633,7 +663,16 @@ _RESULT_STRING_PATTERNS = (
     # assignment names too. (Audit-log redaction's quoted
     # names are Audit21 M1, Task 515 -- not this scrubber.)
     (re.compile(
-        r"(?i)\b((?:[a-z0-9]+[_\-]?)?(?:password|passwd|pwd|pass[_\- ]?phrase|secret|"
+        # Audit23 platform M1+L3 union: specific L3 names
+        # first (password_hint not eaten as password),
+        # optional prefix segment from M1.
+        r"(?i)\b((?:[a-z0-9]+[_\-]?)?(?:password[_\- ]?hint|"
+        r"security[_\- ]?(?:q|question)|maiden[_\- ]?name|"
+        r"nonce(?:[_\- ]?value)?|vpa|"
+        r"account[_\- ]?(?:no|number)|acct[_\- ]?(?:no|number)|"
+        r"mobile[_\- ]?(?:no|number)|"
+        r"(?:db|user|database|admin)[_\- ]?pass|"
+        r"password|passwd|pwd|pass[_\- ]?phrase|secret|"
         r"token|api[_\-]?key|access[_\-]?key|private[_\-]?key|"
         r"auth[_\-]?key|client[_\-]?secret|authorization|cookie|"
         r"session[_\-]?id|csrf|xsrf|jwt|mnemonic|seed[_\-]?phrase|"
@@ -1485,7 +1524,7 @@ class PersistentJobQueue:
         poisoned/restored jobs.db cannot make the admin view load
         every dead row's full error text into memory."""
         if isinstance(limit, bool) or not isinstance(limit, int):
-            raise JobError(f"limit must be an int, got {limit!r}")
+            raise JobError("limit must be an int")  # fuzz38: no echo
         limit = max(1, min(limit, 200))
         with self._lock:
             self._ensure_open()
@@ -1519,7 +1558,7 @@ class PersistentJobQueue:
         """
         # Audit6 L12: limit=nan raised raw ValueError from int().
         if isinstance(limit, bool) or not isinstance(limit, int):
-            raise JobError(f"limit must be an int, got {limit!r}")
+            raise JobError("limit must be an int")  # fuzz38: no echo
         limit = max(1, min(limit, 200))
         with self._lock:
             self._ensure_open()

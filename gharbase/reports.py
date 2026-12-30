@@ -519,6 +519,35 @@ def _reports_dir_path(value, what: str = "reports_dir") -> Path:
     return Path(value)
 
 
+def _refuse_symlinked_components(reports_dir: Path) -> None:
+    """Audit23 platform L2: refuse ANY symlinked component.
+
+    Audit6 L7 refused only a symlinked final component, so
+    write_report(link/"reports") where link -> victim created
+    victim/reports, chmodded it 0700 and wrote there. Every
+    prefix of the path (anchor, each parent, the final dir) is
+    checked with is_symlink() -- which also catches a broken
+    symlink -- before any mkdir/chmod, and again after mkdir.
+    A path with no name component ("/") is refused too: it
+    would chmod the filesystem root. (Check-then-mkdir is not
+    race-proof against a concurrent swap, same limit as the
+    Audit6 final-component check it extends; the app caller
+    passes a dir under its own data dir.)"""
+    parts = reports_dir.parts
+    if not parts or parts == (reports_dir.anchor,):
+        raise ValueError(
+            f"reports dir must name a folder: {reports_dir}")
+    prefix = Path(parts[0]) if reports_dir.anchor else None
+    for index, part in enumerate(parts):
+        if index == 0 and reports_dir.anchor:
+            continue  # the anchor itself, checked via prefix below
+        prefix = Path(part) if prefix is None else prefix / part
+        if prefix.is_symlink():
+            raise ValueError(
+                "reports dir has a symlinked component, "
+                f"refusing: {reports_dir}")
+
+
 def write_report(reports_dir: Path, report: dict, *,
                  retention: int) -> dict:
     """Write .json + .txt (0600), prune oldest beyond retention.
@@ -530,12 +559,22 @@ def write_report(reports_dir: Path, report: dict, *,
     if not isinstance(report, dict) \
             or report.get("cadence") not in CADENCES:
         raise ValueError(f"cadence must be one of {CADENCES}")
-    if not isinstance(report.get("text_hi"), str):
-        raise ValueError("report text_hi must be a string")
+    # Audit23 platform L2: serialise validate_report() output
+    # only, like outbox_message -- the caller's dict was written
+    # verbatim, so an extra key (secret_note) landed in the
+    # .json and caller text_hi was trusted. Extra keys are
+    # dropped, text_hi regenerated, and a non-summary shape
+    # refuses instead of writing a partial/planted report.
+    clean = validate_report(report)
+    if clean is None:
+        raise ValueError("report is not a valid summary report")
+    report = clean
     # Fuzz round 6: serialise + encode BOTH files before opening
     # either -- a non-JSON value or lone surrogate used to raise
     # raw TypeError/UnicodeEncodeError, the surrogate case after
     # the .json half was already written (partial pair on disk).
+    # The validated report is plain JSON-safe data, so this can
+    # only fail on an encoding surprise; keep the typed refusal.
     try:
         json_bytes = json.dumps(
             report, ensure_ascii=False, indent=1).encode("utf-8")
@@ -544,15 +583,12 @@ def write_report(reports_dir: Path, report: dict, *,
         raise ValueError(
             f"report is not writable JSON/text: {exc}") from None
     reports_dir = _reports_dir_path(reports_dir)
-    # Audit6 L7: never follow a symlinked reports dir (write would
-    # chmod + fill the target). prune_report_outbox already refused.
-    if reports_dir.is_symlink():
-        raise ValueError(
-            f"reports dir is a symlink, refusing: {reports_dir}")
+    # Audit6 L7 + Audit23 L2: never follow a symlinked reports
+    # dir or any symlinked parent (mkdir/chmod/write would land
+    # in the target). Checked before mkdir and again after.
+    _refuse_symlinked_components(reports_dir)
     reports_dir.mkdir(parents=True, exist_ok=True)
-    if reports_dir.is_symlink():
-        raise ValueError(
-            f"reports dir is a symlink, refusing: {reports_dir}")
+    _refuse_symlinked_components(reports_dir)
     try:
         os.chmod(reports_dir, 0o700)
     except OSError:

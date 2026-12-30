@@ -316,8 +316,9 @@ class TestL5CreateRotateBusy(LibraryCase):
         k = self.keys.create_key(
             KeyActor(str(self.uid), True), "k", ["read"])
         orig = self.keys._begin_immediate_retry
+        # Task 543 L3: retry takes the writer connection.
         self.keys._begin_immediate_retry = (
-            lambda: orig(deadline_seconds=0.3))
+            lambda conn=None: orig(conn, deadline_seconds=0.3))
         t = self._hold_lock(4.0)
         try:
             with self.assertRaises(KeyServerBusy):

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **372 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **374 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -559,7 +559,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 542 | QA engineer | Clean-clone v81 (UNCOUNTED) | wave85/task542-clean-clone/ | DONE-UNCOUNTED (v80, flake isolated green) | 2026-12-30 |
 | 543 | Security engineer | Audit23 Lows fix | wave85/task543-lows/ | PASS (Audit23 Lows 10/10) | 2026-12-30 |
 | 544 | QA engineer | Fuzzing round 38 (reachable only) | wave85/task544-fuzz38/ | PASS (fuzz38 reachable, 2 fixed) | 2026-12-30 |
-| 545 | Merge engineer | Merge v82 (UNCOUNTED) | wave86/task545-merge-v82/ | RUNNING | 2026-12-30 |
-| 546 | QA engineer | Clean-clone v82 (UNCOUNTED) | wave86/task546-clean-clone/ | RUNNING | 2026-12-30 |
-| 547 | Security engineer | Security audit 24 | wave86/task547-audit24/ | RUNNING | 2026-12-30 |
-| 548 | Product engineer | User milestone: health page | wave86/task548-health/ | RUNNING | 2026-12-30 |
+| 545 | Merge engineer | Merge v82 (UNCOUNTED) | wave86/task545-merge-v82/ | DONE-UNCOUNTED (canonical v82 board 372) | 2026-12-30 |
+| 546 | QA engineer | Clean-clone v82 (UNCOUNTED) | wave86/task546-clean-clone/ | DONE-UNCOUNTED (v81 board perf FAIL) | 2026-12-30 |
+| 547 | Security engineer | Security audit 24 | wave86/task547-audit24/ | PASS (Audit24 0C/0H/6M/12L) | 2026-12-30 |
+| 548 | Product engineer | User milestone: health page | wave86/task548-health/ | PASS (health page) | 2026-12-30 |
+| 549 | Merge engineer | Merge v83 (UNCOUNTED) | wave87/task549-merge-v83/ | RUNNING | 2026-12-30 |
+| 550 | QA engineer | Clean-clone v83 (UNCOUNTED) | wave87/task550-clean-clone/ | RUNNING | 2026-12-30 |
+| 551 | Security engineer | Audit24 Mediums fix | wave87/task551-fix/ | RUNNING | 2026-12-30 |
+| 552 | Product engineer | User milestone: board perf + settings page | wave87/task552-settings/ | RUNNING | 2026-12-30 |

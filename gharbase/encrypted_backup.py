@@ -766,8 +766,14 @@ def create_encrypted_backup(data_dir, db_path, out_path, password: str,
         info = encrypt_backup_file(tmp_zip, out_path, password)
     finally:
         tmp_zip.unlink(missing_ok=True)
+    # Audit23 auth L2: skipped-file lists ride along so callers
+    # can warn instead of reporting plain success.
     return {**info, "manifest_file_count": manifest["file_count"],
-            "manifest_total_bytes": manifest["total_bytes"]}
+            "manifest_total_bytes": manifest["total_bytes"],
+            "skipped_changed_during_backup": manifest.get(
+                "skipped_changed_during_backup", []),
+            "skipped_non_regular": manifest.get(
+                "skipped_non_regular", [])}
 
 
 def verify_encrypted_backup(enc_path, password: str, **verify_kwargs) -> dict:

@@ -33,7 +33,8 @@ round 33 Wave 72 Task 492;
 round 34 Wave 73 Task 496;
 round 35 Wave 76 Task 508;
 round 36 Wave 79 Task 520;
-round 37 Wave 82 Task 532)
+round 37 Wave 82 Task 532;
+round 38 Wave 85 Task 544)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -933,6 +934,12 @@ SEEDS: dict[str, list[bytes]] = {
     "row_id_shapes": [b"ok", b"huge", b"absurd", b""],
     "audit_query_shapes": [b"ok", b"huge", b"absurd", b""],
     "http_header_shapes": [b"ok", b"huge-cookie", b"absurd", b""],
+    "json_body_unknown_keys": [b"ok", b"typo", b"huge-key", b""],
+    "pagination_query_shapes": [b"ok", b"absurd", b"huge", b""],
+    "table_create_shapes": [b"ok", b"huge", b"absurd", b""],
+    "login_shapes": [b"ok", b"huge", b"absurd", b""],
+    "search_filter_shapes": [b"kitab", b"huge", b"absurd", b""],
+    "jobs_list_shapes": [b"ok", b"huge", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9583,6 +9590,224 @@ class _HttpHeaderTarget:
         return f"http-header-{status}"
 
 
+PW = "Meri" + "Kitab#2026x"
+
+
+class _UnknownKeysTarget:
+    """Real app; unknown JSON keys on security-shaped creates."""
+
+    def __init__(self):
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        self.tmp = tempfile.TemporaryDirectory(
+            prefix="gharbase-fuzz-unknown-")
+        self.app = GharBaseApp(
+            Path(self.tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(
+                scrypt_n=2 ** 12, allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        self.app.start()
+        self.cookie = self.csrf = None
+        token = self.app.issue_setup_token_if_needed()
+        status, headers, payload = self._req(
+            "POST", "/api/v1/setup",
+            {"email": "fuzz@example.com",
+             "password": PW, "setup_token": token},
+            cookie=False)
+        if status not in (200, 201):
+            raise Crash("legit setup broken")
+        self.cookie = headers["set-cookie"].split(";")[0]
+        self.csrf = payload["data"]["csrf_token"]
+        status, _, _ = self._req(
+            "POST", "/api/v1/tables",
+            {"name": "notes",
+             "columns": [{"name": "title", "type": "text"}]})
+        if status not in (200, 201):
+            raise Crash("legit table create broken")
+
+    def close(self):
+        try:
+            self.app.stop()
+            self.app.close()
+        finally:
+            self.tmp.cleanup()
+
+    def _req(self, method, path, body=None, cookie=True):
+        conn = http.client.HTTPConnection(
+            self.app.host, self.app.port, timeout=10)
+        headers = {}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if cookie and self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf and method != "GET":
+            headers["X-CSRF-Token"] = self.csrf
+        conn.request(method, path, body=data, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        out = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        try:
+            parsed = json.loads(raw.decode())
+        except Exception:
+            parsed = None
+        return resp.status, out, parsed
+
+    def __call__(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/tables",
+             {"name": "t_typo", "columns": [
+                 {"name": "title", "type": "text"}],
+              "readrule": "public"}),
+            ("POST", "/api/v1/tables",
+             {"name": "t_huge", "columns": [
+                 {"name": "title", "type": "text"}], huge: 1}),
+            ("POST", "/api/v1/api-keys",
+             {"name": "k", "scopes": ["read"], "ttl": None}),
+            ("POST", "/api/v1/api-keys",
+             {"name": "k", "scopes": ["read"], "rate": 5}),
+            ("POST", "/api/v1/auth/users",
+             {"email": "b@example.com",
+              "password": PW, "rol": "admin",
+              "admin_password": PW}),
+            ("GET", "/api/v1/tables/notes/rows?limit=abc", None),
+            ("GET", "/api/v1/tables/notes/rows?offset=-5", None),
+            ("GET", "/api/v1/tables/notes/rows?limit="
+             "99999999999999999999", None),
+            ("GET", "/api/v1/tables/notes/rows?filter=bad", None),
+        ]
+        method, path, body = _pick(data, cases, 0)
+        status, _, payload = self._req(method, path, body)
+        if status >= 500:
+            raise Crash(f"HTTP {status} on unknown-key shape")
+        if status < 400:
+            raise Crash("absurd unknown-key/query shape accepted")
+        if len(json.dumps(payload)) > 2000:
+            raise Crash("unbounded error response")
+        return f"unknown-keys-{status}"
+
+
+def _target_table_create_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    try:
+        api.create_table(
+            "notes", [{"name": "title", "type": "text"}], admin)
+        huge = "x" * 50000
+        bad = [
+            (huge, [{"name": "t", "type": "text"}]),
+            ("t2", [{"name": f"c{i}", "type": "text"}
+                    for i in range(5000)]),
+            ("t3", [{"name": "t", "type": "text", "bogus": 1}]),
+            ("t4", [{"name": "t", "type": "text",
+                     "default": huge}]),
+            ("t5", [{"name": "t", "type": huge}]),
+            ("t6", [{"name": huge, "type": "text"}]),
+            ("t7", [{"name": "t", "type": "text",
+                     "required": "yes"}]),
+            ("t8", "not-a-list"),
+        ]
+        name, cols = _pick(data, bad, 0)
+        try:
+            api.create_table(name, cols, admin)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd table create accepted")
+        return "table-create-ok"
+    finally:
+        api.close()
+
+
+def _target_login_shapes(data: bytes) -> str:
+    from gharbase.auth import (AuthConfig, AuthError, AuthService)
+    service = AuthService(
+        ":memory:",
+        config=AuthConfig(scrypt_n=2 ** 12,
+                          allow_test_scrypt_params=True))
+    try:
+        service.create_user("a@example.com", PW)
+        ok = service.authenticate("a@example.com",
+                                  PW)
+        if not ok.get("session_token"):
+            raise Crash("legit login broken")
+        huge = "x" * 50000
+        bad = [
+            (huge + "@example.com", PW),
+            ("a@example.com", huge),
+            (123, "x"),
+            ("a@example.com", None),
+            ("a@example.com", "wrong-password"),
+        ]
+        email, password = _pick(data, bad, 0)
+        try:
+            service.authenticate(email, password)
+        except AuthError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd login accepted")
+        return "login-ok"
+    finally:
+        service.close()
+
+
+def _target_search_filter_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    member = Actor(7, "member")
+    try:
+        api.create_table(
+            "notes", [{"name": "title", "type": "text"}], admin)
+        api.set_permissions("notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        api.insert("notes", {"title": "kitab"}, member)
+        huge = "x" * 50000
+        bad = [
+            [("title", "search_hi", huge)],
+            [("title", "contains", huge)],
+            [("title", "search", huge)],
+            [(huge, "eq", "x")],
+            [("title", huge, "x")],
+        ]
+        filters = _pick(data, bad, 0)
+        try:
+            api.list_rows("notes", member, filters=filters)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd search filter accepted")
+        return "search-filter-ok"
+    finally:
+        api.close()
+
+
+def _target_jobs_list_shapes(data: bytes) -> str:
+    from gharbase.jobs import JobError, JobQueue
+    queue = JobQueue(":memory:")
+    try:
+        if queue.list_jobs(limit=10) != []:
+            raise Crash("legit jobs list broken")
+        huge = "x" * 50000
+        bad = [huge, 1.5, True, None, [1], {"limit": 1}]
+        limit = _pick(data, bad, 0)
+        for fn in (lambda: queue.list_jobs(limit=limit),
+                   lambda: queue.dead_letter(limit=limit)):
+            try:
+                fn()
+            except JobError as exc:
+                _bounded_error(exc)
+            else:
+                raise Crash("absurd jobs limit accepted")
+        return "jobs-list-ok"
+    finally:
+        queue.close()
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -10376,6 +10601,24 @@ def _build_targets(names):
         header_target = _HttpHeaderTarget()
         closers.append(header_target.close)
         targets["http_header_shapes"] = (header_target, ())
+    if "json_body_unknown_keys" in names or \
+            "pagination_query_shapes" in names:
+        unknown_target = _UnknownKeysTarget()
+        closers.append(unknown_target.close)
+        if "json_body_unknown_keys" in names:
+            targets["json_body_unknown_keys"] = (unknown_target, ())
+        if "pagination_query_shapes" in names:
+            targets["pagination_query_shapes"] = (unknown_target, ())
+    if "table_create_shapes" in names:
+        targets["table_create_shapes"] = (
+            _target_table_create_shapes, ())
+    if "login_shapes" in names:
+        targets["login_shapes"] = (_target_login_shapes, ())
+    if "search_filter_shapes" in names:
+        targets["search_filter_shapes"] = (
+            _target_search_filter_shapes, ())
+    if "jobs_list_shapes" in names:
+        targets["jobs_list_shapes"] = (_target_jobs_list_shapes, ())
     return targets, closers
 
 

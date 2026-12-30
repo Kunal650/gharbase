@@ -249,7 +249,9 @@ class TestL4ZipInnerExtensions(unittest.TestCase):
             ("report.2026.json", b'{"a": 1}'),
             ("folder/my.photo.notes.txt", b"hello"),
             ("version.1.2.txt", b"hello"),
-            ("file.backup.bak", b"hello"),
+            # Audit23 data-L1: .bak is now a refused dump/backup
+            # suffix, so the legit dotted neighbour is .backup.txt.
+            ("file.backup.txt", b"hello"),
             ("README", b"hello"),
             (".gitignore", b"hello"),
         ]))

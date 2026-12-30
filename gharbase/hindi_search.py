@@ -19,6 +19,17 @@ distinctions stay exact there, so "किला" still does not match "क़ि
   old folded form until the row is rewritten or the shadow is
   rebuilt, so café/ॐ/١٠٠ in old searchable columns may miss until
   then; exact ``contains`` is untouched either way.
+  Audit23 data-L2 added: anusvara ↔ homorganic nasal-conjunct
+  spellings meet (संगीत = सङ्गीत, अंक = अङ्क, मुंबई = मुम्बई,
+  कंप्यूटर = कम्प्यूटर, पंजाब = पञ्जाब, हिंदी = हिन्दी) by
+  folding nasal + halant before a same-varga consonant to
+  anusvara. Geminate nasals are NOT folded (अन्न, सम्मान stay
+  themselves). Same shadow-rebuild limit: rows folded before
+  this change keep the conjunct form in the shadow until
+  rewritten/rebuilt, so an anusvara query may miss an old
+  conjunct-spelled searchable row until then (a conjunct
+  query folds to anusvara and can likewise miss it); exact
+  ``contains`` is untouched either way.
 - **Hinglish transliteration lite**: common words typed in Roman
   (kitab, dukaan, mohalla, grahak) match the Devanagari form and
   vice versa. This is a fixed dictionary of common words, NOT a
@@ -143,11 +154,44 @@ def _strip_latin_diacritics(text):
     return unicodedata.normalize("NFC", "".join(out))
 
 
+# Audit23 data-L2: anusvara <-> homorganic nasal-conjunct fold.
+# The explicit spelling writes the varga nasal + halant before a
+# same-varga consonant (सङ्गीत, मुम्बई, पञ्जाब); the common
+# spelling writes anusvara (संगीत, मुंबई, पंजाब). Fold the
+# explicit form TO anusvara (the canonical side; anusvara input
+# is already canonical, and chandrabindu already folds there).
+# Only homorganic pairs fold: a non-homorganic nasal conjunct
+# (सन्मान) and a geminate nasal (अन्न, सम्मान -- following
+# consonant IS the nasal) keep their form, so distinct words
+# are not merged. Semivowel/sibilant varga neighbours count
+# (य/श palatal, र/ष retroflex, ल/स dental, व labial), so
+# सञ्शय-type spellings meet संशय too. Halant before a vowel,
+# a space or end-of-text never folds.
+_NASAL_VARGAS = (
+    ("ङ", "कखगघ"),      # velar
+    ("ञ", "चछजझयश"),    # palatal
+    ("ण", "टठडढरष"),    # retroflex (ड़/ढ़ nukta already dropped)
+    ("न", "तथदधलस"),    # dental
+    ("म", "पफबभव"),      # labial
+)
+_NASAL_CONJUNCT_RE = re.compile(
+    "(" + "|".join(
+        re.escape(nasal) + "्(?=[" + consonants + "])"
+        for nasal, consonants in _NASAL_VARGAS) + ")")
+
+
+def _fold_nasal_conjuncts(text):
+    if "्" not in text:
+        return text  # fast path: no halant, nothing can fold
+    return _NASAL_CONJUNCT_RE.sub(_ANUSVARA, text)
+
+
 def fold_text(value):
     """Fold text for forgiving comparison. None stays None (SQL NULL).
 
     Nukta removed (क़ -> क, precomposed क़ -> क), chandrabindu ->
-    anusvara, Devanagari/Arabic-Indic digits -> ASCII, ॐ -> ओम,
+    anusvara, homorganic nasal + halant -> anusvara (सङ्गीत ->
+    संगीत), Devanagari/Arabic-Indic digits -> ASCII, ॐ -> ओम,
     Latin diacritics stripped (café -> cafe), zero-width
     characters dropped, Latin lower-cased. Matras are NOT
     folded: कि != की,
@@ -181,8 +225,8 @@ def fold_text(value):
     text = unicodedata.normalize(
         "NFC", str(value).encode("utf-8", errors="ignore")
         .decode("utf-8"))
-    return _strip_latin_diacritics(
-        text.translate(_FOLD_TABLE).lower())
+    return _fold_nasal_conjuncts(_strip_latin_diacritics(
+        text.translate(_FOLD_TABLE).lower()))
 
 
 # Hand-written common-word groups: Devanagari + Hinglish + the English

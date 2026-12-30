@@ -89,6 +89,8 @@ var STRINGS = {
     "backup_making": "Backup बन रहा है…", "download": "Download",
     "loading": "लोड हो रहा है…", "saved": "सहेज लिया गया।", "deleted": "मिटा दिया गया।",
     "uploaded": "फ़ाइल upload हो गई।", "backup_done": "Backup बन गया।",
+    "backup_skipped_warn": "Backup बन गया, लेकिन {n} फ़ाइलें छूट गईं (backup के समय बदल गईं या साधारण फ़ाइल नहीं थीं): {names}। ये backup पूरा नहीं है — फिर से backup बनाओ।",
+    "csv_preview_stale": "Mapping/mode बदल गया है — import से पहले फिर से जाँच करो।",
     "enc_backup_title": "Password वाला encrypted backup",
     "enc_backup_note": "ये backup password से बंद होगा। Password खो गया तो backup हमेशा के लिए गया — कोई recovery नहीं है। Password कहीं सुरक्षित लिखकर रखो।",
     "enc_backup_password": "Backup password (कम से कम 12 अक्षर)",
@@ -543,6 +545,8 @@ var STRINGS = {
     "backup_making": "Backup ban raha hai…", "download": "Download",
     "loading": "Load ho raha hai…", "saved": "Save ho gaya.", "deleted": "Mita diya gaya.",
     "uploaded": "File upload ho gayi.", "backup_done": "Backup ban gaya.",
+    "backup_skipped_warn": "Backup ban gaya, lekin {n} files chhoot gayin (backup ke samay badal gayin ya normal file nahi thin): {names}. Ye backup pura nahi hai — phir se backup banao.",
+    "csv_preview_stale": "Mapping/mode badal gaya hai — import se pehle phir se jaanch karo.",
     "enc_backup_title": "Password wala encrypted backup",
     "enc_backup_note": "Ye backup password se band hoga. Password kho gaya to backup hamesha ke liye gaya — koi recovery nahi hai. Password kahin surakshit likhkar rakho.",
     "enc_backup_password": "Backup password (kam se kam 12 akshar)",
@@ -997,6 +1001,8 @@ var STRINGS = {
     "backup_making": "Creating backup…", "download": "Download",
     "loading": "Loading…", "saved": "Saved.", "deleted": "Deleted.",
     "uploaded": "File uploaded.", "backup_done": "Backup created.",
+    "backup_skipped_warn": "Backup created, but {n} file(s) were skipped (changed during backup or not regular files): {names}. This backup is incomplete — create it again.",
+    "csv_preview_stale": "Mapping/mode changed — re-check before importing.",
     "enc_backup_title": "Password-encrypted backup",
     "enc_backup_note": "This backup will be locked with a password. A lost password means a lost backup — there is no recovery. Write the password down somewhere safe.",
     "enc_backup_password": "Backup password (at least 12 characters)",
@@ -1408,6 +1414,28 @@ function flash(key) { flashText(t(key)); }
 function flashText(text) {
   var box = el("flash"); box.hidden = false; box.textContent = text;
   el("error-box").hidden = true; state.keepFlash = true;
+}
+/* Audit23 auth L2: a backup that skipped files must not read as
+   plain success. Names come from the server (bounded there);
+   rendered via textContent/flashText only. Returns "" when
+   nothing was skipped. */
+function backupSkippedWarning(data) {
+  if (!data) return "";
+  var changed = Array.isArray(data.skipped_changed_during_backup)
+    ? data.skipped_changed_during_backup : [];
+  var nonRegular = Array.isArray(data.skipped_non_regular)
+    ? data.skipped_non_regular : [];
+  var n = (Number(data.skipped_changed_count) || changed.length) +
+    (Number(data.skipped_non_regular_count) || nonRegular.length);
+  if (!n) return "";
+  var names = changed.concat(nonRegular).slice(0, 20).join(", ");
+  return t("backup_skipped_warn").replace("{n}", n)
+    .replace("{names}", names);
+}
+function flashBackupDone(data, doneKey) {
+  var warn = backupSkippedWarning(data);
+  if (warn) flashText(warn); else flash(doneKey);
+  return warn;
 }
 function showError(message) {
   var box = el("error-box"); box.hidden = false; box.textContent = message;
@@ -2822,7 +2850,10 @@ el("start-create-btn").addEventListener("click", function () {
 });
 el("start-backup-btn").addEventListener("click", function () {
   busy(el("start-backup-btn"), api("POST", "/api/v1/backup", {}))
-    .then(function () { flash("backup_done"); loadStart(); })
+    .then(function (data) {
+      flashBackupDone(data && (data.backup || data), "backup_done");
+      loadStart();
+    })
     .catch(function (e) { handleErr(e, true); });
 });
 el("start-done-btn").addEventListener("click", function () {
@@ -3565,6 +3596,12 @@ function csvMappingFromUi() {
   }
   return mapping;
 }
+function csvDropStalePreview() {
+  if (!state.csvPreview) return;
+  state.csvPreview = null;
+  el("csv-summary").textContent = t("csv_preview_stale");
+  el("csv-import-btn").disabled = true;
+}
 function renderCsvPreview(plan) {
   state.csvPreview = plan;
   el("csv-summary").textContent = t("csv_summary")
@@ -3591,6 +3628,7 @@ function renderCsvPreview(plan) {
       select.appendChild(opt);
     });
     select.value = (plan.mapping && plan.mapping[header]) || "";
+    select.addEventListener("change", csvDropStalePreview);
     wrap.appendChild(select);
   });
   el("csv-mapping-wrap").hidden = !(plan.headers || []).length;
@@ -3626,8 +3664,10 @@ function csvPreview(mapping) {
   return api("POST", "/api/v1/tables/" + encodeURIComponent(table.name) +
     "/import/preview", payload).then(function (data) {
     renderCsvPreview(data.import || data);
+    el("csv-import-btn").disabled = false;
   });
 }
+el("csv-mode").addEventListener("change", csvDropStalePreview);
 el("csv-preview-btn").addEventListener("click", function () {
   var input = el("csv-file");
   if (!input.files || !input.files.length) {
@@ -4496,9 +4536,11 @@ el("restore-btn").addEventListener("click", function () {
 });
 el("backup-create-btn").addEventListener("click", function () {
   el("backup-status").textContent = t("backup_making");
-  busy(el("backup-create-btn"), api("POST", "/api/v1/backup", {})).then(function () {
-    el("backup-status").textContent = "";
-    flash("backup_done"); return loadBackups();
+  busy(el("backup-create-btn"), api("POST", "/api/v1/backup", {})).then(function (data) {
+    var warn = flashBackupDone(data && (data.backup || data),
+                               "backup_done");
+    el("backup-status").textContent = warn;
+    return loadBackups();
   }).catch(function (e) {
     el("backup-status").textContent = ""; handleErr(e, true);
   });
@@ -4776,11 +4818,13 @@ el("enc-backup-create-btn").addEventListener("click", function () {
   el("enc-backup-status").textContent = t("backup_making");
   busy(el("enc-backup-create-btn"),
        api("POST", "/api/v1/backup/encrypted", { password: password }))
-    .then(function () {
+    .then(function (data) {
       el("enc-backup-password").value = "";
       el("enc-backup-password2").value = "";
-      el("enc-backup-status").textContent = "";
-      flash("enc_backup_done"); return loadBackups();
+      var warn = flashBackupDone(data && (data.backup || data),
+                                 "enc_backup_done");
+      el("enc-backup-status").textContent = warn;
+      return loadBackups();
     }).catch(function (e) {
       el("enc-backup-password").value = "";
       el("enc-backup-password2").value = "";
@@ -5620,6 +5664,16 @@ el("webhook-form").addEventListener("submit", function (event) {
    and asks the admin password again). No new server surface, no
    permission widening; changing task/table/file drops the preview
    so an import can never ride on a stale dry-run. */
+/* Audit23 auth L4: mapping/mode are what the dry-run judged;
+   changing either drops the preview (import disabled) until
+   re-preview, while keeping file+mapping UI so re-check works. */
+function wizDropStalePreview() {
+  if (!state.wizPreview) return;
+  state.wizPreview = null;
+  el("data-summary").textContent = t("csv_preview_stale");
+  el("data-import-btn").disabled = true;
+  wizStepState();
+}
 function wizResetPreview() {
   state.wizFileId = null; state.wizPreview = null;
   el("data-summary").textContent = "";
@@ -5724,6 +5778,7 @@ el("data-table").addEventListener("change", function () {
 el("data-csv-file").addEventListener("change", function () {
   wizResetPreview(); renderWizard();
 });
+el("data-mode").addEventListener("change", wizDropStalePreview);
 function wizMappingFromUi() {
   var mapping = {};
   var selects = el("data-mapping-rows").querySelectorAll("[data-header]");
@@ -5759,6 +5814,7 @@ function renderWizPreview(plan) {
       select.appendChild(opt);
     });
     select.value = (plan.mapping && plan.mapping[header]) || "";
+    select.addEventListener("change", wizDropStalePreview);
     wrap.appendChild(select);
   });
   el("data-mapping-wrap").hidden = !(plan.headers || []).length;
@@ -5865,9 +5921,11 @@ el("data-export-btn").addEventListener("click", function () {
 el("data-backup-create-btn").addEventListener("click", function () {
   el("data-backup-status").textContent = t("backup_making");
   busy(el("data-backup-create-btn"), api("POST", "/api/v1/backup", {}))
-    .then(function () {
-      el("data-backup-status").textContent = "";
-      flash("backup_done"); loadWizard();
+    .then(function (data) {
+      var warn = flashBackupDone(data && (data.backup || data),
+                                 "backup_done");
+      el("data-backup-status").textContent = warn;
+      loadWizard();
     }).catch(function (e) {
       el("data-backup-status").textContent = ""; handleErr(e, true);
     });

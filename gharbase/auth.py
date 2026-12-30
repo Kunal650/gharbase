@@ -3200,6 +3200,17 @@ class AuthService:
                 (user_id, hash_recovery_code(code), now))
         return codes
 
+    def _mfa_attempts_next(self, raw) -> int:
+        """Audit23 auth L1: next wrong-code counter, poison-safe.
+
+        A non-int/bool/negative stored counter (restored/hand-edited
+        DB) counts as a full budget -- like the Audit21 L7(a) gate
+        -- so the wrong code burns/locks instead of raising a raw
+        TypeError inside the caller's BEGIN IMMEDIATE."""
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+            raw = self.config.mfa_max_attempts
+        return min(raw, self.config.mfa_max_attempts) + 1
+
     def confirm_mfa_enrolment(self, user_id: int, code: object,
                               keep_session_token: Optional[str] = None,
                               password: Optional[str] = None,
@@ -3247,71 +3258,80 @@ class AuthService:
                 if self._conn.in_transaction:
                     self._conn.rollback()
                 raise
-            now = self._now()
-            row = self._purge_expired_pending_locked(user_id, now)
-            if row is None or row["status"] != "pending":
-                self._conn.commit()
-                raise MfaNotEnabled(
-                    "Koi pending MFA enrolment nahi hai. Pehle "
-                    "enrolment shuru karo.")
+            # Audit23 auth L1: any failure shape after BEGIN
+            # IMMEDIATE rolls back -- a leaked transaction broke
+            # every later auth act on this instance. Paths that
+            # commit before raising leave in_transaction False.
             try:
-                secret = decode_secret_b32(row["secret_b32"])
-            except ValueError:
-                secret = None
-            counter = (match_totp_counter(secret, code, now)
-                       if secret is not None else None)
-            # Audit9 L5: refuse a future-window counter at enrolment
-            # confirm too (Audit7 L5 did login). Accepting it stored
-            # it as last_counter and burned the legitimate code in
-            # its own period (self-DoS for a fast-clock phone). The
-            # refusal counts as a wrong attempt like login, but the
-            # code itself stays usable when its period arrives.
-            if counter is not None and counter > int(now // 30):
-                counter = None
-            if counter is None:
-                attempts = row["attempts"] + 1
-                if attempts >= self.config.mfa_max_attempts:
-                    self._conn.execute(
-                        "DELETE FROM mfa_totp WHERE user_id = ?"
-                        " AND status = 'pending'", (user_id,))
-                else:
-                    self._conn.execute(
-                        "UPDATE mfa_totp SET attempts = ?"
-                        " WHERE user_id = ?", (attempts, user_id))
-                self._conn.commit()
-                raise InvalidMfaCode()
-            self._conn.execute(
-                "UPDATE mfa_totp SET status = 'active',"
-                " confirmed_at = ?, last_counter = ?, attempts = 0,"
-                " attempts_locked_until = 0"
-                " WHERE user_id = ?", (now, counter, user_id))
-            codes = self._mint_recovery_codes_locked(user_id, now)
-            # Audit18 auth L2: rotate the kept session (see docstring).
-            new_token = self._evict_and_rotate_locked(
-                user_id, keep_session_token, now, snapshot["role"],
-                ip=ip, user_agent=user_agent)
-            self._conn.execute(
-                "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
-            try:
-                # Audit20 auth M2: keys die in this transaction; a
-                # hook failure rolls the whole confirm back.
-                self._revoke_api_keys_locked(
-                    user_id, key_eviction_hook, now)
-                self._conn.commit()
+                now = self._now()
+                row = self._purge_expired_pending_locked(user_id, now)
+                if row is None or row["status"] != "pending":
+                    self._conn.commit()
+                    raise MfaNotEnabled(
+                        "Koi pending MFA enrolment nahi hai. Pehle "
+                        "enrolment shuru karo.")
+                try:
+                    secret = decode_secret_b32(row["secret_b32"])
+                except ValueError:
+                    secret = None
+                counter = (match_totp_counter(secret, code, now)
+                           if secret is not None else None)
+                # Audit9 L5: refuse a future-window counter at enrolment
+                # confirm too (Audit7 L5 did login). Accepting it stored
+                # it as last_counter and burned the legitimate code in
+                # its own period (self-DoS for a fast-clock phone). The
+                # refusal counts as a wrong attempt like login, but the
+                # code itself stays usable when its period arrives.
+                if counter is not None and counter > int(now // 30):
+                    counter = None
+                if counter is None:
+                    attempts = self._mfa_attempts_next(row["attempts"])  # Audit23 L1
+                    if attempts >= self.config.mfa_max_attempts:
+                        self._conn.execute(
+                            "DELETE FROM mfa_totp WHERE user_id = ?"
+                            " AND status = 'pending'", (user_id,))
+                    else:
+                        self._conn.execute(
+                            "UPDATE mfa_totp SET attempts = ?"
+                            " WHERE user_id = ?", (attempts, user_id))
+                    self._conn.commit()
+                    raise InvalidMfaCode()
+                self._conn.execute(
+                    "UPDATE mfa_totp SET status = 'active',"
+                    " confirmed_at = ?, last_counter = ?, attempts = 0,"
+                    " attempts_locked_until = 0"
+                    " WHERE user_id = ?", (now, counter, user_id))
+                codes = self._mint_recovery_codes_locked(user_id, now)
+                # Audit18 auth L2: rotate the kept session (see docstring).
+                new_token = self._evict_and_rotate_locked(
+                    user_id, keep_session_token, now, snapshot["role"],
+                    ip=ip, user_agent=user_agent)
+                self._conn.execute(
+                    "DELETE FROM mfa_challenges WHERE user_id = ?", (user_id,))
+                try:
+                    # Audit20 auth M2: keys die in this transaction; a
+                    # hook failure rolls the whole confirm back.
+                    self._revoke_api_keys_locked(
+                        user_id, key_eviction_hook, now)
+                    self._conn.commit()
+                except BaseException:
+                    if self._conn.in_transaction:
+                        self._conn.rollback()
+                    raise
+                return {
+                    "enabled": True,
+                    "recovery_codes": codes,
+                    "session_token": new_token,
+                    "warning_hinglish": (
+                        "Recovery codes sirf ek baar dikh rahe hain. "
+                        "Kagaz par likhkar surakshit jagah rakho -- phone "
+                        "kho jaye to yahi login ka raasta hai. Har code "
+                        "sirf ek baar chalta hai."),
+                }
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.rollback()
                 raise
-            return {
-                "enabled": True,
-                "recovery_codes": codes,
-                "session_token": new_token,
-                "warning_hinglish": (
-                    "Recovery codes sirf ek baar dikh rahe hain. "
-                    "Kagaz par likhkar surakshit jagah rakho -- phone "
-                    "kho jaye to yahi login ka raasta hai. Har code "
-                    "sirf ek baar chalta hai."),
-            }
 
     def _mfa_code_gate_locked(self, user_id: int, code: object,
                               now: float, *, commit: bool = True) -> str:
@@ -3691,100 +3711,108 @@ class AuthService:
             # guesses count against the account across challenges
             # and IPs, not just against one challenge.
             self._begin_immediate()
-            now = self._now()
-            row = self._conn.execute(
-                "SELECT c.*, u.email AS email, u.role AS role,"
-                " u.is_active AS is_active, u.created_at AS u_created"
-                " FROM mfa_challenges c JOIN users u ON u.id = c.user_id"
-                " WHERE c.token_hash = ?", (token_hash,)).fetchone()
-            if row is None or row["expires_at"] <= now \
-                    or not row["is_active"]:
-                if row is not None:
-                    self._conn.execute(
-                        "DELETE FROM mfa_challenges WHERE token_hash = ?",
-                        (token_hash,))
-                    self._conn.commit()
-                else:
-                    self._conn.rollback()
-                raise InvalidMfaCode()
-            if require_same_ip:
-                # Audit6 L11: compare canonical forms, so a
-                # challenge minted via ::ffff:a.b.c.d completes
-                # from a.b.c.d (same client, other spelling).
-                minted_ip = canonical_ip(row["ip"] or "")
-                given_ip = canonical_ip(ip or "")[:64]
-                concrete = ("", "unknown")
-                if minted_ip not in concrete \
-                        and given_ip not in concrete \
-                        and minted_ip != given_ip:
-                    self._conn.rollback()
-                    raise InvalidMfaCode()
-            user_id = row["user_id"]
+            # Audit23 auth L1: rollback on any failure shape
+            # (poisoned challenge row included); commit-then-
+            # raise paths leave in_transaction False.
             try:
-                method = self._mfa_code_gate_locked(
-                    user_id, code, now, commit=False)
-            except InvalidMfaCode as err:
-                if getattr(err, "mfa_locked", False):
-                    # Account lockout (Audit5 M2): refuse without
-                    # burning the challenge or counting a guess --
-                    # no code was checked. Password login still
-                    # reaches step 2; only MFA guesses are locked.
+                now = self._now()
+                row = self._conn.execute(
+                    "SELECT c.*, u.email AS email, u.role AS role,"
+                    " u.is_active AS is_active, u.created_at AS u_created"
+                    " FROM mfa_challenges c JOIN users u ON u.id = c.user_id"
+                    " WHERE c.token_hash = ?", (token_hash,)).fetchone()
+                if row is None or row["expires_at"] <= now \
+                        or not row["is_active"]:
+                    if row is not None:
+                        self._conn.execute(
+                            "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                            (token_hash,))
+                        self._conn.commit()
+                    else:
+                        self._conn.rollback()
+                    raise InvalidMfaCode()
+                if require_same_ip:
+                    # Audit6 L11: compare canonical forms, so a
+                    # challenge minted via ::ffff:a.b.c.d completes
+                    # from a.b.c.d (same client, other spelling).
+                    minted_ip = canonical_ip(row["ip"] or "")
+                    given_ip = canonical_ip(ip or "")[:64]
+                    concrete = ("", "unknown")
+                    if minted_ip not in concrete \
+                            and given_ip not in concrete \
+                            and minted_ip != given_ip:
+                        self._conn.rollback()
+                        raise InvalidMfaCode()
+                user_id = row["user_id"]
+                try:
+                    method = self._mfa_code_gate_locked(
+                        user_id, code, now, commit=False)
+                except InvalidMfaCode as err:
+                    if getattr(err, "mfa_locked", False):
+                        # Account lockout (Audit5 M2): refuse without
+                        # burning the challenge or counting a guess --
+                        # no code was checked. Password login still
+                        # reaches step 2; only MFA guesses are locked.
+                        self._conn.rollback()
+                        raise
+                    # Wrong code: the gate already counted it against
+                    # the account; count it against the challenge too
+                    # and burn the challenge at its cap. One commit
+                    # persists both counters atomically.
+                    attempts = self._mfa_attempts_next(row["attempts"])  # Audit23 L1
+                    if attempts >= self.config.mfa_max_attempts:
+                        self._conn.execute(
+                            "DELETE FROM mfa_challenges WHERE token_hash = ?",
+                            (token_hash,))
+                    else:
+                        self._conn.execute(
+                            "UPDATE mfa_challenges SET attempts = ?"
+                            " WHERE token_hash = ?", (attempts, token_hash))
+                    self._conn.commit()
+                    raise
+                except BaseException:
                     self._conn.rollback()
                     raise
-                # Wrong code: the gate already counted it against
-                # the account; count it against the challenge too
-                # and burn the challenge at its cap. One commit
-                # persists both counters atomically.
-                attempts = row["attempts"] + 1
-                if attempts >= self.config.mfa_max_attempts:
+                # Audit9 L4: consume the challenge AND mint the session
+                # in this one BEGIN IMMEDIATE transaction. Previously the
+                # challenge deletion committed first and create_session()
+                # ran after, so a password change / MFA reset /
+                # deactivation landing in that window (another instance
+                # or process) evicted sessions and challenges, yet the
+                # in-flight completion still minted a fresh session that
+                # survived the eviction. Now the eviction either commits
+                # first (challenge row gone / user inactive above) or
+                # blocks on the write lock and then revokes this session
+                # with all the others.
+                try:
                     self._conn.execute(
                         "DELETE FROM mfa_challenges WHERE token_hash = ?",
                         (token_hash,))
-                else:
-                    self._conn.execute(
-                        "UPDATE mfa_challenges SET attempts = ?"
-                        " WHERE token_hash = ?", (attempts, token_hash))
+                    token = self._insert_session_locked(
+                        user_id, ip=canonical_ip(ip or "unknown")[:64],
+                        user_agent=user_agent)
+                except InvalidCredentials:
+                    self._conn.rollback()
+                    raise InvalidMfaCode() from None
+                except BaseException:
+                    self._conn.rollback()
+                    raise
                 self._conn.commit()
-                raise
+                ttl = (self.config.admin_session_ttl_seconds
+                       if row["role"] == "admin"
+                       else self.config.session_ttl_seconds)
+                return {
+                    "session_token": token,
+                    "user": {"id": user_id, "email": row["email"],
+                             "role": row["role"], "is_active": True,
+                             "created_at": row["u_created"]},
+                    "expires_at": now + ttl,
+                    "mfa_method": method,
+                }
             except BaseException:
-                self._conn.rollback()
+                if self._conn.in_transaction:
+                    self._conn.rollback()
                 raise
-            # Audit9 L4: consume the challenge AND mint the session
-            # in this one BEGIN IMMEDIATE transaction. Previously the
-            # challenge deletion committed first and create_session()
-            # ran after, so a password change / MFA reset /
-            # deactivation landing in that window (another instance
-            # or process) evicted sessions and challenges, yet the
-            # in-flight completion still minted a fresh session that
-            # survived the eviction. Now the eviction either commits
-            # first (challenge row gone / user inactive above) or
-            # blocks on the write lock and then revokes this session
-            # with all the others.
-            try:
-                self._conn.execute(
-                    "DELETE FROM mfa_challenges WHERE token_hash = ?",
-                    (token_hash,))
-                token = self._insert_session_locked(
-                    user_id, ip=canonical_ip(ip or "unknown")[:64],
-                    user_agent=user_agent)
-            except InvalidCredentials:
-                self._conn.rollback()
-                raise InvalidMfaCode() from None
-            except BaseException:
-                self._conn.rollback()
-                raise
-            self._conn.commit()
-            ttl = (self.config.admin_session_ttl_seconds
-                   if row["role"] == "admin"
-                   else self.config.session_ttl_seconds)
-            return {
-                "session_token": token,
-                "user": {"id": user_id, "email": row["email"],
-                         "role": row["role"], "is_active": True,
-                         "created_at": row["u_created"]},
-                "expires_at": now + ttl,
-                "mfa_method": method,
-            }
 
     # -- login -----------------------------------------------------------------
 

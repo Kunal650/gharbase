@@ -1146,15 +1146,54 @@ _DANGEROUS_INNER_EXTENSIONS = {
     # pack (.themepack, can point at remote resources).
     ".vsix", ".whl", ".gem", ".nupkg", ".egg", ".snap",
     ".flatpak", ".msixbundle", ".ovpn", ".pfx", ".themepack",
+    # Audit23 data-L1: the next set -- a Windows program-
+    # information launcher (.pif), systemd units a downstream
+    # host could install and run (.service/.timer/.socket/
+    # .mount/.path, ExecStart), credential stores in the
+    # refused .p12/.pfx class (.jks/.keystore/.kdbx), a VM
+    # descriptor (.ovf; .ova landed with Audit19), database
+    # dumps/backups (.sql/.dump/.bak -- a shared archive is
+    # not the place for a dump, and .bak also catches the
+    # renamed-secret shape x.pem.bak) and env files by
+    # suffix (.env, so prod.env / .env.local refuse like the
+    # exact .env basename below; every dotted suffix is
+    # judged, so x.env.txt refuses too).
+    ".pif", ".service", ".timer", ".socket", ".mount", ".path",
+    ".jks", ".keystore", ".kdbx", ".ovf", ".sql", ".dump",
+    ".bak", ".env",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
 # config, IIS web.config (also caught by .config above) and
 # .env (secret-bearing app config; a benign .env in a shared
 # archive is refused rather than stored-and-extracted).
+# Audit23 data-L1 adds credentials.json (secret carrier by
+# exact basename; suffixed spellings are judged in
+# _is_dangerous_inner_name below).
 _DANGEROUS_INNER_NAMES = {
     ".htaccess", ".env", ".user.ini", "web.config",
+    "credentials.json",
 }
+
+
+def _is_dangerous_inner_name(basename_lower: str) -> bool:
+    """Audit23 data-L1: secret-carrier basenames judged by
+    shape, not only exact name. ``id_rsa`` and its renamed
+    spellings (``id_rsa.txt``, ``id_rsa_old``, ``id_rsa-2``)
+    refuse like the private-key extensions.
+    ``credentials.json`` with any further suffix
+    (``credentials.json.txt``) refuses too. The ``id_rsa``
+    rule is a plain prefix (``id_rsa2`` / ``id_rsa_notes.txt``
+    refuse fail-closed); a name merely containing it later
+    (``my_id_rsa.txt``, ``mycredentials.json``) is ordinary.
+    Note ``id_rsa.pub`` was already refused before this fix
+    (the ``.pub`` segment is a dangerous extension, Audit13)
+    and stays refused -- no new exception is carved out."""
+    if basename_lower in _DANGEROUS_INNER_NAMES:
+        return True
+    if basename_lower.startswith("id_rsa"):
+        return True
+    return basename_lower.startswith("credentials.json.")
 
 # Active-content signatures that must never pass as a text file, however
 # the file was renamed. Checked case-insensitively over the whole text.
@@ -7267,7 +7306,7 @@ class UploadJail:
                     # (notes.v2.txt, data.backup.csv) stay
                     # allowed; archive.tar.gz was already refused
                     # on its last suffix and still is.
-                    if basename.lower() in _DANGEROUS_INNER_NAMES \
+                    if _is_dangerous_inner_name(basename.lower()) \
                             or any(
                                 "." + segment in
                                 _DANGEROUS_INNER_EXTENSIONS

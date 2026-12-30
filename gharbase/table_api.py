@@ -411,6 +411,18 @@ _ISO_DATETIME_RE = re.compile(
     r"(?:Z|[+-]\d{2}:\d{2})?)?$")
 _SURROGATE_RE = re.compile("[\ud800-\udfff]")
 ANONYMOUS_OWNER = "__anonymous__"
+# Audit23 data-L3: hidden-column bytes are charged to this
+# reserved contributor, never to the inserting member. A hidden
+# column is admin-defined and its default lands in every row;
+# charging the inserter both burned member quota for data the
+# member cannot see/change and made the member-visible usage
+# delta a length oracle for the hidden default. The sentinel
+# still counts toward the per-table byte cap and admin table
+# totals (disk stays bounded/accounted), but no actor can be
+# it: canonical_owner_id rejects underscore-start ids, exactly
+# like ANONYMOUS_OWNER, so no member's own usage ever includes
+# it and the delta reveals nothing.
+HIDDEN_CHARGE_OWNER = "__hidden__"
 # Reader pool cap (Task 139): each WAL reader holds ~2 fds (db + wal/shm)
 # plus a page cache, so the pool -- not the number of client threads --
 # bounds both. Reads beyond the cap queue for a free reader instead of
@@ -2030,6 +2042,15 @@ class TableAPI:
                 + sum(self._value_bytes(col, values.get(col.name))
                       for col in meta["columns"]))
 
+    def _hidden_bytes(self, meta: dict, values: dict) -> int:
+        """Audit23 data-L3: accounted bytes of the hidden
+        columns alone -- the slice charged to
+        HIDDEN_CHARGE_OWNER instead of the inserter. Row
+        overhead / owner-index entries stay with the inserter
+        (schema-shaped, not default-length-shaped)."""
+        return sum(self._value_bytes(col, values.get(col.name))
+                   for col in meta["columns"] if col.hidden)
+
     def _init_usage(self) -> None:
         """Rebuild gb_usage from physical rows on open.
 
@@ -2094,14 +2115,54 @@ class TableAPI:
                     charges: list[tuple] = []
                     for row in self._conn.execute(
                             f'SELECT * FROM {_quote(name)}'):
+                        values = {c.name: row[c.name]
+                                  for c in meta["columns"]}
                         row_bytes = self._row_bytes(
-                            meta, {c.name: row[c.name]
-                                   for c in meta["columns"]},
-                            row["owner_id"])
+                            meta, values, row["owner_id"])
                         split = existing.get((name, row["id"]))
                         if not split or sum(
                                 v[0] for v in split.values()) != row_bytes:
                             split = {row["owner_id"]: (row_bytes, 0)}
+                        # Audit23 data-L3: re-split existing rows
+                        # too -- a pre-fix split charged the
+                        # inserter for the hidden default, and
+                        # keeping it would keep the quota burn +
+                        # length oracle alive after upgrade. The
+                        # hidden slice moves to the sentinel;
+                        # the excess comes off the row owner
+                        # first (the inserter who originally
+                        # paid it), then most-recent growers.
+                        hidden = self._hidden_bytes(meta, values)
+                        if hidden and row["owner_id"] != \
+                                HIDDEN_CHARGE_OWNER:
+                            split = dict(split)
+                            old = split.pop(HIDDEN_CHARGE_OWNER, None)
+                            target = row_bytes - hidden
+                            excess = sum(v[0] for v in
+                                         split.values()) - target
+                            if excess > 0:
+                                order = sorted(
+                                    split,
+                                    key=lambda w: (
+                                        w != row["owner_id"],
+                                        -split[w][1], w))
+                                for who in order:
+                                    if excess <= 0:
+                                        break
+                                    size, seq = split[who]
+                                    take = min(size, excess)
+                                    excess -= take
+                                    if size - take:
+                                        split[who] = (size - take, seq)
+                                    else:
+                                        del split[who]
+                            elif excess < 0:
+                                size, seq = split.get(
+                                    row["owner_id"], (0, 0))
+                                split[row["owner_id"]] = (
+                                    size - excess, seq)
+                            split[HIDDEN_CHARGE_OWNER] = (
+                                hidden, old[1] if old else 0)
                         totals.setdefault(row["owner_id"], [0, 0])[0] += 1
                         for who, (size, seq) in split.items():
                             # Audit10 data-L2: usage also carries
@@ -2144,11 +2205,19 @@ class TableAPI:
     def _credit_charge(self, table: str, row_id: int, amount: int,
                        prefer: Sequence[str]) -> list[tuple[str, int]]:
         """Credit ``amount`` bytes back to a row's contributors,
-        most recent grower first. Returns [(contributor, credited)]."""
-        rows = self._conn.execute(
+        most recent grower first. Returns [(contributor, credited)].
+
+        Audit23 data-L3: the hidden-charge sentinel is never
+        credited here -- this path is a visible-column shrink
+        (hidden columns are not writable), so crediting the
+        sentinel would leave the member charged for visible
+        bytes that no longer exist and erode the hidden slice.
+        The sentinel is credited only on row delete."""
+        rows = [r for r in self._conn.execute(
             'SELECT "contributor", "bytes", "seq" FROM "gb_charge" '
             'WHERE "table_name" = ? AND "row_id" = ?',
             (table, row_id)).fetchall()
+            if r[0] != HIDDEN_CHARGE_OWNER]
         # Audit8 data-M7: credit the most recent grower first --
         # shrinking undoes the latest growth, it must not free the
         # row owner while the grower stays charged. ``prefer`` only
@@ -2178,11 +2247,20 @@ class TableAPI:
         return owner_rows, owner_bytes, table_rows, table_bytes
 
     def _check_quota(self, owner: str, table: str, add_rows: int,
-                     add_bytes: int) -> None:
+                     add_bytes: int,
+                     table_add_bytes: Optional[int] = None) -> None:
         """Refuse growth past any cap. Shrinking/neutral writes and
         writes that stay within every cap always pass, so a table
-        already over a (lowered) cap can still be cleaned up."""
-        if add_rows <= 0 and add_bytes <= 0:
+        already over a (lowered) cap can still be cleaned up.
+
+        Audit23 data-L3: ``table_add_bytes`` defaults to
+        ``add_bytes``; inserts pass a larger table figure that
+        includes the hidden-column slice, so hidden bytes count
+        toward the per-table cap without counting toward (or
+        leaking through) the inserter's per-owner quota/error."""
+        if table_add_bytes is None:
+            table_add_bytes = add_bytes
+        if add_rows <= 0 and add_bytes <= 0 and table_add_bytes <= 0:
             return
         o_rows, o_bytes, t_rows, t_bytes = self._usage_totals(owner, table)
         checks = (
@@ -2202,7 +2280,7 @@ class TableAPI:
             (self.max_table_rows, t_rows + add_rows,
              "per-table row quota reached "
              f"(max {self.max_table_rows}); admin se bolo"),
-            (self.max_table_bytes, t_bytes + add_bytes,
+            (self.max_table_bytes, t_bytes + table_add_bytes,
              "per-table data quota reached "
              f"(max {self.max_table_bytes} bytes); admin se bolo"),
         )
@@ -2610,9 +2688,20 @@ class TableAPI:
             now = _now_iso()
             owner = ANONYMOUS_OWNER if actor.is_anonymous else actor.user_id
             row_bytes = self._row_bytes(meta, values, owner)
-            # Audit10 data-L2: the new gb_charge row itself.
-            usage_bytes = row_bytes + self._contributor_charge_bytes(owner)
-            self._check_quota(owner, name, 1, usage_bytes)  # Audit6 M2
+            # Audit23 data-L3: hidden slice to the sentinel,
+            # visible slice (+ overhead) to the inserter. Each
+            # new gb_charge row also pays its fixed charge
+            # (Audit10 data-L2) to its own contributor.
+            hidden_bytes = self._hidden_bytes(meta, values)
+            visible_bytes = row_bytes - hidden_bytes
+            usage_bytes = (visible_bytes
+                           + self._contributor_charge_bytes(owner))
+            hidden_usage = (hidden_bytes
+                            + self._contributor_charge_bytes(
+                                HIDDEN_CHARGE_OWNER)
+                            if hidden_bytes else 0)
+            self._check_quota(owner, name, 1, usage_bytes,
+                              usage_bytes + hidden_usage)
             names = ["owner_id"] + list(values) + ["created_at", "updated_at"]
             params = [owner] + list(values.values()) + [now, now]
             sql = (f"INSERT INTO {_quote(name)} "
@@ -2623,7 +2712,13 @@ class TableAPI:
                     cur = self._conn.execute(sql, params)
                     self._apply_usage(owner, name, 1, usage_bytes)
                     self._record_charge(name, cur.lastrowid, owner,
-                                        row_bytes)
+                                        visible_bytes)
+                    if hidden_bytes:
+                        self._apply_usage(HIDDEN_CHARGE_OWNER, name,
+                                          0, hidden_usage)
+                        self._record_charge(name, cur.lastrowid,
+                                            HIDDEN_CHARGE_OWNER,
+                                            hidden_bytes)
             except sqlite3.IntegrityError:
                 raise ConflictError("a unique column value already exists") from None
             # Read-your-write on the writer connection, still under the
@@ -2685,18 +2780,24 @@ class TableAPI:
             try:
                 with self._conn:  # one transaction for the batch
                     chunk: list[dict] = []
-                    chunk_bytes: list[int] = []
+                    chunk_bytes: list[tuple[int, int]] = []
                     chunk_total = 0
+                    # Audit23 data-L3: hidden slice usage (to the
+                    # sentinel) tracked apart from the inserter's
+                    # chunk_total; both count at flush quota.
+                    chunk_hidden_total = 0
                     done_rows = 0
                     done_bytes = 0
 
                     def flush() -> None:
                         nonlocal done_rows, done_bytes, chunk_total
+                        nonlocal chunk_hidden_total
                         if not chunk:
                             return
                         # Usage already includes flushed chunks.
                         self._check_quota(
-                            owner, name, len(chunk), chunk_total)
+                            owner, name, len(chunk), chunk_total,
+                            chunk_total + chunk_hidden_total)
                         for values in chunk:
                             now = _now_iso()
                             names = (["owner_id"] + list(values)
@@ -2711,9 +2812,18 @@ class TableAPI:
                             ids.append(cur.lastrowid)
                         self._apply_usage(owner, name, len(chunk),
                                           chunk_total)
-                        for row_id, size in zip(
+                        if chunk_hidden_total:
+                            self._apply_usage(
+                                HIDDEN_CHARGE_OWNER, name, 0,
+                                chunk_hidden_total)
+                        for row_id, (visible, hidden) in zip(
                                 ids[-len(chunk):], chunk_bytes):
-                            self._record_charge(name, row_id, owner, size)
+                            self._record_charge(name, row_id, owner,
+                                                visible)
+                            if hidden:
+                                self._record_charge(
+                                    name, row_id,
+                                    HIDDEN_CHARGE_OWNER, hidden)
                         done_rows += len(chunk)
                         done_bytes += chunk_total
                         # Rows just landed may be the target a
@@ -2727,6 +2837,7 @@ class TableAPI:
                         chunk.clear()
                         chunk_bytes.clear()
                         chunk_total = 0
+                        chunk_hidden_total = 0
 
                     for data in rows:
                         values = self._validate_payload(
@@ -2757,15 +2868,24 @@ class TableAPI:
                             self._validate_references(
                                 meta, values, actor, cache=ref_cache)
                         size = self._row_bytes(meta, values, owner)
+                        hidden = self._hidden_bytes(meta, values)
                         chunk.append(values)
-                        chunk_bytes.append(size)
+                        chunk_bytes.append((size - hidden, hidden))
                         # Audit10 data-L2: usage per row also
                         # carries its new gb_charge row's fixed
-                        # charge; the charge split stays `size`.
+                        # charge; the charge split stays `size`
+                        # (visible + hidden, Audit23 data-L3).
                         chunk_total += (
-                            size
+                            size - hidden
                             + self._contributor_charge_bytes(owner))
-                        if len(chunk) >= 100 or chunk_total >= 1 << 20:
+                        if hidden:
+                            chunk_hidden_total += (
+                                hidden
+                                + self._contributor_charge_bytes(
+                                    HIDDEN_CHARGE_OWNER))
+                        if len(chunk) >= 100 or (
+                                chunk_total + chunk_hidden_total
+                                >= 1 << 20):
                             flush()
                     flush()
             except sqlite3.IntegrityError:
@@ -3553,14 +3673,29 @@ class TableAPI:
                             # Corrupt/missing split: free the row
                             # bytes plus one fixed charge per
                             # charge row that existed (at least
-                            # the owner's), all to the owner.
-                            fixed = sum(
-                                self._contributor_charge_bytes(r[0])
-                                for r in split) or \
-                                self._contributor_charge_bytes(
-                                    doomed["owner_id"])
-                            self._apply_usage(doomed["owner_id"], name,
-                                              -1, -doomed_bytes - fixed)
+                            # the owner's). Audit23 data-L3: the
+                            # hidden slice still credits the
+                            # sentinel, not the owner, so even a
+                            # legacy row's delete cannot move the
+                            # owner's usage by the hidden length.
+                            hidden = self._hidden_bytes(
+                                meta, {c.name: doomed[c.name]
+                                       for c in meta["columns"]})
+                            self._apply_usage(
+                                doomed["owner_id"], name, -1,
+                                -(doomed_bytes - hidden))
+                            if hidden:
+                                self._apply_usage(
+                                    HIDDEN_CHARGE_OWNER, name, 0,
+                                    -hidden)
+                            # Fixed charge-row costs credit back
+                            # to whoever's charge row existed.
+                            for who in {r[0] for r in split} or {
+                                    doomed["owner_id"]}:
+                                self._apply_usage(
+                                    who, name, 0,
+                                    -self._contributor_charge_bytes(
+                                        who))
             except sqlite3.IntegrityError:
                 raise ConflictError(
                     "row is still referenced by other rows; "

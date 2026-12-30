@@ -183,6 +183,64 @@ DEFAULT_SECRET_EXCLUDES = (
     "private.der", "*/private.der",
     "private.der.bak", "*/private.der.bak",
     "private.der~", "*/private.der~",
+    # Audit23 platform L1: the next generic secret files shipped
+    # verbatim (.git-credentials, kubeconfig, tfstate/tfvars,
+    # KeePass/OpenVPN/htpasswd files, bare credentials, cookie/
+    # session jars, FIDO ssh keys, cloud CLI token stores, and
+    # the Audit21-known leftovers secrets.yaml / token.txt /
+    # passwords.txt / auth.json / .pypirc / wp-config.php /
+    # backup.sql / *.swp). Exact basenames at any depth, plus
+    # extension patterns; editor-backup spellings (.bak/~/
+    # .orig/.save) are caught create-side by the
+    # is_secret_restore_path parity check in _is_excluded,
+    # exactly like the Audit21 set above. Legit neighbours
+    # stay: id_rsa.pub, notes.txt, credentials.txt,
+    # .aws/config, other/config (only .git/config, which can
+    # carry a token-in-URL remote, is secret).
+    ".git-credentials", "*/.git-credentials",
+    "kubeconfig", "*/kubeconfig",
+    ".htpasswd", "*/.htpasswd",
+    "service-account-key.json", "*/service-account-key.json",
+    "service_account_key.json", "*/service_account_key.json",
+    "private-key.json", "*/private-key.json",
+    "private_key.json", "*/private_key.json",
+    "secret.json", "*/secret.json",
+    "secrets.json", "*/secrets.json",
+    "secrets.yaml", "*/secrets.yaml",
+    "secrets.yml", "*/secrets.yml",
+    "credentials", "*/credentials",
+    "credentials.yaml", "*/credentials.yaml",
+    "credentials.yml", "*/credentials.yml",
+    "deploy_key", "*/deploy_key",
+    "ssh_key", "*/ssh_key",
+    "cookies.txt", "*/cookies.txt",
+    "session.json", "*/session.json",
+    "id_ed25519_sk", "*/id_ed25519_sk",
+    "id_ecdsa_sk", "*/id_ecdsa_sk",
+    "api-keys.json", "*/api-keys.json",
+    "api_keys.json", "*/api_keys.json",
+    "vault.yml", "*/vault.yml",
+    "vault.yaml", "*/vault.yaml",
+    "token.txt", "*/token.txt",
+    "passwords.txt", "*/passwords.txt",
+    "auth.json", "*/auth.json",
+    ".pypirc", "*/.pypirc",
+    "wp-config.php", "*/wp-config.php",
+    "backup.sql", "*/backup.sql",
+    "terraform.tfstate", "*/terraform.tfstate",
+    "*.tfstate", "*.tfstate.*",
+    "*.tfvars", "*.tfvars.json",
+    "*.kdbx", "*.kdbx.bak", "*.kdbx~",
+    "*.ovpn", "*.ovpn.bak", "*.ovpn~",
+    "*.swp", "*.swo",
+    # Path-shaped token stores (parent dir is part of the
+    # secret shape; the same basename elsewhere is ordinary).
+    ".git/config", "*/.git/config",
+    ".git/config.bak", "*/.git/config.bak",
+    ".git/config~", "*/.git/config~",
+    ".azure/accessTokens.json", "*/.azure/accessTokens.json",
+    ".config/gcloud/credentials.db",
+    "*/.config/gcloud/credentials.db",
     "storage/tmp", "storage/tmp/*",
     "*/storage/tmp", "*/storage/tmp/*",
     "storage/extracts", "storage/extracts/*",
@@ -358,10 +416,32 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                 "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
                 ".netrc", ".npmrc", "credentials.json",
                 "service-account.json", "service_account.json",
-                "private.der") \
+                "private.der",
+                # Audit23 platform L1 (see DEFAULT_SECRET_EXCLUDES):
+                # same basenames both sides, editor suffixes
+                # already stripped into core above.
+                ".git-credentials", "kubeconfig", ".htpasswd",
+                "service-account-key.json",
+                "service_account_key.json",
+                "private-key.json", "private_key.json",
+                "secret.json", "secrets.json",
+                "secrets.yaml", "secrets.yml",
+                "credentials", "credentials.yaml",
+                "credentials.yml", "deploy_key", "ssh_key",
+                "cookies.txt", "session.json",
+                "id_ed25519_sk", "id_ecdsa_sk",
+                "api-keys.json", "api_keys.json",
+                "vault.yml", "vault.yaml", "token.txt",
+                "passwords.txt", "auth.json", ".pypirc",
+                "wp-config.php", "backup.sql",
+                "terraform.tfstate") \
             or core.startswith(".env") \
             or core.endswith((".pem", ".key", ".p12", ".pfx",
-                              ".jks", ".keystore", ".ppk")) \
+                              ".jks", ".keystore", ".ppk",
+                              ".tfstate", ".tfvars",
+                              ".tfvars.json", ".kdbx", ".ovpn",
+                              ".swp", ".swo")) \
+            or ".tfstate." in core \
             or (core.startswith("firebase-adminsdk-")
                 and core.endswith(".json")):
         return True
@@ -370,8 +450,23 @@ def is_secret_restore_path(restore_rel: str) -> bool:
         return True
     # .aws/credentials at any depth (the .aws tree itself and
     # .aws/config are ordinary; only the credential file is).
+    # Bare "credentials" is secret by basename now, so this is
+    # belt-and-braces for the .json spelling's parent shape.
     if len(parts) >= 2 and parts[-2] == ".aws" \
             and core in ("credentials", "credentials.json"):
+        return True
+    # Audit23 platform L1 path-shaped token stores: .git/config
+    # (token-in-URL remote; other/config stays ordinary),
+    # .azure/accessTokens.json (folded spelling), and
+    # .config/gcloud/credentials.db at any depth.
+    if len(parts) >= 2 and parts[-2] == ".git" \
+            and core == "config":
+        return True
+    if len(parts) >= 2 and parts[-2] == ".azure" \
+            and core == "accesstokens.json":
+        return True
+    if len(parts) >= 3 and parts[-3:-1] == [".config", "gcloud"] \
+            and core == "credentials.db":
         return True
     return any(parts[i:i + 2] in (["storage", "tmp"],
                                    ["storage", "extracts"])
@@ -3115,7 +3210,16 @@ def _main(argv: list[str] | None = None) -> int:
                 exclude=tuple(args.exclude))
             print(json.dumps({"encrypted": True, "output": args.out,
                               "file_count": info["manifest_file_count"],
-                              "total_bytes": info["manifest_total_bytes"]},
+                              "total_bytes": info["manifest_total_bytes"],
+                              # Audit23 auth L2: skipped surfacing
+                              "skipped_changed_count": len(info.get(
+                                  "skipped_changed_during_backup", [])),
+                              "skipped_changed_during_backup": info.get(
+                                  "skipped_changed_during_backup", [])[:20],
+                              "skipped_non_regular_count": len(info.get(
+                                  "skipped_non_regular", [])),
+                              "skipped_non_regular": info.get(
+                                  "skipped_non_regular", [])[:20]},
                              indent=2, ensure_ascii=False))
         elif args.command == "create":
             manifest = create_backup(

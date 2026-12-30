@@ -22,6 +22,97 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 85 — Fuzzing round 38 (Task 544, 2026-12-30)
+
+Reachable-surface only; registry 224 -> 230 targets.
+
+### Fixed
+
+- Unknown JSON keys on security-shaped creates (setup, table
+  create, api-key create, user create) were silently ignored, so
+  a typo ("ttl" for "ttl_seconds", "rol" for "role") saved with
+  defaults the caller never chose. Now refused typed 400; the
+  key is never echoed. Setup judges unknown keys only for the
+  real setup token (no junk oracle, token not burned).
+- Jobs list/dead-letter limit error echoed the caller value
+  unbounded; the value is no longer echoed.
+
+## Wave 85 — Audit23 auth Lows (Task 543 auth slice, 2026-12-30)
+
+### Security
+- L1: poisoned MFA attempts counters (pending enrolment +
+  login challenge) count as a full budget instead of raising a
+  raw TypeError; confirm/challenge roll back on any failure
+  shape, so no leaked transaction breaks later auth acts.
+- L2: backup create result + `backup.create` audit details now
+  carry bounded skipped-file counts/names
+  (`skipped_changed_during_backup`, `skipped_non_regular`);
+  dashboard/wizard warn (Hindi/hinglish/English) instead of
+  plain success when files were skipped.
+- L3: API-key mint/rotate/revoke/revoke-all retry on a writer
+  connection outside the service lock (file DB), and verify's
+  own write wait is bounded (~1 s, typed RateLimited), so a
+  locked DB no longer queues authentication behind a mint.
+- L4: wizard (and the older CSV panel) mapping/mode changes
+  drop the dry-run preview and disable import until re-check.
+
+## Wave 85 — Audit23 Lows fix, data slice (Task 543, 2026-12-30)
+
+### Security
+
+- Audit23 data L1: zip inner denylist next shapes refused --
+  `.pif`, systemd units (`.service`/`.timer`/`.socket`/
+  `.mount`/`.path`), credential stores (`.jks`/`.keystore`/
+  `.kdbx`), `.ovf`, dumps/backups (`.sql`/`.dump`/`.bak`),
+  env suffixes (`prod.env`, `.env.local`) and secret-carrier
+  basenames (`id_rsa*`, `credentials.json*`). `id_rsa.pub`
+  was already refused via the `.pub` segment and stays
+  refused; legit neighbours (`notes.txt`) still ship.
+- Audit23 data L2: `search_hi` fold now meets anusvara and
+  homorganic nasal-conjunct spellings both ways (संगीत =
+  सङ्गीत, मुंबई = मुम्बई, कंप्यूटर = कम्प्यूटर, पंजाब =
+  पञ्जाब); geminate/non-homorganic nasals and exact
+  `contains` unchanged. Limit: folded shadows written before
+  this fold keep the old form until the row is rewritten or
+  the shadow rebuilt.
+- Audit23 data L3: hidden-column bytes charge a reserved
+  sentinel contributor instead of the inserting member, so
+  member quota/usage no longer burns for (or reveals the
+  length of) an admin-set hidden default; hidden bytes still
+  count toward the per-table cap and admin totals, visible
+  data still charges the member, and pre-fix rows are
+  re-split on open.
+
+## Wave 85 — Audit23 platform Lows L1–L3 (Task 543, 2026-12-30)
+
+### Security
+- L1: backup secret excludes + restore classifier cover the
+  next generic secret files both sides (`.git-credentials`,
+  `.git/config`, `kubeconfig`, `*.tfstate`/`*.tfvars`,
+  `*.kdbx`, `*.ovpn`, `.htpasswd`, service-account/private-key/
+  secret(s)/session/auth JSON, bare `credentials` +
+  `credentials.yaml`, `deploy_key`, `ssh_key`, `cookies.txt`,
+  FIDO `id_*_sk`, `.azure/accessTokens.json`,
+  `.config/gcloud/credentials.db`, `api-keys.json`,
+  `vault.yml`), plus the Audit21-known leftovers
+  (`secrets.yaml`, `token.txt`, `passwords.txt`, `.pypirc`,
+  `wp-config.php`, `backup.sql`, `*.swp`). Legit neighbours
+  (`id_rsa.pub`, `notes.txt`, `credentials.txt`, `.aws/config`,
+  `other/config`) still ship; `include_secrets=True` unchanged.
+- L2: reports `write_report` refuses any symlinked path
+  component (not just the final dir) before mkdir/chmod, and
+  serialises `validate_report()` output only — extra keys are
+  dropped and `text_hi` regenerated, like `outbox_message`.
+- L3: jobs payload keys `nonce`/`nonce_value`,
+  `password_hint`, `security_q`, `maiden_name`, `vpa`,
+  `account_no`, `mobile_no` (plus `account_number`/`acct_*`/
+  `mobile_number` shapes and the Audit21-known `db_pass`
+  class) refuse at enqueue and scrub in results; metadata
+  neighbours (`account_name`, `nonce_count`, `boarding_pass`)
+  stay allowed.
+- Tests: `tests/test_audit23_platform_lows_task543.py`
+  (9 tests). Audit23 Mediums are Task 539, not this entry.
+
 ## Wave 84 — Recent activity feed (Task 540, 2026-12-30)
 
 ### Added
@@ -61,7 +152,7 @@ Honesty notes that apply to every entry below:
   Audit22 M1), stale Audit9 pin (inner images charge full
   size, Audit22 data-M1), and redact idempotence when an
   innocent outer value truncates an inner [REDACTED] marker.
-  Audit23 Lows 10 remain open.
+  Audit23 Lows 10 were fixed in Wave 85 Task 543.
 
 ## Wave 83 — Search everywhere milestone (Task 536, 2026-12-30)
 
