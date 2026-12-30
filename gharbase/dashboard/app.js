@@ -126,7 +126,7 @@ var STRINGS = {
     "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
-    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "nav_uov": "Users का हाल", "uov_title": "Users का हाल (सिर्फ़ admin)", "uov_note": "एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।", "uov_need_login": "Users का हाल देखने के लिए पहले admin login चाहिए।", "uov_need_admin": "तुम login हो, पर users का हाल सिर्फ़ admin देख सकता है। Admin से कहो।", "uov_unknown": "पता नहीं चला", "uov_total": "कुल users", "uov_active": "चालू users", "uov_inactive": "बंद users", "uov_admins": "Admin (चालू/कुल)", "uov_members": "Member (चालू/कुल)", "uov_recent": "पिछले 30 दिन में नए users", "uov_newest": "सबसे नया user कब बना", "uov_none": "अभी कोई user नहीं है", "uov_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "uov_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "uov_warn_one_admin": "सिर्फ़ एक चालू admin है — वो account बंद हुआ तो कोई admin नहीं बचेगा। दूसरा admin बनाना सोचो।", "uov_warn_inactive": "{n} users बंद हैं — ज़रूरत न हो तो ठीक है, चालू करना हो तो Account page देखो।", "uov_warn_no_member": "अभी कोई member नहीं है — सिर्फ़ admin ही इस machine को इस्तेमाल कर रहा है।", "uov_manage": "सुरक्षा (Account) page पर users संभालो", "uov_refresh": "ताज़ा हालत देखो", "nav_tablesov": "तालिकाओं का हाल", "tablesov_title": "तालिकाओं का हाल (सिर्फ़ admin)", "tablesov_note": "एक नज़र में सारी तालिकाएँ: कितनी हैं, कितने column, कौन पढ़/लिख सकता है। सिर्फ़ गिनती दिखती है — किसी row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "tablesov_need_login": "इसके लिए पहले login चाहिए।", "tablesov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "tablesov_refresh": "ताज़ा हालत देखो", "tablesov_unknown": "पता नहीं चला", "tablesov_total": "कुल तालिकाएँ", "tablesov_described": "जिनका हाल पढ़ा गया", "tablesov_columns": "कुल column (छिपे समेत)", "tablesov_hidden": "छिपे column", "tablesov_public_read": "सबके लिए खुली पढ़ने वाली (public read)", "tablesov_public_write": "सबके लिए खुली लिखने वाली (public write)", "tablesov_member_read": "Member पढ़ सकते हैं", "tablesov_owner_only": "सिर्फ़ मालिक की rows (owner-only)", "tablesov_warnings": "Schema चेतावनियाँ", "tablesov_report_rows": "आख़िरी रिपोर्ट में कुल rows", "tablesov_report_when": "आख़िरी रिपोर्ट कब बनी", "tablesov_open_tables": "तालिकाएँ page खोलो", "tablesov_open_reports": "Report page खोलो", "tablesov_warn_none": "कोई तालिका नहीं है — तालिकाएँ page से पहली बनाओ।", "tablesov_warn_public_write": "{n} तालिका सबके लिए लिखने को खुली है — पक्का करो कि यही चाहिए।", "tablesov_warn_warnings": "{n} schema चेतावनी है — तालिका खोलकर देखो।", "tablesov_warn_partial": "{n} तालिका का हाल नहीं पढ़ा गया (पहली 50 ही पढ़ी जाती हैं, या कोई पढ़ने में रुकी)।", "tablesov_ok_all": "सब ठीक लग रहा है।", "tablesov_warn_count": "{n} बात पर ध्यान दो:", "nav_filesov": "फ़ाइलों का हाल", "filesov_title": "फ़ाइलों का हाल (सिर्फ़ admin)", "filesov_note": "एक नज़र में फ़ाइलें: तुम्हारी कितनी हैं, कितनी जगह लेती हैं, और आख़िरी रिपोर्ट में सब users की कुल फ़ाइलें। सिर्फ़ गिनती दिखती है — किसी फ़ाइल का नाम नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "filesov_need_login": "इसके लिए पहले login चाहिए।", "filesov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "filesov_refresh": "ताज़ा हालत देखो", "filesov_unknown": "पता नहीं चला", "filesov_own_count": "तुम्हारी फ़ाइलें (दिखीं)", "filesov_own_size": "तुम्हारी फ़ाइलों की कुल जगह", "filesov_images": "तस्वीरें (तुम्हारी)", "filesov_docs": "दस्तावेज़ (तुम्हारी)", "filesov_other": "बाकी फ़ाइलें (तुम्हारी)", "filesov_largest": "सबसे बड़ी फ़ाइल (तुम्हारी)", "filesov_newest": "सबसे नई फ़ाइल कब आई (तुम्हारी)", "filesov_report_total": "आख़िरी रिपोर्ट में कुल फ़ाइलें (सब users)", "filesov_report_bytes": "आख़िरी रिपोर्ट में कुल जगह (सब users)", "filesov_report_new": "रिपोर्ट के समय में नई फ़ाइलें", "filesov_report_when": "आख़िरी रिपोर्ट कब बनी", "filesov_open_files": "फ़ाइलें page खोलो", "filesov_open_reports": "Report page खोलो", "filesov_warn_none": "तुम्हारी कोई फ़ाइल नहीं है — फ़ाइलें page से पहली डालो।", "filesov_warn_partial": "सिर्फ़ पहली 100 फ़ाइलें पढ़ी गईं — उससे ज़्यादा हों तो गिनती अधूरी है।", "filesov_warn_no_report": "अभी कोई रिपोर्ट नहीं बनी — सब users की कुल गिनती रिपोर्ट बनने पर दिखेगी।", "filesov_ok_all": "सब ठीक लग रहा है।", "filesov_warn_count": "{n} बात पर ध्यान दो:", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
+    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "nav_uov": "Users का हाल", "uov_title": "Users का हाल (सिर्फ़ admin)", "uov_note": "एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।", "uov_need_login": "Users का हाल देखने के लिए पहले admin login चाहिए।", "uov_need_admin": "तुम login हो, पर users का हाल सिर्फ़ admin देख सकता है। Admin से कहो।", "uov_unknown": "पता नहीं चला", "uov_total": "कुल users", "uov_active": "चालू users", "uov_inactive": "बंद users", "uov_admins": "Admin (चालू/कुल)", "uov_members": "Member (चालू/कुल)", "uov_recent": "पिछले 30 दिन में नए users", "uov_newest": "सबसे नया user कब बना", "uov_none": "अभी कोई user नहीं है", "uov_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "uov_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "uov_warn_one_admin": "सिर्फ़ एक चालू admin है — वो account बंद हुआ तो कोई admin नहीं बचेगा। दूसरा admin बनाना सोचो।", "uov_warn_inactive": "{n} users बंद हैं — ज़रूरत न हो तो ठीक है, चालू करना हो तो Account page देखो।", "uov_warn_no_member": "अभी कोई member नहीं है — सिर्फ़ admin ही इस machine को इस्तेमाल कर रहा है।", "uov_manage": "सुरक्षा (Account) page पर users संभालो", "uov_refresh": "ताज़ा हालत देखो", "nav_tablesov": "तालिकाओं का हाल", "tablesov_title": "तालिकाओं का हाल (सिर्फ़ admin)", "tablesov_note": "एक नज़र में सारी तालिकाएँ: कितनी हैं, कितने column, कौन पढ़/लिख सकता है। सिर्फ़ गिनती दिखती है — किसी row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "tablesov_need_login": "इसके लिए पहले login चाहिए।", "tablesov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "tablesov_refresh": "ताज़ा हालत देखो", "tablesov_unknown": "पता नहीं चला", "tablesov_total": "कुल तालिकाएँ", "tablesov_described": "जिनका हाल पढ़ा गया", "tablesov_columns": "कुल column (छिपे समेत)", "tablesov_hidden": "छिपे column", "tablesov_public_read": "सबके लिए खुली पढ़ने वाली (public read)", "tablesov_public_write": "सबके लिए खुली लिखने वाली (public write)", "tablesov_member_read": "Member पढ़ सकते हैं", "tablesov_owner_only": "सिर्फ़ मालिक की rows (owner-only)", "tablesov_warnings": "Schema चेतावनियाँ", "tablesov_report_rows": "आख़िरी रिपोर्ट में कुल rows", "tablesov_report_when": "आख़िरी रिपोर्ट कब बनी", "tablesov_open_tables": "तालिकाएँ page खोलो", "tablesov_open_reports": "Report page खोलो", "tablesov_warn_none": "कोई तालिका नहीं है — तालिकाएँ page से पहली बनाओ।", "tablesov_warn_public_write": "{n} तालिका सबके लिए लिखने को खुली है — पक्का करो कि यही चाहिए।", "tablesov_warn_warnings": "{n} schema चेतावनी है — तालिका खोलकर देखो।", "tablesov_warn_partial": "{n} तालिका का हाल नहीं पढ़ा गया (पहली 50 ही पढ़ी जाती हैं, या कोई पढ़ने में रुकी)।", "tablesov_ok_all": "सब ठीक लग रहा है।", "tablesov_warn_count": "{n} बात पर ध्यान दो:", "nav_filesov": "फ़ाइलों का हाल", "filesov_title": "फ़ाइलों का हाल (सिर्फ़ admin)", "filesov_note": "एक नज़र में फ़ाइलें: तुम्हारी कितनी हैं, कितनी जगह लेती हैं, और आख़िरी रिपोर्ट में सब users की कुल फ़ाइलें। सिर्फ़ गिनती दिखती है — किसी फ़ाइल का नाम नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "filesov_need_login": "इसके लिए पहले login चाहिए।", "filesov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "filesov_refresh": "ताज़ा हालत देखो", "filesov_unknown": "पता नहीं चला", "filesov_own_count": "तुम्हारी फ़ाइलें (दिखीं)", "filesov_own_size": "तुम्हारी फ़ाइलों की कुल जगह", "filesov_images": "तस्वीरें (तुम्हारी)", "filesov_docs": "दस्तावेज़ (तुम्हारी)", "filesov_other": "बाकी फ़ाइलें (तुम्हारी)", "filesov_largest": "सबसे बड़ी फ़ाइल (तुम्हारी)", "filesov_newest": "सबसे नई फ़ाइल कब आई (तुम्हारी)", "filesov_report_total": "आख़िरी रिपोर्ट में कुल फ़ाइलें (सब users)", "filesov_report_bytes": "आख़िरी रिपोर्ट में कुल जगह (सब users)", "filesov_report_new": "रिपोर्ट के समय में नई फ़ाइलें", "filesov_report_when": "आख़िरी रिपोर्ट कब बनी", "filesov_open_files": "फ़ाइलें page खोलो", "filesov_open_reports": "Report page खोलो", "filesov_warn_none": "तुम्हारी कोई फ़ाइल नहीं है — फ़ाइलें page से पहली डालो।", "filesov_warn_partial": "सिर्फ़ पहली 100 फ़ाइलें पढ़ी गईं — उससे ज़्यादा हों तो गिनती अधूरी है।", "filesov_warn_no_report": "अभी कोई रिपोर्ट नहीं बनी — सब users की कुल गिनती रिपोर्ट बनने पर दिखेगी।", "filesov_ok_all": "सब ठीक लग रहा है।", "filesov_warn_count": "{n} बात पर ध्यान दो:", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}", "nav_jobsov": "Jobs overview", "jobsov_title": "Jobs overview (admin only)", "jobsov_note": "Background jobs at a glance: queued, done, stuck/failed, and whether scheduled jobs are on. Counts only — no job data or error details. Anything we could not read says 'unknown'.", "jobsov_need_login": "Please log in first.", "jobsov_need_admin": "Only an admin can see this overview.", "jobsov_refresh": "Refresh", "jobsov_unknown": "Unknown", "jobsov_total": "Total jobs", "jobsov_queued": "Queued", "jobsov_running": "Running", "jobsov_done": "Done", "jobsov_dead": "Dead (gave up)", "jobsov_zombie": "Stuck threads (zombie)", "jobsov_shown": "Recent jobs read in detail", "jobsov_with_error": "Of those, with an error recorded", "jobsov_retried": "Of those, retried", "jobsov_registered": "Registered job types", "jobsov_schedules": "Scheduled jobs (total)", "jobsov_sched_on": "Of those, enabled", "jobsov_next": "Next scheduled run", "jobsov_last_fired": "Last scheduled run", "jobsov_recovered": "Jobs recovered at startup", "jobsov_newest": "Newest job created", "jobsov_open_jobs": "Open the Jobs page", "jobsov_open_health": "Open machine health", "jobsov_warn_dead": "{n} job(s) gave up — see the Jobs page for why.", "jobsov_warn_zombie": "{n} thread(s) are stuck — check machine health; restart the server if needed.", "jobsov_warn_queued": "{n} job(s) are queued but none is running — check again shortly; if still stuck, see the Jobs page.", "jobsov_warn_sched_off": "Scheduled jobs exist but none is enabled — backups/reports will not run by themselves.", "jobsov_ok_all": "Everything looks fine.", "jobsov_warn_count": "{n} thing(s) to look at:",
     "nav_health": "मशीन की हालत", "health_title": "मशीन की हालत (सिर्फ़ admin)", "health_note": "एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।", "health_need_login": "मशीन की हालत देखने के लिए पहले admin login चाहिए।", "health_need_admin": "तुम login हो, पर मशीन की हालत सिर्फ़ admin देख सकता है। Admin से कहो।", "health_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "health_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "health_server": "Server", "health_version": "Version", "health_uptime": "कब से चल रहा है", "health_uptime_h": "{h} घंटे {m} मिनट", "health_uptime_m": "{m} मिनट", "health_bind": "कहाँ से खुलता है", "health_bind_loopback": "सिर्फ़ इसी machine से", "health_bind_public": "बाहर के network से भी", "health_disk": "Disk", "health_disk_ok": "ठीक है", "health_disk_low": "जगह कम है", "health_jobs": "Jobs (कतार/चल रहे/हो गए/हार गए)", "health_audit": "Audit घटनाएँ कुल", "health_webhooks": "Webhook (चालू पते)", "health_backup_age": "आख़िरी backup (घंटे पहले)", "health_report_sched": "अपने-आप report", "health_totals": "Tables / rows / users / फ़ाइलें", "health_warn_disk": "Disk में जगह कम है — पुराने backup हटाओ या जगह बढ़ाओ।", "health_warn_dead": "{n} jobs हार गए हैं — Jobs पेज देखो।", "health_warn_zombie": "{n} job धागे अटके लग रहे हैं — server restart पर विचार करो।", "health_warn_public": "Server बाहर के network से भी खुलता है — मज़बूत password और HTTPS ज़रूर रखो।", "health_warn_setup": "पहला admin अभी बना नहीं है — शुरुआत पेज से बनाओ।", "health_unknown": "पता नहीं चला", "health_refresh": "ताज़ा हालत देखो",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
@@ -583,7 +583,7 @@ var STRINGS = {
     "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
-    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "nav_uov": "Users ka haal", "uov_title": "Users ka haal (sirf admin)", "uov_note": "Ek nazar mein kitne users hain, kitne chaalu hain aur kitne admin hain. Yahan sirf ginti dikhti hai — kisi ka email nahi. User chaalu/band karna ho to Suraksha (Account) page par jao.", "uov_need_login": "Users ka haal dekhne ke liye pehle admin login chahiye.", "uov_need_admin": "Tum login ho, par users ka haal sirf admin dekh sakta hai. Admin se kaho.", "uov_unknown": "Pata nahi chala", "uov_total": "Kul users", "uov_active": "Chaalu users", "uov_inactive": "Band users", "uov_admins": "Admin (chaalu/kul)", "uov_members": "Member (chaalu/kul)", "uov_recent": "Pichhle 30 din mein naye users", "uov_newest": "Sabse naya user kab bana", "uov_none": "Abhi koi user nahi hai", "uov_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "uov_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "uov_warn_one_admin": "Sirf ek chaalu admin hai — wo account band hua to koi admin nahi bachega. Doosra admin banana socho.", "uov_warn_inactive": "{n} users band hain — zaroorat na ho to theek hai, chaalu karna ho to Account page dekho.", "uov_warn_no_member": "Abhi koi member nahi hai — sirf admin hi is machine ko istemaal kar raha hai.", "uov_manage": "Suraksha (Account) page par users sambhalo", "uov_refresh": "Taaza haalat dekho", "nav_tablesov": "Talikaon ka haal", "tablesov_title": "Talikaon ka haal (sirf admin)", "tablesov_note": "Ek nazar mein saari talikaayein: kitni hain, kitne column, kaun padh/likh sakta hai. Sirf ginti dikhti hai — kisi row ka data nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "tablesov_need_login": "Iske liye pehle login chahiye.", "tablesov_need_admin": "Ye haal sirf admin dekh sakta hai.", "tablesov_refresh": "Taaza haalat dekho", "tablesov_unknown": "Pata nahi chala", "tablesov_total": "Kul talikaayein", "tablesov_described": "Jinka haal padha gaya", "tablesov_columns": "Kul column (chhipe samet)", "tablesov_hidden": "Chhipe column", "tablesov_public_read": "Sabke liye khuli padhne wali (public read)", "tablesov_public_write": "Sabke liye khuli likhne wali (public write)", "tablesov_member_read": "Member padh sakte hain", "tablesov_owner_only": "Sirf malik ki rows (owner-only)", "tablesov_warnings": "Schema chetaavniyaan", "tablesov_report_rows": "Aakhri report mein kul rows", "tablesov_report_when": "Aakhri report kab bani", "tablesov_open_tables": "Talikaayein page kholo", "tablesov_open_reports": "Report page kholo", "tablesov_warn_none": "Koi talika nahi hai — talikaayein page se pehli banao.", "tablesov_warn_public_write": "{n} talika sabke liye likhne ko khuli hai — pakka karo ki yahi chahiye.", "tablesov_warn_warnings": "{n} schema chetaavni hai — talika kholkar dekho.", "tablesov_warn_partial": "{n} talika ka haal nahi padha gaya (pehli 50 hi padhi jaati hain, ya koi padhne mein ruki).", "tablesov_ok_all": "Sab theek lag raha hai.", "tablesov_warn_count": "{n} baat par dhyaan do:", "nav_filesov": "Files ka haal", "filesov_title": "Files ka haal (sirf admin)", "filesov_note": "Ek nazar mein files: tumhari kitni hain, kitni jagah leti hain, aur aakhri report mein sab users ki kul files. Sirf ginti dikhti hai — kisi file ka naam nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "filesov_need_login": "Iske liye pehle login chahiye.", "filesov_need_admin": "Ye haal sirf admin dekh sakta hai.", "filesov_refresh": "Taaza haalat dekho", "filesov_unknown": "Pata nahi chala", "filesov_own_count": "Tumhari files (dikhi)", "filesov_own_size": "Tumhari files ki kul jagah", "filesov_images": "Tasveerein (tumhari)", "filesov_docs": "Dastavej (tumhari)", "filesov_other": "Baaki files (tumhari)", "filesov_largest": "Sabse badi file (tumhari)", "filesov_newest": "Sabse nayi file kab aayi (tumhari)", "filesov_report_total": "Aakhri report mein kul files (sab users)", "filesov_report_bytes": "Aakhri report mein kul jagah (sab users)", "filesov_report_new": "Report ke samay mein nayi files", "filesov_report_when": "Aakhri report kab bani", "filesov_open_files": "Files page kholo", "filesov_open_reports": "Report page kholo", "filesov_warn_none": "Tumhari koi file nahi hai — Files page se pehli daalo.", "filesov_warn_partial": "Sirf pehli 100 files padhi gayin — usse zyada hon to ginti adhoori hai.", "filesov_warn_no_report": "Abhi koi report nahi bani — sab users ki kul ginti report banne par dikhegi.", "filesov_ok_all": "Sab theek lag raha hai.", "filesov_warn_count": "{n} baat par dhyaan do:", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
+    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "nav_uov": "Users ka haal", "uov_title": "Users ka haal (sirf admin)", "uov_note": "Ek nazar mein kitne users hain, kitne chaalu hain aur kitne admin hain. Yahan sirf ginti dikhti hai — kisi ka email nahi. User chaalu/band karna ho to Suraksha (Account) page par jao.", "uov_need_login": "Users ka haal dekhne ke liye pehle admin login chahiye.", "uov_need_admin": "Tum login ho, par users ka haal sirf admin dekh sakta hai. Admin se kaho.", "uov_unknown": "Pata nahi chala", "uov_total": "Kul users", "uov_active": "Chaalu users", "uov_inactive": "Band users", "uov_admins": "Admin (chaalu/kul)", "uov_members": "Member (chaalu/kul)", "uov_recent": "Pichhle 30 din mein naye users", "uov_newest": "Sabse naya user kab bana", "uov_none": "Abhi koi user nahi hai", "uov_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "uov_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "uov_warn_one_admin": "Sirf ek chaalu admin hai — wo account band hua to koi admin nahi bachega. Doosra admin banana socho.", "uov_warn_inactive": "{n} users band hain — zaroorat na ho to theek hai, chaalu karna ho to Account page dekho.", "uov_warn_no_member": "Abhi koi member nahi hai — sirf admin hi is machine ko istemaal kar raha hai.", "uov_manage": "Suraksha (Account) page par users sambhalo", "uov_refresh": "Taaza haalat dekho", "nav_tablesov": "Talikaon ka haal", "tablesov_title": "Talikaon ka haal (sirf admin)", "tablesov_note": "Ek nazar mein saari talikaayein: kitni hain, kitne column, kaun padh/likh sakta hai. Sirf ginti dikhti hai — kisi row ka data nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "tablesov_need_login": "Iske liye pehle login chahiye.", "tablesov_need_admin": "Ye haal sirf admin dekh sakta hai.", "tablesov_refresh": "Taaza haalat dekho", "tablesov_unknown": "Pata nahi chala", "tablesov_total": "Kul talikaayein", "tablesov_described": "Jinka haal padha gaya", "tablesov_columns": "Kul column (chhipe samet)", "tablesov_hidden": "Chhipe column", "tablesov_public_read": "Sabke liye khuli padhne wali (public read)", "tablesov_public_write": "Sabke liye khuli likhne wali (public write)", "tablesov_member_read": "Member padh sakte hain", "tablesov_owner_only": "Sirf malik ki rows (owner-only)", "tablesov_warnings": "Schema chetaavniyaan", "tablesov_report_rows": "Aakhri report mein kul rows", "tablesov_report_when": "Aakhri report kab bani", "tablesov_open_tables": "Talikaayein page kholo", "tablesov_open_reports": "Report page kholo", "tablesov_warn_none": "Koi talika nahi hai — talikaayein page se pehli banao.", "tablesov_warn_public_write": "{n} talika sabke liye likhne ko khuli hai — pakka karo ki yahi chahiye.", "tablesov_warn_warnings": "{n} schema chetaavni hai — talika kholkar dekho.", "tablesov_warn_partial": "{n} talika ka haal nahi padha gaya (pehli 50 hi padhi jaati hain, ya koi padhne mein ruki).", "tablesov_ok_all": "Sab theek lag raha hai.", "tablesov_warn_count": "{n} baat par dhyaan do:", "nav_filesov": "Files ka haal", "filesov_title": "Files ka haal (sirf admin)", "filesov_note": "Ek nazar mein files: tumhari kitni hain, kitni jagah leti hain, aur aakhri report mein sab users ki kul files. Sirf ginti dikhti hai — kisi file ka naam nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "filesov_need_login": "Iske liye pehle login chahiye.", "filesov_need_admin": "Ye haal sirf admin dekh sakta hai.", "filesov_refresh": "Taaza haalat dekho", "filesov_unknown": "Pata nahi chala", "filesov_own_count": "Tumhari files (dikhi)", "filesov_own_size": "Tumhari files ki kul jagah", "filesov_images": "Tasveerein (tumhari)", "filesov_docs": "Dastavej (tumhari)", "filesov_other": "Baaki files (tumhari)", "filesov_largest": "Sabse badi file (tumhari)", "filesov_newest": "Sabse nayi file kab aayi (tumhari)", "filesov_report_total": "Aakhri report mein kul files (sab users)", "filesov_report_bytes": "Aakhri report mein kul jagah (sab users)", "filesov_report_new": "Report ke samay mein nayi files", "filesov_report_when": "Aakhri report kab bani", "filesov_open_files": "Files page kholo", "filesov_open_reports": "Report page kholo", "filesov_warn_none": "Tumhari koi file nahi hai — Files page se pehli daalo.", "filesov_warn_partial": "Sirf pehli 100 files padhi gayin — usse zyada hon to ginti adhoori hai.", "filesov_warn_no_report": "Abhi koi report nahi bani — sab users ki kul ginti report banne par dikhegi.", "filesov_ok_all": "Sab theek lag raha hai.", "filesov_warn_count": "{n} baat par dhyaan do:", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}", "nav_jobsov": "Kaamon ka haal", "jobsov_title": "Kaamon ka haal (sirf admin)", "jobsov_note": "Ek nazar mein peeche chalne wale kaam: kitne kataar mein hain, kitne ho gaye, kitne atke/haar gaye aur tay samay wale kaam chaalu hain ya nahi. Sirf ginti dikhti hai — kisi kaam ka data ya galti ka byora nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "jobsov_need_login": "Iske liye pehle login chahiye.", "jobsov_need_admin": "Ye haal sirf admin dekh sakta hai.", "jobsov_refresh": "Taaza haalat dekho", "jobsov_unknown": "Pata nahi chala", "jobsov_total": "Kul kaam", "jobsov_queued": "Kataar mein", "jobsov_running": "Chal rahe hain", "jobsov_done": "Ho gaye", "jobsov_dead": "Haar gaye (dead)", "jobsov_zombie": "Atke hue dhaage (zombie)", "jobsov_shown": "Haal ke kaam jinka haal padha gaya", "jobsov_with_error": "Inmein galti darj hai", "jobsov_retried": "Inmein dobara koshish hui", "jobsov_registered": "Darj kaamon ke prakaar", "jobsov_schedules": "Tay samay wale kaam (kul)", "jobsov_sched_on": "Inmein chaalu", "jobsov_next": "Agla tay kaam kab", "jobsov_last_fired": "Aakhri tay kaam kab chala", "jobsov_recovered": "Shuru mein theek kiye gaye kaam", "jobsov_newest": "Sabse naya kaam kab bana", "jobsov_open_jobs": "Kaam (Jobs) page kholo", "jobsov_open_health": "Machine ki haalat kholo", "jobsov_warn_dead": "{n} kaam haar gaye hain — Jobs page par dekho kyun.", "jobsov_warn_zombie": "{n} dhaage atke hain — machine ki haalat page dekho, zaroorat ho to server dobara chaalu karo.", "jobsov_warn_queued": "{n} kaam kataar mein hain par koi chal nahi raha — thodi der mein phir dekho, phir bhi ruke hon to Jobs page dekho.", "jobsov_warn_sched_off": "Tay samay wale kaam hain par koi chaalu nahi — backup/report apne-aap nahi banenge.", "jobsov_ok_all": "Sab theek lag raha hai.", "jobsov_warn_count": "{n} baat par dhyaan do:",
     "nav_health": "Machine ki haalat", "health_title": "Machine ki haalat (sirf admin)", "health_note": "Ek nazar mein: server chal raha hai ya nahi, disk, backup, jobs aur report ki haalat. Sirf ginti dikhti hai — kisi row ka data nahi.", "health_need_login": "Machine ki haalat dekhne ke liye pehle admin login chahiye.", "health_need_admin": "Tum login ho, par machine ki haalat sirf admin dekh sakta hai. Admin se kaho.", "health_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "health_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "health_server": "Server", "health_version": "Version", "health_uptime": "Kab se chal raha hai", "health_uptime_h": "{h} ghante {m} minute", "health_uptime_m": "{m} minute", "health_bind": "Kahan se khulta hai", "health_bind_loopback": "Sirf isi machine se", "health_bind_public": "Baahar ke network se bhi", "health_disk": "Disk", "health_disk_ok": "Theek hai", "health_disk_low": "Jagah kam hai", "health_jobs": "Jobs (kataar/chal rahe/ho gaye/haar gaye)", "health_audit": "Audit ghatnaayein kul", "health_webhooks": "Webhook (chaalu pate)", "health_backup_age": "Aakhri backup (ghante pehle)", "health_report_sched": "Apne-aap report", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk mein jagah kam hai — purane backup hatao ya jagah badhao.", "health_warn_dead": "{n} jobs haar gaye hain — Jobs page dekho.", "health_warn_zombie": "{n} job dhaage atke lag rahe hain — server restart par vichaar karo.", "health_warn_public": "Server baahar ke network se bhi khulta hai — mazboot password aur HTTPS zaroor rakho.", "health_warn_setup": "Pehla admin abhi bana nahi hai — Shuruaat page se banao.", "health_unknown": "Pata nahi chala", "health_refresh": "Taaza haalat dekho",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
@@ -1041,7 +1041,7 @@ var STRINGS = {
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
     "nav_health": "Machine health", "health_title": "Machine health (admin only)", "health_note": "At a glance: is the server running, disk, backup, jobs and report state. Counts only — no row data.", "health_need_login": "Log in as admin first to see machine health.", "health_need_admin": "You are logged in, but only an admin can see machine health. Ask the admin.", "health_ok_all": "All looks well — no warnings.", "health_warn_count": "{n} things need attention — see below.", "health_server": "Server", "health_version": "Version", "health_uptime": "Running for", "health_uptime_h": "{h} hours {m} minutes", "health_uptime_m": "{m} minutes", "health_bind": "Reachable from", "health_bind_loopback": "This machine only", "health_bind_public": "Outside network too", "health_disk": "Disk", "health_disk_ok": "OK", "health_disk_low": "Low space", "health_jobs": "Jobs (queued/running/done/dead)", "health_audit": "Audit events total", "health_webhooks": "Webhooks (endpoints)", "health_backup_age": "Last backup (hours ago)", "health_report_sched": "Automatic reports", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk space is low — remove old backups or add space.", "health_warn_dead": "{n} jobs have died — see the Jobs page.", "health_warn_zombie": "{n} job threads look stuck — consider restarting the server.", "health_warn_public": "The server is reachable from the outside network — keep a strong password and HTTPS.", "health_warn_setup": "The first admin is not created yet — create it from Get started.", "health_unknown": "Could not tell", "health_refresh": "Refresh",
-    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "nav_uov": "Users overview", "uov_title": "Users overview (admin only)", "uov_note": "At a glance: how many users there are, how many are active, and how many are admins. Counts only here — no email addresses. To activate or deactivate a user, use the Account page.", "uov_need_login": "Log in as admin first to see the users overview.", "uov_need_admin": "You are logged in, but only an admin can see the users overview. Ask the admin.", "uov_unknown": "Could not tell", "uov_total": "Total users", "uov_active": "Active users", "uov_inactive": "Inactive users", "uov_admins": "Admins (active/total)", "uov_members": "Members (active/total)", "uov_recent": "New users in the last 30 days", "uov_newest": "Newest user created", "uov_none": "No users yet", "uov_ok_all": "All looks well — no warnings.", "uov_warn_count": "{n} things need attention — see below.", "uov_warn_one_admin": "Only one active admin — if that account is deactivated, no admin remains. Consider adding a second admin.", "uov_warn_inactive": "{n} users are inactive — fine if intended; use the Account page to reactivate.", "uov_warn_no_member": "No members yet — only the admin uses this machine.", "uov_manage": "Manage users on the Account page", "uov_refresh": "Refresh", "nav_tablesov": "Tables overview", "tablesov_title": "Tables overview (admin only)", "tablesov_note": "All tables at a glance: how many, how many columns, who can read/write. Counts only — no row data. Anything we could not read says 'unknown'.", "tablesov_need_login": "Please log in first.", "tablesov_need_admin": "Only an admin can see this overview.", "tablesov_refresh": "Refresh", "tablesov_unknown": "Unknown", "tablesov_total": "Total tables", "tablesov_described": "Tables read in detail", "tablesov_columns": "Total columns (incl. hidden)", "tablesov_hidden": "Hidden columns", "tablesov_public_read": "Open for anyone to read (public read)", "tablesov_public_write": "Open for anyone to write (public write)", "tablesov_member_read": "Members can read", "tablesov_owner_only": "Owner-only rows", "tablesov_warnings": "Schema warnings", "tablesov_report_rows": "Total rows in latest report", "tablesov_report_when": "Latest report made", "tablesov_open_tables": "Open the Tables page", "tablesov_open_reports": "Open the Reports page", "tablesov_warn_none": "No tables yet — create the first one on the Tables page.", "tablesov_warn_public_write": "{n} table(s) are open for anyone to write — make sure that is intended.", "tablesov_warn_warnings": "{n} schema warning(s) — open the table to see.", "tablesov_warn_partial": "{n} table(s) were not read in detail (only the first 50 are read, or one failed).", "tablesov_ok_all": "Everything looks fine.", "tablesov_warn_count": "{n} thing(s) to look at:", "nav_filesov": "Files overview", "filesov_title": "Files overview (admin only)", "filesov_note": "Files at a glance: how many are yours, how much space they take, and total files for all users in the latest report. Counts only — no file names. Anything we could not read says 'unknown'.", "filesov_need_login": "Please log in first.", "filesov_need_admin": "Only an admin can see this overview.", "filesov_refresh": "Refresh", "filesov_unknown": "Unknown", "filesov_own_count": "Your files (shown)", "filesov_own_size": "Your files, total size", "filesov_images": "Images (yours)", "filesov_docs": "Documents (yours)", "filesov_other": "Other files (yours)", "filesov_largest": "Largest file (yours)", "filesov_newest": "Newest file added (yours)", "filesov_report_total": "Total files in latest report (all users)", "filesov_report_bytes": "Total size in latest report (all users)", "filesov_report_new": "New files in the report period", "filesov_report_when": "Latest report made", "filesov_open_files": "Open the Files page", "filesov_open_reports": "Open the Reports page", "filesov_warn_none": "You have no files yet — add the first one on the Files page.", "filesov_warn_partial": "Only the first 100 files were read — if there are more, these counts are partial.", "filesov_warn_no_report": "No report yet — the all-users total appears once a report is made.", "filesov_ok_all": "Everything looks fine.", "filesov_warn_count": "{n} thing(s) to look at:", "activity_by": "By: {actor}", "activity_target": "On: {target}",
+    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "nav_uov": "Users overview", "uov_title": "Users overview (admin only)", "uov_note": "At a glance: how many users there are, how many are active, and how many are admins. Counts only here — no email addresses. To activate or deactivate a user, use the Account page.", "uov_need_login": "Log in as admin first to see the users overview.", "uov_need_admin": "You are logged in, but only an admin can see the users overview. Ask the admin.", "uov_unknown": "Could not tell", "uov_total": "Total users", "uov_active": "Active users", "uov_inactive": "Inactive users", "uov_admins": "Admins (active/total)", "uov_members": "Members (active/total)", "uov_recent": "New users in the last 30 days", "uov_newest": "Newest user created", "uov_none": "No users yet", "uov_ok_all": "All looks well — no warnings.", "uov_warn_count": "{n} things need attention — see below.", "uov_warn_one_admin": "Only one active admin — if that account is deactivated, no admin remains. Consider adding a second admin.", "uov_warn_inactive": "{n} users are inactive — fine if intended; use the Account page to reactivate.", "uov_warn_no_member": "No members yet — only the admin uses this machine.", "uov_manage": "Manage users on the Account page", "uov_refresh": "Refresh", "nav_tablesov": "Tables overview", "tablesov_title": "Tables overview (admin only)", "tablesov_note": "All tables at a glance: how many, how many columns, who can read/write. Counts only — no row data. Anything we could not read says 'unknown'.", "tablesov_need_login": "Please log in first.", "tablesov_need_admin": "Only an admin can see this overview.", "tablesov_refresh": "Refresh", "tablesov_unknown": "Unknown", "tablesov_total": "Total tables", "tablesov_described": "Tables read in detail", "tablesov_columns": "Total columns (incl. hidden)", "tablesov_hidden": "Hidden columns", "tablesov_public_read": "Open for anyone to read (public read)", "tablesov_public_write": "Open for anyone to write (public write)", "tablesov_member_read": "Members can read", "tablesov_owner_only": "Owner-only rows", "tablesov_warnings": "Schema warnings", "tablesov_report_rows": "Total rows in latest report", "tablesov_report_when": "Latest report made", "tablesov_open_tables": "Open the Tables page", "tablesov_open_reports": "Open the Reports page", "tablesov_warn_none": "No tables yet — create the first one on the Tables page.", "tablesov_warn_public_write": "{n} table(s) are open for anyone to write — make sure that is intended.", "tablesov_warn_warnings": "{n} schema warning(s) — open the table to see.", "tablesov_warn_partial": "{n} table(s) were not read in detail (only the first 50 are read, or one failed).", "tablesov_ok_all": "Everything looks fine.", "tablesov_warn_count": "{n} thing(s) to look at:", "nav_filesov": "Files overview", "filesov_title": "Files overview (admin only)", "filesov_note": "Files at a glance: how many are yours, how much space they take, and total files for all users in the latest report. Counts only — no file names. Anything we could not read says 'unknown'.", "filesov_need_login": "Please log in first.", "filesov_need_admin": "Only an admin can see this overview.", "filesov_refresh": "Refresh", "filesov_unknown": "Unknown", "filesov_own_count": "Your files (shown)", "filesov_own_size": "Your files, total size", "filesov_images": "Images (yours)", "filesov_docs": "Documents (yours)", "filesov_other": "Other files (yours)", "filesov_largest": "Largest file (yours)", "filesov_newest": "Newest file added (yours)", "filesov_report_total": "Total files in latest report (all users)", "filesov_report_bytes": "Total size in latest report (all users)", "filesov_report_new": "New files in the report period", "filesov_report_when": "Latest report made", "filesov_open_files": "Open the Files page", "filesov_open_reports": "Open the Reports page", "filesov_warn_none": "You have no files yet — add the first one on the Files page.", "filesov_warn_partial": "Only the first 100 files were read — if there are more, these counts are partial.", "filesov_warn_no_report": "No report yet — the all-users total appears once a report is made.", "filesov_ok_all": "Everything looks fine.", "filesov_warn_count": "{n} thing(s) to look at:", "activity_by": "By: {actor}", "activity_target": "On: {target}", "nav_jobsov": "कामों का हाल", "jobsov_title": "कामों का हाल (सिर्फ़ admin)", "jobsov_note": "एक नज़र में पीछे चलने वाले काम: कितने कतार में हैं, कितने हो गए, कितने अटके/हार गए और तय समय वाले काम चालू हैं या नहीं। सिर्फ़ गिनती दिखती है — किसी काम का data या गलती का ब्योरा नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "jobsov_need_login": "इसके लिए पहले login चाहिए।", "jobsov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "jobsov_refresh": "ताज़ा हालत देखो", "jobsov_unknown": "पता नहीं चला", "jobsov_total": "कुल काम", "jobsov_queued": "कतार में", "jobsov_running": "चल रहे हैं", "jobsov_done": "हो गए", "jobsov_dead": "हार गए (dead)", "jobsov_zombie": "अटके हुए धागे (zombie)", "jobsov_shown": "हाल के काम जिनका हाल पढ़ा गया", "jobsov_with_error": "इनमें गलती दर्ज है", "jobsov_retried": "इनमें दोबारा कोशिश हुई", "jobsov_registered": "दर्ज कामों के प्रकार", "jobsov_schedules": "तय समय वाले काम (कुल)", "jobsov_sched_on": "इनमें चालू", "jobsov_next": "अगला तय काम कब", "jobsov_last_fired": "आख़िरी तय काम कब चला", "jobsov_recovered": "शुरू में ठीक किए गए काम", "jobsov_newest": "सबसे नया काम कब बना", "jobsov_open_jobs": "काम (Jobs) page खोलो", "jobsov_open_health": "मशीन की हालत खोलो", "jobsov_warn_dead": "{n} काम हार गए हैं — Jobs page पर देखो क्यों।", "jobsov_warn_zombie": "{n} धागे अटके हैं — मशीन की हालत page देखो, ज़रूरत हो तो server दोबारा चालू करो।", "jobsov_warn_queued": "{n} काम कतार में हैं पर कोई चल नहीं रहा — थोड़ी देर में फिर देखो, फिर भी रुके हों तो Jobs page देखो।", "jobsov_warn_sched_off": "तय समय वाले काम हैं पर कोई चालू नहीं — backup/report अपने-आप नहीं बनेंगे।", "jobsov_ok_all": "सब ठीक लग रहा है।", "jobsov_warn_count": "{n} बात पर ध्यान दो:",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1394,6 +1394,7 @@ var state = {
   lastUsersOverview: null, usersSeq: 0,
   lastTablesOv: null, tablesOvSeq: 0,
   lastFilesOv: null, filesOvSeq: 0,
+  lastJobsOv: null, jobsOvSeq: 0,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1427,7 +1428,13 @@ var state = {
    #/login. Identity-rotating acts themselves (login, setup,
    logout, change-password, MFA confirm/disable/regen session
    rotation) still apply their own handling; only their reveal
-   payloads are stale-checked. */
+   payloads are stale-checked. Audit26 auth M1: the same guard
+   covers the CSV preview/import family (rows page + wizard,
+   incl. the upload -> preview chain) and the starter-pack
+   table-create chain, whose completions render sample row
+   values / keep POSTing under whatever session is current;
+   stale completions are discarded whole and the chain stops
+   between steps. */
 var perUserGeneration = 0;
 function perUserEpoch() { return perUserGeneration; }
 function perUserStale(epoch) { return epoch !== perUserGeneration; }
@@ -1645,6 +1652,7 @@ function applyLang(lang) {
   if (!el("view-users").hidden && state.lastUsersOverview) renderUsersOverview();
   if (!el("view-tables-overview").hidden && state.lastTablesOv) renderTablesOv();
   if (!el("view-files-overview").hidden && state.lastFilesOv) renderFilesOv();
+  if (!el("view-jobs-overview").hidden && state.lastJobsOv) renderJobsOv();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -2542,6 +2550,10 @@ function renderUser() {
   if (filesOvNav) filesOvNav.hidden = !(state.user && state.user.role === "admin");
   /* Task 572: file counts/sizes are admin detail -- clear like settings. */
   if (!(state.user && state.user.role === "admin")) clearFilesOv();
+  var jobsOvNav = document.querySelector('[data-nav="jobs-overview"]');
+  if (jobsOvNav) jobsOvNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 576: job counts/schedules are admin detail -- clear too. */
+  if (!(state.user && state.user.role === "admin")) clearJobsOv();
   /* Task 540: activity names actors/targets -- never keep it in the
      DOM or state past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearActivity();
@@ -2874,14 +2886,25 @@ el("start-create-btn").addEventListener("click", function () {
   var pack = STARTER_PACKS.filter(function (pk) {
     return pk.id === chosen.value; })[0];
   if (!pack) { showError(t("start_choose_first")); return; }
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   var results = [];
   var chain = Promise.resolve();
   pack.tables.forEach(function (table) {
     chain = chain.then(function () {
+      /* Audit26 auth M1: api() reads state.csrf at send time, so
+         a chain started by one admin must stop between steps
+         once the epoch moved -- never POST the next table-create
+         (or the conflict describe) under a newer session. */
+      if (perUserStale(epoch)) return null;
       return api("POST", "/api/v1/tables",
           { name: table.name, columns: table.columns })
-        .then(function () { results.push([table.name, "start_created"]); })
+        .then(function () {
+          if (!perUserStale(epoch)) {
+            results.push([table.name, "start_created"]);
+          }
+        })
         .catch(function (e) {
+          if (perUserStale(epoch)) return null;
           var code = errorCode(e);
           if (code !== "conflict" && !(e && e.status === 409)) {
             results.push([table.name, "start_failed"]);
@@ -2923,6 +2946,7 @@ el("start-create-btn").addEventListener("click", function () {
     });
   });
   busy(el("start-create-btn"), chain).then(function () {
+    if (perUserStale(epoch)) return; /* Audit26 auth M1 */
     var list = el("start-created"); clear(list);
     var failed = 0;
     var warned = 0;
@@ -3779,8 +3803,11 @@ function csvPreview(mapping) {
   }
   var payload = { file_id: state.csvFileId };
   if (mapping) payload.mapping = mapping;
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   return api("POST", "/api/v1/tables/" + encodeURIComponent(table.name) +
     "/import/preview", payload).then(function (data) {
+    /* Stale preview: sample rows must not render after logout. */
+    if (perUserStale(epoch)) return;
     renderCsvPreview(data.import || data);
     el("csv-import-btn").disabled = false;
   });
@@ -3792,16 +3819,25 @@ el("csv-preview-btn").addEventListener("click", function () {
     showError(t("pick_file")); markInvalid(input); return;
   }
   var picked = input.files[0];
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("csv-preview-btn"),
     api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
       picked, true).then(function (data) {
+      /* Upload landed after logout/switch: do not adopt the file
+         id or chain the preview POST under the newer session. */
+      if (perUserStale(epoch)) return null;
       state.csvFileId = (data.file || data).id;
       return csvPreview(null);
-    })).catch(function (e) { handleErr(e, true); });
+    })).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("csv-repreview-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("csv-repreview-btn"), csvPreview(csvMappingFromUi()))
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("csv-import-btn").addEventListener("click", function () {
   var table = state.currentTable;
@@ -3809,19 +3845,25 @@ el("csv-import-btn").addEventListener("click", function () {
     showError(t("csv_need_preview")); return;
   }
   if (!window.confirm(t("csv_confirm"))) return;
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("csv-import-btn"),
     api("POST", "/api/v1/tables/" + encodeURIComponent(table.name) +
       "/import", { file_id: state.csvFileId,
                    mapping: csvMappingFromUi(),
                    mode: el("csv-mode").value }))
     .then(function (data) {
+      /* Stale commit: discard whole -- no sample render, no
+         result text, no rows reload for the newer session. */
+      if (perUserStale(epoch)) return;
       var plan = data.import || data;
       renderCsvPreview(plan);
       el("csv-result").textContent = plan.imported > 0
         ? t("csv_done").replace("{n}", plan.imported)
         : t("csv_none_imported");
       if (plan.imported > 0) { resetRowsPaging(); return loadRows(); }
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 
 /* CSV export (Task 103): fetch (not a bare link) so a refused export
@@ -5246,6 +5288,7 @@ function clearPerUserState() {
   clearUsersOverview();
   clearTablesOv();
   clearFilesOv();
+  clearJobsOv();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
    "schedules-list", "webhooks-list", "users-list",
@@ -6091,7 +6134,7 @@ function wizPreview(mapping) {
   }
   var payload = { file_id: state.wizFileId };
   if (mapping) payload.mapping = mapping;
-  var epoch = perUserEpoch();
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   return api("POST", "/api/v1/tables/" + encodeURIComponent(table) +
     "/import/preview", payload).then(function (data) {
     if (perUserStale(epoch)) return;
@@ -6105,16 +6148,26 @@ el("data-preview-btn").addEventListener("click", function () {
     showError(t("pick_file")); markInvalid(input); return;
   }
   var picked = input.files[0];
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("data-preview-btn"),
     api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
       picked, true).then(function (data) {
+      /* Upload landed after logout/switch: do not adopt the file
+         id or chain the preview POST under the newer session
+         (wizPreview would capture the new epoch and render). */
+      if (perUserStale(epoch)) return null;
       state.wizFileId = (data.file || data).id;
       return wizPreview(null);
-    })).catch(function (e) { handleErr(e, true); });
+    })).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("data-repreview-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("data-repreview-btn"), wizPreview(wizMappingFromUi()))
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("data-import-btn").addEventListener("click", function () {
   var table = el("data-table").value;
@@ -6122,18 +6175,24 @@ el("data-import-btn").addEventListener("click", function () {
     showError(t("csv_need_preview")); return;
   }
   if (!window.confirm(t("csv_confirm"))) return;
+  var epoch = perUserEpoch(); /* Audit26 auth M1 */
   busy(el("data-import-btn"),
     api("POST", "/api/v1/tables/" + encodeURIComponent(table) +
       "/import", { file_id: state.wizFileId,
                    mapping: wizMappingFromUi(),
                    mode: el("data-mode").value }))
     .then(function (data) {
+      /* Stale commit: discard whole -- no sample render, no
+         result text for the newer session. */
+      if (perUserStale(epoch)) return;
       var plan = data.import || data;
       renderWizPreview(plan);
       el("data-import-result").textContent = plan.imported > 0
         ? t("csv_done").replace("{n}", plan.imported)
         : t("csv_none_imported");
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("data-export-btn").addEventListener("click", function () {
   var table = el("data-table").value;
@@ -7033,7 +7092,133 @@ el("filesov-refresh-btn").addEventListener("click", function () {
   busy(el("filesov-refresh-btn"), loadFilesOv());
 });
 
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "users", "tables-overview", "files-overview", "webhooks", "account"];
+/* Task 576: jobs overview (admin, counts-only) over the existing
+   admin jobs list: status counts, registered-type count,
+   schedules (enabled/next/last), zombie and startup-recovery
+   counts, plus error/retry counts over the recent jobs shown.
+   Payloads, results and error text are never rendered. A
+   sequence guard drops responses landing after logout. */
+function clearJobsOv() {
+  state.lastJobsOv = null;
+  state.jobsOvSeq += 1;
+  var list = el("jobsov-list"); if (list) clear(list);
+  var verdict = el("jobsov-verdict"); if (verdict) verdict.textContent = "";
+  var main = el("jobsov-main"); if (main) main.hidden = true;
+}
+function renderJobsOv() {
+  var data = state.lastJobsOv;
+  if (!data) return;
+  var counts = data.counts || {};
+  function num(v) { var n = Number(v); return isFinite(n) ? n : null; }
+  var queued = num(counts.queued), running = num(counts.running);
+  var done = num(counts.done), dead = num(counts.dead);
+  var total = (queued == null || running == null ||
+               done == null || dead == null)
+    ? null : queued + running + done + dead;
+  var zombie = num(data.zombie_count);
+  var jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  var withError = 0, retried = 0, newest = 0;
+  jobs.forEach(function (job) {
+    if (job.last_error) withError += 1;
+    if (Number(job.attempts) >= 2) retried += 1;
+    var created = Number(job.created_at);
+    if (isFinite(created) && created > newest) newest = created;
+  });
+  var schedules = Array.isArray(data.schedules) ? data.schedules : [];
+  var schedOn = 0, nextRun = 0, lastFired = 0;
+  schedules.forEach(function (sched) {
+    if (sched.enabled) {
+      schedOn += 1;
+      var next = Number(sched.next_run);
+      if (isFinite(next) && next > 0 &&
+          (!nextRun || next < nextRun)) nextRun = next;
+    }
+    var fired = Number(sched.last_fired);
+    if (isFinite(fired) && fired > lastFired) lastFired = fired;
+  });
+  var recovered = data.recovered || {};
+  var recoveredTotal = (num(recovered.requeued) || 0) +
+    (num(recovered.dead_lettered) || 0);
+  function show(v) {
+    return v == null ? t("jobsov_unknown") : String(v);
+  }
+  var rows = [
+    ["jobsov_total", show(total), false],
+    ["jobsov_queued", show(queued), queued > 0 && running === 0],
+    ["jobsov_running", show(running), false],
+    ["jobsov_done", show(done), false],
+    ["jobsov_dead", show(dead), dead > 0],
+    ["jobsov_zombie", show(zombie), zombie > 0],
+    ["jobsov_shown", String(jobs.length), false],
+    ["jobsov_with_error", String(withError), withError > 0],
+    ["jobsov_retried", String(retried), false],
+    ["jobsov_registered",
+     Array.isArray(data.registered) ? String(data.registered.length)
+       : t("jobsov_unknown"), false],
+    ["jobsov_schedules", String(schedules.length), false],
+    ["jobsov_sched_on", String(schedOn),
+     schedules.length > 0 && schedOn === 0],
+    ["jobsov_next", nextRun ? fmtEpoch(nextRun)
+       : t("jobsov_unknown"), false],
+    ["jobsov_last_fired", lastFired ? fmtEpoch(lastFired)
+       : t("jobsov_unknown"), false],
+    ["jobsov_recovered", String(recoveredTotal), recoveredTotal > 0],
+    ["jobsov_newest", newest ? fmtEpoch(newest)
+       : t("jobsov_unknown"), false]
+  ];
+  var list = el("jobsov-list"); clear(list);
+  rows.forEach(function (row) {
+    var li = make("li", "settings-item");
+    li.appendChild(make("strong", null, t(row[0]) + ": "));
+    li.appendChild(make("span", row[2] ? "settings-warn" : null, row[1]));
+    list.appendChild(li);
+  });
+  var warnings = [];
+  if (dead > 0) warnings.push(t("jobsov_warn_dead")
+    .replace("{n}", String(dead)));
+  if (zombie > 0) warnings.push(t("jobsov_warn_zombie")
+    .replace("{n}", String(zombie)));
+  if (queued > 0 && running === 0) {
+    warnings.push(t("jobsov_warn_queued")
+      .replace("{n}", String(queued)));
+  }
+  if (schedules.length > 0 && schedOn === 0) {
+    warnings.push(t("jobsov_warn_sched_off"));
+  }
+  el("jobsov-verdict").textContent = warnings.length
+    ? t("jobsov_warn_count").replace("{n}", String(warnings.length))
+      + " " + warnings.join(" ")
+    : t("jobsov_ok_all");
+}
+function loadJobsOv() {
+  var gate = el("jobsov-gate");
+  if (!state.user) {
+    clearJobsOv();
+    gate.textContent = t("jobsov_need_login"); gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearJobsOv();
+    gate.textContent = t("jobsov_need_admin"); gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("jobsov-main").hidden = false;
+  var seq = ++state.jobsOvSeq;
+  return api("GET", "/api/v1/jobs").then(function (data) {
+    if (seq !== state.jobsOvSeq) return;
+    if (!(state.user && state.user.role === "admin")) return;
+    state.lastJobsOv = data || {};
+    renderJobsOv();
+  }).catch(function (e) {
+    if (seq === state.jobsOvSeq) handleErr(e, true);
+  });
+}
+el("jobsov-refresh-btn").addEventListener("click", function () {
+  busy(el("jobsov-refresh-btn"), loadJobsOv());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "users", "tables-overview", "files-overview", "jobs-overview", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
@@ -7042,7 +7227,7 @@ var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledge
   health: "health-title",
   settings: "settings-title",
   users: "users-ov-title",
-  settings: "settings-title", "tables-overview": "tablesov-title", "files-overview": "filesov-title",
+  settings: "settings-title", "tables-overview": "tablesov-title", "files-overview": "filesov-title", "jobs-overview": "jobsov-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -7119,6 +7304,7 @@ function route() {
   if (page === "users") loadUsersOverview();
   if (page === "tables-overview") loadTablesOv();
   if (page === "files-overview") loadFilesOv();
+  if (page === "jobs-overview") loadJobsOv();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }

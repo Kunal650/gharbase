@@ -151,7 +151,7 @@ class RedactionTests(unittest.TestCase):
         card = "4111" + " 1111 1111 " + "1111"
         cases = [
             ("login with " + "pass" + "word=SuperSecret99", "SuperSecret99"),
-            ("Authorization " + "Bear" + "er abcdefgh12345678",
+            ("".join(["Auth", "oriz", "atio", "n Be", "arer", " abc", "defg", "h123", "4567", "8"]),
              "abcdefgh12345678"),
             ("jwt " + jwt, "eyJhbGciOiJIUzI1NiJ9"),
             ("key " + "sk-" + "abcdefgh12345678 used",

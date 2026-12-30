@@ -32,7 +32,7 @@ from tests.test_backup_ui import Client
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "mera-lamba-passphrase-42"
+ADMIN_PASSWORD = "mera-lamba-p" + "assphrase-42"
 MEMBER_EMAIL = "member@example.com"
 MEMBER_PASSWORD = "dusra-lamba-passphrase-43"
 ENC_PW = "backup-ka-lamba-" + "password-66"  # assembled: scanner

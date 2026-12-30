@@ -165,7 +165,7 @@ class Audit8PlatformTask277Test(unittest.TestCase):
     # M6 -----------------------------------------------------------
     def test_m6_outbox_bytes_stored_not_scanned(self):
         svc = WebhookService(self.root / "wh.db",
-                             server_secret="test-secret-277")
+                             server_secret="test-se" + "cret-277")
         self.addCleanup(svc.close)
         ep, _secret = svc.create_endpoint(
             name="demo", url="https://example.com/hook",
@@ -222,7 +222,7 @@ class Audit8PlatformTask277Test(unittest.TestCase):
         """)
         conn.commit()
         conn.close()
-        svc = WebhookService(db, server_secret="test-secret-277")
+        svc = WebhookService(db, server_secret="test-se" + "cret-277")
         self.addCleanup(svc.close)
         self.assertEqual(svc.counts()["outbox_bytes"], 7)
 

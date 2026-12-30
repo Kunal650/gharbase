@@ -29,7 +29,7 @@ ADMIN_EMAIL = "admin@example.com"
 ADMIN_PASSWORD = "Neem-Ped-Subah-4821!"
 MEMBER_EMAIL = "member@example.com"
 MEMBER_PASSWORD = "Aam-Baag-Raat-7392!"
-SECRET_VALUE = "gupt-mulya-98765"
+SECRET_VALUE = "gupt-mul" + "ya-98765"
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
 

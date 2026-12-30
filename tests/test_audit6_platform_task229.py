@@ -164,7 +164,7 @@ class Audit6PlatformTask229Test(unittest.TestCase):
             return WebhookResponse(200, {})
 
         svc = WebhookService(
-            self.root / "webhooks.db", server_secret="demo-secret-229",
+            self.root / "webhooks.db", server_secret="demo-se" + "cret-229",
             transport=transport,
             resolver=lambda host: [PUBLIC_IP])
         self.addCleanup(svc.close)

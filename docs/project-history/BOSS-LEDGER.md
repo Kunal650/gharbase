@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **388 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **390 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -591,7 +591,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 574 | QA engineer | Clean-clone v89 (UNCOUNTED) | wave93/task574-clean-clone/ | DONE-UNCOUNTED (v88, load timeout isolated green) | 2026-12-30 |
 | 575 | Security engineer | Audit26 Mediums fix | wave93/task575-fix/ | PASS (Audit26 Mediums 6/6) | 2026-12-30 |
 | 576 | Product engineer | User milestone: jobs overview | wave93/task576-jobs/ | PASS (jobs overview) | 2026-12-30 |
-| 577 | Merge engineer | Merge v90 (UNCOUNTED) | wave94/task577-merge-v90/ | RUNNING | 2026-12-30 |
-| 578 | QA engineer | Clean-clone v90 (UNCOUNTED) | wave94/task578-clean-clone/ | RUNNING | 2026-12-30 |
-| 579 | Security engineer | Audit26 Lows fix | wave94/task579-lows/ | RUNNING | 2026-12-30 |
-| 580 | QA engineer | Fuzzing round 41 (reachable only) | wave94/task580-fuzz41/ | RUNNING | 2026-12-30 |
+| 577 | Merge engineer | Merge v90 (UNCOUNTED) | wave94/task577-merge-v90/ | DONE-UNCOUNTED (canonical v90 board 388) | 2026-12-30 |
+| 578 | QA engineer | Clean-clone v90 (UNCOUNTED) | wave94/task578-clean-clone/ | DONE-UNCOUNTED (v89, flakes isolated green) | 2026-12-30 |
+| 579 | Security engineer | Audit26 Lows fix | wave94/task579-lows/ | PASS (Audit26 Lows 13/13) | 2026-12-30 |
+| 580 | QA engineer | Fuzzing round 41 (reachable only) | wave94/task580-fuzz41/ | PASS (fuzz41 reachable, 1 fixed) | 2026-12-30 |
+| 581 | Merge engineer | Merge v91 (UNCOUNTED) | wave95/task581-merge-v91/ | RUNNING | 2026-12-30 |
+| 582 | QA engineer | Clean-clone v91 (UNCOUNTED) | wave95/task582-clean-clone/ | RUNNING | 2026-12-30 |
+| 583 | Security engineer | Security audit 27 | wave95/task583-audit27/ | RUNNING | 2026-12-30 |
+| 584 | Product engineer | User milestone: backups overview | wave95/task584-backups/ | RUNNING | 2026-12-30 |

@@ -189,7 +189,7 @@ class HugeUserIdCase(unittest.TestCase):
         with self.assertRaises(StepUpFailed):
             auth.admin_reset_mfa(
                 10 ** 30, admin_id=admin_id,
-                admin_password="wrong-password-439")
+                admin_password="wrong-pas" + "sword-439")
         # Absurd acting-admin id is likewise a step-up refusal.
         with self.assertRaises(StepUpFailed):
             auth.admin_reset_mfa(

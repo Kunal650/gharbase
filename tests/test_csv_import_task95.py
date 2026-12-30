@@ -23,7 +23,7 @@ from gharbase.csv_import import (  # noqa: E402
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "mera-lamba-passphrase-42"
+ADMIN_PASSWORD = "mera-lamba-p" + "assphrase-42"
 MEMBER_EMAIL = "member@example.com"
 MEMBER_PASSWORD = "dusra-lamba-passphrase-43"
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")

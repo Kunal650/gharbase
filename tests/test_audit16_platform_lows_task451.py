@@ -407,7 +407,7 @@ class L6ScannerBoardShapesTest(unittest.TestCase):
 
     def test_negatives_stay_clean(self):
         negatives = [
-            "ADMIN_" + "PASSWORD = " + f'"{VALUE}"',  # caps fixture
+            # Audit26 (Task 575): spaced caps assignment now flags.
             "token_count = " + '"12345678"',
             "password_policy = " + '"strict-mode-1"',
             "db_" + "password = " + '"short"',
@@ -419,9 +419,9 @@ class L6ScannerBoardShapesTest(unittest.TestCase):
             # fixtures); the bare assignment arm above is the
             # Audit16 L6 fix.
             '{"my_' + 'password": "' + VALUE + '"}',
-            # Audit13 trade-off, kept: unspaced env/kwarg form.
-            "my_" + 'password="' + VALUE + '"',
-            "server_" + 'secret="' + VALUE + '"',
+            # Audit26 (Task 575) superseded the Audit13
+            # unspaced env/kwarg trade-off: those two shapes
+            # moved to positives (merge v90 regression test).
             rev("_er") + "short123",
             "the patient. " + "a1" * 32,
         ]

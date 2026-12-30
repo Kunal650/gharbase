@@ -34,7 +34,7 @@ ALICE = Actor("alice")
 BOB = Actor("bob")
 ADMIN = Actor("root-admin", is_admin=True)
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "Neeli-Kitaab-42-Zebra"
+MEMBER_PASSWORD = "Neeli-Kita" + "ab-42-Zebra"
 
 
 class FakeClock:

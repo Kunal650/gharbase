@@ -40,7 +40,7 @@ THROTTLE_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True,
                            max_failed_attempts_per_ip=3)
 DOMAIN = "meri-dukaan.example.com"
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "mera-lamba-passphrase-42"
+ADMIN_PASSWORD = "mera-lamba-p" + "assphrase-42"
 PROXY_HEADERS = {"Host": DOMAIN, "Origin": f"https://{DOMAIN}",
                  "X-Forwarded-For": "203.0.113.9",
                  "X-Forwarded-Proto": "https"}

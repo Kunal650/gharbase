@@ -22,6 +22,86 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 93 — Jobs overview milestone (Task 576, 2026-12-30)
+
+### Added
+
+- Hindi jobs overview (`#/jobs-overview`, admin-only,
+  counts-only) over the existing admin jobs list: total /
+  queued / running / done / dead, stuck (zombie) threads,
+  error and retry counts over recent jobs, registered job
+  types, scheduled jobs (enabled, next/last run) and
+  startup-recovery count, with plain-language warnings for
+  dead jobs, stuck threads, a queue with nothing running and
+  schedules all disabled. Job payloads, results and error
+  text are never rendered; missing data says "unknown"
+  honestly. Non-admins get an honest note and no fetch;
+  state/DOM clear on logout and a sequence guard drops
+  pre-logout responses. Zero backend changes; trilingual
+  (hi/hinglish/en), textContent-only.
+
+## Wave 93 — Audit26 platform Mediums (Task 575 platform slice, 2026-12-30)
+
+### Security
+
+- Platform M1: the next credential/PII leak shapes are
+  closed consistently across audit redaction, the tooling
+  scanner, the board secret shapes and the jobs result
+  scrub — the next names (github_pat, creds, mother_name,
+  hiv_status, mnemonic_phrase, pan_no, ifsc, mac_addr and
+  the rest of the Audit26 strong set), compound/bare-symbol/
+  bracket/quote separators, leet/homoglyph/encoded/spaced
+  name disguises, query/fragment params, signature headers,
+  CLI flag space forms, connection-string forms,
+  provider/hash bare tokens and grouped-encoded values.
+  Live jobs/scheduler payloads carrying those shapes are
+  refused at enqueue/schedule time and handler results are
+  screened. Legit values stay visible (username CLI forms
+  and the public pk_live_ key are deliberate limits);
+  redaction stays idempotent and scanner prefilters are
+  differential-tested. Audit26 platform Lows are not
+  claimed by this slice.
+- Platform M2: the JS SDK typed-refuses base URLs whose
+  host contains U+1BCA0-U+1BCA3 or U+1D173-U+1D17A, which
+  previously collapsed onto the plain punycode host; legit
+  IDN/ASCII/xn-- hosts still work. The Python SDK and
+  webhooks were checked and do not collapse those
+  codepoints, so they are unchanged. Boss verification
+  owed; this entry does not PASS itself.
+
+## Wave 93 — Audit26 auth Medium (Task 575 auth slice, 2026-12-30)
+
+### Security
+
+- Auth M1: CSV preview/import (rows page + data wizard, incl.
+  the upload -> preview chain) and the starter-pack table-create
+  chain in `dashboard/app.js` now capture the per-user epoch and
+  discard stale completions whole — sample row values no longer
+  render after logout/user switch, and the chain stops between
+  steps instead of POSTing further table-creates under the newer
+  session. Audit26 auth Lows are not claimed by this slice.
+
+
+## Wave 93 — Audit26 data Mediums fixed (Task 575, 2026-12-30)
+
+### Security
+
+- Audit26 data M1/M2/M3 fixed in branch (upload validation
+  in `gharbase/storage.py`): nested OOXML paragraph XML is
+  gated by a letter-trie bulk proof instead of ~60 regex
+  alternatives per tag, and the expanded inner part total
+  is charged against the scanned-inner cap before scanning
+  (a 3,958 B outer zip presenting ~15.2 MiB of inner XML
+  no longer escapes that accounting); a quoted-cells CSV
+  line with a formula at the end is judged through the
+  bulk suppression transform instead of a per-span walk;
+  distinct-object PDF `/Next` dicts are proved complete
+  by count and their edges materialised only when an
+  OpenAction target can actually be reached. Refusal
+  verdicts are unchanged apart from the M1 accounting
+  charge refusing combined scanned content past the cap.
+  Boss verification owed; this entry does not PASS itself.
+
 ## Wave 92 — Files overview milestone (Task 572, 2026-12-30)
 
 ### Added

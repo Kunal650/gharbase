@@ -415,6 +415,102 @@ _AUDIT25_JOINED_KEYS = (
 )
 _AUDIT25_SEGMENTS = frozenset({"sid", "epic"})
 
+# Audit26 platform M1: the next credential/PII name set
+# (personal-access-token / creds / IV / WebAuthn / biometric
+# template / cipher / service-account / connection-URL /
+# callback-URL names and the family/health/financial/
+# identity-document/device/location names the probe found
+# leaking on every surface). Joined names judge before the
+# metadata-tail guard like Audit22 (hiv_status and friends
+# end in metadata-looking segments but are the PII itself);
+# short names judge by whole segment after the guard, so
+# pat_count / email_type / phone_type stay visible. Benign
+# neighbours (city/school/bank/branch names, db host/user,
+# endpoint/target URLs, promo codes, generic ids) are not
+# in the set and stay visible.
+_AUDIT26_JOINED_KEYS = (
+    "aadhaarcard", "abhaid", "abhanumber", "accountholder",
+    "address2", "addressline1", "addressline2", "addrline1",
+    "adminuser", "admissionnumber", "admitcard", "advertisingid",
+    "alternateemail", "alternatemobile", "alternatenumber", "amqpurl",
+    "androidid", "annualsalary", "apivalue", "atmcard",
+    "authkey", "availablebalance", "ayushmannumber", "backupemail",
+    "barenonce", "beneficiaryaccount", "beneficiaryname", "biccode",
+    "billingaddr", "bitcoinaddress", "bloodgroup", "bloodpressure",
+    "bluetoothid", "callbackurl", "cardholder", "certificatevalue",
+    "certvalue", "chassisno", "chequenumber", "cibilscore",
+    "ciphertext", "claimnumber", "closingbalance", "companyemail",
+    "contactemail", "correspondenceaddress", "courtcase", "credentialid",
+    "creditcardnumber", "creditlimit", "creditscore", "criminalrecord",
+    "cryptowallet", "currentaddr", "currentlocation", "cvvnumber",
+    "dbpass", "debitcard", "decryptionmaterial", "deliveryaddr",
+    "demanddraft", "dervalue", "deviceimei", "deviceserial",
+    "diagnosis", "disabilitystatus", "disciplinaryrecord", "dnaprofile",
+    "drivinglicencenumber", "drivinglicensenumber", "emailuser", "emergencycontact",
+    "emergencynumber", "emiamount", "employeecode", "encryptioniv",
+    "encryptionsalt", "enginenumber", "enrollmentnumber", "esinumber",
+    "ethereumaddress", "exactlocation", "expirymonth", "expiryyear",
+    "facetemplate", "fathermobile", "fathername", "faxnumber",
+    "fingerprintvalue", "firnumber", "flatnumber", "ftpuser",
+    "gcpserviceaccount", "geocoordinates", "giftcard", "giftcardnumber",
+    "githubpat", "greencardnumber", "gstnumber", "guardianmobile",
+    "guardianname", "hallticket", "hardwareid", "healthcard",
+    "healthid", "healthrecord", "hivstatus", "holdername",
+    "homecoordinates", "homephone", "housenumber", "ibannumber",
+    "iccidnumber", "imeino", "imeinumber", "imsinumber",
+    "initializationvector", "insurancenumber", "ipaddr", "ipsecpsk",
+    "ipv4address", "ipv6address", "iristemplate", "ivvalue",
+    "keypair", "kycnumber", "landlinenumber", "livelocation",
+    "loanamount", "loginpass", "mailingaddr", "mailuser",
+    "maritalstatus", "marksheet", "masterseed", "medicalrecord",
+    "mobilesim", "mongouri", "monthlyincome", "mothermobile",
+    "mothername", "msisdnnumber", "nativeaddress", "networth",
+    "nextofkin", "nomineemobile", "nomineename", "officeaddr",
+    "officeemail", "officephone", "openingbalance", "packageamount",
+    "pancard", "passwordsalt", "patvalue",
+    "payeename", "paymentaddress", "pemvalue", "permanentaddr",
+    "personalemail", "pfnumber", "phoneimei", "pinnumber",
+    "plaintextvalue", "policerecord", "policyno", "postaladdr",
+    "postalcode", "pregnancystatus", "prescription", "presharedkey",
+    "primaryemail", "primarynumber", "pwdvalue", "radiussecret",
+    "rationcardnumber", "recoveryemail", "recoveryphone", "redeemcode",
+    "redirecturi", "rediscliauth", "redisurl", "referencenumber",
+    "registeredaddress", "registrationnumber", "registrationplate", "religion",
+    "rememberme", "residenceaddress", "retinascan", "returnurl",
+    "rollnumber", "rootkey", "salaryamount", "saltkey",
+    "secondaryemail", "secondarynumber", "seedkey", "serviceaccount",
+    "sharedaccesskey", "sharedaccesssignature", "shippingaddr", "signingmaterial",
+    "smtpuser", "spousemobile", "spousename", "sshkeyvalue",
+    "staffid", "streetaddr", "sugarlevel", "tacacskey",
+    "takehome", "uannumber", "unlockcode", "upihandle",
+    "useremail", "userpass", "usersalt", "utrnumber",
+    "vehicleregistration", "vinnumber", "virtualaddress", "visaexpiry",
+    "visanumber", "voicetemplate", "voteridcard", "vouchercode",
+    "walletseedphrase", "webauthnid", "workemail", "workphone",
+    "zipcode",
+)
+_AUDIT26_SEGMENTS = frozenset({
+    "pf", "uan", "esi", "sim", "swift",
+    "addr", "address", "balance", "caste", "cred", "creds",
+    "ctc", "diagnosis", "dna", "email", "gaid", "hiv",
+    "idfa", "iv", "marksheet", "micr", "mobile", "nonce",
+    "pat", "phone", "prescription", "presigned", "religion", "sig",
+    "signature", "vin", "webauthn",
+})
+# Core names for the non-ASCII-wildcard disguise rule: a
+# name that is a core credential name with one or more
+# letters swapped for non-ASCII lookalikes (the next
+# script set) judges sensitive when at least three ASCII
+# letters still match in place, so an ordinary non-ASCII
+# word of the same length does not.
+_AUDIT26_CORE_NAMES = (
+    "password", "passwd", "passphrase", "secret", "token",
+    "credential", "credentials", "mnemonic", "apikey",
+    "privatekey", "accesstoken", "authtoken", "clientsecret",
+    "session", "cookie", "bearer", "signature",
+    "authorization",
+)
+
 # Audit23 platform M1: disguised key spellings segment like
 # the plain one -- fullwidth letters (NFKC), zero-width /
 # soft-hyphen / combining-mark inserts, Cyrillic/Greek
@@ -446,16 +542,49 @@ _KEY_CONFUSABLES = str.maketrans({
     "\u026e": "l", "\u0261": "g", "\u0266": "h", "\u02b0": "h",
     "\u02b7": "w", "\u02b2": "j", "\u02e1": "l", "\u207f": "n",
     "\u02e2": "s", "\u02e3": "x",
+    # Audit26 platform M1: next script homoglyphs
+    # (Armenian/Cherokee/Canadian/Lisu/Vai/Osmanya/
+    # Adlam/Bamum/Coptic/Glagolitic/Tifinagh/Runic/
+    # Ogham/Gothic/Deseret/Shavian/Osage/Warang/Miao/
+    # Kayah/Rejang/Javanese/Balinese/Sundanese/
+    # Buginese/Tagalog/Hanunoo/Buhid/Tagbanwa/Khmer/
+    # Lao/Thai/Myanmar/Georgian lookalikes and
+    # parenthesised letters) fold like the plain name.
+    "\u0561": "a", "\u0585": "o", "\u0e01": "p", "\u0e81": "p",
+    "\u1000": "p", "\u10a0": "p", "\u13a0": "d", "\u13a1": "r",
+    "\u13aa": "a", "\u13be": "o", "\u13d4": "w", "\u13da": "s",
+    "\u13e2": "p", "\u146d": "p", "\u1690": "p", "\u16a8": "p",
+    "\u1700": "p", "\u1720": "p", "\u1740": "p", "\u1760": "p",
+    "\u1780": "p", "\u1a00": "p", "\u1b05": "p", "\u1b98": "p",
+    "\u249c": "a", "\u249d": "b", "\u249e": "c", "\u249f": "d",
+    "\u24a0": "e", "\u24a1": "f", "\u24a2": "g", "\u24a3": "h",
+    "\u24a4": "i", "\u24a5": "j", "\u24a6": "k", "\u24a7": "l",
+    "\u24a8": "m", "\u24a9": "n", "\u24aa": "o", "\u24ab": "p",
+    "\u24ac": "q", "\u24ad": "r", "\u24ae": "s", "\u24af": "t",
+    "\u24b0": "u", "\u24b1": "v", "\u24b2": "w", "\u24b3": "x",
+    "\u24b4": "y", "\u24b5": "z", "\u2c30": "p", "\u2ca3": "p",
+    "\u2d30": "p", "\ua4df": "p", "\ua549": "p", "\ua6a0": "p",
+    "\ua930": "p", "\ua960": "p", "\ua9b2": "p", "\U00010330": "p",
+    "\U00010428": "p", "\U00010468": "p", "\U00010490": "p", "\U000104d8": "p",
+    "\U000118a0": "p", "\U00016f00": "p", "\U0001e950": "p",
 })
 _KEY_INVISIBLE_RE = re.compile(
     "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff"
     "\u115f\u1160\uffa0\u3164\u180e\u2800"
     "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
-    "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+    "\ufe00-\ufe0f\U000e0100-\U000e01ef"
+    # Audit26 platform M1: tag/language-tag chars,
+    # interlinear annotation, object replacement,
+    # specials, shorthand/musical format controls,
+    # Egyptian joiner and U+2065 inserts.
+    "\u2065\ufff0-\ufffc\U000e0000-\U000e007f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U00013430]")
 
 
 def _fold_key_name(raw_key: str) -> str:
-    folded = unicodedata.normalize("NFKC", raw_key)
+    folded = unicodedata.normalize(
+        "NFKC", raw_key.translate(_KEY_CONFUSABLES))
     folded = _KEY_INVISIBLE_RE.sub("", folded)
     folded = folded.translate(_KEY_CONFUSABLES)
     return "".join(
@@ -502,6 +631,26 @@ def _is_sensitive_key(raw_key: str) -> bool:
     # (password_hint, token_value, session_id still redact).
     if any(name in joined for name in _AUDIT22_JOINED_KEYS):
         return True
+    # Audit26 platform M1 joined names (see above), before
+    # the metadata-tail guard.
+    if any(name in joined for name in _AUDIT26_JOINED_KEYS
+           if name == joined or not _metadata_tail(segments)):
+        return True
+    # Audit26 platform M1: misspelled/leet password names.
+    if joined in ("passw0rd", "pssword", "passw", "pasword",
+                  "passwrd"):
+        return True
+    # Audit26 platform M1: non-ASCII-wildcard core name.
+    _raw_joined = re.sub(r"[^0-9a-z\u0080-\uffff]+", "",
+                         raw_key.casefold())
+    if any(ord(ch) > 127 for ch in _raw_joined):
+        for _core in _AUDIT26_CORE_NAMES:
+            if len(_raw_joined) == len(_core) and sum(
+                    1 for a, b in zip(_raw_joined, _core)
+                    if a == b) >= 3 and all(
+                    a == b or ord(a) > 127
+                    for a, b in zip(_raw_joined, _core)):
+                return True
     if _metadata_tail(segments):
         return False
     # Audit23 platform M1 names (see the shape-set comment
@@ -566,8 +715,10 @@ def _is_sensitive_key(raw_key: str) -> bool:
         return False
     # Audit22 platform M1 segment names (pass/pan/dob/imei/upi/
     # card/fingerprint/digest/phrase/...; see the set above).
+    # Audit26 platform M1 segment names likewise.
     return any(seg in _AUDIT20_SEGMENTS
-               or seg in _AUDIT22_SEGMENTS for seg in segments)
+               or seg in _AUDIT22_SEGMENTS
+               or seg in _AUDIT26_SEGMENTS for seg in segments)
 
 
 # Audit18 platform M1: Cookie / Set-Cookie header values. Every
@@ -750,13 +901,23 @@ _GENERIC_NAME = (
     r"[A-Za-z0-9_\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]"
     r"[A-Za-z0-9_.\-\uff10-\uff19\uff21-\uff3a\uff41-\uff5a"
     r"\u200b\u00ad\u034f\u0300-\u036f]{0,63}")
-_GENERIC_SEP = r"(?>=>|->|:=|==|::|[:=\uff1a\uff1d])"
+# Audit26 platform M1: compound assignment operators,
+# bare-symbol and math/unicode equals separators join
+# the assignment separators (whitespace-bounded for
+# the bare/math forms, the probe shape); the handler
+# still judges the name, so innocent prose survives.
+_GENERIC_SEP = (
+    '(?>(?:<<=|>>=|\\*\\*=|//=|\\?\\?=|\\|\\|=|&&=|!==|<=>|<->|-->|==>|->\\*|::=|:::|===|~=|!=|>=|<=|\\+'
+        '=|\\.=|%=|\\^=|&=|\\|=|=~|=:|=>|->|:=|==|::|[:=\\uff1a\\uff1d\\ufe55\\ufe66]))')
+_GENERIC_BARE_SEP = (
+    '(?:\\.\\.\\.|[\\|\\/\\\\@#\\!\\?~\\^\\*\\+\\-_;,\\.\\u2026\\u2014\\u2013\\u2212\\u221d\\u221e\\u2236-\\u224b\\u'
+        '224c-\\u2265\\u2254-\\u225f\\u2a75])')
 _GENERIC_VALUE = (
     r"\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+"
     r"(?:[ ](?=[^\s&;\"'<>]*\d)"
     r"(?![A-Za-z_][A-Za-z0-9_.\-]*[=:])"
     r"[^\s&;\"'<>]+){0,7}")
-_GENERIC_YAML_MARKER = r"(?:[|>][+-]?\d?|!!str)[ ]+"
+_GENERIC_YAML_MARKER = r"(?:[|>][+-]?\d?|!!(?:str|binary))[ ]+"
 _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(
         r"(?P<pre>[\"'](?P<name>" + _GENERIC_NAME + r")"
@@ -844,6 +1005,30 @@ _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?!\x5bREDACTED\x5d)(?P<value>[^\s&;\"'<>`*]+)"
         r"(?P<post>(?:\*\*|__|`)?)"),
      _redact_named_assignment),
+    # Audit26 platform M1: bare-symbol / math separator
+    # and bracket/quote/backtick-wrapped values, judged
+    # by the same key rule.
+    (re.compile(
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s+" + _GENERIC_BARE_SEP + r"\s+)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?P<value>" + _GENERIC_VALUE + r")"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s+[\(\[\{<\)\]\}]\s*)"
+        r"(?!(?:\x5b)?(?i:REDACTED)(?:\x5d)?(?![A-Za-z0-9]))"
+        r"(?P<value>[A-Za-z0-9][^\s&;\"'<>\)\]\}]{3,})"
+        r"(?P<post>\s*[\)\]\}>])"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s+(?:\*\*|__|~~|`|\"|'\s*))"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?P<value>[A-Za-z0-9][^\s&;\"'<>`*~]{3,})"
+        r"(?P<post>(?:\*\*|__|~~|`|\"|'')?)"),
+     _redact_named_assignment),
     # Prose separator: password is/was/equals <token>
     # (token-shape guard in the handler).
     (re.compile(
@@ -855,7 +1040,7 @@ _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
      _redact_named_assignment),
     (re.compile(
         r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
-        r"\s*" + _GENERIC_SEP + r"\s*)"
+        r"\s*(?>" + _GENERIC_SEP + r")\s*)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?!(?:[|>][+-]?\d?|!!str)[ ]+\x5bREDACTED\x5d)"
         r"(?P<value>" + _GENERIC_VALUE + r")"
@@ -1030,9 +1215,18 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # and "password is required" stay visible.
     (re.compile(
         r"(?i)(?<![\w-])(--(?:password|passwd|pwd|passphrase|"
+        # Audit26 platform M1: the next CLI flag names in
+        # space and equals form (pin/session/cookie/key/
+        # auth/signature/pass/code/seed/dsn/bearer/...).
         r"secret|token|api[_-]?key|access[_-]?token|"
-        r"auth[_-]?token|client[_-]?secret|private[_-]?key)"
-        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+        r"auth[_-]?token|client[_-]?secret|private[_-]?key|"
+        r"pin|mpin|cvv|otp|totp|session|cookie|credentials?|"
+        r"key|auth|signature|signing[_-]?key|"
+        r"encryption[_-]?key|master[_-]?key|pass|passcode|"
+        r"code|mfa|seed|mnemonic|dsn|database[_-]?url|"
+        r"connection[_-]?string|bearer|refresh[_-]?token|"
+        r"id[_-]?token|webhook[_-]?secret|psk)"
+        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])|\d{3,8}(?!\d))"),
      r"\1" + REDACTED),
     (re.compile(
         r"(?<![\w-])(-p\s+)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
@@ -1378,7 +1572,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # "passphrase is required for login" stays visible.
     (re.compile(
         r"(?i)\b(" + _PHRASE_NAME + r")"
-        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(\s*(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:[A-Za-z0-9]{2,} ){0,23}[A-Za-z0-9]{2,}"),
      r"\1\2" + REDACTED),
@@ -1395,7 +1589,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # A passphrase likewise contains spaces; bounded by the
     # next ";" (connection-string separator) or end of text.
     (re.compile(
-        r"(?i)\b(passphrase)(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?i)\b(passphrase)(\s*(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)[^\s;][^;]{0,255}"),
      r"\1\2" + REDACTED),
     *_GENERIC_ASSIGNMENT_PATTERNS,
@@ -1472,7 +1666,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"cookie(?=\s*=))"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
-        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(\s*(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?!(?:[|>][+-]?\d?|!!str)[ ]+\x5bREDACTED\x5d)"
         r"\S+"), r"\1\2" + REDACTED),
@@ -1492,7 +1686,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(
         r"(?i)\b((?:[a-z0-9]+[._\-])+key|"
         r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*Key))"
-        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(\s*(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+)"),
      r"\1\2" + REDACTED),
@@ -1500,7 +1694,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # Digit codes only, so "status code: 200" (3 digits) and
     # prose "code: name" stay visible.
     (re.compile(r"(?i)(?<!status )(?<!error )(?<!country )"
-                r"\b(code)(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+                r"\b(code)(\s*(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
                 r"\d{4,8}\b"),
      r"\1\2" + REDACTED),
     # Audit16 platform M2: own shapes. The GharBase API key is
@@ -1673,6 +1867,97 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\bAAAA[A-Za-z0-9_-]{6,}:"
                 r"[A-Za-z0-9_-]*APA91b[A-Za-z0-9_-]{20,}"),
      REDACTED),
+    # Audit26 platform M1: query/fragment params the
+    # generic arm cannot judge (signed-URL parts and the
+    # next credential/PII params), headers, connection
+    # tool flags, token-only URI userinfo, disguised /
+    # spaced-letter / rot13 / reversed names, and the
+    # next provider/hash bare tokens. Token-shaped values
+    # only where the name is ambiguous, so legit prose
+    # and short codes stay visible.
+    (re.compile(
+        '(?i)([?&#;](?:(?:x-amz-security-token|connection[_-]?string|client[_-]?assertion|x-amz-c'
+        'redential|x-goog-signature|activation[_-]?code|x-amz-signature|awsaccesskeyid|googleacce'
+        'ssid|webhook[_-]?secret|authenticator|code[_-]?verifier|saml[_-]?response|serviceticket|'
+        'database[_-]?url|pairing[_-]?code|coordinates|credentials|device[_-]?code|fingerprint|in'
+        'vite[_-]?code|key-pair-id|signing[_-]?key|credential|magic[_-]?link|assertion|biometric|'
+        'longitude|presigned|user[_-]?code|checksum|keystore|latitude|location|passport|entropy|e'
+        'xpires|keyfile|latlong|passkey|refresh|session|signing|webhook|answer|digest|income|invi'
+        'te|maiden|msisdn|pepper|phrase|policy|salary|ticket|wallet|birth|iccid|vault|words|auth|'
+        'card|csrf|epic|hint|hmac|ifsc|imei|mpin|ntlm|seed|totp|xprv|xsrf|2fa|cvv|dek|dob|dsn|gps'
+        '|jwt|kek|mac|mfa|otp|pan|pin|psk|sid|sig|ssh|upi|vpa))=)(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-'
+        'z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(]'
+        ')|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:(?:x[_-]?(?:api[_-]?key|auth(?:[_-]?token)?|access[_-]?token|session[_-]?id|cs'
+        'rf[_-]?token|signature|hub[_-]?signature(?:[_-]?\\d+)?|key|vault[_-]?token|consul[_-]?tok'
+        'en|nomad[_-]?token|goog[_-]?channel[_-]?token)|(?:stripe|slack|twilio)[_-]?signature|api'
+        '[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?toke'
+        'n|bearer[_-]?token|client[_-]?secret|webhook[_-]?secret|signing[_-]?key|encryption[_-]?k'
+        'ey|private[_-]?token|proxy[_-]?authorization|authorization))\\s*:\\s*(?:(?:bearer|basic|to'
+        'ken|apikey|api[_-]?key|hmac|oauth|digest|negotiate|ntlm)\\s+)?)(?!\\x5bREDACTED\\x5d)(?:(?='
+        '[A-Za-z0-9_\\-+/=,]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=,]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=,]{8,}(?'
+        '![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:ldapsearch|snmpwalk)\\b[^|;]{0,64}?\\s-(?:w|c|A)\\s+|\\bauth[_-]?user[_-]?pass\\s+)'
+        '(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-'
+        'z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\b[a-z][a-z0-9+.\\-]{0,31}://)(?=[A-Za-z0-9._~+/=-]{0,128}?\\d)(?=[A-Za-z0-9._~+/=-]{'
+        '0,128}?[A-Za-z])[A-Za-z0-9._~+/=-]{12,}@'),
+     r"\1" + REDACTED + "@"),
+    (re.compile(
+        '(?i)(\\b(?:(?:passwrd|passw0rd|p@ssw0rd|p@ssword|pasword|passw|cnffjbeq|frperg|gbxra|p[ .'
+        '/\\u00b7\\u2022_\\-]a[ ./\\u00b7\\u2022_\\-]s[ ./\\u00b7\\u2022_\\-]s[ ./\\u00b7\\u2022_\\-]w[ ./\\u0'
+        '0b7\\u2022_\\-]o[ ./\\u00b7\\u2022_\\-]r[ ./\\u00b7\\u2022_\\-]d|s[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b'
+        '7\\u2022_\\-]c[ ./\\u00b7\\u2022_\\-]r[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b7\\u2022_\\-]t|t[ ./\\u00b7\\'
+        'u2022_\\-]o[ ./\\u00b7\\u2022_\\-]k[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b7\\u2022_\\-]n|pass[/.\\u00b7\\'
+        'u2022 _-]word)|(?:[^\\x00-\\x7f\\s]assword|p[^\\x00-\\x7f\\s]ssword|pa[^\\x00-\\x7f\\s]sword|pas['
+        '^\\x00-\\x7f\\s]word|pass[^\\x00-\\x7f\\s]ord|passw[^\\x00-\\x7f\\s]rd|passwo[^\\x00-\\x7f\\s]d|pass'
+        'wor[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]ecret|s[^\\x00-\\x7f\\s]cret|se[^\\x00-\\x7f\\s]ret|sec[^\\x00-'
+        '\\x7f\\s]et|secr[^\\x00-\\x7f\\s]t|secre[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]oken|t[^\\x00-\\x7f\\s]ken|'
+        'to[^\\x00-\\x7f\\s]en|tok[^\\x00-\\x7f\\s]n|toke[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]redential|c[^\\x00'
+        '-\\x7f\\s]edential|cr[^\\x00-\\x7f\\s]dential|cre[^\\x00-\\x7f\\s]ential|cred[^\\x00-\\x7f\\s]ntial'
+        '|crede[^\\x00-\\x7f\\s]tial|creden[^\\x00-\\x7f\\s]ial|credent[^\\x00-\\x7f\\s]al|credenti[^\\x00-'
+        '\\x7f\\s]l|credentia[^\\x00-\\x7f\\s]))(?:\\s*(?:<<=|>>=|\\*\\*=|//=|\\?\\?=|\\|\\|=|&&=|!==|<=>|<->'
+        '|-->|==>|->\\*|::=|:::|===|~=|!=|>=|<=|\\+=|\\.=|%=|\\^=|&=|\\|=|=~|=:|=>|->|:=|==|::|[:=\\uff1a\\'
+        'uff1d\\ufe55\\ufe66])\\s*|\\s+(?:\\.\\.\\.|[\\|\\/\\\\@#\\!\\?~\\^\\*\\+\\-_;,\\.\\u2026\\u2014\\u2013\\u2212\\'
+        'u221d\\u221e\\u2236-\\u224b\\u224c-\\u2265\\u2254-\\u225f\\u2a75])\\s+))(?!\\x5bREDACTED\\x5d)(?:(?'
+        '=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}('
+        '?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-'
+        '+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))\\s*=\\s*(?:drowssap|terces'
+        '|nekot)\\b'),
+     REDACTED),
+    (re.compile(
+        '\\bsntryu_[A-Za-z0-9_\\-]{16,}|\\bNRAK-[A-Za-z0-9_\\-]{16,}|\\bdp\\.(?:st|sa|pt)\\.[A-Za-z0-9_\\'
+        '-]{16,}|\\btskey-(?:auth|api|client)-[A-Za-z0-9_\\-]{16,}|\\bops_eyJ[A-Za-z0-9_\\-]{16,}|\\bw'
+        'andb_v1_[A-Za-z0-9_\\-]{16,}|\\bKGAT_[A-Za-z0-9_\\-]{16,}|\\bABSK[A-Za-z0-9_\\-]{16,}|\\bcfat_'
+        '[A-Za-z0-9_\\-]{16,}|\\bpdl_live_apikey_[A-Za-z0-9_\\-]{16,}|\\bpolar_oat_[A-Za-z0-9_\\-]{16,'
+        '}|\\bhcaik_[A-Za-z0-9_\\-]{16,}|\\bsdk-[A-Za-z0-9]{32,}|\\bapi-[A-Za-z0-9]{32,}|\\bsecret-[A-'
+        'Za-z0-9]{32,}|\\bglc_eyJ[A-Za-z0-9_\\-]{16,}|\\bak-[A-Za-z0-9]{32,}|\\bas-[A-Za-z0-9]{32,}|\\'
+        'bsecret-token-live-[A-Za-z0-9_\\-]{16,}|\\bxaat-[0-9a-fA-F][0-9a-fA-F\\-]{19,}|\\bst\\.[A-Za-'
+        'z0-9_\\-]{16,}\\.[A-Za-z0-9_\\-]{16,}\\.[A-Za-z0-9_\\-]{16,}|\\bsk_car_[A-Za-z0-9_\\-]{16,}|\\bsk_[A-Za-z0-9]{32,}|\\b('
+        '?:sk|rk)_test_[A-Za-z0-9_\\-]{16,}|\\bglcbt-[A-Za-z0-9_\\-]{16,}|\\bglagent-[A-Za-z0-9_\\-]{1'
+        '6,}|\\b00(?![0-9]{2})(?=[A-Za-z0-9_\\-]{0,40}?\\d)(?=[A-Za-z0-9_\\-]{0,40}?[A-Za-z])[A-Za-z0-9_\\-]{40}(?![A-Za-z0-9_\\-])|'
+        '(?<![A-Za-z0-9])[0-9](?![0-9]{3})(?=[A-Za-z0-9]{0,28}?\\d)(?=[A-Za-z0-9]{0,28}?[A-Za-z])[A-Za-z0-9]{1'
+        '8,28}_(?=(?:[A-Za-z0-9_\\-]{0,16}?\\d){3})[A-Za-z0-9_\\-]{20,48}|\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0'
+        '-9a-fA-F]{12}:[0-9a-fA-F]{32,}'),
+     REDACTED),
+    (re.compile(
+        '\\$scrypt\\$[^\\s$]{1,64}\\$[^\\s$]{1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bscrypt:\\d+:\\d+:\\d+\\$[^\\s$]{'
+        '1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bpbkdf2:(?:sha256|sha1|sha512):\\d+\\$[^\\s$]{1,64}\\$[A-Za-z0-'
+        '9+/=_-]{8,}|\\bscrypt\\$\\d+\\$\\d+\\$\\d+\\$[^\\s$]{1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bbcrypt_sha256\\'
+        '$\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{40,}|\\bAQAAAA[A-Za-z0-9+/=_-]{20,}|\\{SSHA(?:512)?\\}[A-Za'
+        '-z0-9+/=_-]{16,}|\\{SHA\\}[A-Za-z0-9+/=_-]{16,}|\\*[0-9a-fA-F]{40}\\b|\\bmd5[0-9a-fA-F]{32}\\b'
+        '|\\b0x[0-9a-fA-F]{64}\\b|\\b(?:yprv|zprv|tprv|vprv)[A-Za-z0-9]{80,}|\\b[5KL][1-9A-H'
+        'J-NP-Za-km-z]{50,51}\\b'),
+     REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
     (re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat|sk|"
                 r"nc_live|nc_test)"
@@ -1810,12 +2095,58 @@ def _encoded_token_scrub(text: str, scrub) -> str:
     return text
 
 
+# Audit26 platform M1: grouped encodings of an assignment
+# (base64 split by dots/spaces/dashes, colon-hex) leaked
+# here while scanner/board decoded them. Bounded chains;
+# the decoded copy must actually carry a credential shape
+# before anything is replaced, so legit grouped text and
+# prose stay verbatim.
+_GROUPED_B64_RE = re.compile(
+    r"[A-Za-z0-9+/]{4,16}(?:[.\- ][A-Za-z0-9+/]{4,16}){2,31}={0,2}")
+_COLON_HEX_RE = re.compile(
+    r"(?:[0-9a-fA-F]{2}:){7,127}[0-9a-fA-F]{2}")
+
+
+def _grouped_encoded_scrub(text: str, scrub) -> str:
+    checked = [0]
+
+    def decode(token: str, kind: str):
+        checked[0] += 1
+        if checked[0] > 64 or len(token) > 4096:
+            return token
+        try:
+            if kind == "hex":
+                raw = bytes.fromhex(token.replace(":", ""))
+            else:
+                joined = re.sub(r"[.\- ]", "", token)
+                if len(joined) % 4 == 1:
+                    return token
+                raw = base64.b64decode(
+                    joined + "=" * (-len(joined) % 4),
+                    validate=True)
+            plain = raw.decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return token
+        if not plain.isprintable():
+            return token
+        return REDACTED if scrub(plain) != plain else token
+
+    text = _COLON_HEX_RE.sub(
+        lambda m: decode(m.group(0), "hex"), text)
+    return _GROUPED_B64_RE.sub(
+        lambda m: decode(m.group(0), "b64"), text)
+
+
 def _variant_scrub(text: str, scrub) -> str:
     """Folded/decoded-copy scrub (Audit24 M1, see above)."""
+    out = _grouped_encoded_scrub(text, scrub)
+    if out != text:
+        return out
     out = _encoded_token_scrub(text, scrub)
     if out != text:
         return out
-    folded = unicodedata.normalize("NFKC", text)
+    folded = unicodedata.normalize(
+        "NFKC", text.translate(_KEY_CONFUSABLES))
     folded = _KEY_INVISIBLE_RE.sub("", folded)
     folded = folded.translate(_KEY_CONFUSABLES)
     folded = "".join(

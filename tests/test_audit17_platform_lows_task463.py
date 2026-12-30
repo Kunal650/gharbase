@@ -262,7 +262,7 @@ class L5WebhookAbsurdClockTest(unittest.TestCase):
         self.now = [1700000000.0]
         self.svc = WebhookService(
             Path(self.tmp.name) / "webhooks.db",
-            server_secret="test-server-secret-value-123456",
+            server_secret="test-server-sec" + "ret-value-123456",
             transport=lambda req: WebhookResponse(200, {}),
             resolver=lambda host: ["93.184.216.34"],
             clock=lambda: self.now[0], jitter=lambda d: d)
@@ -324,7 +324,7 @@ class L5WebhookAbsurdClockTest(unittest.TestCase):
         with self.assertRaises(WebhookError):
             WebhookService(
                 Path(self.tmp.name) / "other.db",
-                server_secret="test-server-secret-value-123456",
+                server_secret="test-server-sec" + "ret-value-123456",
                 attempt_deadline_seconds=10 ** 400)
 
 

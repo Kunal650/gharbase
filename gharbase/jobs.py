@@ -364,6 +364,16 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # sid_count, stays allowed like token_count).
     "mpin", "sid", "latitude", "longitude", "gstin",
     "ssn", "salt", "epic",
+    "ifsc", "maiden", "hmac", "webhook", "invite", "swift",
+    # Audit26 platform M1: pat/creds/cred/iv/webauthn and
+    # the PII final segments (email/mobile/phone/address/
+    # balance/signature/...); metadata with the word
+    # non-final (pat_count, email_type) stays allowed.
+    "addr", "address", "balance", "caste", "cred", "creds",
+    "ctc", "diagnosis", "dna", "email", "gaid", "hiv",
+    "idfa", "iv", "marksheet", "micr", "mobile", "nonce",
+    "pat", "phone", "prescription", "presigned", "religion", "sig",
+    "signature", "vin", "webauthn",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -465,6 +475,85 @@ _CREDENTIAL_PAIRS = frozenset({
     ("salt", "key"), ("password", "hash"),
     ("security", "answer"), ("session", "id"),
     ("upi", "pin"),
+    ("pan", "no"), ("voter", "card"), ("ifsc", "code"),
+    ("mnemonic", "phrase"), ("wifi", "mac"),
+    ("client", "id"), ("addr", "line"),
+    ("otp", "number"), ("webhook", "url"),
+    ("webhook", "endpoint"), ("ssh", "user"),
+    # Audit26 platform M1 pairs (mother_name, credit_score,
+    # pf_number, callback_url, login_pass, ...).
+    ("aadhaar", "card"), ("abha", "id"), ("abha", "number"),
+    ("account", "holder"), ("addr", "line1"), ("address", "line1"),
+    ("admin", "user"), ("admission", "number"), ("admit", "card"),
+    ("advertising", "id"), ("alternate", "email"), ("alternate", "mobile"),
+    ("alternate", "number"), ("amqp", "url"), ("android", "id"),
+    ("annual", "salary"), ("api", "value"), ("atm", "card"),
+    ("available", "balance"), ("ayushman", "number"), ("backup", "email"),
+    ("bare", "nonce"), ("beneficiary", "account"), ("beneficiary", "name"),
+    ("bic", "code"), ("billing", "addr"), ("bitcoin", "address"),
+    ("blood", "group"), ("blood", "pressure"), ("bluetooth", "id"),
+    ("callback", "url"), ("card", "holder"), ("cert", "value"),
+    ("certificate", "value"), ("chassis", "no"), ("cheque", "number"),
+    ("cibil", "score"), ("cipher", "text"), ("claim", "number"),
+    ("closing", "balance"), ("company", "email"), ("contact", "email"),
+    ("correspondence", "address"), ("court", "case"), ("credential", "id"),
+    ("credit", "limit"), ("credit", "score"), ("criminal", "record"),
+    ("crypto", "wallet"), ("current", "addr"), ("current", "location"),
+    ("cvv", "number"), ("db", "pass"), ("debit", "card"),
+    ("decryption", "material"), ("delivery", "addr"), ("demand", "draft"),
+    ("der", "value"), ("device", "imei"), ("device", "serial"),
+    ("disability", "status"), ("disciplinary", "record"), ("dna", "profile"),
+    ("email", "user"), ("emergency", "contact"), ("emergency", "number"),
+    ("emi", "amount"), ("employee", "code"), ("encryption", "iv"),
+    ("encryption", "salt"), ("engine", "number"), ("enrollment", "number"),
+    ("esi", "no"), ("esi", "number"), ("ethereum", "address"),
+    ("exact", "location"), ("expiry", "month"), ("expiry", "year"),
+    ("face", "template"), ("father", "mobile"), ("father", "name"),
+    ("fax", "number"), ("fingerprint", "value"), ("fir", "number"),
+    ("flat", "number"), ("ftp", "user"), ("geo", "coordinates"),
+    ("gift", "card"), ("github", "pat"), ("gst", "number"),
+    ("guardian", "mobile"), ("guardian", "name"), ("hall", "ticket"),
+    ("hardware", "id"), ("health", "card"), ("health", "id"),
+    ("health", "record"), ("hiv", "status"), ("holder", "name"),
+    ("home", "coordinates"), ("home", "phone"), ("house", "number"),
+    ("iban", "number"), ("iccid", "number"), ("imei", "no"),
+    ("imei", "number"), ("imsi", "number"), ("initialization", "vector"),
+    ("insurance", "number"), ("ip", "addr"), ("ipsec", "psk"),
+    ("ipv4", "address"), ("ipv6", "address"), ("iris", "template"),
+    ("iv", "value"), ("key", "pair"), ("kyc", "number"),
+    ("landline", "number"), ("live", "location"), ("loan", "amount"),
+    ("login", "pass"), ("mail", "user"), ("mailing", "addr"),
+    ("marital", "status"), ("master", "seed"), ("medical", "record"),
+    ("mobile", "sim"), ("mongo", "uri"), ("monthly", "income"),
+    ("mother", "mobile"), ("mother", "name"), ("msisdn", "number"),
+    ("native", "address"), ("net", "worth"), ("nominee", "mobile"),
+    ("nominee", "name"), ("office", "addr"), ("office", "email"),
+    ("office", "phone"), ("opening", "balance"), ("package", "amount"),
+    ("pan", "card"), ("password", "salt"),
+    ("pat", "value"), ("payee", "name"), ("payment", "address"),
+    ("pem", "value"), ("permanent", "addr"), ("personal", "email"),
+    ("pf", "no"), ("pf", "number"), ("phone", "imei"),
+    ("pin", "number"), ("plaintext", "value"), ("police", "record"),
+    ("policy", "no"), ("postal", "addr"), ("postal", "code"),
+    ("pregnancy", "status"), ("preshared", "key"), ("primary", "email"),
+    ("primary", "number"), ("pwd", "value"), ("radius", "secret"),
+    ("recovery", "email"), ("recovery", "phone"), ("redeem", "code"),
+    ("redirect", "uri"), ("redis", "url"), ("rediscli", "auth"),
+    ("reference", "number"), ("registered", "address"), ("registration", "number"),
+    ("registration", "plate"), ("remember", "me"), ("residence", "address"),
+    ("retina", "scan"), ("return", "url"), ("roll", "number"),
+    ("root", "key"), ("salary", "amount"), ("secondary", "email"),
+    ("secondary", "number"), ("seed", "key"), ("service", "account"),
+    ("shipping", "addr"), ("signing", "material"), ("sim", "no"),
+    ("smtp", "user"), ("spouse", "mobile"), ("spouse", "name"),
+    ("staff", "id"), ("street", "addr"), ("sugar", "level"),
+    ("tacacs", "key"), ("take", "home"), ("uan", "no"),
+    ("uan", "number"), ("unlock", "code"), ("upi", "handle"),
+    ("user", "email"), ("user", "pass"), ("user", "salt"),
+    ("utr", "number"), ("vehicle", "registration"), ("vin", "number"),
+    ("virtual", "address"), ("visa", "expiry"), ("visa", "number"),
+    ("voice", "template"), ("voucher", "code"), ("webauthn", "id"),
+    ("work", "email"), ("work", "phone"), ("zip", "code"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -531,6 +620,66 @@ _CREDENTIAL_SUFFIXES = (
     "clientkey", "merchantsalt", "saltkey",
     "passwordhash", "securityanswer", "upipin",
     "latitude", "longitude", "gstin",
+    # Audit26 platform M1 separator-free spellings.
+    "aadhaarcard", "abhaid", "abhanumber", "accountholder",
+    "address2", "addressline1", "addressline2", "addrline1",
+    "adminuser", "admissionnumber", "admitcard", "advertisingid",
+    "alternateemail", "alternatemobile", "alternatenumber", "amqpurl",
+    "androidid", "annualsalary", "apivalue", "atmcard",
+    "authkey", "availablebalance", "ayushmannumber", "backupemail",
+    "barenonce", "beneficiaryaccount", "beneficiaryname", "biccode",
+    "billingaddr", "bitcoinaddress", "bloodgroup", "bloodpressure",
+    "bluetoothid", "callbackurl", "cardholder", "certificatevalue",
+    "certvalue", "chassisno", "chequenumber", "cibilscore",
+    "ciphertext", "claimnumber", "closingbalance", "companyemail",
+    "contactemail", "correspondenceaddress", "courtcase", "credentialid",
+    "creditcardnumber", "creditlimit", "creditscore", "criminalrecord",
+    "cryptowallet", "currentaddr", "currentlocation", "cvvnumber",
+    "dbpass", "debitcard", "decryptionmaterial", "deliveryaddr",
+    "demanddraft", "dervalue", "deviceimei", "deviceserial",
+    "diagnosis", "disabilitystatus", "disciplinaryrecord", "dnaprofile",
+    "drivinglicencenumber", "drivinglicensenumber", "emailuser", "emergencycontact",
+    "emergencynumber", "emiamount", "employeecode", "encryptioniv",
+    "encryptionsalt", "enginenumber", "enrollmentnumber", "esinumber",
+    "ethereumaddress", "exactlocation", "expirymonth", "expiryyear",
+    "facetemplate", "fathermobile", "fathername", "faxnumber",
+    "fingerprintvalue", "firnumber", "flatnumber", "ftpuser",
+    "gcpserviceaccount", "geocoordinates", "giftcard", "giftcardnumber",
+    "githubpat", "greencardnumber", "gstnumber", "guardianmobile",
+    "guardianname", "hallticket", "hardwareid", "healthcard",
+    "healthid", "healthrecord", "hivstatus", "holdername",
+    "homecoordinates", "homephone", "housenumber", "ibannumber",
+    "iccidnumber", "imeino", "imeinumber", "imsinumber",
+    "initializationvector", "insurancenumber", "ipaddr", "ipsecpsk",
+    "ipv4address", "ipv6address", "iristemplate", "ivvalue",
+    "keypair", "kycnumber", "landlinenumber", "livelocation",
+    "loanamount", "loginpass", "mailingaddr", "mailuser",
+    "maritalstatus", "marksheet", "masterseed", "medicalrecord",
+    "mobilesim", "mongouri", "monthlyincome", "mothermobile",
+    "mothername", "msisdnnumber", "nativeaddress", "networth",
+    "nextofkin", "nomineemobile", "nomineename", "officeaddr",
+    "officeemail", "officephone", "openingbalance", "packageamount",
+    "pancard", "passwordsalt", "patvalue",
+    "payeename", "paymentaddress", "pemvalue", "permanentaddr",
+    "personalemail", "pfnumber", "phoneimei", "pinnumber",
+    "plaintextvalue", "policerecord", "policyno", "postaladdr",
+    "postalcode", "pregnancystatus", "prescription", "presharedkey",
+    "primaryemail", "primarynumber", "pwdvalue", "radiussecret",
+    "rationcardnumber", "recoveryemail", "recoveryphone", "redeemcode",
+    "redirecturi", "rediscliauth", "redisurl", "referencenumber",
+    "registeredaddress", "registrationnumber", "registrationplate", "religion",
+    "rememberme", "residenceaddress", "retinascan", "returnurl",
+    "rollnumber", "rootkey", "salaryamount", "saltkey",
+    "secondaryemail", "secondarynumber", "seedkey", "serviceaccount",
+    "sharedaccesskey", "sharedaccesssignature", "shippingaddr", "signingmaterial",
+    "smtpuser", "spousemobile", "spousename", "sshkeyvalue",
+    "staffid", "streetaddr", "sugarlevel", "tacacskey",
+    "takehome", "uannumber", "unlockcode", "upihandle",
+    "useremail", "userpass", "usersalt", "utrnumber",
+    "vehicleregistration", "vinnumber", "virtualaddress", "visaexpiry",
+    "visanumber", "voicetemplate", "voteridcard", "vouchercode",
+    "walletseedphrase", "webauthnid", "workemail", "workphone",
+    "zipcode",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -566,6 +715,31 @@ _CREDENTIAL_CONFUSABLES = str.maketrans({
     "\u026e": "l", "\u0261": "g", "\u0266": "h", "\u02b0": "h",
     "\u02b7": "w", "\u02b2": "j", "\u02e1": "l", "\u207f": "n",
     "\u02e2": "s", "\u02e3": "x",
+    # Audit26 platform M1: next script homoglyphs
+    # (Armenian/Cherokee/Canadian/Lisu/Vai/Osmanya/
+    # Adlam/Bamum/Coptic/Glagolitic/Tifinagh/Runic/
+    # Ogham/Gothic/Deseret/Shavian/Osage/Warang/Miao/
+    # Kayah/Rejang/Javanese/Balinese/Sundanese/
+    # Buginese/Tagalog/Hanunoo/Buhid/Tagbanwa/Khmer/
+    # Lao/Thai/Myanmar/Georgian lookalikes and
+    # parenthesised letters) fold like the plain name.
+    "\u0561": "a", "\u0585": "o", "\u0e01": "p", "\u0e81": "p",
+    "\u1000": "p", "\u10a0": "p", "\u13a0": "d", "\u13a1": "r",
+    "\u13aa": "a", "\u13be": "o", "\u13d4": "w", "\u13da": "s",
+    "\u13e2": "p", "\u146d": "p", "\u1690": "p", "\u16a8": "p",
+    "\u1700": "p", "\u1720": "p", "\u1740": "p", "\u1760": "p",
+    "\u1780": "p", "\u1a00": "p", "\u1b05": "p", "\u1b98": "p",
+    "\u249c": "a", "\u249d": "b", "\u249e": "c", "\u249f": "d",
+    "\u24a0": "e", "\u24a1": "f", "\u24a2": "g", "\u24a3": "h",
+    "\u24a4": "i", "\u24a5": "j", "\u24a6": "k", "\u24a7": "l",
+    "\u24a8": "m", "\u24a9": "n", "\u24aa": "o", "\u24ab": "p",
+    "\u24ac": "q", "\u24ad": "r", "\u24ae": "s", "\u24af": "t",
+    "\u24b0": "u", "\u24b1": "v", "\u24b2": "w", "\u24b3": "x",
+    "\u24b4": "y", "\u24b5": "z", "\u2c30": "p", "\u2ca3": "p",
+    "\u2d30": "p", "\ua4df": "p", "\ua549": "p", "\ua6a0": "p",
+    "\ua930": "p", "\ua960": "p", "\ua9b2": "p", "\U00010330": "p",
+    "\U00010428": "p", "\U00010468": "p", "\U00010490": "p", "\U000104d8": "p",
+    "\U000118a0": "p", "\U00016f00": "p", "\U0001e950": "p",
 })
 
 
@@ -588,7 +762,29 @@ def _is_credential_payload_key(key: str) -> bool:
     # after NFKC (fullwidth letters), confusable folding and
     # combining-mark stripping, so disguised spellings segment
     # like the plain one.
-    folded = unicodedata.normalize("NFKC", key)
+    # Audit26 platform M1: percent/entity/escape-encoded
+    # key names decode before judging, like the string
+    # scrub variant already did.
+    decoded = key
+    for _ in range(3):
+        nxt = _unquote(html.unescape(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    def _esc(m):
+        groups = m.groups()
+        if groups[3] is not None or groups[4] is not None:
+            code = int(groups[3] or groups[4], 8)
+        else:
+            code = int(next(g for g in groups[:3] if g), 16)
+        return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+    for _ in range(3):
+        nxt = _ESCAPE_DECODE_RE.sub(_esc, decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    folded = unicodedata.normalize(
+        "NFKC", decoded.translate(_CREDENTIAL_CONFUSABLES))
     # Audit25 platform M2: invisible/filler inserts in a
     # key name (pass<U+2063>word, pass<U+115F>word) segment
     # like the plain spelling.
@@ -603,6 +799,25 @@ def _is_credential_payload_key(key: str) -> bool:
     segments = [seg for seg in
                 re.split(r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
     segments = [seg.rstrip("0123456789") or seg for seg in segments]
+    # Audit26 platform M1: non-ASCII-wildcard core name
+    # (a core credential name with letters swapped for
+    # non-ASCII lookalikes, at least three ASCII letters
+    # matching in place; mirror of audit_log).
+    _raw_joined = re.sub(r"[^0-9a-z\u0080-\uffff]+", "",
+                         decoded.casefold())
+    if any(ord(ch) > 127 for ch in _raw_joined):
+        for _core in ("password", "passwd", "passphrase",
+                      "secret", "token", "credential",
+                      "credentials", "mnemonic", "apikey",
+                      "privatekey", "accesstoken", "authtoken",
+                      "clientsecret", "session", "cookie",
+                      "bearer", "signature", "authorization"):
+            if len(_raw_joined) == len(_core) and sum(
+                    1 for a, b in zip(_raw_joined, _core)
+                    if a == b) >= 3 and all(
+                    a == b or ord(a) > 127
+                    for a, b in zip(_raw_joined, _core)):
+                return True
     # Audit18 platform L4: judge pairs/suffixes BEFORE stripping
     # value-style trailing segments -- "string" is itself a
     # trailing segment, so connection_string stripped to a bare
@@ -611,7 +826,17 @@ def _is_credential_payload_key(key: str) -> bool:
             and (segments[-2], segments[-1]) in _CREDENTIAL_PAIRS:
         return True
     joined_raw = "".join(segments)
+    if joined_raw in ("passw0rd", "pssword", "passw",
+                      "pasword", "passwrd"):
+        return True
     if any(joined_raw.endswith(suffix)
+           for suffix in _CREDENTIAL_SUFFIXES):
+        return True
+    # Audit26 platform M1: digit-tailed names judge on the
+    # digit-keeping joined form too (address_line1).
+    _joined_digits = re.sub(r"[^a-z0-9]+", "",
+                            decoded.casefold())
+    if any(_joined_digits.endswith(suffix)
            for suffix in _CREDENTIAL_SUFFIXES):
         return True
     while segments and (segments[-1].isdigit()
@@ -715,7 +940,10 @@ _RESULT_STRING_PATTERNS = (
     # credential itself was under the bare-token floor.
     (re.compile(r"(?i)(authorization\s*[:=]\s*)"
                 r"(?:(?:bearer|basic|token|digest|negotiate|ntlm|"
-                r"hmac|aws4-hmac-sha256)\s+)?[^\s,;\"']+"),
+                # Audit26 platform M1: ApiKey and the other
+                # scheme words the arm ate as the value.
+                r"hmac|aws4-hmac-sha256|apikey|api[_-]?key|"
+                r"oauth|signature)\s+)?[^\s,;\"']+"),
      r"\1" + _RESULT_REDACTED),
     (re.compile(r"(?i)\b(?:cookie|set-cookie)\s*:\s*[^\r\n;]+"
                 r"(?:;[^\r\n]*)?"),
@@ -748,9 +976,17 @@ _RESULT_STRING_PATTERNS = (
     # and "password is required" stay visible.
     (re.compile(
         r"(?i)(?<![\w-])(--(?:password|passwd|pwd|passphrase|"
+        # Audit26 platform M1: next CLI flag names, space
+        # and equals form (mirror of audit_log).
         r"secret|token|api[_-]?key|access[_-]?token|"
-        r"auth[_-]?token|client[_-]?secret|private[_-]?key)"
-        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+        r"auth[_-]?token|client[_-]?secret|private[_-]?key|"
+        r"pin|mpin|cvv|otp|totp|session|cookie|credentials?|"
+        r"key|auth|signature|signing[_-]?key|"
+        r"encryption[_-]?key|master[_-]?key|pass|passcode|"
+        r"code|mfa|seed|mnemonic|dsn|database[_-]?url|"
+        r"connection[_-]?string|bearer|refresh[_-]?token|"
+        r"id[_-]?token|webhook[_-]?secret|psk)"
+        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])|\d{3,8}(?!\d))"),
      r"\1" + _RESULT_REDACTED),
     (re.compile(
         r"(?<![\w-])(-p\s+)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
@@ -768,7 +1004,7 @@ _RESULT_STRING_PATTERNS = (
      r"\1" + _RESULT_REDACTED),
     (re.compile(
         r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
-        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?:'{3}[^']{8,}'{3}|\"{3}[^\"]{8,}\"{3})"),
      r"\1" + _RESULT_REDACTED),
     (re.compile(
@@ -778,7 +1014,7 @@ _RESULT_STRING_PATTERNS = (
      r"\1" + _RESULT_REDACTED),
     (re.compile(
         r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
-        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*\$?\{\s*)"
+        r"(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*\$?\{\s*)"
         r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))(\s*\})"),
      r"\1" + _RESULT_REDACTED + r"\2"),
     (re.compile(
@@ -975,7 +1211,7 @@ _RESULT_STRING_PATTERNS = (
         r"(?:office|billing|street|postal|mailing|"
         r"shipping|delivery)[_\- ]?address|sid))"
         r"((?:\\?['\"`])?\s*"
-        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
+        r"(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
         r"(?:!!str\s+)?)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:'[^']*'|\"[^\"]*\"|\S+"
@@ -992,7 +1228,7 @@ _RESULT_STRING_PATTERNS = (
         r"vpa|account[_\-]?no|mobile[_\-]?no|aadhar|"
         r"residential[_\-]?address|nonce[_\-]?value)"
         r"['\"]?\s*\]\s*"
-        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
+        r"(?>::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:'[^']*'|\"[^\"]*\"|\S+)"),
      _RESULT_REDACTED),
@@ -1131,6 +1367,355 @@ _RESULT_STRING_PATTERNS = (
         r"|\bAAAA[A-Za-z0-9_-]{6,}:"
         r"[A-Za-z0-9_-]*APA91b[A-Za-z0-9_-]{20,}"),
      _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:account[_-]?key|shared[_-]?access[_-]?"
+        r"(?:key|signature))\s*=\s*)"
+        r"(?!\x5bREDACTED\x5d)[A-Za-z0-9+/=_-]{8,}"),
+     r"\1" + _RESULT_REDACTED),
+    # Audit26 platform M1: prefixed core names
+    # (smtp_password, x_auth_token, totp_seed,
+    # signed_cookie, webhook_endpoint, ...).
+    (re.compile(
+        '(?i)(\\b(?:(?:[a-z0-9]{1,32}[_-]){0,4}(?:password|passwd|secret|token|seed|cookie|psk'
+        '|otp|pin|cvv|auth|session|signature|mnemonic|credential|bearer|jwt|csrf|xsrf|h'
+        'mac|mac|iban|ifsc|pan|voter|maiden|webhook|addr)(?:[_-]?(?:value|text|number|code|no'
+        '|addr|line|url|endpoint|key|secret|token|password|seed|cookie|psk|auth|session|signature'
+        '|salt|hash|phrase|card|mac|user|id|material))*|(?:pan[_-]?no|voter[_-]?card|ifsc(?:[_-]?code)?|ma'
+        'iden|mac[_-]?addr|wifi[_-]?mac|otp[_-]?number|key[_-]?value[_-]?text|key[_-]?material(?:[_-]?value)?|home[_-]?addr[_-]?l'
+        'ine|webhook[_-]?(?:endpoint|url)|ssh[_-]?user|client[_-]?id[_-]?value|invite[_-]?value|a'
+        'assword))(?:\\s*(?>(?:<<=|>>=|\\*\\*=|//=|\\?\\?=|\\|\\|=|&&=|!==|<=>|<->|-->|==>|->\\*|::=|:::|==='
+        '|~=|!=|>=|<=|\\+=|\\.=|%=|\\^=|&=|\\|=|=~|=>|->|:=|==|::|[:=\\uff1a\\uff1d\\ufe55\\ufe66]))\\s*|\\s'
+        '+(?:\\.\\.\\.|[\\|\\/\\\\@#\\!\\?~\\^\\*\\+\\-_;,\\.\\u2026\\u2014\\u2013\\u2212\\u221d\\u221e\\u2236-\\u224b\\'
+        'u224c-\\u2265\\u2254-\\u225f\\u2a75])\\s+))(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}'
+        '?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_'
+        '\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    # Audit26 platform M1: *_key / *_key_value names
+    # (shared_key, stripe_key, private_key_value, ...);
+    # a prefix segment is required so a bare key= label
+    # stays visible.
+    (re.compile(
+        r"(?i)(\b(?!(?:sort|primary|foreign|unique|index|"
+        r"partition|cluster|shard)[_-]key\b)"
+        r"(?:[a-z0-9]{1,32}[_-]){1,4}key"
+        r"(?:[_-]value)?\s*(?>::=|:::|===|=>|->|:=|==|::|"
+        r"[:=\uff1a\uff1d])\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?:(?=[A-Za-z0-9_\-+/=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+/=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+/=]{8,}(?![\w(])"
+        r"|['\"][A-Za-z0-9_\-+/=]{8,}['\"]|\d{6,}(?!\d))"),
+     r"\1" + _RESULT_REDACTED),
+    # Audit26 platform M1: the next name/separator/query/
+    # header/CLI/connection/provider shapes, mirroring
+    # audit_log. Token-shaped values only where the name
+    # is ambiguous, so legit result prose stays visible;
+    # already-redacted values never re-match.
+    (re.compile(
+        '(?i)(\\b(?:(?:shared[_-]?access[_-]?signature|correspondence[_-]?address|driving[_-]?lice'
+        'nce[_-]?number|driving[_-]?license[_-]?number|initialization[_-]?vector|vehicle[_-]?regi'
+        'stration|decryption[_-]?material|gcp[_-]?service[_-]?account|beneficiary[_-]?account|reg'
+        'istration[_-]?number|disciplinary[_-]?record|wallet[_-]?seed[_-]?phrase|registered[_-]?a'
+        'ddress|credit[_-]?card[_-]?number|registration[_-]?plate|ration[_-]?card[_-]?number|cert'
+        'ificate[_-]?value|shared[_-]?access[_-]?key|fingerprint[_-]?value|emergency[_-]?contact|'
+        'residence[_-]?address|disability[_-]?status|available[_-]?balance|enrollment[_-]?number|'
+        'green[_-]?card[_-]?number|gift[_-]?card[_-]?number|signing[_-]?material|alternate[_-]?mo'
+        'bile|pregnancy[_-]?status|beneficiary[_-]?name|ethereum[_-]?address|current[_-]?location'
+        '|home[_-]?coordinates|reference[_-]?number|admission[_-]?number|insurance[_-]?number|eme'
+        'rgency[_-]?number|alternate[_-]?number|secondary[_-]?number|plaintext[_-]?value|service['
+        '_-]?account|encryption[_-]?salt|virtual[_-]?address|payment[_-]?address|bitcoin[_-]?addr'
+        'ess|geo[_-]?coordinates|closing[_-]?balance|opening[_-]?balance|passport[_-]?expiry|alte'
+        'rnate[_-]?email|secondary[_-]?email|ayushman[_-]?number|guardian[_-]?mobile|landline[_-]'
+        '?number|criminal[_-]?record|voice[_-]?template|marital[_-]?status|native[_-]?address|add'
+        'ress[_-]?line[_-]?1|address[_-]?line[_-]?2|medical[_-]?record|blood[_-]?pressure|account'
+        '[_-]?holder|advertising[_-]?id|exact[_-]?location|monthly[_-]?income|package[_-]?amount|'
+        'personal[_-]?email|recovery[_-]?email|recovery[_-]?phone|nominee[_-]?mobile|primary[_-]?'
+        'number|permanent[_-]?addr|encryption[_-]?iv|credential[_-]?id|face[_-]?template|iris[_-]'
+        '?template|preshared[_-]?key|radius[_-]?secret|password[_-]?salt|ssh[_-]?key[_-]?value|re'
+        'discli[_-]?auth|guardian[_-]?name|address[_-]?line1|health[_-]?record|crypto[_-]?wallet|'
+        'device[_-]?serial|live[_-]?location|salary[_-]?amount|annual[_-]?salary|cheque[_-]?numbe'
+        'r|employee[_-]?code|engine[_-]?number|msisdn[_-]?number|contact[_-]?email|primary[_-]?em'
+        'ail|company[_-]?email|voter[_-]?id[_-]?card|father[_-]?mobile|mother[_-]?mobile|spouse[_'
+        '-]?mobile|shipping[_-]?addr|delivery[_-]?addr|police[_-]?record|callback[_-]?url|redirec'
+        't[_-]?uri|voucher[_-]?code|nominee[_-]?name|credit[_-]?score|house[_-]?number|prescripti'
+        'on|expiry[_-]?month|bluetooth[_-]?id|ipv4[_-]?address|ipv6[_-]?address|credit[_-]?limit|'
+        'demand[_-]?draft|iccid[_-]?number|backup[_-]?email|office[_-]?email|aadhaar[_-]?card|cla'
+        'im[_-]?number|office[_-]?phone|current[_-]?addr|billing[_-]?addr|mailing[_-]?addr|webaut'
+        'hn[_-]?id|retina[_-]?scan|dna[_-]?profile|cipher[_-]?text|remember[_-]?me|unlock[_-]?cod'
+        'e|redeem[_-]?code|master[_-]?seed|mother[_-]?name|father[_-]?name|spouse[_-]?name|blood['
+        '_-]?group|cibil[_-]?score|next[_-]?of[_-]?kin|flat[_-]?number|postal[_-]?code|sugar[_-]?'
+        'level|holder[_-]?name|iban[_-]?number|card[_-]?holder|expiry[_-]?year|hardware[_-]?id|lo'
+        'an[_-]?amount|roll[_-]?number|hall[_-]?ticket|visa[_-]?number|visa[_-]?expiry|imei[_-]?n'
+        'umber|imsi[_-]?number|device[_-]?imei|health[_-]?card|abha[_-]?number|office[_-]?addr|st'
+        'reet[_-]?addr|postal[_-]?addr|github[_-]?pat|bare[_-]?nonce|cert[_-]?value|return[_-]?ur'
+        'l|tacacs[_-]?key|login[_-]?pass|uan[_-]?number|esi[_-]?number|gst[_-]?number|kyc[_-]?num'
+        'ber|addr[_-]?line1|hiv[_-]?status|payee[_-]?name|cvv[_-]?number|pin[_-]?number|debit[_-]'
+        '?card|upi[_-]?handle|android[_-]?id|emi[_-]?amount|utr[_-]?number|admit[_-]?card|chassis'
+        '[_-]?no|vin[_-]?number|mobile[_-]?sim|phone[_-]?imei|user[_-]?email|work[_-]?email|work['
+        '_-]?phone|home[_-]?phone|fax[_-]?number|court[_-]?case|fir[_-]?number|admin[_-]?user|ema'
+        'il[_-]?user|pat[_-]?value|pem[_-]?value|der[_-]?value|mongo[_-]?uri|redis[_-]?url|api[_-'
+        ']?value|gift[_-]?card|ipsec[_-]?psk|user[_-]?pass|pwd[_-]?value|user[_-]?salt|net[_-]?wo'
+        'rth|pf[_-]?number|diagnosis|take[_-]?home|marksheet|health[_-]?id|policy[_-]?no|smtp[_-]'
+        '?user|mail[_-]?user|iv[_-]?value|key[_-]?pair|amqp[_-]?url|root[_-]?key|seed[_-]?key|rel'
+        'igion|zip[_-]?code|bic[_-]?code|atm[_-]?card|staff[_-]?id|pan[_-]?card|address2|ftp[_-]?'
+        'user|authkey|saltkey|db[_-]?pass|ip[_-]?addr|imei[_-]?no|abha[_-]?id|uan[_-]?no|esi[_-]?'
+        'no|sim[_-]?no|nonce|creds|caste|pf[_-]?no|swift|cred|micr|gaid|idfa|ctc)|(?:password|pas'
+        'swd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?s'
+        'ecret|private[_-]?key|credentials?|creds|cred|otp|totp|pin|mpin|cvv|psk|session|cookie|b'
+        'earer|signature|github[_-]?pat|pat)|(?:password|secret|token|auth|session|cookie|bearer|'
+        'otp|pin|mpin|cvv|totp|jwt|csrf|xsrf|seed|invite|refresh|private|api|key|pwd|fingerprint|'
+        'certificate|cert|pem|der|iv|pat|nonce)[_-]?value|[a-z0-9]{1,32}[_-]auth)(?:\\s*(?>(?:<<=|>>='
+        '|\\*\\*=|//=|\\?\\?=|\\|\\|=|&&=|!==|<=>|<->|-->|==>|->\\*|::=|:::|===|~=|!=|>=|<=|\\+=|\\.=|%=|\\'
+        '^=|&=|\\|=|=~|=:|=>|->|:=|==|::|[:=\\uff1a\\uff1d\\ufe55\\ufe66]))\\s*|\\s+(?:\\.\\.\\.|[\\|\\/\\\\@#\\!\\?~'
+        '\\^\\*\\+\\-_;,\\.\\u2026\\u2014\\u2013\\u2212\\u221d\\u221e\\u2236-\\u224b\\u224c-\\u2265\\u2254-\\u225f'
+        '\\u2a75])\\s+))(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{'
+        '0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!'
+        '\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:(?:shared[_-]?access[_-]?signature|correspondence[_-]?address|driving[_-]?lice'
+        'nce[_-]?number|driving[_-]?license[_-]?number|initialization[_-]?vector|vehicle[_-]?regi'
+        'stration|decryption[_-]?material|gcp[_-]?service[_-]?account|beneficiary[_-]?account|reg'
+        'istration[_-]?number|disciplinary[_-]?record|wallet[_-]?seed[_-]?phrase|registered[_-]?a'
+        'ddress|credit[_-]?card[_-]?number|registration[_-]?plate|ration[_-]?card[_-]?number|cert'
+        'ificate[_-]?value|shared[_-]?access[_-]?key|fingerprint[_-]?value|emergency[_-]?contact|'
+        'residence[_-]?address|disability[_-]?status|available[_-]?balance|enrollment[_-]?number|'
+        'green[_-]?card[_-]?number|gift[_-]?card[_-]?number|signing[_-]?material|alternate[_-]?mo'
+        'bile|pregnancy[_-]?status|beneficiary[_-]?name|ethereum[_-]?address|current[_-]?location'
+        '|home[_-]?coordinates|reference[_-]?number|admission[_-]?number|insurance[_-]?number|eme'
+        'rgency[_-]?number|alternate[_-]?number|secondary[_-]?number|plaintext[_-]?value|service['
+        '_-]?account|encryption[_-]?salt|virtual[_-]?address|payment[_-]?address|bitcoin[_-]?addr'
+        'ess|geo[_-]?coordinates|closing[_-]?balance|opening[_-]?balance|passport[_-]?expiry|alte'
+        'rnate[_-]?email|secondary[_-]?email|ayushman[_-]?number|guardian[_-]?mobile|landline[_-]'
+        '?number|criminal[_-]?record|voice[_-]?template|marital[_-]?status|native[_-]?address|add'
+        'ress[_-]?line[_-]?1|address[_-]?line[_-]?2|medical[_-]?record|blood[_-]?pressure|account'
+        '[_-]?holder|advertising[_-]?id|exact[_-]?location|monthly[_-]?income|package[_-]?amount|'
+        'personal[_-]?email|recovery[_-]?email|recovery[_-]?phone|nominee[_-]?mobile|primary[_-]?'
+        'number|permanent[_-]?addr|encryption[_-]?iv|credential[_-]?id|face[_-]?template|iris[_-]'
+        '?template|preshared[_-]?key|radius[_-]?secret|password[_-]?salt|ssh[_-]?key[_-]?value|re'
+        'discli[_-]?auth|guardian[_-]?name|address[_-]?line1|health[_-]?record|crypto[_-]?wallet|'
+        'device[_-]?serial|live[_-]?location|salary[_-]?amount|annual[_-]?salary|cheque[_-]?numbe'
+        'r|employee[_-]?code|engine[_-]?number|msisdn[_-]?number|contact[_-]?email|primary[_-]?em'
+        'ail|company[_-]?email|voter[_-]?id[_-]?card|father[_-]?mobile|mother[_-]?mobile|spouse[_'
+        '-]?mobile|shipping[_-]?addr|delivery[_-]?addr|police[_-]?record|callback[_-]?url|redirec'
+        't[_-]?uri|voucher[_-]?code|nominee[_-]?name|credit[_-]?score|house[_-]?number|prescripti'
+        'on|expiry[_-]?month|bluetooth[_-]?id|ipv4[_-]?address|ipv6[_-]?address|credit[_-]?limit|'
+        'demand[_-]?draft|iccid[_-]?number|backup[_-]?email|office[_-]?email|aadhaar[_-]?card|cla'
+        'im[_-]?number|office[_-]?phone|current[_-]?addr|billing[_-]?addr|mailing[_-]?addr|webaut'
+        'hn[_-]?id|retina[_-]?scan|dna[_-]?profile|cipher[_-]?text|remember[_-]?me|unlock[_-]?cod'
+        'e|redeem[_-]?code|master[_-]?seed|mother[_-]?name|father[_-]?name|spouse[_-]?name|blood['
+        '_-]?group|cibil[_-]?score|next[_-]?of[_-]?kin|flat[_-]?number|postal[_-]?code|sugar[_-]?'
+        'level|holder[_-]?name|iban[_-]?number|card[_-]?holder|expiry[_-]?year|hardware[_-]?id|lo'
+        'an[_-]?amount|roll[_-]?number|hall[_-]?ticket|visa[_-]?number|visa[_-]?expiry|imei[_-]?n'
+        'umber|imsi[_-]?number|device[_-]?imei|health[_-]?card|abha[_-]?number|office[_-]?addr|st'
+        'reet[_-]?addr|postal[_-]?addr|github[_-]?pat|bare[_-]?nonce|cert[_-]?value|return[_-]?ur'
+        'l|tacacs[_-]?key|login[_-]?pass|uan[_-]?number|esi[_-]?number|gst[_-]?number|kyc[_-]?num'
+        'ber|addr[_-]?line1|hiv[_-]?status|payee[_-]?name|cvv[_-]?number|pin[_-]?number|debit[_-]'
+        '?card|upi[_-]?handle|android[_-]?id|emi[_-]?amount|utr[_-]?number|admit[_-]?card|chassis'
+        '[_-]?no|vin[_-]?number|mobile[_-]?sim|phone[_-]?imei|user[_-]?email|work[_-]?email|work['
+        '_-]?phone|home[_-]?phone|fax[_-]?number|court[_-]?case|fir[_-]?number|admin[_-]?user|ema'
+        'il[_-]?user|pat[_-]?value|pem[_-]?value|der[_-]?value|mongo[_-]?uri|redis[_-]?url|api[_-'
+        ']?value|gift[_-]?card|ipsec[_-]?psk|user[_-]?pass|pwd[_-]?value|user[_-]?salt|net[_-]?wo'
+        'rth|pf[_-]?number|diagnosis|take[_-]?home|marksheet|health[_-]?id|policy[_-]?no|smtp[_-]'
+        '?user|mail[_-]?user|iv[_-]?value|key[_-]?pair|amqp[_-]?url|root[_-]?key|seed[_-]?key|rel'
+        'igion|zip[_-]?code|bic[_-]?code|atm[_-]?card|staff[_-]?id|pan[_-]?card|address2|ftp[_-]?'
+        'user|authkey|saltkey|db[_-]?pass|ip[_-]?addr|imei[_-]?no|abha[_-]?id|uan[_-]?no|esi[_-]?'
+        'no|sim[_-]?no|nonce|creds|caste|pf[_-]?no|swift|cred|micr|gaid|idfa|ctc)|(?:password|pas'
+        'swd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?s'
+        'ecret|private[_-]?key|credentials?|creds|cred|otp|totp|pin|mpin|cvv|psk|session|cookie|b'
+        'earer|signature|github[_-]?pat|pat))\\s+[\\(\\[\\{<\\)\\]\\}]\\s*)(?!(?:\\x5b)?(?i:REDACTED)(?:\\x5d)?(?![A-Za-z0-9]))[^\\s&;\\"\'<>'
+        '\\]\\)\\}]+(\\s*[\\)\\]\\}>])'),
+     r"\1" + _RESULT_REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(\\b(?:(?:shared[_-]?access[_-]?signature|correspondence[_-]?address|driving[_-]?lice'
+        'nce[_-]?number|driving[_-]?license[_-]?number|initialization[_-]?vector|vehicle[_-]?regi'
+        'stration|decryption[_-]?material|gcp[_-]?service[_-]?account|beneficiary[_-]?account|reg'
+        'istration[_-]?number|disciplinary[_-]?record|wallet[_-]?seed[_-]?phrase|registered[_-]?a'
+        'ddress|credit[_-]?card[_-]?number|registration[_-]?plate|ration[_-]?card[_-]?number|cert'
+        'ificate[_-]?value|shared[_-]?access[_-]?key|fingerprint[_-]?value|emergency[_-]?contact|'
+        'residence[_-]?address|disability[_-]?status|available[_-]?balance|enrollment[_-]?number|'
+        'green[_-]?card[_-]?number|gift[_-]?card[_-]?number|signing[_-]?material|alternate[_-]?mo'
+        'bile|pregnancy[_-]?status|beneficiary[_-]?name|ethereum[_-]?address|current[_-]?location'
+        '|home[_-]?coordinates|reference[_-]?number|admission[_-]?number|insurance[_-]?number|eme'
+        'rgency[_-]?number|alternate[_-]?number|secondary[_-]?number|plaintext[_-]?value|service['
+        '_-]?account|encryption[_-]?salt|virtual[_-]?address|payment[_-]?address|bitcoin[_-]?addr'
+        'ess|geo[_-]?coordinates|closing[_-]?balance|opening[_-]?balance|passport[_-]?expiry|alte'
+        'rnate[_-]?email|secondary[_-]?email|ayushman[_-]?number|guardian[_-]?mobile|landline[_-]'
+        '?number|criminal[_-]?record|voice[_-]?template|marital[_-]?status|native[_-]?address|add'
+        'ress[_-]?line[_-]?1|address[_-]?line[_-]?2|medical[_-]?record|blood[_-]?pressure|account'
+        '[_-]?holder|advertising[_-]?id|exact[_-]?location|monthly[_-]?income|package[_-]?amount|'
+        'personal[_-]?email|recovery[_-]?email|recovery[_-]?phone|nominee[_-]?mobile|primary[_-]?'
+        'number|permanent[_-]?addr|encryption[_-]?iv|credential[_-]?id|face[_-]?template|iris[_-]'
+        '?template|preshared[_-]?key|radius[_-]?secret|password[_-]?salt|ssh[_-]?key[_-]?value|re'
+        'discli[_-]?auth|guardian[_-]?name|address[_-]?line1|health[_-]?record|crypto[_-]?wallet|'
+        'device[_-]?serial|live[_-]?location|salary[_-]?amount|annual[_-]?salary|cheque[_-]?numbe'
+        'r|employee[_-]?code|engine[_-]?number|msisdn[_-]?number|contact[_-]?email|primary[_-]?em'
+        'ail|company[_-]?email|voter[_-]?id[_-]?card|father[_-]?mobile|mother[_-]?mobile|spouse[_'
+        '-]?mobile|shipping[_-]?addr|delivery[_-]?addr|police[_-]?record|callback[_-]?url|redirec'
+        't[_-]?uri|voucher[_-]?code|nominee[_-]?name|credit[_-]?score|house[_-]?number|prescripti'
+        'on|expiry[_-]?month|bluetooth[_-]?id|ipv4[_-]?address|ipv6[_-]?address|credit[_-]?limit|'
+        'demand[_-]?draft|iccid[_-]?number|backup[_-]?email|office[_-]?email|aadhaar[_-]?card|cla'
+        'im[_-]?number|office[_-]?phone|current[_-]?addr|billing[_-]?addr|mailing[_-]?addr|webaut'
+        'hn[_-]?id|retina[_-]?scan|dna[_-]?profile|cipher[_-]?text|remember[_-]?me|unlock[_-]?cod'
+        'e|redeem[_-]?code|master[_-]?seed|mother[_-]?name|father[_-]?name|spouse[_-]?name|blood['
+        '_-]?group|cibil[_-]?score|next[_-]?of[_-]?kin|flat[_-]?number|postal[_-]?code|sugar[_-]?'
+        'level|holder[_-]?name|iban[_-]?number|card[_-]?holder|expiry[_-]?year|hardware[_-]?id|lo'
+        'an[_-]?amount|roll[_-]?number|hall[_-]?ticket|visa[_-]?number|visa[_-]?expiry|imei[_-]?n'
+        'umber|imsi[_-]?number|device[_-]?imei|health[_-]?card|abha[_-]?number|office[_-]?addr|st'
+        'reet[_-]?addr|postal[_-]?addr|github[_-]?pat|bare[_-]?nonce|cert[_-]?value|return[_-]?ur'
+        'l|tacacs[_-]?key|login[_-]?pass|uan[_-]?number|esi[_-]?number|gst[_-]?number|kyc[_-]?num'
+        'ber|addr[_-]?line1|hiv[_-]?status|payee[_-]?name|cvv[_-]?number|pin[_-]?number|debit[_-]'
+        '?card|upi[_-]?handle|android[_-]?id|emi[_-]?amount|utr[_-]?number|admit[_-]?card|chassis'
+        '[_-]?no|vin[_-]?number|mobile[_-]?sim|phone[_-]?imei|user[_-]?email|work[_-]?email|work['
+        '_-]?phone|home[_-]?phone|fax[_-]?number|court[_-]?case|fir[_-]?number|admin[_-]?user|ema'
+        'il[_-]?user|pat[_-]?value|pem[_-]?value|der[_-]?value|mongo[_-]?uri|redis[_-]?url|api[_-'
+        ']?value|gift[_-]?card|ipsec[_-]?psk|user[_-]?pass|pwd[_-]?value|user[_-]?salt|net[_-]?wo'
+        'rth|pf[_-]?number|diagnosis|take[_-]?home|marksheet|health[_-]?id|policy[_-]?no|smtp[_-]'
+        '?user|mail[_-]?user|iv[_-]?value|key[_-]?pair|amqp[_-]?url|root[_-]?key|seed[_-]?key|rel'
+        'igion|zip[_-]?code|bic[_-]?code|atm[_-]?card|staff[_-]?id|pan[_-]?card|address2|ftp[_-]?'
+        'user|authkey|saltkey|db[_-]?pass|ip[_-]?addr|imei[_-]?no|abha[_-]?id|uan[_-]?no|esi[_-]?'
+        'no|sim[_-]?no|nonce|creds|caste|pf[_-]?no|swift|cred|micr|gaid|idfa|ctc)|(?:password|pas'
+        'swd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?s'
+        'ecret|private[_-]?key|credentials?|creds|cred|otp|totp|pin|mpin|cvv|psk|session|cookie|b'
+        'earer|signature|github[_-]?pat|pat))\\s+(?:\\*\\*|__|~~|`|\\"|\'))(?!\\x5bREDACTED\\x5d)[^\\s&;\\'
+        '"\'<>`*~]+(?:\\*\\*|__|~~|`|\\"|\')?'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)([?&#;](?:(?:x-amz-security-token|connection[_-]?string|client[_-]?assertion|x-amz-c'
+        'redential|x-goog-signature|activation[_-]?code|x-amz-signature|awsaccesskeyid|googleacce'
+        'ssid|webhook[_-]?secret|authenticator|code[_-]?verifier|saml[_-]?response|serviceticket|'
+        'database[_-]?url|pairing[_-]?code|coordinates|credentials|device[_-]?code|fingerprint|in'
+        'vite[_-]?code|key-pair-id|signing[_-]?key|credential|magic[_-]?link|assertion|biometric|'
+        'longitude|presigned|user[_-]?code|checksum|keystore|latitude|location|passport|entropy|e'
+        'xpires|keyfile|latlong|passkey|refresh|session|signing|webhook|answer|digest|income|invi'
+        'te|maiden|msisdn|pepper|phrase|policy|salary|ticket|wallet|birth|iccid|vault|words|auth|'
+        'card|csrf|epic|hint|hmac|ifsc|imei|mpin|ntlm|seed|totp|xprv|xsrf|2fa|cvv|dek|dob|dsn|gps'
+        '|jwt|kek|mac|mfa|otp|pan|pin|psk|sid|sig|ssh|upi|vpa))=)(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-'
+        'z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(]'
+        ')|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:(?:x[_-]?(?:api[_-]?key|auth(?:[_-]?token)?|access[_-]?token|session[_-]?id|cs'
+        'rf[_-]?token|signature|hub[_-]?signature(?:[_-]?\\d+)?|key|vault[_-]?token|consul[_-]?tok'
+        'en|nomad[_-]?token|goog[_-]?channel[_-]?token)|(?:stripe|slack|twilio)[_-]?signature|api'
+        '[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?toke'
+        'n|bearer[_-]?token|client[_-]?secret|webhook[_-]?secret|signing[_-]?key|encryption[_-]?k'
+        'ey|private[_-]?token|proxy[_-]?authorization|authorization))\\s*:\\s*(?:(?:bearer|basic|to'
+        'ken|apikey|api[_-]?key|hmac|oauth|digest|negotiate|ntlm)\\s+)?)(?!\\x5bREDACTED\\x5d)(?:(?='
+        '[A-Za-z0-9_\\-+/=,]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=,]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=,]{8,}(?'
+        '![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:ldapsearch|snmpwalk)\\b[^|;]{0,64}?\\s-(?:w|c|A)\\s+|\\bauth[_-]?user[_-]?pass\\s+)'
+        '(?!\\x5bREDACTED\\x5d)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-'
+        'z])[A-Za-z0-9_\\-+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(\\b[a-z][a-z0-9+.\\-]{0,31}://)(?=[A-Za-z0-9._~+/=-]{0,128}?\\d)(?=[A-Za-z0-9._~+/=-]{'
+        '0,128}?[A-Za-z])[A-Za-z0-9._~+/=-]{12,}@'),
+     r"\1" + _RESULT_REDACTED + "@"),
+    (re.compile(
+        '(?i)(\\b(?:(?:passwrd|passw0rd|p@ssw0rd|p@ssword|pasword|passw|cnffjbeq|frperg|gbxra|p[ .'
+        '/\\u00b7\\u2022_\\-]a[ ./\\u00b7\\u2022_\\-]s[ ./\\u00b7\\u2022_\\-]s[ ./\\u00b7\\u2022_\\-]w[ ./\\u0'
+        '0b7\\u2022_\\-]o[ ./\\u00b7\\u2022_\\-]r[ ./\\u00b7\\u2022_\\-]d|s[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b'
+        '7\\u2022_\\-]c[ ./\\u00b7\\u2022_\\-]r[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b7\\u2022_\\-]t|t[ ./\\u00b7\\'
+        'u2022_\\-]o[ ./\\u00b7\\u2022_\\-]k[ ./\\u00b7\\u2022_\\-]e[ ./\\u00b7\\u2022_\\-]n|pass[/.\\u00b7\\'
+        'u2022 _-]word)|(?:[^\\x00-\\x7f\\s]assword|p[^\\x00-\\x7f\\s]ssword|pa[^\\x00-\\x7f\\s]sword|pas['
+        '^\\x00-\\x7f\\s]word|pass[^\\x00-\\x7f\\s]ord|passw[^\\x00-\\x7f\\s]rd|passwo[^\\x00-\\x7f\\s]d|pass'
+        'wor[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]ecret|s[^\\x00-\\x7f\\s]cret|se[^\\x00-\\x7f\\s]ret|sec[^\\x00-'
+        '\\x7f\\s]et|secr[^\\x00-\\x7f\\s]t|secre[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]oken|t[^\\x00-\\x7f\\s]ken|'
+        'to[^\\x00-\\x7f\\s]en|tok[^\\x00-\\x7f\\s]n|toke[^\\x00-\\x7f\\s]|[^\\x00-\\x7f\\s]redential|c[^\\x00'
+        '-\\x7f\\s]edential|cr[^\\x00-\\x7f\\s]dential|cre[^\\x00-\\x7f\\s]ential|cred[^\\x00-\\x7f\\s]ntial'
+        '|crede[^\\x00-\\x7f\\s]tial|creden[^\\x00-\\x7f\\s]ial|credent[^\\x00-\\x7f\\s]al|credenti[^\\x00-'
+        '\\x7f\\s]l|credentia[^\\x00-\\x7f\\s]))(?:\\s*(?>(?:<<=|>>=|\\*\\*=|//=|\\?\\?=|\\|\\|=|&&=|!==|<=>|<->'
+        '|-->|==>|->\\*|::=|:::|===|~=|!=|>=|<=|\\+=|\\.=|%=|\\^=|&=|\\|=|=~|=:|=>|->|:=|==|::|[:=\\uff1a\\'
+        'uff1d\\ufe55\\ufe66]))\\s*|\\s+(?:\\.\\.\\.|[\\|\\/\\\\@#\\!\\?~\\^\\*\\+\\-_;,\\.\\u2026\\u2014\\u2013\\u2212\\'
+        'u221d\\u221e\\u2236-\\u224b\\u224c-\\u2265\\u2254-\\u225f\\u2a75])\\s+))(?!\\x5bREDACTED\\x5d)(?:(?'
+        '=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-+/=]{8,}('
+        '?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(?:(?=[A-Za-z0-9_\\-+/=]{0,128}?\\d)(?=[A-Za-z0-9_\\-+/=]{0,128}?[A-Za-z])[A-Za-z0-9_\\-'
+        '+/=]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_\\-+/=]{8,}[\'\\"]|\\d{6,}(?!\\d))\\s*=\\s*(?:drowssap|terces'
+        '|nekot)\\b'),
+     _RESULT_REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:(?:shared[_-]?access[_-]?signature|correspondence[_-]?address|driving[_-]?lice'
+        'nce[_-]?number|driving[_-]?license[_-]?number|initialization[_-]?vector|vehicle[_-]?regi'
+        'stration|decryption[_-]?material|gcp[_-]?service[_-]?account|beneficiary[_-]?account|reg'
+        'istration[_-]?number|disciplinary[_-]?record|wallet[_-]?seed[_-]?phrase|registered[_-]?a'
+        'ddress|credit[_-]?card[_-]?number|registration[_-]?plate|ration[_-]?card[_-]?number|cert'
+        'ificate[_-]?value|shared[_-]?access[_-]?key|fingerprint[_-]?value|emergency[_-]?contact|'
+        'residence[_-]?address|disability[_-]?status|available[_-]?balance|enrollment[_-]?number|'
+        'green[_-]?card[_-]?number|gift[_-]?card[_-]?number|signing[_-]?material|alternate[_-]?mo'
+        'bile|pregnancy[_-]?status|beneficiary[_-]?name|ethereum[_-]?address|current[_-]?location'
+        '|home[_-]?coordinates|reference[_-]?number|admission[_-]?number|insurance[_-]?number|eme'
+        'rgency[_-]?number|alternate[_-]?number|secondary[_-]?number|plaintext[_-]?value|service['
+        '_-]?account|encryption[_-]?salt|virtual[_-]?address|payment[_-]?address|bitcoin[_-]?addr'
+        'ess|geo[_-]?coordinates|closing[_-]?balance|opening[_-]?balance|passport[_-]?expiry|alte'
+        'rnate[_-]?email|secondary[_-]?email|ayushman[_-]?number|guardian[_-]?mobile|landline[_-]'
+        '?number|criminal[_-]?record|voice[_-]?template|marital[_-]?status|native[_-]?address|add'
+        'ress[_-]?line[_-]?1|address[_-]?line[_-]?2|medical[_-]?record|blood[_-]?pressure|account'
+        '[_-]?holder|advertising[_-]?id|exact[_-]?location|monthly[_-]?income|package[_-]?amount|'
+        'personal[_-]?email|recovery[_-]?email|recovery[_-]?phone|nominee[_-]?mobile|primary[_-]?'
+        'number|permanent[_-]?addr|encryption[_-]?iv|credential[_-]?id|face[_-]?template|iris[_-]'
+        '?template|preshared[_-]?key|radius[_-]?secret|password[_-]?salt|ssh[_-]?key[_-]?value|re'
+        'discli[_-]?auth|guardian[_-]?name|address[_-]?line1|health[_-]?record|crypto[_-]?wallet|'
+        'device[_-]?serial|live[_-]?location|salary[_-]?amount|annual[_-]?salary|cheque[_-]?numbe'
+        'r|employee[_-]?code|engine[_-]?number|msisdn[_-]?number|contact[_-]?email|primary[_-]?em'
+        'ail|company[_-]?email|voter[_-]?id[_-]?card|father[_-]?mobile|mother[_-]?mobile|spouse[_'
+        '-]?mobile|shipping[_-]?addr|delivery[_-]?addr|police[_-]?record|callback[_-]?url|redirec'
+        't[_-]?uri|voucher[_-]?code|nominee[_-]?name|credit[_-]?score|house[_-]?number|prescripti'
+        'on|expiry[_-]?month|bluetooth[_-]?id|ipv4[_-]?address|ipv6[_-]?address|credit[_-]?limit|'
+        'demand[_-]?draft|iccid[_-]?number|backup[_-]?email|office[_-]?email|aadhaar[_-]?card|cla'
+        'im[_-]?number|office[_-]?phone|current[_-]?addr|billing[_-]?addr|mailing[_-]?addr|webaut'
+        'hn[_-]?id|retina[_-]?scan|dna[_-]?profile|cipher[_-]?text|remember[_-]?me|unlock[_-]?cod'
+        'e|redeem[_-]?code|master[_-]?seed|mother[_-]?name|father[_-]?name|spouse[_-]?name|blood['
+        '_-]?group|cibil[_-]?score|next[_-]?of[_-]?kin|flat[_-]?number|postal[_-]?code|sugar[_-]?'
+        'level|holder[_-]?name|iban[_-]?number|card[_-]?holder|expiry[_-]?year|hardware[_-]?id|lo'
+        'an[_-]?amount|roll[_-]?number|hall[_-]?ticket|visa[_-]?number|visa[_-]?expiry|imei[_-]?n'
+        'umber|imsi[_-]?number|device[_-]?imei|health[_-]?card|abha[_-]?number|office[_-]?addr|st'
+        'reet[_-]?addr|postal[_-]?addr|github[_-]?pat|bare[_-]?nonce|cert[_-]?value|return[_-]?ur'
+        'l|tacacs[_-]?key|login[_-]?pass|uan[_-]?number|esi[_-]?number|gst[_-]?number|kyc[_-]?num'
+        'ber|addr[_-]?line1|hiv[_-]?status|payee[_-]?name|cvv[_-]?number|pin[_-]?number|debit[_-]'
+        '?card|upi[_-]?handle|android[_-]?id|emi[_-]?amount|utr[_-]?number|admit[_-]?card|chassis'
+        '[_-]?no|vin[_-]?number|mobile[_-]?sim|phone[_-]?imei|user[_-]?email|work[_-]?email|work['
+        '_-]?phone|home[_-]?phone|fax[_-]?number|court[_-]?case|fir[_-]?number|admin[_-]?user|ema'
+        'il[_-]?user|pat[_-]?value|pem[_-]?value|der[_-]?value|mongo[_-]?uri|redis[_-]?url|api[_-'
+        ']?value|gift[_-]?card|ipsec[_-]?psk|user[_-]?pass|pwd[_-]?value|user[_-]?salt|net[_-]?wo'
+        'rth|pf[_-]?number|diagnosis|take[_-]?home|marksheet|health[_-]?id|policy[_-]?no|smtp[_-]'
+        '?user|mail[_-]?user|iv[_-]?value|key[_-]?pair|amqp[_-]?url|root[_-]?key|seed[_-]?key|rel'
+        'igion|zip[_-]?code|bic[_-]?code|atm[_-]?card|staff[_-]?id|pan[_-]?card|address2|ftp[_-]?'
+        'user|authkey|saltkey|db[_-]?pass|ip[_-]?addr|imei[_-]?no|abha[_-]?id|uan[_-]?no|esi[_-]?'
+        'no|sim[_-]?no|nonce|creds|caste|pf[_-]?no|swift|cred|micr|gaid|idfa|ctc)|(?:password|pas'
+        'swd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?s'
+        'ecret|private[_-]?key|credentials?|creds|cred|otp|totp|pin|mpin|cvv|psk|session|cookie|b'
+        'earer|signature|github[_-]?pat|pat))\\s*:\\s*!!binary\\s+)[A-Za-z0-9+/=]{8,}'),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        '\\bsntryu_[A-Za-z0-9_\\-]{16,}|\\bNRAK-[A-Za-z0-9_\\-]{16,}|\\bdp\\.(?:st|sa|pt)\\.[A-Za-z0-9_\\'
+        '-]{16,}|\\btskey-(?:auth|api|client)-[A-Za-z0-9_\\-]{16,}|\\bops_eyJ[A-Za-z0-9_\\-]{16,}|\\bw'
+        'andb_v1_[A-Za-z0-9_\\-]{16,}|\\bKGAT_[A-Za-z0-9_\\-]{16,}|\\bABSK[A-Za-z0-9_\\-]{16,}|\\bcfat_'
+        '[A-Za-z0-9_\\-]{16,}|\\bpdl_live_apikey_[A-Za-z0-9_\\-]{16,}|\\bpolar_oat_[A-Za-z0-9_\\-]{16,'
+        '}|\\bhcaik_[A-Za-z0-9_\\-]{16,}|\\bsdk-[A-Za-z0-9]{32,}|\\bapi-[A-Za-z0-9]{32,}|\\bsecret-[A-'
+        'Za-z0-9]{32,}|\\bglc_eyJ[A-Za-z0-9_\\-]{16,}|\\bak-[A-Za-z0-9]{32,}|\\bas-[A-Za-z0-9]{32,}|\\'
+        'bsecret-token-live-[A-Za-z0-9_\\-]{16,}|\\bxaat-[0-9a-fA-F][0-9a-fA-F\\-]{19,}|\\bst\\.[A-Za-'
+        'z0-9_\\-]{16,}\\.[A-Za-z0-9_\\-]{16,}\\.[A-Za-z0-9_\\-]{16,}|\\bsk_car_[A-Za-z0-9_\\-]{16,}|\\bsk_[A-Za-z0-9]{32,}|\\b('
+        '?:sk|rk)_test_[A-Za-z0-9_\\-]{16,}|\\bglcbt-[A-Za-z0-9_\\-]{16,}|\\bglagent-[A-Za-z0-9_\\-]{1'
+        '6,}|\\b00(?![0-9]{2})(?=[A-Za-z0-9_\\-]{0,40}?\\d)(?=[A-Za-z0-9_\\-]{0,40}?[A-Za-z])[A-Za-z0-9_\\-]{40}(?![A-Za-z0-9_\\-])|'
+        '(?<![A-Za-z0-9])[0-9](?![0-9]{3})(?=[A-Za-z0-9]{0,28}?\\d)(?=[A-Za-z0-9]{0,28}?[A-Za-z])[A-Za-z0-9]{1'
+        '8,28}_(?=(?:[A-Za-z0-9_\\-]{0,16}?\\d){3})[A-Za-z0-9_\\-]{20,48}|\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0'
+        '-9a-fA-F]{12}:[0-9a-fA-F]{32,}'),
+     _RESULT_REDACTED),
+    (re.compile(
+        '\\$scrypt\\$[^\\s$]{1,64}\\$[^\\s$]{1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bscrypt:\\d+:\\d+:\\d+\\$[^\\s$]{'
+        '1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bpbkdf2:(?:sha256|sha1|sha512):\\d+\\$[^\\s$]{1,64}\\$[A-Za-z0-'
+        '9+/=_-]{8,}|\\bscrypt\\$\\d+\\$\\d+\\$\\d+\\$[^\\s$]{1,64}\\$[A-Za-z0-9+/=_-]{8,}|\\bbcrypt_sha256\\'
+        '$\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{40,}|\\bAQAAAA[A-Za-z0-9+/=_-]{20,}|\\{SSHA(?:512)?\\}[A-Za'
+        '-z0-9+/=_-]{16,}|\\{SHA\\}[A-Za-z0-9+/=_-]{16,}|\\*[0-9a-fA-F]{40}\\b|\\bmd5[0-9a-fA-F]{32}\\b'
+        '|\\b0x[0-9a-fA-F]{64}\\b|\\b(?:yprv|zprv|tprv|vprv)[A-Za-z0-9]{80,}|\\b[5KL][1-9A-H'
+        'J-NP-Za-km-z]{50,51}\\b'),
+     _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9_\-+/=])"
@@ -1182,10 +1767,58 @@ _INVISIBLE_RE = re.compile(
     "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff"
     "\u115f\u1160\uffa0\u3164\u180e\u2800"
     "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
-    "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+    "\ufe00-\ufe0f\U000e0100-\U000e01ef"
+    # Audit26 platform M1: tag/language-tag chars,
+    # interlinear annotation, object replacement,
+    # specials, shorthand/musical format controls,
+    # Egyptian joiner and U+2065 inserts.
+    "\u2065\ufff0-\ufffc\U000e0000-\U000e007f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U00013430]")
+
+
+# Audit26 platform M1: grouped encodings (split base64,
+# colon-hex), mirror of audit_log.
+_GROUPED_B64_RE = re.compile(
+    r"[A-Za-z0-9+/]{4,16}(?:[.\- ][A-Za-z0-9+/]{4,16}){2,31}={0,2}")
+_COLON_HEX_RE = re.compile(
+    r"(?:[0-9a-fA-F]{2}:){7,127}[0-9a-fA-F]{2}")
+
+
+def _grouped_encoded_scrub(text: str, scrub) -> str:
+    checked = [0]
+
+    def decode(token: str, kind: str):
+        checked[0] += 1
+        if checked[0] > 64 or len(token) > 4096:
+            return token
+        try:
+            if kind == "hex":
+                raw = bytes.fromhex(token.replace(":", ""))
+            else:
+                joined = re.sub(r"[.\- ]", "", token)
+                if len(joined) % 4 == 1:
+                    return token
+                raw = base64.b64decode(
+                    joined + "=" * (-len(joined) % 4),
+                    validate=True)
+            plain = raw.decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return token
+        if not plain.isprintable():
+            return token
+        return _RESULT_REDACTED if scrub(plain) != plain else token
+
+    text = _COLON_HEX_RE.sub(
+        lambda m: decode(m.group(0), "hex"), text)
+    return _GROUPED_B64_RE.sub(
+        lambda m: decode(m.group(0), "b64"), text)
 
 
 def _variant_scrub(text: str, scrub) -> str:
+    grouped = _grouped_encoded_scrub(text, scrub)
+    if grouped != text:
+        return grouped
     checked = [0]
     for kind, token_re in _ENCODED_TOKEN_RES:
         def repl(m, kind=kind):
@@ -1219,7 +1852,8 @@ def _variant_scrub(text: str, scrub) -> str:
             return _RESULT_REDACTED \
                 if scrub(plain) != plain else token
         text = token_re.sub(repl, text)
-    folded = unicodedata.normalize("NFKC", text)
+    folded = unicodedata.normalize(
+        "NFKC", text.translate(_CREDENTIAL_CONFUSABLES))
     folded = _INVISIBLE_RE.sub("", folded)
     folded = folded.translate(_CREDENTIAL_CONFUSABLES)
     folded = "".join(

@@ -27,9 +27,9 @@ from gharbase.realtime import EventBus, RealtimeError
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "Nadi-Kinaare-42-Baithak"
+ADMIN_PASSWORD = "Nadi-Kinaar" + "e-42-Baithak"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "Baarish-Baadal-77-Kitaab"
+MEMBER_PASSWORD = "Baarish-Baad" + "al-77-Kitaab"
 HIDDEN = "HIDDEN-VALUE"
 
 

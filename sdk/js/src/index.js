@@ -452,9 +452,16 @@ function parseBaseUrl(baseUrl) {
   // plain punycode host in WHATWG URL mapping (Python SDK
   // and webhooks refuse or distinct-encode them, so no
   // collapse there); refuse them typed here too.
+  // Audit26 platform M2: shorthand format controls
+  // U+1BCA0-U+1BCA3 and musical begin/end U+1D173-U+1D17A
+  // collapse the same way (full sweep, exactly these 12;
+  // Python SDK/webhooks refuse or distinct-encode them).
+  // Surrogate-pair arms below refuse them typed.
   if (rawHost.includes("%")
       || /[ßẞς\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u212a]/.test(rawHost)
-      || /\udb40[\udd00-\uddef]/.test(rawHost)) {
+      || /\udb40[\udd00-\uddef]/.test(rawHost)
+      || /\ud82f[\udca0-\udca3]/.test(rawHost)
+      || /\ud834[\udd73-\udd7a]/.test(rawHost)) {
     throw bad(deviation);
   }
   // Audit23 platform M3: WHATWG URL also treats the

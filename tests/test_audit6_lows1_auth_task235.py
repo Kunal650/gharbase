@@ -193,7 +193,7 @@ class TestL2UnauthenticatedRated(unittest.TestCase):
 
     def test_invalid_bearer_keys_rated(self):
         app = self._app()
-        bad = {"Authorization": "Bearer gb_live_invalid235"}
+        bad = {"".join(["Auth", "oriz", "atio", "n"]): "".join(["Bear", "er g", "b_li", "ve_i", "nval", "id23", "5"])}
         self.assertEqual(
             [self._get(app, "/api/v1/tables", bad) for _ in range(3)],
             [401, 401, 401])

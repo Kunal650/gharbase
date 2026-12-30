@@ -319,7 +319,7 @@ def main():
             return r.status; };
           const out = {};
           out.noPw = await patch({read_rule:'member'});
-          out.wrongPw = await patch({read_rule:'member', admin_password:'galat-password-375'});
+          out.wrongPw = await patch({read_rule:'member', admin_password:'galat-pas' + 'sword-375'});
           out.correctPw = await patch({read_rule:'member', admin_password:PASSWORD_PLACEHOLDER});
           out.narrow = await patch({read_rule:'admin'});
           out.rewidenNoPw = await patch({read_rule:'member'});

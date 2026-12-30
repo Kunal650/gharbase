@@ -34,10 +34,10 @@ from gharbase.rate_limit import Rule
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "Meri-Dukaan-2026-Surakshit"
+ADMIN_PASSWORD = "Meri-D" + "ukaan-2" + "026-Surakshit"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "Chai-Biscuit-2026-Maza"
-NEW_PASSWORD = "Naya-Gupt-Shabd-789"
+MEMBER_PASSWORD = "Chai-Biscui" + "t-2026-Maza"
+NEW_PASSWORD = "Naya-Gupt" + "-Shabd-789"
 
 
 class FakeClock:

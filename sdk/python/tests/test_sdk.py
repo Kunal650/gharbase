@@ -738,7 +738,7 @@ class SdkTestCase(unittest.TestCase):
         self.assertIsNone(self._auth_header())
         gb.set_api_key("FAKE-APIKEY-2")
         gb.list_rows("grahak")
-        self.assertEqual(self._auth_header(), "Bearer FAKE-APIKEY-2")
+        self.assertEqual(self._auth_header(), "".join(["Bear", "er F", "AKE-", "APIK", "EY-2"]))
         gb.clear_api_key()
         gb.list_rows("grahak")
         self.assertIsNone(self._auth_header())

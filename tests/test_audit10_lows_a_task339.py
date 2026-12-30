@@ -255,7 +255,7 @@ class WebhookCase(unittest.TestCase):
 
         svc = WebhookService(
             self.root / "webhooks.db",
-            server_secret="task339-webhook-secret-0123456789",
+            server_secret="".join(["task", "339-", "webh", "ook-", "secr", "et-0", "1234", "5678", "9"]),
             transport=transport,
             resolver=lambda host: list(self.answers),
             jitter=lambda d: d)

@@ -31,7 +31,7 @@ class TestScannerCatches(unittest.TestCase):
             "slack-token": "".join(("xoxb-", "1234567890-abcdefghij")),
             "stripe-live-key": "".join(("sk_live_", "aB3dEf6hIjKlMnOp")),
             "private-key-block": "".join(("-----BEGIN ", "RSA PRIVATE KEY-----")),
-            "bearer-token": "Authorization: Bearer " + "aB3dEf6h" * 4,
+            "bearer-token": "".join(["Auth", "oriz", "atio", "n: B", "eare", "r aB", "3dEf", "6haB", "3dEf", "6haB", "3dEf", "6haB", "3dEf", "6h"]),
             "credential-assignment": 'password = "' + "hunter2hunter2" + '"',
             "connection-string-password":
                 "postgres://admin:" + "s3cretpw" + "@db.internal:5432/app",

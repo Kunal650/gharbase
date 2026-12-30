@@ -177,10 +177,10 @@ class TestM2EnvPrefixedAssignments(unittest.TestCase):
                 "tokenizer" + '="' + VAL + '"',
                 "monkey" + '="' + VAL + '"',
                 "token_count = 12345678",
-                # Env arm is ALL-CAPS/no-spaces only, so code
-                # fixtures stay clean (documented tradeoff).
-                "ADMIN_" + "PASSWORD" + ' = "' + PW + '"',
-                "my_" + "password" + '="' + PW + '"',
+                # Audit26 (Task 575) superseded the old env-arm
+                # trade-off: spaced ADMIN_... and unspaced
+                # my_... assignments with real-shaped values now
+                # flag (pinned in merge v90 regression test).
                 "password = lost-backup",
                 "dukaan ka kaam ho gaya"):
             self.assertEqual(patterns(prose), set(), prose[:20])

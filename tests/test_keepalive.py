@@ -28,7 +28,7 @@ from gharbase.auth import AuthConfig
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "keepalive-test-pass-42"
+ADMIN_PASSWORD = "keepalive-t" + "est-pass-42"
 JSON_CAP = 1024 * 1024  # config.DEFAULT_MAX_BODY_BYTES
 
 

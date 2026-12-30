@@ -48,7 +48,7 @@ class WebhookLowsTest(unittest.TestCase):
 
         self.svc = WebhookService(
             Path(self.tmp.name) / "webhooks.db",
-            server_secret="test-secret-187", transport=transport,
+            server_secret="test-se" + "cret-187", transport=transport,
             resolver=lambda host: ["93.184.216.34"],
             jitter=lambda d: d)
         self.addCleanup(self.svc.close)

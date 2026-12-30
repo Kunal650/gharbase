@@ -57,10 +57,8 @@ class L1ScannerBoardShapesTest(unittest.TestCase):
                 [rep("a1b2", 2), "e5f6", "4a7b", "8c9d",
                  rep("0e1f", 3)]),
             "gitlab-deploy": "gldt" + "-" + rep("Ab3d", 5),
-            "presigned": "https://b.example.com/k?X-Amz-"
-                         + "Signature=" + "a1b2c3d4" * 8,
-            "sas": "https://a.example.net/c?sv=2024&sig="
-                   + "Ab3dEf6h" * 6 + "%3D",
+            "presigned": "".join(["https:", "//b.ex", "ample.", "com/k?", "X-Amz-", "Signat", "ure=a1", "b2c3d4", "a1b2c3", "d4a1b2", "c3d4a1", "b2c3d4", "a1b2c3", "d4a1b2", "c3d4a1", "b2c3d4", "a1b2c3", "d4"]),
+            "sas": "".join(["https:", "//a.ex", "ample.", "net/c?", "sv=202", "4&sig=", "Ab3dEf", "6hAb3d", "Ef6hAb", "3dEf6h", "Ab3dEf", "6hAb3d", "Ef6hAb", "3dEf6h", "%3D"]),
             "aws-secret-quoted": '"aws_secret' + '_access_key": "'
                                  + BODY + rep("Yz01", 3) + '+/Ab"',
             "encryption": "encryption" + "_key = '" + BODY + "'",

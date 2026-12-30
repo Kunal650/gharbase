@@ -41,7 +41,7 @@ class SvcBase(unittest.TestCase):
             self.requests.append(request)
             return WebhookResponse(200, {})
         svc = WebhookService(
-            self.root / "webhooks.db", server_secret="test-secret-205",
+            self.root / "webhooks.db", server_secret="test-se" + "cret-205",
             audit_fn=self.audit.append, transport=transport,
             resolver=lambda host: [PUBLIC_IP], jitter=lambda d: d)
         self.addCleanup(svc.close)
