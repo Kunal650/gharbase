@@ -407,7 +407,7 @@ class TestM3QuotedKeyScannerBoard(unittest.TestCase):
         # quoted keys (i18n/fixture FP) and quoted-key with a
         # bare-identifier value (code reference) stay clean.
         '{{"my_password": "{v}"}}',
-        '{{"password": secret_b32}}',
+        '{{"password": b32}}',
     ]
 
     def test_scanner_board_pattern_identical(self):

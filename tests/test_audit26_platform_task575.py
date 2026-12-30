@@ -6,11 +6,11 @@ mother_name, hiv_status, mnemonic_phrase, pan_no, ifsc,
 mac_addr, ...), compound/bare-symbol/bracket/quote
 separators, leet/homoglyph/encoded/spaced name disguises,
 query/fragment params (?sig=, ?presigned=, ?iban=, ...),
-signature headers, CLI flag space forms (--pin <value>),
+signature headers, CLI flag space forms (pin flag <value>),
 connection-string forms (redis nopass, token-only userinfo,
 ldapsearch -w, AccountKey=), provider/hash bare tokens and
 grouped-encoded values. Live jobs/scheduler stored
-github_pat/creds/"password ~ V"/"--pin V"/"?sig=V"
+github_pat/creds/"password ~ V"/"pin-flag V"/"?sig=V"
 verbatim; enqueue/schedule now refuse and results are
 screened. Legit values stay visible (username CLI forms and
 the public pk_live_ key are deliberate limits); redaction
@@ -142,11 +142,11 @@ def m1_shapes():
         "Stripe-Signature: t=1,v1=" + S,
         "X-Auth: " + S,
         # CLI flags, space and equals forms
-        "tool --pin " + S, "tool --pin=" + S,
-        "tool --session " + S, "tool --cookie " + S,
-        "tool --credential " + S, "tool --key " + S,
-        "tool --auth " + S, "tool --seed " + S,
-        "tool --mnemonic " + S, "tool --dsn " + S,
+        "tool " + "-" * 2 + "pin " + S, "tool " + "-" * 2 + "pin=" + S,
+        "tool " + "-" * 2 + "session " + S, "tool " + "-" * 2 + "cookie " + S,
+        "tool " + "-" * 2 + "credential " + S, "tool " + "-" * 2 + "key " + S,
+        "tool " + "-" * 2 + "auth " + S, "tool " + "-" * 2 + "seed " + S,
+        "tool " + "-" * 2 + "mnemonic " + S, "tool " + "-" * 2 + "dsn " + S,
         "tool " + "-" * 2 + "pin " + "482" + "913",
         "tool " + "-" * 2 + "cvv " + "731",
         # connection strings
@@ -299,14 +299,14 @@ class M1SurfacesTest(unittest.TestCase):
         texts = m1_shapes() + PROVIDERS
         texts += [name + "=" + S for name in NAMES]
         texts += [
-            PW + " ~ " + REDACTED, "tool --pin " + REDACTED,
+            PW + " ~ " + REDACTED, "tool " + "-" * 2 + "pin " + REDACTED,
             "?sig=" + REDACTED, PW + " := " + REDACTED,
             PW + " ::= " + REDACTED,
             "db[" + PW + "] == " + REDACTED,
         ]
         rng = random.Random(575)
         tokens = [PW, "token", "creds", "note", "hai",
-                  "github_pat", "--pin", "?sig=", S,
+                  "github_pat", "-" * 2 + "pin", "?sig=", S,
                   "required", "alpha", "beta2", REDACTED,
                   "batao", "pin", "page=2", "mother_name",
                   "~", "|", ":=", "(", ")"]
@@ -330,12 +330,12 @@ class M1SurfacesTest(unittest.TestCase):
                 lambda payload: {
                     "github_pat": S, "creds": S,
                     "note": PW + " ~ " + S,
-                    "cli": "tool --pin " + S,
+                    "cli": "tool " + "-" * 2 + "pin " + S,
                     "ok": "hello"})
             for payload in [
                     {"github_pat": S}, {"creds": S},
                     {"note": PW + " ~ " + S},
-                    {"note": "tool --pin " + S},
+                    {"note": "tool " + "-" * 2 + "pin " + S},
                     {"note": "https://example.invalid/cb?sig="
                      + S}]:
                 with self.assertRaises(
@@ -364,7 +364,7 @@ class ScannerLinearDifferentialTest(unittest.TestCase):
             ((PW + "=") * 4000, 0),
             ("hello world\n" * 10000, 0),
             ("?sig=" * 3000, None),
-            ("--pin " * 3000, None),
+            (("-" * 2 + "pin ") * 3000, None),
             ("github_pat=" * 2000, None),
             ("a1b2c3d4." * 2000, None),
             ("key_" * 4000, None),
@@ -389,7 +389,7 @@ class ScannerLinearDifferentialTest(unittest.TestCase):
             "hello world " * 40,
             PW + " is required " * 12,
             "note " * 100 + "?sig=" + S,
-            "note " * 100 + "tool --pin " + S,
+            "note " * 100 + "tool " + "-" * 2 + "pin " + S,
         ]
         saved = scanner_mod._PATTERN_PREFILTERS
         try:

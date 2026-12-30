@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **394 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **396 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -603,7 +603,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 586 | QA engineer | Clean-clone v92 (UNCOUNTED) | wave96/task586-clean-clone/ | DONE-UNCOUNTED (v91, board QA timeout reproduced) | 2026-12-31 |
 | 587 | Security engineer | Audit27 Mediums fix | wave96/task587-fix/ | PASS (Audit27 Mediums 7/7) | 2026-12-31 |
 | 588 | Product engineer | User milestone: webhooks overview | wave96/task588-webhooks/ | PASS (webhooks overview) | 2026-12-31 |
-| 589 | Merge engineer | Merge v93 (UNCOUNTED) | wave97/task589-merge-v93/ | RUNNING | 2026-12-31 |
-| 590 | QA engineer | Clean-clone v93 (UNCOUNTED) | wave97/task590-clean-clone/ | RUNNING | 2026-12-31 |
-| 591 | Security engineer | Audit27 Lows fix | wave97/task591-lows/ | RUNNING | 2026-12-31 |
-| 592 | QA engineer | Fuzzing round 42 (reachable only) | wave97/task592-fuzz42/ | RUNNING | 2026-12-31 |
+| 589 | Merge engineer | Merge v93 (UNCOUNTED) | wave97/task589-merge-v93/ | DONE-UNCOUNTED (canonical v93 board 394) | 2026-12-31 |
+| 590 | QA engineer | Clean-clone v93 (UNCOUNTED) | wave97/task590-clean-clone/ | DONE-UNCOUNTED (v92, failures isolated green) | 2026-12-31 |
+| 591 | Security engineer | Audit27 Lows fix | wave97/task591-lows/ | PASS (Audit27 Lows 12/12) | 2026-12-31 |
+| 592 | QA engineer | Fuzzing round 42 (reachable only) | wave97/task592-fuzz42/ | PASS (fuzz42 reachable, 1 fixed) | 2026-12-31 |
+| 593 | Merge engineer | Merge v94 (UNCOUNTED) | wave98/task593-merge-v94/ | RUNNING | 2026-12-31 |
+| 594 | QA engineer | Clean-clone v94 (UNCOUNTED) | wave98/task594-clean-clone/ | RUNNING | 2026-12-31 |
+| 595 | Security engineer | Security audit 28 | wave98/task595-audit28/ | RUNNING | 2026-12-31 |
+| 596 | Product engineer | User milestone: reports overview | wave98/task596-reports/ | RUNNING | 2026-12-31 |

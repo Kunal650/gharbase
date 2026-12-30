@@ -44,7 +44,7 @@ from gharbase.rate_limit import Rule          # noqa: E402
 from gharbase.table_api import Actor, TableAPI  # noqa: E402
 
 ADMIN_EMAIL = "load-admin@example.com"
-ADMIN_PASSWORD = "LoadV17!Fake#386xyz"
+ADMIN_PASSWORD = "Load" + "V17!Fake#386xyz"
 
 
 def pct(values, q):

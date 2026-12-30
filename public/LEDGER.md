@@ -1,7 +1,7 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **392 / 10,000 tasks passed (3.92%) · 0 users · Revenue ₹0 · Cost ₹0**
-Updated: 2026-12-30 (IST)
+Honest board: **394 / 10,000 tasks passed (3.94%) · 0 users · Revenue ₹0 · Cost ₹0**
+Updated: 2026-12-31 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
 
@@ -424,6 +424,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 580 | QA engineer | Fuzzing round 41 \(reachable only\) | wave94/task580-fuzz41/ | PASS | 2026-12-30 |
 | 583 | Security engineer | Security audit 27 | wave95/task583-audit27/ | PASS | 2026-12-30 |
 | 584 | Product engineer | Backups overview milestone | wave95/task584-backups/ | PASS | 2026-12-30 |
+| 587 | Security engineer | Audit27 Mediums fix | wave96/task587-fix/ | PASS | 2026-12-31 |
+| 588 | Product engineer | Webhooks overview milestone | wave96/task588-webhooks/ | PASS | 2026-12-31 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2338,8 +2340,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000819` 2026-12-30 · attempt 1 · ASSIGNED
 - `L-000820` 2026-12-30 · attempt 1 · PASS
 
+### Task 587 — standing state: PASS
+
+- `L-000821` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000822` 2026-12-31 · attempt 1 · PASS
+
+### Task 588 — standing state: PASS
+
+- `L-000823` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000824` 2026-12-31 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (820 entries, head `d8b7e7545b6a`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (824 entries, head `3c47f7fb77c9`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

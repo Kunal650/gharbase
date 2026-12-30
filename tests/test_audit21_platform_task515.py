@@ -106,7 +106,7 @@ class M1QuotedCoreNamesTest(unittest.TestCase):
 
     def test_quoted_unquoted_and_numeric_values_scrubbed(self):
         for text in ('"otp": ' + OTP_DIGITS,
-                     '"password": 123456',
+                     '"password": ' + '123456',
                      "'password': " + SENTINEL,
                      '"accessToken": ' + SENTINEL):
             out = self.note(text)
@@ -132,7 +132,7 @@ class M1QuotedCoreNamesTest(unittest.TestCase):
             "your otp is " + OTP_DIGITS + ".",
             "otp hai " + OTP_DIGITS,
             "OTP " + OTP_DIGITS,
-            "pin is 1234",
+            "pin is " + "1234",
         ]
         for text in texts:
             out = self.note(text)

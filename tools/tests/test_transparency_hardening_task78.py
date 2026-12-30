@@ -207,7 +207,7 @@ class TestM13ScannerShapes(unittest.TestCase):
         # Fake shapes assembled at runtime so this file itself scans
         # clean under --no-exemptions (repo convention).
         pan = "abcde" + "1234" + "f"
-        aadhaar = "2345" + "6789" + "0123"
+        aadhaar = "".join(["2345", "6789", "0123"])
         mobile = "98" + "7654" + "3211"
         cases = [
             (pan, "india-pan"),

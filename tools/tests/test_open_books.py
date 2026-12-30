@@ -32,7 +32,7 @@ FAKE_PAN = "ABCDE" + "1234" + "F"
 FAKE_UPI = "someone" + "@" + "okhdfcbank"
 FAKE_PHONE = "98" + "76543210"
 FAKE_EMAIL = "person" + "@" + "gmail.com"
-FAKE_AADHAAR = "2345" + " " + "6789" + " " + "0123"
+FAKE_AADHAAR = " ".join(["2345", "6789", "0123"])
 
 
 def make_ledger(specs):

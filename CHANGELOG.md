@@ -22,6 +22,31 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 96 — Webhooks overview milestone (Task 588, 2026-12-31)
+
+### Added
+- Hindi "Webhook ka haal" dashboard page (`#/webhooks-overview`,
+  admin-only) over the existing admin webhooks list: service
+  on/off, total/enabled/disabled webhooks, delivery counts
+  (queued/delivered/dead), all-tables vs scoped and only-id vs
+  with-fields counts, event coverage, dead-streak counts,
+  outbox size/budget and attempt-thread counts, newest webhook.
+  Counts only -- no name, address, host or secret is rendered;
+  missing data says "pata nahi chala". Plain-language warnings
+  (no webhook, none enabled, service off, dead deliveries,
+  dead streaks, outbox near budget). Trilingual, textContent-
+  only, cleared on logout/non-admin with a sequence guard.
+  Zero backend changes.
+
+## Wave 96 — Audit27 Mediums fix (Task 587, 2026-12-31)
+
+### Security
+- Audit27 Mediums 7/7 fixed (canonical v93): schedule-save epoch guards
+  (dashboard), CSV/PDF/OOXML dense-shape linear paths (storage),
+  next leak shapes closed on audit/scanner/board/jobs, IDNA NFKC
+  collapse refused in JS/Python SDKs and webhooks. Audit27 Lows 12
+  remain open. Gate BLOCKED 17/24; users 0; revenue/cost ₹0/₹0.
+
 ## Wave 95 — Backups overview milestone (Task 584, 2026-12-30)
 
 ### Added
@@ -48,6 +73,7 @@ Honesty notes that apply to every entry below:
 - Audit27 recorded (`docs/audits/AUDIT27.md`): 0 Critical,
   0 High, 7 Medium, 12 Low. Findings open; Mediums fix is
   Wave 96 Task 587. Audit26 is fully fixed canonical.
+
 
 ## Wave 94 — Fuzzing round 41 (Task 580, 2026-12-30)
 

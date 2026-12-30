@@ -48,6 +48,7 @@
   <a href="#/files-overview" data-nav="files-overview" data-i18n="nav_filesov" hidden>फ़ाइलों का हाल</a>
   <a href="#/jobs-overview" data-nav="jobs-overview" data-i18n="nav_jobsov" hidden>कामों का हाल</a>
   <a href="#/backups-overview" data-nav="backups-overview" data-i18n="nav_backupov" hidden>Backup का हाल</a>
+  <a href="#/webhooks-overview" data-nav="webhooks-overview" data-i18n="nav_whov" hidden>Webhook का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -924,6 +925,27 @@
         <a class="btn ghost" href="#/backup" data-i18n="backupov_open_backup">Backup page खोलो</a>
         <a class="btn ghost" href="#/health" data-i18n="backupov_open_health">मशीन की हालत खोलो</a>
         <button type="button" id="backupov-refresh-btn" class="btn ghost" data-i18n="backupov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Webhooks overview (Task 588, admin, counts-only): enabled/
+       disabled, delivery status counts, scope/event counts, dead
+       streaks, outbox and attempt threads from the existing admin
+       webhooks list. Names, addresses and secrets are never
+       rendered here; managing webhooks stays on the Webhooks
+       page. Non-admins: honest note, no fetch. -->
+  <section id="view-webhooks-overview" class="view" aria-labelledby="whov-title" hidden>
+    <h2 id="whov-title" tabindex="-1" data-i18n="whov_title">Webhook का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="whov_note">एक नज़र में बाहर सूचना भेजने वाले webhook: कितने चालू हैं, कितनी delivery लाइन में/पहुँची/हार गईं, और कितना data बाहर जाने को चुना है। सिर्फ़ गिनती दिखती है — किसी webhook का नाम, पता या secret नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="whov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="whov-main" hidden>
+      <p class="note" id="whov-verdict" aria-live="polite"></p>
+      <ul id="whov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/webhooks" data-i18n="whov_open_webhooks">Webhook page खोलो</a>
+        <a class="btn ghost" href="#/health" data-i18n="whov_open_health">मशीन की हालत खोलो</a>
+        <button type="button" id="whov-refresh-btn" class="btn ghost" data-i18n="whov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

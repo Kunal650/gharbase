@@ -23,6 +23,7 @@ import os
 import re
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -177,6 +178,30 @@ def _parse_base_url(base_url):
         raise bad("host ke is akshar ka punycode (xn--) roop "
                   "likho; ye spelling dusre domain par ja "
                   "sakti hai")
+    # Audit27 platform M2: NFKC-variant letters inside an
+    # IDN label (fullwidth/circled/math/ligature/modifier
+    # spellings of a plain letter, micro sign, Ohm/
+    # Angstrom signs, degree-C/F) collapse onto the plain
+    # domain when the label also carries a real IDN
+    # character, so the encoded form is xn-- and the
+    # check below passed. Judge the mapping on the RAW
+    # authority (hostname already case-folds Ohm to omega
+    # and Angstrom to a-ring): a non-ASCII character
+    # whose NFKC form differs from itself refuses typed
+    # (write the xn-- form; Ohm/Angstrom are canonical
+    # singletons, so canonical equivalence alone would
+    # pass them). Legit
+    # IDN letters are NFKC-stable, decomposed sequences
+    # pass per-character, ASCII/xn-- unaffected.
+    _raw_host27 = parsed.netloc
+    if not _raw_host27.startswith("["):
+        _raw_host27 = _raw_host27.split(":")[0]
+        if any(ord(ch) > 0x7f
+               and unicodedata.normalize("NFKC", ch) != ch
+               for ch in _raw_host27):
+            raise bad("host ke is akshar ka punycode (xn--) "
+                      "roop likho; ye spelling dusre domain "
+                      "par ja sakti hai")
     if not host.isascii():
         # Audit15 L5: IDN origin punycoded like the JS SDK
         # (münchen.de -> xn--mnchen-3ya.de) instead of keeping a

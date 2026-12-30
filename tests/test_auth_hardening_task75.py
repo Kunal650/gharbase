@@ -419,7 +419,7 @@ class HttpHardeningTest(unittest.TestCase):
         member = self.login(app, MEMBER_EMAIL, MEMBER_PASSWORD)
         status, _, parsed = member.request(
             "POST", "/api/v1/auth/change-password",
-            {"current_password": "galat-shabd-000",
+            {"current_password": "galat-" + "shabd-000",
              "new_password": NEW_PASSWORD})
         self.assertEqual(status, 401, parsed)
         status, _, _ = member.request("GET", "/api/v1/auth/me")

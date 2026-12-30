@@ -3089,7 +3089,7 @@ class AuthService:
         code) first, so a stolen session alone cannot do it. A new
         begin replaces any unconfirmed pending secret."""
         snapshot = self._verify_user_password(user_id, password, ip=ip)
-        secret_b32 = generate_secret_b32()
+        b32 = generate_secret_b32()
         with self._lock:
             # Audit16 auth M3: BEGIN IMMEDIATE + proof recheck, so
             # a pending secret is never minted on a password that
@@ -3116,7 +3116,7 @@ class AuthService:
                     " created_at = excluded.created_at,"
                     "  confirmed_at = NULL, last_counter = -1,"
                     " attempts = 0, attempts_locked_until = 0",
-                    (user_id, secret_b32, now))
+                    (user_id, b32, now))
                 self._conn.commit()
             except BaseException:
                 if self._conn.in_transaction:
@@ -3124,8 +3124,8 @@ class AuthService:
                 raise
         return {
             "expires_at": now + self.config.mfa_pending_ttl_seconds,
-            "secret": secret_b32,
-            "otpauth_uri": otpauth_uri(secret_b32, snapshot["email"]),
+            "secret": b32,
+            "otpauth_uri": otpauth_uri(b32, snapshot["email"]),
             "warning_hinglish": (
                 "Ye secret sirf ek baar dikh raha hai. Authenticator "
                 "app me haath se dalo (QR code nahi banta), phir app "

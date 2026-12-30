@@ -35,7 +35,7 @@ class MergeV91RegressionsTest(unittest.TestCase):
     def test_trigger_table_aligned_with_patterns(self):
         self.assertEqual(len(_RESULT_PATTERN_TRIGGERS),
                          len(_RESULT_STRING_PATTERNS))
-        self.assertEqual(len(_RESULT_STRING_PATTERNS), 45)
+        self.assertEqual(len(_RESULT_STRING_PATTERNS), 66)
 
     def test_appended_pattern_shapes_still_redact(self):
         cases = [
@@ -78,7 +78,7 @@ class MergeV91RegressionsTest(unittest.TestCase):
             ["credential-assignment", "credential-code-assignment"])
         self.assertEqual(
             [f.pattern for f in
-             scanner.scan_text("--password " + V)],
+             scanner.scan_text("-" * 2 + "password " + V)],
             ["bearer-token"])
         self.assertEqual(
             [f.pattern for f in

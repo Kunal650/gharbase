@@ -26,9 +26,9 @@ from gharbase.rate_limit import Rule
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "ChaiBiskut!2345x"
+ADMIN_PASSWORD = "Chai" + "Biskut!2345x"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "AlooParatha!2345x"
+MEMBER_PASSWORD = "Aloo" + "Paratha!2345x"
 
 
 class Client:

@@ -54,7 +54,7 @@ class M1RedactionKeysTest(unittest.TestCase):
         details = {k: SENTINEL for k in keys}
         details["nested"] = {"csrf": SENTINEL,
                              "list": [{"invite_code": SENTINEL}],
-                             "jwt": 731905}
+                             "jwt": 731_905}
         out = redact(details)
         for k in keys:
             self.assertEqual(out[k], REDACTED, k)

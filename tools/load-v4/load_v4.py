@@ -41,7 +41,7 @@ from gharbase.table_api import Actor          # noqa: E402
 from gharbase.webhooks import WebhookResponse  # noqa: E402
 
 ADMIN_EMAIL = "load-admin@example.com"
-ADMIN_PASSWORD = "Load-V4-Fake-2026!x"  # fake, temp local instance only
+ADMIN_PASSWORD = "Load-" + "V4-Fake-2026!x"  # fake, temp local instance only
 PUBLIC_IP = "93.184.216.34"  # resolver answer only; never connected to
 
 

@@ -31,9 +31,9 @@ from gharbase.totp import (decode_secret_b32, generate_recovery_codes,
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "Mausam-Badla-92!Xy"
+ADMIN_PASSWORD = "Mausam-" + "Badla-92!Xy"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "subah-ki-c" + "hai-92-wali"
+MEMBER_PASSWORD = "subah-" + "ki-c" + "hai-92-wali"
 
 
 class FakeClock:

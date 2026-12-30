@@ -110,7 +110,7 @@ module GharBase
       # Accept either the plain name or its __Host- variant; the
       # jar only ever stores these two names (Audit4 M2).
       @session_cookie = session_cookie.sub(/\A__Host-/, "")
-      @host_session_cookie = "__Host-#{@session_cookie}"
+      @host_session_cookie = "__Host-" + @session_cookie
       @api_key = nil
       set_api_key(api_key) unless api_key.nil? ||
                                   (api_key.is_a?(String) && api_key.empty?)

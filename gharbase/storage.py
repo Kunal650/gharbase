@@ -2205,18 +2205,31 @@ _OOXML_CONTENT_GATE_RE = re.compile(
     r"<(?:" + _XML_PREFIX + r":)?"
     + _ooxml_name_trie(_OOXML_CONTENT_TAG_NAMES) + r"\b")
 # Characters re.IGNORECASE folds onto i/s/k beyond ASCII
-# case; a part carrying one bypasses every lowered gate
-# above and takes the original scans (Audit26 data-M1).
-_OOXML_GATE_BYPASS_CHARS = ("\u017f", "\u0130", "\u0131",
-                            "\u212a")
+# case. Audit27 data-M4: one such character (a long s in
+# ordinary period text) used to bypass every lowered gate
+# and re-arm the original alternation scans over the whole
+# part. They are now folded onto the ASCII letter the
+# case-insensitive scans match them as, before lowering, so
+# the gate text carries a hit exactly where the original
+# scan could match: a long-s script tag gates as script and
+# takes the original walk (which refuses it), while a long
+# s in prose gates as s and ordinary markup stays on the
+# fast path. Folding can only add gate hits, never remove
+# one the original scan would have matched, so verdicts are
+# the original scans' either way.
+_OOXML_GATE_FOLDS = (("\u017f", "s"), ("\u0130", "i"),
+                     ("\u0131", "i"), ("\u212a", "k"))
 
 
-def _ooxml_lowered_gate_text(text: str):
-    """Lowered part text for the Audit26 data-M1 gates, or
-    None when a gate-bypass character is present and the
-    original case-insensitive scans must run."""
-    if any(char in text for char in _OOXML_GATE_BYPASS_CHARS):
-        return None
+def _ooxml_lowered_gate_text(text: str) -> str:
+    """Lowered part text for the Audit26 data-M1 gates,
+    with the Audit27 data-M4 foldings above applied.
+    Per-character replace, not str.translate: the dict
+    form walks every character through the mapping and
+    cost more than the scans it gates."""
+    for char, folded in _OOXML_GATE_FOLDS:
+        if char in text:
+            text = text.replace(char, folded)
     return text.lower()
 
 
@@ -3058,20 +3071,38 @@ _PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
 # /Next dicts validated at ~1 MB/s and a 141,016 B zip of
 # eight ~1 MB inner PDFs took 6.494 s to store and
 # 6.998 s to extract. A simple dict here is narrow: short
-# object numbers, whitespace separators, a gap within the
-# cap, and a flat body (no nested dict, string, stray >
-# or # escape) closing within the span cap -- exactly the
-# dicts whose span is the first >> and whose URI//Next
-# outcomes the literal regexes decide. Anything else
-# (comments as separators, escaped names, strings, nested
-# or oversized dicts, long numbers) is not simple and
-# takes the original per-object walk unchanged.
+# object numbers, separators within the gap cap, and a
+# body with no string, stray > or # escape closing within
+# the span cap. Audit27 data-M2 widened it past the next
+# shapes: comment separators (obj%c\n<<...>> is a legal
+# separator spelling and defeated the count proof whole)
+# and one nested flat dict in the body (the dense inline
+# /OpenAction<</S/GoTo/D[N 0 R]>> object). Separator tokens
+# are bounded so a separator run stays within the gap cap
+# the oversized rule judges; a longer comment, escaped
+# names, strings, deeper nesting, oversized dicts and long
+# numbers are not simple and take the original per-object
+# walk unchanged. The judged extraction below still uses
+# the flat body when /Next or URI outcomes are owed (its
+# lookaheads cannot see inside a nested dict), so a nested
+# batch that must materialise takes the exact walk there;
+# with neither outcome present in the window the nested
+# body is judged by the same count proof.
+_PDF_SIMPLE_SEP_TOKEN = (
+    rb"(?:[ \t\n\r\f\v]{1,64}"
+    rb"|%[^\r\n]{0,61}(?:\r\n|[\r\n]))")
+_PDF_SIMPLE_SEP_STAR = _PDF_SIMPLE_SEP_TOKEN + rb"{0,64}+"
+_PDF_SIMPLE_SEP_PLUS = _PDF_SIMPLE_SEP_TOKEN + rb"{1,64}+"
+_PDF_SIMPLE_BODY = (
+    rb"(?:[^<>()#]{0,16380}+"
+    rb"|[^<>()#]{0,4096}<<[^<>()#]{0,4096}>>"
+    rb"[^<>()#]{0,4096})")
 _PDF_SIMPLE_HEAD = (
-    rb"(?:^|[^\d])(\d{1,10})[ \t\n\r\f\v]+(\d{1,10})"
-    rb"[ \t\n\r\f\v]+obj(?![A-Za-z0-9])"
-    rb"[ \t\n\r\f\v]{0,4096}<<")
+    rb"(?:^|[^\d])(\d{1,10})" + _PDF_SIMPLE_SEP_PLUS
+    + rb"(\d{1,10})" + _PDF_SIMPLE_SEP_PLUS
+    + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR + rb"<<")
 _PDF_SIMPLE_OBJ_RE = re.compile(
-    _PDF_SIMPLE_HEAD + rb"([^<>()#]{0,16380}+)>>")
+    _PDF_SIMPLE_HEAD + rb"(" + _PDF_SIMPLE_BODY + rb")>>")
 # Audit26 data-M3: count-proof patterns for deferring
 # simple-dict edge extraction (see _pdf_window_openaction).
 # A /Next name count equal to the well-formed /Next count
@@ -3145,7 +3176,9 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
             + rb"(\d{1,10})" + sep_plus + rb"(\d{1,10})"
             + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
             + rb"\]))?")
-    return re.compile(pattern + rb"[^<>()#]{0,16380}+>>")
+    body = _PDF_SIMPLE_BODY if not want_next \
+        and not want_uri else rb"[^<>()#]{0,16380}+"
+    return re.compile(pattern + body + rb">>")
 
 
 # Audit25 data-M1: bulk /OpenAction values -- dense
@@ -3155,9 +3188,11 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
 # equal every /OpenAction occurrence) keeps any other
 # shape on the original walk.
 _PDF_OPENACTION_BULK_REF_RE = re.compile(
-    rb"/OpenAction(?![A-Za-z0-9])[ \t\n\r\f\v]{0,4096}"
-    rb"(\d{1,10})[ \t\n\r\f\v]+(\d{1,10})"
-    rb"[ \t\n\r\f\v]+R(?![A-Za-z0-9])")
+    rb"/OpenAction(?![A-Za-z0-9])"
+    + _PDF_SIMPLE_SEP_TOKEN + rb"{0,16}+"
+    + rb"(\d{1,10})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"(\d{1,10})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"R(?![A-Za-z0-9])")
 _PDF_OPENACTION_BULK_DICT_RES = {
     (sep_is_sep, want_next, want_uri):
     _pdf_simple_judged_re(
@@ -3165,7 +3200,7 @@ _PDF_OPENACTION_BULK_DICT_RES = {
         _PDF_SEP_PLUS if sep_is_sep else rb"[ \t\n\r\f\v]+",
         want_next, want_uri,
         head=rb"/OpenAction(?![A-Za-z0-9])"
-             rb"[ \t\n\r\f\v]{0,4096}<<")
+             + _PDF_SIMPLE_SEP_TOKEN + rb"{0,16}+<<")
     for sep_is_sep in (False, True)
     for want_next in (False, True)
     for want_uri in (False, True)}
@@ -3866,9 +3901,14 @@ def _pdf_window_openaction(window: bytes,
         dict_found = _PDF_OPENACTION_BULK_DICT_RES[(
             b"%" in window, want_next, want_uri)] \
             .findall(window) if b"<<" in window else []
+        # findall shape follows the group count: with a URI
+        # flag but no /Next capture it returns the flag
+        # strings themselves, not one-tuples.
+        uri_flagged = want_uri and any(
+            found[0] if want_next else found
+            for found in dict_found)
         if len(ref_found) + len(dict_found) == oa_count \
-                and not (want_uri and any(
-                    found[0] for found in dict_found)):
+                and not uri_flagged:
             # Every /OpenAction occurrence is a bulk
             # reference or fully-judged dict with a short
             # gap: no gap hit can hide, and no URI/Named
@@ -3876,11 +3916,12 @@ def _pdf_window_openaction(window: bytes,
             # the original walk and its refusal order).
             refs |= {(int(num), int(gen))
                      for num, gen in set(ref_found)}
-            for found in set(dict_found):
-                rest = found[1:] if want_uri else found
-                if want_next and (rest[0] or rest[2]):
-                    refs.add((int(rest[0] or rest[2]),
-                              int(rest[1] or rest[3])))
+            if want_next:
+                for found in set(dict_found):
+                    rest = found[1:] if want_uri else found
+                    if rest[0] or rest[2]:
+                        refs.add((int(rest[0] or rest[2]),
+                                  int(rest[1] or rest[3])))
             matched = oa_count
             bulk_openaction = True
     if bulk_openaction:
@@ -4056,10 +4097,10 @@ def _pdf_window_openaction(window: bytes,
                     # through to the coverage + exact walk.
                 else:
                     if next_upper or uri_upper:
-                        deferred.append((
+                        deferred.append([
                             prefix, simple_count, next_upper,
                             uri_upper, sep_is_sep, want_next,
-                            want_uri))
+                            want_uri, {}, None])
                     scan_windows = [
                         part for part in
                         (window[:head_end],
@@ -4202,6 +4243,98 @@ def _pdf_openaction_reaches(refs, targets, next_edges) -> bool:
     return False
 
 
+# Audit27 data-M2: targeted deferred-batch reachability.
+# A dead OpenAction plus one unreachable URI object used to
+# force materialisation of every deferred batch (extracting
+# tens of thousands of /Next edges no OpenAction reaches),
+# and a second /Next per dict made that materialisation
+# fall through to the exact per-object walk. Reachability
+# only ever needs the objects the BFS actually visits, so
+# an eligible batch answers per-object queries instead:
+# every definition of the visited key in the batch, judged
+# by the exact span helpers. Eligibility is the proof that
+# those answers are the materialised graph's: either the
+# << / >> counts equal the simple-dict count with no string
+# or escape anywhere (every dict is a flat simple dict, no
+# fake header can hide in a comment/string/body), or
+# removing the simple dicts leaves no <<, >>, string or
+# escape behind and no comment carries a << (every dict,
+# nested ones included, is a simple dict, and no fake
+# header hides in a separator comment). Ineligible batches
+# materialise exactly as before, as does any batch when
+# the visited frontier or a key's occurrence count passes
+# the budget -- the work then is proportional to a graph
+# the OpenAction genuinely reaches.
+_PDF_COMMENT_DICT_RE = re.compile(rb"%[^\r\n]*<<")
+
+
+def _pdf_deferred_batch_eligible(batch) -> bool:
+    if batch[8] is None:
+        prefix, simple_count = batch[0], batch[1]
+        if prefix.count(b"<<") == simple_count \
+                and prefix.count(b">>") == simple_count \
+                and b"(" not in prefix \
+                and b"#" not in prefix:
+            batch[8] = True
+        else:
+            remaining = _PDF_SIMPLE_OBJ_RE.sub(b"", prefix)
+            batch[8] = (
+                b"<<" not in remaining
+                and b">>" not in remaining
+                and b"(" not in remaining
+                and b"#" not in remaining
+                and not _PDF_COMMENT_DICT_RE.search(prefix))
+    return batch[8]
+
+
+def _pdf_deferred_object(batch, key):
+    """(is_uri, next_edges) for every definition of ``key``
+    in one eligible deferred batch, or None when the key's
+    number occurs too often for a targeted answer (the
+    caller materialises instead). Cached per batch, so a
+    later window re-asking about the same key is free."""
+    cache = batch[7]
+    if key in cache:
+        return cache[key]
+    prefix = batch[0]
+    num, gen = key
+    needle = str(num).encode()
+    pattern = re.compile(
+        rb"0*" + needle + _PDF_SIMPLE_SEP_PLUS
+        + rb"0*" + str(gen).encode() + _PDF_SIMPLE_SEP_PLUS
+        + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR
+        + rb"<<(" + _PDF_SIMPLE_BODY + rb")>>")
+    is_uri = False
+    edges: set = set()
+    occurrences = 0
+    pos = 0
+    while True:
+        idx = prefix.find(needle, pos)
+        if idx < 0:
+            break
+        occurrences += 1
+        if occurrences > 512:
+            return None
+        start = idx
+        while start > 0 and 0x30 <= prefix[start - 1] <= 0x39:
+            start -= 1
+        end = idx + len(needle)
+        while end < len(prefix) \
+                and 0x30 <= prefix[end] <= 0x39:
+            end += 1
+        if prefix[start:end].lstrip(b"0") in (needle, b""):
+            match = pattern.match(prefix, start)
+            if match is not None:
+                span = b"<<" + match.group(1) + b">>"
+                if _pdf_span_has_uri_action(span):
+                    is_uri = True
+                edges |= _pdf_next_refs(span)
+        pos = idx + 1
+    result = (is_uri, frozenset(edges))
+    cache[key] = result
+    return result
+
+
 class _PdfActionGraph:
     """Cross-window accumulator for Audit13 data-L1 (and the
     Audit24 data-L2 /URI target scheme: indirect string
@@ -4231,15 +4364,24 @@ class _PdfActionGraph:
         self.deferred_next_upper = 0
         self.deferred_uri_upper = 0
 
-    def _materialize_deferred(self) -> bool:
-        """Extract every deferred batch exactly; True on a
-        direct hit inside a batch (the eager walk's hit,
-        deferred with the batch)."""
-        batches, self.deferred = self.deferred, []
-        self.deferred_next_upper = 0
-        self.deferred_uri_upper = 0
-        for prefix, _count, _next_upper, _uri_upper, \
-                _sep, _want_next, _want_uri in batches:
+    def _materialize_deferred(self, batches=None) -> bool:
+        """Extract deferred batches exactly (all of them, or
+        the given subset); True on a direct hit inside a
+        batch (the eager walk's hit, deferred with it)."""
+        if batches is None:
+            batches, self.deferred = self.deferred, []
+            self.deferred_next_upper = 0
+            self.deferred_uri_upper = 0
+        else:
+            chosen = {id(batch) for batch in batches}
+            self.deferred = [
+                batch for batch in self.deferred
+                if id(batch) not in chosen]
+            for batch in batches:
+                self.deferred_next_upper -= batch[2]
+                self.deferred_uri_upper -= batch[3]
+        for batch in batches:
+            prefix = batch[0]
             hit, refs, uri_objects, next_edges, oversized, \
                 _deferred = _pdf_window_openaction(
                     prefix, _materialize=True)
@@ -4251,6 +4393,40 @@ class _PdfActionGraph:
             for key, edges in next_edges.items():
                 self.next_edges.setdefault(
                     key, set()).update(edges)
+        return False
+
+    def _exact_total(self) -> int:
+        return (len(self.refs) + len(self.uri_objects)
+                + len(self.next_edges) + len(self.oversized)
+                + len(self.uri_refs)
+                + len(self.dangerous_string_objects))
+
+    def _deferred_reaches(self, targets):
+        """OpenAction reachability over the exact graph plus
+        eligible deferred batches, answering per visited
+        object (Audit27 data-M2). True/False, or None when
+        the frontier passes the budget and the caller must
+        materialise instead."""
+        seen: set = set()
+        stack = list(self.refs)
+        while stack:
+            key = stack.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            if len(seen) > 256:
+                return None
+            if key in targets:
+                return True
+            stack.extend(self.next_edges.get(key, ()))
+            for batch in self.deferred:
+                result = _pdf_deferred_object(batch, key)
+                if result is None:
+                    return None
+                is_uri, edges = result
+                if is_uri:
+                    return True
+                stack.extend(edges)
         return False
 
     def feed(self, window: bytes) -> bool:
@@ -4295,25 +4471,38 @@ class _PdfActionGraph:
         # possibly inside a deferred batch), or when their
         # upper bound could cross the cap.
         targets = self.uri_objects | self.oversized
-        exact_total = (
-            len(self.refs) + len(self.uri_objects)
-            + len(self.next_edges) + len(self.oversized)
-            + len(self.uri_refs)
-            + len(self.dangerous_string_objects))
-        if self.deferred and (
-                exact_total + self.deferred_next_upper
-                + self.deferred_uri_upper
-                > _PDF_ACTION_GRAPH_CAP
-                or (self.refs and (targets
-                                   or self.deferred_uri_upper))):
+        exact_total = self._exact_total()
+        if self.deferred and exact_total \
+                + self.deferred_next_upper \
+                + self.deferred_uri_upper \
+                > _PDF_ACTION_GRAPH_CAP:
+            # The exact count is owed: materialise all.
             if self._materialize_deferred():
                 return True
             targets = self.uri_objects | self.oversized
-            exact_total = (
-                len(self.refs) + len(self.uri_objects)
-                + len(self.next_edges) + len(self.oversized)
-                + len(self.uri_refs)
-                + len(self.dangerous_string_objects))
+            exact_total = self._exact_total()
+        elif self.deferred and self.refs and (
+                targets or self.deferred_uri_upper):
+            # Audit27 data-M2: ineligible batches materialise
+            # exactly; eligible ones answer the BFS per
+            # visited object, so a dead OpenAction beside an
+            # unreachable URI no longer extracts every edge.
+            ineligible = [
+                batch for batch in self.deferred
+                if not _pdf_deferred_batch_eligible(batch)]
+            if ineligible:
+                if self._materialize_deferred(ineligible):
+                    return True
+                targets = self.uri_objects | self.oversized
+                exact_total = self._exact_total()
+            if self.deferred:
+                reaches = self._deferred_reaches(targets)
+                if reaches is not None:
+                    return reaches
+                if self._materialize_deferred():
+                    return True
+                targets = self.uri_objects | self.oversized
+                exact_total = self._exact_total()
         if exact_total > _PDF_ACTION_GRAPH_CAP:
             return True
         if not self.refs or not targets:
@@ -4329,7 +4518,6 @@ class _PdfActionGraph:
                 return True
             stack.extend(self.next_edges.get(key, ()))
         return False
-
 
 def _pdf_window_has_active(window: bytes, graph=None) -> bool:
     """Active-content keys in one PDF scan window. Raw markers
@@ -5861,6 +6049,35 @@ _OOXML_SVG_SHAPE_RE = re.compile(
     re.IGNORECASE)
 _OOXML_ANY_TAG_RE = re.compile(r"<([a-zA-Z][^\s<>/=]*)")
 _OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
+# Audit27 data-M3: bulk proof for dense handler-free SVG
+# shape tags. A bulk tag is a strict ASCII tag (one optional
+# namespace prefix on the name and on each attribute, every
+# attribute quoted name=value) whose local name is none of
+# the judged locals (foreignObject, the SMIL animate/set
+# family, image/use/feImage) and which carries no handler,
+# href or src attribute -- exactly the tags the walk below
+# judges clean on sight, at any attribute values. When the
+# bulk-tag count equals the any-tag count, every tag start
+# in the part is a bulk tag (bulk starts are any-tag starts,
+# and the any-tag scan counts every "<letter" occurrence),
+# so every tag the walk would visit is bulk-benign and the
+# per-tag Python walk is owed nothing. Anything else --
+# a judged local, a handler/link attribute, unquoted or
+# valueless attributes, a "<letter" inside a quoted value
+# or comment, an over-long tag -- breaks the count or the
+# length check and takes the original walk unchanged.
+_OOXML_SVG_BULK_TAG_RE = re.compile(
+    r"<(?!(?:[A-Za-z][A-Za-z0-9_.-]*:)?"
+    r"(?:foreignobject|animate(?:transform|motion|color)?"
+    r"|set|image|use|feimage)(?=[\s/>]))"
+    r"[A-Za-z][A-Za-z0-9_.-]*"
+    r"(?::[A-Za-z][A-Za-z0-9_.-]*)?"
+    r"(?:\s+(?!(?:[A-Za-z0-9_.-]+:)?"
+    r"(?:on[a-z][a-z0-9]*|href|src)(?=[\s=]))"
+    r"[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?"
+    r"\s*=\s*(?:\"[^\"']*\"|'[^\"']*'))*+"
+    r"\s*/?>",
+    re.IGNORECASE)
 _OOXML_STYLE_IMPORT_RE = re.compile(
     r"@import\b|url\(\s*['\"]?\s*(?:https?:|file:|javascript:|//)",
     re.IGNORECASE)
@@ -5973,6 +6190,118 @@ def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
     return False
 
 
+# Audit27 data-M3, content-walk twin: dense SVG shape tags
+# are also content tags (rect/shape/image/... are
+# attribute-shape vocabulary), so the formula/field walk
+# paid a per-tag attribute parse on top of the SVG tier.
+# A bulk content tag is a strict ASCII attribute-shape tag
+# whose local name carries no attribute judgement beyond
+# href/location (frame/dataRef/webPublishItem/updateFields
+# are excluded) and which carries neither attribute: the
+# walk judges it clean on sight. When the bulk count
+# equals the content-tag count, every content-tag
+# occurrence in the part is bulk-benign and the walk is
+# owed nothing; anything else takes the original walk.
+_OOXML_CONTENT_BULK_TAG_RE = re.compile(
+    r"<(?:[A-Za-z][A-Za-z0-9_.-]*:)?"
+    r"(?:hyperlink|shapetype|shape|roundrect|rect|oval"
+    r"|polyline|line|curve|arc|image|group|background)"
+    r"(?=[\s/>])"
+    r"(?:\s+(?!(?:[A-Za-z0-9_.-]+:)?"
+    r"(?:href|location)(?=[\s=]))"
+    r"[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?"
+    r"\s*=\s*(?:\"[^\"']*\"|'[^\"']*'))*+"
+    r"\s*/?>",
+    re.IGNORECASE)
+
+
+def _ooxml_content_bulk(text: str):
+    """(bulk_ends, clean): clean when every content tag is
+    bulk-benign; otherwise bulk_ends lets the walk skip
+    bulk tags and judge only the rest (one dangerous tag
+    among dense shapes), when the shortfall is small."""
+    if text.count("<") < 64:
+        return {}, False
+    bulk_ends: dict = {}
+    bulk_count = 0
+    bulk_overlong = False
+    for bulk_match in _OOXML_CONTENT_BULK_TAG_RE.finditer(text):
+        bulk_count += 1
+        if bulk_match.end() - bulk_match.start() \
+                > _MAX_OOXML_TAG_CHARS:
+            bulk_overlong = True
+        elif bulk_count <= 262144:
+            bulk_ends[bulk_match.start()] = bulk_match.end()
+    content_count = _OOXML_CONTENT_TAG_RE.subn("", text)[1]
+    if bulk_count == content_count and not bulk_overlong:
+        return {}, True
+    if bulk_count >= 64 and bulk_ends \
+            and content_count - bulk_count <= 4096:
+        return bulk_ends, False
+    return {}, False
+
+
+# Audit27 data-M3, combined proof: one bulk scan proving
+# both the SVG tier and the content walk clean, instead of
+# each tier scanning dense shape tags separately. A
+# combined tag is a strict ASCII tag whose local name is
+# benign in both tiers (attribute-shape locals with no
+# judgement beyond href/location, or any local neither
+# tier judges -- document/body wrappers included) and
+# which carries no handler, href, src or location
+# attribute. Every judged local is named in the negative
+# lookahead, so a tag carrying one breaks the proof.
+# Clean requires the bulk count to equal the any-tag count
+# (every SVG-tier tag is bulk-benign) and the bulk
+# content-local count to equal the content-tag count
+# (every content occurrence is bulk-benign, including any
+# spelled past the ASCII grammar, which breaks the count).
+_OOXML_DENSE_SHAPE_TAG_RE = re.compile(
+    r"<(?:[A-Za-z][A-Za-z0-9_.-]*:)?"
+    r"(?!(?:foreignobject|animate(?:transform|motion|color)?"
+    r"|set|use|feimage|frame|dataref|webpublishitem"
+    r"|updatefields|fldsimple|fldchar|instrtext|f"
+    r"|formula1|formula2|formula|definedname"
+    r"|calculatedcolumnformula|totalsrowformula|altchunk"
+    r"|connectstring|customui|webextension"
+    r"|pivottabledefinition|pivotcachedefinition"
+    r"|attachedtemplate|oleobjects|oleobject"
+    r"|activexcontrol|controls|control"
+    r"|externalreferences|externalreference"
+    r"|externallinks|externallink|connections|connection"
+    r"|querytables|querytable|mailmerge|ddeitems|ddeitem"
+    r"|ddelink|ocx|script|iframe|embed|object|form|base"
+    r"|meta|hlinkmouseover)(?=[\s/>]))"
+    r"(?:(hyperlink|shapetype|shape|roundrect|rect|oval"
+    r"|polyline|line|curve|arc|image|group|background)"
+    r"|[A-Za-z][A-Za-z0-9_.-]*)"
+    r"(?=[\s/>])"
+    r"(?:\s+(?!(?:[A-Za-z0-9_.-]+:)?"
+    r"(?:on[a-z][a-z0-9]*|href|src|location)(?=[\s=]))"
+    r"[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?"
+    r"\s*=\s*(?:\"[^\"']*\"|'[^\"']*'))*+"
+    r"\s*/?>",
+    re.IGNORECASE)
+
+
+def _ooxml_dense_shape_bulk_clean(text: str) -> bool:
+    if text.count("<") < 64:
+        return False
+    bulk_count = 0
+    content_bulk_count = 0
+    for bulk_match in _OOXML_DENSE_SHAPE_TAG_RE.finditer(text):
+        if bulk_match.end() - bulk_match.start() \
+                > _MAX_OOXML_TAG_CHARS:
+            return False
+        bulk_count += 1
+        if bulk_match.group(1) is not None:
+            content_bulk_count += 1
+    return bulk_count >= 64 \
+        and bulk_count == _OOXML_ANY_TAG_RE.subn("", text)[1] \
+        and content_bulk_count == \
+        _OOXML_CONTENT_TAG_RE.subn("", text)[1]
+
+
 def _ooxml_tag_end_fast(text: str, start: int, limit: int) -> int:
     """_tag_end with a C fast path (Audit26 data-M1): a
     closing ">" with no quote before it is the tag end
@@ -5997,6 +6326,32 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
     window (the Audit17 data-L1 padding shape)."""
     if _OOXML_STYLE_IMPORT_RE.search(text):
         return True
+    bulk_ends: dict = {}
+    if text.count("<") >= 64:
+        # Audit27 data-M3 bulk proof (see the pattern): dense
+        # distinct shape tags paid the per-tag walk below at
+        # ~15x the paragraph control. The length check keeps
+        # the over-long-tag refusal the walk would make: with
+        # counts equal every bulk tag is walk-visited, so an
+        # over-long one refuses exactly as the walk would.
+        # With a small count shortfall (one handler tag among
+        # dense shapes) the walk below skips bulk tags by
+        # their recorded ends and judges only the rest, in
+        # the original order and with the original code.
+        bulk_count = 0
+        bulk_overlong = False
+        for bulk_match in _OOXML_SVG_BULK_TAG_RE.finditer(text):
+            bulk_count += 1
+            if bulk_match.end() - bulk_match.start() \
+                    > _MAX_OOXML_TAG_CHARS:
+                bulk_overlong = True
+            elif bulk_count <= 262144:
+                bulk_ends[bulk_match.start()] = bulk_match.end()
+        any_count = _OOXML_ANY_TAG_RE.subn("", text)[1]
+        if bulk_count == any_count:
+            return bulk_overlong
+        if not bulk_ends or any_count - bulk_count > 4096:
+            bulk_ends = {}
     pos = 0
     # Audit26 data-M1: repeated identical tags (dense SVG
     # shapes) judge once; the outcome depends only on the
@@ -6006,6 +6361,10 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
         match = _OOXML_ANY_TAG_RE.search(text, pos)
         if match is None:
             return False
+        bulk_end = bulk_ends.get(match.start())
+        if bulk_end is not None:
+            pos = bulk_end
+            continue
         local = match.group(1).rsplit(":", 1)[-1].casefold()
         limit = min(len(text), match.start()
                     + _MAX_OOXML_TAG_CHARS)
@@ -6073,18 +6432,30 @@ def _ooxml_xml_has_active(text: str) -> bool:
     lowered = _ooxml_lowered_gate_text(text)
     if "<!" in text and _ooxml_dtd_has_active(text):
         return True
-    if (lowered is None or "include" in lowered) \
+    if "include" in lowered \
             and _OOXML_XINCLUDE_RE.search(text):
         return True
-    if (lowered is None
-            or "www.w3.org/2000/svg" in lowered
-            or "svg" in lowered or "animate" in lowered
-            or "<set" in lowered or ":set" in lowered) \
-            and _OOXML_SVG_SHAPE_RE.search(text) \
+    svg_gate = ("www.w3.org/2000/svg" in lowered
+                or "svg" in lowered or "animate" in lowered
+                or "<set" in lowered or ":set" in lowered)
+    content_gate = _OOXML_CONTENT_GATE_RE.search(lowered) \
+        is not None
+    if svg_gate and content_gate \
+            and _ooxml_dense_shape_bulk_clean(text):
+        # Both tiers proved clean in one scan; the style
+        # import judgement the SVG tier would have made is
+        # still owed on an SVG-shaped part. The combined
+        # scan only runs when both tiers would, so ordinary
+        # paragraph markup keeps its gate-miss fast path.
+        return bool(_OOXML_SVG_SHAPE_RE.search(text)
+                    and _OOXML_STYLE_IMPORT_RE.search(text))
+    if svg_gate and _OOXML_SVG_SHAPE_RE.search(text) \
             and _ooxml_svg_part_has_active(text):
         return True
-    if lowered is not None \
-            and not _OOXML_CONTENT_GATE_RE.search(lowered):
+    if not content_gate:
+        return False
+    bulk_ends, bulk_clean = _ooxml_content_bulk(text)
+    if bulk_clean:
         return False
     pos = 0
     field_stack: list[list] = []  # [instruction, separated]
@@ -6097,6 +6468,10 @@ def _ooxml_xml_has_active(text: str) -> bool:
         match = _OOXML_CONTENT_TAG_RE.search(text, pos)
         if match is None:
             break
+        bulk_end = bulk_ends.get(match.start())
+        if bulk_end is not None:
+            pos = bulk_end
+            continue
         name = match.group(1).casefold()
         limit = min(len(text), match.start()
                     + _MAX_OOXML_TAG_CHARS)
@@ -6422,7 +6797,7 @@ def _ooxml_text_rels_refuse(text: str) -> bool:
     # Audit26 data-M1: a Relationship tag spells the word;
     # ordinary document XML without it skips the tag walk.
     lowered = _ooxml_lowered_gate_text(text)
-    if lowered is not None and "relationship" not in lowered:
+    if "relationship" not in lowered:
         return False
     rels = _ooxml_parse_rels(text)
     if rels is None:
@@ -6605,13 +6980,21 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
     lowered = _ooxml_lowered_gate_text(text)
     if "<!" in text and _ooxml_dtd_has_active(text):
         return True
-    if (lowered is None or "include" in lowered) \
+    if "include" in lowered \
             and _OOXML_XINCLUDE_RE.search(text):
         return True
-    if (lowered is None
-            or "www.w3.org/2000/svg" in lowered
-            or "svg" in lowered or "animate" in lowered
-            or "<set" in lowered or ":set" in lowered) \
+    svg_gate = ("www.w3.org/2000/svg" in lowered
+                or "svg" in lowered or "animate" in lowered
+                or "<set" in lowered or ":set" in lowered)
+    gate_hit = _OOXML_CONTENT_GATE_RE.search(lowered) \
+        is not None
+    dense_clean = svg_gate and gate_hit \
+        and _ooxml_dense_shape_bulk_clean(text)
+    if dense_clean and svg_gate \
+            and _OOXML_SVG_SHAPE_RE.search(text) \
+            and _OOXML_STYLE_IMPORT_RE.search(text):
+        return True
+    if not dense_clean and svg_gate \
             and _OOXML_SVG_SHAPE_RE.search(text) \
             and _ooxml_svg_part_has_active(text):
         return True
@@ -6620,12 +7003,18 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
     work_cap = 8 * len(text) + _MAX_OOXML_CONTENT_CHARS
     field_stack: list[list] = []
     standalone: list[str] = []
-    content_possible = lowered is None or \
-        _OOXML_CONTENT_GATE_RE.search(lowered) is not None
+    bulk_ends, bulk_clean = _ooxml_content_bulk(text) \
+        if gate_hit and not dense_clean else ({}, False)
+    content_possible = gate_hit and not bulk_clean \
+        and not dense_clean
     while content_possible:
         match = _OOXML_CONTENT_TAG_RE.search(text, pos)
         if match is None:
             break
+        bulk_end = bulk_ends.get(match.start())
+        if bulk_end is not None:
+            pos = bulk_end
+            continue
         name = match.group(1).casefold()
         if name in _OOXML_REFUSE_TAGS:
             return True
@@ -8237,16 +8626,33 @@ class UploadJail:
         other delimiter for an earlier pass to anchor in).
         The one shape the transform cannot reproduce is
         the unclosed line-start span that enters quote
-        state, which _quote_transition identifies; that
-        shape, entering-quote lines, and short lines take
+        state, which _quote_transition identifies.
+        Audit27 data-M1: that shape is the walk's x/True
+        result directly, and an entering-quote long line
+        (the closing line of a multi-line cell, dense with
+        quoted cells after the closing quote) transforms
+        its remainder behind the leading x the walk emits,
+        so neither pays the per-span walk. Short lines take
         the exact walk below, whose simple-span fast path
         and find-based closing lookup keep its per-span
         constant small.
         """
         n = len(line)
-        if not in_quote and n > 4096 and '"' in line \
-                and line.count("\n") == (
-                    1 if line.endswith("\n") else 0) \
+        single_line = n > 4096 and '"' in line \
+            and line.count("\n") == (
+                1 if line.endswith("\n") else 0)
+        if single_line and in_quote:
+            closing = UploadJail._ODD_QUOTE_RUN_RE.search(line)
+            if closing is None:
+                return "x", True
+            rest = line[closing.end():]
+            if len(rest) > 4096:
+                return UploadJail._bulk_suppress_transform(
+                    "x" + rest), False
+        if single_line and not in_quote \
+                and UploadJail._quote_transition(line, False):
+            return "x", True
+        if not in_quote and single_line \
                 and not UploadJail._quote_transition(
                     line, False):
             # Single line: the line-start pass can only
@@ -8751,6 +9157,21 @@ class UploadJail:
     _LINE_START_SPAN_RE = re.compile(
         r'(?m)^"(?!' + _SEGMENT_FORMULA
         + r')(?:[^"\n]|"")*+"')
+    # Audit27 data-M1: the multi-line twin. A line-start span
+    # whose closing quote sits lines later is exactly the
+    # entering-quote cell _suppress_safe_quoted suppresses
+    # line by line (entering line, in-quote lines, and the
+    # closing line's prefix each become x): the segment
+    # lookahead is the same first-segment formula check, and
+    # the possessive content pairs quote runs exactly as the
+    # closing-quote parity rule does (even runs are escaped
+    # pairs, an odd run's last quote closes), so the span
+    # ends at the same quote the per-line walk exits on.
+    # Replacing the whole span with x leaves the closing
+    # line's remainder headed by x, as its effective line is.
+    _ML_LINE_START_SPAN_RE = re.compile(
+        r'(?m)^"(?!' + _SEGMENT_FORMULA
+        + r')(?:[^"]|"")*+"')
     _DELIM_SPAN_RES = tuple(
         re.compile(
             r"(?<=" + re.escape(delim) + r')"(?!'
@@ -8912,6 +9333,59 @@ class UploadJail:
             transformed, formula_kind)
 
     @staticmethod
+    def _bulk_transformed_verdict(transformed: str,
+                                  formula_kind: str,
+                                  state_after: bool):
+        """Verdict for transformed (effective) lines, none of
+        which enters quote state; ``state_after`` is the quote
+        state owed after the run when it is clean (a verdict
+        line itself always leaves the state False, as the
+        per-line checks would report it)."""
+        if transformed and not transformed.endswith("\n"):
+            transformed += "\n"
+        if transformed.count("\n") <= 64:
+            for tline in transformed.split("\n")[:-1]:
+                if formula_kind == "csv":
+                    verdict, _state = \
+                        UploadJail._csv_line_check(
+                            tline + "\n", False,
+                            _effective=True)
+                    if verdict is not None:
+                        return verdict, False
+                else:
+                    hit, _state = UploadJail._txt_line_check(
+                        tline + "\n", False, _effective=True)
+                    if hit:
+                        return "formula", False
+            return None, state_after
+        if not UploadJail._bulk_candidate_exists(
+                transformed, formula_kind):
+            return None, state_after
+        positions = UploadJail._bulk_candidate_positions(
+            transformed, formula_kind)
+        seen = set()
+        for cand in positions:
+            line_start = transformed.rfind("\n", 0, cand) + 1
+            if line_start in seen:
+                continue
+            seen.add(line_start)
+            line_end = transformed.find("\n", line_start)
+            line_end = len(transformed) \
+                if line_end < 0 else line_end + 1
+            tline = transformed[line_start:line_end]
+            if formula_kind == "csv":
+                verdict, _state = UploadJail._csv_line_check(
+                    tline, False, _effective=True)
+                if verdict is not None:
+                    return verdict, False
+            else:
+                hit, _state = UploadJail._txt_line_check(
+                    tline, False, _effective=True)
+                if hit:
+                    return "formula", False
+        return None, state_after
+
+    @staticmethod
     def _bulk_lines_verdict(complete: str, formula_kind: str,
                             in_quote: bool):
         """(verdict, still_in_quote) for a run of complete
@@ -8933,68 +9407,51 @@ class UploadJail:
                 if verdict is not None:
                     return verdict, state
             return None, state
-        if not in_quote and '"' in complete \
-                and not UploadJail._ENTER_QUOTE_RE.search(
-                    complete):
-            # Audit26 data-M2: transform once and judge the
-            # transformed (effective) lines directly. The
-            # old order candidate-scanned the raw run,
-            # transformed it for the clean proof, then
-            # re-scanned and re-transformed the candidate
-            # line in the exact check -- a quoted-cells
-            # line with a formula at the end paid every
-            # pass. No entering line and none entered: the
-            # state stays False throughout, and each
-            # transformed line is that line's effective
-            # line (see _suppress_safe_quoted).
+        if in_quote and '"' not in complete:
+            # The whole run sits inside a quoted cell: every
+            # line's effective form is x, no formula shape in
+            # it is judged, and the state stays entered.
+            return None, True
+        if '"' in complete:
+            # Audit26 data-M2 transform path, widened by
+            # Audit27 data-M1 past entering-quote lines.
+            # Alternating enter/exit candidate lines (and one
+            # entering line before a dense quoted-cells line)
+            # used to defeat the transform and pay the exact
+            # per-line check plus a quote-state summary per
+            # candidate. Now: an entered run first exits at
+            # its first unescaped quote (the closing line's
+            # prefix becomes x, exactly the suppressor's
+            # effective form; no closing quote at all means
+            # the whole run is inside the cell), then the
+            # multi-line line-start span transform suppresses
+            # every entering cell that closes inside the run,
+            # and the delimiter-span transform suppresses the
+            # rest, leaving effective lines throughout. A
+            # still-entering line can only remain when its
+            # cell never closes inside the run (a later
+            # closing quote is the multi-line span's end), so
+            # the run is clean-or-verdict up to that line and
+            # entered after it; lines past it sit inside the
+            # cell and are owed no judgement.
+            text = complete
+            if in_quote:
+                closing = UploadJail._ODD_QUOTE_RUN_RE \
+                    .search(complete)
+                if closing is None:
+                    return None, True
+                text = "x" + complete[closing.end():]
             transformed = UploadJail._bulk_suppress_transform(
-                complete)
-            if complete.count("\n") <= 64:
-                for tline in transformed.split("\n")[:-1]:
-                    if formula_kind == "csv":
-                        verdict, _state = \
-                            UploadJail._csv_line_check(
-                                tline + "\n", False,
-                                _effective=True)
-                        if verdict is not None:
-                            return verdict, False
-                    else:
-                        hit, _state = \
-                            UploadJail._txt_line_check(
-                                tline + "\n", False,
-                                _effective=True)
-                        if hit:
-                            return "formula", False
-                return None, False
-            if not UploadJail._bulk_candidate_exists(
-                    transformed, formula_kind):
-                return None, False
-            positions = UploadJail._bulk_candidate_positions(
-                transformed, formula_kind)
-            seen = set()
-            for cand in positions:
-                line_start = transformed.rfind(
-                    "\n", 0, cand) + 1
-                if line_start in seen:
-                    continue
-                seen.add(line_start)
-                line_end = transformed.find(
-                    "\n", line_start)
-                line_end = len(transformed) \
-                    if line_end < 0 else line_end + 1
-                tline = transformed[line_start:line_end]
-                if formula_kind == "csv":
-                    verdict, _state = \
-                        UploadJail._csv_line_check(
-                            tline, False, _effective=True)
-                    if verdict is not None:
-                        return verdict, False
-                else:
-                    hit, _state = UploadJail._txt_line_check(
-                        tline, False, _effective=True)
-                    if hit:
-                        return "formula", False
-            return None, False
+                UploadJail._ML_LINE_START_SPAN_RE.sub(
+                    "x", text))
+            entering = UploadJail._ENTER_QUOTE_RE.search(
+                transformed)
+            if entering is not None:
+                return UploadJail._bulk_transformed_verdict(
+                    transformed[:entering.start()],
+                    formula_kind, True)
+            return UploadJail._bulk_transformed_verdict(
+                transformed, formula_kind, False)
         if not UploadJail._bulk_candidate_exists(
                 complete, formula_kind):
             return None, UploadJail._quote_state_after(

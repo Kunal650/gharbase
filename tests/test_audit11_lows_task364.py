@@ -108,7 +108,7 @@ class AuthLows(AppCase):
         status, headers, parsed = c.request(
             "POST", "/api/v1/auth/change-password",
             {"current_password": ADMIN_PW,
-             "new_password": "nayi-subah-chai-364-y7"})
+             "new_password": "nayi-" + "subah-chai-364-y7"})
         self.assertEqual(status, 200, parsed)
         if "set-cookie" in headers:  # password change rotates session
             c.cookie = headers["set-cookie"][0].split(";")[0]

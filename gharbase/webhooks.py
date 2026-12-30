@@ -120,6 +120,7 @@ import socket
 import sqlite3
 import ssl
 import threading
+import unicodedata
 import time
 import uuid
 from email.utils import parsedate_to_datetime
@@ -541,6 +542,31 @@ def validate_webhook_url(url) -> ParsedUrl:
         # collapse check below cannot see -- so the Kelvin
         # sign is judged on the raw authority, not hostname.
         if "\u212a" in parts.netloc:
+            raise WebhookError(
+                "Webhook host ke is akshar ka punycode "
+                "(xn--) roop likho; ye spelling dusre "
+                "domain par ja sakti hai.",
+                code="webhook_invalid_url")
+        # Audit27 platform M2: NFKC-variant letters inside
+        # an IDN label (fullwidth/circled/math/ligature/
+        # modifier spellings of a plain letter, micro
+        # sign, Ohm/Angstrom signs, degree-C/F) collapse
+        # onto the plain domain when the label also
+        # carries a real IDN character, so the encoded
+        # form is xn-- and the check below passed. Judge
+        # the mapping on the RAW authority (hostname
+        # already case-folds Ohm to omega and Angstrom
+        # to a-ring): a non-ASCII character whose NFKC
+        # form differs from itself refuses typed (write
+        # the xn-- form; Ohm/Angstrom are canonical
+        # singletons, so canonical equivalence alone
+        # would pass them). Legit IDN
+        # letters are NFKC-stable, decomposed sequences
+        # pass per-character, ASCII/xn-- unaffected.
+        _raw_host27 = parts.netloc.split(":")[0]
+        if any(ord(ch) > 0x7f
+               and unicodedata.normalize("NFKC", ch) != ch
+               for ch in _raw_host27):
             raise WebhookError(
                 "Webhook host ke is akshar ka punycode "
                 "(xn--) roop likho; ye spelling dusre "

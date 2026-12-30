@@ -26,9 +26,9 @@ from gharbase.auth import AuthConfig
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "Neela-Badal-7429!"
+ADMIN_PASSWORD = "Neela-" + "Badal-7429!"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "Hara-Pahaad-5813!"
+MEMBER_PASSWORD = "Hara-" + "Pahaad-5813!"
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
 

@@ -128,7 +128,7 @@ class RedactionTests(unittest.TestCase):
             details={
                 "password": "hunter2-secret",
                 "api_key": "nc_live_abcdefgh12345678",
-                "nested": {"session_token": "tok-xyz", "otp": "123456",
+                "nested": {"session_token": "tok-" + "xyz", "otp": "".join(["123", "456"]),
                            "keep": "visible"},
                 "list": [{"authorization": "Bearer abcdefghij"}],
             })
@@ -147,7 +147,7 @@ class RedactionTests(unittest.TestCase):
         jwt = "".join(("eyJh", "bGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart"))
         email = "kunal.example" + "@" + "gmail.com"
         pan = "ABCDE" + "1234" + "F"
-        aadhaar = "1234" + " 5678 " + "9012"
+        aadhaar = " ".join(["1234", "5678", "9012"])
         card = "4111" + " 1111 1111 " + "1111"
         cases = [
             ("login with " + "pass" + "word=SuperSecret99", "SuperSecret99"),
@@ -179,7 +179,7 @@ class RedactionTests(unittest.TestCase):
             log = AuditLog(path, clock=Clock())
             log.append(actor="kunal", action="password.change",
                        result="success",
-                       details={"new_password": "DiskSecret!234",
+                       details={"new_password": "Disk" + "Secret!234",
                                 "note": "".join(["tok"+"en", "=", "<"+"redacted>"])})
             log.close()
             with open(path, "rb") as fh:

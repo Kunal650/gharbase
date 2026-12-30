@@ -479,6 +479,25 @@ function parseBaseUrl(baseUrl) {
   if (/[\u3002\uff0e\uff61]$/.test(rawHost)) {
     throw bad(deviation);
   }
+  // Audit27 platform M2: NFKC-variant letters inside an
+  // IDN label (fullwidth/circled/math/ligature/modifier
+  // spellings of a plain letter, micro sign, Ohm/Angstrom
+  // signs, degree-C/F) collapse onto the plain domain
+  // when the label also carries a real IDN character, so
+  // the mapped form is xn-- and the check below passed.
+  // Judge the mapping on the raw host: a non-ASCII
+  // character whose NFKC form differs from itself
+  // refuses typed (write the xn-- form; Ohm/Angstrom
+  // signs are canonical singletons onto omega/a-ring,
+  // so canonical equivalence alone would pass them).
+  // Legit IDN letters are NFKC-stable, decomposed
+  // sequences pass per-character, ASCII/xn-- unaffected.
+  for (const ch of rawHost) {
+    if (ch.codePointAt(0) > 0x7f
+        && ch.normalize("NFKC") !== ch) {
+      throw bad(deviation);
+    }
+  }
   const rawLabels = rawHost.replace(/\.$/, "")
     .split(/[.\u3002\uff0e\uff61]/);
   const hostLabels = url.hostname.replace(/\.$/, "").split(".");

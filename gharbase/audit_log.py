@@ -511,6 +511,156 @@ _AUDIT26_CORE_NAMES = (
     "authorization",
 )
 
+# Audit27 platform M1: the next leak shapes -- biometric/
+# health/Indian-ID/share names (retina_id, puk_code,
+# shamir_share, child_name, service_role_value, ...),
+# word/arrow/colon-variant/bracketed/spaced separators
+# (password equal to / set to / value is, unicode arrows,
+# (=) [:] [=], ,= ;=, /*=, + = ~ =), CSV/TSV/markdown-table
+# header rows, HTML meta/input, /token/<value> URL paths,
+# multipart field bodies, .pgpass/requirepass/db.auth/
+# IDENTIFIED BY/aws-configure/ConvertTo-SecureString/
+# ansible-vault/age/sops/XML-CDATA/markdown-link forms,
+# oauth_verifier-class query names, pairing/device/user
+# code headers, --access-key-class CLI space forms, the
+# next distinct provider prefixes (jina_/phx_/tfp_/pul-/
+# ddp_/fm1_/airtable-pat/hubspot/ATCTT/mailgun-key-/
+# coinbase-apiKeys and lowered floors for xai-/gsk_/sbp_/
+# npm_/AIza/SG./sntrys_/hf_/dckr_pat_/hvs./sk_live_/
+# rzp_live_/re_/rk_live_ at the surfaces that lagged),
+# and non-English password names (Hindi/Urdu/Arabic/
+# Russian/Chinese/Japanese/Korean/Spanish/French/German/
+# Portuguese/Italian/Turkish/Polish/Indic). Token-shaped
+# values only where the name is ambiguous, so legit prose
+# (password is required, --refresh required, token:
+# expired) stays visible; already-redacted values never
+# re-match, so redaction stays idempotent. The quoted
+# arm flags secret-like values only (spaced digit
+# groups, digit runs, spaceless digit/symbol values,
+# long letters-only), so i18n label/prose values
+# (dashboard app.js) stay clean.
+_AUDIT27_NAMES = (
+    'retina_id', 'palm_vein_template', 'gait_signature',
+    'keystroke_dynamics', 'typing_biometric', 'ear_geometry', 'lip_print',
+    'tongue_print', 'odor_signature', 'heartbeat_signature', 'eeg_profile',
+    'ecg_profile', 'genome_sequence', 'genetic_marker',
+    'chromosome_report', 'sperm_count', 'fertility_status',
+    'menopause_status', 'dialysis_status', 'transplant_status',
+    'organ_donor_status', 'vaccination_record', 'covid_status',
+    'tb_status', 'hepatitis_status', 'cancer_stage',
+    'mental_health_diagnosis', 'psychiatric_record', 'therapy_notes',
+    'addiction_status', 'alcohol_use', 'smoking_status',
+    'drug_test_result', 'bank_pin', 'upi_pin', 'atm_pin', 'card_pin',
+    'sim_pin', 'puk_code', 'puk_number', 'unlock_pin', 'screen_lock_pin',
+    'app_lock_pin', 'wallet_pin', 'transaction_pin', 'login_pin',
+    'security_pin', 'master_pin', 'backup_pin', 'recovery_pin',
+    'aadhaar_vid', 'virtual_id', 'vid_number', 'masked_aadhaar',
+    'digilocker_id', 'mparivahan_id', 'parivahan_id', 'sarathi_id',
+    'epfo_uan', 'esic_ip_number', 'ip_number', 'labour_card_number',
+    'e_shram_number', 'eshram_uan', 'pmjay_id', 'pm_kisan_id',
+    'kisan_credit_card', 'soil_health_card', 'fssai_number',
+    'trade_licence_number', 'shop_act_number', 'gumasta_number',
+    'udyam_number', 'udyam_registration', 'msme_number', 'iec_number',
+    'import_export_code', 'din_number', 'director_id', 'cin_number',
+    'llp_incorporation_number', 'tan_number', 'tin_number', 'vat_number',
+    'excise_number', 'customs_number', 'boe_number',
+    'shipping_bill_number', 'passport_file_number',
+    'passport_booklet_number', 'oci_number', 'pio_number', 'frro_number',
+    'visa_file_number', 'visa_sticker_number', 'work_permit_number',
+    'residence_permit_number', 'asylum_number', 'refugee_number',
+    'deportation_number', 'credit_card_cvv', 'card_cvv',
+    'card_expiry_date', 'card_valid_thru', 'card_network', 'card_issuer',
+    'bin_number', 'first6', 'last4', 'card_last4', 'account_last4',
+    'mobile_last4', 'aadhaar_last4', 'pan_last4', 'crypto_private_seed',
+    'wallet_private_seed', 'ethereum_private_seed', 'bitcoin_private_seed',
+    'solana_private_seed', 'ledger_seed', 'trezor_seed',
+    'hardware_wallet_seed', 'shamir_share', 'recovery_share', 'seed_share',
+    'key_share', 'secret_share', 'threshold_share', 'oauth_client_id',
+    'oauth_client_secret_value', 'oidc_client_secret',
+    'saml_private_material', 'saml_signing_material',
+    'jwt_signing_material', 'jwt_verification_material',
+    'session_signing_material', 'cookie_signing_material',
+    'csrf_signing_material', 'webhook_signing_material',
+    'api_signing_material', 'request_signing_material',
+    'database_connection_password', 'db_connection_password',
+    'connection_password', 'conn_password', 'jdbc_password',
+    'odbc_password', 'dsn_password', 'ldap_bind_password',
+    'ldap_admin_password', 'radius_shared_secret_value',
+    'tacacs_shared_secret_value', 'snmp_community_string',
+    'snmp_auth_password', 'snmp_priv_password',
+    'ipsec_pre_shared_material', 'ike_pre_shared_material',
+    'wifi_passphrase_value', 'wpa_passphrase_value',
+    'hotspot_passphrase_value', 'bluetooth_pairing_code', 'pairing_pin',
+    'pairing_password', 'device_pairing_code', 'totp_backup_code',
+    'mfa_backup_code', 'recovery_code_value', 'backup_code_value',
+    'one_time_code_value', 'verification_pin_value', 'otp_pin_value',
+    'sms_code_value', 'email_code_value', 'magic_code_value',
+    'login_code_value', 'signin_code_value', 'salary_account_number',
+    'salary_account', 'salary_bank_account', 'payroll_account_number',
+    'pf_account_number', 'ppf_account_number', 'nps_account_number',
+    'nps_pran', 'pran_number', 'demat_account_number', 'demat_id',
+    'trading_account_number', 'client_code_value', 'folio_number',
+    'mutual_fund_folio', 'insurance_policy_number', 'health_policy_number',
+    'life_policy_number', 'vehicle_policy_number', 'claim_id_value',
+    'exact_gps_latitude', 'exact_gps_longitude', 'home_latitude',
+    'home_longitude', 'office_latitude', 'office_longitude',
+    'live_latitude', 'live_longitude', 'device_latitude',
+    'device_longitude', 'photo_latitude', 'photo_longitude', 'child_name',
+    'child_dob', 'child_school', 'minor_name', 'minor_dob',
+    'student_aadhaar', 'student_mobile', 'parent_aadhaar', 'parent_mobile',
+    'spouse_aadhaar', 'spouse_pan', 'father_aadhaar', 'mother_aadhaar',
+    'nominee_aadhaar', 'guardian_aadhaar', 'password_hint_value',
+    'security_answer_value', 'security_question_answer',
+    'mother_maiden_value', 'maiden_value', 'first_school_value',
+    'pet_name_value', 'childhood_street_value',
+    'ssh_host_private_material', 'tls_private_material',
+    'ssl_private_material', 'x509_private_material', 'pkcs8_material',
+    'pkcs12_password_value', 'keystore_pin', 'truststore_pin',
+    'cacerts_password', 'aws_secret_access_material',
+    'azure_client_secret_value', 'gcp_private_material',
+    'firebase_private_material', 'supabase_service_role_value',
+    'service_role_value', 'anon_key_value', 'publishable_key_value',
+    'restricted_key_value', 'live_secret_value', 'test_secret_value',
+    'prod_secret_value', 'production_secret_value',
+    'bearer_credential_value', 'session_credential_value',
+    'auth_credential_value', 'login_credential_value',
+    'user_credential_value', 'admin_credential_value',
+    'root_credential_value', 'master_credential_value',
+    'refresh_credential_value', 'access_credential_value',
+    'id_credential_value', 'api_credential_value',
+    'client_credential_value', 'merchant_credential_value',
+    'payment_credential_value', 'access_key', 'secret_key', 'auth_key',
+    'session_key', 'private_token', 'bearer', 'jwt_token', 'refresh_key',
+    'signing_token', 'webhook_token', 'otp_token', 'reset_code',
+    'magic_token', 'login_token', 'sso_token', 'oauth_token',
+    'oauth_verifier', 'code_verifier_value', 'challenge_value',
+    'verifier_value', 'saml_token', 'assertion_value', 'ticket_value',
+    'service_ticket', 'proxy_ticket', 'refresh_credential',
+    'access_credential', 'session_credential', 'auth_credential',
+    'login_credential', 'api_credential', 'client_credential',
+    'merchant_credential', 'payment_credential', 'voter_id', 'ration_card',
+    'abha_id', 'ayushman_id', 'pf_number', 'uan_number', 'esi_number',
+    'salary_amount', 'credit_score', 'blood_group', 'mother_name',
+    'father_name', 'spouse_name', 'nominee_name', 'exact_latitude',
+    'pairing_code', 'security_answer', 'wallet_seed', 'bearer_token',
+    'jwt', 'refresh', 'otp_code', 'reset_token', 'magic_link', 'aadhaar',
+    'pan', 'passport', 'salary', 'database_password', 'db_password',
+    'redis_password', 'mongo_password', 'smtp_password', 'ftp_password',
+    'ssh_password', 'sudo_password', 'root_password', 'admin_password',
+    'wifi_password', 'hotspot_password', 'bluetooth_pin', 'private_key',
+    'refresh_token', 'id_token', 'otp', 'pin', 'cvv', 'api_secret',
+    'signing_key_value', 'device_code', 'user_code', 'verification_code',
+    'credential', 'credentials', 'sshpass', 'aws_secret_access_key',
+    'service_role', 'anon_key', 'publishable_key', 'restricted_key',
+    'key_file', 'access_token', 'auth_token', 'client_secret',
+    'webhook_secret', 'signing_key', 'encryption_key', 'api_key',
+)
+_AUDIT27_NAME_SEGMENTS = frozenset(
+    tuple(name.split("_")) for name in _AUDIT27_NAMES)
+_AUDIT27_JOINED = frozenset(
+    name.replace("_", "") for name in _AUDIT27_NAMES)
+_AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'guptshabd', 'haslo', 'hasło', 'mot_de_passe', 'motdepasse', 'paasword', 'parola_chiave', 'passwort', 'senha', 'sifre', 'şifre', 'пapoль', 'пароль', 'كلمة المرور', 'كلمة_المرور', 'پاس ورڈ', 'پاسورڈ', 'गपतशबद', 'गुप्तशब्द', 'पासवरड', 'पासवर्ड', 'পাসওয়ার্ড', 'পাসওযারড', 'ਪਾਸਵਰਡ', 'પાસવરડ', 'પાસવર્ડ', 'ପାସୱାରଡ', 'ପାସୱାର୍ଡ', 'கடவுசசொல', 'கடவுச்சொல்', 'పసవరడ', 'పాస్వర్డ్', 'పాస్\u200cవర్డ్', 'ಪಾಸವರಡ', 'ಪಾಸ್ವರ್ಡ್', 'ಪಾಸ್\u200cವರ್ಡ್', 'പാസവേഡ', 'പാസ്വേഡ്', 'പാസ്\u200cവേഡ്', '비밀번호', 'ハスワート', 'パスワード', '密码', '비밀번호'))
+
 # Audit23 platform M1: disguised key spellings segment like
 # the plain one -- fullwidth letters (NFKC), zero-width /
 # soft-hyphen / combining-mark inserts, Cyrillic/Greek
@@ -622,6 +772,32 @@ def _is_sensitive_key(raw_key: str) -> bool:
     if not segments:
         return False
     joined = "".join(segments)
+    # Audit27 platform M1 names (see above): segment-suffix
+    # match (student_aadhaar, my_retina_id), exact joined
+    # match (studentaadhaar), trailing value/text/string/
+    # data stripped; a metadata tail (sperm_count_type,
+    # covid_status_type) does not match, so flags about
+    # the PII stay visible. Non-English password names
+    # judge on the raw/folded key.
+    if raw_key.strip().casefold() in _AUDIT27_I18N_KEYS \
+            or folded.strip().casefold() in _AUDIT27_I18N_KEYS:
+        return True
+    _segs27 = list(segments)
+    _orig27 = list(segments)
+    while _segs27 and _segs27[-1] in (
+            "value", "values", "text", "string", "data"):
+        _segs27.pop()
+    if _orig27 and tuple(_orig27) in _AUDIT27_NAME_SEGMENTS:
+        return True
+    if _segs27 and (
+            tuple(_segs27) in _AUDIT27_NAME_SEGMENTS
+            or any(tuple(_segs27[-len(_n):]) == _n
+                   for _n in _AUDIT27_NAME_SEGMENTS
+                   if len(_n) < len(_segs27))
+            or "".join(_segs27) in _AUDIT27_JOINED
+            or any("".join(_segs27).endswith(_j)
+                   for _j in _AUDIT27_JOINED if len(_j) >= 10)):
+        return True
     # Audit22 platform M1: joined PII names first (see above),
     # then the metadata-tail guard for every arm -- a flag/count
     # about a credential (password_enabled, token_count,
@@ -1057,6 +1233,331 @@ _PHRASE_NAME = (
 # Value patterns scrubbed out of any free-text string, even under an
 # innocent-looking key. Order matters: specific shapes first.
 _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
+    # Audit27 platform M1 (see the name-set comment
+    # above): name/separator, CLI, provider and
+    # structured arms, mirroring jobs/scanner/board.
+    (re.compile(
+        '(?i)(?<![A-Za-z0-9])(?<!my_)((?:\\*\\*|__|`)?(?>(?:database[_ \\-]?connecti'
+        'on[_ \\-]?password|supabase[_ \\-]?service[_ \\-]?role[_ \\-]?value|'
+        'aws[_ \\-]?secret[_ \\-]?access[_ \\-]?material|radius[_ \\-]?shared'
+        '[_ \\-]?secret[_ \\-]?value|tacacs[_ \\-]?shared[_ \\-]?secret[_ \\-]'
+        '?value|azure[_ \\-]?client[_ \\-]?secret[_ \\-]?value|firebase[_ \\-'
+        ']?private[_ \\-]?material|ipsec[_ \\-]?pre[_ \\-]?shared[_ \\-]?mate'
+        'rial|jwt[_ \\-]?verification[_ \\-]?material|merchant[_ \\-]?creden'
+        'tial[_ \\-]?value|oauth[_ \\-]?client[_ \\-]?secret[_ \\-]?value|ssh'
+        '[_ \\-]?host[_ \\-]?private[_ \\-]?material|hotspot[_ \\-]?passphras'
+        'e[_ \\-]?value|llp[_ \\-]?incorporation[_ \\-]?number|payment[_ \\-]'
+        '?credential[_ \\-]?value|refresh[_ \\-]?credential[_ \\-]?value|req'
+        'uest[_ \\-]?signing[_ \\-]?material|security[_ \\-]?question[_ \\-]?'
+        'answer|session[_ \\-]?credential[_ \\-]?value|session[_ \\-]?signin'
+        'g[_ \\-]?material|webhook[_ \\-]?signing[_ \\-]?material|access[_ \\'
+        '-]?credential[_ \\-]?value|bearer[_ \\-]?credential[_ \\-]?value|cl'
+        'ient[_ \\-]?credential[_ \\-]?value|cookie[_ \\-]?signing[_ \\-]?mat'
+        'erial|ike[_ \\-]?pre[_ \\-]?shared[_ \\-]?material|insurance[_ \\-]?'
+        'policy[_ \\-]?number|master[_ \\-]?credential[_ \\-]?value|mental[_'
+        ' \\-]?health[_ \\-]?diagnosis|passport[_ \\-]?booklet[_ \\-]?number|'
+        'production[_ \\-]?secret[_ \\-]?value|residence[_ \\-]?permit[_ \\-]'
+        '?number|admin[_ \\-]?credential[_ \\-]?value|bluetooth[_ \\-]?pairi'
+        'ng[_ \\-]?code|childhood[_ \\-]?street[_ \\-]?value|db[_ \\-]?connec'
+        'tion[_ \\-]?password|login[_ \\-]?credential[_ \\-]?value|payroll[_'
+        ' \\-]?account[_ \\-]?number|trading[_ \\-]?account[_ \\-]?number|ver'
+        'ification[_ \\-]?pin[_ \\-]?value|auth[_ \\-]?credential[_ \\-]?valu'
+        'e|aws[_ \\-]?secret[_ \\-]?access[_ \\-]?key|csrf[_ \\-]?signing[_ \\'
+        '-]?material|ethereum[_ \\-]?private[_ \\-]?seed|pkcs12[_ \\-]?passw'
+        'ord[_ \\-]?value|publishable[_ \\-]?key[_ \\-]?value|root[_ \\-]?cre'
+        'dential[_ \\-]?value|salary[_ \\-]?account[_ \\-]?number|saml[_ \\-]'
+        '?private[_ \\-]?material|saml[_ \\-]?signing[_ \\-]?material|securi'
+        'ty[_ \\-]?answer[_ \\-]?value|snmp[_ \\-]?community[_ \\-]?string|us'
+        'er[_ \\-]?credential[_ \\-]?value|vehicle[_ \\-]?policy[_ \\-]?numbe'
+        'r|wifi[_ \\-]?passphrase[_ \\-]?value|x509[_ \\-]?private[_ \\-]?mat'
+        'erial|api[_ \\-]?credential[_ \\-]?value|api[_ \\-]?signing[_ \\-]?m'
+        'aterial|bitcoin[_ \\-]?private[_ \\-]?seed|demat[_ \\-]?account[_ \\'
+        '-]?number|gcp[_ \\-]?private[_ \\-]?material|hardware[_ \\-]?wallet'
+        '[_ \\-]?seed|health[_ \\-]?policy[_ \\-]?number|jwt[_ \\-]?signing[_'
+        ' \\-]?material|passport[_ \\-]?file[_ \\-]?number|restricted[_ \\-]?'
+        'key[_ \\-]?value|shipping[_ \\-]?bill[_ \\-]?number|ssl[_ \\-]?priva'
+        'te[_ \\-]?material|tls[_ \\-]?private[_ \\-]?material|trade[_ \\-]?l'
+        'icence[_ \\-]?number|wpa[_ \\-]?passphrase[_ \\-]?value|code[_ \\-]?'
+        'verifier[_ \\-]?value|connection[_ \\-]?password|crypto[_ \\-]?priv'
+        'ate[_ \\-]?seed|device[_ \\-]?pairing[_ \\-]?code|exact[_ \\-]?gps[_'
+        ' \\-]?longitude|heartbeat[_ \\-]?signature|id[_ \\-]?credential[_ \\'
+        '-]?value|ldap[_ \\-]?admin[_ \\-]?password|merchant[_ \\-]?credenti'
+        'al|mother[_ \\-]?maiden[_ \\-]?value|one[_ \\-]?time[_ \\-]?code[_ \\'
+        '-]?value|password[_ \\-]?hint[_ \\-]?value|recovery[_ \\-]?code[_ \\'
+        '-]?value|salary[_ \\-]?bank[_ \\-]?account|solana[_ \\-]?private[_ '
+        '\\-]?seed|visa[_ \\-]?sticker[_ \\-]?number|wallet[_ \\-]?private[_ '
+        '\\-]?seed|deportation[_ \\-]?number|exact[_ \\-]?gps[_ \\-]?latitude'
+        '|first[_ \\-]?school[_ \\-]?value|import[_ \\-]?export[_ \\-]?code|k'
+        'eystroke[_ \\-]?dynamics|labour[_ \\-]?card[_ \\-]?number|ldap[_ \\-'
+        ']?bind[_ \\-]?password|life[_ \\-]?policy[_ \\-]?number|nps[_ \\-]?a'
+        'ccount[_ \\-]?number|oidc[_ \\-]?client[_ \\-]?secret|organ[_ \\-]?d'
+        'onor[_ \\-]?status|palm[_ \\-]?vein[_ \\-]?template|payment[_ \\-]?c'
+        'redential|ppf[_ \\-]?account[_ \\-]?number|psychiatric[_ \\-]?recor'
+        'd|refresh[_ \\-]?credential|service[_ \\-]?role[_ \\-]?value|sessio'
+        'n[_ \\-]?credential|snmp[_ \\-]?auth[_ \\-]?password|snmp[_ \\-]?pri'
+        'v[_ \\-]?password|udyam[_ \\-]?registration|vaccination[_ \\-]?reco'
+        'rd|work[_ \\-]?permit[_ \\-]?number|access[_ \\-]?credential|backup'
+        '[_ \\-]?code[_ \\-]?value|chromosome[_ \\-]?report|client[_ \\-]?cod'
+        'e[_ \\-]?value|client[_ \\-]?credential|database[_ \\-]?password|ki'
+        'san[_ \\-]?credit[_ \\-]?card|live[_ \\-]?secret[_ \\-]?value|mutual'
+        '[_ \\-]?fund[_ \\-]?folio|pf[_ \\-]?account[_ \\-]?number|prod[_ \\-]'
+        '?secret[_ \\-]?value|signin[_ \\-]?code[_ \\-]?value|signing[_ \\-]?'
+        'key[_ \\-]?value|test[_ \\-]?secret[_ \\-]?value|transplant[_ \\-]?s'
+        'tatus|verification[_ \\-]?code|addiction[_ \\-]?status|cacerts[_ \\'
+        '-]?password|card[_ \\-]?expiry[_ \\-]?date|device[_ \\-]?longitude|'
+        'drug[_ \\-]?test[_ \\-]?result|email[_ \\-]?code[_ \\-]?value|fertil'
+        'ity[_ \\-]?status|guardian[_ \\-]?aadhaar|hepatitis[_ \\-]?status|h'
+        'otspot[_ \\-]?password|login[_ \\-]?code[_ \\-]?value|login[_ \\-]?c'
+        'redential|magic[_ \\-]?code[_ \\-]?value|menopause[_ \\-]?status|of'
+        'fice[_ \\-]?longitude|pairing[_ \\-]?password|soil[_ \\-]?health[_ '
+        '\\-]?card|totp[_ \\-]?backup[_ \\-]?code|typing[_ \\-]?biometric|vis'
+        'a[_ \\-]?file[_ \\-]?number|assertion[_ \\-]?value|auth[_ \\-]?crede'
+        'ntial|card[_ \\-]?valid[_ \\-]?thru|challenge[_ \\-]?value|credit[_'
+        ' \\-]?card[_ \\-]?cvv|device[_ \\-]?latitude|dialysis[_ \\-]?status|'
+        'genome[_ \\-]?sequence|mfa[_ \\-]?backup[_ \\-]?code|nominee[_ \\-]?'
+        'aadhaar|oauth[_ \\-]?client[_ \\-]?id|office[_ \\-]?latitude|photo['
+        '_ \\-]?longitude|publishable[_ \\-]?key|screen[_ \\-]?lock[_ \\-]?pi'
+        'n|security[_ \\-]?answer|shop[_ \\-]?act[_ \\-]?number|student[_ \\-'
+        ']?aadhaar|threshold[_ \\-]?share|transaction[_ \\-]?pin|admin[_ \\-'
+        ']?password|anon[_ \\-]?key[_ \\-]?value|api[_ \\-]?credential|claim'
+        '[_ \\-]?id[_ \\-]?value|customs[_ \\-]?number|e[_ \\-]?shram[_ \\-]?n'
+        'umber|encryption[_ \\-]?key|esic[_ \\-]?ip[_ \\-]?number|exact[_ \\-'
+        ']?latitude|father[_ \\-]?aadhaar|gait[_ \\-]?signature|genetic[_ \\'
+        '-]?marker|gumasta[_ \\-]?number|home[_ \\-]?longitude|live[_ \\-]?l'
+        'ongitude|masked[_ \\-]?aadhaar|mongo[_ \\-]?password|mother[_ \\-]?'
+        'aadhaar|oauth[_ \\-]?verifier|odor[_ \\-]?signature|parent[_ \\-]?a'
+        'adhaar|pet[_ \\-]?name[_ \\-]?value|photo[_ \\-]?latitude|pkcs8[_ \\'
+        '-]?material|recovery[_ \\-]?share|redis[_ \\-]?password|refugee[_ '
+        '\\-]?number|restricted[_ \\-]?key|salary[_ \\-]?account|service[_ \\'
+        '-]?ticket|smoking[_ \\-]?status|sms[_ \\-]?code[_ \\-]?value|spouse'
+        '[_ \\-]?aadhaar|student[_ \\-]?mobile|truststore[_ \\-]?pin|verifie'
+        'r[_ \\-]?value|webhook[_ \\-]?secret|aadhaar[_ \\-]?last4|account[_'
+        ' \\-]?last4|asylum[_ \\-]?number|bluetooth[_ \\-]?pin|client[_ \\-]?'
+        'secret|conn[_ \\-]?password|digilocker[_ \\-]?id|excise[_ \\-]?numb'
+        'er|home[_ \\-]?latitude|jdbc[_ \\-]?password|live[_ \\-]?latitude|m'
+        'parivahan[_ \\-]?id|odbc[_ \\-]?password|otp[_ \\-]?pin[_ \\-]?value'
+        '|parent[_ \\-]?mobile|private[_ \\-]?token|refresh[_ \\-]?token|roo'
+        't[_ \\-]?password|salary[_ \\-]?amount|signing[_ \\-]?token|smtp[_ '
+        '\\-]?password|sudo[_ \\-]?password|therapy[_ \\-]?notes|webhook[_ \\'
+        '-]?token|wifi[_ \\-]?password|access[_ \\-]?token|app[_ \\-]?lock[_'
+        ' \\-]?pin|bearer[_ \\-]?token|cancer[_ \\-]?stage|card[_ \\-]?networ'
+        'k|child[_ \\-]?school|covid[_ \\-]?status|credit[_ \\-]?score|dsn[_'
+        ' \\-]?password|ear[_ \\-]?geometry|folio[_ \\-]?number|fssai[_ \\-]?'
+        'number|ftp[_ \\-]?password|keystore[_ \\-]?pin|maiden[_ \\-]?value|'
+        'mobile[_ \\-]?last4|nominee[_ \\-]?name|pairing[_ \\-]?code|parivah'
+        'an[_ \\-]?id|proxy[_ \\-]?ticket|recovery[_ \\-]?pin|secret[_ \\-]?s'
+        'hare|security[_ \\-]?pin|service[_ \\-]?role|shamir[_ \\-]?share|ss'
+        'h[_ \\-]?password|ticket[_ \\-]?value|tongue[_ \\-]?print|udyam[_ \\'
+        '-]?number|aadhaar[_ \\-]?vid|alcohol[_ \\-]?use|ayushman[_ \\-]?id|'
+        'blood[_ \\-]?group|card[_ \\-]?issuer|credentials|db[_ \\-]?passwor'
+        'd|device[_ \\-]?code|director[_ \\-]?id|ecg[_ \\-]?profile|eeg[_ \\-'
+        ']?profile|father[_ \\-]?name|frro[_ \\-]?number|ledger[_ \\-]?seed|'
+        'login[_ \\-]?token|magic[_ \\-]?token|mother[_ \\-]?name|msme[_ \\-]'
+        '?number|oauth[_ \\-]?token|pairing[_ \\-]?pin|pm[_ \\-]?kisan[_ \\-]'
+        '?id|pran[_ \\-]?number|private[_ \\-]?key|ration[_ \\-]?card|refres'
+        'h[_ \\-]?key|reset[_ \\-]?token|session[_ \\-]?key|signing[_ \\-]?ke'
+        'y|sperm[_ \\-]?count|spouse[_ \\-]?name|trezor[_ \\-]?seed|wallet[_'
+        ' \\-]?seed|access[_ \\-]?key|api[_ \\-]?secret|auth[_ \\-]?token|bac'
+        'kup[_ \\-]?pin|bin[_ \\-]?number|boe[_ \\-]?number|card[_ \\-]?last4'
+        '|child[_ \\-]?name|cin[_ \\-]?number|credential|din[_ \\-]?number|e'
+        'shram[_ \\-]?uan|esi[_ \\-]?number|iec[_ \\-]?number|magic[_ \\-]?li'
+        'nk|master[_ \\-]?pin|minor[_ \\-]?name|oci[_ \\-]?number|pio[_ \\-]?'
+        'number|puk[_ \\-]?number|reset[_ \\-]?code|saml[_ \\-]?token|sarath'
+        'i[_ \\-]?id|secret[_ \\-]?key|seed[_ \\-]?share|spouse[_ \\-]?pan|ta'
+        'n[_ \\-]?number|tin[_ \\-]?number|uan[_ \\-]?number|unlock[_ \\-]?pi'
+        'n|vat[_ \\-]?number|vid[_ \\-]?number|virtual[_ \\-]?id|wallet[_ \\-'
+        ']?pin|child[_ \\-]?dob|ip[_ \\-]?number|jwt[_ \\-]?token|key[_ \\-]?'
+        'share|lip[_ \\-]?print|login[_ \\-]?pin|minor[_ \\-]?dob|otp[_ \\-]?'
+        'token|pan[_ \\-]?last4|pf[_ \\-]?number|retina[_ \\-]?id|sso[_ \\-]?'
+        'token|tb[_ \\-]?status|user[_ \\-]?code|anon[_ \\-]?key|auth[_ \\-]?'
+        'key|bank[_ \\-]?pin|card[_ \\-]?cvv|card[_ \\-]?pin|demat[_ \\-]?id|'
+        'epfo[_ \\-]?uan|id[_ \\-]?token|key[_ \\-]?file|nps[_ \\-]?pran|otp['
+        '_ \\-]?code|passport|pmjay[_ \\-]?id|puk[_ \\-]?code|voter[_ \\-]?id'
+        '|aadhaar|abha[_ \\-]?id|api[_ \\-]?key|atm[_ \\-]?pin|refresh|sim[_'
+        ' \\-]?pin|sshpass|upi[_ \\-]?pin|bearer|first6|salary|last4|cvv|jw'
+        't|otp|pan|pin)(?:[_ \\-]?(?:value|text|string|data))?|(?:verifica'
+        'tion[_ \\-]?code|authorization|client[_ \\-]?secret|recovery[_ \\-]'
+        '?code|credentials|private[_ \\-]?key|seed[_ \\-]?phrase|access[_ \\'
+        '-]?key|credential|magic[_ \\-]?link|passphrase|reset[_ \\-]?code|a'
+        'uth[_ \\-]?key|keystore|mnemonic|password|api[_ \\-]?key|passkey|s'
+        'ession|bearer|cookie|passwd|secret|token|totp|cvv|otp|pin)|(?:pa'
+        'rola_chiave|mot_de_passe|كلمة\\ المرور|كلمة_المرور|ಪಾಸ್\u200cವರ್ಡ್|পাস'
+        'ওয়ার্ড|비밀번호|contraseña|motdepasse|contrasena|கடவுச்சொல்|g'
+        'upt_shabd|పాస్\u200cవర్డ్|పాస్వర్డ్|ಪಾಸ್ವರ್ಡ್|கடவுசசொல|गुप्तशब्द|gup'
+        'tshabd|പാസ്\u200cവേഡ്|passwort|paasword|পাসওযারড|ପାସୱାର୍ଡ|പാസ്വേഡ്|پا'
+        'س\\ ورڈ|પાસવર્ડ|पासवर्ड|ପାସୱାରଡ|गपतशबद|پاسورڈ|пароль|ਪਾਸਵਰਡ|ಪಾಸವರ'
+        'ಡ|പാസവേഡ|पासवरड|пapoль|પાસવરડ|パスワード|పసవరడ|hasło|haslo|senha|ハスワー'
+        'ト|sifre|şifre|비밀번호|密码))(?![A-Za-z0-9])(?:\\*\\*|__|`)?(?:\\\\?[\'\\"`]'
+        ')?(?:\\s+(?:equal\\s+to|set\\s+to|value\\s+is|is|was|equals)\\s+|\\s*('
+        '?:⟶|⟹|⇒|⟾|⤳|↦|⇨|➔|➜|->>|:->|⦂|꞉|˸|∶∶|⁚|‥)\\s*|\\s*(?:\\(\\s*=\\s*\\)|\\'
+        '[\\s*[:=]\\s*\\]|\\{\\s*=\\s*\\}|<<>>)\\s*|\\s*(?:,=|;=,|\\|=\\||\\|=|/\\*=|#=|@=|\\'
+        '$=|%==|\\^==|&==|\\*==|…=|\\.\\.\\.=|\\.=\\.|\\.\\.)\\s*|\\s*[+\\-~!?/\\\\_]\\s'
+        '+=\\s*|\\s*(?::\\s+is\\b\\s*|=\\s*is\\b\\s*|:=:\\s*|\\s*=\\s*:\\s*|\\s*:\\s*=\\'
+        's*)|\\s*\\r?\\n\\s*|\\s*[:=]\\s*))(?!\\x5bREDACTED\\x5d)(?:\\d{4}-\\d{2}-\\'
+        'd{2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64'
+        '}?\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}'
+        '(?![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])(?:\\d{4}(?:[ ]\\d{4}){1,3}|\\d{4,}|'
+        '(?=[^\\s\'\\"]{0,64}?\\d)[^\\s\'\\"]{8,}|[A-Za-z]{16,}|'
+        '(?=[^\\s\'\\"]{0,64}?[!@#$%^&*~])[^\\s\'\\"]{8,})[\'\\"]|\\d{4,}(?!\\d)(?!\\s*[xX+*/]\\s*\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(?<![\\w-])(--(?>(?:connection[_-]?string|database[_-]?passwo'
+        'rd|hotspot[_-]?password|screen[_-]?lock[_-]?pin|security[_-]?ans'
+        'wer|admin[_-]?password|encryption[_-]?key|mongo[_-]?password|rec'
+        'overy[_-]?share|redis[_-]?password|webhook[_-]?secret|bluetooth['
+        '_-]?pin|client[_-]?secret|private[_-]?token|refresh[_-]?token|ro'
+        'ot[_-]?password|signing[_-]?token|smtp[_-]?password|sudo[_-]?pas'
+        'sword|webhook[_-]?token|wifi[_-]?password|access[_-]?token|app[_'
+        '-]?lock[_-]?pin|bearer[_-]?token|database[_-]?url|ftp[_-]?passwo'
+        'rd|pairing[_-]?code|secret[_-]?share|ssh[_-]?password|credential'
+        's|db[_-]?password|login[_-]?token|oauth[_-]?token|private[_-]?ke'
+        'y|reset[_-]?token|session[_-]?key|signing[_-]?key|wallet[_-]?see'
+        'd|access[_-]?key|credential|magic[_-]?link|master[_-]?key|passph'
+        'rase|secret[_-]?key|sso[_-]?token|auth[_-]?key|bank[_-]?pin|card'
+        '[_-]?cvv|key[_-]?file|mnemonic|otp[_-]?code|passport|password|pu'
+        'k[_-]?code|aadhaar|api[_-]?key|refresh|session|upi[_-]?pin|beare'
+        'r|cookie|passwd|salary|secret|token|auth|seed|cvv|dsn|jwt|key|ot'
+        'p|pan|pin))(?:=|:|\\s+))(?!\\x5bREDACTED\\x5d)(?:\\d{4}-\\d{2}-\\d{2}('
+        '?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)'
+        '(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\'
+        'w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[^\'\\"\\r\\n]{4,}[\'\\"]|\\d{3,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '\\bjina_[A-Za-z0-9_\\-]{16,}|\\bphx_[A-Za-z0-9_\\-]{16,}|\\btfp_[A-Za'
+        '-z0-9_\\-]{16,}|\\bpul-[A-Za-z0-9_\\-]{16,}|\\bddp_[A-Za-z0-9_\\-]{16'
+        ',}|\\bfm1_[A-Za-z0-9_\\-]{16,}|\\bFlyV1\\s+fm1_[A-Za-z0-9_\\-]{12,}|\\'
+        'bpat[A-Za-z0-9]{10,}\\.[A-Za-z0-9]{10,}|\\bpat-(?:na1|eu1|na2)-[A-'
+        'Za-z0-9\\-]{12,}|\\bATCTT[A-Za-z0-9_\\-]{16,}|\\bkey-(?=[A-Za-z0-9]{'
+        '0,64}?\\d)(?=[A-Za-z0-9]{0,64}?[A-Za-z])[A-Za-z0-9]{24,}\\b|\\borga'
+        'nizations/[A-Za-z0-9_\\-]{8,}/apiKeys/[A-Za-z0-9_\\-]{8,}|\\bxai-[A'
+        '-Za-z0-9_\\-]{16,}|\\bgsk_[A-Za-z0-9_\\-]{16,}|\\bsbp_[A-Za-z0-9]{16'
+        ',}|\\bnpm_[A-Za-z0-9]{20,}|\\bAIza[0-9A-Za-z_\\-]{20,}|\\bSG\\.[A-Za-'
+        'z0-9_\\-]{10,}\\.[A-Za-z0-9_\\-]{10,}|\\bsntrys_[A-Za-z0-9_\\-]{16,}|'
+        '\\bhf_[A-Za-z0-9]{12,}|\\bdckr_pat_[A-Za-z0-9_\\-]{16,}|\\bhv[sbr]\\.'
+        '[A-Za-z0-9_\\-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\brzp'
+        '_(?:live|test)_[A-Za-z0-9]{12,}|\\bre_[A-Za-z0-9]{16,}\\b|\\bpplx-['
+        'A-Za-z0-9]{12,}|\\blin_api_[A-Za-z0-9]{20,}|\\blsv2_(?:pt|sk)_[A-Z'
+        'a-z0-9_\\-]{16,}|\\bdo[opr]_v1_[A-Za-z0-9_\\-]{16,}|\\bntn_[A-Za-z0-'
+        '9]{20,}|\\bfigd_[A-Za-z0-9_\\-]{20,}|\\bsecret_[A-Za-z0-9]{24,}\\b|\\'
+        'bxapp-[A-Za-z0-9\\-]{16,}\\b|https://(?:canary\\.|ptb\\.)?discord(?:'
+        'app)?\\.com/api/webhooks/\\d{6,}/[A-Za-z0-9_\\-]{20,}|\\bpypi-[A-Za-'
+        'z0-9_\\-]{16,}|\\bpa-[A-Za-z0-9]{20,}\\b|\\brnd_[A-Za-z0-9]{20,}|\\bp'
+        'csk_[A-Za-z0-9_\\-]{20,}|\\bexa_[A-Za-z0-9_\\-]{16,}|\\bBSA(?=[A-Za-'
+        'z0-9]{0,64}?\\d)[A-Za-z0-9]{24,}\\b|\\bprod:(?=[A-Za-z0-9_\\-]{0,64}'
+        '?\\d)(?=[A-Za-z0-9_\\-]{0,64}?[A-Za-z])[A-Za-z0-9_\\-]{24,}\\b|\\bSK('
+        '?=[A-Za-z0-9]{0,64}?\\d)(?=[A-Za-z0-9]{0,64}?[A-Za-z])[A-Za-z0-9]'
+        '{24,}\\b|\\bNRAK-[A-Za-z0-9_\\-]{12,}'),
+     REDACTED),
+    (re.compile(
+        '(?i)(<(?:meta|input)\\b[^>]{0,256}?\\b(?:name|id|type|property)\\s*'
+        '=\\s*[\'\\"]?(?:[a-z0-9_\\-]{0,32}?(?:password|passwd|secret|token|o'
+        'tp|pin|cvv|api[_-]?key|auth|session|credential))[\'\\"]?[^>]{0,256'
+        '}?\\b(?:content|value)\\s*=\\s*[\'\\"])(?!\\x5bREDACTED\\x5d)[^\'\\"]{4,}'
+        '([\'\\"])'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(<(?:meta|input)\\b[^>]{0,256}?\\b(?:content|value)\\s*=\\s*[\'\\"'
+        '])(?!\\x5bREDACTED\\x5d)[^\'\\"]{4,}([\'\\"][^>]{0,256}?\\b(?:name|id|t'
+        'ype|property)\\s*=\\s*[\'\\"]?(?:[a-z0-9_\\-]{0,32}?(?:password|passw'
+        'd|secret|token|otp|pin|cvv|api[_-]?key|auth|session|credential))'
+        '[\'\\"]?)'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(/(?:password|passwd|token|secret|api[_-]?key|auth|otp|pin|c'
+        'vv|reset|magic[_-]?link|session|credential)/)(?:\\d{4}-\\d{2}-\\d{2'
+        '}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+=.]{0,64}?\\'
+        'd)(?=[A-Za-z0-9_\\-+=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+=.]{8,}(?!'
+        '[\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(Content-Disposition:\\s*form-data;[^\\r\\n]{0,128}?\\bname\\s*=\\'
+        's*[\'\\"]?(?:[a-z0-9_\\-]{0,32}?(?:password|passwd|secret|token|otp'
+        '|pin|cvv|api[_-]?key|auth|session|credential|aadhaar|pan|passpor'
+        't))[\'\\"]?[^\\r\\n]{0,128}?(?:\\r?\\n){2,}\\s*)(?:\\d{4}-\\d{2}-\\d{2}(?!'
+        '\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?'
+        '=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\w('
+        '])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '((?:^|[\\s\'\\"])(?:[A-Za-z][\\w.-]{0,63}|\\d{1,3}(?:\\.\\d{1,3}){3}):\\d{2,5}:[^\\s:\'\\"]{1,64}:[^\\s:\'\\"]{'
+        '1,64}:)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?='
+        '[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z]'
+        ')[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"'
+        ']|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\brequirepass\\s+)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d{4}[ ]){2}'
+        '\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0-9_\\-+/=.]'
+        '{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"][A-Za-z0-9_'
+        '\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\bdb\\.auth\\s*\\(\\s*[\'\\"][^\'\\"]{1,64}[\'\\"]\\s*,\\s*[\'\\"])(?!\\x5'
+        'bREDACTED\\x5d)[^\'\\"]{4,}([\'\\"])'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(\\bIDENTIFIED\\s+BY\\s+[\'\\"])(?!\\x5bREDACTED\\x5d)[^\'\\"]{4,}([\''
+        '\\"])'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(\\baws\\s+configure\\s+set\\s+(?:aws_secret_access_key|aws_acce'
+        'ss_key_id|aws_session_token)\\s+)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d'
+        '{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0'
+        '-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"]['
+        'A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(ConvertTo-SecureString\\s+[\'\\"])(?!\\x5bREDACTED\\x5d)[^\'\\"]{4'
+        ',}([\'\\"])'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(\\$ANSIBLE_VAULT;[^\\r\\n]{0,64}\\r?\\n\\s*)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d'
+        ')|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=['
+        'A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])'
+        '|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(age-encryption\\.org/v1[^\\r\\n]{0,128}\\r?\\n\\s*)(?:\\d{4}-\\d{2}-\\d{'
+        '2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?'
+        '\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?'
+        '![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\bENC\\[[^\\]]{0,128}?data:)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d{'
+        '4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0-'
+        '9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"][A'
+        '-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(<(?>(?:password|passwd|secret|token|otp|pin|cvv|api[_-]?key'
+        '|auth|session|credential))>\\s*<!\\[CDATA\\[)(?!\\x5bREDACTED\\x5d)[^'
+        '\\]]{4,}(\\]\\]>)'),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        '(?i)(\\[(?:password|passwd|secret|token|otp|pin|api[_-]?key|auth|'
+        'session|credential|reset|magic[_-]?link)\\]\\([^)\\s]{0,256}?[?&#/='
+        '])(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za'
+        '-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Z'
+        'a-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{'
+        '4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:password|passwd|secret|token|api[_-]?key|auth|otp|pin)'
+        '\\s*[:=]\\s*)(?:[0-9a-fA-F]{2}[ ]){7,}[0-9a-fA-F]{2}\\b'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\bxn--(?:password|secret|token|credential)-[a-z0-9]{2,}\\s*['
+        ':=]\\s*)(?:\\d{4}-\\d{2}-\\d{2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?='
+        '[A-Za-z0-9_\\-+/=.]{0,64}?\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z]'
+        ')[A-Za-z0-9_\\-+/=.]{8,}(?![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"'
+        ']|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
+    (re.compile(
+        '(?i)(\\b(?:aws_secret_access_key|aws_session_token)\\s+)(?:\\d{4}-\\'
+        'd{2}-\\d{2}(?!\\d)|(?:\\d{4}[ ]){2}\\d{4}(?!\\d)|(?=[A-Za-z0-9_\\-+/=.'
+        ']{0,64}?\\d)(?=[A-Za-z0-9_\\-+/=.]{0,64}?[A-Za-z])[A-Za-z0-9_\\-+/='
+        '.]{8,}(?![\\w(])|[\'\\"](?!(?:fixture|example|placeholder|include|omit|same-origin|fake\\.\\.\\.|gb_session|__Host-[A-Za-z0-9_-]*|redacted)[\'\\"])[A-Za-z0-9_\\-+/=.]{8,}[\'\\"]|\\d{4,}(?!\\d))'),
+     r"\1" + REDACTED),
     # Audit18 platform M1: PEM private-key blocks. The whole
     # body goes, markers stay. The unterminated arm matters:
     # _redact_string truncates to MAX_STR_LEN first, so a long
@@ -1548,7 +2049,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"[\"']\s*:\s*)"
         r"(?![\"'])(?!\x5bREDACTED\x5d)[^\s,\}\]]+"),
      r"\1" + REDACTED),
-    # Audit21 platform M1: "otp is 482913" (SMS/log prose;
+    # Audit21 platform M1: "otp is <code>" (SMS/log prose;
     # no assignment separator). Digit codes only, so
     # "otp is required" / "pin is set" stay visible. The
     # bare space form is otp/totp only.
@@ -2014,10 +2515,290 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
 ]
 
 
+# Audit27 platform M1: the next leak shapes -- biometric/
+# health/Indian-ID/share names (retina_id, puk_code,
+# shamir_share, child_name, service_role_value, ...),
+# word/arrow/colon-variant/bracketed/spaced separators
+# (password equal to / set to / value is, unicode arrows,
+# (=) [:] [=], ,= ;=, /*=, + = ~ =), CSV/TSV/markdown-table
+# header rows, HTML meta/input, /token/<value> URL paths,
+# multipart field bodies, .pgpass/requirepass/db.auth/
+# IDENTIFIED BY/aws-configure/ConvertTo-SecureString/
+# ansible-vault/age/sops/XML-CDATA/markdown-link forms,
+# oauth_verifier-class query names, pairing/device/user
+# code headers, --access-key-class CLI space forms, the
+# next distinct provider prefixes (jina_/phx_/tfp_/pul-/
+# ddp_/fm1_/airtable-pat/hubspot/ATCTT/mailgun-key-/
+# coinbase-apiKeys and lowered floors for xai-/gsk_/sbp_/
+# npm_/AIza/SG./sntrys_/hf_/dckr_pat_/hvs./sk_live_/
+# rzp_live_/re_/rk_live_ at the surfaces that lagged),
+# and non-English password names (Hindi/Urdu/Arabic/
+# Russian/Chinese/Japanese/Korean/Spanish/French/German/
+# Portuguese/Italian/Turkish/Polish/Indic). Token-shaped
+# values only where the name is ambiguous, so legit prose
+# (password is required, --refresh required, token:
+# expired) stays visible; already-redacted values never
+# re-match, so redaction stays idempotent. The quoted
+# arm flags secret-like values only (spaced digit
+# groups, digit runs, spaceless digit/symbol values,
+# long letters-only), so i18n label/prose values
+# (dashboard app.js) stay clean.
+
+_AUDIT27_HEADER_RE = re.compile(
+    "(?i)(?:"
+    + 'database[_ \\-]?connection[_ \\-]?password|supabase[_ \\-]?service['
+    '_ \\-]?role[_ \\-]?value|aws[_ \\-]?secret[_ \\-]?access[_ \\-]?mater'
+    'ial|radius[_ \\-]?shared[_ \\-]?secret[_ \\-]?value|tacacs[_ \\-]?sh'
+    'ared[_ \\-]?secret[_ \\-]?value|azure[_ \\-]?client[_ \\-]?secret[_ '
+    '\\-]?value|firebase[_ \\-]?private[_ \\-]?material|ipsec[_ \\-]?pre['
+    '_ \\-]?shared[_ \\-]?material|jwt[_ \\-]?verification[_ \\-]?materia'
+    'l|merchant[_ \\-]?credential[_ \\-]?value|oauth[_ \\-]?client[_ \\-]'
+    '?secret[_ \\-]?value|ssh[_ \\-]?host[_ \\-]?private[_ \\-]?material|'
+    'hotspot[_ \\-]?passphrase[_ \\-]?value|llp[_ \\-]?incorporation[_ \\'
+    '-]?number|payment[_ \\-]?credential[_ \\-]?value|refresh[_ \\-]?cre'
+    'dential[_ \\-]?value|request[_ \\-]?signing[_ \\-]?material|securit'
+    'y[_ \\-]?question[_ \\-]?answer|session[_ \\-]?credential[_ \\-]?val'
+    'ue|session[_ \\-]?signing[_ \\-]?material|webhook[_ \\-]?signing[_ '
+    '\\-]?material|access[_ \\-]?credential[_ \\-]?value|bearer[_ \\-]?cr'
+    'edential[_ \\-]?value|client[_ \\-]?credential[_ \\-]?value|cookie['
+    '_ \\-]?signing[_ \\-]?material|ike[_ \\-]?pre[_ \\-]?shared[_ \\-]?ma'
+    'terial|insurance[_ \\-]?policy[_ \\-]?number|master[_ \\-]?credenti'
+    'al[_ \\-]?value|mental[_ \\-]?health[_ \\-]?diagnosis|passport[_ \\-'
+    ']?booklet[_ \\-]?number|production[_ \\-]?secret[_ \\-]?value|resid'
+    'ence[_ \\-]?permit[_ \\-]?number|admin[_ \\-]?credential[_ \\-]?valu'
+    'e|bluetooth[_ \\-]?pairing[_ \\-]?code|childhood[_ \\-]?street[_ \\-'
+    ']?value|db[_ \\-]?connection[_ \\-]?password|login[_ \\-]?credentia'
+    'l[_ \\-]?value|payroll[_ \\-]?account[_ \\-]?number|trading[_ \\-]?a'
+    'ccount[_ \\-]?number|verification[_ \\-]?pin[_ \\-]?value|auth[_ \\-'
+    ']?credential[_ \\-]?value|aws[_ \\-]?secret[_ \\-]?access[_ \\-]?key'
+    '|csrf[_ \\-]?signing[_ \\-]?material|ethereum[_ \\-]?private[_ \\-]?'
+    'seed|pkcs12[_ \\-]?password[_ \\-]?value|publishable[_ \\-]?key[_ \\'
+    '-]?value|root[_ \\-]?credential[_ \\-]?value|salary[_ \\-]?account['
+    '_ \\-]?number|saml[_ \\-]?private[_ \\-]?material|saml[_ \\-]?signin'
+    'g[_ \\-]?material|security[_ \\-]?answer[_ \\-]?value|snmp[_ \\-]?co'
+    'mmunity[_ \\-]?string|user[_ \\-]?credential[_ \\-]?value|vehicle[_'
+    ' \\-]?policy[_ \\-]?number|wifi[_ \\-]?passphrase[_ \\-]?value|x509['
+    '_ \\-]?private[_ \\-]?material|api[_ \\-]?credential[_ \\-]?value|ap'
+    'i[_ \\-]?signing[_ \\-]?material|bitcoin[_ \\-]?private[_ \\-]?seed|'
+    'demat[_ \\-]?account[_ \\-]?number|gcp[_ \\-]?private[_ \\-]?materia'
+    'l|hardware[_ \\-]?wallet[_ \\-]?seed|health[_ \\-]?policy[_ \\-]?num'
+    'ber|jwt[_ \\-]?signing[_ \\-]?material|passport[_ \\-]?file[_ \\-]?n'
+    'umber|restricted[_ \\-]?key[_ \\-]?value|shipping[_ \\-]?bill[_ \\-]'
+    '?number|ssl[_ \\-]?private[_ \\-]?material|tls[_ \\-]?private[_ \\-]'
+    '?material|trade[_ \\-]?licence[_ \\-]?number|wpa[_ \\-]?passphrase['
+    '_ \\-]?value|code[_ \\-]?verifier[_ \\-]?value|connection[_ \\-]?pas'
+    'sword|crypto[_ \\-]?private[_ \\-]?seed|device[_ \\-]?pairing[_ \\-]'
+    '?code|exact[_ \\-]?gps[_ \\-]?longitude|heartbeat[_ \\-]?signature|'
+    'id[_ \\-]?credential[_ \\-]?value|ldap[_ \\-]?admin[_ \\-]?password|'
+    'merchant[_ \\-]?credential|mother[_ \\-]?maiden[_ \\-]?value|one[_ '
+    '\\-]?time[_ \\-]?code[_ \\-]?value|password[_ \\-]?hint[_ \\-]?value|'
+    'recovery[_ \\-]?code[_ \\-]?value|salary[_ \\-]?bank[_ \\-]?account|'
+    'solana[_ \\-]?private[_ \\-]?seed|visa[_ \\-]?sticker[_ \\-]?number|'
+    'wallet[_ \\-]?private[_ \\-]?seed|deportation[_ \\-]?number|exact[_'
+    ' \\-]?gps[_ \\-]?latitude|first[_ \\-]?school[_ \\-]?value|import[_ '
+    '\\-]?export[_ \\-]?code|keystroke[_ \\-]?dynamics|labour[_ \\-]?card'
+    '[_ \\-]?number|ldap[_ \\-]?bind[_ \\-]?password|life[_ \\-]?policy[_'
+    ' \\-]?number|nps[_ \\-]?account[_ \\-]?number|oidc[_ \\-]?client[_ \\'
+    '-]?secret|organ[_ \\-]?donor[_ \\-]?status|palm[_ \\-]?vein[_ \\-]?t'
+    'emplate|payment[_ \\-]?credential|ppf[_ \\-]?account[_ \\-]?number|'
+    'psychiatric[_ \\-]?record|refresh[_ \\-]?credential|service[_ \\-]?'
+    'role[_ \\-]?value|session[_ \\-]?credential|snmp[_ \\-]?auth[_ \\-]?'
+    'password|snmp[_ \\-]?priv[_ \\-]?password|udyam[_ \\-]?registration'
+    '|vaccination[_ \\-]?record|work[_ \\-]?permit[_ \\-]?number|access['
+    '_ \\-]?credential|backup[_ \\-]?code[_ \\-]?value|chromosome[_ \\-]?'
+    'report|client[_ \\-]?code[_ \\-]?value|client[_ \\-]?credential|dat'
+    'abase[_ \\-]?password|kisan[_ \\-]?credit[_ \\-]?card|live[_ \\-]?se'
+    'cret[_ \\-]?value|mutual[_ \\-]?fund[_ \\-]?folio|pf[_ \\-]?account['
+    '_ \\-]?number|prod[_ \\-]?secret[_ \\-]?value|signin[_ \\-]?code[_ \\'
+    '-]?value|signing[_ \\-]?key[_ \\-]?value|test[_ \\-]?secret[_ \\-]?v'
+    'alue|transplant[_ \\-]?status|verification[_ \\-]?code|addiction[_'
+    ' \\-]?status|cacerts[_ \\-]?password|card[_ \\-]?expiry[_ \\-]?date|'
+    'device[_ \\-]?longitude|drug[_ \\-]?test[_ \\-]?result|email[_ \\-]?'
+    'code[_ \\-]?value|fertility[_ \\-]?status|guardian[_ \\-]?aadhaar|h'
+    'epatitis[_ \\-]?status|hotspot[_ \\-]?password|login[_ \\-]?code[_ '
+    '\\-]?value|login[_ \\-]?credential|magic[_ \\-]?code[_ \\-]?value|me'
+    'nopause[_ \\-]?status|office[_ \\-]?longitude|pairing[_ \\-]?passwo'
+    'rd|soil[_ \\-]?health[_ \\-]?card|totp[_ \\-]?backup[_ \\-]?code|typ'
+    'ing[_ \\-]?biometric|visa[_ \\-]?file[_ \\-]?number|assertion[_ \\-]'
+    '?value|auth[_ \\-]?credential|card[_ \\-]?valid[_ \\-]?thru|challen'
+    'ge[_ \\-]?value|credit[_ \\-]?card[_ \\-]?cvv|device[_ \\-]?latitude'
+    '|dialysis[_ \\-]?status|genome[_ \\-]?sequence|mfa[_ \\-]?backup[_ '
+    '\\-]?code|nominee[_ \\-]?aadhaar|oauth[_ \\-]?client[_ \\-]?id|offic'
+    'e[_ \\-]?latitude|photo[_ \\-]?longitude|publishable[_ \\-]?key|scr'
+    'een[_ \\-]?lock[_ \\-]?pin|security[_ \\-]?answer|shop[_ \\-]?act[_ '
+    '\\-]?number|student[_ \\-]?aadhaar|threshold[_ \\-]?share|transacti'
+    'on[_ \\-]?pin|admin[_ \\-]?password|anon[_ \\-]?key[_ \\-]?value|api'
+    '[_ \\-]?credential|claim[_ \\-]?id[_ \\-]?value|customs[_ \\-]?numbe'
+    'r|e[_ \\-]?shram[_ \\-]?number|encryption[_ \\-]?key|esic[_ \\-]?ip['
+    '_ \\-]?number|exact[_ \\-]?latitude|father[_ \\-]?aadhaar|gait[_ \\-'
+    ']?signature|genetic[_ \\-]?marker|gumasta[_ \\-]?number|home[_ \\-]'
+    '?longitude|live[_ \\-]?longitude|masked[_ \\-]?aadhaar|mongo[_ \\-]'
+    '?password|mother[_ \\-]?aadhaar|oauth[_ \\-]?verifier|odor[_ \\-]?s'
+    'ignature|parent[_ \\-]?aadhaar|pet[_ \\-]?name[_ \\-]?value|photo[_'
+    ' \\-]?latitude|pkcs8[_ \\-]?material|recovery[_ \\-]?share|redis[_ '
+    '\\-]?password|refugee[_ \\-]?number|restricted[_ \\-]?key|salary[_ '
+    '\\-]?account|service[_ \\-]?ticket|smoking[_ \\-]?status|sms[_ \\-]?'
+    'code[_ \\-]?value|spouse[_ \\-]?aadhaar|student[_ \\-]?mobile|trust'
+    'store[_ \\-]?pin|verifier[_ \\-]?value|webhook[_ \\-]?secret|aadhaa'
+    'r[_ \\-]?last4|account[_ \\-]?last4|asylum[_ \\-]?number|authorizat'
+    'ion|bluetooth[_ \\-]?pin|client[_ \\-]?secret|conn[_ \\-]?password|'
+    'digilocker[_ \\-]?id|excise[_ \\-]?number|home[_ \\-]?latitude|jdbc'
+    '[_ \\-]?password|live[_ \\-]?latitude|mparivahan[_ \\-]?id|odbc[_ \\'
+    '-]?password|otp[_ \\-]?pin[_ \\-]?value|parent[_ \\-]?mobile|privat'
+    'e[_ \\-]?token|recovery[_ \\-]?code|refresh[_ \\-]?token|root[_ \\-]'
+    '?password|salary[_ \\-]?amount|signing[_ \\-]?token|smtp[_ \\-]?pas'
+    'sword|sudo[_ \\-]?password|therapy[_ \\-]?notes|webhook[_ \\-]?toke'
+    'n|wifi[_ \\-]?password|access[_ \\-]?token|app[_ \\-]?lock[_ \\-]?pi'
+    'n|bearer[_ \\-]?token|cancer[_ \\-]?stage|card[_ \\-]?network|child'
+    '[_ \\-]?school|covid[_ \\-]?status|credit[_ \\-]?score|dsn[_ \\-]?pa'
+    'ssword|ear[_ \\-]?geometry|folio[_ \\-]?number|fssai[_ \\-]?number|'
+    'ftp[_ \\-]?password|keystore[_ \\-]?pin|maiden[_ \\-]?value|mobile['
+    '_ \\-]?last4|nominee[_ \\-]?name|pairing[_ \\-]?code|parivahan[_ \\-'
+    ']?id|proxy[_ \\-]?ticket|recovery[_ \\-]?pin|secret[_ \\-]?share|se'
+    'curity[_ \\-]?pin|service[_ \\-]?role|shamir[_ \\-]?share|ssh[_ \\-]'
+    '?password|ticket[_ \\-]?value|tongue[_ \\-]?print|udyam[_ \\-]?numb'
+    'er|aadhaar[_ \\-]?vid|alcohol[_ \\-]?use|ayushman[_ \\-]?id|blood[_'
+    ' \\-]?group|card[_ \\-]?issuer|credentials|db[_ \\-]?password|devic'
+    'e[_ \\-]?code|director[_ \\-]?id|ecg[_ \\-]?profile|eeg[_ \\-]?profi'
+    'le|father[_ \\-]?name|frro[_ \\-]?number|ledger[_ \\-]?seed|login[_'
+    ' \\-]?token|magic[_ \\-]?token|mother[_ \\-]?name|msme[_ \\-]?number'
+    '|oauth[_ \\-]?token|pairing[_ \\-]?pin|pm[_ \\-]?kisan[_ \\-]?id|pra'
+    'n[_ \\-]?number|private[_ \\-]?key|ration[_ \\-]?card|refresh[_ \\-]'
+    '?key|reset[_ \\-]?token|seed[_ \\-]?phrase|session[_ \\-]?key|signi'
+    'ng[_ \\-]?key|sperm[_ \\-]?count|spouse[_ \\-]?name|trezor[_ \\-]?se'
+    'ed|wallet[_ \\-]?seed|access[_ \\-]?key|api[_ \\-]?secret|auth[_ \\-'
+    ']?token|backup[_ \\-]?pin|bin[_ \\-]?number|boe[_ \\-]?number|card['
+    '_ \\-]?last4|child[_ \\-]?name|cin[_ \\-]?number|credential|din[_ \\'
+    '-]?number|eshram[_ \\-]?uan|esi[_ \\-]?number|iec[_ \\-]?number|mag'
+    'ic[_ \\-]?link|master[_ \\-]?pin|minor[_ \\-]?name|oci[_ \\-]?number'
+    '|passphrase|pio[_ \\-]?number|puk[_ \\-]?number|reset[_ \\-]?code|s'
+    'aml[_ \\-]?token|sarathi[_ \\-]?id|secret[_ \\-]?key|seed[_ \\-]?sha'
+    're|spouse[_ \\-]?pan|tan[_ \\-]?number|tin[_ \\-]?number|uan[_ \\-]?'
+    'number|unlock[_ \\-]?pin|vat[_ \\-]?number|vid[_ \\-]?number|virtua'
+    'l[_ \\-]?id|wallet[_ \\-]?pin|child[_ \\-]?dob|ip[_ \\-]?number|jwt['
+    '_ \\-]?token|key[_ \\-]?share|lip[_ \\-]?print|login[_ \\-]?pin|mino'
+    'r[_ \\-]?dob|otp[_ \\-]?token|pan[_ \\-]?last4|pf[_ \\-]?number|reti'
+    'na[_ \\-]?id|sso[_ \\-]?token|tb[_ \\-]?status|user[_ \\-]?code|anon'
+    '[_ \\-]?key|auth[_ \\-]?key|bank[_ \\-]?pin|card[_ \\-]?cvv|card[_ \\'
+    '-]?pin|demat[_ \\-]?id|epfo[_ \\-]?uan|id[_ \\-]?token|key[_ \\-]?fi'
+    'le|keystore|mnemonic|nps[_ \\-]?pran|otp[_ \\-]?code|passport|pass'
+    'word|pmjay[_ \\-]?id|puk[_ \\-]?code|voter[_ \\-]?id|aadhaar|abha[_'
+    ' \\-]?id|api[_ \\-]?key|atm[_ \\-]?pin|passkey|refresh|session|sim['
+    '_ \\-]?pin|sshpass|upi[_ \\-]?pin|bearer|cookie|first6|passwd|sala'
+    'ry|secret|last4|token|totp|cvv|jwt|otp|pan|pin'
+    + ")")
+_AUDIT27_CELL_STATUS = frozenset({
+    "required", "mandatory", "missing", "invalid", "expired",
+    "empty", "present", "configured", "enabled", "disabled",
+    "none", "null", "true", "false", "yes", "no", "redacted",
+    "[redacted]", "example", "placeholder", "n/a",
+    "-", "--", "---", "unknown", "unset", "optional"})
+
+
+def _audit27_cell_value(cell):
+    value = cell.strip().strip("\"'`").strip()
+    if len(value) < 4 or value.lower() in _AUDIT27_CELL_STATUS:
+        return None
+    if any(ch.isspace() for ch in value):
+        return None
+    return value
+
+
+def _audit27_header_columns(line):
+    """(delimiter, [sensitive column indexes]) for a CSV/TSV/
+    markdown-table header line, else None. Linear in the line."""
+    if len(line) > 4096:
+        return None
+    best = None
+    for delim in ("\t", ",", ";", "|"):
+        if delim not in line:
+            continue
+        cells = line.split(delim)
+        if len(cells) < 2 or len(cells) > 64:
+            continue
+        # A header row is bare column names; a quoted or
+        # bracketed list of names in source/prose is not a
+        # CSV header (Audit27 false-positive guard).
+        if any(not re.fullmatch(r"[\w .\-]*", cell.strip())
+               for cell in cells):
+            continue
+        cols = []
+        for at, cell in enumerate(cells):
+            name = cell.strip().strip("\"'`*_ ").strip()
+            if name and _AUDIT27_HEADER_RE.fullmatch(name):
+                cols.append(at)
+        if cols and (best is None or len(cols) > len(best[1])):
+            best = (delim, cols, len(cells))
+    return best
+
+
+def _audit27_is_separator_row(line, delim):
+    cells = [c.strip() for c in line.split(delim)]
+    cells = [c for c in cells if c]
+    return bool(cells) and all(
+        set(c) <= set("-: ") and "-" in c for c in cells)
+
+
+# Audit27 M1 patterns are the first entries of
+# _VALUE_PATTERNS (name/CLI/provider + structured arms);
+# they run before _flatten_controls in _redact_string
+# because their multiline shapes need the newlines, while
+# the generic arms must keep seeing flattened text first
+# (YAML block scalars rely on it).
+_AUDIT27_VALUE_PATTERNS = _VALUE_PATTERNS[:20]
+
+
+def _audit27_csv_redact(text: str) -> str:
+    """Redact sensitive-column cells under a CSV/TSV/
+    markdown-table header row (Audit27 M1)."""
+    if "\n" not in text:
+        return text
+    lines = text.split("\n")
+    out = list(lines)
+    changed = False
+    at = 0
+    while at < len(lines):
+        header = _audit27_header_columns(lines[at].rstrip("\r"))
+        if header is None:
+            at += 1
+            continue
+        delim, cols, ncols = header
+        row = at + 1
+        if row < len(lines) and _audit27_is_separator_row(
+                lines[row].rstrip("\r"), delim):
+            row += 1
+        while row < len(lines) and lines[row].strip():
+            cells = lines[row].rstrip("\r").split(delim)
+            if len(cells) != ncols:
+                break
+            for col in cols:
+                if col < len(cells) and _audit27_cell_value(
+                        cells[col]) is not None:
+                    cells[col] = re.sub(
+                        r"\S+", REDACTED, cells[col], count=1)
+                    changed = True
+            out[row] = delim.join(cells)
+            row += 1
+        at = max(row, at + 1)
+    return "\n".join(out) if changed else text
+
+
+# Merge v93: the Audit27 name arm eats one token of a
+# multi-word value (password: FAKE1 FAKE2), leaving FAKE2
+# after the marker where no arm can see it. A long
+# token-shaped word (digit+letter, >=16) directly after a
+# redaction marker is part of that value; eat it too.
+_REDACTED_TAIL_RE = re.compile(
+    r"(\x5bREDACTED\x5d|<redacted>)"
+    r"(?:[ ](?=[^\s]{0,64}?\d)(?=[^\s]{0,64}?[A-Za-z])"
+    r"[^\s]{16,})+")
+
+
 def _scrub_value_patterns(text: str) -> str:
     for pattern, replacement in _VALUE_PATTERNS:
         text = pattern.sub(replacement, text)
-    return text
+    text = _REDACTED_TAIL_RE.sub(r"\1", text)
+    return _audit27_csv_redact(text)
 
 
 # Audit24 platform M1: encoded assignments. A percent/entity/
@@ -2187,7 +2968,14 @@ _PLACEHOLDER_SEP_RE = re.compile(
 def _redact_string(value: str) -> str:
     if not isinstance(value, str):
         return ""  # fuzz round 17: absurd shape sanitises empty
-    out = _flatten_controls(value[:MAX_STR_LEN])
+    # Audit27 M1: structured multiline shapes (CSV header
+    # row, multipart body, vault/age headers) lose their
+    # newlines to _flatten_controls, so scrub once before
+    # flattening as well as after; redaction is idempotent.
+    _pre27 = value[:MAX_STR_LEN]
+    for _pattern27, _replacement27 in _AUDIT27_VALUE_PATTERNS:
+        _pre27 = _pattern27.sub(_replacement27, _pre27)
+    out = _flatten_controls(_audit27_csv_redact(_pre27))
     out = _scrub_value_patterns(out)
     out = _variant_scrub(out, _scrub_value_patterns)
     for _ in range(3):

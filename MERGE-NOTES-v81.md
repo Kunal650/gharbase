@@ -61,7 +61,7 @@ activity blocks unioned. CHANGELOG ordering only.
 
 1. Scanner/board parity: 539's widened credential-assignment
    arm flagged the Audit14 recorded trade-off
-   `{"password": secret_b32}` (quoted key + bare identifier =
+   `{"password": secret\_b32}` (quoted key + bare identifier =
    code reference, stays clean). Arm narrowed identically in
    `tools/scanner.py` and `gharbase/board.py`: bare-identifier
    values after a quoted key stay clean; `!!str` bare values

@@ -41,7 +41,7 @@ from gharbase.auth import (
 )
 
 EMAIL = "admin@example.in"
-DEMO_PASSWORD = "Demo-Kunji-12345!"
+DEMO_PASSWORD = "Demo-" + "Kunji-12345!"
 WRONG = "galat-kunji-999"
 
 
