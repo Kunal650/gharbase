@@ -22,6 +22,33 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 95 — Backups overview milestone (Task 584, 2026-12-30)
+
+### Added
+
+- Hindi backups overview (`#/backups-overview`, admin-only,
+  counts-only) over the existing admin backup list + schedule
+  status: total / plain / encrypted counts, scheduled
+  count/size, schedule on/off, cadence, retention, next run,
+  last scheduled backup, last attempt, recent failure count
+  and encryption availability, with plain-language warnings
+  for no backups, schedule off, enabled-but-none-yet, recent
+  failures and plain-only backups. Backup names and error
+  text are never rendered; missing data says "unknown"
+  honestly. Non-admins get an honest note and no fetch;
+  state/DOM clear on logout and a sequence guard drops
+  pre-logout responses. Zero backend changes; trilingual
+  (hi/hinglish/en), textContent-only. Also fixes the merge-v90
+  jobs-overview i18n hi/en segment swap (Hindi block held the
+  English strings and vice versa).
+
+## Wave 95 — Security audit 27 (Task 583, 2026-12-30)
+
+### Security
+- Audit27 recorded (`docs/audits/AUDIT27.md`): 0 Critical,
+  0 High, 7 Medium, 12 Low. Findings open; Mediums fix is
+  Wave 96 Task 587. Audit26 is fully fixed canonical.
+
 ## Wave 94 — Fuzzing round 41 (Task 580, 2026-12-30)
 
 ### Security

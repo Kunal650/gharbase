@@ -544,9 +544,9 @@ Audit26 Mediums are fixed here; the 13 Lows are open (Task 579).
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Task 581 (Wave 95, uncounted routine merge) merged the Wave 94
 counted branches (Audit26 Lows fix Task 579; fuzzing round 41
-Task 580) into this canonical v91 tree, appended PASS
+Task 580) into this canonical v92 tree, appended PASS
 579, 580 (Tasks 577 and 578 uncounted, no PASS entries), and
-synced ledger/board to 390/10,000 with Blocked: 1, Rejected: 24.
+synced ledger/board to 392/10,000 with Blocked: 1, Rejected: 24.
 Audit26 is fully fixed here.
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
@@ -637,7 +637,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (390/10,000, 0 users,
+- [x] Board block matches the ledger+books (392/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-30, synced at Task 581; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

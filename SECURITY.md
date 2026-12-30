@@ -98,7 +98,10 @@ canonical v88, Task 567 — `docs/audits/AUDIT25.md`), and Wave 92 Task 571 Audi
 (19 findings: 0 Critical, 0 High, 6 Medium, 13 Low; Mediums
 fixed in canonical v90, Task 575; Lows fixed in
 canonical v91, Task 579 —
-`docs/audits/AUDIT26.md`).
+`docs/audits/AUDIT26.md`), and Wave 95 Task 583 Audit27
+(19 findings: 0 Critical, 0 High, 7 Medium, 12 Low; findings
+open, Mediums fix Wave 96 Task 587 —
+`docs/audits/AUDIT27.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

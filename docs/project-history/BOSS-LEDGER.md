@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **392 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **394 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -599,7 +599,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 582 | QA engineer | Clean-clone v91 (UNCOUNTED) | wave95/task582-clean-clone/ | DONE-UNCOUNTED (v90 39/39, 19/19) | 2026-12-30 |
 | 583 | Security engineer | Security audit 27 | wave95/task583-audit27/ | PASS (Audit27 0C/0H/7M/12L) | 2026-12-30 |
 | 584 | Product engineer | User milestone: backups overview | wave95/task584-backups/ | PASS (backups overview) | 2026-12-30 |
-| 585 | Merge engineer | Merge v92 (UNCOUNTED) | wave96/task585-merge-v92/ | RUNNING | 2026-12-31 |
-| 586 | QA engineer | Clean-clone v92 (UNCOUNTED) | wave96/task586-clean-clone/ | RUNNING | 2026-12-31 |
-| 587 | Security engineer | Audit27 Mediums fix | wave96/task587-fix/ | RUNNING | 2026-12-31 |
-| 588 | Product engineer | User milestone: webhooks overview | wave96/task588-webhooks/ | RUNNING | 2026-12-31 |
+| 585 | Merge engineer | Merge v92 (UNCOUNTED) | wave96/task585-merge-v92/ | DONE-UNCOUNTED (canonical v92 board 392) | 2026-12-31 |
+| 586 | QA engineer | Clean-clone v92 (UNCOUNTED) | wave96/task586-clean-clone/ | DONE-UNCOUNTED (v91, board QA timeout reproduced) | 2026-12-31 |
+| 587 | Security engineer | Audit27 Mediums fix | wave96/task587-fix/ | PASS (Audit27 Mediums 7/7) | 2026-12-31 |
+| 588 | Product engineer | User milestone: webhooks overview | wave96/task588-webhooks/ | PASS (webhooks overview) | 2026-12-31 |
+| 589 | Merge engineer | Merge v93 (UNCOUNTED) | wave97/task589-merge-v93/ | RUNNING | 2026-12-31 |
+| 590 | QA engineer | Clean-clone v93 (UNCOUNTED) | wave97/task590-clean-clone/ | RUNNING | 2026-12-31 |
+| 591 | Security engineer | Audit27 Lows fix | wave97/task591-lows/ | RUNNING | 2026-12-31 |
+| 592 | QA engineer | Fuzzing round 42 (reachable only) | wave97/task592-fuzz42/ | RUNNING | 2026-12-31 |
