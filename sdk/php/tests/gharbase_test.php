@@ -177,6 +177,10 @@ foreach ([
     "https://\u{212a}.example.com",
     "https://fa\u{00df}.example.com",
     "https://m\u{00fc}nchen.de",
+    // Audit24 L6 parity vectors.
+    'https://bad_host.example.com',
+    'https://@example.com',
+    'https://example.com:0',
 ] as $i => $badUrl) {
     throws("bad base url $i", ValidationError::class, function () use ($badUrl) {
         new GharBaseClient($badUrl);

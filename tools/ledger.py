@@ -207,6 +207,25 @@ def _validate_fields(entry: dict) -> None:
                 "reason"):
         if entry.get(opt) is not None and not isinstance(entry[opt], str):
             raise LedgerError(f"{opt} must be text or null")
+    # Audit24 platform L4: a brief carrying ANSI escapes,
+    # C0/C1 controls, tag characters, Arabic letter mark,
+    # soft hyphen or Hangul filler was appended verbatim
+    # into the chain that generates public Markdown. Refuse
+    # at append; the escapers (chain/board) strip/escape
+    # the rest ($ math, variation selectors, zero-width).
+    for opt in ("role", "brief", "artifact", "source_check", "tests",
+                "reason"):
+        value = entry.get(opt)
+        if isinstance(value, str) and any(
+                (ord(c) < 0x20 and c not in "\t\n\r")
+                or 0x7F <= ord(c) < 0xA0
+                or ord(c) in (0x00AD, 0x034F, 0x061C, 0x3164,
+                              0xE0001)
+                or 0xE0020 <= ord(c) < 0xE0080
+                for c in value):
+            raise LedgerError(
+                f"{opt} must not carry control/ANSI/tag/"
+                "invisible-spoof characters")
     sha = entry.get("artifact_sha256")
     if sha is not None and not (isinstance(sha, str)
                                 and re.fullmatch(r"[0-9a-f]{64}", sha)):

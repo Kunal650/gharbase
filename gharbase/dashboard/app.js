@@ -5183,10 +5183,20 @@ function clearPerUserState() {
   });
   ["login-email", "setup-email", "rows-search", "csv-file",
    "upload-file", "restore-file", "restore-confirm",
+   "restore-password",
    "table-name", "key-name", "webhook-name", "webhook-url",
    "webhook-tables", "webhook-fields"].forEach(function (id) {
     var node = el(id); if (node) node.value = "";
   });
+  /* Audit24 auth L1: the row create/edit draft (typed or editing
+     row values, incl. reference-picker searches), the MFA status
+     DOM text (state was nulled above but never re-rendered) and
+     the encrypted-backup restore password (in the list above)
+     must not survive logout / session-death / user switch on a
+     shared browser. The activity filter clears in clearActivity. */
+  var rowFields = el("row-fields"); if (rowFields) clear(rowFields);
+  resetRowForm();
+  renderMfaStatus();
 }
 /* Audit7 auth L3: one clear for EVERY secret surface, called on
    every logout / logout-all / session-gone path. Revealed API key
@@ -6232,12 +6242,12 @@ function activityWhen(ts) {
 }
 function clearActivity() {
   state.lastActivity = null;
-  /* Audit24 auth Low overlap: the filter text often holds an
-     actor email; it clears with the feed it filtered. */
-  var filterText = el("activity-filter-text");
-  if (filterText) filterText.value = "";
-  var filterResult = el("activity-filter-result");
-  if (filterResult) filterResult.value = "";
+  /* Audit24 auth L1: the filter text (often an actor email) and
+     result choice are per-user too; reset them with the feed. */
+  ["activity-filter-text", "activity-filter-result"]
+    .forEach(function (id) {
+      var node = el(id); if (node) node.value = "";
+    });
   var list = el("activity-list"); if (list) clear(list);
   ["activity-summary", "activity-report-strip", "activity-showing"]
     .forEach(function (id) { var n = el(id); if (n) n.textContent = ""; });

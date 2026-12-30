@@ -30,15 +30,25 @@ distinctions stay exact there, so "किला" still does not match "क़ि
   conjunct-spelled searchable row until then (a conjunct
   query folds to anusvara and can likewise miss it); exact
   ``contains`` is untouched either way.
+  Audit24 data-L4 added: the other Indic digit blocks
+  (Bengali ১০০, Punjabi/Gurmukhi ੧੦੦, Gujarati, Oriya,
+  Tamil, Telugu, Kannada, Malayalam, Sinhala) and fullwidth
+  digits/letters (１２３, ＡＢＣ) fold to ASCII like
+  Devanagari digits. Same shadow-rebuild limit for rows
+  folded before this change.
 - **Hinglish transliteration lite**: common words typed in Roman
   (kitab, dukaan, mohalla, grahak) match the Devanagari form and
   vice versa. This is a fixed dictionary of common words, NOT a
   general transliterator -- an unknown Roman word only matches itself.
 - **Stemming lite**: a trailing ा/े/ी/ो/ों (or Roman a/e/i) also tries
   the stem, so लड़का finds लड़के/लड़की and bachcha finds bachche.
-  This can over-match (सीता also tries सीत, so सीताफल can match);
-  that is why it only happens in this opt-in mode, never in exact
-  search.
+  Audit24 data-L4 added the plural/oblique endings: किताबें /
+  दुकानें try किताब / दुकान, लड़कियाँ / लड़कियों try लड़की,
+  माताओं tries माता, घरों tries घर, and a stem that is itself
+  a synonym-group word brings its group (किताबें also tries
+  पुस्तक). This can over-match (सीता also tries सीत, so
+  सीताफल can match); that is why it only happens in this
+  opt-in mode, never in exact search.
 - **Short Latin forms match whole words only** (Audit3 S-2): a
   folded Latin needle of <= 4 letters (``bus``, ``tel``, ``shop``)
   must appear as a whole word, so searching बस does not match
@@ -90,6 +100,21 @@ _DEVANAGARI_DIGITS = {0x0966 + i: str(i) for i in range(10)}
 _ARABIC_INDIC_DIGITS = {0x0660 + i: str(i) for i in range(10)}
 _EASTERN_ARABIC_INDIC_DIGITS = {0x06F0 + i: str(i)
                                 for i in range(10)}
+# Audit24 data-L4: the other Indic digit blocks and
+# fullwidth digits/letters fold to ASCII too -- a Bengali
+# ১০০, Punjabi ੧੦੦ or fullwidth １２３ query missed a stored
+# "100", and fullwidth ＡＢＣ missed "abc". Block starts:
+# Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu,
+# Kannada, Malayalam, Sinhala (Lith), fullwidth.
+_INDIC_DIGIT_BLOCKS = (0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6,
+                       0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0xFF10)
+_INDIC_DIGITS = {start + i: str(i)
+                 for start in _INDIC_DIGIT_BLOCKS
+                 for i in range(10)}
+_FULLWIDTH_LETTERS = {
+    **{0xFF21 + i: chr(ord("a") + i) for i in range(26)},
+    **{0xFF41 + i: chr(ord("a") + i) for i in range(26)},
+}
 _OM = 0x0950  # ॐ -> ओम
 _ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
 
@@ -104,6 +129,8 @@ _FOLD_TABLE = dict(_NUKTA_PRECOMPOSED)
 _FOLD_TABLE.update(_DEVANAGARI_DIGITS)
 _FOLD_TABLE.update(_ARABIC_INDIC_DIGITS)
 _FOLD_TABLE.update(_EASTERN_ARABIC_INDIC_DIGITS)
+_FOLD_TABLE.update(_INDIC_DIGITS)
+_FOLD_TABLE.update(_FULLWIDTH_LETTERS)
 _FOLD_TABLE[_OM] = "ओम"
 _FOLD_TABLE[ord(_NUKTA)] = None
 _FOLD_TABLE[ord(_CHANDRABINDU)] = _ANUSVARA
@@ -191,7 +218,8 @@ def fold_text(value):
 
     Nukta removed (क़ -> क, precomposed क़ -> क), chandrabindu ->
     anusvara, homorganic nasal + halant -> anusvara (सङ्गीत ->
-    संगीत), Devanagari/Arabic-Indic digits -> ASCII, ॐ -> ओम,
+    संगीत), Devanagari/Arabic-Indic/other Indic/fullwidth
+    digits and fullwidth letters -> ASCII, ॐ -> ओम,
     Latin diacritics stripped (café -> cafe), zero-width
     characters dropped, Latin lower-cased. Matras are NOT
     folded: कि != की,
@@ -374,17 +402,31 @@ for _group in SYNONYM_GROUPS:
 
 
 def _stem_variants(word: str) -> list[str]:
-    """Stemming lite: drop a final vowel ending, keep a usable stem."""
+    """Stemming lite: drop a final vowel ending, keep a usable stem.
+
+    Audit24 data-L4: plural/oblique endings against singular
+    stored text missed -- किताबें/दुकानें (ें), लड़कियाँ/
+    लड़कियों (ियाँ/ियों folded ियां/ियों, back to the ी
+    singular), माताओं (ओं), कन्याएँ (एँ folded एं), घरों
+    (ों on a short stem). ``word`` is already folded, so
+    chandrabindu spellings arrive with anusvara. Guards keep
+    a usable stem (हैं/में/जाएँ gain no variant), and the
+    original word always stays a needle, so a stem that
+    over-matches is the documented stemming-lite trade."""
     if type(word) is not str:
         return []  # fuzz round 15+34: absurd/evil shape, no stems
     out = []
+    if len(word) >= 5 and word.endswith(("ियां", "ियों")):
+        out.append(word[:-4] + "ी")
+    if len(word) >= 5 and word.endswith(("ें", "एं", "ओं")):
+        out.append(word[:-2])
+    if len(word) >= 4 and word.endswith("ों"):
+        out.append(word[:-2])
     if len(word) >= 4 and word[-1] in "ाेी":
         out.append(word[:-1])
-    if len(word) >= 5 and word.endswith("ों"):
-        out.append(word[:-2])
     if len(word) >= 5 and word.isascii() and word[-1] in "aei":
         out.append(word[:-1])
-    return out
+    return list(dict.fromkeys(out))
 
 
 def is_short_latin_needle(needle: str) -> bool:
@@ -431,8 +473,12 @@ def expand_term(term: str) -> list[str]:
     """All folded needles one search_hi term should try, capped.
 
     The original term (folded) always comes first, then its synonym
-    group, then stemming-lite variants. Every needle is already
-    folded, ready to verify against ``gb_hi_fold(column)``.
+    group, then stemming-lite variants. Audit24 data-L4: a
+    stem that is itself a synonym-group word brings its
+    group too (किताबें -> किताब -> पुस्तक, लड़कियों ->
+    लड़की -> girl), and those synonyms' stems follow.
+    Every needle is already folded, ready to verify against
+    ``gb_hi_fold(column)``.
     """
     if type(term) is not str or len(term) > 2000:
         # fuzz round 15: a search term is not a document; an
@@ -452,7 +498,26 @@ def expand_term(term: str) -> list[str]:
     if group:
         for word in group:
             add(word)
+    stems = []
     for word in list(seen):
         for stem in _stem_variants(word):
+            if fold_text(stem) not in seen:
+                stems.append(stem)
+            add(stem)
+    # Synonym groups of the stems, then their stems. Bounded
+    # by the group sizes and the variant cap below; the stem
+    # itself is already a needle before its group, so the
+    # cap can only drop synonym tail, never the stem.
+    synonym_stems = []
+    for stem in stems:
+        stem_group = _GROUP_INDEX.get(fold_text(stem))
+        if not stem_group:
+            continue
+        for word in stem_group:
+            if fold_text(word) not in seen:
+                synonym_stems.append(word)
+            add(word)
+    for word in synonym_stems:
+        for stem in _stem_variants(fold_text(word)):
             add(stem)
     return list(seen)[:MAX_VARIANTS_PER_TERM]

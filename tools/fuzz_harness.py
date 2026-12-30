@@ -940,6 +940,12 @@ SEEDS: dict[str, list[bytes]] = {
     "login_shapes": [b"ok", b"huge", b"absurd", b""],
     "search_filter_shapes": [b"kitab", b"huge", b"absurd", b""],
     "jobs_list_shapes": [b"ok", b"huge", b"absurd", b""],
+    "webhook_unknown_keys": [b"ok", b"typo", b"huge-key", b""],
+    "permissions_patch_shapes": [b"ok", b"typo", b"absurd", b""],
+    "backup_create_unknown_keys": [b"ok", b"encrypt", b"huge-key", b""],
+    "csv_import_unknown_keys": [b"ok", b"typo", b"absurd", b""],
+    "sort_shapes": [b"title", b"-title", b"absurd", b""],
+    "user_action_shapes": [b"ok", b"absurd", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9808,6 +9814,205 @@ def _target_jobs_list_shapes(data: bytes) -> str:
         queue.close()
 
 
+class _AdminShapesTarget:
+    """Fuzz round 39 (Task 556): live admin routes whose unknown
+    JSON keys were silently ignored -- webhook create/PATCH
+    ("event" typo = all events, "enable": false = stayed
+    enabled), permissions PATCH ("readrule" = no-op 200 +
+    audit row), backup create ({"encrypt": true} = plain
+    backup), CSV import ("mod"/"mappng" = defaults). One
+    instance serves the four targets; absurd shapes must
+    refuse typed 4xx with a bounded error, never 5xx."""
+
+    def __init__(self):
+        import http.client
+        import tempfile
+        from pathlib import Path
+
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        self._http = http.client
+        self.tmp = tempfile.TemporaryDirectory(
+            prefix="gharbase-fuzz-admin-")
+        self.app = GharBaseApp(
+            Path(self.tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(
+                scrypt_n=2 ** 12, allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        self.app.start()
+        self.cookie = self.csrf = None
+        token = self.app.issue_setup_token_if_needed()
+        status, headers, payload = self._req(
+            "POST", "/api/v1/setup",
+            {"email": "fuzz@example.com",
+             "password": PW, "setup_token": token},
+            cookie=False)
+        if status not in (200, 201):
+            raise Crash("legit setup broken")
+        self.cookie = headers["set-cookie"].split(";")[0]
+        self.csrf = payload["data"]["csrf_token"]
+        status, _, _ = self._req(
+            "POST", "/api/v1/tables",
+            {"name": "notes",
+             "columns": [{"name": "title", "type": "text"}]})
+        if status not in (200, 201):
+            raise Crash("legit table create broken")
+        status, _, payload = self._req(
+            "POST", "/api/v1/webhooks",
+            {"name": "w", "url": "https://example.com/hook",
+             "events": ["row.created"], "admin_password": PW})
+        if status != 201:
+            raise Crash("legit webhook create broken")
+        self.webhook_id = payload["data"]["webhook"]["id"]
+
+    def close(self):
+        try:
+            self.app.stop()
+            self.app.close()
+        finally:
+            self.tmp.cleanup()
+
+    def _req(self, method, path, body=None, cookie=True):
+        conn = self._http.HTTPConnection(
+            self.app.host, self.app.port, timeout=10)
+        headers = {}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if cookie and self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf and method != "GET":
+            headers["X-CSRF-Token"] = self.csrf
+        conn.request(method, path, body=data, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        out = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        try:
+            parsed = json.loads(raw.decode())
+        except Exception:
+            parsed = None
+        return resp.status, out, parsed
+
+    def _check(self, cases, data, label):
+        method, path, body = _pick(data, cases, 0)
+        status, _, payload = self._req(method, path, body)
+        if status >= 500:
+            raise Crash(f"HTTP {status} on {label} shape")
+        if status < 400:
+            raise Crash(f"absurd {label} shape accepted")
+        if len(json.dumps(payload)) > 2000:
+            raise Crash(f"unbounded {label} error response")
+        return f"{label}-{status}"
+
+    def webhook(self, data: bytes) -> str:
+        huge = "x" * 50000
+        wid = self.webhook_id
+        cases = [
+            ("POST", "/api/v1/webhooks",
+             {"name": "w2", "url": "https://example.com/hook",
+              "event": ["row.created"], "admin_password": PW}),
+            ("POST", "/api/v1/webhooks",
+             {"name": "w3", "url": "https://example.com/hook",
+              "events": ["row.created"], "enable": False,
+              "admin_password": PW}),
+            ("POST", "/api/v1/webhooks",
+             {"name": "w4", "url": "https://example.com/hook",
+              huge: 1, "admin_password": PW}),
+            ("PATCH", f"/api/v1/webhooks/{wid}",
+             {"enable": False}),
+            ("PATCH", f"/api/v1/webhooks/{wid}",
+             {"event": ["row.deleted"],
+              "admin_password": PW}),
+        ]
+        return self._check(cases, data, "webhook-unknown")
+
+    def permissions(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("PATCH", "/api/v1/tables/notes/permissions",
+             {"readrule": "admin", "admin_password": PW}),
+            ("PATCH", "/api/v1/tables/notes/permissions",
+             {"owneronly": False, "admin_password": PW}),
+            ("PATCH", "/api/v1/tables/notes/permissions",
+             {huge: 1}),
+            ("PATCH", "/api/v1/tables/notes/permissions",
+             {"read_rule": "public", "writ_rule": "admin",
+              "admin_password": PW}),
+        ]
+        return self._check(cases, data, "permissions-patch")
+
+    def backup(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/backup", {"encrypt": True}),
+            ("POST", "/api/v1/backup", {huge: 1}),
+            ("POST", "/api/v1/backup/encrypted",
+             {"password": "long-" + "enough-pass", "encrypt": True}),
+            ("POST", "/api/v1/backup/encrypted",
+             {"passwrod": "long-" + "enough-pass"}),
+        ]
+        return self._check(cases, data, "backup-unknown")
+
+    def csv_import(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/tables/notes/import",
+             {"file_id": "x", "mod": "skip_errors"}),
+            ("POST", "/api/v1/tables/notes/import/preview",
+             {"file_id": "x", "mappng": {}}),
+            ("POST", "/api/v1/tables/notes/import",
+             {"file_id": "x", huge: 1}),
+            ("POST", "/api/v1/tables/notes/import",
+             {"file_id": "x", "mode": "appnd"}),
+        ]
+        return self._check(cases, data, "csv-import-unknown")
+
+    def user_action(self, data: bytes) -> str:
+        huge_id = "9" * 5000
+        cases = [
+            ("POST", "/api/v1/auth/users/abc/deactivate",
+             {"admin_password": PW}),
+            ("POST", f"/api/v1/auth/users/{huge_id}/deactivate",
+             {"admin_password": PW}),
+            ("POST", "/api/v1/auth/users/-2/activate",
+             {"admin_password": PW}),
+            ("POST", "/api/v1/auth/users/1.5/deactivate",
+             {"admin_password": PW}),
+            ("POST", "/api/v1/auth/users/999999/reset-mfa",
+             {"password": PW}),
+        ]
+        return self._check(cases, data, "user-action")
+
+
+def _target_sort_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    try:
+        api.create_table(
+            "notes", [{"name": "title", "type": "text"}], admin)
+        api.insert("notes", {"title": "b"}, admin)
+        api.insert("notes", {"title": "a"}, admin)
+        rows = api.list_rows("notes", admin, sort="-title")["rows"]
+        if [r["title"] for r in rows] != ["b", "a"]:
+            raise Crash("legit sort broken")
+        huge = "x" * 50000
+        bad = [huge, "--title", "-", "", 123, ["title"],
+               {"x": 1}, "title; DROP TABLE notes", "-nope"]
+        sort = _pick(data, bad, 0)
+        try:
+            api.list_rows("notes", admin, sort=sort)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd sort accepted")
+        return "sort-ok"
+    finally:
+        api.close()
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -10619,6 +10824,31 @@ def _build_targets(names):
             _target_search_filter_shapes, ())
     if "jobs_list_shapes" in names:
         targets["jobs_list_shapes"] = (_target_jobs_list_shapes, ())
+    _admin_names = ("webhook_unknown_keys",
+                    "permissions_patch_shapes",
+                    "backup_create_unknown_keys",
+                    "csv_import_unknown_keys",
+                    "user_action_shapes")
+    if any(n in names for n in _admin_names):
+        admin_target = _AdminShapesTarget()
+        closers.append(admin_target.close)
+        if "webhook_unknown_keys" in names:
+            targets["webhook_unknown_keys"] = (
+                admin_target.webhook, ())
+        if "permissions_patch_shapes" in names:
+            targets["permissions_patch_shapes"] = (
+                admin_target.permissions, ())
+        if "backup_create_unknown_keys" in names:
+            targets["backup_create_unknown_keys"] = (
+                admin_target.backup, ())
+        if "csv_import_unknown_keys" in names:
+            targets["csv_import_unknown_keys"] = (
+                admin_target.csv_import, ())
+        if "user_action_shapes" in names:
+            targets["user_action_shapes"] = (
+                admin_target.user_action, ())
+    if "sort_shapes" in names:
+        targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers
 
 

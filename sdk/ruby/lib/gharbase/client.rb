@@ -1026,7 +1026,9 @@ module GharBase
       unless %w[http https].include?(scheme)
         raise bad.call("sirf http/https chalega")
       end
-      if !uri.userinfo.nil? && !uri.userinfo.empty?
+      # Audit24 platform L6: empty userinfo (https://@host)
+      # refuses too -- userinfo is "" there, not nil.
+      unless uri.userinfo.nil?
         raise bad.call("userinfo nahi chalega")
       end
 
@@ -1047,7 +1049,9 @@ module GharBase
         dns = host.sub(/\.\z/, "")
         if dns.length > 253 ||
            dns.split(".").any? { |label|
+             # Audit24 L6: underscore hosts refuse (JS/Python parity).
              label.empty? || label.length > 63 ||
+               label.include?("_") ||
                label.start_with?("-") || label.end_with?("-")
            }
           raise bad.call("host sahi nahi hai")
@@ -1062,6 +1066,11 @@ module GharBase
       # URI#port fills in the scheme default; only keep an
       # explicitly written port in the origin.
       explicit_port = base_url.match?(%r{\Ahttps?://(?:\[[^\]]+\]|[^/:]+):\d+/?\z}i)
+      # Audit24 L6: explicit port range, port 0 included
+      # (JS/Python parity); URI#port alone kept :0.
+      if explicit_port && !(1..65_535).cover?(port)
+        raise bad.call("host/port sahi nahi hai")
+      end
       if scheme == "http" && !loopback_host?(host)
         raise GharBase.validation_error(
           "base_url http://#{host} loopback nahi hai -- password/" \

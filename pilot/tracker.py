@@ -33,14 +33,82 @@ class TrackerError(Exception):
     pass
 
 
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_MAX_TRACKER_BYTES = 1_000_000
+
+
+def _check_date(value, what: str) -> str:
+    if not isinstance(value, str) or not _DATE_RE.match(value):
+        raise TrackerError(f"{what} YYYY-MM-DD me hona chahiye.")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        raise TrackerError(f"{what} asal tareekh nahi hai.") from None
+    if parsed.isoformat() != value:
+        raise TrackerError(f"{what} YYYY-MM-DD me hona chahiye.")
+    return value
+
+
+def _validate(data) -> dict:
+    """Audit24 platform L3: schema-validate the whole file.
+
+    Duplicate days and ok:"false" (string) once produced a
+    safal verdict, and poisoned shapes (days:"x", event
+    without ok) crashed raw AttributeError/KeyError. Every
+    malformed shape now refuses typed TrackerError: exact
+    keys, unique ISO dates, strict bool fields, known
+    event kinds. No personal-data field can ride along."""
+    if not isinstance(data, dict) \
+            or data.get("kind") != "gharbase-pilot-tracker":
+        raise TrackerError("Ye GharBase pilot tracker file nahi hai.")
+    if set(data) != {"kind", "pilot_code", "started_on",
+                     "days", "events"}:
+        raise TrackerError("Tracker file ke field sahi nahi hain.")
+    if not isinstance(data["pilot_code"], str) \
+            or not _CODE_RE.match(data["pilot_code"]):
+        raise TrackerError("Pilot-code sahi nahi hai.")
+    _check_date(data["started_on"], "started_on")
+    days, events = data["days"], data["events"]
+    if not isinstance(days, list) or not isinstance(events, list) \
+            or len(days) > 10_000 or len(events) > 10_000:
+        raise TrackerError("Tracker days/events list hone chahiye.")
+    seen_dates = set()
+    for day in days:
+        if not isinstance(day, dict) or set(day) != {
+                "date", "used", "parallel_register",
+                "help_needed"}:
+            raise TrackerError("Tracker din ke field sahi nahi hain.")
+        _check_date(day["date"], "Din")
+        if day["date"] in seen_dates:
+            raise TrackerError(
+                f"{day['date']} dohra likha hai — ginati nahi hogi.")
+        seen_dates.add(day["date"])
+        for field in ("used", "parallel_register", "help_needed"):
+            if not isinstance(day[field], bool):
+                raise TrackerError(
+                    f"Din ka {field} haan/na (bool) hona chahiye.")
+    for event in events:
+        if not isinstance(event, dict) or set(event) != {
+                "date", "kind", "ok"}:
+            raise TrackerError("Tracker event ke field sahi nahi hain.")
+        _check_date(event["date"], "Event din")
+        if event["kind"] not in _EVENTS:
+            raise TrackerError("Tracker event ki kism sahi nahi hai.")
+        if not isinstance(event["ok"], bool):
+            raise TrackerError("Event ka ok haan/na (bool) hona chahiye.")
+    return data
+
+
 def _load(path: Path) -> dict:
     try:
+        if path.stat().st_size > _MAX_TRACKER_BYTES:
+            raise TrackerError("Tracker file bahut badi hai.")
         data = json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError) as exc:
+    except TrackerError:
+        raise
+    except (OSError, ValueError, RecursionError) as exc:
         raise TrackerError(f"Tracker file nahi padh paya: {path}") from exc
-    if not isinstance(data, dict) or data.get("kind") != "gharbase-pilot-tracker":
-        raise TrackerError("Ye GharBase pilot tracker file nahi hai.")
-    return data
+    return _validate(data)
 
 
 def _save(path: Path, data: dict) -> None:
@@ -50,7 +118,8 @@ def _save(path: Path, data: dict) -> None:
 
 def init_tracker(path, pilot_code: str) -> dict:
     path = Path(path)
-    if not _CODE_RE.match(pilot_code or ""):
+    if not isinstance(pilot_code, str) \
+            or not _CODE_RE.match(pilot_code):
         raise TrackerError("Pilot-code sirf akshar/ank/'-' ho, naam nahi.")
     if path.exists():
         raise TrackerError("Tracker file pehle se hai — overwrite nahi hoga.")
@@ -64,17 +133,19 @@ def init_tracker(path, pilot_code: str) -> dict:
 def add_day(path, used: bool, parallel_register: bool,
             help_needed: bool, on: str | None = None) -> dict:
     path = Path(path)
+    # Audit24 L3: strict bool -- bool("false") is True.
+    for field, value in (("used", used),
+                         ("parallel_register", parallel_register),
+                         ("help_needed", help_needed)):
+        if not isinstance(value, bool):
+            raise TrackerError(f"{field} haan/na (bool) do.")
     data = _load(path)
-    day = on or date.today().isoformat()
-    try:
-        date.fromisoformat(day)
-    except ValueError as exc:
-        raise TrackerError("Din YYYY-MM-DD me do.") from exc
+    day = _check_date(on or date.today().isoformat(), "Din")
     if any(d["date"] == day for d in data["days"]):
         raise TrackerError(f"{day} pehle se likha hai — dohra nahi hoga.")
-    data["days"].append({"date": day, "used": bool(used),
-                         "parallel_register": bool(parallel_register),
-                         "help_needed": bool(help_needed)})
+    data["days"].append({"date": day, "used": used,
+                         "parallel_register": parallel_register,
+                         "help_needed": help_needed})
     data["days"].sort(key=lambda d: d["date"])
     _save(path, data)
     return data
@@ -83,29 +154,40 @@ def add_day(path, used: bool, parallel_register: bool,
 def add_event(path, kind: str, ok: bool) -> dict:
     if kind not in _EVENTS:
         raise TrackerError(f"Event inme se ho: {', '.join(_EVENTS)}")
+    if not isinstance(ok, bool):
+        raise TrackerError("ok haan/na (bool) do.")
     path = Path(path)
     data = _load(path)
     data["events"].append({"date": date.today().isoformat(),
-                           "kind": kind, "ok": bool(ok)})
+                           "kind": kind, "ok": ok})
     _save(path, data)
     return data
 
 
 def verdict(data: dict) -> dict:
-    days = data.get("days", [])
-    events = data.get("events", [])
-    used_days = sum(1 for d in days if d.get("used"))
+    # Audit24 L3: validate first (duplicates/string-bool
+    # refuse typed), count DISTINCT dates, strict-bool
+    # checks, latest day by date -- not list order.
+    _validate(data)
+    days = sorted(data["days"], key=lambda d: d["date"])
+    events = data["events"]
+    distinct_days = len({d["date"] for d in days})
+    used_days = sum(1 for d in days if d["used"] is True)
     checks = {
-        "din_14_se_30": MIN_DAYS <= len(days) <= MAX_DAYS,
-        "niyammit_istemal": bool(days) and used_days >= (len(days) * 2 + 2) // 3,
+        "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS,
+        "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
-            d.get("parallel_register") for d in days),
-        "bina_madad_basic_kaam": bool(days) and not days[-1].get("help_needed"),
-        "restore_dikhaya": any(e["kind"] == "restore-demo" and e["ok"]
+            d["parallel_register"] is True for d in days),
+        "bina_madad_basic_kaam": bool(days)
+            and days[-1]["help_needed"] is False,
+        "restore_dikhaya": any(e["kind"] == "restore-demo"
+                               and e["ok"] is True
                                for e in events),
-        "export_dikhaya": any(e["kind"] == "export-demo" and e["ok"]
+        "export_dikhaya": any(e["kind"] == "export-demo"
+                              and e["ok"] is True
                               for e in events),
-        "feedback_mila": any(e["kind"] == "feedback" and e["ok"]
+        "feedback_mila": any(e["kind"] == "feedback"
+                             and e["ok"] is True
                              for e in events),
         "zero_unrecovered_loss": not any(
             e["kind"] == "data-loss-unrecovered" for e in events),
@@ -114,7 +196,7 @@ def verdict(data: dict) -> dict:
     }
     hard_fail = not checks["zero_unrecovered_loss"] or \
         not checks["zero_privacy_ghatna"]
-    if len(days) < MIN_DAYS:
+    if distinct_days < MIN_DAYS:
         result = "adhura"  # incomplete — safalta ka daava nahi
     elif hard_fail:
         result = "asafal"
@@ -122,7 +204,7 @@ def verdict(data: dict) -> dict:
         result = "safal"
     else:
         result = "beech-ka"
-    return {"pilot_code": data.get("pilot_code"), "days": len(days),
+    return {"pilot_code": data["pilot_code"], "days": distinct_days,
             "used_days": used_days, "checks": checks, "verdict": result}
 
 

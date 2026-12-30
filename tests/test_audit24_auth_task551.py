@@ -11,8 +11,9 @@ clear on logout and on login-as-different-user; late activity /
 search / reports / wizard responses landing after the clear are
 discarded; a fresh fetch after the clear still renders. The two
 Audit24 Low overlap items on the same path (restore-password,
-activity filter) are also exercised here; the rest of that Low
-(row-form draft, MFA status text) is NOT claimed fixed.
+activity filter) are also exercised here. Task 555 later fixed
+the rest of that Low (row-form draft via resetRowForm, MFA status
+text); the stub El carries form reset() for that clear path.
 """
 from __future__ import annotations
 
@@ -114,7 +115,7 @@ class El {
   removeAttribute(k) { delete this.attrs[k]; }
   querySelectorAll() { return []; }
   querySelector() { return null; }
-  focus() {} select() {} click() {}
+  focus() {} select() {} click() {} reset() {}
   get offsetParent() { return null; }
 }
 El.prototype.classList = { toggle() {}, add() {}, remove() {},

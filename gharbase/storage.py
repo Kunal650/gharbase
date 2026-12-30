@@ -368,6 +368,68 @@ def _webp_geometries(data: bytes):
     return canvas, frames
 
 
+def _png_frame_too_large(canvas, frame) -> bool:
+    """One APNG fcTL frame (width, height, x, y) against the
+    IHDR canvas and the global caps (Audit24 data-L5). The
+    APNG spec requires a non-empty frame inside the canvas;
+    a frame with no parseable canvas to fit is unjudgeable
+    and refuses fail-closed, like the GIF/WebP frame rule."""
+    width, height, x_offset, y_offset = frame
+    if width < 1 or height < 1 \
+            or _geometry_too_large(width, height):
+        return True
+    return canvas is None or x_offset + width > canvas[0] \
+        or y_offset + height > canvas[1]
+
+
+def _png_geometries(data: bytes):
+    """(canvas, [(frame_w, frame_h, x, y)], malformed_fcTL)
+    from a PNG chunk walk over ``data`` (Audit24 data-L5:
+    the IHDR canvas alone was judged, so an acTL/fcTL frame
+    declaring 40,000x40,000 over a 1x1 canvas stored, direct
+    and zip-inner, where the GIF twin refused). Every fcTL
+    chunk is judged, acTL or not -- fcTL is a reserved APNG
+    chunk name, so a non-APNG PNG carrying one is refused
+    fail-closed rather than waved through as ancillary.
+    A fcTL whose declared length is not the APNG-fixed 26
+    bytes is malformed; one truncated by the supplied bytes
+    still yields its frame when the geometry fields are
+    present (the stream walk judges the whole file either
+    way). The walk stops at IEND: bytes after it are the
+    documented polyglot-appendage limit, not frames."""
+    if len(data) < 8 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None, [], False
+    canvas = None
+    frames = []
+    malformed = False
+    pos = 8
+    first = True
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        chunk = data[pos + 4:pos + 8]
+        payload = data[pos + 8:pos + 8 + length]
+        if chunk == b"IEND":
+            break
+        if first and chunk == b"IHDR" and length >= 13 \
+                and len(payload) >= 13:
+            canvas = (int.from_bytes(payload[0:4], "big"),
+                      int.from_bytes(payload[4:8], "big"))
+        elif chunk == b"fcTL":
+            if length != 26:
+                malformed = True
+            elif len(payload) >= 20:
+                frames.append((
+                    int.from_bytes(payload[4:8], "big"),
+                    int.from_bytes(payload[8:12], "big"),
+                    int.from_bytes(payload[12:16], "big"),
+                    int.from_bytes(payload[16:20], "big")))
+        first = False
+        if length > len(data):  # truncated chunk: judged above
+            break
+        pos += 12 + length
+    return canvas, frames, malformed
+
+
 def _image_dimensions_too_large(extension: str,
                                 head: bytes) -> bool:
     if extension in (".png", ".gif", ".webp", ".jpg", ".jpeg") \
@@ -382,6 +444,13 @@ def _image_dimensions_too_large(extension: str,
         return True
     # Audit19 data-L5: frame geometry inside the supplied bytes,
     # judged against the caps and the canvas it must fit.
+    # Audit24 data-L5: PNG/APNG fcTL frames join the rule.
+    if extension == ".png":
+        canvas, frames, malformed = _png_geometries(data)
+        if malformed:
+            return True
+        return any(_png_frame_too_large(canvas, frame)
+                   for frame in frames)
     if extension == ".gif":
         canvas, frames = _gif_geometries(data)
     elif extension == ".webp":
@@ -631,14 +700,78 @@ def _webp_anmf_run(canvas) -> re.Pattern:
     return run
 
 
+# Audit24 data-L5: PNG chunks of at most 63 payload bytes
+# that declare no frame geometry the walk judges -- any
+# type except fcTL (frame geometry) and IEND (walk end) --
+# skip in C like the WebP small-chunk run, so a chunk-dense
+# PNG (12-byte empty chunks) does not re-enter the Python
+# loop per unit. The first chunk never takes the run: the
+# IHDR canvas must be read before any frame is judged, and
+# a later IHDR is inert here exactly as in the head walk
+# (the documented second-IHDR limit). A fcTL/IEND chunk, a
+# larger chunk, or a chunk crossing the buffer end ends
+# the run for the per-chunk walk at the same verdicts.
+_PNG_SMALL_CHUNK_RUN = re.compile(
+    rb"(?:\x00\x00\x00(?:"
+    + b"|".join(
+        rb"\x%02x(?!(?:fcTL|IEND))...." % size
+        + (b".{%d}" % (size + 4) if size + 4 > 1
+           else b"." * (size + 4))
+        for size in range(0, 64))
+    + rb"))++",
+    re.DOTALL)
+# Audit24 data-L5 (sibling shape): a run of canvas-fitting
+# fcTL frames at offset 0,0 (the ordinary full-frame APNG
+# shape, 38 bytes a unit) skips in C like the GIF/WebP
+# fitting-frame runs. A frame with an offset, a zero or
+# over-canvas dimension, or a wrong length ends the run
+# for the per-chunk walk at the same verdicts. Compiled
+# per canvas (bounded cache), like the GIF block run; the
+# canvas already passed the geometry caps, so a fitting
+# frame cannot exceed them either.
+_PNG_FCTL_RUN_CACHE: dict = {}
+
+
+def _png_dim_pattern(limit: int) -> bytes:
+    """Big-endian 32-bit value in 1..``limit`` (limit at
+    most 32768: the canvas passed the dimension cap)."""
+    high, low = limit >> 8, limit & 0xFF
+    if high == 0:
+        return rb"\x00\x00\x00[\x01-\x%02x]" % low
+    if high == 1:
+        return (rb"\x00\x00(?:\x00[\x01-\xff]"
+                rb"|\x01[\x00-\x%02x])" % low)
+    return (rb"\x00\x00(?:\x00[\x01-\xff]"
+            rb"|[\x01-\x%02x].|\x%02x[\x00-\x%02x])"
+            % (high - 1, high, low))
+
+
+def _png_fctl_run(canvas) -> re.Pattern:
+    run = _PNG_FCTL_RUN_CACHE.get(canvas)
+    if run is not None:
+        return run
+    run = re.compile(
+        rb"(?:\x00\x00\x00\x1afcTL...."
+        + _png_dim_pattern(canvas[0])
+        + _png_dim_pattern(canvas[1])
+        + rb"\x00\x00\x00\x00\x00\x00\x00\x00..........)++",
+        re.DOTALL)
+    if len(_PNG_FCTL_RUN_CACHE) >= 32:
+        _PNG_FCTL_RUN_CACHE.clear()
+    _PNG_FCTL_RUN_CACHE[canvas] = run
+    return run
+
+
 def _image_stream_too_large(extension: str, handle) -> bool:
     """Geometry walk over a whole image stream (Audit19
     data-L5): JPEG segments to SOF however much APP padding
     precedes it, GIF blocks to every frame descriptor, WebP
-    chunks to every frame. Payloads are skipped, never loaded
-    whole; the walk is bounded by the file/entry size the
-    caller capped. Truncation/unknown structure keeps the
-    magic-only limit (no declared geometry to allocate)."""
+    chunks to every frame, PNG chunks to every APNG fcTL
+    frame (Audit24 data-L5). Payloads are skipped, never
+    loaded whole; the walk is bounded by the file/entry
+    size the caller capped. Truncation/unknown structure
+    keeps the magic-only limit (no declared geometry to
+    allocate)."""
     try:
         handle.seek(0)
         buf = b""
@@ -1022,6 +1155,67 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                             return True
                 if not skip(size - len(payload) + (size & 1)):
                     return False
+        if extension == ".png":
+            # Audit24 data-L5: bounded chunk walk to every
+            # fcTL frame, however much ancillary padding
+            # precedes it (the head window alone missed a
+            # frame past 512 B inner / 256 KiB direct).
+            # Payloads and CRCs are skipped, never loaded;
+            # CRCs are not verified -- a bad-CRC fcTL is
+            # judged anyway, fail-closed.
+            if take(8) != b"\x89PNG\r\n\x1a\n":
+                return False
+            canvas = None
+            first = True
+            while True:
+                if not first and pos < len(buf):
+                    if canvas is not None and buf[pos:pos + 8] \
+                            == b"\x00\x00\x00\x1afcTL":
+                        run = _png_fctl_run(canvas).match(buf, pos)
+                    else:
+                        run = _PNG_SMALL_CHUNK_RUN.match(buf, pos)
+                    if run is not None:
+                        pos = run.end()
+                        continue
+                if len(buf) - pos < 8:
+                    refill(8)
+                    if len(buf) - pos < 8:
+                        return False
+                length = int.from_bytes(buf[pos:pos + 4], "big")
+                chunk = buf[pos + 4:pos + 8]
+                pos += 8
+                if chunk == b"IEND":
+                    return False
+                if first and chunk == b"IHDR":
+                    payload = take(min(length, 13))
+                    if length >= 13 and len(payload) >= 13:
+                        canvas = (
+                            int.from_bytes(payload[0:4], "big"),
+                            int.from_bytes(payload[4:8], "big"))
+                        if _geometry_too_large(*canvas):
+                            return True
+                    if not skip(length - len(payload) + 4):
+                        return False
+                elif chunk == b"fcTL":
+                    if length != 26:
+                        return True
+                    payload = take(26)
+                    if len(payload) < 20:
+                        return False  # truncated, no geometry
+                    frame = (
+                        int.from_bytes(payload[4:8], "big"),
+                        int.from_bytes(payload[8:12], "big"),
+                        int.from_bytes(payload[12:16], "big"),
+                        int.from_bytes(payload[16:20], "big"))
+                    if _png_frame_too_large(canvas, frame):
+                        return True
+                    if len(payload) < 26:
+                        return False  # truncated frame, judged
+                    if not skip(4):  # CRC
+                        return False
+                elif not skip(length + 4):
+                    return False
+                first = False
     except (OSError, ValueError):
         return False
     return False
@@ -1251,6 +1445,80 @@ _ACTIVE_HANDLER_RE = re.compile(
 _ACTIVE_PING_RE = re.compile(
     r"(?:[\s\"']|[\"']/+|^<[a-z][a-z0-9-]*/+"
     r"|(?<![\w=/-])[a-z][a-z0-9-]*/+)ping\s*=")
+# Audit24 data-L1: the regexes above still missed slash runs
+# in other tokeniser-valid separator positions --
+# <p //onclick=...>, <details/open/ontoggle=...>,
+# <p a=b //onclick=...>, <img /src=x /onerror=...> stored,
+# direct and zip-inner. Rather than grow the separator
+# alternation shape by shape, a tag carrying a slash also
+# goes through the attribute tokeniser below, which walks
+# attributes the way the HTML tokeniser does: whitespace
+# and "/" runs separate attributes in before-attribute-name
+# state (a "/" not followed by ">" reconsumes there), a
+# boolean attribute ends at the next separator, and an
+# unquoted value swallows slashes (src=photo/onerror=x is
+# one value, not a handler). The regexes stay as the fast
+# path and for their legacy fail-closed shapes (a quote
+# directly before on...=); the tokeniser only adds
+# refusals, never removes one. It runs only on slow-judged
+# tags that carry a slash and an on/ping substring, so
+# inert slash tags still skip in the run pattern above.
+_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*\Z")
+_TAG_WS = " \t\n\f\r"
+
+
+def _tag_slash_active_attr(tag: str, want_handler: bool,
+                           want_ping: bool) -> bool:
+    """Handler/ping attribute in one lowercased tag whose
+    quoted values are already stripped, judged by HTML
+    attribute tokenisation (Audit24 data-L1). A valueless
+    handler/ping stays allowed, as with the regexes: the
+    attribute must carry an "=" to fire."""
+    if not isinstance(tag, str):
+        return True  # fail closed, as the other scan judges
+    size = len(tag)
+    pos = 1  # past "<"
+    while pos < size and (tag[pos].isascii()
+                          and (tag[pos].isalnum()
+                               or tag[pos] == "-")):
+        pos += 1  # tag name
+    while pos < size:
+        while pos < size and tag[pos] in _TAG_WS + "/":
+            pos += 1  # before-attribute-name separators
+        if pos >= size:
+            return False
+        start = pos
+        if tag[pos] == "=":
+            pos += 1  # "=" before a name is a name character
+        while pos < size and tag[pos] not in _TAG_WS + "/=>":
+            pos += 1
+        name = tag[start:pos]
+        if not name:
+            pos += 1  # stray ">": progress guard
+            continue
+        end = pos
+        while end < size and tag[end] in _TAG_WS:
+            end += 1  # after-attribute-name whitespace
+        if end >= size or tag[end] != "=":
+            pos = end  # boolean attribute; separators next
+            continue
+        if want_ping and name == "ping":
+            return True
+        if want_handler and _HANDLER_NAME_RE.match(name):
+            return True
+        end += 1  # past "="
+        while end < size and tag[end] in _TAG_WS:
+            end += 1  # before-attribute-value whitespace
+        if end < size and tag[end] in "\"'":
+            close = tag.find(tag[end], end + 1)
+            pos = size if close < 0 else close + 1
+        else:
+            # Unquoted value: slashes are value text, the
+            # value ends at whitespace or the tag end.
+            while end < size and tag[end] not in _TAG_WS + ">":
+                end += 1
+            pos = end
+    return False
 # Audit14 data-L2: browsers strip tab/CR/LF inside a URL scheme,
 # so java<TAB>script: (literal, or an entity tab after decoding)
 # still runs. Scheme words below allow those controls between
@@ -2176,6 +2444,7 @@ _FORMULA_QUOTED_PATH_CHARS = frozenset("/\\:[]")
 # PDF active-content dictionary keys (JavaScript / launch actions /
 # rich media / embedded files). Plain /OpenAction page navigation
 # without these stays allowed, as do click-only /URI link actions
+# with a safe target scheme (Audit24 data-L2 judges the scheme)
 # and plain /AcroForm fill-in fields.
 # Audit11 data-L2: /AA additional-actions (auto open/close/field
 # triggers), form submit/import/reset, remote/embedded goto, XFA
@@ -2507,6 +2776,353 @@ _PDF_REF_RE = re.compile(
     rb"(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
     + rb"R(?![A-Za-z0-9])")
 _PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
+# Audit24 data-L2: click-only /URI link actions stay allowed,
+# but their target scheme was never judged -- javascript:,
+# vbscript:, data:text/html and file: targets (literal and
+# hex-string spellings) stored, inconsistent with the docx
+# HYPERLINK and text/markdown scheme refusals. Every /URI
+# value is now judged: literal string (escapes decoded),
+# hex string, hex-escaped /URI name, and an indirect
+# reference to a string object (collected across windows by
+# _PdfActionGraph, like the OpenAction graph). Only the
+# scheme prefix is parsed: controls/whitespace a reader
+# strips are skipped (capped at _PDF_GAP_CAP, past which the
+# shape refuses fail-closed like the OpenAction gap rule,
+# so a padded scheme cannot split across scan chunks), and
+# parsing stops as soon as the prefix can no longer spell a
+# dangerous scheme -- a long https URL costs a few bytes.
+# A UTF-16BE/LE BOM string is judged by its ASCII chars.
+_PDF_URI_SCHEME_TARGETS = (
+    "javascript:", "vbscript:", "data:text/html", "file:")
+_PDF_CONTROL_RUN_RE = re.compile(rb"[\x00-\x20\x7f]+")
+_PDF_DIGITS_RE = re.compile(rb"\d+")
+# Provably-safe string shapes, judged in C so a link-dense
+# PDF (thousands of https annotations / string objects)
+# does not pay a Python parse per unit -- the Audit23/24
+# dense-shape CPU class. A literal string is safe-shaped
+# when its raw prefix, after reader-stripped padding, does
+# not spell a dangerous scheme and no escape or NUL sits
+# within the scheme-decision span (padding + 20 chars: an
+# escape-spelled or UTF-16 scheme is a candidate for the
+# Python judge below, never safe-shaped). A hex string is
+# safe-shaped in its ordinary contiguous form when its
+# decoded prefix, after control-pair padding, spells no
+# dangerous scheme and carries no BOM. Anything else --
+# dangerous, escape/BOM-spelled, whitespace-split hex,
+# nested parens, truncated -- is a candidate and takes the
+# exact Python judge at the same verdicts.
+_PDF_SAFE_LITERAL = (
+    rb"\((?![\x00-\x20\x7f]*(?:javascript:|vbscript:"
+    rb"|data:text/html|file:))"
+    rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}[\x00\\])"
+    rb"(?:\\.|[^()\\])*+\)")
+_PDF_SAFE_HEX = (
+    rb"<[ \t\n\r\f\v]*+(?!(?:00|09|0a|0c|0d|20|7f)*+"
+    rb"(?:6a6176617363726970743a|76627363726970743a"
+    rb"|646174613a746578742f68746d6c|66696c653a|feff|fffe))"
+    rb"[0-9A-Fa-f]*+[ \t\n\r\f\v]*+>")
+_PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
+                                    _PDF_SAFE_HEX)
+_PDF_URI_REF_TAIL = (
+    rb"\d{1,10}" + _PDF_SEP_PLUS + rb"\d{1,10}"
+    + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
+_PDF_URI_CANDIDATE_RE = re.compile(
+    rb"/URI(?![A-Za-z0-9])(?!" + _PDF_SEP_STAR
+    + rb"(?:%s|%s))" % (_PDF_SAFE_STRING, _PDF_URI_REF_TAIL),
+    re.IGNORECASE)
+_PDF_URI_CANDIDATE_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM
+    + rb"(?!" + _PDF_SEP_STAR
+    + rb"(?:%s|%s))" % (_PDF_SAFE_STRING, _PDF_URI_REF_TAIL),
+    re.IGNORECASE)
+_PDF_URI_REF_RE = re.compile(
+    rb"/URI(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(\d{1,10})" + _PDF_SEP_PLUS + rb"(\d{1,10})"
+    + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
+_PDF_URI_REF_ESCAPED_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM
+    + _PDF_WS + rb"(\d{1,10})" + _PDF_SEP_PLUS + rb"(\d{1,10})"
+    + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
+_PDF_STRING_OBJ_CANDIDATE_RE = re.compile(
+    rb"(?:^|[^\d])(\d{1,10})" + _PDF_SEP_PLUS + rb"(\d{1,10})"
+    + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])(?!"
+    + _PDF_SEP_STAR + rb"(?:<<|%s))" % _PDF_SAFE_STRING
+    + _PDF_SEP_STAR + rb"[(<]",
+    re.IGNORECASE)
+# A string object whose value is still unseen past an
+# over-cap separator gap at the window end: the obj header
+# would fall out of the scan tail before the string
+# arrives, so the object is marked dangerous fail-closed
+# (it only refuses if a /URI actually references it).
+_PDF_STRING_OBJ_UNSEEN_RE = re.compile(
+    rb"(?:^|[^\d])(\d{1,10})" + _PDF_SEP_PLUS + rb"(\d{1,10})"
+    + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])"
+    + _PDF_SEP_STAR + rb"\Z")
+
+
+def _pdf_skip_sep(window: bytes, pos: int):
+    """(end, over_cap) for the separator run at ``pos``."""
+    end = _PDF_SEP_RUN_RE.match(window, pos).end()
+    return end, end - pos > _PDF_GAP_CAP
+
+
+def _pdf_string_scheme_dangerous(window: bytes, pos: int):
+    """True/False/None for the PDF string at ``pos`` (``(``
+    literal or ``<`` hex): True when its scheme prefix is
+    javascript:/vbscript:/data:text/html/file: after the
+    control/whitespace stripping readers do, False when the
+    prefix provably diverges or the string closes first,
+    None when the window ends undecided (the scan tail
+    re-judges it; the padding cap keeps the undecided span
+    inside the tail)."""
+    cleaned = ""
+    padding = 0
+    bom = None  # None undecided, "" none, "be"/"le" UTF-16
+    first: list = []
+    pending = None
+
+    def feed_clean(byte: int):
+        nonlocal cleaned, padding
+        if byte <= 0x20 or byte == 0x7F:
+            padding += 1
+            return True if padding > _PDF_GAP_CAP else None
+        cleaned += chr(byte).lower()
+        if _active_url_scheme(cleaned) \
+                or cleaned.startswith("file:"):
+            return True
+        if any(target.startswith(cleaned)
+               for target in _PDF_URI_SCHEME_TARGETS):
+            return None
+        return False
+
+    def feed(byte: int):
+        nonlocal bom, pending
+        if bom is None:
+            first.append(byte)
+            if len(first) < 2:
+                return None
+            if first == [0xFE, 0xFF]:
+                bom = "be"
+                return None
+            if first == [0xFF, 0xFE]:
+                bom = "le"
+                return None
+            bom = ""
+            for held in first:
+                result = feed_clean(held)
+                if result is not None:
+                    return result
+            return None
+        if bom:
+            if pending is None:
+                pending = byte
+                return None
+            pair, pending = (pending, byte), None
+            char_byte = pair[1] if bom == "be" else pair[0]
+            other = pair[0] if bom == "be" else pair[1]
+            if other != 0:
+                return False  # non-ASCII char: no ASCII scheme
+            return feed_clean(char_byte)
+        return feed_clean(byte)
+
+    size = len(window)
+    if window[pos] == 0x28:  # ( literal string
+        pos += 1
+        while pos < size:
+            byte = window[pos]
+            if byte == 0x29:  # ) closes before a scheme forms
+                return False
+            if (byte <= 0x20 or byte == 0x7F) and not (
+                    bom in ("be", "le") or (bom is None and first
+                                            and first[0] in (
+                                                0xFE, 0xFF))):
+                # Control/whitespace padding, skipped in C.
+                # Inside a UTF-16 string the same bytes are
+                # pair halves, so they feed instead.
+                run = _PDF_CONTROL_RUN_RE.match(window, pos)
+                padding += run.end() - pos
+                if padding > _PDF_GAP_CAP:
+                    return True
+                pos = run.end()
+                continue
+            if byte == 0x5C:  # backslash escape
+                pos += 1
+                if pos >= size:
+                    return None
+                esc = window[pos]
+                if esc in b"nrtbf":
+                    result = feed({0x6E: 10, 0x72: 13, 0x74: 9,
+                                   0x62: 8, 0x66: 12}[esc])
+                    if result is not None:
+                        return result
+                    pos += 1
+                    continue
+                if esc in b"\r\n":  # line continuation
+                    pos += 1
+                    if esc == 0x0D and pos < size \
+                            and window[pos] == 0x0A:
+                        pos += 1
+                    padding += 1
+                    if padding > _PDF_GAP_CAP:
+                        return True
+                    continue
+                if 0x30 <= esc <= 0x37:  # octal, up to 3 digits
+                    value = 0
+                    for _digit in range(3):
+                        if pos < size \
+                                and 0x30 <= window[pos] <= 0x37:
+                            value = value * 8 + window[pos] - 0x30
+                            pos += 1
+                        else:
+                            break
+                    result = feed(value & 0xFF)
+                else:  # \(, \), \\ and any other escaped byte
+                    result = feed(esc)
+                    pos += 1
+                if result is not None:
+                    return result
+                continue
+            result = feed(byte)
+            if result is not None:
+                return result
+            pos += 1
+        return None
+    # < hex string (caller excluded the << dict opener)
+    pos += 1
+    nibble = None
+    while pos < size:
+        byte = window[pos]
+        if byte == 0x3E:  # > closes; odd nibble pads with 0
+            if nibble is not None:
+                result = feed(nibble << 4)
+                if result is not None:
+                    return result
+            return False
+        if byte <= 0x20 or byte == 0x7F:
+            run = _PDF_CONTROL_RUN_RE.match(window, pos)
+            padding += run.end() - pos
+            if padding > _PDF_GAP_CAP:
+                return True
+            pos = run.end()
+            continue
+        if 0x30 <= byte <= 0x39:
+            digit = byte - 0x30
+        elif 0x41 <= byte <= 0x46:
+            digit = byte - 0x37
+        elif 0x61 <= byte <= 0x66:
+            digit = byte - 0x57
+        else:
+            # A non-hex byte while the prefix can still spell
+            # a dangerous scheme: malformed, fail closed.
+            return True
+        pos += 1
+        if nibble is None:
+            nibble = digit
+            continue
+        result = feed(nibble * 16 + digit)
+        nibble = None
+        if result is not None:
+            return result
+    return None
+
+
+def _pdf_uri_key_target(window: bytes, pos: int):
+    """(hit, ref) for the /URI value at ``pos``: hit for a
+    dangerous-scheme string (or an over-cap separator gap,
+    fail-closed), ref for an indirect string-object target
+    the graph must meet, neither for anything else."""
+    pos, over_cap = _pdf_skip_sep(window, pos)
+    if over_cap:
+        return True, None
+    if pos >= len(window):
+        return False, None
+    byte = window[pos]
+    if byte == 0x28 or (byte == 0x3C
+                        and window[pos:pos + 2] != b"<<"):
+        return _pdf_string_scheme_dangerous(
+            window, pos) is True, None
+    if not 0x30 <= byte <= 0x39:
+        return False, None
+    numbers = []
+    for _part in range(2):
+        match = _PDF_DIGITS_RE.match(window, pos)
+        if match is None or match.end() - pos > 10:
+            return False, None
+        numbers.append(int(match.group()))
+        pos, over_cap = _pdf_skip_sep(window, match.end())
+        if over_cap:
+            return True, None
+    if pos < len(window) and window[pos] == 0x52 \
+            and not window[pos + 1:pos + 2].isalnum():
+        return False, (numbers[0], numbers[1])
+    return False, None
+
+
+def _pdf_window_uri_schemes(window: bytes):
+    """(hit, uri_refs, dangerous_string_objects) for one
+    scan window (Audit24 data-L2). String objects are
+    collected whether or not a /URI reference has been seen
+    yet -- the reference may sit in a later window -- and
+    only refuse when a /URI value actually references them,
+    so a page-text string spelling a scheme stays allowed."""
+    uri_refs: set = set()
+    dangerous: set = set()
+    # Indirect references collect in C (findall + set dedupe
+    # before int conversion, so a repeated reference costs
+    # no per-match Python); safe-shaped direct values skip
+    # in the candidate regexes' lookaheads. Only candidate
+    # keys -- dangerous or ambiguous values -- take the
+    # Python judge.
+    patterns = []
+    if b"/URI" in window:
+        uri_refs |= {(int(num), int(gen)) for num, gen
+                     in set(_PDF_URI_REF_RE.findall(window))}
+        patterns.append(_PDF_URI_CANDIDATE_RE)
+    if b"#" in window and _PDF_ESCAPED_MARKER_PRESENT_RE \
+            .search(window):
+        uri_refs |= {(int(num), int(gen)) for num, gen
+                     in set(_PDF_URI_REF_ESCAPED_RE
+                            .findall(window))}
+        patterns.append(_PDF_URI_CANDIDATE_ESCAPED_RE)
+    if len(patterns) == 1:
+        matches = patterns[0].finditer(window)
+    else:
+        deduped: dict = {}
+        for pattern in patterns:
+            for match in pattern.finditer(window):
+                deduped.setdefault(match.start(), match)
+        matches = deduped.values()
+    for match in matches:
+        hit, ref = _pdf_uri_key_target(window, match.end())
+        if hit:
+            return True, uri_refs, dangerous
+        if ref is not None:
+            uri_refs.add(ref)
+    if b"obj" in window and (b"(" in window or b"<" in window):
+        for match in _PDF_STRING_OBJ_CANDIDATE_RE.finditer(window):
+            pos = match.end() - 1  # the string opener
+            if window[pos] == 0x3C \
+                    and window[pos:pos + 2] == b"<<":
+                continue  # dict object, not a string object
+            if _pdf_string_scheme_dangerous(window, pos) is True:
+                dangerous.add((int(match.group(1)),
+                               int(match.group(2))))
+    if b"obj" in window and len(window) > _PDF_GAP_CAP:
+        # Cheap trailing-gap detection (C rstrip / last-line
+        # check) before the unseen-object search, so dense
+        # ordinary windows never pay for it.
+        trailing_ws = len(window) - len(
+            window.rstrip(b" \t\n\r\f\v"))
+        end = len(window.rstrip(b"\r\n"))
+        line = window[window.rfind(b"\n", 0, end) + 1:end]
+        if trailing_ws > _PDF_GAP_CAP or (
+                b"%" in line
+                and len(line) - line.find(b"%") > _PDF_GAP_CAP):
+            unseen = _PDF_STRING_OBJ_UNSEEN_RE.search(window)
+            if unseen is not None:
+                dangerous.add((int(unseen.group(1)),
+                               int(unseen.group(2))))
+    return False, uri_refs, dangerous
 
 
 def _pdf_dict_span(window: bytes, start: int):
@@ -2961,8 +3577,10 @@ def _pdf_openaction_reaches(refs, targets, next_edges) -> bool:
 
 
 class _PdfActionGraph:
-    """Cross-window accumulator for Audit13 data-L1. Bounded:
-    past the cap the file is refused fail-closed rather than
+    """Cross-window accumulator for Audit13 data-L1 (and the
+    Audit24 data-L2 /URI target scheme: indirect string
+    objects and the /URI references to them). Bounded: past
+    the cap the file is refused fail-closed rather than
     tracked without limit."""
 
     def __init__(self):
@@ -2970,20 +3588,32 @@ class _PdfActionGraph:
         self.uri_objects: set = set()
         self.next_edges: dict = {}
         self.oversized: set = set()
+        self.uri_refs: set = set()
+        self.dangerous_string_objects: set = set()
 
     def feed(self, window: bytes) -> bool:
         hit, refs, uri_objects, next_edges, oversized = \
             _pdf_window_openaction(window)
         if hit:
             return True
+        uri_hit, uri_refs, dangerous_strings = \
+            _pdf_window_uri_schemes(window)
+        if uri_hit:
+            return True
         self.refs |= refs
         self.uri_objects |= uri_objects
         self.oversized |= oversized
+        self.uri_refs |= uri_refs
+        self.dangerous_string_objects |= dangerous_strings
         for key, edges in next_edges.items():
             self.next_edges.setdefault(key, set()).update(edges)
         if (len(self.refs) + len(self.uri_objects)
                 + len(self.next_edges) + len(self.oversized)
+                + len(self.uri_refs)
+                + len(self.dangerous_string_objects)
                 > _PDF_ACTION_GRAPH_CAP):
+            return True
+        if self.uri_refs & self.dangerous_string_objects:
             return True
         return _pdf_openaction_reaches(
             self.refs, self.uri_objects | self.oversized,
@@ -2996,17 +3626,22 @@ def _pdf_window_has_active(window: bytes, graph=None) -> bool:
     via the escape-tolerant regex, only when a # is present at
     all (Audit12 data-L6: no per-#XX Python normalisation).
     Audit13 data-L1: nested/indirect /OpenAction URI actions are
-    judged by the balanced-dict walk above. Audit20 data-M2:
-    stream callers pass their cross-window graph so each window
-    is fed exactly once (the old shape fed it to a fresh graph
-    here and again to the caller's graph -- the accumulated
-    graph's reachability is a superset of the fresh one's, so
-    one feed judges identically at half the work)."""
+    judged by the balanced-dict walk above. Audit24 data-L2:
+    click-only /URI targets are scheme-judged in the graph
+    feed. Audit20 data-M2: stream callers pass their
+    cross-window graph so each window is fed exactly once
+    (the old shape fed it to a fresh graph here and again to
+    the caller's graph -- the accumulated graph's
+    reachability is a superset of the fresh one's, so one
+    feed judges identically at half the work)."""
     # Every marker starts with a slash, literal or hex-escaped
     # (#2F); a window with neither cannot match either regex, so
     # "#41"-filled windows skip both scans at memchr speed.
+    # Audit24 data-L2: a window with only a string object (no
+    # slash) still feeds the graph -- a later /URI reference
+    # may point at it.
     if b"/" not in window and b"#2F" not in window \
-            and b"#2f" not in window:
+            and b"#2f" not in window and b"obj" not in window:
         return False
     if _PDF_ACTIVE_RE.search(window):
         return True
@@ -4017,7 +4652,13 @@ def _text_has_active(window: str) -> bool:
                 if (has_on
                         and _ACTIVE_HANDLER_RE.search(unquoted)) \
                         or (has_ping
-                            and _ACTIVE_PING_RE.search(unquoted)):
+                            and _ACTIVE_PING_RE.search(unquoted)) \
+                        or ("/" in unquoted
+                            and _tag_slash_active_attr(
+                                unquoted, has_on, has_ping)):
+                    # Audit24 data-L1: slash-run separators
+                    # the regexes miss, judged by attribute
+                    # tokenisation (see _tag_slash_active_attr).
                     return True
         # Past this tag when it closed; past the scanned span
         # when it did not (unclosed/over-long), never backwards.

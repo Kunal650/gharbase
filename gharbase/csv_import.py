@@ -1188,7 +1188,23 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
             f"{MAX_CELL_CHARS:,} अक्षर)।")
     text = raw.strip()
     if col_type == "text":
-        return raw  # preserve the user's text exactly
+        # Audit24 data-L3: table text storage NFC-normalises
+        # and re-checks the 10,000-char cap after normalising
+        # (table_api MAX_TEXT_LEN, same value as
+        # MAX_CELL_CHARS here), so a cell of NFC-expanding
+        # text (U+0344 x6,000 -> 12,000 chars) previewed valid
+        # and then failed the atomic insert. Normalise here
+        # and judge the normalised length, so preview blesses
+        # exactly what insert stores; whitespace and every
+        # other character are preserved as before.
+        value = unicodedata.normalize("NFC", raw)
+        if len(value) > MAX_CELL_CHARS:
+            raise _CellError(
+                f"Cell is too long (max {MAX_CELL_CHARS:,} "
+                f"characters).",
+                f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
+                f"{MAX_CELL_CHARS:,} अक्षर)।")
+        return value
     if col_type in ("int", "reference"):
         value = _normalise_number(_ascii_digits(text), _GROUPED_INT_RE)
         if value is None or not _INT_RE.match(value):

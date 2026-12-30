@@ -22,6 +22,101 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 88 — Fuzzing round 39 (Task 556, 2026-12-30)
+
+### Security
+- Unknown JSON keys on the remaining security-shaped admin
+  routes are now refused typed 400 (key never echoed), instead
+  of silently saving defaults/no-ops: webhook create/PATCH
+  ("event" typo saved with ALL events; "enable": false saved /
+  stayed ENABLED), table permissions PATCH ("readrule" was a
+  no-op 200 with a permission.change audit row), backup create
+  ({"encrypt": true} created a PLAIN backup) and encrypted
+  backup, and CSV import/preview ("mod"/"mappng" fell back to
+  default mode / auto mapping). Six new reachable-surface fuzz
+  targets (registry 230 -> 236): webhook_unknown_keys,
+  permissions_patch_shapes, backup_create_unknown_keys,
+  csv_import_unknown_keys, sort_shapes, user_action_shapes.
+  Sort absurd shapes and user admin-action absurd ids already
+  refused typed/bounded (held, now pinned).
+
+## Wave 88 — Audit24 platform Lows (Task 555 platform slice, 2026-12-30)
+
+### Security
+- L1 backup: next secret files (`.pypirc`, gcloud/Azure/
+  kube/gnupg/gh credential stores, wallet/seed/recovery,
+  browser `logins.json`/`key4.db`/`Login Data`, `wg0.conf`,
+  `private_key`, `secrets.yaml`, `production.env`, …) and
+  editor/runtime copies (`config.json.old`/`.swp`,
+  `id_rsa.old`/`.txt`, `email.db.bak`, `webhooks.db.bak`,
+  `outbox.bak/…`) no longer ship in a plain backup and
+  classify the same on restore; legit neighbours
+  (`notes.txt`, `id_rsa.pub`, `.aws/config`,
+  `config.example.json`, `cert.der`, `app.example.env`)
+  still ship.
+- L2 scheduler: a poisoned `enabled=2` (or -1/text) row
+  now lists `enabled: False, invalid: True`, matching
+  `tick()` which never fired it.
+- L3 pilot tracker: duplicate days and `ok: "false"` no
+  longer produce a safal verdict; poisoned schema refuses
+  typed `TrackerError` instead of raw crashes.
+- L4 generated Markdown: escapers (chain + board mirror)
+  strip ANSI/C0/C1 controls, tag characters and the wider
+  invisible set (U+061C, U+00AD, U+FE0F, U+3164, …) and
+  escape `$` math delimiters; the ledger refuses
+  ANSI/control/tag briefs at append.
+- L5 webhooks: `host.home.arpa`, `host.alt`,
+  `host.localdomain`, `x.consul` and `x.docker` refuse at
+  config time, not only at delivery.
+- L6 Go/Dart/PHP/Ruby SDKs: underscore hosts refuse in
+  all four; Ruby port-0 and Dart/Ruby empty userinfo
+  refuse; parity vectors added to each SDK suite
+  (code-evidence here — no Go/Dart/PHP/Ruby runtime on
+  this machine; CI runs them).
+
+## Wave 88 — Audit24 auth Low (Task 555 auth slice, 2026-12-30)
+
+### Security
+- L1: the encrypted-backup restore password, the row
+  create/edit form draft values, the MFA status DOM text and
+  the activity filter text/result no longer survive logout,
+  session-death or login as a different user on a shared
+  browser; they clear with the neighbouring secret inputs and
+  per-user state (`clearAllSecrets` / `clearPerUserState` /
+  `clearActivity` in the dashboard).
+
+## Wave 88 — Audit24 data Lows (Task 555 data slice, 2026-12-30)
+
+### Security
+- L1: slash-separator handler/ping shapes that stored
+  (`<p //onclick=…>`, `<details/open/ontoggle=…>`,
+  `<p a=b //onclick=…>`, `<img /src=x /onerror=…>`, direct
+  and zip-inner) refuse; slash-bearing tags are judged by
+  HTML attribute tokenisation beside the existing regexes,
+  so a slash inside an unquoted value stays value text.
+- L2: PDF click-only `/URI` targets are scheme-judged --
+  `javascript:`/`vbscript:`/`data:text/html`/`file:` refuse
+  in literal, hex-string, escaped-name, escape-spelled,
+  UTF-16 and indirect string-object forms; safe click
+  links (https/mailto/relative) still store.
+- L3: CSV preview NFC-normalises text cells and judges the
+  normalised length, so NFC-expanding text (U+0344×6,000)
+  is a preview row error instead of blessing a row the
+  atomic insert then refuses.
+- L4: `search_hi` plural/oblique stems (किताबें/दुकानें/
+  लड़कियाँ/लड़कियों/गाड़ियों/माताओं/घरों, plus synonym
+  groups of stems) and Bengali/Punjabi/other Indic +
+  fullwidth digit folds meet singular/ASCII stored text;
+  exact `contains` unchanged. Limit: folded shadows
+  written before the fold keep the old form until the row
+  is rewritten or the shadow rebuilt.
+- L5: APNG `fcTL` frame width/height/x/y are judged
+  against the IHDR canvas and the global dimension/pixel
+  caps (head walk and whole-stream chunk walk), so a
+  40,000×40,000 frame over a 1×1 canvas refuses direct
+  and zip-inner like the GIF twin; fitting APNG frames
+  and plain PNGs still store.
+
 ## Wave 87 — Board perf + settings overview (Task 552, 2026-12-30)
 
 ### Fixed

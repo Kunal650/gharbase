@@ -163,6 +163,10 @@ check("audit10 L7 each_row bound enforced + nil opt-out",
 check("Audit22 M3 IDN host refusal",
       "Audit22 platform M3" in client_src
       and "xn--" in client_src)
+check("Audit24 L6 underscore/empty-userinfo/port-0 refusal",
+      'label.include?("_")' in client_src
+      and "unless uri.userinfo.nil?" in client_src
+      and "(1..65_535).cover?(port)" in client_src)
 check("audit10 L7 each_row repeating cursor guard",
       "seen_cursors" in client_src
       and "dohraaya next_cursor" in client_src)

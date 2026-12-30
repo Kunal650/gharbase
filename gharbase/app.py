@@ -5793,6 +5793,15 @@ def _make_handler(app: GharBaseApp):
                                               key_action="admin",
                                               key_table=name)
                     body = self._read_json()
+                    # Fuzz round 39 (Task 556): a typo'd key
+                    # ("readrule") was a silent no-op 200 with a
+                    # permission.change audit row -- the admin
+                    # believed the table was narrowed/widened.
+                    _refuse_unknown_keys(
+                        body,
+                        {"read_rule", "write_rule", "owner_only",
+                         "admin_password"},
+                        "Permissions")
                     # Audit8 M1: WIDENING (read/write rule more
                     # permissive, or owner_only True -> False)
                     # opens private data to more actors -- a stolen
@@ -6170,6 +6179,12 @@ def _make_handler(app: GharBaseApp):
                     app.rate_check("csv_import", ip=self._client_ip(),
                                    user_id=user["id"])
                     body = self._read_json()
+                    # Fuzz round 39 (Task 556): unknown keys
+                    # ("mod", "mappng") silently fell back to
+                    # default mode / auto mapping.
+                    _refuse_unknown_keys(
+                        body, {"mode", "file_id", "mapping"},
+                        "CSV import")
                     mode = body.get("mode") or "all_or_nothing"
                     if mode not in ("all_or_nothing", "skip_errors"):
                         raise _err(400, "validation",
@@ -7149,7 +7164,12 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True, admin=True)
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
-                self._read_body(cfg.max_body_bytes)
+                # Fuzz round 39 (Task 556): {"encrypt": true} was
+                # discarded and a PLAIN backup created -- the
+                # caller believed it encrypted. No keys are
+                # accepted here; encrypted is its own route.
+                _refuse_unknown_keys(
+                    self._read_optional_json(), set(), "Backup")
                 backup = _create_guarded(
                     user,
                     lambda u: app.create_backup_file(
@@ -7163,6 +7183,8 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
+                _refuse_unknown_keys(body, {"password"},
+                                     "Encrypted backup")
                 backup = _create_guarded(
                     user,
                     lambda u: app.create_encrypted_backup_file(
@@ -8076,6 +8098,14 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 1 and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()
+                # Fuzz round 39 (Task 556): "event" typo saved
+                # with ALL events, "enable": false typo saved
+                # ENABLED -- broader exfil than chosen.
+                _refuse_unknown_keys(
+                    body,
+                    {"name", "url", "events", "tables", "fields",
+                     "enabled", "admin_password"},
+                    "Webhook")
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit8 M1: a webhook is a future-data exfil
@@ -8129,6 +8159,14 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 2 and method == "PATCH":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()
+                # Fuzz round 39 (Task 556): "enable": false was
+                # a silent no-op 200 -- endpoint stayed enabled
+                # while the admin believed it disabled.
+                _refuse_unknown_keys(
+                    body,
+                    {"name", "url", "events", "tables", "fields",
+                     "enabled", "admin_password"},
+                    "Webhook")
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 allowed = {k: body[k] for k in

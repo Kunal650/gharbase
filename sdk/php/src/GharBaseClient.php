@@ -315,7 +315,10 @@ class GharBaseClient
                 throw $bad();
             }
             foreach (explode('.', $dns) as $label) {
+                // Audit24 platform L6: underscore hosts refuse,
+                // like JS/Python.
                 if ($label === '' || strlen($label) > 63
+                    || strpos($label, '_') !== false
                     || $label[0] === '-'
                     || substr($label, -1) === '-'
                 ) {

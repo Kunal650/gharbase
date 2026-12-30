@@ -361,7 +361,10 @@ class GharBaseClientTest < Minitest::Test
      "https://example.com#frag", "https://exam ple.com",
      # Audit22 M3: typed IDN/deviation hosts refuse; xn-- below.
      "https://\u212a.example.com", "https://fa\u00df.example.com",
-     "https://m\u00fcnchen.de"].each do |url|
+     "https://m\u00fcnchen.de",
+     # Audit24 L6 parity vectors.
+     "https://bad_host.example.com", "https://@example.com",
+     "https://example.com:0"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)
       end

@@ -233,9 +233,43 @@ DEFAULT_SECRET_EXCLUDES = (
     "*.kdbx", "*.kdbx.bak", "*.kdbx~",
     "*.ovpn", "*.ovpn.bak", "*.ovpn~",
     "*.swp", "*.swo",
+    # Audit24 platform L1: next secret files (cloud/browser/
+    # wallet/seed/key shapes). Basenames/extensions at any
+    # depth; editor copies (.old/.swp/.tmp*/.txt of a known
+    # core) and *.env (minus example/sample/template) are
+    # caught create-side by the is_secret_restore_path parity
+    # check in _is_excluded, like the Audit21/23 sets above.
+    # Legit neighbours stay: notes.txt, id_rsa.pub,
+    # credentials.txt, .aws/config, other/config,
+    # other/settings.xml, other/hosts.yml, app.example.env.
+    ".vault-token", "*/.vault-token",
+    ".authinfo", "*/.authinfo",
+    "wallet.dat", "*/wallet.dat",
+    "seed.txt", "*/seed.txt",
+    "seed-phrase.txt", "*/seed-phrase.txt",
+    "recovery-codes.txt", "*/recovery-codes.txt",
+    "recovery_codes.txt", "*/recovery_codes.txt",
+    "logins.json", "*/logins.json",
+    "key4.db", "*/key4.db",
+    "login data", "*/login data",
+    "private_key", "*/private_key",
+    "private-key", "*/private-key",
+    "id_xmss", "*/id_xmss",
+    "credentials.toml", "*/credentials.toml",
+    "application_default_credentials.json",
+    "*/application_default_credentials.json",
+    "secring.gpg", "*/secring.gpg",
+    "wireguard.conf", "*/wireguard.conf",
+    "wg*.conf", "*/wg*.conf",
+    "*.p8", "*.keytab", "key.der", "*/key.der",
+    ".gnupg", ".gnupg/*", "*/.gnupg", "*/.gnupg/*",
     # Path-shaped token stores (parent dir is part of the
     # secret shape; the same basename elsewhere is ordinary).
     ".git/config", "*/.git/config",
+    ".kube/config", "*/.kube/config",
+    ".m2/settings.xml", "*/.m2/settings.xml",
+    ".config/gh/hosts.yml", "*/.config/gh/hosts.yml",
+    ".config/gh/hosts.yaml", "*/.config/gh/hosts.yaml",
     ".git/config.bak", "*/.git/config.bak",
     ".git/config~", "*/.git/config~",
     ".azure/accessTokens.json", "*/.azure/accessTokens.json",
@@ -288,6 +322,21 @@ DEFAULT_RUNTIME_EXCLUDES = (
     # Task 118: scheduled-report summaries are regenerable, and a
     # restored old summary is not current truth.
     "reports", "reports/*", "*/reports", "*/reports/*",
+    # Audit24 platform L1: editor/runtime copies of the
+    # runtime files/trees above (email.db.bak, outbox.bak/)
+    # are the same OTP/webhook/rate state; the wider editor
+    # suffix set is caught by the is_runtime_restore_path
+    # parity check in _is_excluded.
+    "email.db.bak", "*/email.db.bak",
+    "email.db.old", "*/email.db.old",
+    "webhooks.db.bak", "*/webhooks.db.bak",
+    "webhooks.db.old", "*/webhooks.db.old",
+    "rate.db.bak", "*/rate.db.bak",
+    "rate.db.old", "*/rate.db.old",
+    "outbox.bak", "outbox.bak/*",
+    "*/outbox.bak", "*/outbox.bak/*",
+    "reports.bak", "reports.bak/*",
+    "*/reports.bak", "*/reports.bak/*",
 )
 # Single shared source (Audit3 H1): app, CLI and scheduled backups all
 # use exactly this tuple; no layer keeps its own list to drift.
@@ -333,6 +382,50 @@ def fold_restore_path(restore_rel: str) -> str:
     return "/".join(parts)
 
 
+# Audit24 platform L1: editor/runtime copy suffixes. A copy
+# of a secret/runtime file (config.json.old, id_rsa.swp,
+# email.db.bak, outbox.bak/) carries the same bytes as its
+# core, so classifiers judge every stripped candidate, not
+# only the final spelling. ".txt" strips only for known
+# key/secret cores (id_rsa.txt), never generically --
+# credentials.txt and notes.txt stay ordinary files.
+_EDITOR_SUFFIXES = (".bak", ".orig", ".save", ".old", ".backup",
+                    ".swp", ".swo", ".tmp", "~")
+_TXT_SECRET_CORES = frozenset({
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+    "id_ed25519_sk", "id_ecdsa_sk", "id_xmss",
+    "private_key", "private-key", "deploy_key", "ssh_key",
+    "config.json", ".config.json", "kubeconfig",
+    ".netrc", ".npmrc", ".pypirc", ".vault-token",
+    ".authinfo", "wallet.dat",
+})
+
+
+def _editor_cores(name: str) -> list:
+    """[name, name-minus-editor-suffix, ...] candidates."""
+    cores = [name]
+    core = name
+    while True:
+        stripped = None
+        for suffix in _EDITOR_SUFFIXES:
+            if core.endswith(suffix) and len(core) > len(suffix):
+                stripped = core[:-len(suffix)]
+                break
+        if stripped is None:
+            match = re.search(r"\.(?:tmp[0-9]+|sw[a-p])\Z", core)
+            if match and match.start() > 0:
+                stripped = core[:match.start()]
+        if not stripped:
+            break
+        core = stripped
+        cores.append(core)
+    for candidate in list(cores):
+        if candidate.endswith(".txt") \
+                and candidate[:-4] in _TXT_SECRET_CORES:
+            cores.append(candidate[:-4])
+    return cores
+
+
 def is_runtime_restore_path(restore_rel: str) -> bool:
     """True for archive entries restore must ignore, never write.
 
@@ -364,17 +457,20 @@ def is_runtime_restore_path(restore_rel: str) -> bool:
     # sub/webhooks.db in an old/hand-made archive are ignored
     # on restore exactly like their root spellings.
     parts = restore_rel.split("/")
-    if parts[-1] in ("rate.db", "email.db", "webhooks.db"):
+    # Audit24 platform L1: editor copies classify by core --
+    # email.db.bak / webhooks.db.old / outbox.bak/x.eml /
+    # reports.bak/report.txt are the same runtime state.
+    if any(core in ("outbox", "restored", "restore-tmp",
+                    "reports")
+           for part in parts for core in _editor_cores(part)):
         return True
-    if any(part in ("outbox", "restored", "restore-tmp",
-                    "reports") for part in parts):
-        return True
-    name = parts[-1]
     # Audit18 platform L1: sidecars of a SQLite copy under ANY
-    # name (copy.bin-wal) are runtime state, like *.db-wal.
-    return name.endswith((
-        ".lock", "-wal", "-shm", "-journal",
-    ))
+    # name (copy.bin-wal) are runtime state, like *.db-wal;
+    # an editor copy of a sidecar/lock likewise.
+    return any(
+        core in ("rate.db", "email.db", "webhooks.db")
+        or core.endswith((".lock", "-wal", "-shm", "-journal"))
+        for core in _editor_cores(parts[-1]))
 def is_secret_restore_path(restore_rel: str) -> bool:
     """True for secret/derived paths restore must never write.
 
@@ -403,74 +499,108 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # config.json.bak / key.pem~ / .env.bak classify by their
     # core name -- while notes.txt.bak and id_rsa.pub (a public
     # key) stay ordinary files.
+    # Audit24 platform L1: judge EVERY editor candidate
+    # (config.json.old/.swp, key.pem.old, id_rsa.old/.txt),
+    # not only the fully stripped core -- token.txt/seed.txt
+    # are secret as spelled, id_rsa.txt by its core, while
+    # notes.txt.bak, credentials.txt and id_rsa.pub (a
+    # public key) stay ordinary files.
     name = restore_rel.rsplit("/", 1)[-1]
-    core = name
-    while True:
-        for suffix in (".bak", ".orig", ".save", "~"):
-            if core.endswith(suffix) and len(core) > len(suffix):
-                core = core[:-len(suffix)]
-                break
-        else:
-            break
-    if core in ("config.json", "config.json.tmp", ".config.json",
-                "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
-                ".netrc", ".npmrc", "credentials.json",
-                "service-account.json", "service_account.json",
-                "private.der",
-                # Audit23 platform L1 (see DEFAULT_SECRET_EXCLUDES):
-                # same basenames both sides, editor suffixes
-                # already stripped into core above.
-                ".git-credentials", "kubeconfig", ".htpasswd",
-                "service-account-key.json",
-                "service_account_key.json",
-                "private-key.json", "private_key.json",
-                "secret.json", "secrets.json",
-                "secrets.yaml", "secrets.yml",
-                "credentials", "credentials.yaml",
-                "credentials.yml", "deploy_key", "ssh_key",
-                "cookies.txt", "session.json",
-                "id_ed25519_sk", "id_ecdsa_sk",
-                "api-keys.json", "api_keys.json",
-                "vault.yml", "vault.yaml", "token.txt",
-                "passwords.txt", "auth.json", ".pypirc",
-                "wp-config.php", "backup.sql",
-                "terraform.tfstate") \
+    cores = _editor_cores(name)
+
+    def _core_secret(core: str) -> bool:
+        return core in (
+            "config.json", "config.json.tmp", ".config.json",
+            "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+            ".netrc", ".npmrc", "credentials.json",
+            "service-account.json", "service_account.json",
+            "private.der",
+            # Audit23 platform L1 (see DEFAULT_SECRET_EXCLUDES).
+            ".git-credentials", "kubeconfig", ".htpasswd",
+            "service-account-key.json",
+            "service_account_key.json",
+            "private-key.json", "private_key.json",
+            "secret.json", "secrets.json",
+            "secrets.yaml", "secrets.yml",
+            "credentials", "credentials.yaml",
+            "credentials.yml", "deploy_key", "ssh_key",
+            "cookies.txt", "session.json",
+            "id_ed25519_sk", "id_ecdsa_sk",
+            "api-keys.json", "api_keys.json",
+            "vault.yml", "vault.yaml", "token.txt",
+            "passwords.txt", "auth.json", ".pypirc",
+            "wp-config.php", "backup.sql",
+            "terraform.tfstate",
+            # Audit24 platform L1: cloud/browser/wallet/seed/
+            # key basenames (path-shaped stores below).
+            ".vault-token", ".authinfo", "wallet.dat",
+            "seed.txt", "seed-phrase.txt",
+            "recovery-codes.txt", "recovery_codes.txt",
+            "logins.json", "key4.db", "login data",
+            "private_key", "private-key", "id_xmss",
+            "credentials.toml",
+            "application_default_credentials.json",
+            "secring.gpg", "wireguard.conf") \
             or core.startswith(".env") \
+            or (core.endswith(".env") and not core.endswith(
+                (".example.env", ".sample.env",
+                 ".template.env"))
+                and core not in ("example.env", "sample.env",
+                                 "template.env")) \
             or core.endswith((".pem", ".key", ".p12", ".pfx",
                               ".jks", ".keystore", ".ppk",
                               ".tfstate", ".tfvars",
                               ".tfvars.json", ".kdbx", ".ovpn",
-                              ".swp", ".swo")) \
+                              ".swp", ".swo",
+                              ".p8", ".keytab")) \
+            or core in ("key.der", "secret.der",
+                        "private-key.der", "private_key.der") \
             or ".tfstate." in core \
+            or re.fullmatch(r"wg[0-9a-z_-]*\.conf", core) \
             or (core.startswith("firebase-adminsdk-")
-                and core.endswith(".json")):
+                and core.endswith(".json"))
+
+    if any(_core_secret(core) for core in cores):
         return True
     parts = restore_rel.split("/")
-    if ".ssh" in parts or "backups" in parts:
+    part_cores = [_editor_cores(part) for part in parts]
+    if any(core in (".ssh", ".gnupg", "backups", "wireguard")
+           for pc in part_cores for core in pc):
         return True
-    # .aws/credentials at any depth (the .aws tree itself and
-    # .aws/config are ordinary; only the credential file is).
-    # Bare "credentials" is secret by basename now, so this is
-    # belt-and-braces for the .json spelling's parent shape.
-    if len(parts) >= 2 and parts[-2] == ".aws" \
-            and core in ("credentials", "credentials.json"):
+    # Path-shaped token stores: the parent dir is part of
+    # the shape, so the same basename elsewhere is ordinary
+    # (.aws/config, other/config, other/settings.xml,
+    # other/hosts.yml ship). Editor copies of the file or
+    # of a parent dir classify by core (.kube/config.bak,
+    # .kube.bak/config).
+    parent = part_cores[-2] if len(parts) >= 2 else []
+    grandparent = part_cores[-3] if len(parts) >= 3 else []
+
+    def _under(parents, names) -> bool:
+        return any(p in parents for p in parent) \
+            and any(c in names for c in cores)
+
+    if _under({".aws"}, {"credentials", "credentials.json"}):
         return True
-    # Audit23 platform L1 path-shaped token stores: .git/config
-    # (token-in-URL remote; other/config stays ordinary),
-    # .azure/accessTokens.json (folded spelling), and
-    # .config/gcloud/credentials.db at any depth.
-    if len(parts) >= 2 and parts[-2] == ".git" \
-            and core == "config":
+    if _under({".git", ".kube"}, {"config"}):
         return True
-    if len(parts) >= 2 and parts[-2] == ".azure" \
-            and core == "accesstokens.json":
+    if _under({".azure"}, {"accesstokens.json"}):
         return True
-    if len(parts) >= 3 and parts[-3:-1] == [".config", "gcloud"] \
-            and core == "credentials.db":
+    if _under({".m2"}, {"settings.xml"}):
         return True
-    return any(parts[i:i + 2] in (["storage", "tmp"],
-                                   ["storage", "extracts"])
-               for i in range(len(parts) - 1))
+    if _under({"gh"}, {"hosts.yml", "hosts.yaml"}):
+        return True
+    if any(p == "gcloud" for p in parent) \
+            and any(g == ".config" for g in grandparent) \
+            and any(c in ("credentials.db",
+                          "application_default_credentials.json")
+                    for c in cores):
+        return True
+    return any(
+        "storage" in part_cores[i]
+        and any(c in ("tmp", "extracts")
+                for c in part_cores[i + 1])
+        for i in range(len(parts) - 1))
 
 
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
@@ -1536,6 +1666,13 @@ def _create_backup_once(
         # skipped_unsafe_paths (Audit13 platform L2).
         if not _is_utf8_encodable(rel):
             return False
+        # Audit24 platform L1: runtime parity too, uncondi-
+        # tionally -- editor copies (email.db.bak,
+        # outbox.bak/) the fnmatch list does not enumerate
+        # are the same OTP/webhook/rate state and must not
+        # ship even with include_secrets=True.
+        if is_runtime_restore_path(rel):
+            return True
         if not include_secrets and is_secret_restore_path(rel):
             return True
         return any(fnmatch.fnmatchcase(fold_restore_path(rel),

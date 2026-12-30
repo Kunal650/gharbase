@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **378 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **380 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -571,7 +571,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 554 | QA engineer | Clean-clone v84 (UNCOUNTED) | wave88/task554-clean-clone/ | DONE-UNCOUNTED (v83, flake isolated green) | 2026-12-30 |
 | 555 | Security engineer | Audit24 Lows fix | wave88/task555-lows/ | PASS (Audit24 Lows 12/12) | 2026-12-30 |
 | 556 | QA engineer | Fuzzing round 39 (reachable only) | wave88/task556-fuzz39/ | PASS (fuzz39 reachable, 1 fixed) | 2026-12-30 |
-| 557 | Merge engineer | Merge v85 (UNCOUNTED) | wave89/task557-merge-v85/ | RUNNING | 2026-12-30 |
-| 558 | QA engineer | Clean-clone v85 (UNCOUNTED) | wave89/task558-clean-clone/ | RUNNING | 2026-12-30 |
-| 559 | Security engineer | Security audit 25 | wave89/task559-audit25/ | RUNNING | 2026-12-30 |
-| 560 | Product engineer | User milestone: users page | wave89/task560-users/ | RUNNING | 2026-12-30 |
+| 557 | Merge engineer | Merge v85 (UNCOUNTED) | wave89/task557-merge-v85/ | DONE-UNCOUNTED (canonical v85 board 378) | 2026-12-30 |
+| 558 | QA engineer | Clean-clone v85 (UNCOUNTED) | wave89/task558-clean-clone/ | DONE-UNCOUNTED (v84 39/39, 19/19) | 2026-12-30 |
+| 559 | Security engineer | Security audit 25 | wave89/task559-audit25/ | PASS (Audit25 0C/0H/6M/15L) | 2026-12-30 |
+| 560 | Product engineer | User milestone: users page | wave89/task560-users/ | PASS (users overview) | 2026-12-30 |
+| 561 | Merge engineer | Merge v86 (UNCOUNTED) | wave90/task561-merge-v86/ | RUNNING | 2026-12-30 |
+| 562 | QA engineer | Clean-clone v86 (UNCOUNTED) | wave90/task562-clean-clone/ | RUNNING | 2026-12-30 |
+| 563 | Security engineer | Audit25 Mediums fix | wave90/task563-fix/ | RUNNING | 2026-12-30 |
+| 564 | Product engineer | User milestone: tables overview | wave90/task564-tables/ | RUNNING | 2026-12-30 |

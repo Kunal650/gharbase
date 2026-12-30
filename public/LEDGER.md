@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **376 / 10,000 tasks passed (3.76%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **378 / 10,000 tasks passed (3.78%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-30 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -13,7 +13,7 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 4 | Transparency designer | Public ledger/board/decision-log/weekly-report system | wave1/task04-transparency.md | PASS | 2026-12-27 |
 | 5 | Security engineer | Threat model; auth/crypto/upload/abuse design rules | wave1/task05-security.md | PASS | 2026-12-27 |
 | 6 | Name checker | NeenvCloud conflict search + alternatives; no registration — name REJECTED \(exact-name and registered-mark conflicts in India\), renamed GharBase | wave1/task06-name.md | PASS | 2026-12-27 |
-| 7 | Money analyst | Honest earning route + $300/month math; no promises | wave1/task07-money.md | PASS | 2026-12-27 |
+| 7 | Money analyst | Honest earning route + \$300/month math; no promises | wave1/task07-money.md | PASS | 2026-12-27 |
 | 8 | Quality lead | Boss quality gates + first-100-tasks roadmap | wave1/task08-quality-roadmap.md | PASS | 2026-12-27 |
 | 9 | Ledger engineer | Transparency ledger tooling \(JSONL, hash chain, generator, scanner\) | wave2/task09-ledger-tooling/ | PASS | 2026-12-27 |
 | 10 | Core engineer | Core server skeleton + Hindi dashboard shell | wave2/task10-core-server/ | PASS | 2026-12-27 |
@@ -408,6 +408,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 548 | Product engineer | User milestone\: health page | wave86/task548-health/ | PASS | 2026-12-30 |
 | 551 | Security engineer | Audit24 Mediums fix | wave87/task551-fix/ | PASS | 2026-12-30 |
 | 552 | Product engineer | User milestone\: board perf + settings page | wave87/task552-settings/ | PASS | 2026-12-30 |
+| 555 | Security engineer | Audit24 Lows fix | wave88/task555-lows/ | PASS | 2026-12-30 |
+| 556 | QA engineer | Fuzzing round 39 \(reachable only\) | wave88/task556-fuzz39/ | PASS | 2026-12-30 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2242,8 +2244,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000787` 2026-12-30 · attempt 1 · ASSIGNED
 - `L-000788` 2026-12-30 · attempt 1 · PASS
 
+### Task 555 — standing state: PASS
+
+- `L-000789` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000790` 2026-12-30 · attempt 1 · PASS
+
+### Task 556 — standing state: PASS
+
+- `L-000791` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000792` 2026-12-30 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (788 entries, head `30d0a838c433`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (792 entries, head `7b9369d0f6de`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

@@ -156,6 +156,10 @@ Future<void> main() async {
     'https://\u212a.example.com',
     'https://fa\u00df.example.com',
     'https://m\u00fcnchen.de',
+    // Audit24 L6 parity vectors.
+    'https://bad_host.example.com',
+    'https://@example.com',
+    'https://example.com:0',
   ]) {
     checkThrows('bad base url ${badIndex++}', () => GharBaseClient(bad));
   }

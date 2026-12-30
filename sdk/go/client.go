@@ -157,7 +157,11 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 			return bad()
 		}
 		for _, label := range strings.Split(dns, ".") {
+			// Audit24 platform L6: underscore hosts refuse,
+			// like JS/Python (search-domain spellings can
+			// resolve somewhere other than typed).
 			if label == "" || len(label) > 63 ||
+				strings.Contains(label, "_") ||
 				strings.HasPrefix(label, "-") ||
 				strings.HasSuffix(label, "-") {
 				return bad()

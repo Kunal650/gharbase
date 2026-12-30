@@ -87,6 +87,10 @@ String _validateBaseUrl(String raw) {
   final schemeEnd = raw.indexOf('://');
   if (schemeEnd >= 0) {
     var authority = raw.substring(schemeEnd + 3).split('/').first;
+    // Audit24 platform L6: any '@' in the authority is
+    // userinfo, empty included (https://@host) -- Uri
+    // reports empty userInfo for it, so judge the raw form.
+    if (authority.contains('@')) throw bad();
     final userAt = authority.lastIndexOf('@');
     if (userAt >= 0) authority = authority.substring(userAt + 1);
     final String rawHost;
@@ -124,6 +128,8 @@ String _validateBaseUrl(String raw) {
         dns.split('.').any((label) =>
             label.isEmpty ||
             label.length > 63 ||
+            // Audit24 L6: underscore hosts refuse (JS/Python parity).
+            label.contains('_') ||
             label.startsWith('-') ||
             label.endsWith('-'))) {
       throw bad();

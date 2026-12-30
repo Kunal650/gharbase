@@ -190,9 +190,17 @@ USER_AGENT = "GharBase-Webhooks/1"
 
 _TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
 _FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
+# Audit24 platform L5: special-use/local suffixes refused
+# at config time too, not only by the delivery IP check:
+# home.arpa (RFC 8375), .alt (RFC 9476), .localdomain,
+# and the local-service naming suffixes .consul/.docker
+# (decided explicitly: refused, like .lan/.home).
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".lan", ".home", ".corp", ".invalid", ".test",
-                     ".example", ".onion")
+                     ".example", ".onion", ".home.arpa", ".alt",
+                     ".localdomain", ".consul", ".docker")
+_BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
+                  "docker")
 _NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)\Z", re.IGNORECASE)
 # Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
 # host like "foo.localhost\u3002" used to slip past the trailing-dot
@@ -589,6 +597,7 @@ def validate_webhook_url(url) -> ParsedUrl:
         # Audit4 L1 defence in depth: re-check on the IDNA-encoded
         # host, not only the raw spelling.
         if len(host) > 253 or host == "localhost" \
+                or host in _BLOCKED_HOSTS \
                 or host.endswith(".") \
                 or host.endswith(_BLOCKED_SUFFIXES):
             raise WebhookError(

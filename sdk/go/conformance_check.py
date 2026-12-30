@@ -143,6 +143,8 @@ for name, needle in [
     ("M2 redirect off", "http.ErrUseLastResponse"),
     ("M3 base url validator", "validateBaseURL"),
     ("Audit22 M3 IDN host refusal", "Audit22 platform M3"),
+    ("Audit24 L6 underscore host refusal",
+     'strings.Contains(label, "_")'),
     ("M3 loopback only http", "isLoopbackHost"),
     ("M4 retry clamp", "clampRetry"),
     ("M5 timeout covers body", "Timeout bounds the response"),

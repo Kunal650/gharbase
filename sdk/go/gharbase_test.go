@@ -316,6 +316,10 @@ func TestBaseURLValidationAudit4(t *testing.T) {
 		"https://\u212a.example.com",
 		"https://fa\u00df.example.com",
 		"https://m\u00fcnchen.de",
+		// Audit24 L6 parity vectors.
+		"https://bad_host.example.com",
+		"https://@example.com",
+		"https://example.com:0",
 	}
 	for _, raw := range bad {
 		if _, err := NewClient(raw); err == nil {

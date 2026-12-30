@@ -419,7 +419,11 @@ class PersistentScheduler:
                 out.append({
                     "name": r["name"], "job_name": r["job_name"],
                     "payload": payload if include_payload else None,
-                    "enabled": bool(r["enabled"]),
+                    # Audit24 platform L2: enabled=2 listed
+                    # enabled/valid yet tick() (WHERE
+                    # enabled=1) never fired it. Render
+                    # exactly what tick honours.
+                    "enabled": r["enabled"] == 1,
                     "interval_seconds": r["interval_seconds"],
                     "daily_at": r["daily_at"],
                     "next_run": r["next_run"],
@@ -439,6 +443,14 @@ class PersistentScheduler:
         job_name is NOT an error here: that schedule stays due until
         the admin re-registers it (existing policy).
         """
+        # Audit24 platform L2: enabled domain is exactly
+        # {0, 1} (int); 2/-1/text/NULL poisoned rows list
+        # invalid instead of enabled-and-valid-but-dead.
+        enabled = row["enabled"]
+        if isinstance(enabled, bool) \
+                or not isinstance(enabled, int) \
+                or enabled not in (0, 1):
+            return "enabled is not 0 or 1"
         if not isinstance(row["name"], str) or not _NAME_RE.match(row["name"]):
             return "invalid schedule name"
         if not isinstance(row["job_name"], str) or not row["job_name"]:

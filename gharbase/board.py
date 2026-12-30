@@ -2389,11 +2389,22 @@ _LEDGER_ALLOWED_FIELDS = {
     "seq", "entry_id", "prev_hash", "hash",
 }
 
-# Bidi/zero-width controls can visually spoof rendered text (audit2
-# M13); same table as tools/chain.py.
+# Audit24 platform L4 (same table as tools/chain.py): strip the wider spoof set too --
+# C0/C1 controls (incl. ANSI ESC; tab/newline/CR keep their
+# existing flattening), soft hyphen, CGJ, Arabic letter
+# mark, Hangul/Khmer/Mongolian fillers + inherent vowels,
+# bidi/zero-width controls, variation selectors (incl.
+# supplementary), tag characters, default-ignorables.
 _MD_INVISIBLE = dict.fromkeys(
-    [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C,
-     0x202D, 0x202E, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF], None)
+    [*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20),
+     *range(0x7F, 0xA0),
+     0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5,
+     *range(0x180B, 0x1810),
+     *range(0x200B, 0x2010), *range(0x202A, 0x202F),
+     *range(0x2060, 0x2065), *range(0x2066, 0x2070),
+     0x3164, *range(0xFE00, 0xFE10), 0xFEFF, 0xFFA0,
+     0xE0001, *range(0xE0020, 0xE0080),
+     *range(0xE0100, 0xE01F0)], None)
 
 
 def _md_escape(text) -> str:
@@ -2414,8 +2425,10 @@ def _md_escape(text) -> str:
     out = out.encode("utf-8", errors="replace").decode("utf-8")
     out = out.replace("&", "&amp;")
     out = out.replace("\\", "\\\\")
+    # Audit24 L4: "$" too -- $$...$$/$...$ math delimiters
+    # must render literally, never as typeset math.
     for ch in ("`", "[", "]", "<", ">", "|", "*", "_", "~", "#", "@",
-               "!", "(", ")", ":"):
+               "!", "(", ")", ":", "$"):
         out = out.replace(ch, "\\" + ch)
     # Audit13 L9: GitHub-flavoured Markdown autolinks a bare
     # www.<host> even with no scheme colon to escape. Escaping
