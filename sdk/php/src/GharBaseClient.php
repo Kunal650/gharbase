@@ -306,6 +306,23 @@ class GharBaseClient
             throw $bad();
         }
         $host = trim($parts['host'], '[]');
+        // Fuzz round 37 (Task 532): bound the DNS name (total
+        // <=253, label 1..63, no leading/trailing hyphen).
+        // IPv6 literals (colon) are not DNS names; skip them.
+        if (strpos($host, ':') === false) {
+            $dns = rtrim($host, '.');
+            if (strlen($dns) > 253) {
+                throw $bad();
+            }
+            foreach (explode('.', $dns) as $label) {
+                if ($label === '' || strlen($label) > 63
+                    || $label[0] === '-'
+                    || substr($label, -1) === '-'
+                ) {
+                    throw $bad();
+                }
+            }
+        }
         if ($scheme === 'http' && !self::isLoopbackHost($host)) {
             throw new ValidationError(
                 'http:// sirf loopback (localhost/127.x/::1) par '

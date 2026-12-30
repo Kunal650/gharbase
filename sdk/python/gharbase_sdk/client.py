@@ -195,8 +195,14 @@ def _parse_base_url(base_url):
         # refuses -- write the xn-- form (or the plain
         # ASCII domain, if that is really the one meant).
         # Legit IDN labels still encode to xn--.
+        # Audit22 platform L2: nameprep-ignored chars
+        # (soft hyphen U+00AD, CGJ U+034F, U+1806,
+        # U+200B, U+2060, U+FEFF) drop out of a label
+        # that still encodes to xn--, silently sending
+        # credentials to the collapsed domain; refuse
+        # them with the deviation set.
         if any(ch in host
-               for ch in "\u00df\u03c2\u200c\u200d"):
+               for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
             raise bad("host ke is akshar ka punycode (xn--) "
                       "roop likho; ye spelling dusre domain "
                       "par ja sakti hai")
@@ -220,6 +226,18 @@ def _parse_base_url(base_url):
             host += "."
     if parsed.path.strip("/"):
         raise bad("path nahi chalega")
+    # Fuzz round 37 (Task 532): a 50k-char host was accepted
+    # whole over https and echoed twice into the plain-http
+    # refusal (100k error). DNS names are bounded: total
+    # <=253, each label 1..63, no leading/trailing hyphen.
+    # IPv6 literals (colon) are not DNS names; skip them.
+    if ":" not in host:
+        dns = host.removesuffix(".")
+        if len(dns) > 253 or any(
+                not label or len(label) > 63
+                or label.startswith("-") or label.endswith("-")
+                for label in dns.split(".")):
+            raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(
             f"base_url http://{host} loopback nahi hai — password/"

@@ -11,7 +11,14 @@ distinctions stay exact there, so "किला" still does not match "क़ि
 - **Nukta-aware optional fold**: क़िला / किला / क़िला (precomposed) all
   fold to one form, so any spelling finds any spelling. The fold also
   unifies chandrabindu/anusvara (गाँव = गांव), Devanagari digits
-  (१०० = 100), zero-width joiners, and Latin case.
+  (१०० = 100), zero-width joiners, and Latin case. Audit22 data-L5
+  added: Latin diacritics (café = cafe, combining marks after a
+  Latin base only -- Devanagari marks are never stripped), ॐ = ओम,
+  and Arabic-Indic / Eastern Arabic-Indic digits (١٠٠ = ۱۰۰ = 100).
+  Limit: folded shadow/FTS rows written before this fold keep the
+  old folded form until the row is rewritten or the shadow is
+  rebuilt, so café/ॐ/١٠٠ in old searchable columns may miss until
+  then; exact ``contains`` is untouched either way.
 - **Hinglish transliteration lite**: common words typed in Roman
   (kitab, dukaan, mohalla, grahak) match the Devanagari form and
   vice versa. This is a fixed dictionary of common words, NOT a
@@ -67,6 +74,12 @@ _NUKTA = "़"          # U+093C combining nukta
 _CHANDRABINDU = "ँ"   # U+0901
 _ANUSVARA = "ं"       # U+0902
 _DEVANAGARI_DIGITS = {0x0966 + i: str(i) for i in range(10)}
+# Audit22 data-L5: Arabic-Indic (U+0660..) and Eastern
+# Arabic-Indic (U+06F0..) digits fold like Devanagari digits.
+_ARABIC_INDIC_DIGITS = {0x0660 + i: str(i) for i in range(10)}
+_EASTERN_ARABIC_INDIC_DIGITS = {0x06F0 + i: str(i)
+                                for i in range(10)}
+_OM = 0x0950  # ॐ -> ओम
 _ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
 
 # Task 255: the same per-character fold as a str.translate table.
@@ -78,18 +91,66 @@ _ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
 # tests/test_search_hi_budget_task255.py.
 _FOLD_TABLE = dict(_NUKTA_PRECOMPOSED)
 _FOLD_TABLE.update(_DEVANAGARI_DIGITS)
+_FOLD_TABLE.update(_ARABIC_INDIC_DIGITS)
+_FOLD_TABLE.update(_EASTERN_ARABIC_INDIC_DIGITS)
+_FOLD_TABLE[_OM] = "ओम"
 _FOLD_TABLE[ord(_NUKTA)] = None
 _FOLD_TABLE[ord(_CHANDRABINDU)] = _ANUSVARA
 for _zw in _ZERO_WIDTH:
     _FOLD_TABLE[ord(_zw)] = None
 
 
+# Audit22 data-L5: Latin diacritic stripping. Only combining
+# marks in the Latin diacritical ranges, and only when the base
+# character before them is Latin -- a Devanagari base (or any
+# other script) keeps its marks, so nukta/matra handling above
+# is never undone here. Precomposed Latin letters (é) reach the
+# mark through NFD; the result is re-NFC'd so Devanagari in the
+# same string recomposes exactly as before.
+_LATIN_MARK_RANGES = ((0x0300, 0x036F), (0x1AB0, 0x1AFF),
+                      (0x1DC0, 0x1DFF), (0x20D0, 0x20FF),
+                      (0xFE20, 0xFE2F))
+_LATIN_BASE_RANGES = ((0x0041, 0x005A), (0x0061, 0x007A),
+                      (0x00C0, 0x024F), (0x1E00, 0x1EFF),
+                      (0x2C60, 0x2C7F), (0xA720, 0xA7FF),
+                      (0xAB30, 0xAB6F))
+# Fast-path trigger: text with no Latin-extended letter and no
+# Latin combining mark cannot change, so Devanagari/ASCII text
+# (the hot shadow/scan path) never pays for NFD + the loop.
+_LATIN_DIACRITIC_RE = re.compile(
+    "[\u00c0-\u024f\u0300-\u036f\u1ab0-\u1aff"
+    "\u1dc0-\u1dff\u1e00-\u1eff\u20d0-\u20ff"
+    "\u2c60-\u2c7f\ua720-\ua7ff\uab30-\uab6f"
+    "\ufe20-\ufe2f]")
+
+
+def _in_ranges(codepoint, ranges):
+    return any(lo <= codepoint <= hi for lo, hi in ranges)
+
+
+def _strip_latin_diacritics(text):
+    if not _LATIN_DIACRITIC_RE.search(text):
+        return text
+    out = []
+    base_is_latin = False
+    for ch in unicodedata.normalize("NFD", text):
+        cp = ord(ch)
+        if base_is_latin and _in_ranges(cp, _LATIN_MARK_RANGES):
+            continue
+        out.append(ch)
+        if not unicodedata.combining(ch):
+            base_is_latin = _in_ranges(cp, _LATIN_BASE_RANGES)
+    return unicodedata.normalize("NFC", "".join(out))
+
+
 def fold_text(value):
     """Fold text for forgiving comparison. None stays None (SQL NULL).
 
     Nukta removed (क़ -> क, precomposed क़ -> क), chandrabindu ->
-    anusvara, Devanagari digits -> ASCII, zero-width characters
-    dropped, Latin lower-cased. Matras are NOT folded: कि != की,
+    anusvara, Devanagari/Arabic-Indic digits -> ASCII, ॐ -> ओम,
+    Latin diacritics stripped (café -> cafe), zero-width
+    characters dropped, Latin lower-cased. Matras are NOT
+    folded: कि != की,
     and किला vs क़िला only meet because the nukta is dropped here --
     exact search never calls this.
     """
@@ -120,7 +181,8 @@ def fold_text(value):
     text = unicodedata.normalize(
         "NFC", str(value).encode("utf-8", errors="ignore")
         .decode("utf-8"))
-    return text.translate(_FOLD_TABLE).lower()
+    return _strip_latin_diacritics(
+        text.translate(_FOLD_TABLE).lower())
 
 
 # Hand-written common-word groups: Devanagari + Hinglish + the English

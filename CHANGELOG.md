@@ -22,6 +22,80 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 82 — Fuzzing round 37 (Task 532, 2026-12-30)
+
+### Security
+- Reachable-surface fuzz (SDK base_url, admin schedule settings,
+  admin user create, member row-id, admin audit query, raw HTTP
+  headers). Two finding classes fixed: (1) every SDK accepted a
+  50k-char base_url host whole over https and Python/JS/Ruby
+  echoed it twice into the plain-http refusal (100k error) --
+  DNS names are now bounded (total <=253, label 1..63, no
+  leading/trailing hyphen; IPv6 literals exempt) in all six
+  SDKs; (2) backup/report schedule settings silently ignored
+  unknown keys, so a typo ("time" for "daily_at") saved at the
+  default time -- unknown keys now refuse typed, never echoed.
+  Other surfaces held. Registry 218 -> 224 targets.
+## Wave 82 — Audit22 auth Low fix (Task 531 auth slice, 2026-12-30)
+
+### Fixed
+- Audit22 auth L1: onboarding step 2 ("first row") ticked on table
+  existence alone, so an empty starter pack plus any backup showed
+  all three steps done with zero rows. Step 2 is now judged by a
+  bounded `rows?limit=1` probe over the tables the user may already
+  see (first 20, stops at the first row, a refused/failed probe
+  counts as not done); no new server surface and no string change
+  — the label now matches what is measured.
+## Wave 82 — Audit22 Lows, data slice (Task 531, 2026-12-30)
+
+### Fixed
+- Audit22 data-L1: CSV import scanned logical records before
+  materialising cells, so a wide data row (or a wide header
+  behind a leading blank row) is refused/skipped from the
+  delimiter count past 64 columns instead of building millions
+  of cells; quoted commas/newlines and empty/shape accounting
+  unchanged (wide-row message now says "more than 64").
+- Audit22 data-L2: CSV export `formula_safe_cell` no longer
+  joins every cell character by character; clean cells take a
+  regex fast path, surrogate-poisoned cells are still cleaned
+  to U+FFFD, formula-safety unchanged.
+- Audit22 data-L3: starter-pack name collision now describes
+  the pre-existing table and warns (hi/hinglish/en) when its
+  schema or permissions differ from the pack — esp. non-admin
+  read/write — instead of plain "already exists, skipped";
+  nothing is widened or overwritten.
+- Audit22 data-L4: a delete that would nullify more than
+  10,000 linked rows in total (set_null + force-nullified) is
+  refused before any mutation with a typed message (no table/
+  exact-count leak to non-admins; force preview mirrors the
+  budget); restrict behaviour unchanged.
+- Audit22 data-L5: `search_hi` fold now equates café/cafe
+  (Latin diacritics only; Devanagari marks untouched), ॐ/ओम,
+  and Arabic-Indic/Eastern Arabic-Indic digits with ASCII.
+  Old folded shadow rows keep the old form until rewritten or
+  rebuilt; exact `contains` untouched.
+## Wave 82 — Audit22 platform Lows L1–L5 (Task 531, 2026-12-30)
+
+### Security
+- L1: scanner sniffs UTF-16/32 (BOM or NUL lanes) and scans
+  the real decoding plus the lossy UTF-8 reading (NUL-stripped
+  fallback when the sniff is inconclusive), so assignment/PII
+  shapes in wide-encoded files block like UTF-8.
+- L2: nameprep-ignored characters (soft hyphen, CGJ, U+1806,
+  U+200B, U+2060, U+FEFF) refuse in webhook, proxy-allowlist
+  and Python-SDK hosts alongside the IDNA deviation set;
+  legit IDN (münchen) unchanged.
+- L3: encrypted-backup password is NFC-normalised before
+  scrypt; decrypt falls back to the exact raw spelling so
+  pre-fix `.gbenc` files made with a non-NFC password open.
+- L4: pilot `prepare_pilot` (and same-shape `load_demo` /
+  doctor data-dir check) refuses a symlinked data dir
+  instead of chmodding/filling its target.
+- L5: proxy allowlist refuses numeric-IP spellings
+  (`2130706433`, `127.1`, `0x7f000001`, `0177.0.0.1`);
+  canonical dotted-quad/IPv6 literals stay allowed.
+- Tests: `tests/test_audit22_platform_lows_task531.py`
+  (18 tests). Audit22 Mediums were fixed in Wave 81 Task 527; Audit22 is now fully fixed canonical.
 ## Wave 81 — Reports dashboard milestone (Task 528, 2026-12-30)
 
 Dashboard-only user milestone (non-audit/non-fuzz per Padding
@@ -44,7 +118,6 @@ aggregates-only reports payload.
   search by date + cadence filter with a showing count, and
   empty-state steps when no report exists yet. Trilingual
   (hi/hinglish/en), textContent-only.
-
 ## Wave 81 — Audit22 Mediums fix (Task 527, 2026-12-30)
 
 ### Security
@@ -63,7 +136,7 @@ aggregates-only reports payload.
   linear on unterminated comments; JS/Go/Dart/Ruby/PHP SDKs refuse
   IDN/deviation hosts typed (ASCII and xn-- still work).
 
-Audit22 Lows 11 remain open. Gate BLOCKED 17/24.
+Audit22 Lows 11 fixed in Wave 82 Task 531. Gate BLOCKED 17/24.
 
 ## Wave 80 — Export/import wizard milestone (Task 524, 2026-12-30)
 

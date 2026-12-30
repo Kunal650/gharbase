@@ -175,6 +175,16 @@ def check_data_dir(data_dir: str | Path, create: bool = False) -> Check:
             f"Data folder {_bounded(data_dir)} sahi nahi hai",
             "Apne home folder ke andar ki jagah chuno, jaise "
             "--data ~/gharbase-data, aur doctor dobara chalao.")
+    # Audit22 platform L4 (same shape as start_pilot): a
+    # symlinked data dir is a FAIL, never probed/chmodded
+    # through the link. Parent components may be links.
+    if path.is_symlink():
+        return Check(
+            "data_dir", "FAIL",
+            f"{_bounded(path)} ek link (symlink) hai, asli folder nahi",
+            "Data ke liye asli folder ka rasta do, jaise "
+            "--data ./gharbase-data. Link ke peeche wala folder "
+            "nahi chhua jayega.")
     if path.exists() and not path.is_dir():
         return Check(
             "data_dir", "FAIL", f"{_bounded(path)} ek file hai, folder nahi",

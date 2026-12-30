@@ -212,7 +212,11 @@ def _validate_smtp_host(host: str) -> str:
     # encode to punycode (xn--) refuses -- the operator
     # writes the xn-- form. Legit IDN labels still encode
     # to xn-- (what TLS hostname verification expects).
-    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d"):
+    # Audit22 platform L2 (same shape): nameprep-ignored
+    # chars (soft hyphen, CGJ, U+1806, U+200B, U+2060,
+    # U+FEFF) drop out of a label that still encodes to
+    # xn--, silently sending mail to the collapsed domain.
+    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
         raise EmailConfigError(
             "SMTP host ke is akshar ka punycode (xn--) roop "
             "likho; ye spelling dusre domain par ja sakti "

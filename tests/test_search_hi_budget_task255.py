@@ -159,7 +159,12 @@ class FoldOncePerRow(unittest.TestCase):
 
 
 def _reference_fold(value):
-    """The pre-Task-255 Python-loop fold, kept as the oracle."""
+    """The pre-Task-255 Python-loop fold, kept as the oracle.
+
+    Audit22 data-L5 (Task 531) extended the fold (Latin
+    diacritics, ॐ -> ओम, Arabic-Indic digits); the oracle
+    carries the same extensions so equivalence still pins the
+    translate-table implementation against a loop."""
     if value is None:
         return None
     nukta_pre = {0x0958: "क", 0x0959: "ख", 0x095A: "ग", 0x095B: "ज",
@@ -175,9 +180,25 @@ def _reference_fold(value):
             out.append("ं")
         elif 0x0966 <= code <= 0x096F:
             out.append(str(code - 0x0966))
+        elif 0x0660 <= code <= 0x0669:
+            out.append(str(code - 0x0660))
+        elif 0x06F0 <= code <= 0x06F9:
+            out.append(str(code - 0x06F0))
+        elif code == 0x0950:
+            out.append("ओम")
         else:
             out.append(ch)
-    return "".join(out).lower()
+    lowered = "".join(out).lower()
+    kept = []
+    latin_base = False
+    for ch in unicodedata.normalize("NFD", lowered):
+        code = ord(ch)
+        if latin_base and 0x0300 <= code <= 0x036F:
+            continue
+        kept.append(ch)
+        if not unicodedata.combining(ch):
+            latin_base = code < 0x0250 and ch.isalpha()
+    return unicodedata.normalize("NFC", "".join(kept))
 
 
 class FoldEquivalence(unittest.TestCase):

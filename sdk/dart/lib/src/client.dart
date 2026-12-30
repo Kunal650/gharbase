@@ -113,6 +113,22 @@ String _validateBaseUrl(String raw) {
   if (parsed.hasPort && (parsed.port < 1 || parsed.port > 65535)) {
     throw bad();
   }
+  // Fuzz round 37 (Task 532): bound the DNS name (total
+  // <=253, label 1..63, no leading/trailing hyphen).
+  // IPv6 literals (colon) are not DNS names; skip them.
+  if (!parsed.host.contains(':')) {
+    final dns = parsed.host.endsWith('.')
+        ? parsed.host.substring(0, parsed.host.length - 1)
+        : parsed.host;
+    if (dns.length > 253 ||
+        dns.split('.').any((label) =>
+            label.isEmpty ||
+            label.length > 63 ||
+            label.startsWith('-') ||
+            label.endsWith('-'))) {
+      throw bad();
+    }
+  }
   if (parsed.scheme == 'http' && !_isLoopbackHost(parsed.host)) {
     throw ValidationError(
         'http:// sirf loopback (localhost/127.x/::1) par chalega; '

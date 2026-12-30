@@ -119,6 +119,16 @@ def _normalise_hostname(name: str) -> str | None:
         return str(ipaddress.ip_address(name))
     except ValueError:
         pass
+    # Audit22 platform L5: numeric-IP spellings ip_address()
+    # rejects (2130706433, 127.1, 0x7f000001, 0177.0.0.1)
+    # passed the label check and could be allowlisted /
+    # matched as if they were names, while resolvers read
+    # them as 127.0.0.1. Refuse all-numeric/hex label hosts,
+    # mirroring webhooks; a canonical dotted-quad / IPv6
+    # literal already returned above and stays allowed.
+    if all(re.fullmatch(r"0x[0-9a-f]+|[0-9]+", label)
+           for label in name.split(".")):
+        return None
     # Audit20 platform M2: Python's built-in "idna" codec is
     # IDNA2003 with transitional mapping -- it rewrites the
     # deviation characters (sharp s to "ss", final sigma to
@@ -132,7 +142,12 @@ def _normalise_hostname(name: str) -> str | None:
     # the operator writes the xn-- form (or the plain ASCII
     # domain, if that is really the one meant). Legit IDN
     # labels (umlauts, Devanagari, CJK) still encode to xn--.
-    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d"):
+    # Audit22 platform L2: nameprep-ignored chars (soft
+    # hyphen U+00AD, CGJ U+034F, U+1806, U+200B, U+2060,
+    # U+FEFF) drop out of a label that still encodes to
+    # xn--, silently matching the collapsed domain;
+    # refuse them with the deviation set.
+    if any(ch in name for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
         return None
     ascii_labels = []
     for label in name.split("."):

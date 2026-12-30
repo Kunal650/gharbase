@@ -32,7 +32,8 @@ round 32 Wave 71 Task 488;
 round 33 Wave 72 Task 492;
 round 34 Wave 73 Task 496;
 round 35 Wave 76 Task 508;
-round 36 Wave 79 Task 520)
+round 36 Wave 79 Task 520;
+round 37 Wave 82 Task 532)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -926,6 +927,12 @@ SEEDS: dict[str, list[bytes]] = {
     "permission_rule_shapes": [b"ok", b"huge", b"absurd", b""],
     "csv_mapping_shapes": [b"ok", b"huge", b"absurd", b""],
     "filter_list_shapes": [b"ok", b"huge", b"absurd", b""],
+    "sdk_base_url_shapes": [b"ok", b"huge-host", b"absurd", b""],
+    "schedule_settings_shapes": [b"ok", b"unknown-key", b"absurd", b""],
+    "user_create_shapes": [b"ok", b"huge", b"absurd", b""],
+    "row_id_shapes": [b"ok", b"huge", b"absurd", b""],
+    "audit_query_shapes": [b"ok", b"huge", b"absurd", b""],
+    "http_header_shapes": [b"ok", b"huge-cookie", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9307,6 +9314,275 @@ def _target_filter_list_shapes(data: bytes) -> str:
         api.close()
 
 
+# ----------------------------------------------------------------------
+# Round 37 (Wave 82, Task 532): reachable-surface only (Padding
+# Audit 5 cap) -- plain shapes a real client/admin can send: SDK
+# base_url, admin backup/report schedule settings, admin user
+# create, member row-id reads/writes, admin audit query, raw HTTP
+# header shapes against the live app.
+# ----------------------------------------------------------------------
+
+def _target_sdk_base_url_shapes(data: bytes) -> str:
+    import sys as _sys
+    _sys.path.insert(0, str(REPO / "sdk" / "python"))
+    from gharbase_sdk import GharBaseClient, ValidationError
+    legit = GharBaseClient("https://example.com")
+    if legit.base_url != "https://example.com":
+        raise Crash("legit SDK base_url broken")
+    huge = "x" * 50000
+    bad = [
+        "https://" + huge + ".example.com",
+        "http://" + huge + ".example.com",
+        "https://" + "x" * 100 + ".example.com",
+        "https://" + ".".join(["a" * 10] * 100) + ".com",
+        "https://a..example.com",
+        "https://-bad.example.com",
+        "https://bad-.example.com",
+        123,
+        "",
+    ]
+    url = _pick(data, bad, 0)
+    try:
+        GharBaseClient(url)
+    except ValidationError as exc:
+        _bounded_error(exc)
+    else:
+        raise Crash("absurd SDK base_url accepted")
+    return "sdk-base-url-ok"
+
+
+_SCHEDULE_APP = None
+
+
+def _schedule_app():
+    global _SCHEDULE_APP
+    if _SCHEDULE_APP is None:
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        tmp = tempfile.TemporaryDirectory(
+            prefix="gharbase-fuzz-schedule-")
+        app = GharBaseApp(
+            Path(tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(
+                scrypt_n=2 ** 12, allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        _SCHEDULE_APP = (tmp, app)
+    return _SCHEDULE_APP[1]
+
+
+def _target_schedule_settings_shapes(data: bytes) -> str:
+    from gharbase.app import ApiError
+    app = _schedule_app()
+    status = app.set_backup_schedule(
+        {"enabled": True, "daily_at": "02:30", "retention": 7})
+    if status["daily_at"] != "02:30":
+        raise Crash("legit backup schedule broken")
+    status = app.set_report_schedule(
+        {"enabled": True, "daily_at": "08:00", "retention": 30})
+    if status["daily_at"] != "08:00":
+        raise Crash("legit report schedule broken")
+    huge = "x" * 50000
+    bad = [
+        ("backup", {"enabled": True, "time": "03:00"}),
+        ("backup", {"enabled": True, huge: 1}),
+        ("backup", {"enabled": True,
+                    **{f"k{i}": i for i in range(1000)}}),
+        ("report", {"enabled": True, "time": "09:00"}),
+        ("report", {"enabled": True, huge: 1}),
+        ("report", {"enabled": True, "daily_at": huge}),
+        ("backup", {"enabled": True, "retention": 10 ** 18}),
+        ("report", ["not-a-dict"]),
+    ]
+    which, settings = _pick(data, bad, 0)
+    fn = (app.set_backup_schedule if which == "backup"
+          else app.set_report_schedule)
+    try:
+        fn(settings)
+    except ApiError as exc:
+        _bounded_error(exc)
+    else:
+        raise Crash("absurd schedule settings accepted")
+    return "schedule-settings-ok"
+
+
+def _target_user_create_shapes(data: bytes) -> str:
+    from gharbase.auth import AuthConfig, AuthError, AuthService
+    service = AuthService(
+        ":memory:",
+        config=AuthConfig(scrypt_n=2 ** 12,
+                          allow_test_scrypt_params=True))
+    try:
+        created = service.create_user(
+            "pehla@example.com", "MeriKitab#2026x")
+        if not created["id"]:
+            raise Crash("legit user create broken")
+        huge = "x" * 50000
+        bad = [
+            (huge + "@example.com", "MeriKitab#2026x", "user"),
+            ("a@example.com", "MeriKitab#2026x", huge),
+            (123, "MeriKitab#2026x", "user"),
+            ("a@example.com", huge, "user"),
+            ("a@example.com", "short", "user"),
+            ("not-an-email", "MeriKitab#2026x", "user"),
+        ]
+        email, password, role = _pick(data, bad, 0)
+        try:
+            service.create_user(email, password, role=role)
+        except AuthError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd user create accepted")
+        return "user-create-ok"
+    finally:
+        service.close()
+
+
+def _target_row_id_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    member = Actor(7, "member")
+    try:
+        api.create_table(
+            "notes", [{"name": "title", "type": "text"}], admin)
+        api.set_permissions("notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        row = api.insert("notes", {"title": "kitab"}, member)
+        if api.get("notes", row["id"], member)["title"] != "kitab":
+            raise Crash("legit row get broken")
+        huge = "x" * 50000
+        bad_ids = [huge, 1.5, True, 0, -1, 10 ** 30, None, [1],
+                   {"id": 1}]
+        row_id = _pick(data, bad_ids, 0)
+        for fn in (lambda: api.get("notes", row_id, member),
+                   lambda: api.update("notes", row_id,
+                                      {"title": "x"}, member),
+                   lambda: api.delete("notes", row_id, member)):
+            try:
+                fn()
+            except ValidationError as exc:
+                _bounded_error(exc)
+            else:
+                raise Crash("absurd row id accepted")
+        return "row-id-ok"
+    finally:
+        api.close()
+
+
+def _target_audit_query_shapes(data: bytes) -> str:
+    from gharbase.audit_log import AuditLog
+    log = AuditLog(":memory:")
+    try:
+        log.append(actor="admin", action="login",
+                   result="success", target="x")
+        result = log.query(caller_role="admin", limit=10)
+        if result["total"] != 1:
+            raise Crash("legit audit query broken")
+        huge = "x" * 50000
+        bad = [
+            {"caller_role": huge},
+            {"caller_role": "admin", "actor": huge},
+            {"caller_role": "admin", "target_contains": huge},
+            {"caller_role": "admin", "offset": 10 ** 18},
+            {"caller_role": "admin", "since": huge},
+            {"caller_role": "admin", "order": huge},
+            {"caller_role": "admin", "limit": "10"},
+        ]
+        kw = _pick(data, bad, 0)
+        try:
+            log.query(**kw)
+        except (ValueError, PermissionError) as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd audit query accepted")
+        return "audit-query-ok"
+    finally:
+        log.close()
+
+
+class _HttpHeaderTarget:
+    """Real app on loopback; fuzz raw HTTP header shapes."""
+
+    def __init__(self):
+        from gharbase.app import GharBaseApp
+        from gharbase.auth import AuthConfig
+        self.tmp = tempfile.TemporaryDirectory(
+            prefix="gharbase-fuzz-headers-")
+        self.app = GharBaseApp(
+            Path(self.tmp.name) / "data", host="127.0.0.1", port=0,
+            auth_config=AuthConfig(
+                scrypt_n=2 ** 12, allow_test_scrypt_params=True),
+            heartbeat_seconds=0.3)
+        self.app.start()
+        self._raw(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                  b"Connection: close\r\n\r\n")
+
+    def close(self):
+        try:
+            self.app.stop()
+            self.app.close()
+        finally:
+            self.tmp.cleanup()
+
+    def _raw(self, payload):
+        import socket as _socket
+        sock = _socket.create_connection(
+            (self.app.host, self.app.port), timeout=10)
+        try:
+            sock.sendall(payload)
+            sock.settimeout(10)
+            data = b""
+            while len(data) < 200000:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+                if b"\r\n\r\n" in data and len(data) > 200:
+                    break
+            return data
+        finally:
+            sock.close()
+
+    def __call__(self, data: bytes) -> str:
+        shapes = [
+            b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Cookie: a=" + b"x" * 200000
+            + b"\r\nConnection: close\r\n\r\n",
+            b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            + b"".join(b"X-H%d: v\r\n" % i for i in range(5000))
+            + b"Connection: close\r\n\r\n",
+            b"GET /api/v1/tables HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Authorization: Bearer " + b"x" * 200000
+            + b"\r\nConnection: close\r\n\r\n",
+            b"POST /api/v1/login HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 999999999\r\n"
+            b"Connection: close\r\n\r\n{}",
+            b"POST /api/v1/login HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 2\r\nContent-Length: 100\r\n"
+            b"Connection: close\r\n\r\n{}",
+            b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Connection: close\r\n\r\n",
+        ]
+        payload = _pick(data, shapes, 0)
+        try:
+            response = self._raw(payload)
+        except OSError as exc:
+            raise Crash(
+                f"connection died: {type(exc).__name__}") from exc
+        status_line = response.split(b"\r\n", 1)[0]
+        parts = status_line.split(b" ")
+        if len(parts) < 2 or not parts[1].isdigit():
+            raise Crash(f"bad status line: {status_line[:80]!r}")
+        status = int(parts[1])
+        if status >= 500:
+            raise Crash(f"HTTP {status} on header shape")
+        if len(response) > 200000:
+            raise Crash("unbounded response to header shape")
+        return f"http-header-{status}"
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -10084,6 +10360,22 @@ def _build_targets(names):
         targets["csv_mapping_shapes"] = (_target_csv_mapping_shapes, ())
     if "filter_list_shapes" in names:
         targets["filter_list_shapes"] = (_target_filter_list_shapes, ())
+    if "sdk_base_url_shapes" in names:
+        targets["sdk_base_url_shapes"] = (
+            _target_sdk_base_url_shapes, ())
+    if "schedule_settings_shapes" in names:
+        targets["schedule_settings_shapes"] = (
+            _target_schedule_settings_shapes, ())
+    if "user_create_shapes" in names:
+        targets["user_create_shapes"] = (_target_user_create_shapes, ())
+    if "row_id_shapes" in names:
+        targets["row_id_shapes"] = (_target_row_id_shapes, ())
+    if "audit_query_shapes" in names:
+        targets["audit_query_shapes"] = (_target_audit_query_shapes, ())
+    if "http_header_shapes" in names:
+        header_target = _HttpHeaderTarget()
+        closers.append(header_target.close)
+        targets["http_header_shapes"] = (header_target, ())
     return targets, closers
 
 

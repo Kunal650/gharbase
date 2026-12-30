@@ -1039,6 +1039,20 @@ module GharBase
       unless uri.path.nil? || uri.path.empty? || uri.path == "/"
         raise bad.call("path nahi chalega")
       end
+      # Fuzz round 37 (Task 532): bound the DNS name (total
+      # <=253, label 1..63, no leading/trailing hyphen) so a
+      # huge host is refused instead of echoed whole into
+      # the plain-http refusal. IPv6 literals skip this.
+      unless host.include?(":")
+        dns = host.sub(/\.\z/, "")
+        if dns.length > 253 ||
+           dns.split(".").any? { |label|
+             label.empty? || label.length > 63 ||
+               label.start_with?("-") || label.end_with?("-")
+           }
+          raise bad.call("host sahi nahi hai")
+        end
+      end
 
       port = begin
         uri.port

@@ -148,6 +148,22 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 		}
 	}
 	host = parsed.Hostname()
+	// Fuzz round 37 (Task 532): bound the DNS name (total
+	// <=253, label 1..63, no leading/trailing hyphen).
+	// IPv6 literals (colon) are not DNS names; skip them.
+	if !strings.Contains(host, ":") {
+		dns := strings.TrimSuffix(host, ".")
+		if len(dns) > 253 {
+			return bad()
+		}
+		for _, label := range strings.Split(dns, ".") {
+			if label == "" || len(label) > 63 ||
+				strings.HasPrefix(label, "-") ||
+				strings.HasSuffix(label, "-") {
+				return bad()
+			}
+		}
+	}
 	if scheme == "http" && !isLoopbackHost(host) {
 		return "", "", "", validationErrorf(
 			"http:// sirf loopback (localhost/127.x/::1) par chalega; " +

@@ -385,6 +385,20 @@ SCAN_ROW_BYTES = 64
 # force nullify and the effects summary still happen; only the
 # children's updated_at stays stale, documented in delete()).
 MAX_UPDATED_AT_TOUCH_CHILDREN = 1000
+# Audit22 data-L4: the touch budget above never capped the FK
+# SET NULL / force-nullify update itself -- deleting a parent
+# with 50,000 set_null children held the writer lock ~0.42 s,
+# extrapolating to ~4 s at the 500,000-row table cap, with
+# every other writer queued behind one member act. A delete
+# whose total children-to-nullify (set_null + force-nullified,
+# across all referencing columns) exceeds this budget is now
+# refused before any mutation, inside the same transaction
+# that counted them. 10,000 is 2% of the table-row cap and
+# ~0.08 s at the probed rate -- a legit dukaan parent delete
+# stays one act, an unbounded lock hold does not. The way
+# through is honest and documented in the refusal: remove or
+# reassign some linked rows first (in batches), then delete.
+MAX_DELETE_CHILDREN = 10_000
 # Audit6 L4: one documented datetime shape set, same whitelist CSV
 # import uses (Audit3 L3): ISO calendar date, optional T/space time,
 # optional fractional seconds and Z/+HH:MM offset. Week dates and
@@ -3223,9 +3237,19 @@ class TableAPI:
             required = {e["table"]: e["required_restrict"]
                         for e in breakdown if e["required_restrict"]}
             nullified = sum(e["nullable_restrict"] for e in breakdown)
+            # Audit22 data-L4: preview mirrors the delete child
+            # budget, so can_force never promises a force-delete
+            # the budget would refuse.
+            children_to_nullify = nullified + sum(
+                e["set_null"] for e in breakdown)
+            over_child_budget = \
+                children_to_nullify > MAX_DELETE_CHILDREN
             return {
                 "table": name, "id": rid, "force": True,
-                "can_force": not required,
+                "can_force": not required and not over_child_budget,
+                "children_to_nullify": children_to_nullify,
+                "delete_child_budget": MAX_DELETE_CHILDREN,
+                "over_child_budget": over_child_budget,
                 "references_nullified": nullified,
                 "tables": sorted(e["table"] for e in breakdown
                                  if e["nullable_restrict"]),
@@ -3283,6 +3307,17 @@ class TableAPI:
         nullified or cascade-deleted silently -- force refuses with
         per-table counts (admin-only detail) so the admin can
         reassign or delete those child rows explicitly first.
+
+        Audit22 data-L4: a delete that would nullify more than
+        MAX_DELETE_CHILDREN children in total (set_null plus
+        force-nullified) is refused with ConflictError before
+        any mutation -- the FK update itself, not just the
+        updated_at touch, held the writer lock unboundedly.
+        The refusal names no referencing table and, for
+        non-admins, no exact count (children may be other
+        owners' rows in tables the deleter cannot read); it
+        states the budget and the way through. Restrict
+        behaviour is unchanged and still refused first.
         """
         # Audit17 data-L13: effects_out is appended to only
         # after the delete commits, so a non-list crashed raw
@@ -3410,6 +3445,28 @@ class TableAPI:
                             ref_table, ref_col.name, rid, actor, total),
                         "sample": [(k["id"], k["owner_id"])
                                    for k in kids]})
+            # Audit22 data-L4: count before mutating, inside the
+            # write transaction. Only an actor who could delete
+            # this row learns the budget refusal -- a non-owner
+            # still gets NotFound, exactly as a childless
+            # non-owner delete does, so the refusal is not an
+            # existence/count oracle for other owners' rows.
+            total_children = sum(g["count"] for g in force_groups) \
+                + sum(g["count"] for g in set_null_groups)
+            if total_children > MAX_DELETE_CHILDREN:
+                own = self._conn.execute(
+                    f"SELECT 1 FROM {_quote(name)} "
+                    f"WHERE \"id\" = ? AND {where}",
+                    [rid] + params).fetchone()
+                if not own:
+                    raise NotFound("row not found")
+                detail = (f" ({total_children} linked rows)"
+                          if actor.is_admin else "")
+                raise ConflictError(
+                    "row has too many linked rows to delete at "
+                    f"once (limit {MAX_DELETE_CHILDREN:,}){detail}; "
+                    "remove or reassign some linked rows first, "
+                    "then delete")
             doomed = self._conn.execute(
                 f"SELECT * FROM {_quote(name)} "
                 f'WHERE "id" = ? AND {where}', [rid] + params).fetchone()

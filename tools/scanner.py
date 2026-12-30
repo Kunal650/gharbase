@@ -85,6 +85,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import hashlib
 import html
 import math
@@ -1483,6 +1484,43 @@ def _exemptions_allowed_for_path(path: str) -> bool:
 _MAX_SCAN_FILE_BYTES = 16 * 1024 * 1024
 
 
+def _wide_encoding(raw: bytes) -> str | None:
+    """Audit22 platform L1: sniff UTF-16/32 (BOM or NUL lanes).
+
+    A UTF-16/32 file decoded as lossy UTF-8 puts every ASCII
+    character on its own line, so assignment/PII patterns
+    never saw the text and the file scanned clean (only
+    joined key shapes blocked). BOMs decide outright; with
+    no BOM, the NUL-lane pattern of mostly-ASCII text does.
+    Mostly-non-ASCII wide text may not sniff confidently --
+    the caller then also scans a NUL-stripped variant, which
+    still reconstructs the ASCII shapes. Returns a codec
+    name or None."""
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return "utf-32"
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    if b"\x00" not in raw:
+        return None
+
+    def nul_frac(lane: bytes) -> float:
+        return lane.count(0) / len(lane) if lane else 0.0
+
+    if len(raw) >= 8:
+        lanes = [nul_frac(raw[i::4]) for i in range(4)]
+        if min(lanes[1:]) >= 0.6 and lanes[0] <= 0.2:
+            return "utf-32-le"
+        if min(lanes[:3]) >= 0.6 and lanes[3] <= 0.2:
+            return "utf-32-be"
+    if len(raw) >= 4:
+        even, odd = nul_frac(raw[0::2]), nul_frac(raw[1::2])
+        if odd >= 0.6 and even <= 0.2:
+            return "utf-16-le"
+        if even >= 0.6 and odd <= 0.2:
+            return "utf-16-be"
+    return None
+
+
 def _scan_one_file(path: str, allow_exemptions: bool) -> list[Finding]:
     # Low 18: extension/NUL no longer skip a file -- a secret
     # pasted into x.png or after a NUL byte still blocks.
@@ -1492,14 +1530,40 @@ def _scan_one_file(path: str, allow_exemptions: bool) -> list[Finding]:
     if len(raw) > _MAX_SCAN_FILE_BYTES:
         return [Finding("file-too-large-to-scan", path, 1,
                         f"***({len(raw)}+ bytes)") ]
-    # Control bytes become separators so a secret glued to
-    # binary bytes still sits on a word boundary.
-    text = re.sub(r"[^\x09\x0a\x20-\x7e\u0080-\uffff]",
-                  "\n", raw.decode("utf-8", errors="replace"))
-    return scan_text(
-        text, path,
-        allow_exemptions=allow_exemptions
-        and _exemptions_allowed_for_path(path))
+    # Audit22 platform L1: a wide-encoded file is scanned in
+    # its real decoding AND the old lossy UTF-8 reading (a
+    # UTF-8 secret appended to a UTF-16 file still blocks);
+    # a NUL-bearing file that does not sniff as wide also
+    # gets a NUL-stripped reading. Findings de-duplicate on
+    # (pattern, line, redaction); line numbers agree across
+    # readings because newlines survive every decoding.
+    texts = []
+    wide = _wide_encoding(raw)
+    if wide is not None:
+        texts.append(raw.decode(wide, errors="replace"))
+    elif raw.startswith(codecs.BOM_UTF8):
+        texts.append(raw.decode("utf-8-sig", errors="replace"))
+    texts.append(raw.decode("utf-8", errors="replace"))
+    if wide is None and b"\x00" in raw:
+        texts.append(raw.replace(b"\x00", b"").decode(
+            "utf-8", errors="replace"))
+    findings: list[Finding] = []
+    seen: set[tuple[str, int, str]] = set()
+    for text in dict.fromkeys(texts):
+        # Control bytes become separators so a secret glued
+        # to binary bytes still sits on a word boundary.
+        text = re.sub(r"[^\x09\x0a\x20-\x7e\u0080-\uffff]",
+                      "\n", text)
+        for finding in scan_text(
+                text, path,
+                allow_exemptions=allow_exemptions
+                and _exemptions_allowed_for_path(path)):
+            key = (finding.pattern, finding.line_no,
+                   finding.redacted)
+            if key not in seen:
+                seen.add(key)
+                findings.append(finding)
+    return findings
 
 
 def scan_paths(paths: list[str], *,

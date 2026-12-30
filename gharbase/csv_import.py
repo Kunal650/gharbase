@@ -149,6 +149,7 @@ FORMULA_LEAD_JUNK = (
     r"\U0001d173-\U0001d17a"
     r"\U000e0001\U000e0020-\U000e007f]")
 _FORMULA_LEAD_RE = re.compile(r"^" + FORMULA_LEAD_JUNK + r"+")
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
 # Audit12 data-L3: bidi-control / zero-width spoofing characters,
 # the same set preview.py strips from preview text (Audit6 L9).
 # ZWNJ/ZWJ (U+200C/U+200D) are kept: Hindi/Indic text needs them
@@ -387,6 +388,230 @@ def _first_logical_record_counts(text: str,
     return "", {delim: 0 for delim in _DELIMITERS}
 
 
+_RECORD_RES: dict = {}
+
+
+def _record_res(delimiter: str):
+    """Compiled special-char patterns for _scan_records (per delimiter)."""
+    pats = _RECORD_RES.get(delimiter)
+    if pats is None:
+        esc = re.escape(delimiter)
+        pats = (
+            # Normal mode: delimiter / quote / record terminator.
+            re.compile(r'["\r\n' + esc + "]"),
+            # In quotes, or wide with content already seen: only a
+            # quote (open/close) or terminator can change anything;
+            # delimiters and cell text are skipped by the C regex.
+            re.compile(r'["\r\n]'),
+            # Wide, no content yet: any non-delimiter is a quote,
+            # a terminator, or the first content character.
+            re.compile(r"[^" + esc + "]"),
+        )
+        _RECORD_RES[delimiter] = pats
+    return pats
+
+
+def _scan_records(text: str, delimiter: str):
+    """Yield logical CSV records without materialising their cells.
+
+    Audit22 data-L1: ``csv.reader`` built the full cell list before
+    any width check, so one 4 MiB comma row materialised millions
+    of cells (~115 MB) even though the import cap is 64 columns;
+    the during-scan cap covered only the first logical record and
+    a leading ``,,`` row bypassed even that. This scanner walks
+    logical records first (quote opens only at a cell start,
+    doubled quotes escape, quoted newlines stay inside the
+    record -- the csv module's rules) and yields
+    ``(start_line, span_start, span_end, wide, has_content,
+    malformed)`` per record:
+
+    - ``wide``: more than MAX_IMPORT_HEADERS cells (delimiter
+      count passed the cap during the scan; counting then stops
+      and the rest of the record is skipped by C regex, so a
+      comma flood costs one regex scan, not millions of cells);
+    - ``has_content``: some cell is non-empty (quoted-empty and
+      bare-empty cells are not content; whitespace is), so the
+      caller keeps the exact skipped-empty vs shape-error
+      accounting without building the row;
+    - ``malformed``: strict-quoting violation (junk after a
+      closing quote, or an unclosed quote at EOF) -- only
+      consulted for wide records, which never reach csv.reader;
+      narrow records are still judged by csv.reader itself.
+
+    Narrow record spans are parsed by csv.reader exactly as
+    before, so legit quoted commas/newlines keep their meaning.
+    """
+    if '"' not in text:
+        # Fast path (the common Excel/Sheets export): with no
+        # quote anywhere, logical records are physical lines and
+        # the width count is one C str.count per line.
+        offset = 0
+        line = 1
+        for raw in io.StringIO(text, newline=""):
+            end = offset + len(raw)
+            if raw.endswith("\r\n"):
+                span_end = end - 2
+            elif raw[-1:] in ("\r", "\n"):
+                span_end = end - 1
+            else:
+                span_end = end
+            count = raw.count(delimiter)
+            yield (line, offset, span_end,
+                   count > MAX_IMPORT_HEADERS - 1,
+                   (span_end - offset) > count, False)
+            offset = end
+            line += 1
+        return
+    normal_re, quote_re, wide_empty_re = _record_res(delimiter)
+    n = len(text)
+    pos = 0
+    line = 1
+    while pos < n:
+        start = pos
+        start_line = line
+        count = 0
+        wide = False
+        has_content = False
+        malformed = False
+        in_quotes = False
+        at_cell_start = True
+        just_closed = False
+        last = pos
+        end = n
+        next_pos = n
+        while True:
+            if in_quotes or (wide and has_content):
+                pat = quote_re
+            elif wide:
+                pat = wide_empty_re
+            else:
+                pat = normal_re
+            m = pat.search(text, pos)
+            if m is None:
+                if in_quotes:
+                    malformed = True
+                if n > last:
+                    if not wide:
+                        has_content = True
+                    if just_closed and text[last] != delimiter:
+                        malformed = True
+                end = n
+                next_pos = n
+                break
+            i = m.start()
+            ch = text[i]
+            gap = i - last
+            if in_quotes:
+                if gap:
+                    has_content = True
+                if ch == '"':
+                    if text[i + 1:i + 2] == '"':
+                        has_content = True
+                        pos = i + 2
+                    else:
+                        in_quotes = False
+                        just_closed = True
+                        at_cell_start = False
+                        pos = i + 1
+                    last = pos
+                    continue
+                # Newline inside a quoted cell: physical line,
+                # not a record terminator.
+                line += 1
+                pos = i + 1
+                if ch == "\r" and text[pos:pos + 1] == "\n":
+                    pos += 1
+                last = pos
+                continue
+            if ch in "\r\n":
+                if gap and not wide:
+                    has_content = True
+                    if just_closed:
+                        malformed = True
+                elif gap and just_closed \
+                        and text[last] != delimiter:
+                    malformed = True
+                end = i
+                pos = i + 1
+                if ch == "\r" and text[pos:pos + 1] == "\n":
+                    pos += 1
+                line += 1
+                next_pos = pos
+                break
+            if wide and not has_content:
+                # Gap is delimiters only (the pattern matches
+                # anything else), so a gap means cell start.
+                if gap:
+                    at_cell_start = True
+                    just_closed = False
+                if ch == '"':
+                    if just_closed:
+                        malformed = True
+                        has_content = True
+                        just_closed = False
+                        at_cell_start = False
+                    elif at_cell_start:
+                        in_quotes = True
+                        just_closed = False
+                    else:
+                        has_content = True
+                        at_cell_start = False
+                else:
+                    if just_closed:
+                        malformed = True
+                    has_content = True
+                    just_closed = False
+                    at_cell_start = False
+                pos = i + 1
+                last = pos
+                continue
+            if wide:
+                # Content already seen; only quote state and the
+                # terminator matter. A quote opens a quoted cell
+                # only right after a delimiter (cell start).
+                if just_closed and gap \
+                        and text[last] != delimiter:
+                    malformed = True
+                if ch == '"':
+                    if just_closed and not gap:
+                        malformed = True
+                        just_closed = False
+                        at_cell_start = False
+                    elif i > start and text[i - 1] == delimiter:
+                        in_quotes = True
+                        just_closed = False
+                    # else: literal quote inside a cell.
+                pos = i + 1
+                last = pos
+                continue
+            # Normal (narrow-so-far) mode.
+            if gap:
+                has_content = True
+                if just_closed:
+                    malformed = True
+                at_cell_start = False
+            if ch == delimiter:
+                count += 1
+                if count > MAX_IMPORT_HEADERS - 1:
+                    wide = True
+                at_cell_start = True
+                just_closed = False
+            elif ch == '"':
+                if at_cell_start and not just_closed:
+                    in_quotes = True
+                else:
+                    has_content = True
+                    if just_closed:
+                        malformed = True
+                just_closed = False
+                at_cell_start = False
+            pos = i + 1
+            last = pos
+        yield (start_line, start, end, wide, has_content,
+               malformed)
+        pos = next_pos
+
+
 def _validate_headers(headers: list[str]) -> None:
     # Fuzz round 22: a bare string iterated as 1-char headers,
     # non-text items crashed len()/regex raw, and a lone
@@ -547,32 +772,64 @@ def parse_csv_bytes(data: bytes) -> dict:
     skipped_empty = 0
     leading_empty = 0
     data_rows = 0
-    try:
-        # Audit17 data-L7: newline='' -- the csv module handles
-        # CR, LF and CRLF row endings itself; the default
-        # StringIO newline='\n' rejected CR-only files (older
-        # Mac/Excel exports the upload jail accepts) with a
-        # misleading unclosed-quotes error. reader.line_num
-        # counts physical lines under every ending.
-        reader = csv.reader(io.StringIO(text, newline=""),
-                            delimiter=delimiter, strict=True)
-        previous_end = 0
-        while True:
-            index = previous_end + 1
-            try:
-                cells = next(reader)
-            except StopIteration:
-                break
-            except csv.Error as exc:
-                previous_end = reader.line_num
-                # Audit6 L6(b): one cell past Python csv's field
-                # limit is a per-row "cell too long" error (the
-                # documented 10,000-char cap), not a fatal parse
-                # failure blaming unclosed quotes. The reader can
-                # continue with the next row after this error.
-                if "field larger than field limit" not in str(exc) \
-                        or headers is None:
-                    raise
+    def _csv_invalid(detail):
+        return _fatal(
+            "csv_invalid",
+            f"The CSV file could not be parsed ({detail}). "
+            f"Check for unclosed quotes.",
+            "CSV फ़ाइल पढ़ी नहीं जा सकी। बंद न हुए quote (\") जाँचो।",
+            "CSV file padhi nahi ja saki. Band na hue quote "
+            "jaancho.")
+
+    # Audit22 data-L1: records are scanned logically first
+    # (_scan_records) so a row wider than MAX_IMPORT_HEADERS is
+    # refused/skipped from the delimiter count alone, before
+    # csv.reader materialises millions of cells. Narrow spans
+    # still go through csv.reader (newline='' per Audit17
+    # data-L7: CR/LF/CRLF endings all parse), so quoted
+    # commas/newlines and strict-quoting errors keep the csv
+    # module's exact meaning. Accounting is unchanged: a wide
+    # all-empty row is a skipped empty row, a wide row with
+    # content is one shape error (its message now honestly says
+    # "more than 64" instead of an exact count nobody counted),
+    # and a wide row before the header is csv_too_wide, as a
+    # wide first record already was (Audit20 data-L5).
+    for index, span_start, span_end, wide, has_content, \
+            malformed in _scan_records(text, delimiter):
+        if wide:
+            if malformed:
+                raise _csv_invalid("bad quoting in a wide row")
+            if headers is None:
+                raise _too_wide()
+            if not has_content:
+                skipped_empty += 1
+                if skipped_empty > MAX_IMPORT_ROWS:
+                    raise _too_many()
+                continue
+            data_rows += 1
+            if data_rows > MAX_IMPORT_ROWS:
+                raise _too_many()
+            shape_errors.append(_row_error(
+                index, None, None, None,
+                f"Row has more than {MAX_IMPORT_HEADERS} cells, "
+                f"header has {len(headers)}. Fix the "
+                f"commas/quotes in this row.",
+                f"इस row में {MAX_IMPORT_HEADERS} से ज़्यादा ख़ाने "
+                f"हैं, header में {len(headers)}। इस row के "
+                f"comma/quote ठीक करो।"))
+            continue
+        span = text[span_start:span_end]
+        if '"' not in span:
+            # No quoted cell in this record: split is exactly
+            # what csv.reader would return (empty span = []),
+            # without building a reader per row. A cell past
+            # csv's field limit keeps the reader's error shape.
+            cells = span.split(delimiter) if span else []
+            if cells and max(map(len, cells)) > csv.field_size_limit():
+                if headers is None:
+                    raise _csv_invalid(
+                        f"field larger than field limit "
+                        f"({csv.field_size_limit()})")
                 data_rows += 1
                 if data_rows > MAX_IMPORT_ROWS:
                     raise _too_many()
@@ -583,64 +840,74 @@ def parse_csv_bytes(data: bytes) -> dict:
                     f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
                     f"{MAX_CELL_CHARS:,} अक्षर)।"))
                 continue
-            previous_end = reader.line_num
-            if headers is None:
-                # Audit20 data-L5: a wide header hiding behind a
-                # leading blank row reaches the reader, so judge
-                # its width before stripping/scanning its cells.
-                # (An all-blank wide row here is likewise
-                # refused, the first-record trade above.)
-                if len(cells) > MAX_IMPORT_HEADERS:
-                    raise _too_wide()
-                if not any(c.strip() for c in cells):
-                    leading_empty += 1
-                    if leading_empty > MAX_IMPORT_ROWS:
-                        raise _too_many()
-                    continue
-                headers = [h.strip() for h in cells]
-                _validate_headers(headers)
-                continue
-            if not any(cells):
-                # Truly empty row (blank line / ",,"): skip. A
-                # whitespace-only cell is intentional text data
-                # (Audit6 L6c), not a blank row.
-                skipped_empty += 1
-                if skipped_empty > MAX_IMPORT_ROWS:
+        else:
+            try:
+                cells = next(csv.reader(
+                    io.StringIO(span, newline=""),
+                    delimiter=delimiter, strict=True), [])
+            except csv.Error as exc:
+                # Audit6 L6(b): one cell past Python csv's field
+                # limit is a per-row "cell too long" error (the
+                # documented 10,000-char cap), not a fatal parse
+                # failure blaming unclosed quotes. The next record
+                # still parses after this error.
+                if "field larger than field limit" not in str(exc) \
+                        or headers is None:
+                    raise _csv_invalid(exc) from None
+                data_rows += 1
+                if data_rows > MAX_IMPORT_ROWS:
                     raise _too_many()
-                continue
-            data_rows += 1
-            if data_rows > MAX_IMPORT_ROWS:
-                raise _too_many()
-            if len(cells) != len(headers):
                 shape_errors.append(_row_error(
                     index, None, None, None,
-                    f"Row has {len(cells)} cells, header has "
-                    f"{len(headers)}. Fix the commas/quotes in this row.",
-                    f"इस row में {len(cells)} ख़ाने हैं, header में "
-                    f"{len(headers)}। इस row के comma/quote ठीक करो।"))
-                continue
-            # The per-cell cap applies to unmapped cells too (L5): an
-            # ignored column must not smuggle unbounded echo/memory.
-            oversized = next(
-                (i for i, c in enumerate(cells)
-                 if len(c) > MAX_CELL_CHARS), None)
-            if oversized is not None:
-                shape_errors.append(_row_error(
-                    index, headers[oversized], None, cells[oversized],
                     f"Cell is too long (max {MAX_CELL_CHARS:,} "
                     f"characters).",
                     f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
                     f"{MAX_CELL_CHARS:,} अक्षर)।"))
                 continue
-            rows.append((index, cells))
-    except csv.Error as exc:
-        raise _fatal(
-            "csv_invalid",
-            f"The CSV file could not be parsed ({exc}). Check for "
-            f"unclosed quotes.",
-            "CSV फ़ाइल पढ़ी नहीं जा सकी। बंद न हुए quote (\") जाँचो।",
-            "CSV file padhi nahi ja saki. Band na hue quote jaancho."
-        ) from None
+        if headers is None:
+            if len(cells) > MAX_IMPORT_HEADERS:
+                raise _too_wide()
+            if not any(c.strip() for c in cells):
+                leading_empty += 1
+                if leading_empty > MAX_IMPORT_ROWS:
+                    raise _too_many()
+                continue
+            headers = [h.strip() for h in cells]
+            _validate_headers(headers)
+            continue
+        if not any(cells):
+            # Truly empty row (blank line / ",,"): skip. A
+            # whitespace-only cell is intentional text data
+            # (Audit6 L6c), not a blank row.
+            skipped_empty += 1
+            if skipped_empty > MAX_IMPORT_ROWS:
+                raise _too_many()
+            continue
+        data_rows += 1
+        if data_rows > MAX_IMPORT_ROWS:
+            raise _too_many()
+        if len(cells) != len(headers):
+            shape_errors.append(_row_error(
+                index, None, None, None,
+                f"Row has {len(cells)} cells, header has "
+                f"{len(headers)}. Fix the commas/quotes in this row.",
+                f"इस row में {len(cells)} ख़ाने हैं, header में "
+                f"{len(headers)}। इस row के comma/quote ठीक करो।"))
+            continue
+        # The per-cell cap applies to unmapped cells too (L5): an
+        # ignored column must not smuggle unbounded echo/memory.
+        oversized = next(
+            (i for i, c in enumerate(cells)
+             if len(c) > MAX_CELL_CHARS), None)
+        if oversized is not None:
+            shape_errors.append(_row_error(
+                index, headers[oversized], None, cells[oversized],
+                f"Cell is too long (max {MAX_CELL_CHARS:,} "
+                f"characters).",
+                f"ख़ाना बहुत लंबा है (ज़्यादा से ज़्यादा "
+                f"{MAX_CELL_CHARS:,} अक्षर)।"))
+            continue
+        rows.append((index, cells))
     if headers is None:
         raise _fatal("csv_empty", "The CSV file has no header row.",
                      "CSV फ़ाइल में header वाली पहली line नहीं है।",
@@ -1425,8 +1692,13 @@ def formula_safe_cell(value: Any) -> str:
                 return ""
     # Fuzz round 13: a lone surrogate cell exported unencodable
     # text; render U+FFFD like the CSV render path does.
-    text = "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c
-                   for c in text)
+    # Audit22 data-L2: the old per-character Python join ran on
+    # every cell, surrogate or not (~4 s CPU for a 16 MiB
+    # export). A C regex search is the fast path: clean cells
+    # pass through untouched, poisoned cells get the same
+    # U+FFFD-per-surrogate cleaning via C re.sub.
+    if _SURROGATE_RE.search(text):
+        text = _SURROGATE_RE.sub("\ufffd", text)
     if cell_is_formula(text):
         return "'" + text
     return text

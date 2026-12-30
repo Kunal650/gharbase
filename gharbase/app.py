@@ -1671,6 +1671,15 @@ class GharBaseApp:
         if not isinstance(settings, dict):
             raise _err(400, "backup_schedule_invalid",
                        "Schedule settings must be an object.")
+        # Fuzz round 37 (Task 532): an unknown key (a typo like
+        # "time" for "daily_at") was silently ignored and the
+        # schedule saved at the default time. Refuse typed;
+        # never echo the key (it can be huge).
+        if set(settings) - {"enabled", "cadence", "daily_at",
+                            "weekday", "retention"}:
+            raise _err(400, "backup_schedule_invalid",
+                       "Schedule settings me ajnabi (unknown) "
+                       "field hai.")
         enabled = settings.get("enabled")
         if not isinstance(enabled, bool):
             raise _err(400, "backup_schedule_invalid",
@@ -1766,6 +1775,16 @@ class GharBaseApp:
         if not isinstance(settings, dict):
             raise _err(400, "report_schedule_invalid",
                        "Report settings must be an object.")
+        # Fuzz round 37 (Task 532): unknown keys refuse typed
+        # (see set_backup_schedule); never echo the key.
+        # "manual" rides the run-now job payload through this
+        # same validator; it is not a schedule setting.
+        if set(settings) - {"enabled", "cadence", "daily_at",
+                            "weekday", "retention",
+                            "deliver_outbox", "manual"}:
+            raise _err(400, "report_schedule_invalid",
+                       "Report settings me ajnabi (unknown) "
+                       "field hai.")
         enabled = settings.get("enabled")
         if not isinstance(enabled, bool):
             raise _err(400, "report_schedule_invalid",

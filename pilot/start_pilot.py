@@ -58,6 +58,18 @@ def prepare_pilot(data_dir, template: str = "kirana-dukaan",
     from gharbase.table_api import Actor, PermissionDenied, TableAPI
 
     data_path = load_demo._valid_path(data_dir, "Data")
+    # Audit22 platform L4: a symlinked data dir was followed
+    # and its target chmodded 0700 + filled, mirroring the
+    # refusal config._validate_data_dir already makes. The
+    # final component may not be a link (parent components
+    # may -- system temp dirs commonly are). Refuse before
+    # doctor/template work touches anything.
+    if data_path.is_symlink():
+        raise PilotStartError(
+            "Data ka rasta ek link (symlink) hai — asli folder "
+            "ka rasta do, link ke peeche wala folder nahi "
+            "chhua jayega. Pilot ke liye naya khaali folder "
+            "chuno, jaise ./pilot-data.")
     if data_path.exists():
         if not data_path.is_dir():
             raise PilotStartError(

@@ -51,6 +51,7 @@ import secrets
 import shutil
 import struct
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from .backup import (BackupError, clear_restored_destination,
@@ -238,7 +239,8 @@ def _state_buffer(lib):
     return (ctypes.c_uint64 * ((size + 7) // 8))()
 
 
-def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+def _derive_key(password: str, salt: bytes, n: int, r: int, p: int,
+                *, _legacy_raw: bool = False) -> bytes:
     # Fuzz round 14: absurd password/salt/params leaked raw
     # UnicodeEncodeError/TypeError/ValueError from scrypt. Bounds
     # mirror the header caps; shipped params are inside them.
@@ -253,6 +255,13 @@ def _derive_key(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
             or n * r * p > _MAX_SCRYPT_WORK \
             or 128 * n * r > _MAX_SCRYPT_MEMORY:
         raise EncryptedBackupError(_HI_WRONG)
+    # Audit22 platform L3: NFC-normalise like auth passwords
+    # (Audit12 L6), so the composed/decomposed spellings of
+    # one password derive one key. _legacy_raw is the
+    # decrypt-only fallback for .gbenc files created before
+    # this fix with a non-NFC spelling.
+    if not _legacy_raw:
+        password = unicodedata.normalize("NFC", password)
     try:
         password_bytes = password.encode("utf-8")
     except UnicodeEncodeError:
@@ -644,66 +653,86 @@ def decrypt_backup_file(enc_path, out_zip, password: str, *,
         n, r, p, salt, stream_header, chunk_size = header.pop("_parsed")
         if len(stream_header) != lib.crypto_secretstream_xchacha20poly1305_headerbytes():
             raise WrongPasswordError(_HI_WRONG)
-        try:
-            key = bytearray(_derive_key(password, salt, n, r, p))
-        except (ValueError, OverflowError, MemoryError) as exc:
-            # Audit5 L8: hostile KDF params that slip past the caps
-            # (or a platform scrypt limit) refuse exactly like a
-            # wrong password -- never a raw ValueError escape.
-            raise WrongPasswordError(_HI_WRONG) from exc
-        key_buf = (ctypes.c_ubyte * _KEY_BYTES).from_buffer(key)
-        state = _state_buffer(lib)
-        sh_buf = (ctypes.c_ubyte * len(stream_header)).from_buffer_copy(stream_header)
-        try:
-            if lib.crypto_secretstream_xchacha20poly1305_init_pull(
-                    state, sh_buf, key_buf) != 0:
-                raise WrongPasswordError(_HI_WRONG)
-
-            def write_all(fh):
-                nonlocal total_plain
-                seen_final = False
-                while True:
-                    raw_len = src.read(4)
-                    if not raw_len:
-                        break
-                    if len(raw_len) != 4 or seen_final:
-                        raise WrongPasswordError(_HI_WRONG)
-                    (ct_len,) = struct.unpack(">I", raw_len)
-                    if ct_len < abytes or ct_len > chunk_size + abytes \
-                            or ct_len > _MAX_CHUNK_CIPHERTEXT:
-                        raise WrongPasswordError(_HI_WRONG)
-                    ct = src.read(ct_len)
-                    if len(ct) != ct_len:
-                        raise WrongPasswordError(_HI_WRONG)
-                    pt = ctypes.create_string_buffer(ct_len)
-                    pt_len = ctypes.c_ulonglong(0)
-                    tag = ctypes.c_ubyte(0)
-                    ct_buf = (ctypes.c_ubyte * ct_len).from_buffer_copy(ct)
-                    ad_buf = (ctypes.c_ubyte * len(header_json)).from_buffer_copy(header_json)
-                    rc = lib.crypto_secretstream_xchacha20poly1305_pull(
-                        state, pt, ctypes.byref(pt_len), ctypes.byref(tag),
-                        ct_buf, ct_len, ad_buf, len(header_json))
-                    if rc != 0:
-                        raise WrongPasswordError(_HI_WRONG)
-                    if tag.value == tag_final:
-                        seen_final = True
-                    elif tag.value != 0:
-                        raise WrongPasswordError(_HI_WRONG)
-                    if total_plain + pt_len.value > max_plain_bytes:
-                        raise EncryptedBackupError(
-                            "Backup file bahut badi hai -- suraksha "
-                            f"seema ({max_plain_bytes} bytes) se zyada "
-                            "data hai, isliye decrypt rok diya gaya. "
-                            "Kuch bhi restore nahi hua. (Decrypted "
-                            "size cap exceeded; nothing was restored.)")
-                    fh.write(pt.raw[:pt_len.value])
-                    total_plain += pt_len.value
-                if not seen_final:  # truncated stream
+        # Audit22 platform L3: try the NFC spelling first,
+        # then (only when it differs) the exact raw spelling
+        # a pre-fix .gbenc may have been created with. A
+        # wrong password fails both and leaves no output
+        # (_atomic_write removes its temp on refusal).
+        data_start = src.tell()
+        legacy_tries = [False]
+        if unicodedata.normalize("NFC", password) != password:
+            legacy_tries.append(True)
+        for attempt, legacy_raw in enumerate(legacy_tries):
+            src.seek(data_start)
+            total_plain = 0
+            try:
+                key = bytearray(_derive_key(
+                    password, salt, n, r, p,
+                    _legacy_raw=legacy_raw))
+            except (ValueError, OverflowError, MemoryError) as exc:
+                # Audit5 L8: hostile KDF params that slip past
+                # the caps (or a platform scrypt limit) refuse
+                # exactly like a wrong password -- never a raw
+                # ValueError escape.
+                raise WrongPasswordError(_HI_WRONG) from exc
+            key_buf = (ctypes.c_ubyte * _KEY_BYTES).from_buffer(key)
+            state = _state_buffer(lib)
+            sh_buf = (ctypes.c_ubyte * len(stream_header)).from_buffer_copy(stream_header)
+            try:
+                if lib.crypto_secretstream_xchacha20poly1305_init_pull(
+                        state, sh_buf, key_buf) != 0:
                     raise WrongPasswordError(_HI_WRONG)
 
-            _atomic_write(out_zip, write_all)
-        finally:
-            lib.sodium_memzero(key_buf, _KEY_BYTES)
+                def write_all(fh):
+                    nonlocal total_plain
+                    seen_final = False
+                    while True:
+                        raw_len = src.read(4)
+                        if not raw_len:
+                            break
+                        if len(raw_len) != 4 or seen_final:
+                            raise WrongPasswordError(_HI_WRONG)
+                        (ct_len,) = struct.unpack(">I", raw_len)
+                        if ct_len < abytes or ct_len > chunk_size + abytes \
+                                or ct_len > _MAX_CHUNK_CIPHERTEXT:
+                            raise WrongPasswordError(_HI_WRONG)
+                        ct = src.read(ct_len)
+                        if len(ct) != ct_len:
+                            raise WrongPasswordError(_HI_WRONG)
+                        pt = ctypes.create_string_buffer(ct_len)
+                        pt_len = ctypes.c_ulonglong(0)
+                        tag = ctypes.c_ubyte(0)
+                        ct_buf = (ctypes.c_ubyte * ct_len).from_buffer_copy(ct)
+                        ad_buf = (ctypes.c_ubyte * len(header_json)).from_buffer_copy(header_json)
+                        rc = lib.crypto_secretstream_xchacha20poly1305_pull(
+                            state, pt, ctypes.byref(pt_len), ctypes.byref(tag),
+                            ct_buf, ct_len, ad_buf, len(header_json))
+                        if rc != 0:
+                            raise WrongPasswordError(_HI_WRONG)
+                        if tag.value == tag_final:
+                            seen_final = True
+                        elif tag.value != 0:
+                            raise WrongPasswordError(_HI_WRONG)
+                        if total_plain + pt_len.value > max_plain_bytes:
+                            raise EncryptedBackupError(
+                                "Backup file bahut badi hai -- suraksha "
+                                f"seema ({max_plain_bytes} bytes) se zyada "
+                                "data hai, isliye decrypt rok diya gaya. "
+                                "Kuch bhi restore nahi hua. (Decrypted "
+                                "size cap exceeded; nothing was restored.)")
+                        fh.write(pt.raw[:pt_len.value])
+                        total_plain += pt_len.value
+                    if not seen_final:  # truncated stream
+                        raise WrongPasswordError(_HI_WRONG)
+
+                _atomic_write(out_zip, write_all)
+            except WrongPasswordError:
+                if attempt + 1 < len(legacy_tries):
+                    continue
+                raise
+            finally:
+                lib.sodium_memzero(key_buf, _KEY_BYTES)
+            break
     return {"decrypted": True, "plain_bytes": total_plain,
             "output": str(out_zip)}
 

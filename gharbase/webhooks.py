@@ -554,8 +554,14 @@ def validate_webhook_url(url) -> ParsedUrl:
             # IDN labels still encode to xn--; delivery-time
             # revalidation refuses a stored pre-fix endpoint
             # the same way, so nothing sends to the wrong host.
+            # Audit22 platform L2: nameprep-ignored chars
+            # (soft hyphen U+00AD, CGJ U+034F, U+1806,
+            # U+200B, U+2060, U+FEFF) are dropped inside a
+            # label that still encodes to xn--, silently
+            # delivering to the collapsed domain; refuse
+            # them with the deviation set.
             if any(ch in label
-                   for ch in "\u00df\u03c2\u200c\u200d"):
+                   for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
                 raise WebhookError(
                     "Webhook host ke is akshar ka punycode "
                     "(xn--) roop likho; ye spelling dusre "

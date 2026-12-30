@@ -461,6 +461,18 @@ function parseBaseUrl(baseUrl) {
     throw bad("host me underscore nahi chalega");
   }
   if (url.hostname.endsWith("..")) throw bad("host sahi nahi hai");
+  // Fuzz round 37 (Task 532): bound the DNS name (total <=253,
+  // label 1..63, no leading/trailing hyphen) so a huge host is
+  // refused typed instead of accepted/echoed whole. IPv6
+  // literals (colon) are not DNS names; skip them.
+  if (!url.hostname.includes(":")) {
+    const dns = url.hostname.replace(/\.$/, "");
+    if (dns.length > 253 || dns.split(".").some((label) =>
+        !label || label.length > 63
+        || label.startsWith("-") || label.endsWith("-"))) {
+      throw bad("host sahi nahi hai");
+    }
+  }
   const scheme = url.protocol.slice(0, -1);
   if (scheme === "http" && !isLoopbackHost(url.hostname)) {
     throw new ValidationError(

@@ -128,6 +128,13 @@ def load_demo(data_dir: str | Path, repo: str | None = None,
 
     schema, seed = load_template(_valid_path(template_dir, "Template"))
     data_path = _valid_path(data_dir, "Data")
+    # Audit22 platform L4 (same shape as start_pilot): never
+    # follow a symlinked data dir and chmod/fill its target.
+    if data_path.is_symlink():
+        raise DemoLoadError(
+            "Data ka rasta ek link (symlink) hai — asli folder "
+            "ka rasta do, link ke peeche wala folder nahi "
+            "chhua jayega.")
     data_path.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(data_path, 0o700)
