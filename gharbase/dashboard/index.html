@@ -43,6 +43,7 @@
   <a href="#/activity" data-nav="activity" data-i18n="nav_activity" hidden>हाल की गतिविधि</a>
   <a href="#/health" data-nav="health" data-i18n="nav_health" hidden>मशीन की हालत</a>
   <a href="#/settings" data-nav="settings" data-i18n="nav_settings" hidden>सेटिंग्स का हाल</a>
+  <a href="#/users" data-nav="users" data-i18n="nav_uov" hidden>Users का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -819,6 +820,26 @@
         <a class="btn ghost" href="#/reports" data-i18n="settings_change_reports">Report page पर बदलो</a>
         <a class="btn ghost" href="#/account" data-i18n="settings_change_account">सुरक्षा (Account) page पर बदलो</a>
         <button type="button" id="settings-refresh-btn" class="btn ghost" data-i18n="settings_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Users overview (Task 560, admin): Hindi counts-only summary
+       over the existing admin users list. No email is rendered
+       here; managing users stays on the Account page. Non-admins
+       get an honest note and no fetch. -->
+  <section id="view-users" class="view" aria-labelledby="users-ov-title" hidden>
+    <h2 id="users-ov-title" tabindex="-1" data-i18n="uov_title">Users का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="uov_note">एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।</p>
+    <p class="note" id="uov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="uov-main" hidden>
+      <p class="note" id="uov-verdict" aria-live="polite"></p>
+      <ul id="uov-list" class="file-list" aria-live="polite"></ul>
+      <ul id="uov-warnings" class="file-list"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/account" data-i18n="uov_manage">सुरक्षा (Account) page पर users संभालो</a>
+        <button type="button" id="uov-refresh-btn" class="btn ghost" data-i18n="uov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

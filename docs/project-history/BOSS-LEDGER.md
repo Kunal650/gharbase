@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **380 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **382 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -575,7 +575,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 558 | QA engineer | Clean-clone v85 (UNCOUNTED) | wave89/task558-clean-clone/ | DONE-UNCOUNTED (v84 39/39, 19/19) | 2026-12-30 |
 | 559 | Security engineer | Security audit 25 | wave89/task559-audit25/ | PASS (Audit25 0C/0H/6M/15L) | 2026-12-30 |
 | 560 | Product engineer | User milestone: users page | wave89/task560-users/ | PASS (users overview) | 2026-12-30 |
-| 561 | Merge engineer | Merge v86 (UNCOUNTED) | wave90/task561-merge-v86/ | RUNNING | 2026-12-30 |
-| 562 | QA engineer | Clean-clone v86 (UNCOUNTED) | wave90/task562-clean-clone/ | RUNNING | 2026-12-30 |
-| 563 | Security engineer | Audit25 Mediums fix | wave90/task563-fix/ | RUNNING | 2026-12-30 |
-| 564 | Product engineer | User milestone: tables overview | wave90/task564-tables/ | RUNNING | 2026-12-30 |
+| 561 | Merge engineer | Merge v86 (UNCOUNTED) | wave90/task561-merge-v86/ | DONE-UNCOUNTED (canonical v86 board 380) | 2026-12-30 |
+| 562 | QA engineer | Clean-clone v86 (UNCOUNTED) | wave90/task562-clean-clone/ | DONE-UNCOUNTED (v85 39/39, 19/19) | 2026-12-30 |
+| 563 | Security engineer | Audit25 Mediums fix | wave90/task563-fix/ | PASS (Audit25 Mediums 6/6) | 2026-12-30 |
+| 564 | Product engineer | User milestone: tables overview | wave90/task564-tables/ | PASS (tables overview) | 2026-12-30 |
+| 565 | Merge engineer | Merge v87 (UNCOUNTED) | wave91/task565-merge-v87/ | RUNNING | 2026-12-30 |
+| 566 | QA engineer | Clean-clone v87 (UNCOUNTED) | wave91/task566-clean-clone/ | RUNNING | 2026-12-30 |
+| 567 | Security engineer | Audit25 Lows fix | wave91/task567-lows/ | RUNNING | 2026-12-30 |
+| 568 | QA engineer | Fuzzing round 40 (reachable only) | wave91/task568-fuzz40/ | RUNNING | 2026-12-30 |

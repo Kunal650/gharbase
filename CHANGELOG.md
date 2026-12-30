@@ -22,6 +22,28 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 89 — Users overview (Task 560, 2026-12-30)
+
+### Added
+
+- Hindi users overview page (`#/users`, admin only): counts-only
+  summary over the existing admin users list — total/active/
+  inactive, admins and members (active/total), new users in
+  30 days, newest user date — with plain-language warnings
+  (single active admin, inactive users, no members). No email
+  is rendered on this page; managing users stays on the
+  Account page. Non-admins get an honest note and no fetch;
+  state/DOM clear on logout/non-admin, sequence guard drops
+  pre-logout responses. Zero backend changes.
+
+## Wave 89 — Security audit 25 (Task 559, 2026-12-30)
+
+### Security
+- Audit25 recorded (`docs/audits/AUDIT25.md`): 0 Critical /
+  0 High / 6 Medium / 15 Low on canonical v84. Findings are
+  **open** here (Mediums fix Wave 90 Task 563); Audit24 is
+  fully fixed canonical. No code changed by the audit itself.
+
 ## Wave 88 — Fuzzing round 39 (Task 556, 2026-12-30)
 
 ### Security

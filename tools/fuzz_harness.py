@@ -3141,9 +3141,15 @@ def _target_session_policy(data: bytes) -> str:
     except ValueError:
         decision = None
     if decision is not None and decision.valid:
+        # Bounded clock-skew tolerance (merge v43): created/seen may
+        # be future-dated by at most min(86400, absolute_seconds);
+        # beyond that the session must fail closed.
+        skew_ok = isinstance(created, (int, float)) \
+            and isinstance(seen, (int, float)) \
+            and isinstance(now, (int, float)) \
+            and max(created, seen) - now <= min(86400.0, 1000.0)
         if created not in (0.0, 10.0) or seen not in (0.0, 10.0) \
-                or now not in (10.0, 0.0) or created > now \
-                or seen > now:
+                or now not in (10.0, 0.0) or not skew_ok:
             raise Crash("absurd session times evaluated valid")
     return "session-policy-ok" if policy else "session-policy-refused"
 

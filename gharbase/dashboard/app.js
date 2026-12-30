@@ -126,7 +126,7 @@ var STRINGS = {
     "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
-    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
+    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "nav_uov": "Users का हाल", "uov_title": "Users का हाल (सिर्फ़ admin)", "uov_note": "एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।", "uov_need_login": "Users का हाल देखने के लिए पहले admin login चाहिए।", "uov_need_admin": "तुम login हो, पर users का हाल सिर्फ़ admin देख सकता है। Admin से कहो।", "uov_unknown": "पता नहीं चला", "uov_total": "कुल users", "uov_active": "चालू users", "uov_inactive": "बंद users", "uov_admins": "Admin (चालू/कुल)", "uov_members": "Member (चालू/कुल)", "uov_recent": "पिछले 30 दिन में नए users", "uov_newest": "सबसे नया user कब बना", "uov_none": "अभी कोई user नहीं है", "uov_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "uov_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "uov_warn_one_admin": "सिर्फ़ एक चालू admin है — वो account बंद हुआ तो कोई admin नहीं बचेगा। दूसरा admin बनाना सोचो।", "uov_warn_inactive": "{n} users बंद हैं — ज़रूरत न हो तो ठीक है, चालू करना हो तो Account page देखो।", "uov_warn_no_member": "अभी कोई member नहीं है — सिर्फ़ admin ही इस machine को इस्तेमाल कर रहा है।", "uov_manage": "सुरक्षा (Account) page पर users संभालो", "uov_refresh": "ताज़ा हालत देखो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
     "nav_health": "मशीन की हालत", "health_title": "मशीन की हालत (सिर्फ़ admin)", "health_note": "एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।", "health_need_login": "मशीन की हालत देखने के लिए पहले admin login चाहिए।", "health_need_admin": "तुम login हो, पर मशीन की हालत सिर्फ़ admin देख सकता है। Admin से कहो।", "health_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "health_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "health_server": "Server", "health_version": "Version", "health_uptime": "कब से चल रहा है", "health_uptime_h": "{h} घंटे {m} मिनट", "health_uptime_m": "{m} मिनट", "health_bind": "कहाँ से खुलता है", "health_bind_loopback": "सिर्फ़ इसी machine से", "health_bind_public": "बाहर के network से भी", "health_disk": "Disk", "health_disk_ok": "ठीक है", "health_disk_low": "जगह कम है", "health_jobs": "Jobs (कतार/चल रहे/हो गए/हार गए)", "health_audit": "Audit घटनाएँ कुल", "health_webhooks": "Webhook (चालू पते)", "health_backup_age": "आख़िरी backup (घंटे पहले)", "health_report_sched": "अपने-आप report", "health_totals": "Tables / rows / users / फ़ाइलें", "health_warn_disk": "Disk में जगह कम है — पुराने backup हटाओ या जगह बढ़ाओ।", "health_warn_dead": "{n} jobs हार गए हैं — Jobs पेज देखो।", "health_warn_zombie": "{n} job धागे अटके लग रहे हैं — server restart पर विचार करो।", "health_warn_public": "Server बाहर के network से भी खुलता है — मज़बूत password और HTTPS ज़रूर रखो।", "health_warn_setup": "पहला admin अभी बना नहीं है — शुरुआत पेज से बनाओ।", "health_unknown": "पता नहीं चला", "health_refresh": "ताज़ा हालत देखो",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
@@ -583,7 +583,7 @@ var STRINGS = {
     "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
-    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
+    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "nav_uov": "Users ka haal", "uov_title": "Users ka haal (sirf admin)", "uov_note": "Ek nazar mein kitne users hain, kitne chaalu hain aur kitne admin hain. Yahan sirf ginti dikhti hai — kisi ka email nahi. User chaalu/band karna ho to Suraksha (Account) page par jao.", "uov_need_login": "Users ka haal dekhne ke liye pehle admin login chahiye.", "uov_need_admin": "Tum login ho, par users ka haal sirf admin dekh sakta hai. Admin se kaho.", "uov_unknown": "Pata nahi chala", "uov_total": "Kul users", "uov_active": "Chaalu users", "uov_inactive": "Band users", "uov_admins": "Admin (chaalu/kul)", "uov_members": "Member (chaalu/kul)", "uov_recent": "Pichhle 30 din mein naye users", "uov_newest": "Sabse naya user kab bana", "uov_none": "Abhi koi user nahi hai", "uov_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "uov_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "uov_warn_one_admin": "Sirf ek chaalu admin hai — wo account band hua to koi admin nahi bachega. Doosra admin banana socho.", "uov_warn_inactive": "{n} users band hain — zaroorat na ho to theek hai, chaalu karna ho to Account page dekho.", "uov_warn_no_member": "Abhi koi member nahi hai — sirf admin hi is machine ko istemaal kar raha hai.", "uov_manage": "Suraksha (Account) page par users sambhalo", "uov_refresh": "Taaza haalat dekho", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
     "nav_health": "Machine ki haalat", "health_title": "Machine ki haalat (sirf admin)", "health_note": "Ek nazar mein: server chal raha hai ya nahi, disk, backup, jobs aur report ki haalat. Sirf ginti dikhti hai — kisi row ka data nahi.", "health_need_login": "Machine ki haalat dekhne ke liye pehle admin login chahiye.", "health_need_admin": "Tum login ho, par machine ki haalat sirf admin dekh sakta hai. Admin se kaho.", "health_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "health_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "health_server": "Server", "health_version": "Version", "health_uptime": "Kab se chal raha hai", "health_uptime_h": "{h} ghante {m} minute", "health_uptime_m": "{m} minute", "health_bind": "Kahan se khulta hai", "health_bind_loopback": "Sirf isi machine se", "health_bind_public": "Baahar ke network se bhi", "health_disk": "Disk", "health_disk_ok": "Theek hai", "health_disk_low": "Jagah kam hai", "health_jobs": "Jobs (kataar/chal rahe/ho gaye/haar gaye)", "health_audit": "Audit ghatnaayein kul", "health_webhooks": "Webhook (chaalu pate)", "health_backup_age": "Aakhri backup (ghante pehle)", "health_report_sched": "Apne-aap report", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk mein jagah kam hai — purane backup hatao ya jagah badhao.", "health_warn_dead": "{n} jobs haar gaye hain — Jobs page dekho.", "health_warn_zombie": "{n} job dhaage atke lag rahe hain — server restart par vichaar karo.", "health_warn_public": "Server baahar ke network se bhi khulta hai — mazboot password aur HTTPS zaroor rakho.", "health_warn_setup": "Pehla admin abhi bana nahi hai — Shuruaat page se banao.", "health_unknown": "Pata nahi chala", "health_refresh": "Taaza haalat dekho",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
@@ -1041,7 +1041,7 @@ var STRINGS = {
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
     "nav_health": "Machine health", "health_title": "Machine health (admin only)", "health_note": "At a glance: is the server running, disk, backup, jobs and report state. Counts only — no row data.", "health_need_login": "Log in as admin first to see machine health.", "health_need_admin": "You are logged in, but only an admin can see machine health. Ask the admin.", "health_ok_all": "All looks well — no warnings.", "health_warn_count": "{n} things need attention — see below.", "health_server": "Server", "health_version": "Version", "health_uptime": "Running for", "health_uptime_h": "{h} hours {m} minutes", "health_uptime_m": "{m} minutes", "health_bind": "Reachable from", "health_bind_loopback": "This machine only", "health_bind_public": "Outside network too", "health_disk": "Disk", "health_disk_ok": "OK", "health_disk_low": "Low space", "health_jobs": "Jobs (queued/running/done/dead)", "health_audit": "Audit events total", "health_webhooks": "Webhooks (endpoints)", "health_backup_age": "Last backup (hours ago)", "health_report_sched": "Automatic reports", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk space is low — remove old backups or add space.", "health_warn_dead": "{n} jobs have died — see the Jobs page.", "health_warn_zombie": "{n} job threads look stuck — consider restarting the server.", "health_warn_public": "The server is reachable from the outside network — keep a strong password and HTTPS.", "health_warn_setup": "The first admin is not created yet — create it from Get started.", "health_unknown": "Could not tell", "health_refresh": "Refresh",
-    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "activity_by": "By: {actor}", "activity_target": "On: {target}",
+    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "nav_uov": "Users overview", "uov_title": "Users overview (admin only)", "uov_note": "At a glance: how many users there are, how many are active, and how many are admins. Counts only here — no email addresses. To activate or deactivate a user, use the Account page.", "uov_need_login": "Log in as admin first to see the users overview.", "uov_need_admin": "You are logged in, but only an admin can see the users overview. Ask the admin.", "uov_unknown": "Could not tell", "uov_total": "Total users", "uov_active": "Active users", "uov_inactive": "Inactive users", "uov_admins": "Admins (active/total)", "uov_members": "Members (active/total)", "uov_recent": "New users in the last 30 days", "uov_newest": "Newest user created", "uov_none": "No users yet", "uov_ok_all": "All looks well — no warnings.", "uov_warn_count": "{n} things need attention — see below.", "uov_warn_one_admin": "Only one active admin — if that account is deactivated, no admin remains. Consider adding a second admin.", "uov_warn_inactive": "{n} users are inactive — fine if intended; use the Account page to reactivate.", "uov_warn_no_member": "No members yet — only the admin uses this machine.", "uov_manage": "Manage users on the Account page", "uov_refresh": "Refresh", "activity_by": "By: {actor}", "activity_target": "On: {target}",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1391,6 +1391,7 @@ var state = {
   lastSchedule: null, lastReportSchedule: null, reportViewing: null,
   quota: null, lastActivity: null, lastHealth: null,
   lastSettings: null, settingsSeq: 0,
+  lastUsersOverview: null, usersSeq: 0,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1612,6 +1613,7 @@ function applyLang(lang) {
   if (!el("view-start").hidden) loadStart();
   if (!el("view-data").hidden) renderWizard();
   if (!el("view-settings").hidden && state.lastSettings) renderSettings();
+  if (!el("view-users").hidden && state.lastUsersOverview) renderUsersOverview();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -2497,6 +2499,10 @@ function renderUser() {
   /* Task 552: settings names the account/bind/schedules -- never
      keep it past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearSettings();
+  var usersNav = document.querySelector('[data-nav="users"]');
+  if (usersNav) usersNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 560: users overview is admin counts -- clear like settings. */
+  if (!(state.user && state.user.role === "admin")) clearUsersOverview();
   /* Task 540: activity names actors/targets -- never keep it in the
      DOM or state past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearActivity();
@@ -5161,6 +5167,7 @@ function clearPerUserState() {
   clearHealth();
   clearGlobalSearch();
   clearSettings();
+  clearUsersOverview();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
    "schedules-list", "webhooks-list", "users-list",
@@ -6587,7 +6594,100 @@ el("settings-refresh-btn").addEventListener("click", function () {
   busy(el("settings-refresh-btn"), loadSettings());
 });
 
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "webhooks", "account"];
+/* Task 560: users overview (admin, counts only) over the
+   existing admin users list. Emails from that payload are
+   never rendered here; managing users stays on Account.
+   A sequence guard drops responses landing after logout. */
+function clearUsersOverview() {
+  state.lastUsersOverview = null;
+  state.usersSeq += 1;
+  ["uov-list", "uov-warnings"].forEach(function (id) {
+    var node = el(id); if (node) clear(node);
+  });
+  var verdict = el("uov-verdict"); if (verdict) verdict.textContent = "";
+  var main = el("uov-main"); if (main) main.hidden = true;
+}
+function renderUsersOverview() {
+  var users = state.lastUsersOverview;
+  if (!users) return;
+  var now = Date.now() / 1000;
+  var active = 0, admins = 0, activeAdmins = 0;
+  var members = 0, activeMembers = 0, recent = 0, newest = 0;
+  users.forEach(function (user) {
+    if (user.is_active) active += 1;
+    if (user.role === "admin") {
+      admins += 1; if (user.is_active) activeAdmins += 1;
+    } else {
+      members += 1; if (user.is_active) activeMembers += 1;
+    }
+    var created = Number(user.created_at);
+    if (isFinite(created) && created > 0) {
+      if (created > newest) newest = created;
+      if (now - created <= 30 * 24 * 3600) recent += 1;
+    }
+  });
+  var rows = [
+    ["uov_total", String(users.length), false],
+    ["uov_active", String(active), false],
+    ["uov_inactive", String(users.length - active),
+     users.length - active > 0],
+    ["uov_admins", activeAdmins + " / " + admins, activeAdmins <= 1],
+    ["uov_members", activeMembers + " / " + members, false],
+    ["uov_recent", String(recent), false],
+    ["uov_newest", newest ? fmtEpoch(newest) : t("uov_none"), false]
+  ];
+  var list = el("uov-list"); clear(list);
+  rows.forEach(function (row) {
+    var li = make("li", "settings-item");
+    li.appendChild(make("strong", null, t(row[0]) + ": "));
+    li.appendChild(make("span", row[2] ? "settings-warn" : null, row[1]));
+    list.appendChild(li);
+  });
+  var warnings = [];
+  if (activeAdmins <= 1) warnings.push(t("uov_warn_one_admin"));
+  if (users.length - active > 0) {
+    warnings.push(t("uov_warn_inactive")
+      .replace("{n}", users.length - active));
+  }
+  if (members === 0) warnings.push(t("uov_warn_no_member"));
+  el("uov-verdict").textContent = warnings.length
+    ? t("uov_warn_count").replace("{n}", warnings.length)
+    : t("uov_ok_all");
+  var warnList = el("uov-warnings"); clear(warnList);
+  warnings.forEach(function (text) {
+    warnList.appendChild(make("li", "settings-item settings-warn", text));
+  });
+}
+function loadUsersOverview() {
+  var gate = el("uov-gate");
+  if (!state.user) {
+    clearUsersOverview();
+    gate.textContent = t("uov_need_login"); gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearUsersOverview();
+    gate.textContent = t("uov_need_admin"); gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("uov-main").hidden = false;
+  var seq = ++state.usersSeq;
+  return api("GET", "/api/v1/auth/users").then(function (data) {
+    if (seq !== state.usersSeq) return;
+    if (!(state.user && state.user.role === "admin")) return;
+    state.lastUsersOverview =
+      Array.isArray(data) ? data : (data.users || []);
+    renderUsersOverview();
+  }).catch(function (e) {
+    if (seq === state.usersSeq) handleErr(e, true);
+  });
+}
+el("uov-refresh-btn").addEventListener("click", function () {
+  busy(el("uov-refresh-btn"), loadUsersOverview());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "users", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
@@ -6595,6 +6695,7 @@ var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledge
   jobs: "jobs-title", reports: "reports-title", activity: "activity-title",
   health: "health-title",
   settings: "settings-title",
+  users: "users-ov-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -6668,6 +6769,7 @@ function route() {
   if (page === "activity") loadActivity();
   if (page === "health") loadHealthPage();
   if (page === "settings") loadSettings();
+  if (page === "users") loadUsersOverview();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }
