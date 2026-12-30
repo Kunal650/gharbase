@@ -34,7 +34,10 @@ round 34 Wave 73 Task 496;
 round 35 Wave 76 Task 508;
 round 36 Wave 79 Task 520;
 round 37 Wave 82 Task 532;
-round 38 Wave 85 Task 544)
+round 38 Wave 85 Task 544;
+round 39 Wave 88 Task 556;
+round 40 Wave 91 Task 568;
+round 41 Wave 94 Task 580)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -952,6 +955,12 @@ SEEDS: dict[str, list[bytes]] = {
     "backup_action_unknown_keys": [b"ok", b"typo", b"absurd", b""],
     "schedule_route_unknown_keys": [b"ok", b"enable", b"absurd", b""],
     "row_write_unknown_columns": [b"ok", b"bogus", b"huge", b""],
+    "schedule_run_unknown_keys": [b"ok", b"retention", b"typo", b""],
+    "auth_action_unknown_keys": [b"ok", b"all", b"remember", b""],
+    "user_admin_unknown_keys": [b"ok", b"force", b"enable", b""],
+    "row_delete_unknown_query": [b"ok", b"forc", b"yes", b""],
+    "audit_query_unknown_params": [b"ok", b"actoin", b"limt", b""],
+    "list_query_unknown_params": [b"ok", b"limt", b"ownr", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9883,6 +9892,11 @@ class _AdminShapesTarget:
         if status != 201:
             raise Crash("legit api-key create broken")
         self.key_id = payload["data"]["api_key"]["id"]
+        status, _, payload = self._req(
+            "POST", "/api/v1/tables/notes/rows", {"title": "x"})
+        if status != 201:
+            raise Crash("legit row insert broken")
+        self.row_id = payload["data"]["row"]["id"]
 
     def close(self):
         try:
@@ -10079,6 +10093,76 @@ class _AdminShapesTarget:
              {"titel": "x"}),
         ]
         return self._check(cases, data, "row-write-unknown")
+
+    def schedule_run(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/backup/schedule/run",
+             {"retention": 1}),
+            ("POST", "/api/v1/reports/schedule/run",
+             {"deliver_outbox": False}),
+            ("POST", "/api/v1/backup/schedule/run", {huge: 1}),
+        ]
+        return self._check(cases, data, "schedule-run-unknown")
+
+    def auth_action(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/auth/logout", {"all": True}),
+            ("POST", "/api/v1/auth/logout-all",
+             {"except_current": True}),
+            ("POST", "/api/v1/auth/login",
+             {"email": "fuzz@example.com", "password": PW,
+              "remember_me": True}),
+            ("POST", "/api/v1/auth/change-password",
+             {"current_password": PW, "new_password": PW,
+              "keep_sessions": True}),
+            ("POST", "/api/v1/auth/mfa/enrol",
+             {"password": PW, "force": True}),
+            ("POST", "/api/v1/auth/mfa/disable",
+             {"password": PW, "code": "000000",
+              "keep_keys": True}),
+        ]
+        return self._check(cases, data, "auth-action-unknown")
+
+    def user_admin(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/auth/users/999999/deactivate",
+             {"admin_password": PW, "force": True}),
+            ("POST", "/api/v1/auth/users/999999/activate",
+             {"admin_password": PW, "enable": True}),
+            ("POST", "/api/v1/auth/users/999999/reset-mfa",
+             {"password": PW, "force": True}),
+        ]
+        return self._check(cases, data, "user-admin-unknown")
+
+    def row_delete_query(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}?forc=true",
+             None),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}?force=yes",
+             None),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             {"force": True}),
+        ]
+        return self._check(cases, data, "row-delete-unknown")
+
+    def audit_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/audit?actoin=auth.login", None),
+            ("GET", "/api/v1/audit?limt=1", None),
+            ("GET", "/api/v1/audit/export?action=auth.login", None),
+            ("GET", "/api/v1/audit/verify?bogus=1", None),
+        ]
+        return self._check(cases, data, "audit-query-unknown")
+
+    def list_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows?limt=1", None),
+            ("GET", "/api/v1/api-keys?ownr_id=2", None),
+            ("GET", "/api/v1/events?tabel=notes", None),
+        ]
+        return self._check(cases, data, "list-query-unknown")
 
 
 def _target_sort_shapes(data: bytes) -> str:
@@ -10929,7 +11013,13 @@ def _build_targets(names):
                     "webhook_action_unknown_keys",
                     "backup_action_unknown_keys",
                     "schedule_route_unknown_keys",
-                    "row_write_unknown_columns")
+                    "row_write_unknown_columns",
+                    "schedule_run_unknown_keys",
+                    "auth_action_unknown_keys",
+                    "user_admin_unknown_keys",
+                    "row_delete_unknown_query",
+                    "audit_query_unknown_params",
+                    "list_query_unknown_params")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -10966,6 +11056,24 @@ def _build_targets(names):
         if "row_write_unknown_columns" in names:
             targets["row_write_unknown_columns"] = (
                 admin_target.row_write, ())
+        if "schedule_run_unknown_keys" in names:
+            targets["schedule_run_unknown_keys"] = (
+                admin_target.schedule_run, ())
+        if "auth_action_unknown_keys" in names:
+            targets["auth_action_unknown_keys"] = (
+                admin_target.auth_action, ())
+        if "user_admin_unknown_keys" in names:
+            targets["user_admin_unknown_keys"] = (
+                admin_target.user_admin, ())
+        if "row_delete_unknown_query" in names:
+            targets["row_delete_unknown_query"] = (
+                admin_target.row_delete_query, ())
+        if "audit_query_unknown_params" in names:
+            targets["audit_query_unknown_params"] = (
+                admin_target.audit_query, ())
+        if "list_query_unknown_params" in names:
+            targets["list_query_unknown_params"] = (
+                admin_target.list_query, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

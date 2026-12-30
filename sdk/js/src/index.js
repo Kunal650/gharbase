@@ -517,7 +517,18 @@ function parseBaseUrl(baseUrl) {
     // agrees. A valid IPv4 literal stays legal.
     const isIpv4 = dnsLabels.length === 4 && dnsLabels.every(
       (label) => /^\d{1,3}$/.test(label) && Number(label) <= 255);
-    if (!isIpv4 && /^\d+$/.test(dnsLabels[dnsLabels.length - 1])) {
+    // Audit26 platform L3: hex-numeric final label
+    // (example.0x7f) and alternative-root suffixes
+    // (.gnu/.zkey/.bazar/.coin/.emc/.lib/.ncp/.root)
+    // refuse too, like webhooks. (.local LAN names stay
+    // legal for a self-hosted server; only the
+    // alternative roots are refused here.)
+    const lastLabel = dnsLabels[dnsLabels.length - 1]
+      .toLowerCase();
+    if (!isIpv4 && (/^\d+$/.test(lastLabel)
+        || /^0x[0-9a-f]+$/.test(lastLabel)
+        || ["gnu", "zkey", "bazar", "coin", "emc", "lib",
+            "ncp", "root"].includes(lastLabel))) {
       throw bad("host sahi nahi hai");
     }
   }

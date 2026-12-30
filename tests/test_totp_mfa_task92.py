@@ -516,8 +516,7 @@ class HttpMfaTest(unittest.TestCase):
         member = Client(app)
         status, headers, parsed = member.request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
-             "admin_password": ADMIN_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
             use_cookie=False, use_csrf=False)
         member.adopt(headers, parsed)
         self.enrol_http(member, MEMBER_PASSWORD)
@@ -535,8 +534,7 @@ class HttpMfaTest(unittest.TestCase):
         self.assertEqual(status, 401)
         status, headers, parsed = Client(app).request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
-             "admin_password": ADMIN_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 200, parsed)
         self.assertIn("set-cookie", headers)

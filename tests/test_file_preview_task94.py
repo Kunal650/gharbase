@@ -240,8 +240,7 @@ class HttpPreviewTest(unittest.TestCase):
         status, hdrs, parsed = self.req(
             "POST", "/api/v1/auth/login",
             {"email": "member@example.com",
-             "password": "Neem-Paani-88!Chai",
-             "admin_password": "Kesar-Baadal-77!Mango"})
+             "password": "Neem-Paani-88!Chai"})
         self.assertEqual(status, 200, parsed)
         mcookie, _ = self.session(hdrs, parsed)
         status, _, _ = self.req(

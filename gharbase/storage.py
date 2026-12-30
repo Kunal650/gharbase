@@ -8626,6 +8626,121 @@ class UploadJail:
         r"(?:(?m:^)|[,;\t|])[\"']?" + _JUNK_LINE + r"*+[\"']?"
         r"(?:[=@|]|[+-](?:[^,;\t|\"\r\n]{64,}|(?!"
         + _PLAIN_NUMBER + r"(?:[,;\t|\"\r\n]|$))))")
+    # Audit26 data-L1: a .txt/.md first cell starting +/- was
+    # stored even when formula-shaped (+2+2, the DDE shape
+    # +2+2+cmd|' /C calc'!A0), while the tab-cell twin and the
+    # .csv twin refused. Judging the first segment with the
+    # full cell_is_formula (the audit hint) would also refuse
+    # ordinary prose the txt rule deliberately keeps -- bullet
+    # lists ("- item"), phone numbers ("+91 98765 43210"),
+    # "-5 degrees" -- all pinned stored by earlier tests, and
+    # cell_is_formula flags every one of them. So the first
+    # cell is judged formula-SHAPED instead: after the same
+    # quote/lead-junk strip the csv scan uses, a +/- lead
+    # whose whole first segment (up to a delimiter, quote or
+    # line end) parses as spreadsheet arithmetic, a function
+    # call, a DDE/external/cell reference, a percent or an
+    # over-64-digit number. Prose keeps a space and words
+    # after the operand ("-5 degrees", "-well-known thing"),
+    # so the terminator anchor is what separates it. This is
+    # deliberately narrower than .csv (which refuses "- item"
+    # and "-foo" outright) and than tab cells in the same
+    # file (full cell_is_formula, unchanged); the refusal
+    # message's (+, -) claim now covers the executable
+    # shapes. One pattern string serves the per-line check
+    # and the bulk candidate pass so they cannot drift.
+    # Possessive tails / first-char dispatch / atomic
+    # grammar: dense bullet lines and long arithmetic or
+    # digit lines must not pay backtracking retries (the
+    # Audit25 data-M2 bulk shapes). The prose discriminator
+    # rejects the two common prose heads (bare name, number
+    # + space + word) before the grammar runs; it only
+    # blocks shapes the grammar could never match anyway
+    # (a bare name is not strong, and space+word is not an
+    # operator), with a cell-reference exception ("-A1").
+    _F_NAME = r"[A-Za-z_][A-Za-z0-9_.]*+"
+    _F_CELLREF = r"\$?[A-Za-z]{1,3}\$?\d++"
+    _F_FUNC = _F_NAME + r"\((?:[^()\r\n]|\([^()\r\n]*+\))*+\)"
+    _F_DDE = (_F_NAME
+              + r"\|(?:'[^'\r\n]*+'|[^\s|!\r\n]++)"
+              + r"![A-Za-z]++\d++")
+    _F_SHEETREF = (r"(?:'[^'\r\n]*+'"
+                   r"|\[[^\]\r\n]*+\][A-Za-z0-9_.]*+|"
+                   + _F_NAME + r")!" + _F_CELLREF)
+    _F_NUMBER = (r"(?:\d++(?:\.\d*+)?|\.\d++)"
+                 r"(?:[eE][+-]?\d++)?")
+    _F_NAMEISH = (r"(?:" + _F_FUNC + r"|" + _F_DDE + r"|"
+                  + _F_SHEETREF + r"|" + _F_CELLREF + r"|"
+                  + _F_NAME + r")")
+    _F_BASE_OPERAND = (
+        r"[+-]?(?:(?=[A-Za-z_])" + _F_NAMEISH
+        + r"|(?=[\d.])" + _F_NUMBER + r"%?"
+        + r"|(?=['\[])" + _F_SHEETREF
+        + r"|\$[A-Za-z]{1,3}\$?\d++"
+        + r"|\"[^\"\r\n]*+\")")
+    _F_OPERATOR = r"(?:<=|>=|<>|[-+*/^&<>=])"
+    _F_PAREN = (r"\([ ]*" + _F_BASE_OPERAND
+                + r"(?:[ ]*" + _F_OPERATOR + r"[ ]*"
+                + _F_BASE_OPERAND + r")++[ ]*\)")
+    _F_OPERAND = r"(?:" + _F_BASE_OPERAND + r"|" + _F_PAREN + r")"
+    _F_STRONG = (
+        r"(?:(?=[A-Za-z_])(?:" + _F_FUNC + r"|" + _F_DDE
+        + r"|" + _F_SHEETREF + r"|" + _F_CELLREF + r")"
+        + r"|(?=[\d.])(?:\d{65,}(?:\.\d*+)?|"
+        + _F_NUMBER + r"%)"
+        + r"|(?=['\[])" + _F_SHEETREF
+        + r"|\$[A-Za-z]{1,3}\$?\d++|" + _F_PAREN + r")")
+    _F_GRAMMAR = (
+        r"(?>" + _F_STRONG
+        + r"(?:[ ]*" + _F_OPERATOR + r"[ ]*"
+        + _F_OPERAND + r")*+|"
+        + _F_OPERAND
+        + r"(?:[ ]*" + _F_OPERATOR + r"[ ]*"
+        + _F_OPERAND + r")++)")
+    # No | in the discriminator terminators: name|... is
+    # the DDE head, which the grammar must still judge.
+    _F_PROSE_HEAD = (
+        r"(?!(?![A-Za-z]{1,3}\$?\d++"
+        r"(?:[ ]|$|[,;\t\"'\r\n]))"
+        r"[A-Za-z_][A-Za-z0-9_.]*+"
+        r"(?:[ ]|$|[,;\t\"'\r\n]))"
+        r"(?!" + _F_NUMBER + r"[ ]+[A-Za-z0-9])")
+
+    @staticmethod
+    def _txt_first_formula_pattern(
+            junk: str, _grammar=_F_GRAMMAR,
+            _prose=_F_PROSE_HEAD) -> str:
+        # Defaults: evaluated in the class body, where the
+        # two regexes below are built.
+        return (r"[\"']?" + junk + r"*+[\"']?[+-]" + junk
+                + r"*+" + _prose + _grammar + junk
+                + r"*+(?=$|[,;\t|\"'\r\n])")
+
+    _TXT_FIRST_FORMULA_RE = re.compile(
+        r"\A" + _txt_first_formula_pattern.__func__(
+            _SCAN_LEAD_JUNK))
+    _TXT_FIRST_CANDIDATE_RE = re.compile(
+        r"(?m:^" + _txt_first_formula_pattern.__func__(
+            _JUNK_LINE) + r")")
+    # Necessary-condition gate, same plain-junk argument as
+    # the candidate gates above: with only space/CR lead
+    # junk possible, a first-cell formula line starts (after
+    # an optional quote) with +/- and then a grammar head
+    # (operand + operator/percent, function/DDE/reference
+    # punctuation, cell reference, paren, quoted operand,
+    # unary sign, or an over-64-digit number). Dense bullet
+    # prose fails the gate, so the candidate pass is owed
+    # only when a formula head actually appears.
+    _TXT_FIRST_GATE_RE = re.compile(
+        r"(?m:^)[\"' \r]*[+-][ \r]*(?:"
+        r"(?=[A-Za-z_])(?:[A-Za-z_][A-Za-z0-9_.]*+"
+        r"[ ]*(?:\(|\||!|[-+*/^&<>=])"
+        r"|[A-Za-z]{1,3}\$?\d++)"
+        r"|(?=[\d.])(?:\d{65,}|" + _F_NUMBER
+        + r"[ ]*(?:%|[-+*/^&<>=]))"
+        r"|\$[A-Za-z]{1,3}\$?\d++"
+        r"|\(|\"[^\"]*+\"[ ]*[-+*/^&<>=]"
+        r"|'[^']*+'!|\[[^\]]*+\][A-Za-z0-9_.]*+!|[+-])")
     # Safe-span transform (clean proof only): a quoted span
     # at line start, or after a delimiter with no other
     # delimiter inside, whose first segment is not a
@@ -8728,6 +8843,17 @@ class UploadJail:
                     UploadJail._TAB_CANDIDATE_RE
                     .finditer(complete)]
                 positions.sort()
+            # Audit26 data-L1: first-cell +/- formula shape
+            # is a candidate even with no tab on the line.
+            if ("+" in complete or "-" in complete) \
+                    and (not plain_junk
+                         or UploadJail._TXT_FIRST_GATE_RE
+                         .search(complete)):
+                positions += [
+                    match.end() - 1 for match in
+                    UploadJail._TXT_FIRST_CANDIDATE_RE
+                    .finditer(complete)]
+                positions.sort()
         return positions
 
     @staticmethod
@@ -8754,12 +8880,20 @@ class UploadJail:
                 .search(complete)) and \
                 UploadJail._TXT_CANDIDATE_RE.search(complete):
             return True
-        return "\t" in complete and ("+" in complete
-                                      or "-" in complete) \
+        if "\t" in complete and ("+" in complete
+                                 or "-" in complete) \
+                and (not plain_junk
+                     or UploadJail._TAB_CANDIDATE_GATE_RE
+                     .search(complete)) and \
+                UploadJail._TAB_CANDIDATE_RE.search(
+                    complete) is not None:
+            return True
+        # Audit26 data-L1: first-cell +/- formula shape.
+        return ("+" in complete or "-" in complete) \
             and (not plain_junk
-                 or UploadJail._TAB_CANDIDATE_GATE_RE
+                 or UploadJail._TXT_FIRST_GATE_RE
                  .search(complete)) and \
-            UploadJail._TAB_CANDIDATE_RE.search(
+            UploadJail._TXT_FIRST_CANDIDATE_RE.search(
                 complete) is not None
 
     @staticmethod
@@ -8955,9 +9089,14 @@ class UploadJail:
         without refusing ordinary prose: ``=``/``@``/``|`` cells
         under any delimiter, plus the full predicate (incl.
         non-numeric ``+``/``-``) for tab-delimited (TSV paste)
-        cells. A bullet list ("- item") or phone number in notes
-        stays allowed. Single bounded pass (Audit25 data-M2:
-        chunked bulk verdict, not a call per short line)."""
+        cells. Audit26 data-L1: a formula-shaped ``+``/``-``
+        first cell (+2+2, DDE) is refused too, judged by shape
+        rather than the full predicate so a bullet list
+        ("- item"), "-5 degrees" or a phone number in notes
+        stays allowed -- deliberately narrower than .csv,
+        which refuses those prose shapes outright. Single
+        bounded pass (Audit25 data-M2: chunked bulk verdict,
+        not a call per short line)."""
         try:
             return UploadJail._stream_lines_verdict(
                 open_text, "txt", cr_lines=cr_lines) is not None
@@ -8998,7 +9137,15 @@ class UploadJail:
             raw_tab_formula = any(
                 cell.strip() and cell_is_formula(cell)
                 for cell in line.rstrip("\r\n").split("\t"))
-        if not raw_formula and not raw_tab_formula:
+        # Audit26 data-L1: formula-shaped +/- first cell,
+        # tab or no tab. Same raw-line argument: suppression
+        # can only block this match (a suppressed span or an
+        # entering quoted cell becomes a leading x, which the
+        # anchored pattern cannot match), never create one.
+        raw_first_formula = ("+" in line or "-" in line) \
+            and UploadJail._TXT_FIRST_FORMULA_RE.match(line)
+        if not raw_formula and not raw_tab_formula \
+                and not raw_first_formula:
             return False, UploadJail._quote_transition(
                 line, in_quote)
         effective = line
@@ -9019,6 +9166,13 @@ class UploadJail:
                 # formulas, skip the predicate call for them.
                 if cell.strip() and cell_is_formula(cell):
                     return True, in_quote
+        # Audit26 data-L1: first-cell shape on the effective
+        # line (a suppressed/entering span heads it with x,
+        # so quoted prose and multi-line quoted cells stay
+        # clean exactly as the raw gate promised).
+        if ("+" in effective or "-" in effective) and \
+                UploadJail._TXT_FIRST_FORMULA_RE.match(effective):
+            return True, in_quote
         return False, in_quote
 
     def _validate_txt_formula(self, path: Path) -> None:

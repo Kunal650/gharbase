@@ -317,6 +317,68 @@ DEFAULT_SECRET_EXCLUDES = (
     ".age/keys.txt", "*/.age/keys.txt",
     ".config/fish/fish_variables",
     "*/.config/fish/fish_variables",
+    # Audit26 platform L1: next credential files (DB/cloud
+    # CLI rc files, browser Local State/cert9, wallet/key
+    # shapes, history tail). Basenames/extensions at any
+    # depth; path-shaped stores below; editor copies caught
+    # by the classifier parity check in _is_excluded.
+    # Weak/benign neighbours stay: notes.txt, .gitconfig,
+    # .vscode/settings.json, profiles.yml/config.toml/
+    # id.json/gradle.properties outside their stores.
+    ".pgpass", "*/.pgpass", ".my.cnf", "*/.my.cnf",
+    ".databrickscfg", "*/.databrickscfg",
+    ".boto", "*/.boto", ".s3cfg", "*/.s3cfg",
+    ".viminfo", "*/.viminfo",
+    ".lesshst", "*/.lesshst", ".wget-hsts", "*/.wget-hsts",
+    ".condarc", "*/.condarc", ".renviron", "*/.renviron",
+    ".erlang.cookie", "*/.erlang.cookie",
+    ".xauthority", "*/.xauthority",
+    ".iceauthority", "*/.iceauthority",
+    "credentials.tfrc.json", "*/credentials.tfrc.json",
+    "rclone.conf", "*/rclone.conf",
+    "secrets.toml", "*/secrets.toml",
+    "adbkey", "*/adbkey",
+    "bitcoin.conf", "*/bitcoin.conf",
+    "pip.conf", "*/pip.conf",
+    "datasources.local.xml", "*/datasources.local.xml",
+    "state.vscdb", "*/state.vscdb",
+    "kdewallet.kwl", "*/kdewallet.kwl",
+    "local state", "*/local state",
+    "cert9.db", "*/cert9.db",
+    "login.keychain", "*/login.keychain",
+    "wallet.json", "*/wallet.json",
+    "keyfile.json", "*/keyfile.json",
+    "*.mobileprovision", "*.pgp", "*.asc", "*.age",
+    "*.secret", "*.token", "*.cred", "*.passwd",
+    "*.jceks", "*.bks", "*.pkcs12", "*.keychain",
+    "*.kwl",
+    # History basename shape, not an enumeration of shells:
+    # dotfile histories and *_history at any depth (the
+    # classifier applies the same shape; fnmatch "*" crosses
+    # "/", the "*/" forms keep the any-depth spelling clear).
+    ".*history", "*/.*history",
+    "*_history", "*/*_history",
+    # Path-shaped stores (parent dir is part of the shape).
+    ".config/glab-cli/config.yml",
+    "*/.config/glab-cli/config.yml",
+    "glab-cli/config.yml", "*/glab-cli/config.yml",
+    ".dbt/profiles.yml", "*/.dbt/profiles.yml",
+    ".snowflake/config.toml", "*/.snowflake/config.toml",
+    "snowflake/config.toml", "*/snowflake/config.toml",
+    ".oci/config", "*/.oci/config",
+    ".android/adbkey", "*/.android/adbkey",
+    ".subversion/auth", ".subversion/auth/*",
+    "*/.subversion/auth", "*/.subversion/auth/*",
+    ".solana/id.json", "*/.solana/id.json",
+    "solana/id.json", "*/solana/id.json",
+    ".gradle/gradle.properties",
+    "*/.gradle/gradle.properties",
+    ".m2/settings-security.xml",
+    "*/.m2/settings-security.xml",
+    ".nuget/nuget.config", "*/.nuget/nuget.config",
+    ".bundle/config", "*/.bundle/config",
+    "bundle/config", "*/bundle/config",
+    "tdata/key_datas", "*/tdata/key_datas",
     "storage/tmp", "storage/tmp/*",
     "*/storage/tmp", "*/storage/tmp/*",
     "storage/extracts", "storage/extracts/*",
@@ -444,6 +506,12 @@ _TXT_SECRET_CORES = frozenset({
     ".bash_history", ".zsh_history", ".mysql_history",
     ".psql_history", ".python_history", ".curlrc",
     ".terraformrc", "mnemonic", "seed_phrase",
+    # Audit26 platform L1: .pgpass.txt-style copies.
+    ".pgpass", ".my.cnf", ".boto", ".s3cfg", ".viminfo",
+    ".condarc", ".renviron", ".erlang.cookie",
+    ".xauthority", ".iceauthority", "rclone.conf",
+    "bitcoin.conf", "pip.conf", "wallet.json",
+    "keyfile.json", "cert9.db",
 })
 
 
@@ -595,7 +663,20 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "mnemonic.txt", "seed_phrase.txt",
             "default_wallet", "msal_token_cache.json",
             "access_tokens.db", "cookies", "web data",
-            "history") \
+            "history",
+            # Audit26 platform L1 basenames (path-shaped
+            # stores below; weak neighbours stay).
+            ".pgpass", ".my.cnf", ".databrickscfg",
+            ".boto", ".s3cfg", ".viminfo", ".lesshst",
+            ".wget-hsts", ".condarc", ".renviron",
+            ".erlang.cookie", ".xauthority",
+            ".iceauthority", "credentials.tfrc.json",
+            "rclone.conf", "secrets.toml", "adbkey",
+            "bitcoin.conf", "pip.conf",
+            "datasources.local.xml", "state.vscdb",
+            "kdewallet.kwl", "local state", "cert9.db",
+            "login.keychain", "wallet.json",
+            "keyfile.json") \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -609,7 +690,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                               ".swp", ".swo",
                               ".p8", ".keytab",
                               ".gpg", ".1pux", ".wallet",
-                              ".keyring", ".sec")) \
+                              ".keyring", ".sec",
+                              # Audit26 platform L1 key/
+                              # wallet extensions.
+                              ".mobileprovision", ".pgp",
+                              ".asc", ".age", ".secret",
+                              ".token", ".cred", ".passwd",
+                              ".jceks", ".bks", ".pkcs12",
+                              ".keychain", ".kwl")) \
             or core in ("key.der", "secret.der",
                         "private-key.der", "private_key.der") \
             or ".tfstate." in core \
@@ -617,6 +705,7 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or (core.startswith("firebase-adminsdk-")
                 and core.endswith(".json")) \
             or re.fullmatch(r"\.[a-z0-9_-]*history", core) \
+            or core.endswith("_history") \
             or core.startswith("krb5cc_") \
             or re.fullmatch(r"utc--.*--[0-9a-f]+", core) \
             or (core.startswith("bitwarden_export")
@@ -668,6 +757,36 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             and any(c in ("credentials.db",
                           "application_default_credentials.json")
                     for c in cores):
+        return True
+    # Audit26 platform L1 path-shaped stores: the parent
+    # dir is part of the secret shape, so the same basename
+    # elsewhere is ordinary (profiles.yml, config.toml,
+    # id.json, gradle.properties, nuget.config elsewhere
+    # ship; .gitconfig/.vscode/settings.json ship).
+    if _under({"glab-cli"}, {"config.yml", "config.yaml"}):
+        return True
+    if _under({".dbt"}, {"profiles.yml", "profiles.yaml"}):
+        return True
+    if _under({"snowflake", ".snowflake"},
+              {"config.toml"}):
+        return True
+    if _under({".oci"}, {"config"}):
+        return True
+    if _under({"solana", ".solana"}, {"id.json"}):
+        return True
+    if _under({".gradle"}, {"gradle.properties"}):
+        return True
+    if _under({".m2"}, {"settings-security.xml"}):
+        return True
+    if _under({".nuget"}, {"nuget.config"}):
+        return True
+    if _under({"bundle", ".bundle"}, {"config"}):
+        return True
+    if _under({"tdata"}, {"key_datas"}):
+        return True
+    if any(".subversion" in part_cores[i]
+           and "auth" in part_cores[i + 1]
+           for i in range(len(parts) - 1)):
         return True
     return any(
         "storage" in part_cores[i]

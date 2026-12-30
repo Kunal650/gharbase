@@ -746,6 +746,18 @@ def _err(status, code, en, hinglish=None, hi=None, headers=None):
     return ApiError(status, code, en, hinglish, hi, headers=headers)
 
 
+def _refuse_unknown_query(query, allowed, what):
+    """Fuzz round 41 (Task 580): unknown query parameters on
+    semantic routes were silently ignored, so a typo
+    ("actoin" on audit, "forc" on row delete, "limt" on rows)
+    returned the unfiltered/default result the caller never
+    asked for. Refuse typed; never echo the parameter name
+    (it can be huge)."""
+    if set(query) - set(allowed):
+        raise _err(400, "validation",
+                   f"{what} me ajnabi (unknown) parameter hai.")
+
+
 def _refuse_unknown_keys(body, allowed, what):
     """Fuzz round 38 (Task 544): unknown JSON keys on
     security-shaped creates were silently ignored, so a typo
@@ -4612,6 +4624,10 @@ def _make_handler(app: GharBaseApp):
                 if rest == ["auth", "login"] and method == "POST":
                     self._check_origin_rated("auth.login")  # Audit13 L3
                     body = self._read_json()
+                    # Fuzz round 41: {"remember_me": true} was
+                    # discarded -- no such session exists.
+                    _refuse_unknown_keys(
+                        body, {"email", "password"}, "Login")
                     # Audit23 auth M2: login takes neither the
                     # write lock nor an actor guard, so a
                     # slow-body login that passed dispatch before
@@ -4711,6 +4727,8 @@ def _make_handler(app: GharBaseApp):
                     # unauthenticated junk.
                     self._check_origin_rated("auth.mfa")  # Audit13 L3
                     body = self._read_json()
+                    _refuse_unknown_keys(
+                        body, {"challenge_token", "code"}, "Login")
                     # Audit23 auth M2: same act-time fence as
                     # password login -- a slow-body MFA completion
                     # must not burn challenge attempts / mint a
@@ -4768,7 +4786,11 @@ def _make_handler(app: GharBaseApp):
                 if rest == ["auth", "logout"] and method == "POST":
                     user, token = self._require_user()
                     self._check_csrf(token)
-                    self._read_body(cfg.max_body_bytes)
+                    # Fuzz round 41: {"all": true} was discarded
+                    # and only this session died -- the caller
+                    # believed every session was revoked.
+                    _refuse_unknown_keys(
+                        self._read_optional_json(), set(), "Logout")
                     # Audit14 auth M1: eviction under _write_lock, so
                     # it serialises with credential mints holding
                     # the same lock across revalidate+step-up+mint.
@@ -4789,6 +4811,11 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
+                    # Fuzz round 41: {"keep_sessions": true} was
+                    # discarded; eviction is not optional here.
+                    _refuse_unknown_keys(
+                        body, {"current_password", "new_password"},
+                        "Password change")
                     # Audit11 L1: NO pre-charge here. This used to
                     # spend credential_change before the proof, so a
                     # stolen session could burn that bucket with
@@ -4885,7 +4912,8 @@ def _make_handler(app: GharBaseApp):
                     # clock); only sessions from before then die.
                     authenticated_at = app.auth.now()
                     self._check_csrf(token)
-                    self._read_body(cfg.max_body_bytes)
+                    _refuse_unknown_keys(
+                        self._read_optional_json(), set(), "Logout")
                     # Audit11 L1: own eviction bucket, NOT
                     # credential_change -- a burned guessing bucket
                     # must never block evicting a stolen session.
@@ -4938,6 +4966,7 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(body, {"password"}, "MFA")
                     # Audit13 L1: no pre-charge -- credential_change
                     # is spent best-effort AFTER the proof attempt
                     # (below), so wrong proofs elsewhere cannot burn
@@ -4972,6 +5001,7 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(body, {"password", "code"}, "MFA")
                     # Audit13 L1: no pre-charge -- credential_change
                     # is spent best-effort AFTER the proof attempt
                     # (below), so wrong proofs elsewhere cannot burn
@@ -5046,6 +5076,7 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(body, {"password", "code"}, "MFA")
                     # Audit13 L1: no pre-charge -- credential_change
                     # is spent best-effort AFTER the proof attempt
                     # (below), so wrong proofs elsewhere cannot burn
@@ -5121,6 +5152,8 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_user()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(
+                        body, {"password", "code"}, "MFA")
                     # Audit13 L1: no pre-charge (see enrol above);
                     # charged best-effort after the proof attempt.
                     try:
@@ -5194,13 +5227,16 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_admin()
                     self._check_csrf(token)
                     body = self._read_json()
+                    _refuse_unknown_keys(
+                        body, {"password", "code"}, "MFA reset")
                     # Audit13 L1: no pre-charge (see enrol above);
                     # charged best-effort after the proof attempt.
-                    try:
-                        target_id = int(rest[2])
-                    except ValueError:
+                    # Audit26 auth L6: canonical id segment only
+                    # (no +2 / " 2" / Devanagari / 02 aliases).
+                    target_id = _plain_id_segment(rest[2])
+                    if target_id is None:
                         raise _err(404, "not_found",
-                                   "User not found.") from None
+                                   "User not found.")
                     target = app.auth.get_user(target_id)
                     if target is None:
                         raise _err(404, "not_found", "User not found.")
@@ -5281,17 +5317,22 @@ def _make_handler(app: GharBaseApp):
                     user, token = self._require_admin()
                     self._check_csrf(token)
                     body = self._read_optional_json()
+                    # Fuzz round 41: {"force": true} / {"enable":
+                    # true} were discarded and the act ran anyway.
+                    _refuse_unknown_keys(
+                        body, {"admin_password"}, "User action")
                     # Audit13 L1: no pre-charge. Deactivate is the
                     # incident-response act itself -- a bucket burned
                     # by empty/wrong step-ups on user-create must
                     # never block it with the correct password. The
                     # proof failure spends credential_change after
                     # the fact; success spends it best-effort.
-                    try:
-                        target_id = int(rest[2])
-                    except ValueError:
+                    # Audit26 auth L6: canonical id segment only
+                    # (no +2 / " 2" / Devanagari / 02 aliases).
+                    target_id = _plain_id_segment(rest[2])
+                    if target_id is None:
                         raise _err(404, "not_found",
-                                   "User not found.") from None
+                                   "User not found.")
                     target = app.auth.get_user(target_id)
                     if target is None:
                         raise _err(404, "not_found", "User not found.")
@@ -5900,6 +5941,9 @@ def _make_handler(app: GharBaseApp):
                     app.rate_check("reference_options",
                                    ip=self._client_ip(),
                                    user_id=user["id"])  # Audit4 L6
+                    _refuse_unknown_query(
+                        query, {"limit", "q", "selected"},
+                        "Reference options")
                     selected_raw = (query.get("selected") or [None])[0]
                     try:
                         result = app.tables.reference_options(
@@ -5938,8 +5982,11 @@ def _make_handler(app: GharBaseApp):
                     try:
                         app.tables.describe_table(name, actor)
                     except PermissionDenied:
-                        app.audit_event(user["email"], "data.export",
-                                        "denied", target=f"table:{name}")
+                        # Audit26 auth L5: export audit rows must
+                        # survive a restore swap (see below).
+                        app.audit_event_surviving_restore(
+                            user["email"], "data.export",
+                            "denied", target=f"table:{name}")
                         raise
                     app.rate_check("csv_export", ip=self._client_ip(),
                                    user_id=user["id"])  # Audit3 V-2
@@ -5988,8 +6035,9 @@ def _make_handler(app: GharBaseApp):
                             if stop or cursor is None or not page["rows"]:
                                 break
                     except (PermissionDenied, ApiError):
-                        app.audit_event(user["email"], "data.export",
-                                        "denied", target=f"table:{name}")
+                        app.audit_event_surviving_restore(
+                            user["email"], "data.export",
+                            "denied", target=f"table:{name}")
                         raise
                     truncated = total > exported
                     body = (
@@ -6024,18 +6072,19 @@ def _make_handler(app: GharBaseApp):
                             "application/json; charset=utf-8",
                             started, chunk_revalidate=_revalidate)
                     except (PermissionDenied, ApiError):
-                        app.audit_event(user["email"], "data.export",
-                                        "denied", target=f"table:{name}")
+                        app.audit_event_surviving_restore(
+                            user["email"], "data.export",
+                            "denied", target=f"table:{name}")
                         raise
                     if self.command == "HEAD" or sent == len(body):
-                        app.audit_event(
+                        app.audit_event_surviving_restore(
                             user["email"], "data.export", "success",
                             target=f"table:{name}",
                             details={"rows_exported": exported,
                                      "total": total,
                                      "truncated": truncated})
                     else:
-                        app.audit_event(
+                        app.audit_event_surviving_restore(
                             user["email"], "data.export", "denied",
                             target=f"table:{name}",
                             details={"rows_exported": exported,
@@ -6106,10 +6155,10 @@ def _make_handler(app: GharBaseApp):
                         total = state["total"]
                         user, actor = state["user"], state["actor"]
                     except (PermissionDenied, ApiError):
-                        app.audit_event(state["user"]["email"],
-                                        "data.export",
-                                        "denied", target=f"table:{name}",
-                                        details={"format": "csv"})
+                        app.audit_event_surviving_restore(
+                            state["user"]["email"], "data.export",
+                            "denied", target=f"table:{name}",
+                            details={"format": "csv"})
                         raise
                     truncated = bool(rendered["truncated"]
                                      or total > rendered["exported_rows"])
@@ -6141,13 +6190,14 @@ def _make_handler(app: GharBaseApp):
                                  "true" if truncated else "false"},
                             chunk_revalidate=_revalidate)
                     except (PermissionDenied, ApiError):
-                        app.audit_event(user["email"], "data.export",
-                                        "denied", target=f"table:{name}",
-                                        details={"format": "csv"})
+                        app.audit_event_surviving_restore(
+                            user["email"], "data.export",
+                            "denied", target=f"table:{name}",
+                            details={"format": "csv"})
                         raise
                     _complete = (self.command == "HEAD"
                                  or sent == len(rendered["body"]))
-                    app.audit_event(
+                    app.audit_event_surviving_restore(
                         user["email"], "data.export",
                         "success" if _complete else "denied",
                         target=f"table:{name}",
@@ -6470,6 +6520,10 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
+                    _refuse_unknown_query(
+                        query,
+                        {"limit", "offset", "sort", "filter",
+                         "cursor"}, "Rows")
                     limit = _int_query(query, "limit", 50)
                     offset = _int_query(query, "offset", 0)
                     sort = (query.get("sort") or [None])[0]
@@ -6576,12 +6630,26 @@ def _make_handler(app: GharBaseApp):
                         user, actor = self._actor(mutating=True,
                                                   key_action="write",
                                                   key_table=name)
-                        self._read_body(cfg.max_body_bytes)
+                        # Fuzz round 41: ?forc=true and a JSON
+                        # {"force": true} body were both discarded
+                        # and a normal delete ran; force=yes also
+                        # silently meant non-force.
+                        _refuse_unknown_keys(
+                            self._read_optional_json(), set(),
+                            "Row delete")
+                        _refuse_unknown_query(
+                            query, {"force"}, "Row delete")
+                        _force_raw = (query.get("force")
+                                      or [None])[0]
+                        if _force_raw not in (None, "1", "true",
+                                              "0", "false"):
+                            raise _err(
+                                400, "validation",
+                                "force must be 1, true, 0 or false.")
                         # Audit3 M10: admin force-delete (?force=1)
                         # nullifies nullable restrict references.
                         # API keys never force: session admin only.
-                        force = (query.get("force") or [""])[0] in (
-                            "1", "true")
+                        force = _force_raw in ("1", "true")
                         if force and getattr(self, "_key_scopes", None) is not None:
                             self._audit_denied(
                                 "row.force_delete", "api_key",
@@ -6888,6 +6956,7 @@ def _make_handler(app: GharBaseApp):
 
         def _events_route(self, query, started):
             user, actor = self._actor(mutating=False)
+            _refuse_unknown_query(query, {"table"}, "Events")
             table = (query.get("table") or [None])[0]
             if not table:
                 raise _err(400, "validation",
@@ -7086,7 +7155,10 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True, admin=True)
                 app.rate_check("report_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit4 L5
-                self._read_body(cfg.max_body_bytes)
+                # Fuzz round 41: {"deliver_outbox": false} was
+                # discarded and the stored schedule ran as-is.
+                _refuse_unknown_keys(
+                    self._read_optional_json(), set(), "Report run")
                 # Audit17 auth M1: revalidate the admin session
                 # inside _write_lock across the enqueue.
                 with app._write_lock:
@@ -7304,7 +7376,10 @@ def _make_handler(app: GharBaseApp):
                 user, actor = self._actor(mutating=True, admin=True)
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
-                self._read_body(cfg.max_body_bytes)
+                # Fuzz round 41: {"retention": 1} was discarded
+                # and pruning used the stored retention.
+                _refuse_unknown_keys(
+                    self._read_optional_json(), set(), "Backup run")
                 # Audit17 auth M1: revalidate inside _write_lock
                 # across the enqueue.
                 with app._write_lock:
@@ -7826,10 +7901,10 @@ def _make_handler(app: GharBaseApp):
                                 started)
             if len(rest) == 2 and method == "GET":
                 user, actor = self._actor(mutating=False, admin=True)
-                try:
-                    job_id = int(rest[1])
-                except ValueError:
-                    raise _err(404, "not_found", "Job not found.") from None
+                # Audit26 auth L6: canonical id segment only.
+                job_id = _plain_id_segment(rest[1])
+                if job_id is None:
+                    raise _err(404, "not_found", "Job not found.")
                 # Admin-only route (checked above): payload explicit.
                 snap = app.jobs.get(job_id, include_payload=True)
                 if snap is None:
@@ -7976,6 +8051,8 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 1 and method == "GET":
                 user, token = self._require_user()
                 app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                _refuse_unknown_query(
+                    query, {"owner_id"}, "API keys")
                 owner_id = (query.get("owner_id") or [None])[0]
                 infos = app.api_keys.list_keys(
                     KeyActor(user_id=str(user["id"]),
@@ -8338,6 +8415,11 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 1 and method == "GET":
                 user, token = self._require_admin()
                 app.rate_check("api_user", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1
+                # Fuzz round 41: ?actoin=... returned the
+                # unfiltered log the caller never asked for.
+                _refuse_unknown_query(
+                    query, {"action", "result", "limit", "offset"},
+                    "Audit")
                 page = app.audit.query(
                     caller_role=user["role"],
                     action=(query.get("action") or [None])[0],
@@ -8348,6 +8430,9 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 2 and rest[1] == "export" and method == "GET":
                 self._check_origin_rated("audit.export")  # Audit2 Low 12
                 user, token = self._require_admin()
+                # Fuzz round 41: export takes no filter at all;
+                # ?action=... silently exported everything.
+                _refuse_unknown_query(query, set(), "Audit export")
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 export cap
                 # Audit9 L6: the full audit log leaving the machine
                 # is exfiltration-shaped -- step-up via the
@@ -8363,7 +8448,12 @@ def _make_handler(app: GharBaseApp):
                 # the proof -- during generation or mid-send --
                 # discloses nothing further. (export_json's own
                 # success audit row is appended before
-                # generation, as before.)
+                # generation, as before. Audit26 auth L5: that
+                # row is written through
+                # audit_event_surviving_restore, so an export
+                # during restore staging is queued to survive
+                # the swap instead of landing in the discarded
+                # pre-swap tree -- still exactly one row.)
                 with app._write_lock:
                     user = self._revalidate_session_locked(
                         token, user, admin=True)
@@ -8376,7 +8466,8 @@ def _make_handler(app: GharBaseApp):
                     password_hash=_proof["password_hash"])
                 _revalidate()
                 blob = app.audit.export_json(
-                    caller_role=user["role"], actor=user["email"])
+                    caller_role=user["role"], actor=user["email"],
+                    audit_hook=app.audit_event_surviving_restore)
                 return self._send(
                     200, blob.encode("utf-8"),
                     "application/json; charset=utf-8", started,
@@ -8386,6 +8477,7 @@ def _make_handler(app: GharBaseApp):
                     chunk_revalidate=_revalidate)
             if len(rest) == 2 and rest[1] == "verify" and method == "GET":
                 user, token = self._require_admin()
+                _refuse_unknown_query(query, set(), "Audit verify")
                 app.rate_check("csv_export", ip=self._client_ip(), user_id=user["id"])  # Audit3 V-1 chain-scan cap
                 result = app.audit.verify_chain()
                 return self._ok(200, {"ok": result.ok,
@@ -8449,6 +8541,19 @@ def _int_query(query: dict, key: str, default: int) -> int:
     value = _plain_non_negative_int(raw)
     if value is None:
         raise _err(400, "validation", f"{label} must be an integer.")
+    return value
+
+
+def _plain_id_segment(raw) -> int | None:
+    """Audit26 auth L6: a user/job id path segment in canonical
+    form only. _plain_non_negative_int already refuses the
+    int() aliases (+2, " 2", Devanagari digit, 2_0); the
+    round-trip check also refuses leading-zero spellings
+    (02), which proxies/ACLs may route differently. None
+    means the caller answers its usual typed 404."""
+    value = _plain_non_negative_int(raw)
+    if value is None or raw != str(value):
+        return None
     return value
 
 

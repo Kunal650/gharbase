@@ -1434,10 +1434,33 @@ var state = {
    table-create chain, whose completions render sample row
    values / keep POSTing under whatever session is current;
    stale completions are discarded whole and the chain stops
-   between steps. */
+   between steps.
+   Audit26 auth L1: identity-rotating acts (login,
+   MFA login, setup, logout/logout-all, change-password, MFA
+   admin reset) capture the epoch AND the user id at start via
+   captureIdentityAct() and drop a stale completion whole --
+   SPA identity/CSRF/hash must not follow a late Set-Cookie
+   (JS cannot retract that cookie; that caveat stands).
+   Audit26 auth L2: the same epoch capture/discard covers the
+   non-secret mutation completions that flash/render admin
+   metadata (restore verify, backup create x4, deactivate/
+   activate). */
 var perUserGeneration = 0;
 function perUserEpoch() { return perUserGeneration; }
 function perUserStale(epoch) { return epoch !== perUserGeneration; }
+/* Audit26 auth L1: an identity act is current only while the
+   epoch is unmoved and the SPA user is still who it was when
+   the act started (anon for login/setup, the actor for
+   logout/change-password). The id check also catches a user
+   swap that landed without a clear bumping the epoch. */
+function captureIdentityAct() {
+  var epoch = perUserEpoch();
+  var uid = state.user ? String(state.user.id) : null;
+  return function () {
+    var now = state.user ? String(state.user.id) : null;
+    return !perUserStale(epoch) && now === uid;
+  };
+}
 
 function t(key) { return STRINGS[state.lang][key] || STRINGS.hi[key] || key; }
 function el(id) { return document.getElementById(id); }
@@ -1549,7 +1572,12 @@ function errorMessage(body) {
    so the HttpOnly session cookie travels. Mutations carry the CSRF header
    (token from auth responses only; Audit2 Low 11 removed the dead
    gb_csrf cookie fallback the server never set). */
-function api(method, path, payload, isFormData) {
+function api(method, path, payload, isFormData, stillCurrent) {
+  /* Audit26 auth L1: identity acts pass stillCurrent (from
+     captureIdentityAct); a completion that is no longer
+     current must not adopt its CSRF token into the newer
+     session, and its error is marked stale like an
+     epoch-moved one so handleErr drops it. */
   var epoch = perUserEpoch();
   var headers = { "Accept": "application/json" };
   var options = { method: method, headers: headers, credentials: "same-origin" };
@@ -1567,19 +1595,26 @@ function api(method, path, payload, isFormData) {
         var err = new Error(errorMessage(body));
         err.status = response.status; err.body = body;
         /* Audit25 auth M1: epoch moved in flight -> stale error. */
-        if (perUserStale(epoch)) err.stalePerUser = true;
+        if (perUserStale(epoch)
+            || (stillCurrent && !stillCurrent())) {
+          err.stalePerUser = true;
+        }
         throw err;
       }
       /* Audit24 auth M1: a stale response must not re-adopt the
          previous session CSRF token into cleared/new-user state. */
-      if (body.data && body.data.csrf_token && !perUserStale(epoch)) {
+      if (body.data && body.data.csrf_token && !perUserStale(epoch)
+          && (!stillCurrent || stillCurrent())) {
         state.csrf = body.data.csrf_token;
       }
       return body.data;
     });
   }, function () {
     var err = new Error(t("network_error"));
-    if (perUserStale(epoch)) err.stalePerUser = true;
+    if (perUserStale(epoch)
+        || (stillCurrent && !stillCurrent())) {
+      err.stalePerUser = true;
+    }
     throw err;
   });
 }
@@ -2619,9 +2654,12 @@ el("login-form").addEventListener("submit", function (event) {
   var email = el("login-email").value.trim(), password = el("login-password").value;
   if (!email || !password) { showError(t("fill_required"));
     markInvalid(firstEmpty(["login-email", "login-password"])); return; }
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
   busy(el("login-submit"),
-    api("POST", "/api/v1/auth/login", { email: email, password: password }))
+    api("POST", "/api/v1/auth/login",
+        { email: email, password: password }, false, stillCurrent))
     .then(function (data) {
+      if (!stillCurrent()) return; /* stale: identity must not follow */
       el("login-password").value = "";
       if (data && data.mfa_required && data.challenge_token) {
         /* Task 101: password correct, NO session yet. The challenge
@@ -2659,16 +2697,20 @@ el("mfa-login-form").addEventListener("submit", function (event) {
   if (!code) { showError(t("fill_required"));
     markInvalid(el("mfa-login-code")); return; }
   if (!state.mfaChallenge) { cancelMfaLogin(); return; }
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
   busy(el("mfa-login-submit"),
     api("POST", "/api/v1/auth/login/mfa",
-        { challenge_token: state.mfaChallenge, code: code }))
+        { challenge_token: state.mfaChallenge, code: code },
+        false, stillCurrent))
     .then(function (data) {
+      if (!stillCurrent()) return; /* stale: drop whole */
       state.mfaChallenge = ""; state.mfaChallengeExpires = 0;
       el("mfa-login-code").value = "";
       el("mfa-login-form").hidden = true;
       el("login-form").hidden = false;
       afterAuth(data);
     }).catch(function (e) {
+      if (!stillCurrent()) return; /* stale error: drop whole */
       el("mfa-login-code").value = "";
       handleErr(e, false);
       el("mfa-login-code").focus();
@@ -2681,21 +2723,29 @@ el("setup-form").addEventListener("submit", function (event) {
   var token = el("setup-token").value.trim();
   if (!email || !password || !token) { showError(t("fill_required"));
     markInvalid(firstEmpty(["setup-email", "setup-password", "setup-token"])); return; }
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
   busy(el("setup-submit"), api("POST", "/api/v1/setup",
-      { email: email, password: password, setup_token: token }))
+      { email: email, password: password, setup_token: token },
+      false, stillCurrent))
     .then(function (data) {
+      if (!stillCurrent()) return; /* stale: drop whole */
       el("setup-password").value = ""; el("setup-token").value = "";
       afterAuth(data);
     }).catch(function (e) {
+      if (!stillCurrent()) return; /* stale error: drop whole */
       el("setup-password").value = ""; el("setup-token").value = "";
       handleErr(e, false);
     });
 });
 el("logout-btn").addEventListener("click", function () {
-  api("POST", "/api/v1/auth/logout", {}).then(function () {
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
+  api("POST", "/api/v1/auth/logout", {}, false, stillCurrent)
+  .then(function () {
+    if (!stillCurrent()) return; /* stale: never clear the new user */
     state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
     flash("logged_out"); location.hash = "#/board";
   }).catch(function (e) {
+    if (!stillCurrent()) return; /* stale error: drop whole */
     if (e && e.status === 401) { /* session already gone: log out locally */
       state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
       flash("logged_out"); location.hash = "#/board"; return;
@@ -2971,12 +3021,16 @@ el("start-create-btn").addEventListener("click", function () {
   });
 });
 el("start-backup-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit26 auth L2 */
   busy(el("start-backup-btn"), api("POST", "/api/v1/backup", {}))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no skipped names stale */
       flashBackupDone(data && (data.backup || data), "backup_done");
       loadStart();
     })
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("start-done-btn").addEventListener("click", function () {
   try { localStorage.setItem("gb_onboard_done", "1"); } catch (e) { /* private mode */ }
@@ -4690,9 +4744,11 @@ el("restore-verify-btn").addEventListener("click", function () {
   if (!input.files || !input.files.length) { showError(t("pick_file"));
     markInvalid(input); return; }
   var picked = input.files[0];
+  var epoch = perUserEpoch(); /* Audit26 auth L2 */
   el("restore-summary").textContent = t("restore_verifying");
   restoreApi("/api/v1/backup/restore/verify", picked, false)
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no summary/verifiedKey stale */
       var b = (data && data.backup) || {};
       state.restoreVerifiedKey = restoreFileKey(picked);
       el("restore-summary").textContent =
@@ -4702,6 +4758,7 @@ el("restore-verify-btn").addEventListener("click", function () {
         t("restore_size") + ": " + humanSize(b.total_bytes);
     })
     .catch(function (e) {
+      if (perUserStale(epoch)) return; /* stale: leave new session */
       state.restoreVerifiedKey = null;
       el("restore-summary").textContent = "";
       handleErr(e, true);
@@ -4718,10 +4775,12 @@ el("restore-btn").addEventListener("click", function () {
   if (el("restore-confirm").value.trim() !== "RESTORE") {
     showError(t("restore_need_confirm")); markInvalid(el("restore-confirm")); return;
   }
+  var epoch = perUserEpoch(); /* Audit26 auth L1/L2 */
   askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-    if (!pw) return;
+    if (!pw || perUserStale(epoch)) return; /* stale: never send */
     restoreApi("/api/v1/backup/restore", picked, true, pw)
     .then(function () {
+      if (perUserStale(epoch)) return; /* never clear the new user */
       state.restoreVerifiedKey = null; state.user = null; state.csrf = "";
       clearAllSecrets();
       input.value = ""; el("restore-confirm").value = "";
@@ -4729,17 +4788,22 @@ el("restore-btn").addEventListener("click", function () {
       el("restore-summary").textContent = "";
       renderUser(); flash("restore_done"); location.hash = "#/login";
     })
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
   });
 });
 el("backup-create-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit26 auth L2 */
   el("backup-status").textContent = t("backup_making");
   busy(el("backup-create-btn"), api("POST", "/api/v1/backup", {})).then(function (data) {
+    if (perUserStale(epoch)) return; /* no skipped names stale */
     var warn = flashBackupDone(data && (data.backup || data),
                                "backup_done");
     el("backup-status").textContent = warn;
     return loadBackups();
   }).catch(function (e) {
+    if (perUserStale(epoch)) return;
     el("backup-status").textContent = ""; handleErr(e, true);
   });
 });
@@ -5035,12 +5099,14 @@ el("enc-backup-create-btn").addEventListener("click", function () {
   if (password.length < 12) { showError(t("enc_password_weak")); return; }
   if (password !== again) { showError(t("enc_password_mismatch")); return; }
   if (!window.confirm(t("enc_backup_confirm"))) return;
+  var epoch = perUserEpoch(); /* Audit26 auth L2 */
   el("enc-backup-status").textContent = t("backup_making");
   busy(el("enc-backup-create-btn"),
        api("POST", "/api/v1/backup/encrypted", { password: password }))
     .then(function (data) {
       el("enc-backup-password").value = "";
       el("enc-backup-password2").value = "";
+      if (perUserStale(epoch)) return; /* no skipped names stale */
       var warn = flashBackupDone(data && (data.backup || data),
                                  "enc_backup_done");
       el("enc-backup-status").textContent = warn;
@@ -5048,6 +5114,7 @@ el("enc-backup-create-btn").addEventListener("click", function () {
     }).catch(function (e) {
       el("enc-backup-password").value = "";
       el("enc-backup-password2").value = "";
+      if (perUserStale(epoch)) return;
       el("enc-backup-status").textContent = ""; handleErr(e, true);
     });
 });
@@ -5081,10 +5148,13 @@ el("change-password-form").addEventListener("submit", function (event) {
     showError(t("password_same")); markInvalid(el("new-password")); return;
   }
   if (!window.confirm(t("confirm_change_password"))) return;
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
   busy(el("change-password-submit"),
        api("POST", "/api/v1/auth/change-password",
-           { current_password: current, new_password: fresh }))
+           { current_password: current, new_password: fresh },
+       false, stillCurrent))
     .then(function (data) {
+      if (!stillCurrent()) return; /* stale: never clear new user */
       clearPasswordFields();
       if (data && data.login_required) {
         state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
@@ -5093,18 +5163,25 @@ el("change-password-form").addEventListener("submit", function (event) {
       flashText(t("password_changed_done").replace(
         "{n}", data && data.api_keys_revoked !== undefined
           ? data.api_keys_revoked : 0));
-    }).catch(function (e) { clearPasswordFields(); handleErr(e, true); });
+    }).catch(function (e) {
+      if (!stillCurrent()) return; /* stale error: drop whole */
+      clearPasswordFields(); handleErr(e, true);
+    });
 });
 el("logout-all-btn").addEventListener("click", function () {
   if (!window.confirm(t("confirm_logout_all"))) return;
-  busy(el("logout-all-btn"), api("POST", "/api/v1/auth/logout-all", {}))
+  var stillCurrent = captureIdentityAct(); /* Audit26 auth L1 */
+  busy(el("logout-all-btn"),
+       api("POST", "/api/v1/auth/logout-all", {}, false, stillCurrent))
     .then(function (data) {
+      if (!stillCurrent()) return; /* stale: never clear new user */
       state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
       flashText(t("logged_out_all").replace(
         "{n}", data && data.sessions_revoked !== undefined
           ? data.sessions_revoked : 0));
       location.hash = "#/login";
     }).catch(function (e) {
+      if (!stillCurrent()) return; /* stale error: drop whole */
       if (e && e.status === 401) { /* session already gone */
         state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
         flash("logged_out"); location.hash = "#/login"; return;
@@ -5141,19 +5218,23 @@ function renderUsers(users) {
       offBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_deactivate_user").replace(
               "{email}", user.email || ""))) return;
+        var epoch = perUserEpoch(); /* Audit26 auth L2 */
         /* Audit9 L6: step-up for EVERY target, not just admins. */
         var pw = await askSecret(t("mfa_admin_password_prompt"));
-        if (!pw) return;
+        if (!pw || perUserStale(epoch)) return; /* never send stale */
         var payload = { admin_password: pw };
         busy(offBtn, api("POST", "/api/v1/auth/users/" +
             encodeURIComponent(user.id) + "/deactivate", payload))
           .then(function (data) {
+            if (perUserStale(epoch)) return; /* no email flash stale */
             flashText(t("user_deactivated_done")
               .replace("{email}", user.email || "")
               .replace("{n}", data && data.api_keys_revoked !== undefined
                 ? data.api_keys_revoked : 0));
             return loadUsers();
-          }).catch(function (e) { handleErr(e, true); });
+          }).catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
       });
       item.appendChild(offBtn);
     }
@@ -5165,17 +5246,21 @@ function renderUsers(users) {
       onBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_activate_user").replace(
               "{email}", user.email || ""))) return;
+        var epoch = perUserEpoch(); /* Audit26 auth L2 */
         /* Audit9 L6: step-up for EVERY target, not just admins. */
         var pw = await askSecret(t("mfa_admin_password_prompt"));
-        if (!pw) return;
+        if (!pw || perUserStale(epoch)) return; /* never send stale */
         var payload = { admin_password: pw };
         busy(onBtn, api("POST", "/api/v1/auth/users/" +
             encodeURIComponent(user.id) + "/activate", payload))
           .then(function () {
+            if (perUserStale(epoch)) return; /* no email flash stale */
             flashText(t("user_activated_done").replace(
               "{email}", user.email || ""));
             return loadUsers();
-          }).catch(function (e) { handleErr(e, true); });
+          }).catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
       });
       item.appendChild(onBtn);
     }
@@ -5294,7 +5379,7 @@ function clearPerUserState() {
    "schedules-list", "webhooks-list", "users-list",
    "mfa-users-list", "quota-body", "csv-sample", "csv-errors",
    "csv-warnings", "csv-mapping-rows", "sched-failures",
-   "file-preview-body"].forEach(function (id) {
+   "start-created", "file-preview-body"].forEach(function (id) {
     var node = el(id); if (node) clear(node);
   });
   ["backup-status", "sched-status", "enc-backup-status",
@@ -5302,6 +5387,7 @@ function clearPerUserState() {
    "csv-export-result", "file-preview-title", "rows-title",
    "rows-caption", "rows-page-info", "jobs-queued",
    "jobs-running", "jobs-done", "jobs-dead", "jobs-zombie",
+   "jobs-registered", "jobs-zombie-warning", "jobs-caption",
    "webhooks-counts", "start-result"].forEach(function (id) {
     var node = el(id); if (node) node.textContent = "";
   });
@@ -5325,6 +5411,55 @@ function clearPerUserState() {
   var rowFields = el("row-fields"); if (rowFields) clear(rowFields);
   resetRowForm();
   renderMfaStatus();
+  /* Audit26 auth L3: the retained-DOM inventory the lists above
+     missed -- dynamic select options (table/column names),
+     start link/note, jobs warnings, backup-schedule + key form
+     fields, the create-table column draft and the flash/error
+     banners. Reset to the index.html defaults so the next
+     anon/member on a shared browser inherits none of it.
+     (data-table / data-backup-select options already rebuild
+     empty via clearWizardState; cleared again here so this
+     inventory is complete in one place. Callers flash AFTER
+     clearing, so logged-out/restore flashes still show.) */
+  ["flash", "error-box"].forEach(function (id) {
+    var node = el(id);
+    if (node) { node.textContent = ""; node.hidden = true; }
+  });
+  state.keepFlash = false;
+  var scopeTable = el("key-scope-table");
+  if (scopeTable) {
+    clear(scopeTable);
+    var allOpt = make("option", null, t("scope_all_tables"));
+    allOpt.value = ""; scopeTable.appendChild(allOpt);
+    scopeTable.value = "";
+  }
+  ["rows-search-column", "data-table",
+   "data-backup-select"].forEach(function (id) {
+    var node = el(id);
+    if (node) { clear(node); node.value = ""; }
+  });
+  el("rows-search-mode").value = "search";
+  el("csv-mode").value = "all_or_nothing";
+  el("data-mode").value = "all_or_nothing";
+  var startLink = el("start-first-table-link");
+  if (startLink) {
+    startLink.href = "#/tables";
+    startLink.textContent = t("start_open_tables");
+  }
+  el("start-backup-note").textContent = t("start_backup_note");
+  el("jobs-zombie-warning").hidden = true;
+  el("sched-enabled").checked = false;
+  el("sched-cadence").value = "daily";
+  el("sched-weekday").value = "0";
+  el("sched-time").value = "02:30";
+  el("sched-retention").value = "7";
+  el("key-scope-action").value = "read";
+  el("key-ttl").value = "365";
+  el("key-ttl-never-warning").hidden = true;
+  el("key-rate").value = "600";
+  renderChosenScopes();
+  var columnRows = el("column-rows");
+  if (columnRows) { clear(columnRows); addColumnRow(); }
 }
 /* Audit7 auth L3: one clear for EVERY secret surface, called on
    every logout / logout-all / session-gone path. Revealed API key
@@ -5332,6 +5467,12 @@ function clearPerUserState() {
    Audit23 auth M4: per-user state/DOM clears here too, so every
    existing logout/session-death call site is covered. */
 function clearAllSecrets() {
+  /* Audit26 auth L4: an open askSecret dialog (typed admin
+     password included) must not survive logout/session-death;
+     cancel resolves its promise as cancelled (null), and the
+     epoch bump in clearPerUserState makes any continuation
+     stale, so the act is never sent under a newer session. */
+  cancelOpenAskSecrets();
   clearPerUserState();
   clearMfaSecrets();
   ["key-raw", "webhook-secret-raw", "setup-password", "setup-token",
@@ -5347,6 +5488,10 @@ function clearAllSecrets() {
    admin password in plaintext). Small dialog with type=password;
    resolves null on cancel/Escape. */
 var askSecretSeq = 0;
+var openAskSecrets = []; /* Audit26 auth L4: cancel handles */
+function cancelOpenAskSecrets() {
+  openAskSecrets.slice().forEach(function (cancel) { cancel(); });
+}
 function askSecret(label) {
   return new Promise(function (resolve) {
     /* Task 319: the dialog itself needs an accessible name (the
@@ -5384,6 +5529,8 @@ function askSecret(label) {
     var done = false;
     function finish(value) {
       if (done) return; done = true;
+      var at = openAskSecrets.indexOf(cancelSelf);
+      if (at !== -1) openAskSecrets.splice(at, 1);
       input.value = "";
       if (dlg.open) dlg.close();
       dlg.remove();
@@ -5391,6 +5538,8 @@ function askSecret(label) {
           && typeof opener.focus === "function") opener.focus();
       resolve(value);
     }
+    function cancelSelf() { finish(null); }
+    openAskSecrets.push(cancelSelf);
     form.addEventListener("submit", function (event) {
       event.preventDefault(); finish(input.value || null);
     });
@@ -5446,20 +5595,22 @@ function renderMfaUsers() {
       if (!window.confirm(t("mfa_admin_confirm")
           .replace("{email}", String(user.email || "")))) return;
       var isSelf = !!(state.user && user.id === state.user.id);
+      var epoch = perUserEpoch(); /* Audit26 auth L1 */
       /* Audit3 M2 step-up: admin password always, own code for
          self. Audit7 L3: masked dialog, never window.prompt. */
       askSecret(t("mfa_admin_password_prompt")).then(function (adminPassword) {
-      if (!adminPassword) return null;
+      if (!adminPassword || perUserStale(epoch)) return null;
       var payload = { password: adminPassword };
       var codeStep = isSelf
         ? askSecret(t("mfa_admin_code_prompt")) : Promise.resolve(null);
       return codeStep.then(function (ownCode) {
-      if (isSelf && !ownCode) return null;
+      if ((isSelf && !ownCode) || perUserStale(epoch)) return null;
       if (isSelf) payload.code = ownCode;
       return busy(resetBtn, api("POST",
         "/api/v1/auth/users/" + encodeURIComponent(user.id) + "/reset-mfa",
         payload))
         .then(function () {
+          if (perUserStale(epoch)) return; /* never clear new user */
           if (isSelf) {
             /* Reset revokes every session, including this one. */
             state.user = null; state.csrf = ""; clearAllSecrets();
@@ -5467,7 +5618,9 @@ function renderMfaUsers() {
             location.hash = "#/login"; return;
           }
           flash("mfa_admin_done"); return loadAccount();
-        }).catch(function (e) { handleErr(e, true); });
+        }).catch(function (e) {
+          if (!perUserStale(epoch)) handleErr(e, true);
+        });
       });
       });
     });
@@ -6228,14 +6381,17 @@ el("data-export-btn").addEventListener("click", function () {
     });
 });
 el("data-backup-create-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit26 auth L2 */
   el("data-backup-status").textContent = t("backup_making");
   busy(el("data-backup-create-btn"), api("POST", "/api/v1/backup", {}))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no skipped names stale */
       var warn = flashBackupDone(data && (data.backup || data),
                                  "backup_done");
       el("data-backup-status").textContent = warn;
       loadWizard();
     }).catch(function (e) {
+      if (perUserStale(epoch)) return;
       el("data-backup-status").textContent = ""; handleErr(e, true);
     });
 });

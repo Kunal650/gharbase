@@ -96,7 +96,8 @@ canonical v85, Task 555 —
 fixed in canonical v87, Task 563; Lows fixed in
 canonical v88, Task 567 — `docs/audits/AUDIT25.md`), and Wave 92 Task 571 Audit26
 (19 findings: 0 Critical, 0 High, 6 Medium, 13 Low; Mediums
-fixed in canonical v90, Task 575; Lows open —
+fixed in canonical v90, Task 575; Lows fixed in
+canonical v91, Task 579 —
 `docs/audits/AUDIT26.md`).
 None is an external
 audit, and no real

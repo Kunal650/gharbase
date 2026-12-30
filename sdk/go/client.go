@@ -164,14 +164,35 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 		// a DNS TLD (example.123; JS refuses it). A valid
 		// IPv4 literal stays legal.
 		if net.ParseIP(dns) == nil {
-			last := labels[len(labels)-1]
+			last := strings.ToLower(labels[len(labels)-1])
 			numeric := last != ""
 			for _, r := range last {
 				if r < '0' || r > '9' {
 					numeric = false
 				}
 			}
-			if numeric {
+			// Audit26 platform L3: hex-numeric final
+			// label (example.0x7f) and alternative-root
+			// suffixes refuse too, like webhooks.
+			hexNumeric := len(last) > 2 &&
+				strings.HasPrefix(last, "0x")
+			if hexNumeric {
+				for _, r := range last[2:] {
+					if !(r >= '0' && r <= '9' ||
+						r >= 'a' && r <= 'f') {
+						hexNumeric = false
+					}
+				}
+			}
+			altRoot := false
+			for _, suffix := range []string{
+				"gnu", "zkey", "bazar", "coin",
+				"emc", "lib", "ncp", "root"} {
+				if last == suffix {
+					altRoot = true
+				}
+			}
+			if numeric || hexNumeric || altRoot {
 				return bad()
 			}
 		}

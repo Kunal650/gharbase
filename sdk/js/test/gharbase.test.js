@@ -1038,6 +1038,9 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://a\u3164\u00fc.example.com",
     // Audit25 L7: numeric TLD.
     "https://example.123",
+    // Audit26 L3: hex TLD + alternative roots.
+    "https://example.0x7f", "https://x.gnu",
+    "https://x.root",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

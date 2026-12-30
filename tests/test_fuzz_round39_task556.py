@@ -116,14 +116,19 @@ class AdminUnknownKeysLiveTest(unittest.TestCase):
         self.assertEqual(s, 201, p)
         self.assertFalse(p["data"]["backup"]["encrypted"])
         # User admin-action absurd ids: typed 404, never 5xx.
-        for path in ("/api/v1/auth/users/abc/deactivate",
-                     "/api/v1/auth/users/" + "9" * 5000
-                     + "/deactivate",
-                     "/api/v1/auth/users/-2/activate",
-                     "/api/v1/auth/users/999999/reset-mfa"):
-            s, _, p, raw = self.req(
-                "POST", path, {"admin_password": PW,
-                               "password": PW})
+        # Fuzz round 41: each route now refuses the other
+        # route's password key, so send the route-correct body
+        # to keep pinning the absurd-id 404.
+        for path, body in (
+                ("/api/v1/auth/users/abc/deactivate",
+                 {"admin_password": PW}),
+                ("/api/v1/auth/users/" + "9" * 5000
+                 + "/deactivate", {"admin_password": PW}),
+                ("/api/v1/auth/users/-2/activate",
+                 {"admin_password": PW}),
+                ("/api/v1/auth/users/999999/reset-mfa",
+                 {"password": PW})):
+            s, _, p, raw = self.req("POST", path, body)
             self.assertEqual(s, 404, (path[:60], p))
             self.assertLess(len(raw), 2000)
 

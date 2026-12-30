@@ -238,7 +238,7 @@ class TestDomBehaviour(unittest.TestCase):
         return json.loads(proc.stdout.strip().splitlines()[-1])
 
     def test_ask_secret_names_dialog_and_restores_focus(self):
-        script = NODE_STUB + "var askSecretSeq = 0;\n" \
+        script = NODE_STUB + "var askSecretSeq = 0; var openAskSecrets = [];\n" \
             + _extract("askSecret") + r"""
 var promise = askSecret("Admin password dobara dalo");
 var dlg = document.body.children[0];
@@ -281,7 +281,7 @@ promise.then(function (value) {
         self.assertTrue(r["focusRestored"])
 
     def test_ask_secret_cancel_restores_focus_and_resolves_null(self):
-        script = NODE_STUB + "var askSecretSeq = 0;\n" \
+        script = NODE_STUB + "var askSecretSeq = 0; var openAskSecrets = [];\n" \
             + _extract("askSecret") + r"""
 var promise = askSecret("Password?");
 var dlg = document.body.children[0];

@@ -226,6 +226,11 @@ class L3PilotTrackerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "tracker.json"
             tracker.init_tracker(path, "PILOT-1")
+            # Audit26 L4: started_on before the logged day.
+            import json as _json
+            _data = _json.loads(path.read_text("utf-8"))
+            _data["started_on"] = "2026-12-01"
+            path.write_text(_json.dumps(_data), "utf-8")
             with self.assertRaises(tracker.TrackerError):
                 tracker.add_day(path, "false", True, False,
                                 "2026-12-02")

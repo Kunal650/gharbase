@@ -60,6 +60,12 @@ class TrackerTests(unittest.TestCase):
     def _tracker(self, tmp):
         path = Path(tmp) / "tracker.json"
         tracker.init_tracker(path, "PILOT-1")
+        # Audit26 L4: days before started_on refuse, so the
+        # fixture pilot starts before the days it logs
+        # (init stamps today; the logged days are past).
+        data = json.loads(path.read_text("utf-8"))
+        data["started_on"] = "2026-12-01"
+        path.write_text(json.dumps(data), "utf-8")
         return path
 
     def test_incomplete_is_not_success(self):

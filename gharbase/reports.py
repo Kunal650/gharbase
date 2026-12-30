@@ -41,6 +41,19 @@ from .table_api import IDENTIFIER_RE
 
 CADENCES = ("daily", "weekly")
 PERIOD_HOURS = {"daily": 24, "weekly": 24 * 7}
+# Audit26 platform L5: freshness bounds for a stored report.
+# generated_at may be at most a day ahead of the reader's
+# clock (skew), the period span must match the cadence
+# window build_report writes (exact period, +1 day slack
+# for clock steps, -1 hour for truncation), next_run must
+# sit within a week+slack of generated_at (daily/weekly
+# schedules; older is a planted/stale value, and
+# build_report normalises an out-of-horizon status value
+# to None so its own report always round-trips), and a
+# backup age past ~100 years is planted, not a backup.
+_MAX_FUTURE_SKEW = timedelta(days=1)
+_MAX_NEXT_RUN_HORIZON = timedelta(days=8)
+_MAX_BACKUP_AGE_HOURS = 24 * 365 * 100
 REPORT_NAME_RE = re.compile(
     r"^gharbase-report-(daily|weekly)-[0-9TZ.\-]+\.(json|txt)\Z")
 MAX_TABLES_IN_REPORT = 200
@@ -286,7 +299,14 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
                 made = made.replace(tzinfo=timezone.utc)
             last_backup_age_hours = round(
                 (now - made).total_seconds() / 3600, 1)
-        except ValueError:
+            # Audit26 L5: a future/ancient last-backup stamp
+            # is unknown age, not a negative/absurd one --
+            # validate_report bounds the same range, so an
+            # own report always round-trips.
+            if not 0 <= last_backup_age_hours \
+                    <= _MAX_BACKUP_AGE_HOURS:
+                last_backup_age_hours = None
+        except (ValueError, OverflowError):
             last_backup_age_hours = None
     _scheduled = backup_status.get("scheduled_count")
     scheduled_count = _scheduled if isinstance(_scheduled, int) \
@@ -294,6 +314,25 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     _failures = backup_status.get("recent_failures")
     recent_failures = len(_failures) if isinstance(
         _failures, (list, tuple)) else 0
+    # Audit26 L5: copy next_run only when it is a real
+    # timestamp inside the schedule horizon of `now`;
+    # a poisoned/stale status value reads as unknown
+    # (None), matching validate_report's bound.
+    _next_run = backup_status.get("next_run")
+    if not (backup_status.get("enabled")
+            and isinstance(_next_run, str)
+            and len(_next_run) <= 64
+            and "\n" not in _next_run):
+        _next_run = None
+    else:
+        try:
+            _next_dt = datetime.fromisoformat(_next_run)
+            if _next_dt.tzinfo is None or not (
+                    now - _MAX_NEXT_RUN_HORIZON <= _next_dt
+                    <= now + _MAX_NEXT_RUN_HORIZON):
+                _next_run = None
+        except ValueError:
+            _next_run = None
     _size = last_backup.get("size_bytes")
     last_backup_size = _size if isinstance(_size, int) \
         and not isinstance(_size, bool) and _size >= 0 else None
@@ -318,11 +357,7 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             "schedule_enabled": bool(backup_status.get("enabled")),
             "schedule_cadence": backup_status.get("cadence")
             if backup_status.get("cadence") in CADENCES else None,
-            "next_run": backup_status.get("next_run")
-            if backup_status.get("enabled")
-            and isinstance(backup_status.get("next_run"), str)
-            and len(backup_status["next_run"]) <= 64
-            and "\n" not in backup_status["next_run"] else None,
+            "next_run": _next_run,
             "scheduled_count": scheduled_count,
             "last_backup_age_hours": last_backup_age_hours,
             "last_backup_size_bytes": last_backup_size,
@@ -366,6 +401,23 @@ def _safe_count(value) -> int:
     return value if 0 <= value <= 10 ** 12 else 0
 
 
+# Audit26 platform L5 (noted, cheap): bidi/invisible/format
+# chars retained by render_report_hi in a table name or
+# timestamp. _safe_report_text only renders identifiers and
+# timestamps (never prose), so stripping the format set --
+# ZWJ/ZWNJ included -- cannot mangle Hindi report text,
+# which is generated, not copied through here.
+_REPORT_INVISIBLE = frozenset(
+    [*range(0x200B, 0x2010), *range(0x202A, 0x202F),
+     *range(0x2060, 0x2070), *range(0xFE00, 0xFE10),
+     *range(0x180B, 0x1810), *range(0xFFF0, 0xFFFD),
+     *range(0x1BCA0, 0x1BCA4), *range(0x1D173, 0x1D17B),
+     *range(0xE0000, 0xE0080), *range(0xE0100, 0xE01F0),
+     0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4,
+     0x17B5, 0x2065, 0x3164, 0xFEFF, 0xFFA0, 0x1D165,
+     0x13430])
+
+
 def _safe_report_text(value, cap: int = 128) -> str:
     if not isinstance(value, str):
         return ""
@@ -376,7 +428,8 @@ def _safe_report_text(value, cap: int = 128) -> str:
     cap = max(0, min(cap, 512))
     text = "".join(ch for ch in value[:4096]
                    if ord(ch) >= 0x20 and not 0x7F <= ord(ch) <= 0x9F
-                   and not 0xD800 <= ord(ch) <= 0xDFFF)
+                   and not 0xD800 <= ord(ch) <= 0xDFFF
+                   and ord(ch) not in _REPORT_INVISIBLE)
     return text[:cap]
 
 
@@ -821,7 +874,8 @@ def validate_report(data) -> dict | None:
         age = raw_backup.get("last_backup_age_hours")
         if age is not None and (isinstance(age, bool)
                                 or not isinstance(age, (int, float))
-                                or not (0 <= age <= 10 ** 7)):
+                                or not (0 <= age
+                                        <= _MAX_BACKUP_AGE_HOURS)):
             return None
         size = raw_backup.get("last_backup_size_bytes")
         if size is not None:
@@ -848,9 +902,28 @@ def validate_report(data) -> dict | None:
         if generated_dt is None or period_dt is None \
                 or period_dt > generated_dt:
             return None
-        next_run = raw_backup.get("next_run")
-        if next_run is not None and _iso(next_run) is None:
+        # Audit26 platform L5: freshness/period bounds. A
+        # planted report dated 2099, or a daily report whose
+        # period starts 10 years before it was generated,
+        # is not a summary this code wrote. Old legit
+        # reports still validate (retention keeps them);
+        # only future/overspan shapes refuse.
+        if generated_dt > datetime.now(timezone.utc) \
+                + _MAX_FUTURE_SKEW:
             return None
+        _span = generated_dt - period_dt
+        _period = timedelta(hours=PERIOD_HOURS[data["cadence"]])
+        if not _period - timedelta(hours=1) <= _span \
+                <= _period + timedelta(days=1):
+            return None
+        next_run = raw_backup.get("next_run")
+        if next_run is not None:
+            next_dt = _iso(next_run)
+            if next_dt is None or not (
+                    generated_dt - _MAX_NEXT_RUN_HORIZON
+                    <= next_dt
+                    <= generated_dt + _MAX_NEXT_RUN_HORIZON):
+                return None
         schedule_cadence = raw_backup.get("schedule_cadence")
         if schedule_cadence is not None \
                 and schedule_cadence not in CADENCES:

@@ -2858,7 +2858,19 @@ _MD_INVISIBLE = dict.fromkeys(
      *range(0x200B, 0x2010), *range(0x202A, 0x202F),
      *range(0x2060, 0x2065), *range(0x2066, 0x2070),
      0x3164, *range(0xFE00, 0xFE10), 0xFEFF, 0xFFA0,
-     0xE0001, *range(0xE0020, 0xE0080),
+     # Audit26 platform L2: next format/invisible set --
+     # U+2065, specials U+FFF0-FFF8, interlinear annotation
+     # U+FFF9-FFFB, object replacement U+FFFC, shorthand
+     # controls U+1BCA0-1BCA3, musical begin/end
+     # U+1D173-1D17A + combining stem U+1D165, Egyptian
+     # joiner U+13430, language tag + tag chars
+     # U+E0000-E007F. Visible-width spaces (U+00A0 etc.)
+     # stay: they render as space in legit Hindi/typography
+     # and are not invisible format chars.
+     0x2065, *range(0xFFF0, 0xFFFD),
+     *range(0x1BCA0, 0x1BCA4), *range(0x1D173, 0x1D17B),
+     0x1D165, 0x13430,
+     *range(0xE0000, 0xE0080),
      *range(0xE0100, 0xE01F0)], None)
 
 

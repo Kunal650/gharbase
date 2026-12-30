@@ -2172,12 +2172,33 @@ def _variant_scrub(text: str, scrub) -> str:
     return text
 
 
+# Merge v91 (Task 581, fuzz seed 581): a PII placeholder the
+# value patterns introduce late ([PHONE] for a mobile) can
+# itself read as a bracket-param name before a separator
+# (e[PHONE]======<value>), so a second redact() pass ate
+# the following value and redaction was not idempotent.
+# Re-scrub (bounded) only when that exact shape is present;
+# detection only ever widens, never narrows.
+_PLACEHOLDER_SEP_RE = re.compile(
+    r"\[(?:PHONE|CARD|PAN|AADHAAR|GSTIN|SSN|EMAIL|UPI|IBAN)\]"
+    r"\s*(?:[:=<>+\-*/%&|^!~]|is\b|was\b|equals\b)")
+
+
 def _redact_string(value: str) -> str:
     if not isinstance(value, str):
         return ""  # fuzz round 17: absurd shape sanitises empty
     out = _flatten_controls(value[:MAX_STR_LEN])
     out = _scrub_value_patterns(out)
-    return _variant_scrub(out, _scrub_value_patterns)
+    out = _variant_scrub(out, _scrub_value_patterns)
+    for _ in range(3):
+        if not _PLACEHOLDER_SEP_RE.search(out):
+            break
+        nxt = _variant_scrub(
+            _scrub_value_patterns(out), _scrub_value_patterns)
+        if nxt == out:
+            break
+        out = nxt
+    return out
 
 
 # Audit7 L1: key names that mark a numeric value as a code/PII even
@@ -2982,12 +3003,24 @@ class AuditLog:
         return {"pruned": len(prunable), "checkpoint": checkpoint}
 
     # -- export -------------------------------------------------------------
-    def export_json(self, *, caller_role: str, actor: str = "admin") -> str:
+    def export_json(self, *, caller_role: str, actor: str = "admin",
+                    audit_hook=None) -> str:
         """Admin-only JSON export of all remaining events + checkpoints.
-        The export is audit-logged before it is produced."""
+        The export is audit-logged before it is produced.
+        Audit26 auth L5: audit_hook, when given, replaces the
+        direct append for that one row (the app passes its
+        restore-surviving writer, so the row is queued to
+        survive a restore swap); it is called as
+        audit_hook(actor, action, result, details=...) and the
+        row still lands before generation, so the export blob
+        contains it and there is never a second row."""
         _require_admin(caller_role)
-        self.append(actor=actor, action="audit.export", result="success",
-                    details={"format": "json"})
+        if audit_hook is not None:
+            audit_hook(actor, "audit.export", "success",
+                       details={"format": "json"})
+        else:
+            self.append(actor=actor, action="audit.export",
+                        result="success", details={"format": "json"})
         events, offset = [], 0
         while True:
             page = self.query(caller_role="admin", limit=MAX_QUERY_LIMIT,

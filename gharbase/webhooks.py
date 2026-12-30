@@ -210,11 +210,18 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      # is_public_ip remains the backstop.
                      ".private", ".arpa", ".exit", ".i2p",
                      ".bit", ".eth", ".crypto", ".wallet",
-                     ".zil", ".dyn", ".free")
+                     ".zil", ".dyn", ".free",
+                     # Audit26 platform L3: next alternative
+                     # roots (Namecoin/GNUnet-style).
+                     ".gnu", ".zkey", ".bazar", ".coin",
+                     ".emc", ".lib", ".ncp", ".root")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
-                  "dyn", "free")
+                  "dyn", "free",
+                  # Audit26 platform L3 alternative roots.
+                  "gnu", "zkey", "bazar", "coin", "emc",
+                  "lib", "ncp", "root")
 _NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)\Z", re.IGNORECASE)
 # Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
 # host like "foo.localhost\u3002" used to slip past the trailing-dot
@@ -556,7 +563,10 @@ def validate_webhook_url(url) -> ParsedUrl:
         # Audit25 platform L2: a numeric final label is not a
         # DNS TLD (example.123); resolvers may reinterpret it
         # as an IP spelling. IP literals were handled above.
-        if labels[-1].isdigit():
+        # Audit26 platform L3: the hex spelling too
+        # (example.0x7f), beside the decimal one.
+        if labels[-1].isdigit() \
+                or _NUMERIC_LABEL_RE.match(labels[-1]):
             raise WebhookError(
                 "Webhook host sahi nahi hai.",
                 code="webhook_invalid_url")

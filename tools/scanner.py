@@ -952,11 +952,27 @@ _PATTERN_PREFILTERS[35] = _PATTERN_PREFILTERS[35] + tuple(
     if t not in _PATTERN_PREFILTERS[35])
 _PATTERN_PREFILTERS[54] = _PATTERN_PREFILTERS[54] + ("sk_",)
 
-def _pattern_may_match(index, lowered):
+def _bigrams(text):
+    """Two-char substrings of a long lowered text, or None
+    for short text (Audit26 platform L6): a prefilter
+    trigger whose first bigram never occurs cannot occur,
+    so its substring scan is skipped -- an exact necessary
+    condition, detection unchanged."""
+    if text is None or len(text) < 2048:
+        return None
+    return {a + b for a, b in zip(text, text[1:])}
+
+
+def _pattern_may_match(index, lowered, bigrams=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
     parts = _PATTERN_PREFILTERS[index]
-    return parts is None or any(p in lowered for p in parts)
+    if parts is None:
+        return True
+    if bigrams is None:
+        return any(p in lowered for p in parts)
+    return any(p in lowered for p in parts
+               if len(p) < 2 or p[:2] in bigrams)
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")
@@ -1006,14 +1022,18 @@ def _high_entropy_findings(line: str, source: str,
         tok = m.group(0)
         if _PURE_HEX_RE.match(tok):
             continue
-        mixed = (any(c.islower() for c in tok)
-                 and any(c.isupper() for c in tok)
-                 and any(c.isdigit() for c in tok))
+        # Audit26 platform L6: C regex predicates instead of
+        # per-char Python any() scans over a long token
+        # (same three necessary classes).
+        mixed = (re.search(r"[a-z]", tok)
+                 and re.search(r"[A-Z]", tok)
+                 and re.search(r"[0-9]", tok))
         # Lowercase 40+ char alphanumeric token with digits (audit2 M13);
         # pure hex stays exempt (hash), underscores excluded so long
-        # identifiers/file names do not flag.
+        # identifiers/file names do not flag. isalnum and not
+        # isalpha is exactly "has a digit" here.
         lower_long = (len(tok) >= 40 and tok.isalnum() and tok.islower()
-                      and any(c.isdigit() for c in tok)
+                      and not tok.isalpha()
                       and _shannon_entropy(tok) >= 4.2)
         if not mixed and not lower_long:
             continue
@@ -1201,6 +1221,17 @@ _ESCAPE_RE = re.compile(
 # ASCII decodes; a soft break (=\n) is not hex and stays for the
 # encoded-run gap handling.
 _QP_BYTE_RE = re.compile(r"=([0-9a-fA-F]{2})")
+# Audit26 platform L6: compiled once (the guard below used
+# to re.search() a fresh pattern string per QP byte).
+_QP_GUARD_RE = re.compile(
+    r"(?:password|passwd|pwd|passphrase|secret|"
+    r"token|key|otp|totp|pin|mpin|cvv|psk|code|"
+    r"auth|session|sid|signature|aadhaar|"
+    r"passport|latitude|longitude|gstin|ssn|"
+    r"salt|hash|address|number|birth|epic|"
+    r"voter|routing|merchant|consumer|"
+    r"decryption|client|office|billing|street|"
+    r"mac)$", re.IGNORECASE)
 
 
 def _decode_escapes(text: str) -> str:
@@ -1211,6 +1242,8 @@ def _decode_escapes(text: str) -> str:
     # Fuzz round 25: non-text input leaked raw TypeError.
     if not isinstance(text, str):
         raise ValueError("escape decode needs text")
+    if "\\" not in text:
+        return text  # Audit26 L6: no escape can match
     def repl(m):
         groups = m.groups()
         if groups[3] is not None or groups[4] is not None:
@@ -1235,6 +1268,8 @@ def _decode_qp(text: str) -> str:
         raise ValueError("quoted-printable decode needs text")
     # Audit25 platform M2: a QP soft break joins the name
     # (pass=\nword=<v> is password=<v> in mail text).
+    if "=" not in text:
+        return text  # Audit26 L6: no QP byte/soft break
     text = re.sub(r"=\r?\n", "", text)
     def repl(m):
         code = int(m.group(1), 16)
@@ -1245,19 +1280,21 @@ def _decode_qp(text: str) -> str:
         # (otp=<6 digits>), not a QP byte -- decoding it ate
         # the separator and the code scanned clean. The
         # encoded-separator bytes (=3D/=3A) still decode.
-        if chr(code) not in "=:" and re.search(
-                r"(?:password|passwd|pwd|passphrase|secret|"
-                r"token|key|otp|totp|pin|mpin|cvv|psk|code|"
-                r"auth|session|sid|signature|aadhaar|"
-                r"passport|latitude|longitude|gstin|ssn|"
-                r"salt|hash|address|number|birth|epic|"
-                r"voter|routing|merchant|consumer|"
-                r"decryption|client|office|billing|street|"
-                r"mac)$", m.string[max(0, m.start() - 32):
-                                    m.start()], re.IGNORECASE):
+        # Audit26 platform L6: the guard names all end in a
+        # letter, so a byte whose preceding char is not a
+        # letter (the =73=73... shape) cannot be guarded --
+        # skip the guard search then. Exact: the anchored
+        # name match needs that final letter.
+        start = m.start()
+        if chr(code) not in "=:" and start > 0 \
+                and m.string[start - 1].isalpha() \
+                and _QP_GUARD_RE.search(
+                    m.string[max(0, start - 32):start]):
             return m.group(0)
         return chr(code)
     for _ in range(3):
+        if "=" not in text:
+            break
         decoded = _QP_BYTE_RE.sub(repl, text)
         if decoded == text:
             break
@@ -1280,13 +1317,23 @@ def _normalize(line: str) -> str:
     if line.isascii() and not any(c in line for c in "%&\\="):
         return line
     out = line
-    for _ in range(3):  # double-encoded entities / percent escapes
-        decoded = _unquote(html.unescape(out))
-        if decoded == out:
-            break
-        out = decoded
+    # Audit26 platform L6: each decode step is a fixed
+    # point when its trigger is absent (entities need &,
+    # percent needs %, escapes need backslash, QP needs
+    # =), and plain ASCII is a fixed point of every fold
+    # below (NFD/NFKC identity; combining/invisible/
+    # confusable/Devanagari sets are non-ASCII). Exact
+    # skips, not a budget.
+    if "&" in out or "%" in out:
+        for _ in range(3):  # double-encoded entities / percent
+            decoded = _unquote(html.unescape(out))
+            if decoded == out:
+                break
+            out = decoded
     out = _decode_escapes(out)
     out = _decode_qp(out)  # Audit13 L1: =73=6B-... quoted-printable
+    if out.isascii():
+        return out
     # Decompose first: NFKC would compose s+combining-acute into
     # one letter and hide the insert (Audit8 M7).
     out = unicodedata.normalize(
@@ -1375,18 +1422,21 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
             return "".join(run)
         return None
 
+    # Audit26 platform L6: span() once per chunk and gap
+    # judged by length/char before slicing (same shapes).
     for match in chunk_re.finditer(text):
-        chunk = match.group(0)
-        length = len(chunk)
+        start, end = match.span()
+        chunk = text[start:end]
+        length = end - start
         if not run:
             run = [chunk]
             uniform_len = length
             uniform_strict = True
             irregular_ok = length >= irregular_min
             run_total = length
-            prev_end = match.end()
+            prev_end = end
         else:
-            gap = text[prev_end:match.start()]
+            gap = text[prev_end:start]
             # Task 427 perf: inline the common gap shapes; the
             # helper remains the reference for newline/QP/
             # padded forms. Audit25 L8 fast reject: a valid
@@ -1415,7 +1465,7 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
                 uniform_strict = True
                 irregular_ok = length >= irregular_min
                 run_total = length
-                prev_end = match.end()
+                prev_end = end
             else:
                 run.append(chunk)
                 run_total += length
@@ -1424,7 +1474,7 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
                 irregular_ok = irregular_ok \
                     and kind in ("newline", "qp") \
                     and length >= irregular_min
-                prev_end = match.end()
+                prev_end = end
                 if length < uniform_len and not irregular_ok:
                     # Shorter final chunk of a uniform block.
                     if max_run_chars is not None \
@@ -1504,6 +1554,38 @@ def _encoded_plain_segments(text: str, budget_chars=None,
              # Audit25 platform M2: base32hex of an assignment.
              ("base32hex", _B32HEX_CHUNK_RE, 32, 4, 8),
              ("hex", _HEX_CHUNK_RE, 40, 4, 2))
+    # Audit26 platform L6: a yielded run's first chunk is
+    # always 2+ chars (uniform 2..512, irregular 4+; a
+    # 1-char first chunk can neither continue nor yield),
+    # so a spec whose alphabet never occurs twice in a
+    # row cannot yield -- skip its tokenisation. Exact.
+    _chunk_pair_res = {
+        "base64": re.compile(r"[A-Za-z0-9+/]{2}"),
+        "base32": re.compile(r"[A-Za-z2-7]{2}"),
+        "base32hex": re.compile(r"[0-9A-Va-v]{2}"),
+        "hex": re.compile(r"[0-9a-fA-F]{2}"),
+    }
+    # Audit26 platform L6: prose-gate prefilters. The gates
+    # below skip a squashed run that is single-case alpha
+    # (base64), alpha without a long uppercase run
+    # (base32), or alpha-only/digit-only (base32hex/hex).
+    # When the whole text cannot produce a run past its
+    # gate, tokenising for that spec is wasted work.
+    # Conservative predicates (any digit/alpha counts), so
+    # a spec is skipped only when every run would gate out.
+    _has_digit = re.search(r"[0-9]", text) is not None
+    _has_lower = re.search(r"[a-z]", text) is not None
+    _has_upper = re.search(r"[A-Z]", text) is not None
+    _gate_dead = {
+        "base64": not _has_digit
+        and not re.search(r"[+/\-_]", text)
+        and not (_has_lower and _has_upper),
+        "base32": not _has_digit and not _has_upper,
+        "base32hex": not _has_digit
+        or not (_has_lower or _has_upper),
+        "hex": not _has_digit
+        or not (_has_lower or _has_upper),
+    }
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
         # Task 427 perf: a squashed run cannot exceed the text, so
         # short texts cannot reach this spec's minimum. The
@@ -1511,6 +1593,9 @@ def _encoded_plain_segments(text: str, budget_chars=None,
         # '-'/'_' to translate -- scanning it again only re-found
         # the same runs (deduped below anyway).
         if len(text) < min_total:
+            continue
+        if _gate_dead[kind] \
+                or not _chunk_pair_res[kind].search(text):
             continue
         if kind == "base64" and ("-" in text or "_" in text):
             variants = (text, text.translate(_B64URL_TRANSLATE))
@@ -1598,6 +1683,12 @@ def _encoded_plain_segments(text: str, budget_chars=None,
                                 token + "=" * (-len(token) % 4),
                                 validate=True)
                         elif kind in ("base32", "base32hex"):
+                            # Audit26 L6: data lengths 1/3/6
+                            # mod 8 are incorrect padding --
+                            # the decoder raises after doing
+                            # the work; skip those offsets.
+                            if len(token) % 8 in (1, 3, 6):
+                                continue
                             token = token.upper()
                             decode = (base64.b32decode
                                       if kind == "base32"
@@ -2008,12 +2099,20 @@ def scan_text(text: str, source: str = "<text>", *,
     # so findings, counts and cross-line suppression are
     # byte-identical; the cache is capped.
     _clean_lines: set[str] = set()
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+    _lines = text.splitlines()
+    _single_line_normalized = None
+    _scanned_lines: set[str] = set()
+    for line_no, raw_line in enumerate(_lines, start=1):
         if raw_line in _clean_lines:
             continue
         _before = (len(findings), len(seen_exact),
                    len(exempted_matches))
         line = _normalize(raw_line)
+        _scanned_lines.add(line)
+        if len(_lines) == 1 and raw_line == text:
+            # Audit26 L6: whole-text normalize below is the
+            # same call on the same string; reuse it.
+            _single_line_normalized = line
         exemption = _exemption_for_line(line) if allow_exemptions else None
 
         exempted = {"used": False}
@@ -2038,9 +2137,10 @@ def scan_text(text: str, source: str = "<text>", *,
         # where regex backtracking can blow up; short lines
         # run every pattern exactly as before.
         lowered = line.lower() if len(line) >= 128 else None
+        lowered_bigrams = _bigrams(lowered)
         for index, (name, rx) in enumerate(_PATTERNS):
             if lowered is not None and not _pattern_may_match(
-                    index, lowered):
+                    index, lowered, lowered_bigrams):
                 continue
             for m in rx.finditer(line):
                 if name in ("credential-assignment", "labelled-hex-secret") \
@@ -2060,14 +2160,16 @@ def scan_text(text: str, source: str = "<text>", *,
                     continue  # digit run inside a hash, not PII
                 seen_exact.add(_exact(name, m.group(0)))
                 findings.append(Finding(name, source, line_no, _redact(m.group(0))))
-        for m in _EMAIL_RE.finditer(line):
+        # Audit26 L6: email needs @, card needs a digit.
+        for m in _EMAIL_RE.finditer(line) if "@" in line else ():
             if (allow_fixtures
                     and _is_allowlisted("email-address", m.group(0))) \
                     or exempt("email-address", m.end()):
                 continue
             findings.append(Finding("email-address", source, line_no,
                                     _redact(m.group(0))))
-        for m in _CARD_CANDIDATE_RE.finditer(line):
+        for m in _CARD_CANDIDATE_RE.finditer(line) \
+                if re.search(r"[0-9]", line) else ():
             digits = re.sub(r"\D", "", m.group(0))
             if 13 <= len(digits) <= 19 and _luhn_ok(digits) \
                     and not _inside_hex_token(line, m.start(), m.end()) \
@@ -2093,7 +2195,9 @@ def scan_text(text: str, source: str = "<text>", *,
     # base64 of a key. Re-scan joined variants for key shapes.
     # Audit8 L1: suppression keys on exact values (seen_exact),
     # not redactions.
-    normalized = _normalize(text)
+    normalized = _single_line_normalized \
+        if _single_line_normalized is not None \
+        else _normalize(text)
 
     def _joined_variants(source_text: str) -> list[str]:
         joined = [source_text.replace("\r", "").replace("\n", "")]
@@ -2154,9 +2258,11 @@ def scan_text(text: str, source: str = "<text>", *,
                 if allow_exemptions else None
             qp_lowered = qp_line.lower() \
                 if len(qp_line) >= 128 else None
+            qp_bigrams = _bigrams(qp_lowered)
             for index, name, rx in encoded_patterns:
                 if qp_lowered is not None and not \
-                        _pattern_may_match(index, qp_lowered):
+                        _pattern_may_match(index, qp_lowered,
+                                           qp_bigrams):
                     continue
                 for m in rx.finditer(qp_line):
                     if allow_fixtures and _is_allowlisted(
@@ -2173,11 +2279,19 @@ def scan_text(text: str, source: str = "<text>", *,
                             name, source, qp_line_no,
                             _redact(m.group(0))))
     for joined in variants:
+        # Audit26 L6: a joined variant identical to a line
+        # already scanned with every pattern cannot report
+        # a new key shape (hits are in seen/exempted, or
+        # allowlisted again here). Skip the rescan.
+        if joined in _scanned_lines:
+            continue
         joined_lowered = joined.lower() if len(joined) >= 128 \
             else None
+        joined_bigrams = _bigrams(joined_lowered)
         for index, name, rx in key_patterns:
             if joined_lowered is not None and not \
-                    _pattern_may_match(index, joined_lowered):
+                    _pattern_may_match(index, joined_lowered,
+                                       joined_bigrams):
                 continue
             for m in rx.finditer(joined):
                 if allow_fixtures and _is_allowlisted(name, m.group(0)):
@@ -2196,14 +2310,26 @@ def scan_text(text: str, source: str = "<text>", *,
     # of an already-reported same-pattern hit is not reported
     # twice.
     _encoded_hits: list[tuple[str, str]] = []
+    # Audit26 platform L6: the same (kind, depth, plain)
+    # reached via contiguous + grouped passes reports the
+    # same hits, all already in `seen` -- skip the repeat
+    # scan and its second-level decode. Exact: findings
+    # are keyed on seen, which only grows.
+    _reported_plains: set[tuple[str, int, str]] = set()
 
     def _report_encoded(kind: str, plain: str,
                         _depth: int = 0) -> None:
+        _plain_key = (kind, _depth, plain)
+        if _plain_key in _reported_plains:
+            return
+        _reported_plains.add(_plain_key)
         plain_lowered = plain.lower() if len(plain) >= 128 \
             else None
+        plain_bigrams = _bigrams(plain_lowered)
         for index, name, rx in encoded_patterns:
             if plain_lowered is not None and not \
-                    _pattern_may_match(index, plain_lowered):
+                    _pattern_may_match(index, plain_lowered,
+                                       plain_bigrams):
                 continue
             for hit in rx.finditer(plain):
                 # Audit24 platform M2: substring dedup is capped;

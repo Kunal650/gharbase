@@ -494,8 +494,9 @@ def main():
         m = Client(app)
         s, h, p, _ = m.req("POST", "/api/v1/auth/login",
                            {"email": "member@example.com",
-                            "password": "dusri-" + "lambi-chabi-62x",
-                            "admin_password": PASSWORD},
+                            # Merge v91: fuzz41 refuses unknown
+                            # login keys; no admin_password here.
+                            "password": "dusri-" + "lambi-chabi-62x"},
                            cookie=False, csrf=False)
         check("member login", s == 200, (s, p)); m.adopt(h, p)
         s, _, p, _ = m.req("GET", "/api/v1/api-keys")
@@ -888,8 +889,9 @@ def main():
               and p["data"]["user"]["is_active"] is True, (s, p))
         s, h, p, _ = m.req("POST", "/api/v1/auth/login",
                            {"email": "member@example.com",
-                            "password": "dusri-" + "lambi-chabi-62x",
-                            "admin_password": PASSWORD},
+                            # Merge v91: fuzz41 refuses unknown
+                            # login keys; no admin_password here.
+                            "password": "dusri-" + "lambi-chabi-62x"},
                            cookie=False)
         check("activated member fresh login", s == 200, (s, p)); m.adopt(h, p)
         s, _, p, _ = c.req("GET", "/api/v1/tables/grahak/rows?limit=1",

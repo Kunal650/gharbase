@@ -22,6 +22,86 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 94 — Fuzzing round 41 (Task 580, 2026-12-30)
+
+### Security
+- Reachable-surface fuzzing (6 new targets, registry 242 -> 248):
+  schedule-run bodies, auth actions, user admin actions,
+  row-delete query, audit/list query parameters. Finding:
+  unknown JSON keys / query parameters were still silently
+  ignored on the remaining semantic routes -- logout
+  `{"all": true}` killed only the current session, backup
+  schedule run `{"retention": 1}` pruned at the stored
+  retention, report schedule run `{"deliver_outbox": false}`
+  ran the stored schedule, audit `?actoin=...` returned the
+  unfiltered log and audit export `?action=...` exported
+  everything (export takes no filter), row delete `?forc=true`
+  / `?force=yes` / a JSON force body ran a normal delete.
+  All now refuse typed 400 without echoing the key/parameter;
+  legit dashboard/SDK shapes unchanged.
+
+## Wave 94 — Audit26 auth Lows fixed (Task 579 auth slice, 2026-12-30)
+
+### Security
+- Audit26 auth Lows 6/6 fixed in branch (merge + boss
+  verification owed): identity-rotating stale successes
+  (login/MFA-login/setup overwriting a newer SPA identity;
+  stale logout/change-password/MFA self-reset clearing the
+  new user) now drop stale completions whole, CSRF included;
+  stale restore-verify/backup-create (x4)/deactivate-activate
+  completions no longer flash or render into the next session;
+  per-user clear resets dynamic select options, start
+  link/note, jobs warnings, schedule/key form defaults,
+  column draft and flash/error banners; an open askSecret
+  dialog is cancelled (typed password cleared) on
+  logout/session-death; CSV/JSON/audit export audit rows
+  survive a restore swap; admin-act user-id and jobs id path
+  segments refuse non-canonical aliases (`+2`, ` 2`,
+  Devanagari digit, `02`) with typed 404.
+
+## Wave 94 — Audit26 data Low L1 (Task 579 slice, 2026-12-30)
+
+### Security
+- `.txt`/`.md` first-cell `+`/`-` formula shapes are now
+  refused (`+2+2`, `-2+3`, the DDE shape
+  `+2+2+cmd|' /C calc'!A0`, function/cell/external
+  references, percent, over-64-digit numbers), on direct
+  upload and inner-zip text-shaped entries alike; the
+  tab-cell and `.csv` twins already refused. The first
+  cell is judged by formula shape, not the full
+  `cell_is_formula` predicate, so ordinary prose stays
+  stored (bullet lists `- item`, `-5 degrees`, phone
+  numbers) — deliberately narrower than `.csv`, which
+  refuses that prose outright, and than tab cells in the
+  same file (full predicate, unchanged). Documented
+  tradeoffs: a hyphenated phone/date arithmetic shape at
+  line start (`+91-9876543210`, `-2026-12-30`) now
+  refuses, and bare-name first cells (`-foo`) still store
+  in `.txt`/`.md` while `.csv` refuses them.
+
+## Wave 94 — Audit26 platform Lows fixed (Task 579 platform slice, 2026-12-30)
+
+### Security
+- Audit26 platform Lows L1–L6 fixed in branch: backup
+  secret-file excludes extended to the next credential
+  set (DB/cloud CLI rc files, browser Local State/cert9,
+  wallet/key extensions, history basename shape; weak
+  names like .gitconfig still ship); markdown twins strip
+  the next invisible/format set (visible-width spaces stay
+  for legit Hindi text); webhook + all six SDKs refuse
+  alternative-root suffixes (.gnu/.zkey/.bazar/.coin/.emc/
+  .lib/.ncp/.root) and hex-numeric TLDs; pilot tracker
+  days/events before started_on cannot read safal and
+  refuse at write time; stored-report validation bounds
+  generated_at freshness, cadence period span, next_run
+  horizon and backup age (own reports round-trip, poisoned
+  status values normalise to unknown); scanner/jobs scrub
+  trigger prefilters cut the slow-constant CPU shapes
+  (QP-byte, grouped-encoded, dot-chain/email/xml/innocent
+  long text) with differential-identical verdicts and
+  redactions on the leak/innocent corpus. Audit26 Mediums
+  are the parallel Task 575 branch.
+
 ## Wave 93 — Jobs overview milestone (Task 576, 2026-12-30)
 
 ### Added

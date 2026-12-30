@@ -105,9 +105,12 @@ class HugeUserIdCase(unittest.TestCase):
             for act in ("deactivate", "activate", "reset-mfa"):
                 status, _, parsed = self.admin.request(
                     "POST", f"/api/v1/auth/users/{target}/{act}",
-                    # deactivate/activate read admin_password;
-                    # reset-mfa reads password -- supply both.
-                    {"admin_password": ADMIN_PW, "password": ADMIN_PW})
+                    # Merge v91: fuzz41 refuses unknown keys, so
+                    # supply only the field each act reads
+                    # (deactivate/activate admin_password,
+                    # reset-mfa password).
+                    ({"password": ADMIN_PW} if act == "reset-mfa"
+                     else {"admin_password": ADMIN_PW}))
                 self.assertEqual(status, 404, (target, act, parsed))
                 self.assertEqual(parsed["error"]["code"], "not_found")
         # Nothing was acted on; the admin session is untouched.
@@ -130,12 +133,20 @@ class HugeUserIdCase(unittest.TestCase):
             {"admin_password": MEMBER_PW})
         self.assertEqual(status, 403)
 
-    def test_real_id_still_acts_including_leading_zeros(self):
-        # The guard is value-based: a zero-padded real id (30 chars,
-        # small value) is the same user as before the fix.
+    def test_real_id_acts_leading_zeros_refused(self):
+        # Merge v91: Audit26 auth L6 (Task 579) refuses
+        # non-canonical id aliases (zero-padded included)
+        # with typed 404; the plain real id still acts.
         padded = f"{self.member['id']:030d}"
         status, _, parsed = self.admin.request(
             "POST", f"/api/v1/auth/users/{padded}/deactivate",
+            {"admin_password": ADMIN_PW})
+        self.assertEqual(status, 404, parsed)
+        self.assertTrue(
+            self.app.auth.get_user(self.member["id"])["is_active"])
+        status, _, parsed = self.admin.request(
+            "POST",
+            f"/api/v1/auth/users/{self.member['id']}/deactivate",
             {"admin_password": ADMIN_PW})
         self.assertEqual(status, 200, parsed)
         self.assertFalse(

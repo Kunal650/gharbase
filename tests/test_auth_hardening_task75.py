@@ -406,7 +406,9 @@ class HttpHardeningTest(unittest.TestCase):
             {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
              "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
-        self.assertEqual(status, 401)
+        # Fuzz round 41: unknown login key refuses typed 400;
+        # still no session either way.
+        self.assertEqual(status, 400)
         self.login(app, MEMBER_EMAIL, NEW_PASSWORD)
         self.assertEqual(member_user["email"], MEMBER_EMAIL)
 
@@ -472,7 +474,9 @@ class HttpHardeningTest(unittest.TestCase):
             {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
              "admin_password": ADMIN_PASSWORD},
             use_cookie=False, use_csrf=False)
-        self.assertEqual(status, 401)
+        # Fuzz round 41: unknown login key refuses typed 400;
+        # still no session either way.
+        self.assertEqual(status, 400)
         with self.assertRaises(InvalidApiKey):
             app.api_keys.verify(raw_key)
 

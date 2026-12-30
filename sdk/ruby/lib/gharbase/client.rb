@@ -1054,7 +1054,14 @@ module GharBase
         ipv4 = labels.length == 4 && labels.all? { |label|
           label.match?(/\A\d{1,3}\z/) && label.to_i <= 255
         }
-        if !ipv4 && labels.last.to_s.match?(/\A\d+\z/)
+        # Audit26 platform L3: hex-numeric final label
+        # (example.0x7f) and alternative-root suffixes
+        # refuse too, like webhooks.
+        last_label = labels.last.to_s.downcase
+        if !ipv4 && (last_label.match?(/\A\d+\z/) ||
+                     last_label.match?(/\A0x[0-9a-f]+\z/) ||
+                     %w[gnu zkey bazar coin emc lib ncp
+                        root].include?(last_label))
           raise bad.call("host sahi nahi hai")
         end
         if dns.length > 253 ||

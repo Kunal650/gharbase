@@ -1724,6 +1724,187 @@ _LONG_TOKEN_RE = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9_\-+/=]{19,}"
     r"(?![A-Za-z0-9_\-+/=])")
 
+# Audit26 platform L6: per-pattern trigger prefilters.
+# Every pattern above used to sub() over the whole string
+# (~25 us/char worst shapes, ~12 us/char innocent long
+# text). Each entry below is a tuple of groups; a pattern
+# runs only when EVERY group has a hit in the folded text
+# (substring, or the one regex group for the provider
+# shapes whose necessary condition is structural). Each
+# trigger is a necessary condition of its pattern -- a
+# name stem the pattern literally requires, a separator
+# it cannot match without -- so a skipped pattern could
+# not have matched; detection is unchanged (differential-
+# tested). Folded text lowercases after mapping the four
+# Unicode chars Python re IGNORECASE equates with ASCII
+# letters (long s, Kelvin sign, dotted/dotless i), so a
+# disguised name still triggers its pattern. When an
+# earlier pattern rewrites the text the fold is recomputed,
+# so a match an earlier redaction creates is still seen.
+_CRED_NAMES = ("password", "passwd", "pwd", "passphrase",
+               "secret", "token", "api", "access", "auth",
+               "client", "private", "otp", "totp", "psk")
+_YAML_NAMES = ("password", "passwd", "pwd", "secret",
+               "token", "api", "passphrase", "mnemonic",
+               "vpa", "account", "mobile", "aadhar",
+               "residential", "address", "nonce")
+_SHORT_NAMES = ("password", "passwd", "pwd", "secret",
+                "token", "otp", "totp", "pin", "mpin",
+                "psk")
+_RESULT_PATTERN_TRIGGERS = (
+    (("private key",),),                       # PEM block
+    (("bearer",),),
+    (("authorization",),),
+    (("cookie",),),
+    (("://",),),                               # URI userinfo
+    (_YAML_NAMES, (":", "\uff1a")),            # YAML scalar
+    (("--",),),                                # CLI flags
+    (("-p",),),                                # -p <value>
+    (("--user", "-u"),),
+    (("code=",),),                             # ?code=
+    (_CRED_NAMES, (":", "="), ("'" * 3, '"' * 3)),
+    (_CRED_NAMES, (":", "="), ("&",)),         # YAML anchor
+    (_CRED_NAMES, (":", "="), ("{",)),         # brace value
+    (_CRED_NAMES,),                            # hai / space
+    (("mera", "meri", "apna", "apni", "uska", "uski",
+      "tumhara", "tumhari"),),
+    (("otp", "totp", "pin"),),
+    (("\u092a\u093e\u0938\u0935\u0930\u094d\u0921",
+      "\u0913\u091f\u0940\u092a\u0940",
+      "\u092a\u093f\u0928",
+      "\u091f\u094b\u0915\u0928",
+      "\u0938\u0947\u0915\u094d\u0930\u0947\u091f",
+      "\u0938\u093f\u0915\u094d\u0930\u0947\u091f"),),
+    (("-p",),),                                # -p<attached>
+    (("mysql", "mariadb"), ("-p",)),
+    (("?", "&", "#", ";"), ("=",),
+     ("auth", "session", "sid", "key", "signature",
+      "secret", "token", "password", "api", "access",
+      "code", "otp", "pin", "cvv", "mpin")),
+    (("<input",),),
+    (("<input",),),
+    (_SHORT_NAMES,),                           # ye-hai form
+    (_SHORT_NAMES,),                           # batao form
+    (("\u09aa\u09be\u09b8\u0993\u09df\u09be\u09b0\u09cd\u09a1",
+      "\u0b95\u0b9f\u0bb5\u0bc1\u0b9a\u0bcd\u0b9a\u0bca\u0bb2\u0bcd",
+      "\u0aaa\u0abe\u0ab8\u0ab5\u0ab0\u0acd\u0aa1",
+      "\u0a2a\u0a3e\u0a38\u0a35\u0a30\u0a21",
+      "\u0caa\u0cbe\u0cb8\u0ccd\u0cb5\u0cb0\u0ccd\u0ca1\u0ccd",
+      "\u0d2a\u0d3e\u0d38\u0d4d\u0d35\u0d47\u0d21\u0d4d",
+      "\u067e\u0627\u0633 \u0648\u0631\u0688",
+      "\u067e\u0627\u0633\u0648\u0631\u0688",
+      "\u0c2a\u0c3e\u0c38\u0c4d\u0c35\u0c30\u0c4d\u0c21\u0c4d",
+      "\u0b2a\u0b3e\u0b38\u0b71\u0b3e\u0b30\u0b4d\u0b21"),),
+    # Credential assignments: a name stem AND a separator.
+    (("pass", "pwd", "secret", "token", "api", "access",
+      "auth", "client", "private", "cookie", "session",
+      "csrf", "xsrf", "jwt", "mnemonic", "seed",
+      "recovery", "backup", "dsn", "database",
+      "connection", "magic", "key", "code", "aws",
+      "encryption", "master", "license", "licence",
+      "signing", "otp", "totp", "credential", "service",
+      "pin", "vpa", "virtual", "payment", "address",
+      "account", "acct", "aadhar", "aadhaar", "gst",
+      "mobile", "phone", "contact", "whatsapp", "email",
+      "mail", "coordinates", "lat", "serial", "nonce",
+      "bank", "wallet", "balance", "security", "maiden",
+      "pet", "first", "psk", "xprv", "chain", "entropy",
+      "iccid", "msisdn", "national", "cif", "loan",
+      "policy", "vehicle", "chassis", "epf", "uan",
+      "esic", "micr", "dl", "ration", "sim", "bluetooth",
+      "tax", "value", "mpin", "cvv", "upi", "passport",
+      "voter", "epic", "date", "birth", "latitude",
+      "longitude", "mac", "ssn", "routing", "decryption",
+      "consumer", "merchant", "salt", "answer", "sid"),
+     (":", "=", "\uff1a", "\uff1d")),
+    (("[",), _YAML_NAMES),                     # db[password]=
+    (_YAML_NAMES, ("is", "was", "equals")),
+    (("mnemonic", "seed", "recovery", "backup",
+      "security", "passphrase", "words"),
+     ("is", "was", "equals")),
+    # Provider prefixes: a literal prefix, or the
+    # structural telegram/discord shapes (regex group).
+    (("ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+      "github_pat_", "sk-", "gb_live_", "gb_test_",
+      "whsec_", "lin_api_", "ntn_", "secret_", "figd_",
+      "pmak-", "glrt-", "gldt-", "glpat-", "xox",
+      "xapp-", "eyj", "pplx-", "r8_", "sb_secret_",
+      "ya29.", "eaa", "dapi", "hrku-", "x-amz-",
+      "x-goog-", "sig=", "csk-", "tvly-", "fc-",
+      "lsv2_pt_", "lsv2_sk_", "pa-", "jina_",
+      "apify_api_", "pcsk_", "sntrys_", "phx_",
+      "cfpat-", "pscale_tkn_", "pscale_pw_", "rnd_",
+      "npg_", "api.telegram", "hooks.zapier",
+      "maker.ifttt", "mfa.", "akia", "asia", "abia",
+      "acca", "agpa", "aida", "aipa", "anpa", "anva",
+      "apka", "aroa", "asca", "access_token$",
+      "amzn.mws.", "do_v1_", "dop_v1_", "dor_v1_",
+      "pat-", "glsa_", "$", "xprv", "xkeysib-",
+      "key-", "igqvj", "outlook.", "1//0", "shppa_",
+      "pbkdf2_", "atatt3xffgf0", "nfp_", "flyv1",
+      "fo1_", "ddo_", "cfsk_", "tr_prod_", "tr_dev_",
+      "signkey-", "fw_", "apa91b",
+      re.compile(r"\d{5,12}:"
+                 r"|[A-Za-z0-9_\-]{24,28}\."
+                 r"[A-Za-z0-9_\-]{6}\.")),),
+    # Audit26 Mediums (Task 575) appended 15 patterns after
+    # the 30 above; Task 579's trigger table predates them.
+    # Merge v91 (Task 581) realigns: cheap necessary-condition
+    # triggers where the shape is obvious, () = always run
+    # (v90 behaviour) where a trigger could miss a disguised
+    # or unicode-only separator/name. Detection unchanged.
+    (("account", "shared"), ("=",)),          # 30 conn-string
+    (),                                        # 31 name+sep
+    (("key",), (":", "=", "-")),               # 32 *_key sep
+    (),                                        # 33 name+sep
+    (("(", "[", "{", "<", ")", "]", "}"),),    # 34 bracket
+    (("**", "__", "~~", "`", '"', "'"),),      # 35 markdown
+    (("?", "&", "#", ";"), ("=",)),            # 36 query
+    ((":",),),                                 # 37 header
+    (("ldapsearch", "snmpwalk", "auth"),),     # 38 CLI
+    (("://",), ("@",)),                        # 39 URI token
+    (),                                        # 40 disguised
+    (("drowssap", "terces", "nekot"),),        # 41 reversed
+    (("!!binary",),),                          # 42 yaml binary
+    (),                                        # 43 provider bare
+    (("$", "{", "*", "md5", "0x", "yprv", "zprv",
+      "tprv", "vprv", "5", "k", "l"),),         # 44 hashes/WIF
+)
+
+_TRIGGER_FOLD = str.maketrans(
+    {"\u017f": "s", "\u212a": "k",
+     "\u0130": "i", "\u0131": "i"})
+
+
+def _scrub_fold(text: str) -> str:
+    return text.translate(_TRIGGER_FOLD).lower()
+
+
+def _pattern_triggered(groups, folded: str,
+                       text: str, bigrams=None) -> bool:
+    for group in groups:
+        for trigger in group:
+            if isinstance(trigger, str):
+                # Long text: a trigger whose first bigram
+                # never occurs cannot occur -- skip its
+                # substring scan (exact necessary condition).
+                if bigrams is not None and len(trigger) >= 2 \
+                        and trigger[:2] not in bigrams:
+                    continue
+                if trigger in folded:
+                    break
+            elif trigger.search(text):
+                break
+        else:
+            return False
+    return True
+
+
+def _fold_bigrams(folded: str):
+    if len(folded) < 1024:
+        return None
+    return {a + b for a, b in zip(folded, folded[1:])}
+
 
 def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
     # Fuzz round 32: a non-text value crashed the regex raw and a
@@ -1735,9 +1916,25 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
         .decode("utf-8")[:65536]
 
     def scrub(text: str) -> str:
-        for pattern, replacement in _RESULT_STRING_PATTERNS:
-            text = pattern.sub(replacement, text)
-        if bare_tokens:
+        # Audit26 platform L6: skip patterns whose trigger
+        # groups are absent (see _RESULT_PATTERN_TRIGGERS);
+        # refold whenever a pattern rewrites the text.
+        folded = _scrub_fold(text)
+        bigrams = _fold_bigrams(folded)
+        for index, (pattern, replacement) in enumerate(
+                _RESULT_STRING_PATTERNS):
+            if index < len(_RESULT_PATTERN_TRIGGERS) and not \
+                    _pattern_triggered(
+                        _RESULT_PATTERN_TRIGGERS[index],
+                        folded, text, bigrams):
+                continue
+            rewritten = pattern.sub(replacement, text)
+            if rewritten != text:
+                text = rewritten
+                folded = _scrub_fold(text)
+                bigrams = _fold_bigrams(folded)
+        if bare_tokens and any(c.isdigit() for c in text) \
+                and any(c.isalpha() for c in text):
             text = _LONG_TOKEN_RE.sub(_RESULT_REDACTED, text)
         return text
 
@@ -1820,7 +2017,14 @@ def _variant_scrub(text: str, scrub) -> str:
     if grouped != text:
         return grouped
     checked = [0]
-    for kind, token_re in _ENCODED_TOKEN_RES:
+    # Audit26 platform L6: every encoded-token alphabet is
+    # a subset of [A-Za-z0-9+/] and every token is 24+
+    # chars, so one search gates all four token passes.
+    if not re.search(r"[A-Za-z0-9+/]{24,}", text):
+        token_res = ()
+    else:
+        token_res = _ENCODED_TOKEN_RES
+    for kind, token_re in token_res:
         def repl(m, kind=kind):
             token = m.group(0)
             checked[0] += 1
@@ -1852,17 +2056,29 @@ def _variant_scrub(text: str, scrub) -> str:
             return _RESULT_REDACTED \
                 if scrub(plain) != plain else token
         text = token_re.sub(repl, text)
-    folded = unicodedata.normalize(
-        "NFKC", text.translate(_CREDENTIAL_CONFUSABLES))
-    folded = _INVISIBLE_RE.sub("", folded)
-    folded = folded.translate(_CREDENTIAL_CONFUSABLES)
-    folded = "".join(
-        ch for ch in unicodedata.normalize("NFD", folded)
-        if unicodedata.category(ch) not in ("Mn", "Me"))
-    if folded != text:
-        scrubbed = scrub(folded)
-        if scrubbed != folded:
-            return scrubbed
+    # Audit26 platform L6: plain ASCII is a fixed point of
+    # every fold step below (NFKC/NFD identity, invisible/
+    # confusable/combining sets are non-ASCII), and text
+    # with no %/&/backslash/QP-soft-break is a fixed point
+    # of the decode steps -- skip both copies then. Exact,
+    # not a budget: the copies would compare equal. The
+    # non-ASCII fold keeps the v90 (Audit26 Mediums) order:
+    # confusables before NFKC and again after invisibles.
+    if not text.isascii():
+        folded = unicodedata.normalize(
+            "NFKC", text.translate(_CREDENTIAL_CONFUSABLES))
+        folded = _INVISIBLE_RE.sub("", folded)
+        folded = folded.translate(_CREDENTIAL_CONFUSABLES)
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFD", folded)
+            if unicodedata.category(ch) not in ("Mn", "Me"))
+        if folded != text:
+            scrubbed = scrub(folded)
+            if scrubbed != folded:
+                return scrubbed
+    if not any(c in text for c in "%&\\") \
+            and "=\n" not in text and "=\r\n" not in text:
+        return text
     decoded = text
     for _ in range(3):
         nxt = _unquote(html.unescape(decoded))

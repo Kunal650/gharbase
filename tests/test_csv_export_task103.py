@@ -151,8 +151,7 @@ class HttpExportTest(unittest.TestCase):
         client = Client(self.app)
         status, headers, parsed, _ = client.request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
-             "admin_password": ADMIN_PASSWORD},
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD},
             use_cookie=False, use_csrf=False)
         self.assertEqual(status, 200, parsed)
         client.adopt(headers, parsed)

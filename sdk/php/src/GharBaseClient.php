@@ -336,8 +336,19 @@ class GharBaseClient
                     }
                 }
             }
+            // Audit26 platform L3: hex-numeric final
+            // label (example.0x7f) and alternative-root
+            // suffixes refuse too, like webhooks.
+            $lastLabel = strtolower(
+                $labels[count($labels) - 1]);
             if (!$isIpv4
-                && ctype_digit($labels[count($labels) - 1])) {
+                && (ctype_digit($lastLabel)
+                    || preg_match('/^0x[0-9a-f]+$/',
+                        $lastLabel) === 1
+                    || in_array($lastLabel,
+                        ['gnu', 'zkey', 'bazar', 'coin',
+                         'emc', 'lib', 'ncp', 'root'],
+                        true))) {
                 throw $bad();
             }
             foreach ($labels as $label) {

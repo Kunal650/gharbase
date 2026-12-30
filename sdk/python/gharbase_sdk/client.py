@@ -250,8 +250,18 @@ def _parse_base_url(base_url):
         is_ipv4 = len(labels) == 4 and all(
             label.isascii() and label.isdigit()
             and int(label) <= 255 for label in labels)
-        if not is_ipv4 and labels[-1].isascii() \
-                and labels[-1].isdigit():
+        # Audit26 platform L3: hex-numeric final label
+        # (example.0x7f) and alternative-root suffixes
+        # (.gnu/.zkey/.bazar/.coin/.emc/.lib/.ncp/.root)
+        # refuse too, like webhooks. (.local LAN names
+        # stay legal; only alternative roots refuse.)
+        last_label = labels[-1].lower()
+        if not is_ipv4 and labels[-1].isascii() and (
+                labels[-1].isdigit()
+                or re.fullmatch(r"0x[0-9a-f]+", last_label)
+                or last_label in ("gnu", "zkey", "bazar",
+                                  "coin", "emc", "lib",
+                                  "ncp", "root")):
             raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(

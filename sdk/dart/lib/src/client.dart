@@ -130,8 +130,15 @@ String _validateBaseUrl(String raw) {
     final labels = dns.split('.');
     // Audit25 platform L7: numeric final label is not a
     // DNS TLD (example.123; JS refuses it). IPv4 stays legal.
+    // Audit26 platform L3: hex-numeric final label
+    // (example.0x7f) and alternative-root suffixes
+    // refuse too, like webhooks.
+    final lastLabel = labels.last.toLowerCase();
     if (InternetAddress.tryParse(dns) == null &&
-        RegExp(r'^[0-9]+$').hasMatch(labels.last)) {
+        (RegExp(r'^[0-9]+$').hasMatch(lastLabel) ||
+            RegExp(r'^0x[0-9a-f]+$').hasMatch(lastLabel) ||
+            const {'gnu', 'zkey', 'bazar', 'coin', 'emc',
+              'lib', 'ncp', 'root'}.contains(lastLabel))) {
       throw bad();
     }
     if (dns.length > 253 ||

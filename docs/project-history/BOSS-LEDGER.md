@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **390 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **392 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -595,7 +595,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 578 | QA engineer | Clean-clone v90 (UNCOUNTED) | wave94/task578-clean-clone/ | DONE-UNCOUNTED (v89, flakes isolated green) | 2026-12-30 |
 | 579 | Security engineer | Audit26 Lows fix | wave94/task579-lows/ | PASS (Audit26 Lows 13/13) | 2026-12-30 |
 | 580 | QA engineer | Fuzzing round 41 (reachable only) | wave94/task580-fuzz41/ | PASS (fuzz41 reachable, 1 fixed) | 2026-12-30 |
-| 581 | Merge engineer | Merge v91 (UNCOUNTED) | wave95/task581-merge-v91/ | RUNNING | 2026-12-30 |
-| 582 | QA engineer | Clean-clone v91 (UNCOUNTED) | wave95/task582-clean-clone/ | RUNNING | 2026-12-30 |
-| 583 | Security engineer | Security audit 27 | wave95/task583-audit27/ | RUNNING | 2026-12-30 |
-| 584 | Product engineer | User milestone: backups overview | wave95/task584-backups/ | RUNNING | 2026-12-30 |
+| 581 | Merge engineer | Merge v91 (UNCOUNTED) | wave95/task581-merge-v91/ | DONE-UNCOUNTED (canonical v91 board 390) | 2026-12-30 |
+| 582 | QA engineer | Clean-clone v91 (UNCOUNTED) | wave95/task582-clean-clone/ | DONE-UNCOUNTED (v90 39/39, 19/19) | 2026-12-30 |
+| 583 | Security engineer | Security audit 27 | wave95/task583-audit27/ | PASS (Audit27 0C/0H/7M/12L) | 2026-12-30 |
+| 584 | Product engineer | User milestone: backups overview | wave95/task584-backups/ | PASS (backups overview) | 2026-12-30 |
+| 585 | Merge engineer | Merge v92 (UNCOUNTED) | wave96/task585-merge-v92/ | RUNNING | 2026-12-31 |
+| 586 | QA engineer | Clean-clone v92 (UNCOUNTED) | wave96/task586-clean-clone/ | RUNNING | 2026-12-31 |
+| 587 | Security engineer | Audit27 Mediums fix | wave96/task587-fix/ | RUNNING | 2026-12-31 |
+| 588 | Product engineer | User milestone: webhooks overview | wave96/task588-webhooks/ | RUNNING | 2026-12-31 |

@@ -146,6 +146,10 @@ def add_day(path, used: bool, parallel_register: bool,
     if date.fromisoformat(day) > date.today():
         raise TrackerError(
             f"{day} aane wala din hai — pehle din aane do.")
+    # Audit26 platform L4: started_on se pehle ka din nahi.
+    if day < data["started_on"]:
+        raise TrackerError(
+            f"{day} pilot shuru hone se pehle ka din hai.")
     if any(d["date"] == day for d in data["days"]):
         raise TrackerError(f"{day} pehle se likha hai — dohra nahi hoga.")
     data["days"].append({"date": day, "used": used,
@@ -163,6 +167,11 @@ def add_event(path, kind: str, ok: bool) -> dict:
         raise TrackerError("ok haan/na (bool) do.")
     path = Path(path)
     data = _load(path)
+    # Audit26 platform L4: event aaj ka hai, aur started_on
+    # aaj se aage hai to event usse pehle padega -- refuse.
+    if date.today().isoformat() < data["started_on"]:
+        raise TrackerError(
+            "Pilot abhi shuru nahi hua — event nahi likhega.")
     data["events"].append({"date": date.today().isoformat(),
                            "kind": kind, "ok": ok})
     _save(path, data)
@@ -194,13 +203,25 @@ def verdict(data: dict, today: date | None = None) -> dict:
         and all(d <= today for d in day_dates) \
         and all(date.fromisoformat(e["date"]) <= today
                 for e in events)
-    # Future positive events do not count as shown/done;
-    # future hard-fail events still fail (conservative).
+    # Audit26 platform L4: days/events before started_on
+    # are pre-pilot records -- they cannot assemble a
+    # safal verdict (14 used days in 2020 for a 2026 pilot
+    # read safal). Same verdict-level handling as the
+    # span/future checks above; add_day/add_event refuse
+    # such dates at write time.
+    started = date.fromisoformat(data["started_on"])
+    in_window = all(d >= started for d in day_dates) \
+        and all(date.fromisoformat(e["date"]) >= started
+                for e in events)
+    # Future/pre-start positive events do not count as
+    # shown/done; hard-fail events still fail whenever
+    # dated (conservative, as with future ones).
     done_events = [e for e in events
-                   if date.fromisoformat(e["date"]) <= today]
+                   if started
+                   <= date.fromisoformat(e["date"]) <= today]
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
-        and span_ok and no_future,
+        and span_ok and no_future and in_window,
         "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),

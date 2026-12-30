@@ -259,8 +259,7 @@ class HttpLowsTest(unittest.TestCase):
         member = Client(self.app)
         status, headers, parsed = member.request(
             "POST", "/api/v1/auth/login",
-            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD,
-             "admin_password": ADMIN_PASSWORD})
+            {"email": MEMBER_EMAIL, "password": MEMBER_PASSWORD})
         self.assertEqual(status, 200, parsed)
         member.adopt(headers, parsed)
         self.member = member
