@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **374 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **376 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -563,7 +563,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 546 | QA engineer | Clean-clone v82 (UNCOUNTED) | wave86/task546-clean-clone/ | DONE-UNCOUNTED (v81 board perf FAIL) | 2026-12-30 |
 | 547 | Security engineer | Security audit 24 | wave86/task547-audit24/ | PASS (Audit24 0C/0H/6M/12L) | 2026-12-30 |
 | 548 | Product engineer | User milestone: health page | wave86/task548-health/ | PASS (health page) | 2026-12-30 |
-| 549 | Merge engineer | Merge v83 (UNCOUNTED) | wave87/task549-merge-v83/ | RUNNING | 2026-12-30 |
-| 550 | QA engineer | Clean-clone v83 (UNCOUNTED) | wave87/task550-clean-clone/ | RUNNING | 2026-12-30 |
-| 551 | Security engineer | Audit24 Mediums fix | wave87/task551-fix/ | RUNNING | 2026-12-30 |
-| 552 | Product engineer | User milestone: board perf + settings page | wave87/task552-settings/ | RUNNING | 2026-12-30 |
+| 549 | Merge engineer | Merge v83 (UNCOUNTED) | wave87/task549-merge-v83/ | DONE-UNCOUNTED (canonical v83 board 374) | 2026-12-30 |
+| 550 | QA engineer | Clean-clone v83 (UNCOUNTED) | wave87/task550-clean-clone/ | DONE-UNCOUNTED (v82 39/39, 19/19) | 2026-12-30 |
+| 551 | Security engineer | Audit24 Mediums fix | wave87/task551-fix/ | PASS (Audit24 Mediums 6/6) | 2026-12-30 |
+| 552 | Product engineer | User milestone: board perf + settings page | wave87/task552-settings/ | PASS (board perf -34% + settings) | 2026-12-30 |
+| 553 | Merge engineer | Merge v84 (UNCOUNTED) | wave88/task553-merge-v84/ | RUNNING | 2026-12-30 |
+| 554 | QA engineer | Clean-clone v84 (UNCOUNTED) | wave88/task554-clean-clone/ | RUNNING | 2026-12-30 |
+| 555 | Security engineer | Audit24 Lows fix | wave88/task555-lows/ | RUNNING | 2026-12-30 |
+| 556 | QA engineer | Fuzzing round 39 (reachable only) | wave88/task556-fuzz39/ | RUNNING | 2026-12-30 |

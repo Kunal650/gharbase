@@ -1,95 +1,84 @@
-# Merge v82 notes — Task 545 (Wave 86, 2026-12-30, UNCOUNTED)
+# Merge v83 notes — Task 549 (Wave 87, 2026-12-30, UNCOUNTED)
 
-Canonical v82 built from canonical v81
-(`wave85/task541-merge-v81/repo`, board 370/10,000, Blocked: 1,
-Rejected: 24), merging Wave 85 counted branches Task 543
-(Audit23 Lows fix) and Task 544 (fuzzing round 38). Both
-branches were based on canonical v80, so they were merged
-3-way against that base. CHANGELOG Wave 85 sections (544, then
-543) inserted above Wave 84. Tasks 541 (merge v81) and 542
-(clean-clone) uncounted, no PASS entries. Routine merge,
-**uncounted**. Nothing pushed by this task (boss pushes);
-repo is LIVE at https://github.com/Kunal650/gharbase. Users 0,
-revenue ₹0, cost ₹0. v2–v81 notes alongside. Artefacts
-cleaned.
+Canonical v83 built from canonical v82
+(`wave86/task545-merge-v82/repo`, board 372/10,000, Blocked: 1,
+Rejected: 24), merging Wave 86 counted branches Task 547
+(Security Audit24) and Task 548 (machine-health page
+milestone). Both branches were based on canonical v81, so
+they were merged 3-way against that base. CHANGELOG Wave 86
+sections (548, then 547) inserted above Wave 85. Tasks 545
+(merge v82) and 546 (clean-clone) uncounted, no PASS entries.
+Routine merge, **uncounted**. Nothing pushed by this task
+(boss pushes); repo is LIVE at
+https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
+cost ₹0. v2–v82 notes alongside. Artefacts cleaned
+(browser-QA chrome profiles/screenshots/results removed).
 
 ## Board (generated, not typed)
 
-**372 / 10,000 tasks passed (3.72%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 780 entries,
-head `e4f1738308e1`. Tasks 543 and 544 appended ASSIGNED+PASS
-via `ledger.append_entry` from `WAVE85-REPORT.md` boss verdicts
-(370 + 2 = 372). BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/
+**374 / 10,000 tasks passed (3.74%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 784 entries,
+head `712d7a0b97fa`. Tasks 547 and 548 appended ASSIGNED+PASS
+via `ledger.append_entry` from `WAVE86-REPORT.md` boss verdicts
+(372 + 2 = 374). BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/
 HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Audit23 Lows fix (543): 10/10 fixed — poisoned MFA attempt
-  counters count as full budget with rollback; backup
-  skipped-file summary surfaced in result/audit/CLI/dashboard;
-  API-key mint retry outside the service lock with bounded
-  verify wait; wizard mapping/mode change drops stale preview;
-  zip inner denylist next shapes; `search_hi` anusvara fold;
-  hidden-column bytes charge a sentinel contributor; backup
-  secret excludes + restore classifier next shapes; reports
-  symlinked-component refusal; jobs credential-key next
-  shapes. **Audit23 is now fully fixed canonical.**
-- Fuzzing round 38 (544): reachable-surface only, registry
-  224 → 230 targets; unknown JSON keys on setup/table/
-  api-key/user creates refused typed 400 (key never echoed,
-  setup token not burned); jobs limit error no longer echoes
-  the caller value.
-- README/SECURITY/LAUNCH-GATE/VERSIONING/release/tag-checklist/
-  Hindi FAQ synced 370→372 (Audit23 fully fixed);
-  `qa_browser6.py` board expectation synced 370→372. No check
-  weakened.
+- Security Audit24 (547): report-only, branch diff-identical
+  to v81; `docs/audits/AUDIT24.md` recorded — 0 Critical /
+  0 High / 6 Medium / 12 Low, findings **open** (Mediums fix
+  Wave 87 Task 551). Audit23 is fully fixed canonical.
+- Machine-health page (548): Hindi machine-health dashboard
+  page (`#/health`, admin only) over the existing admin
+  health detail plus report aggregates — server/version/
+  uptime/bind/disk, jobs, audit count, webhooks, backup age,
+  report schedule, table/row/user/file totals, plain-language
+  warnings; counts only, non-admins get an honest note and no
+  fetch, cleared from state/DOM on logout or a non-admin
+  session. Zero backend changes.
+- README/SECURITY/LAUNCH-GATE/VERSIONING/release-notes/
+  tag-checklist/Hindi FAQ synced 372→374 (Audit24 recorded,
+  findings open; stale Audit23-Lows-open line in README
+  corrected); `qa_browser6.py` board expectation synced
+  372→374. No check weakened.
 
 ## Conflicts
 
-`gharbase/jobs.py` conflicted in 4 places: Task 539 (Audit23
-Mediums, in v81) and Task 543 (Lows) had both widened the
-same credential key lists (final segments, pairs, separator-
-free suffixes) and the result-scrub assignment regex.
-Unioned — every name/pair/suffix from both sides kept, and
-the regex keeps 543's specific names first (so
-`password_hint` is not eaten as `password`) with 539's
-optional prefix segment and separator arms. CHANGELOG
-ordering only; all other files merged clean 3-way.
+CHANGELOG ordering only (548, then 547, above Wave 85);
+dashboard `app.js`/`app.css`/`index.html` merged clean
+3-way. No merge fixes needed.
 
 ## Merge environment (recorded honestly)
 
-First two full-suite attempts died on home-disk quota
-exceeded (workspace over quota from parallel work; exit 120,
-no test failure recorded), and a runtime restart killed a
-chunked re-run after chunks 1–2 passed. Suites below were
-then run on the final tree with `TMPDIR` on tmpfs; the app
-suite ran as 6 module chunks (same 253 test modules
-discover would load) under heavy shared-VM load. No bound
-raised, no check weakened. First fuzz run timed out building
-the board target under load (not a crash); re-run clean.
-Browser QA6 first scored 33/34 on this worker's stale board
-expectation (370 in the script body); synced to 372 and
-re-run 34/34.
+First full app run: 3037 tests, 1 failure —
+`test_small_run_no_crashes_all_targets` fuzz harness deadline
+cut under heavy shared-VM parallel load (8747 != 9200 runs,
+no crash/invariant failure); isolated re-run OK. No bound
+raised, no check weakened. Browser QA first scored 34/35,
+then 32/35 (reference-picker async load), then 35/35
+isolated. First scanner run correctly blocked on browser-QA
+chrome-profile artefacts before cleanup; re-run clean.
 
 ## Suites — everything run on the final tree
 
-- App **3033/3033 OK** (6 chunks: 493+510+490+479+549+512,
-  all exit 0) · dashboard static ALL PASSED · live QA
+- App **3037 tests, 1 load/deadline flake** (above; isolated
+  re-run OK) · dashboard static ALL PASSED · live QA
   **239/239**
 - Tools **134/134** · pilot **19/19** + demo PASS + rehearsal
   PASS + restore-proof PASS
 - Python SDK **52/52** · JS SDK **77 pass / 0 fail** ·
   conformance rc=0 (JS **82/82**)
-- Dart/Go/PHP/Ruby SDK trees unchanged from v81 (diff clean;
+- Dart/Go/PHP/Ruby SDK trees unchanged from v82 (diff clean;
   compile not proven locally, no toolchains — CI runs them)
-- Browser click-through **35/35 + 44/44 + 34/34** (board 372)
+- Browser click-through **35/35 + 44/44 + 34/34** (board 374)
 - Templates **ALL VALID (78)** · claims **0 forbidden in
-  392 docs**
+  394 docs**
 - generate_public verify/check OK · build_public
   verify/check OK · open-books ₹0/₹0/0 · decisions 10 OK
 - Scanner clean incl. `--no-exemptions` full tree ·
   `node --check` OK
-- Fuzz seed 545 ×200 all targets: **46,000 runs, 0 crashes**
+- Fuzz seed 549 ×200 all targets: **46,000 runs, 0 crashes**
 - CI jobs exactly `[test, sdk-dart, sdk-go, sdk-php,
   sdk-ruby]`
 
@@ -98,5 +87,5 @@ re-run 34/34.
 Launch gate BLOCKED 17/24 (IP India check, contact/conduct
 emails, real phone/screen-reader test, boss clean-clone of
 final tree, launch decision, no tag); Task 100 BLOCKED;
-pilot startable, not started; users 0, revenue ₹0, cost ₹0.
-**Nothing pushed by this task.**
+Audit24 findings open; pilot startable, not started; users 0,
+revenue ₹0, cost ₹0. **Nothing pushed by this task.**

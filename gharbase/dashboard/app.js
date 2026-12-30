@@ -127,6 +127,7 @@ var STRINGS = {
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
     "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
+    "nav_health": "मशीन की हालत", "health_title": "मशीन की हालत (सिर्फ़ admin)", "health_note": "एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।", "health_need_login": "मशीन की हालत देखने के लिए पहले admin login चाहिए।", "health_need_admin": "तुम login हो, पर मशीन की हालत सिर्फ़ admin देख सकता है। Admin से कहो।", "health_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "health_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "health_server": "Server", "health_version": "Version", "health_uptime": "कब से चल रहा है", "health_uptime_h": "{h} घंटे {m} मिनट", "health_uptime_m": "{m} मिनट", "health_bind": "कहाँ से खुलता है", "health_bind_loopback": "सिर्फ़ इसी machine से", "health_bind_public": "बाहर के network से भी", "health_disk": "Disk", "health_disk_ok": "ठीक है", "health_disk_low": "जगह कम है", "health_jobs": "Jobs (कतार/चल रहे/हो गए/हार गए)", "health_audit": "Audit घटनाएँ कुल", "health_webhooks": "Webhook (चालू पते)", "health_backup_age": "आख़िरी backup (घंटे पहले)", "health_report_sched": "अपने-आप report", "health_totals": "Tables / rows / users / फ़ाइलें", "health_warn_disk": "Disk में जगह कम है — पुराने backup हटाओ या जगह बढ़ाओ।", "health_warn_dead": "{n} jobs हार गए हैं — Jobs पेज देखो।", "health_warn_zombie": "{n} job धागे अटके लग रहे हैं — server restart पर विचार करो।", "health_warn_public": "Server बाहर के network से भी खुलता है — मज़बूत password और HTTPS ज़रूर रखो।", "health_warn_setup": "पहला admin अभी बना नहीं है — शुरुआत पेज से बनाओ।", "health_unknown": "पता नहीं चला", "health_refresh": "ताज़ा हालत देखो",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
     "report_enabled": "अपने-आप रिपोर्ट चालू करो",
@@ -583,6 +584,7 @@ var STRINGS = {
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
     "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
+    "nav_health": "Machine ki haalat", "health_title": "Machine ki haalat (sirf admin)", "health_note": "Ek nazar mein: server chal raha hai ya nahi, disk, backup, jobs aur report ki haalat. Sirf ginti dikhti hai — kisi row ka data nahi.", "health_need_login": "Machine ki haalat dekhne ke liye pehle admin login chahiye.", "health_need_admin": "Tum login ho, par machine ki haalat sirf admin dekh sakta hai. Admin se kaho.", "health_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "health_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "health_server": "Server", "health_version": "Version", "health_uptime": "Kab se chal raha hai", "health_uptime_h": "{h} ghante {m} minute", "health_uptime_m": "{m} minute", "health_bind": "Kahan se khulta hai", "health_bind_loopback": "Sirf isi machine se", "health_bind_public": "Baahar ke network se bhi", "health_disk": "Disk", "health_disk_ok": "Theek hai", "health_disk_low": "Jagah kam hai", "health_jobs": "Jobs (kataar/chal rahe/ho gaye/haar gaye)", "health_audit": "Audit ghatnaayein kul", "health_webhooks": "Webhook (chaalu pate)", "health_backup_age": "Aakhri backup (ghante pehle)", "health_report_sched": "Apne-aap report", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk mein jagah kam hai — purane backup hatao ya jagah badhao.", "health_warn_dead": "{n} jobs haar gaye hain — Jobs page dekho.", "health_warn_zombie": "{n} job dhaage atke lag rahe hain — server restart par vichaar karo.", "health_warn_public": "Server baahar ke network se bhi khulta hai — mazboot password aur HTTPS zaroor rakho.", "health_warn_setup": "Pehla admin abhi bana nahi hai — Shuruaat page se banao.", "health_unknown": "Pata nahi chala", "health_refresh": "Taaza haalat dekho",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
     "report_enabled": "Apne-aap report chalu karo",
@@ -1039,6 +1041,7 @@ var STRINGS = {
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
     "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "activity_by": "By: {actor}", "activity_target": "On: {target}",
+    "nav_health": "Machine health", "health_title": "Machine health (admin only)", "health_note": "At a glance: is the server running, disk, backup, jobs and report state. Counts only — no row data.", "health_need_login": "Log in as admin first to see machine health.", "health_need_admin": "You are logged in, but only an admin can see machine health. Ask the admin.", "health_ok_all": "All looks well — no warnings.", "health_warn_count": "{n} things need attention — see below.", "health_server": "Server", "health_version": "Version", "health_uptime": "Running for", "health_uptime_h": "{h} hours {m} minutes", "health_uptime_m": "{m} minutes", "health_bind": "Reachable from", "health_bind_loopback": "This machine only", "health_bind_public": "Outside network too", "health_disk": "Disk", "health_disk_ok": "OK", "health_disk_low": "Low space", "health_jobs": "Jobs (queued/running/done/dead)", "health_audit": "Audit events total", "health_webhooks": "Webhooks (endpoints)", "health_backup_age": "Last backup (hours ago)", "health_report_sched": "Automatic reports", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk space is low — remove old backups or add space.", "health_warn_dead": "{n} jobs have died — see the Jobs page.", "health_warn_zombie": "{n} job threads look stuck — consider restarting the server.", "health_warn_public": "The server is reachable from the outside network — keep a strong password and HTTPS.", "health_warn_setup": "The first admin is not created yet — create it from Get started.", "health_unknown": "Could not tell", "health_refresh": "Refresh",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1386,7 +1389,7 @@ var state = {
   rowsSearchColumn: "", rowsSearchQuery: "", rowsSearchMode: "search",
   lastRows: [], lastFiles: [], lastBackups: [], backups: [],
   lastSchedule: null, lastReportSchedule: null, reportViewing: null,
-  quota: null, lastActivity: null,
+  quota: null, lastActivity: null, lastHealth: null,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1613,6 +1616,7 @@ function applyLang(lang) {
     renderReportSchedule(state.lastReportSchedule, false);
   }
   if (!el("view-activity").hidden && state.lastActivity) renderActivity();
+  if (!el("view-health").hidden && state.lastHealth) renderHealth();
   if (!el("view-ledger").hidden) {
     renderLedgerDocButtons();
     if (state.ledgerCache[state.ledgerDoc] !== undefined) {
@@ -2474,6 +2478,10 @@ function renderUser() {
   /* Task 540: activity names actors/targets -- never keep it in the
      DOM or state past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearActivity();
+  var healthNav = document.querySelector('[data-nav="health"]');
+  if (healthNav) healthNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 548: health detail is admin-only -- clear it like activity. */
+  if (!(state.user && state.user.role === "admin")) clearHealth();
   var webhooksNav = document.querySelector('[data-nav="webhooks"]');
   if (webhooksNav) webhooksNav.hidden = !(state.user && state.user.role === "admin");
   var accountNav = document.querySelector('[data-nav="account"]');
@@ -5055,6 +5063,7 @@ function clearPerUserState() {
   clearWizardState();
   clearReportState();
   clearActivity();
+  clearHealth();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
    "schedules-list", "webhooks-list", "users-list",
@@ -6176,12 +6185,136 @@ el("activity-refresh-btn").addEventListener("click", function () {
   busy(el("activity-refresh-btn"), loadActivity());
 });
 
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "webhooks", "account"];
+/* ---------------- machine health (Task 548, admin) ----------------
+   Hindi one-page health over the existing admin health detail
+   (GET /health gives detail only to an admin session) plus the
+   report aggregates. Counts only; non-admins get an honest note
+   and no fetch; cleared on logout / non-admin session. */
+function clearHealth() {
+  state.lastHealth = null;
+  var grid = el("health-stats"); if (grid) clear(grid);
+  var warn = el("health-warnings"); if (warn) clear(warn);
+  var verdict = el("health-verdict"); if (verdict) verdict.textContent = "";
+  var main = el("health-main"); if (main) main.hidden = true;
+}
+function healthStat(labelKey, value) {
+  var box = make("div", "card health-stat");
+  box.appendChild(make("p", "stat-label", t(labelKey)));
+  box.appendChild(make("p", "health-value", String(value)));
+  return box;
+}
+function healthUptime(seconds) {
+  var n = Number(seconds);
+  if (!isFinite(n) || n < 0) return t("health_unknown");
+  var mins = Math.floor(n / 60);
+  if (mins < 60) return t("health_uptime_m").replace("{m}", String(mins));
+  return t("health_uptime_h").replace("{h}", String(Math.floor(mins / 60)))
+    .replace("{m}", String(mins % 60));
+}
+function renderHealth() {
+  var data = state.lastHealth;
+  if (!data) return;
+  var h = data.health || {};
+  var sched = data.schedule || null;
+  var latest = sched && sched.latest ? sched.latest : null;
+  var grid = el("health-stats"); clear(grid);
+  grid.appendChild(healthStat("health_server",
+    h.status === "ok" ? t("status_ok") : t("health_unknown")));
+  grid.appendChild(healthStat("health_version", h.version || t("health_unknown")));
+  grid.appendChild(healthStat("health_uptime", healthUptime(h.uptime_seconds)));
+  grid.appendChild(healthStat("health_bind",
+    h.bind === "loopback" ? t("health_bind_loopback")
+    : h.bind === "public" ? t("health_bind_public") : t("health_unknown")));
+  grid.appendChild(healthStat("health_disk",
+    h.disk_low ? t("health_disk_low") : t("health_disk_ok")));
+  var jobs = h.jobs || {};
+  grid.appendChild(healthStat("health_jobs",
+    [jobs.queued || 0, jobs.running || 0, jobs.done || 0,
+     jobs.dead || 0].join(" / ")));
+  grid.appendChild(healthStat("health_audit",
+    h.audit_events != null ? h.audit_events : t("health_unknown")));
+  var hooks = h.webhooks || {};
+  grid.appendChild(healthStat("health_webhooks",
+    hooks.endpoints != null ? hooks.endpoints : t("health_unknown")));
+  var backup = latest && latest.backup ? latest.backup : {};
+  var age = backup.last_backup_age_hours;
+  grid.appendChild(healthStat("health_backup_age",
+    age === null || age === undefined
+      ? (latest ? t("report_backup_none") : t("health_unknown")) : age));
+  grid.appendChild(healthStat("health_report_sched",
+    sched ? t(sched.enabled ? "sched_status_on" : "sched_status_off")
+          : t("health_unknown")));
+  if (latest) {
+    var totals = latest.totals || {}, users = latest.users || {};
+    var files = latest.files || {};
+    grid.appendChild(healthStat("health_totals",
+      [totals.tables || 0, totals.rows || 0, users.total || 0,
+       files.total || 0].join(" / ")));
+  }
+  var warnings = [];
+  if (h.needs_setup) warnings.push(t("health_warn_setup"));
+  if (h.disk_low) warnings.push(t("health_warn_disk"));
+  if (jobs.dead) warnings.push(t("health_warn_dead")
+    .replace("{n}", String(jobs.dead)));
+  if (h.jobs_zombie_threads) warnings.push(t("health_warn_zombie")
+    .replace("{n}", String(h.jobs_zombie_threads)));
+  if (h.bind === "public") warnings.push(t("health_warn_public"));
+  if (sched && !sched.enabled) warnings.push(t("report_warn_off"));
+  if (sched && !latest) warnings.push(t("report_warn_no_report"));
+  if (latest) {
+    if (age === null || age === undefined) {
+      warnings.push(t("report_warn_backup_none"));
+    } else if (age > 48) {
+      warnings.push(t("report_warn_backup_stale")
+        .replace("{n}", String(age)));
+    }
+    if (backup.recent_failures) {
+      warnings.push(t("report_warn_failures")
+        .replace("{n}", String(backup.recent_failures)));
+    }
+  }
+  el("health-verdict").textContent = warnings.length
+    ? t("health_warn_count").replace("{n}", String(warnings.length))
+    : t("health_ok_all");
+  var list = el("health-warnings"); clear(list);
+  warnings.forEach(function (w) {
+    list.appendChild(make("li", "card health-warn", w));
+  });
+}
+function loadHealthPage() {
+  var gate = el("health-gate");
+  if (!state.user) {
+    clearHealth();
+    gate.textContent = t("health_need_login"); gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearHealth();
+    gate.textContent = t("health_need_admin"); gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("health-main").hidden = false;
+  return api("GET", "/health").then(function (data) {
+    state.lastHealth = { health: data || {}, schedule: null };
+    renderHealth();
+    return api("GET", "/api/v1/reports").then(function (rep) {
+      state.lastHealth.schedule = rep && rep.schedule ? rep.schedule : null;
+      renderHealth();
+    }).catch(function () { /* stats already say unknown */ });
+  }).catch(function (e) { handleErr(e, true); });
+}
+el("health-refresh-btn").addEventListener("click", function () {
+  busy(el("health-refresh-btn"), loadHealthPage());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", data: "data-title", search: "search-title", keys: "keys-title",
   jobs: "jobs-title", reports: "reports-title", activity: "activity-title",
+  health: "health-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -6250,6 +6383,7 @@ function route() {
   if (page === "jobs") loadJobs();
   if (page === "reports") loadReports();
   if (page === "activity") loadActivity();
+  if (page === "health") loadHealthPage();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }

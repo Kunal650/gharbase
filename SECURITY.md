@@ -87,7 +87,10 @@ canonical v79, Task 531 — `docs/audits/AUDIT22.md`), and Wave 83
 Task 535 Audit23 (19 findings: 0 Critical, 0 High, 9 Medium,
 10 Low; Mediums fixed in canonical v81, Task 539; Lows fixed in
 canonical v82, Task 543 —
-`docs/audits/AUDIT23.md`).
+`docs/audits/AUDIT23.md`), and Wave 86 Task 547 Audit24
+(18 findings: 0 Critical, 0 High, 6 Medium, 12 Low; findings
+open, Mediums fix Wave 87 Task 551 —
+`docs/audits/AUDIT24.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

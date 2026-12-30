@@ -405,3 +405,15 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
 @media (forced-colors: active) {
   .activity-ok, .activity-fail { color: CanvasText; }
 }
+/* Task 548: machine health page. Text carries meaning; warning
+   cards are labelled in words, not colour alone. */
+.health-grid {
+  display: grid; gap: .6rem; margin: .6rem 0;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.health-stat { margin: 0; }
+.health-value { margin: .2rem 0 0; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+.health-warn { border-left: .35rem solid var(--danger, #b3261e); }
+@media (forced-colors: active) {
+  .health-warn { border: 1px solid CanvasText; border-left: .35rem solid CanvasText; }
+}

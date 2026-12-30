@@ -22,6 +22,27 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 86 — Machine health page (Task 548, 2026-12-30)
+
+### Added
+- Hindi "मशीन की हालत" dashboard page (`#/health`, admin only) over
+  the existing admin health detail (`GET /health` detail is
+  admin-only server-side) plus report aggregates: server/version/
+  uptime/bind/disk, jobs, audit count, webhooks, backup age, report
+  schedule, table/row/user/file totals, and plain-language warnings
+  (disk low, dead/stuck jobs, public bind, backup none/stale/
+  failures, reports off). Counts only; non-admins get an honest
+  note and no fetch, and the page is cleared from state/DOM on
+  logout or a non-admin session. Zero backend changes.
+
+## Wave 86 — Security audit 24 (Task 547, 2026-12-30)
+
+### Security
+- Audit24 recorded (`docs/audits/AUDIT24.md`): 0 Critical /
+  0 High / 6 Medium / 12 Low on canonical v81. Findings are
+  **open** here (Mediums fix Wave 87 Task 551); Audit23 is
+  fully fixed canonical. No code changed by the audit itself.
+
 ## Wave 85 — Fuzzing round 38 (Task 544, 2026-12-30)
 
 Reachable-surface only; registry 224 -> 230 targets.

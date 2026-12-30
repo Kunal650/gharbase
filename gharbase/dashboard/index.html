@@ -41,6 +41,7 @@
   <a href="#/jobs" data-nav="jobs" data-i18n="nav_jobs" hidden>काम (Jobs)</a>
   <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
   <a href="#/activity" data-nav="activity" data-i18n="nav_activity" hidden>हाल की गतिविधि</a>
+  <a href="#/health" data-nav="health" data-i18n="nav_health" hidden>मशीन की हालत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -779,6 +780,25 @@
       <p class="note" id="activity-empty" hidden data-i18n="activity_empty">अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।</p>
       <div class="row-actions">
         <button type="button" id="activity-refresh-btn" class="btn ghost" data-i18n="activity_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- System health (Task 548, admin): Hindi one-page machine
+       health over the existing admin health detail + report
+       aggregates. Counts only; non-admins get an honest note and
+       no fetch. -->
+  <section id="view-health" class="view" aria-labelledby="health-title" hidden>
+    <h2 id="health-title" tabindex="-1" data-i18n="health_title">मशीन की हालत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="health_note">एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।</p>
+    <p class="note" id="health-gate" aria-live="polite" hidden></p>
+    <div class="card" id="health-main" hidden>
+      <p class="note" id="health-verdict" aria-live="polite"></p>
+      <div id="health-stats" class="health-grid"></div>
+      <ul id="health-warnings" class="file-list"></ul>
+      <div class="row-actions">
+        <button type="button" id="health-refresh-btn" class="btn ghost" data-i18n="health_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>
