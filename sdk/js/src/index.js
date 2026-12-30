@@ -437,8 +437,18 @@ function parseBaseUrl(baseUrl) {
     : authority.split(":")[0];
   const deviation = "host ke is akshar ka punycode (xn--) roop " +
     "likho; ye spelling dusre domain par ja sakti hai";
+  // Audit24 platform M3: nameprep/UTS46 ignored characters
+  // (soft hyphen, CGJ, ZWSP, word joiner, U+206A-206F,
+  // Mongolian vowel separators, Khmer inherent, variation
+  // selectors incl. supplementary, bidi/isolate controls,
+  // Arabic letter mark, BOM) are dropped by URL mapping
+  // inside a label that still punycodes, collapsing e.g.
+  // a<U+00AD>ü.example.com onto aü.example.com. Refuse
+  // them typed on the raw authority, like the Python SDK;
+  // legit IDN/ASCII/xn-- hosts are unaffected.
   if (rawHost.includes("%")
-      || /[ßẞς\u200c\u200d\u212a]/.test(rawHost)) {
+      || /[ßẞς\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufe00-\ufe0f\ufeff\u212a]/.test(rawHost)
+      || /\udb40[\udd00-\uddef]/.test(rawHost)) {
     throw bad(deviation);
   }
   // Audit23 platform M3: WHATWG URL also treats the

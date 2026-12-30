@@ -200,9 +200,14 @@ def _parse_base_url(base_url):
         # U+200B, U+2060, U+FEFF) drop out of a label
         # that still encodes to xn--, silently sending
         # credentials to the collapsed domain; refuse
-        # them with the deviation set.
+        # them with the deviation set. Audit24 M3:
+        # U+180B-180D/180F, U+17B4/17B5, U+2066-206F,
+        # variation selectors and U+061C join the set
+        # (JS SDK parity).
         if any(ch in host
-               for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
+               for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff" + "\u061c\u17b4\u17b5\u180b\u180c\u180d\u180f" + "".join(chr(c) for c in range(0x2066, 0x2070)) + "".join(chr(c) for c in range(0xFE00, 0xFE10))) \
+                or any(0xE0100 <= ord(ch) <= 0xE01EF
+                       for ch in host):
             raise bad("host ke is akshar ka punycode (xn--) "
                       "roop likho; ye spelling dusre domain "
                       "par ja sakti hai")

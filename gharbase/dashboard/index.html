@@ -42,6 +42,7 @@
   <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
   <a href="#/activity" data-nav="activity" data-i18n="nav_activity" hidden>हाल की गतिविधि</a>
   <a href="#/health" data-nav="health" data-i18n="nav_health" hidden>मशीन की हालत</a>
+  <a href="#/settings" data-nav="settings" data-i18n="nav_settings" hidden>सेटिंग्स का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -799,6 +800,25 @@
       <ul id="health-warnings" class="file-list"></ul>
       <div class="row-actions">
         <button type="button" id="health-refresh-btn" class="btn ghost" data-i18n="health_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings overview (Task 552, admin): read-only summary over
+       the existing admin health detail + backup/report schedule
+       aggregates. Nothing is changed here; missing data says
+       unknown. Non-admins get an honest note and no fetch. -->
+  <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
+    <h2 id="settings-title" tabindex="-1" data-i18n="settings_title">सेटिंग्स का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="settings_note">एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।</p>
+    <p class="note" id="settings-gate" aria-live="polite" hidden></p>
+    <div class="card" id="settings-main" hidden>
+      <ul id="settings-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/backup" data-i18n="settings_change_backup">Backup page पर बदलो</a>
+        <a class="btn ghost" href="#/reports" data-i18n="settings_change_reports">Report page पर बदलो</a>
+        <a class="btn ghost" href="#/account" data-i18n="settings_change_account">सुरक्षा (Account) page पर बदलो</a>
+        <button type="button" id="settings-refresh-btn" class="btn ghost" data-i18n="settings_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

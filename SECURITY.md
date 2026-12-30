@@ -88,8 +88,8 @@ Task 535 Audit23 (19 findings: 0 Critical, 0 High, 9 Medium,
 10 Low; Mediums fixed in canonical v81, Task 539; Lows fixed in
 canonical v82, Task 543 —
 `docs/audits/AUDIT23.md`), and Wave 86 Task 547 Audit24
-(18 findings: 0 Critical, 0 High, 6 Medium, 12 Low; findings
-open, Mediums fix Wave 87 Task 551 —
+(18 findings: 0 Critical, 0 High, 6 Medium, 12 Low; Mediums
+fixed in canonical v84, Task 551; Lows open —
 `docs/audits/AUDIT24.md`).
 None is an external
 audit, and no real

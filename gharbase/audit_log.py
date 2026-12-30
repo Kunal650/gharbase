@@ -37,7 +37,10 @@ Honest limits (also in README.md):
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import html
 import itertools
 import hmac
 import ipaddress
@@ -50,6 +53,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from urllib.parse import unquote as _unquote
 from datetime import datetime, timezone
 
 try:
@@ -304,6 +308,8 @@ _METADATA_TAIL_SEGMENTS = frozenset({
     # password_policy, token_length, key_version stay visible
     # in dicts too, not only in free text).
     "algorithm", "policy", "length", "version",
+    # Audit24 platform M1: entropy_level / security_level.
+    "level",
 })
 
 # Audit22 platform M1: the next credential/PII name shape set.
@@ -374,6 +380,30 @@ _AUDIT23_PAIRS = frozenset({
     ("pet", "name"), ("first", "school"),
 })
 
+# Audit24 platform M1: the next credential/PII name set
+# (psk/wifi_psk, xprv, chain_code, entropy,
+# encryption_material, iccid, msisdn, national_id,
+# cif/loan/policy/vehicle/chassis/epf/uan/esic numbers,
+# micr_code, dl_no, ration_no, sim_number,
+# bluetooth/ip address, tax_number, and the
+# account/address/phone/email *_value forms), bare and as
+# dict keys. Short names judge by whole segment (psk in
+# wifi_psk; a lookalike segment never matches); the rest by
+# joined form. Metadata tails still stay visible
+# (psk_count, policy_number_type).
+_AUDIT24_JOINED_KEYS = (
+    "chaincode", "encryptionmaterial", "nationalid",
+    "cifnumber", "loanaccount", "policynumber",
+    "vehiclenumber", "chassisnumber", "epfnumber",
+    "uannumber", "esicnumber", "micrcode", "dlno",
+    "rationno", "simnumber", "bluetoothaddress",
+    "ipaddress", "taxnumber", "accountvalue",
+    "addressvalue", "phonevalue", "emailvalue",
+)
+_AUDIT24_SEGMENTS = frozenset({
+    "psk", "xprv", "entropy", "iccid", "msisdn",
+})
+
 # Audit23 platform M1: disguised key spellings segment like
 # the plain one -- fullwidth letters (NFKC), zero-width /
 # soft-hyphen / combining-mark inserts, Cyrillic/Greek
@@ -392,8 +422,9 @@ _KEY_CONFUSABLES = str.maketrans({
     "\u039a": "K", "\u039d": "N",
 })
 _KEY_INVISIBLE_RE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff"
-    "\u00ad\u034f\u061c\u180e]")
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff"
+    "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
+    "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
 def _fold_key_name(raw_key: str) -> str:
@@ -452,6 +483,11 @@ def _is_sensitive_key(raw_key: str) -> bool:
             or any(seg in _AUDIT23_SEGMENTS for seg in segments) \
             or any(pair in _AUDIT23_PAIRS
                    for pair in zip(segments, segments[1:])):
+        return True
+    # Audit24 platform M1 names (see above), before the
+    # Audit20 id/name tail (national_id ends in "id").
+    if any(name in joined for name in _AUDIT24_JOINED_KEYS) \
+            or any(seg in _AUDIT24_SEGMENTS for seg in segments):
         return True
     if _SENSITIVE_KEY_RE.search(folded):
         return True
@@ -914,10 +950,13 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
                 r"(?:services|triggers)/"
                 r"[^/\s\"'<>]+/[^/\s\"'<>]+/)[^\s\"'<>]+"),
      r"\1" + REDACTED),
-    (re.compile(r"(?i)((?:https?://)?outlook\."
-                r"(?:office|office365)\.com/webhook/[^\s\"'<>]+?"
-                r"/IncomingWebhook/)[^/\s\"'<>]+"),
-     r"\1" + REDACTED),
+    # Audit24 platform M1: the whole Teams/Outlook
+    # incoming-webhook URL goes (the id segment is part of
+    # the credential URL, like Zapier/IFTTT below).
+    (re.compile(r"(?i)(?:https?://)?outlook\."
+                r"(?:office|office365)\.com/webhook/"
+                r"[^\s\"'<>]+/IncomingWebhook/[^\s\"'<>]+"),
+     REDACTED),
     # JWT (three base64url segments, header starts eyJ).
     # Audit20 platform M1: a JWE has five segments; eating
     # only the first three left the ciphertext/tag segments
@@ -929,6 +968,85 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\bv[1-4]\.(?:local|public)\."
                 r"[A-Za-z0-9_-]{16,}"
                 r"(?:\.[A-Za-z0-9_-]{4,})?\b"), REDACTED),
+    # Audit24 platform M1: CLI flags (--password <v>, -p <v>),
+    # curl -u user:<v> / --user, OAuth ?code=<v>, quoted /
+    # space / Hinglish (password hai <v>, mera otp <v>) and
+    # Devanagari name forms, triple-quoted, YAML-anchor and
+    # brace values. Token-shaped values only (digit+letter
+    # or quoted 8+), so "--password required", "-p 2222"
+    # and "password is required" stay visible.
+    (re.compile(
+        r"(?i)(?<![\w-])(--(?:password|passwd|pwd|passphrase|"
+        r"secret|token|api[_-]?key|access[_-]?token|"
+        r"auth[_-]?token|client[_-]?secret|private[_-]?key)"
+        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?<![\w-])(-p\s+)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(?<![\w-])((?:--user|-u)(?:=|\s+)"
+        r"[^\s:'\"]{1,64}:)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)([?&](?:code|auth[_-]?code|"
+        r"authorization[_-]?code)=)"
+        r"(?=[A-Za-z0-9_\-+=]{0,1024}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?:'{3}[^']{8,}'{3}|\"{3}[^\"]{8,}\"{3})"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*[:=]\s*"
+        r"&[A-Za-z0-9_-]{1,64}\s+)"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*\$?\{\s*)"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))(\s*\})"),
+     r"\1" + REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)"
+        r"(?:\s+(?:hai|tha|thi|\u0939\u0948)\s*[:=]?\s*|\s+))"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:mera|meri|apna|apni|uska|uski|tumhara|"
+        r"tumhari)\s+(?:otp|totp|pin|password|passwd|token|"
+        r"secret|psk)(?:\s+(?:hai|tha|thi|\u0939\u0948))?"
+        r"\s*[:=]?\s*)(?:\d{4,8}\b|"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:otp|totp|pin)\s+(?:hai|\u0939\u0948)"
+        r"\s*[:=]?\s*)\d{4,8}\b"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"((?:\u092a\u093e\u0938\u0935\u0930\u094d\u0921|"
+        r"\u0913\u091f\u0940\u092a\u0940|"
+        r"\u092a\u093f\u0928|\u091f\u094b\u0915\u0928|"
+        r"\u0938\u0940\u0915\u094d\u0930\u0947\u091f|"
+        r"\u0938\u093f\u0915\u094d\u0930\u0947\u091f)"
+        r"(?:\s+(?:\u0939\u0948|hai))?\s*[:=]?\s*)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + REDACTED),
+    # Audit24 platform M1 providers: bcrypt / sha512crypt
+    # password hashes, BIP32 xprv, Brevo, Mailgun,
+    # Instagram. Bodies err short like the arms below;
+    # xpub and short lookalikes stay visible.
+    (re.compile(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{40,}"),
+     REDACTED),
+    (re.compile(r"\$6\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}"
+                r"\$[./A-Za-z0-9]{40,}"), REDACTED),
+    (re.compile(r"\bxprv[1-9A-HJ-NP-Za-km-z]{80,}"), REDACTED),
+    (re.compile(r"\bxkeysib-[A-Za-z0-9_\-]{24,}"), REDACTED),
+    (re.compile(r"\bkey-[0-9a-f]{32}\b"), REDACTED),
+    (re.compile(r"\bIGQVJ[A-Za-z0-9_\-]{24,}"), REDACTED),
     # Audit16 platform M2: credential query / connection-string
     # params (key= / auth= / signature= / Azure AccountKey= were
     # stored verbatim). Value stops at the next param separator so
@@ -1469,13 +1587,112 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
 ]
 
 
+def _scrub_value_patterns(text: str) -> str:
+    for pattern, replacement in _VALUE_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# Audit24 platform M1: encoded assignments. A percent/entity/
+# escape-encoded separator (password%3D<v>, password&#61;<v>,
+# \\u0070assword=<v>) and a base64/base32/hex token carrying
+# password=<v> stored verbatim while scanner/board decoded
+# and blocked. The decoded/folded copy is scrubbed and used
+# only when a credential shape was actually present, so
+# legit encoded text (a percent-encoded URL, a base64 blob
+# with no credential shape) is stored verbatim. Mirror in
+# jobs.py (_scrub_result_string).
+_ESCAPE_DECODE_RE = re.compile(
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})"
+    r"|x([0-9a-fA-F]{2}))")
+_ENCODED_TOKEN_RES = (
+    ("b64", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
+    ("b32", re.compile(r"[A-Z2-7]{32,}={0,6}")),
+    ("hex", re.compile(r"[0-9a-fA-F]{48,}")),
+)
+
+
+def _decode_escapes_audit(text: str) -> str:
+    def repl(m):
+        code = int(next(g for g in m.groups() if g), 16)
+        return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+    for _ in range(3):
+        decoded = _ESCAPE_DECODE_RE.sub(repl, text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def _encoded_token_scrub(text: str, scrub) -> str:
+    checked = 0
+    for kind, token_re in _ENCODED_TOKEN_RES:
+        def repl(m, kind=kind):
+            nonlocal checked
+            token = m.group(0)
+            checked += 1
+            if checked > 256 or len(token) > 8192:
+                return token
+            try:
+                if kind == "b64":
+                    if len(token) % 4 == 1:
+                        return token
+                    raw = base64.b64decode(
+                        token + "=" * (-len(token) % 4),
+                        validate=True)
+                elif kind == "b32":
+                    raw = base64.b32decode(
+                        token + "=" * (-len(token) % 8))
+                else:
+                    if len(token) % 2:
+                        return token
+                    raw = bytes.fromhex(token)
+                plain = raw.decode("ascii")
+            except (binascii.Error, UnicodeDecodeError,
+                    ValueError):
+                return token
+            if not plain.isprintable():
+                return token
+            return REDACTED if scrub(plain) != plain else token
+        text = token_re.sub(repl, text)
+    return text
+
+
+def _variant_scrub(text: str, scrub) -> str:
+    """Folded/decoded-copy scrub (Audit24 M1, see above)."""
+    out = _encoded_token_scrub(text, scrub)
+    if out != text:
+        return out
+    folded = unicodedata.normalize("NFKC", text)
+    folded = _KEY_INVISIBLE_RE.sub("", folded)
+    folded = folded.translate(_KEY_CONFUSABLES)
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFD", folded)
+        if unicodedata.category(ch) not in ("Mn", "Me"))
+    if folded != text:
+        scrubbed = scrub(folded)
+        if scrubbed != folded:
+            return scrubbed
+    decoded = text
+    for _ in range(3):
+        nxt = _unquote(html.unescape(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    decoded = _decode_escapes_audit(decoded)
+    if decoded != text:
+        scrubbed = scrub(decoded)
+        if scrubbed != decoded:
+            return scrubbed
+    return text
+
+
 def _redact_string(value: str) -> str:
     if not isinstance(value, str):
         return ""  # fuzz round 17: absurd shape sanitises empty
     out = _flatten_controls(value[:MAX_STR_LEN])
-    for pattern, replacement in _VALUE_PATTERNS:
-        out = pattern.sub(replacement, out)
-    return out
+    out = _scrub_value_patterns(out)
+    return _variant_scrub(out, _scrub_value_patterns)
 
 
 # Audit7 L1: key names that mark a numeric value as a code/PII even

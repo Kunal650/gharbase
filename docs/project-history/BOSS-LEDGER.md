@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **376 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **378 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -567,7 +567,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 550 | QA engineer | Clean-clone v83 (UNCOUNTED) | wave87/task550-clean-clone/ | DONE-UNCOUNTED (v82 39/39, 19/19) | 2026-12-30 |
 | 551 | Security engineer | Audit24 Mediums fix | wave87/task551-fix/ | PASS (Audit24 Mediums 6/6) | 2026-12-30 |
 | 552 | Product engineer | User milestone: board perf + settings page | wave87/task552-settings/ | PASS (board perf -34% + settings) | 2026-12-30 |
-| 553 | Merge engineer | Merge v84 (UNCOUNTED) | wave88/task553-merge-v84/ | RUNNING | 2026-12-30 |
-| 554 | QA engineer | Clean-clone v84 (UNCOUNTED) | wave88/task554-clean-clone/ | RUNNING | 2026-12-30 |
-| 555 | Security engineer | Audit24 Lows fix | wave88/task555-lows/ | RUNNING | 2026-12-30 |
-| 556 | QA engineer | Fuzzing round 39 (reachable only) | wave88/task556-fuzz39/ | RUNNING | 2026-12-30 |
+| 553 | Merge engineer | Merge v84 (UNCOUNTED) | wave88/task553-merge-v84/ | DONE-UNCOUNTED (canonical v84 board 376) | 2026-12-30 |
+| 554 | QA engineer | Clean-clone v84 (UNCOUNTED) | wave88/task554-clean-clone/ | DONE-UNCOUNTED (v83, flake isolated green) | 2026-12-30 |
+| 555 | Security engineer | Audit24 Lows fix | wave88/task555-lows/ | PASS (Audit24 Lows 12/12) | 2026-12-30 |
+| 556 | QA engineer | Fuzzing round 39 (reachable only) | wave88/task556-fuzz39/ | PASS (fuzz39 reachable, 1 fixed) | 2026-12-30 |
+| 557 | Merge engineer | Merge v85 (UNCOUNTED) | wave89/task557-merge-v85/ | RUNNING | 2026-12-30 |
+| 558 | QA engineer | Clean-clone v85 (UNCOUNTED) | wave89/task558-clean-clone/ | RUNNING | 2026-12-30 |
+| 559 | Security engineer | Security audit 25 | wave89/task559-audit25/ | RUNNING | 2026-12-30 |
+| 560 | Product engineer | User milestone: users page | wave89/task560-users/ | RUNNING | 2026-12-30 |

@@ -84,6 +84,7 @@ allowlisted above.
 from __future__ import annotations
 
 import base64
+import bisect
 import binascii
 import codecs
 import hashlib
@@ -231,7 +232,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # read "BEGIN ENCRYPTED PRIVATE KEY".
     ("private-key-block",
      re.compile(r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED"
-                r"|SSH2 ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----")),
+                r"|SSH2 ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----|\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}\b|\$6\$(?:rounds(?:=|P)\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{43,86}\b|\bxprv[1-9A-HJ-NP-Za-km-z]{100,}\b")),
     # Audit13 L1: age (filippo.io/age) secret identity: fixed
     # prefix + 58 bech32 chars (74 total). The public recipient
     # form (age1...) is not a secret and is not flagged.
@@ -273,7 +274,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("npm-token", re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b")),
     ("pypi-token", re.compile(r"\bpypi-[A-Za-z0-9_\-]{50,}\b" r"|\b[A-Za-z0-9_\-]{24,28}+\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,38}+\b" r"|\bmfa\.[A-Za-z0-9_\-]{60,}+\b")),
     ("sendgrid-key", re.compile(
-        r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b")),
+        r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b|\bxkeysib-[A-Za-z0-9_\-]{32,}\b|\bkey-[0-9a-f]{32}\b")),
     ("telegram-bot-token", re.compile(
         r"(?<!\d)\d{5,12}:(?:AA[A-Za-z0-9_\-]{20,}|[A-Za-z0-9_\-]{30,}+)\b|(?i:api\.telegram\.org/bot\d{5,12}:[A-Za-z0-9_\-]+)")),
     ("twilio-api-key", re.compile(r"\bSK[0-9a-f]{32}\b")),
@@ -289,7 +290,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("digitalocean-token",
      re.compile(r"\bdo[opr]_v1_[0-9a-fA-F]{40,}\b")),
     ("shopify-token",
-     re.compile(r"\bshp(?:at|ss|ca)_[0-9a-fA-F]{24,}\b")),
+     re.compile(r"\bshp(?:at|ss|ca|pa)_[0-9a-fA-F]{24,}\b")),
     ("groq-key", re.compile(r"\bgsk_[A-Za-z0-9]{40,}\b")),
     ("xai-key", re.compile(r"\bxai-[A-Za-z0-9]{40,}\b")),
     ("supabase-token",
@@ -306,7 +307,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # and Square access token shapes. Mirror in gharbase/board.py
     # -- keep patterns identical, prefilters at same position.
     ("yaml-block-scalar-secret",
-     re.compile(r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)\b['\"]?\s*[:\uff1a]\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
+     re.compile(r"(?i)\b(?:[a-z0-9]{1,32}[_-]){0,8}(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)\b['\"]?\s*[:\uff1a]\s*[|>](?:[+-][0-9]?|[0-9][+-]?)?(?:[ \t]+#[^\r\n]*)?(?:\r?\n[ \t]+|[ \t]+)(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[^\s]{8,}")),
     ("basic-auth-credential",
      re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=])")),
     ("airtable-token",
@@ -383,33 +384,34 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # Mirror in gharbase/board.py -- keep patterns identical.
     ("credential-assignment",
      re.compile(
-                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)\b"
+                r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)\b"
                 r"\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+)?(?:['\"][^'\"]{8,}['\"]"
-                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+                r"|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)\b['\"`]\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+)?['\"][^'\"]{8,}['\"]"
-                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)\b['\"`]?\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))|['\"][^'\"]{8,}['\"]|(?![A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_\-+/=]))(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|(?-i:['\"`][A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER|VPA|VIRTUAL[_-]?PAYMENT[_-]?ADDRESS|ACCOUNT[_-]?NO|ACCT[_-]?(?:NUMBER|NO)|AADHAR|GST[_-]?NO|MOBILE[_-]?(?:NO|NUMBER)|PHONE[_-]?(?:NO|NUMBER)|CONTACT[_-]?(?:NUMBER|NO)|WHATSAPP[_-]?(?:NUMBER|NO)|EMAIL[_-]?ID|MAIL[_-]?ID|(?:RESIDENTIAL|PERMANENT|CURRENT|HOME)[_-]?ADDRESS|COORDINATES|LAT[_-]?LONG|SERIAL[_-]?(?:NUMBER|NO)|NONCE[_-]?VALUE|(?:BANK|ACCOUNT|WALLET)[_-]?BALANCE|SECURITY[_-]?Q|MAIDEN[_-]?NAME|PET[_-]?NAME|FIRST[_-]?SCHOOL)"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)\b['\"`]\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+)?['\"][^'\"]{8,}['\"]"
+                r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)\b['\"`]?\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))|['\"][^'\"]{8,}['\"]|(?![A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_\-+/=]))(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
+                r"|(?-i:['\"`][A-Z0-9_-]{0,64}?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER|VPA|VIRTUAL[_-]?PAYMENT[_-]?ADDRESS|ACCOUNT[_-]?NO|ACCT[_-]?(?:NUMBER|NO)|AADHAR|GST[_-]?NO|MOBILE[_-]?(?:NO|NUMBER)|PHONE[_-]?(?:NO|NUMBER)|CONTACT[_-]?(?:NUMBER|NO)|WHATSAPP[_-]?(?:NUMBER|NO)|EMAIL[_-]?ID|MAIL[_-]?ID|(?:RESIDENTIAL|PERMANENT|CURRENT|HOME)[_-]?ADDRESS|COORDINATES|LAT[_-]?LONG|SERIAL[_-]?(?:NUMBER|NO)|NONCE[_-]?VALUE|(?:BANK|ACCOUNT|WALLET)[_-]?BALANCE|SECURITY[_-]?Q|MAIDEN[_-]?NAME|PET[_-]?NAME|FIRST[_-]?SCHOOL|(?:WIFI[_-]?)?PSK|XPRV|CHAIN[_-]?CODE|ENTROPY|ENCRYPTION[_-]?MATERIAL|ICCID|MSISDN|NATIONAL[_-]?ID|CIF[_-]?NUMBER|LOAN[_-]?ACCOUNT|POLICY[_-]?NUMBER|VEHICLE[_-]?NUMBER|CHASSIS[_-]?NUMBER|EPF[_-]?NUMBER|UAN[_-]?NUMBER|ESIC[_-]?NUMBER|MICR[_-]?CODE|DL[_-]?NO|RATION[_-]?NO|SIM[_-]?NUMBER|BLUETOOTH[_-]?ADDRESS|IP[_-]?ADDRESS|TAX[_-]?NUMBER|(?:ACCOUNT|ADDRESS|PHONE|EMAIL)[_-]?VALUE)"
                 r"(?:[_-][A-Z0-9]+)*['\"`]\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*['\"][^'\"]{8,}['\"])"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER|VPA|VIRTUAL[_-]?PAYMENT[_-]?ADDRESS|ACCOUNT[_-]?NO|ACCT[_-]?(?:NUMBER|NO)|AADHAR|GST[_-]?NO|MOBILE[_-]?(?:NO|NUMBER)|PHONE[_-]?(?:NO|NUMBER)|CONTACT[_-]?(?:NUMBER|NO)|WHATSAPP[_-]?(?:NUMBER|NO)|EMAIL[_-]?ID|MAIL[_-]?ID|(?:RESIDENTIAL|PERMANENT|CURRENT|HOME)[_-]?ADDRESS|COORDINATES|LAT[_-]?LONG|SERIAL[_-]?(?:NUMBER|NO)|NONCE[_-]?VALUE|(?:BANK|ACCOUNT|WALLET)[_-]?BALANCE|SECURITY[_-]?Q|MAIDEN[_-]?NAME|PET[_-]?NAME|FIRST[_-]?SCHOOL)"
+                r"|(?-i:\b[A-Z0-9_-]{0,64}?(?:API[_-]?KEY|SECRET|PASSWORD|PASSWD|PWD|PASS[_-]?PHRASE|TOKEN|AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AWS[_-]?SECRET[_-]?ACCESS[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|SIGNING|RECOVERY)[_-]?KEY|RECOVERY[_-]?CODE|MAGIC[_-]?LINK|MNEMONIC|SEED[_-]?PHRASE|VERIFICATION[_-]?CODE|RESET[_-]?CODE|OTP[_-]?CODE|TOTP[_-]?(?:CODE|SECRET)|WEBHOOK[_-]?URL|SIGNED[_-]?URL|HMAC|SERVICE[_-]?TICKET|(?:KEY|AUTH)[_-]?BLOB|BANK[_-]?ACCOUNT|PASSPORT[_-]?NUMBER|VPA|VIRTUAL[_-]?PAYMENT[_-]?ADDRESS|ACCOUNT[_-]?NO|ACCT[_-]?(?:NUMBER|NO)|AADHAR|GST[_-]?NO|MOBILE[_-]?(?:NO|NUMBER)|PHONE[_-]?(?:NO|NUMBER)|CONTACT[_-]?(?:NUMBER|NO)|WHATSAPP[_-]?(?:NUMBER|NO)|EMAIL[_-]?ID|MAIL[_-]?ID|(?:RESIDENTIAL|PERMANENT|CURRENT|HOME)[_-]?ADDRESS|COORDINATES|LAT[_-]?LONG|SERIAL[_-]?(?:NUMBER|NO)|NONCE[_-]?VALUE|(?:BANK|ACCOUNT|WALLET)[_-]?BALANCE|SECURITY[_-]?Q|MAIDEN[_-]?NAME|PET[_-]?NAME|FIRST[_-]?SCHOOL|(?:WIFI[_-]?)?PSK|XPRV|CHAIN[_-]?CODE|ENTROPY|ENCRYPTION[_-]?MATERIAL|ICCID|MSISDN|NATIONAL[_-]?ID|CIF[_-]?NUMBER|LOAN[_-]?ACCOUNT|POLICY[_-]?NUMBER|VEHICLE[_-]?NUMBER|CHASSIS[_-]?NUMBER|EPF[_-]?NUMBER|UAN[_-]?NUMBER|ESIC[_-]?NUMBER|MICR[_-]?CODE|DL[_-]?NO|RATION[_-]?NO|SIM[_-]?NUMBER|BLUETOOTH[_-]?ADDRESS|IP[_-]?ADDRESS|TAX[_-]?NUMBER|(?:ACCOUNT|ADDRESS|PHONE|EMAIL)[_-]?VALUE)"
                 r"(?:[_-][A-Z0-9]+)*(?:=>|->|:=|==|::|[:=\uff1a\uff1d]))"
                 r"(?:['\"][^'\"]{8,}['\"]"
-                r"|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+                r"|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])"
                 r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"
-                r"|<([A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)"
+                r"|<([A-Za-z0-9_:-]{0,64}?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)"
                 r"(?:[_-][A-Za-z0-9]+)*)(?:\s[^>]*)?>"
                 r"\s*[^\s<]{8,}\s*</\1\s*>"
-                r"|<[A-Za-z0-9_:-]*?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)"
+                r"|<[A-Za-z0-9_:-]{0,64}?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)"
                 r"(?:[_-][A-Za-z0-9]+)*\b[^>]*?\bvalue\s*=\s*"
                 r"['\"][^'\"]{8,}['\"]"
-                r"|(?-i:\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+|[ \t]*(?:=>|->|:=|==|::|[\uff1a\uff1d])[ \t]*)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))" r"|\b[a-z0-9_]+\[\s*['\"]?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)['\"]?\s*\]\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+)?(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))" r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school)\b\s+(?:is|was|equals)\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))" r"|\b(?:mnemonic|seed[ _-]?phrase|recovery[ _-]?phrase|backup[ _-]?phrase|security[ _-]?answer|passphrase|(?:seed|recovery|backup)[ _-]?words)\s+(?:is|was|equals)\s+(?!(?:required|mandatory|missing|invalid|expired|empty|present|configured|enabled|disabled|needed|optional|strict|unset)\b)(?:[A-Za-z0-9]{2,} ){1,23}[A-Za-z0-9]{2,}")),
+                r"|(?-i:\b[a-z][a-z0-9]{0,31}(?:[_-][a-z0-9]{1,32}){0,8}[_-](?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)(?:[_-][a-z0-9]+)*\b(?:[ \t]+=[ \t]*|[ \t]*:[ \t]+|[ \t]*(?:=>|->|:=|==|::|[\uff1a\uff1d])[ \t]*)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(])))" r"|\b[a-z0-9_]{1,64}\[\s*['\"]?(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)['\"]?\s*\]\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:!!str\s+)?(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))" r"|\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|pass[_-]?phrase|(?:access|auth|refresh|session)[_-]?token|token|auth[_-]?key|access[_-]?key|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key|(?:encryption|master|license|licence|signing|recovery)[_-]?key|recovery[_-]?code|magic[_-]?link|mnemonic|seed[_-]?phrase|verification[_-]?code|reset[_-]?code|otp[_-]?code|totp[_-]?(?:code|secret)|webhook[_-]?url|signed[_-]?url|hmac|service[_-]?ticket|(?:key|auth)[_-]?blob|bank[_-]?account|passport[_-]?number|vpa|virtual[_-]?payment[_-]?address|account[_-]?no|acct[_-]?(?:number|no)|aadhar|gst[_-]?no|mobile[_-]?(?:no|number)|phone[_-]?(?:no|number)|contact[_-]?(?:number|no)|whatsapp[_-]?(?:number|no)|email[_-]?id|mail[_-]?id|(?:residential|permanent|current|home)[_-]?address|coordinates|lat[_-]?long|serial[_-]?(?:number|no)|nonce[_-]?value|(?:bank|account|wallet)[_-]?balance|security[_-]?q|maiden[_-]?name|pet[_-]?name|first[_-]?school|(?:wifi[_-]?)?psk|xprv|chain[_-]?code|entropy|encryption[_-]?material|iccid|msisdn|national[_-]?id|cif[_-]?number|loan[_-]?account|policy[_-]?number|vehicle[_-]?number|chassis[_-]?number|epf[_-]?number|uan[_-]?number|esic[_-]?number|micr[_-]?code|dl[_-]?no|ration[_-]?no|sim[_-]?number|bluetooth[_-]?address|ip[_-]?address|tax[_-]?number|(?:account|address|phone|email)[_-]?value)\b\s+(?:is|was|equals)\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+/=]{0,1024}?\d)(?=[A-Za-z0-9_\-+/=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+/=]{8,}(?![\w(]))" r"|\b(?:mnemonic|seed[ _-]?phrase|recovery[ _-]?phrase|backup[ _-]?phrase|security[ _-]?answer|passphrase|(?:seed|recovery|backup)[ _-]?words)\s+(?:is|was|equals)\s+(?!(?:required|mandatory|missing|invalid|expired|empty|present|configured|enabled|disabled|needed|optional|strict|unset)\b)(?:[A-Za-z0-9]{2,} ){1,23}[A-Za-z0-9]{2,}"
+               r"|(?<![\w-])--(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)(?:=|\s+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))|(?<![\w-])-p\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))|(?<![\w-])(?:--user|-u)(?:=|\s+)[^\s:'\"]{1,64}:(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))|[?&](?:code|auth[_-]?code|authorization[_-]?code)=(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])|\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*(?:'''[^']{8,}'''|\"\"\"[^\"]{8,}\"\"\")|\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*[:=]\s*&[A-Za-z0-9_-]{1,64}\s+(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))|\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*\$?\{\s*(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))\s*\}|\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)(?:\s+(?:hai|tha|thi|\u0939\u0948)\s*[:=]?\s*|\s+)(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))|\b(?:mera|meri|apna|apni|uska|uski|tumhara|tumhari)\s+(?:otp|totp|pin|password|passwd|token|secret|psk)(?:\s+(?:hai|tha|thi|\u0939\u0948))?\s*[:=]?\s*(?:\d{4,8}\b|(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))|\b(?:otp|totp|pin)\s+(?:hai|\u0939\u0948)\s*[:=]?\s*\d{4,8}\b|(?:\u092a\u093e\u0938\u0935\u0930\u094d\u0921|\u0913\u091f\u0940\u092a\u0940|\u092a\u093f\u0928|\u091f\u094b\u0915\u0928|\u0938\u0940\u0915\u094d\u0930\u0947\u091f|\u0938\u093f\u0915\u094d\u0930\u0947\u091f)(?:\s+(?:\u0939\u0948|hai))?\s*[:=]?\s*(?:\d{4,8}\b|(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))")),
     # Labelled hex secret (audit2 M13): a bare 64-hex string is usually a
     # hash and stays exempt, but hex assigned to a credential name is a key.
     ("labelled-hex-secret",
      re.compile(r"(?i)\b(?:api[_-]?key|secret|token|auth[_-]?key|"
                 r"access[_-]?key|private[_-]?key|signing[_-]?key|(?:encryption|master|license|licence|recovery)[_-]?key)\b"
                 r"\s*(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*['\"]?[0-9a-f]{32,}['\"]?"
-                r"|(?-i:\b[A-Z0-9_-]*?(?:API[_-]?KEY|SECRET|TOKEN|"
+                r"|(?-i:\b[A-Z0-9_-]{0,64}?(?:API[_-]?KEY|SECRET|TOKEN|"
                 r"AUTH[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|"
                 r"SIGNING[_-]?KEY|(?:ENCRYPTION|MASTER|LICENSE|LICENCE|RECOVERY)[_-]?KEY)(?:[_-][A-Z0-9]+)*(?:=>|->|:=|==|::|[:=\uff1a\uff1d]))"
                 r"['\"]?[0-9a-f]{32,}['\"]?")),
@@ -453,7 +455,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
      re.compile(r"\bxapp-[A-Za-z0-9\-]{20,}\b")),
     ("slack-webhook-url",
      re.compile(r"https://hooks\.slack\.com/services/"
-                r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b" r"|https://hooks\.zapier\.com/hooks/catch/\d+/[A-Za-z0-9_\-]{8,}\b" r"|https://maker\.ifttt\.com/trigger/[^\s\"\'<>]+?/with/key/[A-Za-z0-9_\-]{8,}\b")),
+                r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}\b" r"|https://hooks\.zapier\.com/hooks/catch/\d+/[A-Za-z0-9_\-]{8,}\b" r"|https://maker\.ifttt\.com/trigger/[^\s\"\'<>]+?/with/key/[A-Za-z0-9_\-]{8,}\b|https://outlook\.(?:office|office365)\.com/webhook/[^\s\"'<>]+/IncomingWebhook/[^\s\"'<>]+")),
     ("discord-webhook-url",
      re.compile(r"https://(?:canary\.|ptb\.)?discord(?:app)?"
                 r"\.com/api/webhooks/\d{17,20}/"
@@ -495,9 +497,9 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("supabase-secret-key",
      re.compile(r"\bsb_secret_[A-Za-z0-9_\-]{20,}\b")),
     ("google-oauth-token",
-     re.compile(r"\bya29\.[A-Za-z0-9_\-]{20,}\b|\baccess_token\$(?:production|sandbox)\$[A-Za-z0-9_\-]{8,}\$[A-Za-z0-9_\-]{8,}\b")),
+     re.compile(r"\bya29\.[A-Za-z0-9_\-]{20,}\b|\b1//0[A-Za-z0-9_\-]{20,}\b|\baccess_token\$(?:production|sandbox)\$[A-Za-z0-9_\-]{8,}\$[A-Za-z0-9_\-]{8,}\b")),
     ("meta-access-token",
-     re.compile(r"\bEAA[A-Za-z0-9]{50,}\b")),
+     re.compile(r"\bEAA[A-Za-z0-9]{50,}\b|\bIGQVJ[A-Za-z0-9_\-]{30,}\b")),
     ("databricks-token",
      re.compile(r"\bdapi[0-9a-fA-F]{32}\b")),
     ("heroku-api-key",
@@ -545,6 +547,96 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
      re.compile(r"\bnpg_[A-Za-z0-9]{12,}\b")),
 ]
 
+
+# Audit24 platform M2: necessary-condition prefilters parallel
+# to _PATTERNS (mirror of board._SHAPE_PREFILTERS, parts lowered
+# and checked against the lowered text; a pattern whose parts are
+# all absent cannot match, so skipping it on long lines/variants
+# changes no verdict -- it only stops the credential/yaml regexes
+# backtracking over kilobytes of repeated non-credential text).
+_PATTERN_PREFILTERS = [
+    ('private key', '$2', '$6$', 'xprv'),
+    ('age-secret-key-1',),
+    ('akia', 'asia', 'abia', 'acca', 'agpa', 'aida', 'aipa', 'anpa', 'anva', 'apka', 'aroa', 'asca', 'amzn.mws.'),
+    ('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_'),
+    ('sk-',),
+    ('sk-ant-',),
+    ('aiza', 'gocspx-'),
+    ('xox',),
+    ('k_live_',),
+    ('gb_live_', 'gb_test_'),
+    ('whsec_',),
+    ('rzp_',),
+    ('glpat-', 'glsa_'),
+    ('npm_',),
+    ('pypi-',),
+    ('sg.', 'xkeysib-', 'key-'),
+    ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'),
+    ('sk',),
+    ('hf_',),
+    ('_v1_',),
+    ('shp',),
+    ('gsk_',),
+    ('xai-',),
+    ('sbp_',),
+    ('eyj',),
+    ('bearer',),
+    ('api', 'secret', 'client', 'password', 'passwd', 'pwd', 'pass', 'token', 'auth', 'access', 'private', 'mnemonic', 'seed', 'verification', 'reset', 'otp', 'totp', 'encryption', 'master', 'license', 'licence', 'recovery', 'magic', 'signing', 'webhook', 'signed', 'hmac', 'ticket', 'blob', 'bank', 'passport', 'vpa', 'virtual', 'account', 'acct', 'aadhar', 'gst', 'mobile', 'phone', 'contact', 'whatsapp', 'email', 'mail', 'address', 'coordinates', 'lat_long', 'lat-long', 'latlong', 'serial', 'nonce', 'balance', 'security', 'maiden', 'pet_name', 'pet-name', 'petname', 'first_school', 'first-school', 'firstschool', 'psk', 'xprv', 'chain', 'entropy', 'encryption', 'iccid', 'msisdn', 'national', 'cif', 'loan', 'policy', 'vehicle', 'chassis', 'epf', 'uan', 'esic', 'micr', 'dl_no', 'dl-no', 'ration', 'sim_number', 'sim-number', 'bluetooth', 'ip_address', 'ip-address', 'tax_number', 'tax-number', 'account_value', 'address_value', 'phone_value', 'email_value', '-p ', '-p\t', '-u ', '-u\t', '-u=', '--user', 'code=', 'mera', 'meri', '\u092a\u093e\u0938\u0935\u0930\u094d\u0921', '\u0913\u091f\u0940\u092a\u0940', '\u092a\u093f\u0928', '\u091f\u094b\u0915\u0928', '\u0938\u0940\u0915\u094d\u0930\u0947\u091f', '\u0938\u093f\u0915\u094d\u0930\u0947\u091f'),
+    ('basic',),
+    ('pat',),
+    ('sq0',),
+    ('re_',),
+    ('-us',),
+    ('dckr_pat_',),
+    ('hvs.', 'hvb.', 'hvr.'),
+    ('accountkey', 'sharedaccesskey'),
+    ('api', 'secret', 'client', 'password', 'passwd', 'pwd', 'pass', 'token', 'auth', 'access', 'private', 'mnemonic', 'seed', 'verification', 'reset', 'otp', 'totp', 'encryption', 'master', 'license', 'licence', 'recovery', 'magic', 'signing', 'webhook', 'signed', 'hmac', 'ticket', 'blob', 'bank', 'passport', 'vpa', 'virtual', 'account', 'acct', 'aadhar', 'gst', 'mobile', 'phone', 'contact', 'whatsapp', 'email', 'mail', 'address', 'coordinates', 'lat_long', 'lat-long', 'latlong', 'serial', 'nonce', 'balance', 'security', 'maiden', 'pet_name', 'pet-name', 'petname', 'first_school', 'first-school', 'firstschool', 'psk', 'xprv', 'chain', 'entropy', 'encryption', 'iccid', 'msisdn', 'national', 'cif', 'loan', 'policy', 'vehicle', 'chassis', 'epf', 'uan', 'esic', 'micr', 'dl_no', 'dl-no', 'ration', 'sim_number', 'sim-number', 'bluetooth', 'ip_address', 'ip-address', 'tax_number', 'tax-number', 'account_value', 'address_value', 'phone_value', 'email_value', '-p ', '-p\t', '-u ', '-u\t', '-u=', '--user', 'code=', 'mera', 'meri', '\u092a\u093e\u0938\u0935\u0930\u094d\u0921', '\u0913\u091f\u0940\u092a\u0940', '\u092a\u093f\u0928', '\u091f\u094b\u0915\u0928', '\u0938\u0940\u0915\u094d\u0930\u0947\u091f', '\u0938\u093f\u0915\u094d\u0930\u0947\u091f'),
+    ('api', 'secret', 'token', 'auth', 'access', 'private', 'signing', 'encryption', 'master', 'license', 'licence', 'recovery'),
+    ('://',),
+    ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'),
+    ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'),
+    ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'),
+    ('@',),
+    ('lin_api_',),
+    ('ntn_', 'secret_'),
+    ('figd_',),
+    ('pmak-',),
+    ('xapp-',),
+    ('hooks.slack.com', 'hooks.zapier.com', 'maker.ifttt.com', 'outlook.'),
+    ('.',),
+    ('glrt-', 'gldt-'),
+    ('code',),
+    ('cookie',),
+    ('pplx-',),
+    ('r8_',),
+    ('sb_secret_',),
+    ('ya29.', 'access_token$', '1//0'),
+    ('eaa', 'igqvj'),
+    ('dapi',),
+    ('hrku-',),
+    ('x-amz-', 'x-goog-'),
+    ('sig=',),
+    ('csk-',),
+    ('tvly-',),
+    ('fc-',),
+    ('lsv2_pt_',),
+    ('pa-',),
+    ('jina_',),
+    ('apify_api_',),
+    ('pcsk_',),
+    ('sntrys_',),
+    ('phx_',),
+    ('cfpat-',),
+    ('pscale_tkn_',),
+    ('rnd_',),
+    ('npg_',),
+]
+
+def _pattern_may_match(index, lowered):
+    if lowered is None or index >= len(_PATTERN_PREFILTERS):
+        return True
+    parts = _PATTERN_PREFILTERS[index]
+    return parts is None or any(p in lowered for p in parts)
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")
@@ -693,11 +785,17 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
         return False
     if not line[start:end].isdigit():
         return False
+    # Audit24 platform M2: expansion is capped just past the
+    # longest hash length -- a longer token is never a hash
+    # length, and uncapped expansion per digit-shape match
+    # inside a long hex run was quadratic.
     lo = start
-    while lo > 0 and line[lo - 1] in "0123456789abcdefABCDEF":
+    while lo > 0 and start - lo <= 129 \
+            and line[lo - 1] in "0123456789abcdefABCDEF":
         lo -= 1
     hi = end
-    while hi < len(line) and line[hi] in "0123456789abcdefABCDEF":
+    while hi < len(line) and hi - end <= 129 \
+            and line[hi] in "0123456789abcdefABCDEF":
         hi += 1
     token = line[lo:hi]
     return len(token) in _HASH_HEX_LENGTHS \
@@ -705,8 +803,25 @@ def _inside_hex_token(line: str, start: int, end: int) -> bool:
 
 
 _INVISIBLE_RE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff"
-    "\u00ad\u034f\u061c\u180e]")
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff"
+    "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
+    "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Audit24 platform M1: Cyrillic/Greek lookalike letters in a
+# credential name (p<cyrl-a>ssword=) fold to ASCII for
+# scanning, mirroring audit_log/jobs key folding.
+_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h",
+    "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0425": "X", "\u0423": "Y", "\u0406": "I",
+    "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03bf": "o",
+    "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
+    "\u03ba": "k", "\u03bd": "v",
+    "\u0391": "A", "\u0395": "E", "\u0399": "I", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+    "\u039a": "K", "\u039d": "N",
+})
 # Audit8 M7: combining-mark inserts (s\u0301k-...) split a shape
 # past the patterns; strip combining diacriticals for scanning.
 _COMBINING_RE = re.compile("[\u0300-\u036f\u1ab0-\u1aff"
@@ -770,6 +885,11 @@ def _normalize(line: str) -> str:
     line; findings stay redacted."""
     if not isinstance(line, str):
         raise ValueError("scan normalise needs text")
+    # Audit24 platform M2: exact fast path (mirror of board):
+    # plain ASCII without a decode trigger (% & \\ =) is a
+    # fixed point of every step below.
+    if line.isascii() and not any(c in line for c in "%&\\="):
+        return line
     out = line
     for _ in range(3):  # double-encoded entities / percent escapes
         decoded = _unquote(html.unescape(out))
@@ -783,6 +903,7 @@ def _normalize(line: str) -> str:
     out = unicodedata.normalize("NFD", out)
     out = _COMBINING_RE.sub("", out)
     out = unicodedata.normalize("NFKC", out)
+    out = out.translate(_CONFUSABLES)
     return _INVISIBLE_RE.sub("", out).translate(_DEVANAGARI_DIGITS)
 
 
@@ -805,18 +926,25 @@ def _encoded_gap_kind(gap: str):
     optionally space-padded) or quoted-printable soft breaks
     (``=\n``). Anything else (quotes, brackets, operators) breaks
     the run, so code/prose structure is not squashed wholesale."""
+    if not isinstance(gap, str) or len(gap) > 64:
+        return None
     if gap in (" ", "\t", "  ", "   ", "    "):
         return "ws"
-    if _QP_GAP_RE.match(gap):
-        return "qp"
-    if _NEWLINE_GAP_RE.match(gap):
-        return "newline"
-    stripped = gap.strip(" ")
-    if stripped in ("-", ".", ",", "|", ":", ";", "_") \
-            and len(gap) <= len(stripped) + 2:
-        return stripped
+    # Task 427 perf: both newline shapes require a newline, and a
+    # space-padded single punctuation mark is at most 3 chars --
+    # skip the regexes/strip when neither can match.
+    if "\n" in gap:
+        if _QP_GAP_RE.match(gap):
+            return "qp"
+        if _NEWLINE_GAP_RE.match(gap):
+            return "newline"
+        return None
+    if len(gap) <= 3:
+        stripped = gap.strip(" ")
+        if stripped in ("-", ".", ",", "|", ":", ";", "_") \
+                and len(gap) <= len(stripped) + 2:
+            return stripped
     return None
-
 
 def _encoded_runs(text: str, chunk_re, min_total: int,
                   irregular_min: int):
@@ -842,36 +970,48 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
     uniform_len = len(chunks[0][2])
     uniform_strict = True
     irregular_ok = uniform_len >= irregular_min
+    # Task 427 perf: running total of chunk lengths in the open
+    # run, so a run shorter than min_total (most prose runs) is
+    # dropped without joining its chunks first. Same runs yielded.
+    run_total = uniform_len
 
-    def squashed(first: int, last: int):
-        if last < first:
+    def squashed(first: int, last: int, total: int):
+        if last < first or total < min_total:
             return None
-        joined = "".join(c[2] for c in chunks[first:last + 1])
-        return joined if len(joined) >= min_total else None
+        return "".join(c[2] for c in chunks[first:last + 1])
 
     for i in range(1, len(chunks)):
         gap = text[chunks[i - 1][1]:chunks[i][0]]
-        kind = _encoded_gap_kind(gap)
+        # Task 427 perf: inline the common gap shapes; the helper
+        # remains the reference for newline/QP/padded forms.
+        if gap in (" ", "\t", "  ", "   ", "    "):
+            kind = "ws"
+        elif len(gap) == 1 and gap in "-.,|:;_":
+            kind = gap
+        else:
+            kind = _encoded_gap_kind(gap)
         length = len(chunks[i][2])
         can_uniform = uniform_strict and 2 <= uniform_len <= 512 \
             and length <= uniform_len
         can_irregular = irregular_ok and kind in ("newline", "qp") \
             and irregular_min <= length <= 512
         if kind is None or not (can_uniform or can_irregular):
-            run = squashed(start, i - 1)
+            run = squashed(start, i - 1, run_total)
             if run is not None:
                 yield run
             start = i
             uniform_len = length
             uniform_strict = True
             irregular_ok = length >= irregular_min
+            run_total = length
             continue
+        run_total += length
         uniform_strict = uniform_strict and length == uniform_len
         irregular_ok = irregular_ok and kind in ("newline", "qp") \
             and length >= irregular_min
         if length < uniform_len and not irregular_ok:
             # Shorter final chunk of a uniform block: close here.
-            run = squashed(start, i)
+            run = squashed(start, i, run_total)
             if run is not None:
                 yield run
             start = i + 1
@@ -879,11 +1019,11 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
                 uniform_len = len(chunks[start][2])
                 uniform_strict = True
                 irregular_ok = uniform_len >= irregular_min
+                run_total = uniform_len
     if start < len(chunks):
-        run = squashed(start, len(chunks) - 1)
+        run = squashed(start, len(chunks) - 1, run_total)
         if run is not None:
             yield run
-
 
 def _wrapped_base64_candidates(text: str):
     """Squashed wrapped/grouped base64 runs (Audit10 M3 shape,
@@ -916,38 +1056,48 @@ def _encoded_plain_segments(text: str):
     if not isinstance(text, str):
         return
     seen: set[str] = set()
+    seen_squashed: set[str] = set()
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
-             # Audit13 L1: 32 base32 chars = 20 bytes, the shortest
-             # named key shapes; grouped 8-char blocks join via
-             # _encoded_runs like base64 groups.
-             ("base32", _B32_CHUNK_RE, 32, 4, 8),
+             ("base32", _B32_CHUNK_RE, 32, 4, 8),  # Audit13 L1
              ("hex", _HEX_CHUNK_RE, 40, 4, 2))
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
-        variants = (text, text.translate(_B64URL_TRANSLATE)) \
-            if kind == "base64" else (text,)
+        # Task 427 perf: a squashed run cannot exceed the text, so
+        # short texts cannot reach this spec's minimum. The
+        # base64url variant is byte-identical when the text has no
+        # '-'/'_' to translate -- scanning it again only re-found
+        # the same runs (deduped below anyway).
+        if len(text) < min_total:
+            continue
+        if kind == "base64" and ("-" in text or "_" in text):
+            variants = (text, text.translate(_B64URL_TRANSLATE))
+        else:
+            variants = (text,)
         for variant in variants:
             for squashed in _encoded_runs(
                     variant, chunk_re, min_total, irregular_min):
+                # Audit24 platform M2: identical squashed runs
+                # decode to identical segments (deduped below
+                # anyway); skip the repeat decode work.
+                if (kind, squashed) in seen_squashed:
+                    continue
+                seen_squashed.add((kind, squashed))
+                # Task 427 perf: same prose gates via C-level
+                # str predicates (chunks are ASCII alphabets, so
+                # isalpha/isdigit/islower/isupper partition exactly
+                # as the per-char any() scans did).
                 if kind == "base64":
-                    if not (any(c.isdigit() or c in "+/"
-                                for c in squashed)
-                            or (any(c.isupper() for c in squashed)
-                                and any(c.islower()
-                                        for c in squashed))):
-                        continue  # plain lowercase prose words
+                    if squashed.isalpha() and (squashed.islower()
+                                               or squashed.isupper()):
+                        continue  # plain single-case prose words
                 elif kind == "base32":
-                    # Audit13 L1 prose gate: every English word is
-                    # in the A-Z2-7 alphabet, so only decode runs
-                    # that look encoded -- a 2-7 digit present, or
-                    # a long all-uppercase run (standard base32
-                    # spelling). A digit-free lowercase token is
-                    # skipped (recorded trade-off, module docstring).
-                    if not (any(c in "234567" for c in squashed)
-                            or (len(squashed) >= 40
-                                and squashed.isupper())):
+                    # Audit13 L1 prose gate, mirror of scanner:
+                    # decode only digit-bearing or long uppercase
+                    # runs; digit-free lowercase is prose-shaped.
+                    if squashed.isalpha() and not (
+                            len(squashed) >= 40
+                            and squashed.isupper()):
                         continue
-                elif not (any(c.isdigit() for c in squashed)
-                          and any(c.isalpha() for c in squashed)):
+                elif squashed.isalpha() or squashed.isdigit():
                     continue
                 for offset in range(offsets):
                     token = squashed[offset:]
@@ -978,11 +1128,11 @@ def _encoded_plain_segments(text: str):
                             else (0,)
                         for at in starts:
                             window = plain[at:at + 4096]
-                            digest = hashlib.sha256(
-                                window.encode()).hexdigest()
-                            if digest in seen:
+                            # Task 427 perf: dedup on the window
+                            # itself instead of a SHA-256 of it.
+                            if window in seen:
                                 continue
-                            seen.add(digest)
+                            seen.add(window)
                             yield kind, window
 
 # Audit12 platform L1: comment syntaxes stripped for the joined
@@ -1265,9 +1415,13 @@ def _second_level_plains(plain: str):
     if not isinstance(plain, str) or len(plain) < 24:
         return
     seen: set[str] = set()
+    seen_tokens: set[str] = set()
     yielded = 0
     for m in _B64_TOKEN_RE.finditer(plain):
         token = m.group(0)
+        if token in seen_tokens:
+            continue
+        seen_tokens.add(token)
         if len(token) % 4 == 1:
             continue
         try:
@@ -1290,6 +1444,31 @@ def _second_level_plains(plain: str):
                 yield decoded
                 if yielded >= _SECOND_LEVEL_MAX_PLAINS:
                     return
+
+
+def _intervals_overlap(starts, ends, start, end):
+    """Audit24 platform M2: overlap test against merged disjoint
+    intervals (sorted starts/ends), O(log n) instead of the old
+    per-match any(...) over every key span."""
+    i = bisect.bisect_right(starts, start) - 1
+    if i >= 0 and ends[i] > start:
+        return True
+    j = i + 1
+    return j < len(starts) and starts[j] < end
+
+
+def _intervals_add(starts, ends, start, end):
+    """Insert [start, end) into merged disjoint intervals."""
+    i = bisect.bisect_right(starts, start) - 1
+    if i < 0 or ends[i] < start:
+        i += 1
+    j = i
+    while j < len(starts) and starts[j] <= end:
+        start = min(start, starts[j])
+        end = max(end, ends[j])
+        j += 1
+    starts[i:j] = [start]
+    ends[i:j] = [end]
 
 
 def scan_text(text: str, source: str = "<text>", *,
@@ -1339,17 +1518,26 @@ def scan_text(text: str, source: str = "<text>", *,
                 return True
             return False
 
-        key_spans: list[tuple[int, int]] = []
-        for name, rx in _PATTERNS:
+        key_starts: list[int] = []
+        key_ends: list[int] = []
+        # Audit24 platform M2: prefilters only on long lines,
+        # where regex backtracking can blow up; short lines
+        # run every pattern exactly as before.
+        lowered = line.lower() if len(line) >= 128 else None
+        for index, (name, rx) in enumerate(_PATTERNS):
+            if lowered is not None and not _pattern_may_match(
+                    index, lowered):
+                continue
             for m in rx.finditer(line):
                 if name in ("credential-assignment", "labelled-hex-secret") \
-                        and any(m.start() < e and s < m.end()
-                                for s, e in key_spans):
+                        and _intervals_overlap(
+                            key_starts, key_ends, m.start(), m.end()):
                     continue  # same secret already reported by its shape
                 if name not in ("credential-assignment",
                                 "labelled-hex-secret", "india-pan",
                                 "india-aadhaar", "india-mobile", "upi-id"):
-                    key_spans.append((m.start(), m.end()))
+                    _intervals_add(key_starts, key_ends,
+                                   m.start(), m.end())
                 if (allow_fixtures and _is_allowlisted(name, m.group(0))) \
                         or exempt(name, m.end(), m.group(0)):
                     continue
@@ -1417,13 +1605,29 @@ def scan_text(text: str, source: str = "<text>", *,
                 variants.extend(_joined_variants(stripped))
     variants = list(dict.fromkeys(variants))
     seen = seen_exact | exempted_matches
-    key_patterns = [(name, rx) for name, rx in _PATTERNS
+    key_patterns = [(index, name, rx)
+                    for index, (name, rx) in enumerate(_PATTERNS)
                     if name not in _DIGIT_SHAPE_PATTERNS and name not in (
                         "india-pan", "upi-id", "credential-assignment",
                         "labelled-hex-secret",
                         "connection-string-password")]
+    # Audit24 platform M1: a decoded assignment (base64/base32/
+    # hex of password=<value>) is a credential shape too; the
+    # joined-text exclusion above stays (joining manufactures
+    # assignments), but encoded plains are judged whole, like
+    # the board mirror already does.
+    encoded_patterns = key_patterns + [
+        (index, name, rx)
+        for index, (name, rx) in enumerate(_PATTERNS)
+        if name in ("credential-assignment",
+                    "labelled-hex-secret")]
     for joined in variants:
-        for name, rx in key_patterns:
+        joined_lowered = joined.lower() if len(joined) >= 128 \
+            else None
+        for index, name, rx in key_patterns:
+            if joined_lowered is not None and not \
+                    _pattern_may_match(index, joined_lowered):
+                continue
             for m in rx.finditer(joined):
                 if allow_fixtures and _is_allowlisted(name, m.group(0)):
                     continue
@@ -1444,10 +1648,20 @@ def scan_text(text: str, source: str = "<text>", *,
 
     def _report_encoded(kind: str, plain: str,
                         _depth: int = 0) -> None:
-        for name, rx in key_patterns:
+        plain_lowered = plain.lower() if len(plain) >= 128 \
+            else None
+        for index, name, rx in encoded_patterns:
+            if plain_lowered is not None and not \
+                    _pattern_may_match(index, plain_lowered):
+                continue
             for hit in rx.finditer(plain):
-                if any(n == name and hit.group(0) in prev
-                       for n, prev in _encoded_hits):
+                # Audit24 platform M2: substring dedup is capped;
+                # past the cap an exact-duplicate check (seen)
+                # still applies and a substring hit may report
+                # twice -- never fewer findings.
+                if len(_encoded_hits) <= 512 and any(
+                        n == name and hit.group(0) in prev
+                        for n, prev in _encoded_hits):
                     continue
                 key = _exact(name, hit.group(0))
                 if key not in seen:

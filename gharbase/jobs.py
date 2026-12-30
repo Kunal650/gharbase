@@ -85,6 +85,9 @@ Honest limits (documented, not hidden):
 
 from __future__ import annotations
 
+import base64
+import binascii
+import html
 import json
 import math
 import logging
@@ -95,6 +98,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from urllib.parse import unquote as _unquote
 from typing import Any, Callable, Optional
 
 try:
@@ -351,6 +355,9 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # non-final, stays allowed like token_count). vpa is the
     # UPI virtual payment address itself, not metadata.
     "nonce", "hint", "maiden", "vpa",
+    # Audit24 platform M1: psk/wifi_psk, xprv, entropy,
+    # iccid, msisdn as the final segment.
+    "psk", "xprv", "entropy", "iccid", "msisdn",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -425,6 +432,18 @@ _CREDENTIAL_PAIRS = frozenset({
     ("mobile", "no"), ("mobile", "number"),
     ("db", "pass"), ("user", "pass"),
     ("database", "pass"), ("admin", "pass"),
+    # Audit24 platform M1 pairs.
+    ("chain", "code"), ("encryption", "material"),
+    ("national", "id"), ("cif", "number"),
+    ("loan", "account"), ("policy", "number"),
+    ("vehicle", "number"), ("chassis", "number"),
+    ("epf", "number"), ("uan", "number"),
+    ("esic", "number"), ("micr", "code"),
+    ("dl", "no"), ("ration", "no"), ("sim", "number"),
+    ("bluetooth", "address"), ("ip", "address"),
+    ("tax", "number"), ("account", "value"),
+    ("address", "value"), ("phone", "value"),
+    ("email", "value"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -472,6 +491,14 @@ _CREDENTIAL_SUFFIXES = (
     "accountno", "accountnumber", "acctno", "acctnumber",
     "mobileno", "mobilenumber",
     "dbpass", "userpass", "databasepass", "adminpass",
+    # Audit24 platform M1 separator-free spellings.
+    "chaincode", "encryptionmaterial", "nationalid",
+    "cifnumber", "loanaccount", "policynumber",
+    "vehiclenumber", "chassisnumber", "epfnumber",
+    "uannumber", "esicnumber", "micrcode", "dlno",
+    "rationno", "simnumber", "bluetoothaddress",
+    "ipaddress", "taxnumber", "accountvalue",
+    "addressvalue", "phonevalue", "emailvalue",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -653,6 +680,73 @@ _RESULT_STRING_PATTERNS = (
         r"(?:[ ](?![A-Za-z_][A-Za-z0-9_.\-]*[=:])\S+)"
         r"{0,11})"),
      r"\1\2" + _RESULT_REDACTED),
+    # Audit24 platform M1: CLI flags (--password <v>, -p <v>),
+    # curl -u user:<v> / --user, OAuth ?code=<v>, quoted /
+    # space / Hinglish (password hai <v>, mera otp <v>) and
+    # Devanagari name forms, triple-quoted, YAML-anchor and
+    # brace values. Token-shaped values only (digit+letter
+    # or quoted 8+), so "--password required", "-p 2222"
+    # and "password is required" stay visible.
+    (re.compile(
+        r"(?i)(?<![\w-])(--(?:password|passwd|pwd|passphrase|"
+        r"secret|token|api[_-]?key|access[_-]?token|"
+        r"auth[_-]?token|client[_-]?secret|private[_-]?key)"
+        r"(?:=|\s+))(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?<![\w-])(-p\s+)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(?<![\w-])((?:--user|-u)(?:=|\s+)"
+        r"[^\s:'\"]{1,64}:)(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)([?&](?:code|auth[_-]?code|"
+        r"authorization[_-]?code)=)"
+        r"(?=[A-Za-z0-9_\-+=]{0,1024}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?:'{3}[^']{8,}'{3}|\"{3}[^\"]{8,}\"{3})"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*[:=]\s*"
+        r"&[A-Za-z0-9_-]{1,64}\s+)"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*\$?\{\s*)"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))(\s*\})"),
+     r"\1" + _RESULT_REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|otp|totp|psk)"
+        r"(?:\s+(?:hai|tha|thi|\u0939\u0948)\s*[:=]?\s*|\s+))"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:mera|meri|apna|apni|uska|uski|tumhara|"
+        r"tumhari)\s+(?:otp|totp|pin|password|passwd|token|"
+        r"secret|psk)(?:\s+(?:hai|tha|thi|\u0939\u0948))?"
+        r"\s*[:=]?\s*)(?:\d{4,8}\b|"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:otp|totp|pin)\s+(?:hai|\u0939\u0948)"
+        r"\s*[:=]?\s*)\d{4,8}\b"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"((?:\u092a\u093e\u0938\u0935\u0930\u094d\u0921|"
+        r"\u0913\u091f\u0940\u092a\u0940|"
+        r"\u092a\u093f\u0928|\u091f\u094b\u0915\u0928|"
+        r"\u0938\u0940\u0915\u094d\u0930\u0947\u091f|"
+        r"\u0938\u093f\u0915\u094d\u0930\u0947\u091f)"
+        r"(?:\s+(?:\u0939\u0948|hai))?\s*[:=]?\s*)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + _RESULT_REDACTED),
     # Credential assignments (Audit17/18 names included).
     # Audit21 platform L3: a quoted JSON/dict name puts a
     # closing quote between name and colon
@@ -715,7 +809,19 @@ _RESULT_STRING_PATTERNS = (
         r"(?:bank|account|wallet)[_\- ]?balance|"
         r"security[_\- ]?q|maiden[_\- ]?name|"
         r"pet[_\- ]?name|first[_\- ]?school|"
-        r"password[_\- ]?hint))"
+        r"password[_\- ]?hint|"
+        # Audit24 platform M1 names.
+        r"(?:wifi[_\- ]?)?psk|xprv|chain[_\- ]?code|"
+        r"entropy|encryption[_\- ]?material|iccid|msisdn|"
+        r"national[_\- ]?id|cif[_\- ]?number|"
+        r"loan[_\- ]?account|policy[_\- ]?number|"
+        r"vehicle[_\- ]?number|chassis[_\- ]?number|"
+        r"epf[_\- ]?number|uan[_\- ]?number|"
+        r"esic[_\- ]?number|micr[_\- ]?code|dl[_\- ]?no|"
+        r"ration[_\- ]?no|sim[_\- ]?number|"
+        r"bluetooth[_\- ]?address|ip[_\- ]?address|"
+        r"tax[_\- ]?number|"
+        r"(?:account|address|phone|email)[_\- ]?value))"
         r"((?:\\?['\"`])?\s*"
         r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
         r"(?:!!str\s+)?)"
@@ -829,7 +935,22 @@ _RESULT_STRING_PATTERNS = (
         r"|\bsntrys_[A-Za-z0-9_\-]{16,}\b"
         r"|\bglsa_[A-Za-z0-9_\-]{16,}\b"
         r"|\btvly-(?:dev-)?[A-Za-z0-9]{16,}\b"
-        r"|\bfc-[A-Za-z0-9]{16,}\b"),
+        r"|\bfc-[A-Za-z0-9]{16,}\b"
+        # Audit24 platform M1 providers (bcrypt/sha512crypt,
+        # xprv, Brevo, Mailgun, Instagram, Teams webhook,
+        # Google refresh, Shopify shppa_).
+        r"|\$2[aby]\$\d{2}\$[./A-Za-z0-9]{40,}"
+        r"|\$6\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,16}"
+        r"\$[./A-Za-z0-9]{40,}"
+        r"|\bxprv[1-9A-HJ-NP-Za-km-z]{80,}"
+        r"|\bxkeysib-[A-Za-z0-9_\-]{24,}"
+        r"|\bkey-[0-9a-f]{32}\b"
+        r"|\bIGQVJ[A-Za-z0-9_\-]{24,}"
+        r"|(?i:(?:https?://)?outlook\.(?:office|office365)"
+        r"\.com/webhook/[^\s\"'<>]+/IncomingWebhook/"
+        r"[^\s\"'<>]+)"
+        r"|\b1//0[A-Za-z0-9_\-]{16,}"
+        r"|\bshppa_[A-Za-z0-9_\-]{16,}"),
      _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
@@ -857,22 +978,90 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
         return text
 
     out = scrub(out)
-    # Audit23 platform M1: a disguised credential name
-    # (fullwidth letters, zero-width/combining inserts)
-    # segments like the plain one only after folding.
-    # Scrub a folded copy too; it replaces the stored
-    # text only when a credential shape was actually
-    # present, so legit fullwidth result text is stored
-    # verbatim.
-    folded = unicodedata.normalize("NFKC", out)
-    folded = re.sub(
-        "[\u200b-\u200f\u202a-\u202e\u2060\ufeff"
-        "\u00ad\u034f\u0300-\u036f]", "", folded)
-    if folded != out:
-        folded_scrubbed = scrub(folded)
-        if folded_scrubbed != folded:
-            return folded_scrubbed
-    return out
+    # Audit23/24 platform M1: disguised (fullwidth,
+    # zero-width/combining, Cyrillic/Greek confusable) and
+    # encoded (percent/entity/escape separator, base64/
+    # base32/hex assignment token) credential shapes scrub
+    # via a folded/decoded copy, used only when a shape was
+    # actually present -- legit encoded/fullwidth result
+    # text is stored verbatim. Mirror of audit_log.
+    return _variant_scrub(out, scrub)
+
+
+_ESCAPE_DECODE_RE = re.compile(
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})"
+    r"|x([0-9a-fA-F]{2}))")
+_ENCODED_TOKEN_RES = (
+    ("b64", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
+    ("b32", re.compile(r"[A-Z2-7]{32,}={0,6}")),
+    ("hex", re.compile(r"[0-9a-fA-F]{48,}")),
+)
+_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff"
+    "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
+    "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def _variant_scrub(text: str, scrub) -> str:
+    checked = [0]
+    for kind, token_re in _ENCODED_TOKEN_RES:
+        def repl(m, kind=kind):
+            token = m.group(0)
+            checked[0] += 1
+            if checked[0] > 256 or len(token) > 8192:
+                return token
+            try:
+                if kind == "b64":
+                    if len(token) % 4 == 1:
+                        return token
+                    raw = base64.b64decode(
+                        token + "=" * (-len(token) % 4),
+                        validate=True)
+                elif kind == "b32":
+                    raw = base64.b32decode(
+                        token + "=" * (-len(token) % 8))
+                else:
+                    if len(token) % 2:
+                        return token
+                    raw = bytes.fromhex(token)
+                plain = raw.decode("ascii")
+            except (binascii.Error, UnicodeDecodeError,
+                    ValueError):
+                return token
+            if not plain.isprintable():
+                return token
+            return _RESULT_REDACTED \
+                if scrub(plain) != plain else token
+        text = token_re.sub(repl, text)
+    folded = unicodedata.normalize("NFKC", text)
+    folded = _INVISIBLE_RE.sub("", folded)
+    folded = folded.translate(_CREDENTIAL_CONFUSABLES)
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFD", folded)
+        if unicodedata.category(ch) not in ("Mn", "Me"))
+    if folded != text:
+        scrubbed = scrub(folded)
+        if scrubbed != folded:
+            return scrubbed
+    decoded = text
+    for _ in range(3):
+        nxt = _unquote(html.unescape(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    def esc_repl(m):
+        code = int(next(g for g in m.groups() if g), 16)
+        return chr(code) if 0x20 <= code < 0x7F else m.group(0)
+    for _ in range(3):
+        nxt = _ESCAPE_DECODE_RE.sub(esc_repl, decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if decoded != text:
+        scrubbed = scrub(decoded)
+        if scrubbed != decoded:
+            return scrubbed
+    return text
 
 
 def _screen_job_result(value, _depth: int = 0):

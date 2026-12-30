@@ -126,7 +126,7 @@ var STRINGS = {
     "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
-    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
+    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
     "nav_health": "मशीन की हालत", "health_title": "मशीन की हालत (सिर्फ़ admin)", "health_note": "एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।", "health_need_login": "मशीन की हालत देखने के लिए पहले admin login चाहिए।", "health_need_admin": "तुम login हो, पर मशीन की हालत सिर्फ़ admin देख सकता है। Admin से कहो।", "health_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "health_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "health_server": "Server", "health_version": "Version", "health_uptime": "कब से चल रहा है", "health_uptime_h": "{h} घंटे {m} मिनट", "health_uptime_m": "{m} मिनट", "health_bind": "कहाँ से खुलता है", "health_bind_loopback": "सिर्फ़ इसी machine से", "health_bind_public": "बाहर के network से भी", "health_disk": "Disk", "health_disk_ok": "ठीक है", "health_disk_low": "जगह कम है", "health_jobs": "Jobs (कतार/चल रहे/हो गए/हार गए)", "health_audit": "Audit घटनाएँ कुल", "health_webhooks": "Webhook (चालू पते)", "health_backup_age": "आख़िरी backup (घंटे पहले)", "health_report_sched": "अपने-आप report", "health_totals": "Tables / rows / users / फ़ाइलें", "health_warn_disk": "Disk में जगह कम है — पुराने backup हटाओ या जगह बढ़ाओ।", "health_warn_dead": "{n} jobs हार गए हैं — Jobs पेज देखो।", "health_warn_zombie": "{n} job धागे अटके लग रहे हैं — server restart पर विचार करो।", "health_warn_public": "Server बाहर के network से भी खुलता है — मज़बूत password और HTTPS ज़रूर रखो।", "health_warn_setup": "पहला admin अभी बना नहीं है — शुरुआत पेज से बनाओ।", "health_unknown": "पता नहीं चला", "health_refresh": "ताज़ा हालत देखो",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
@@ -583,7 +583,7 @@ var STRINGS = {
     "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
-    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
+    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
     "nav_health": "Machine ki haalat", "health_title": "Machine ki haalat (sirf admin)", "health_note": "Ek nazar mein: server chal raha hai ya nahi, disk, backup, jobs aur report ki haalat. Sirf ginti dikhti hai — kisi row ka data nahi.", "health_need_login": "Machine ki haalat dekhne ke liye pehle admin login chahiye.", "health_need_admin": "Tum login ho, par machine ki haalat sirf admin dekh sakta hai. Admin se kaho.", "health_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "health_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "health_server": "Server", "health_version": "Version", "health_uptime": "Kab se chal raha hai", "health_uptime_h": "{h} ghante {m} minute", "health_uptime_m": "{m} minute", "health_bind": "Kahan se khulta hai", "health_bind_loopback": "Sirf isi machine se", "health_bind_public": "Baahar ke network se bhi", "health_disk": "Disk", "health_disk_ok": "Theek hai", "health_disk_low": "Jagah kam hai", "health_jobs": "Jobs (kataar/chal rahe/ho gaye/haar gaye)", "health_audit": "Audit ghatnaayein kul", "health_webhooks": "Webhook (chaalu pate)", "health_backup_age": "Aakhri backup (ghante pehle)", "health_report_sched": "Apne-aap report", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk mein jagah kam hai — purane backup hatao ya jagah badhao.", "health_warn_dead": "{n} jobs haar gaye hain — Jobs page dekho.", "health_warn_zombie": "{n} job dhaage atke lag rahe hain — server restart par vichaar karo.", "health_warn_public": "Server baahar ke network se bhi khulta hai — mazboot password aur HTTPS zaroor rakho.", "health_warn_setup": "Pehla admin abhi bana nahi hai — Shuruaat page se banao.", "health_unknown": "Pata nahi chala", "health_refresh": "Taaza haalat dekho",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
@@ -1040,8 +1040,8 @@ var STRINGS = {
     "sched_pruned": "{n} old scheduled backups deleted.",
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
-    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "activity_by": "By: {actor}", "activity_target": "On: {target}",
     "nav_health": "Machine health", "health_title": "Machine health (admin only)", "health_note": "At a glance: is the server running, disk, backup, jobs and report state. Counts only — no row data.", "health_need_login": "Log in as admin first to see machine health.", "health_need_admin": "You are logged in, but only an admin can see machine health. Ask the admin.", "health_ok_all": "All looks well — no warnings.", "health_warn_count": "{n} things need attention — see below.", "health_server": "Server", "health_version": "Version", "health_uptime": "Running for", "health_uptime_h": "{h} hours {m} minutes", "health_uptime_m": "{m} minutes", "health_bind": "Reachable from", "health_bind_loopback": "This machine only", "health_bind_public": "Outside network too", "health_disk": "Disk", "health_disk_ok": "OK", "health_disk_low": "Low space", "health_jobs": "Jobs (queued/running/done/dead)", "health_audit": "Audit events total", "health_webhooks": "Webhooks (endpoints)", "health_backup_age": "Last backup (hours ago)", "health_report_sched": "Automatic reports", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk space is low — remove old backups or add space.", "health_warn_dead": "{n} jobs have died — see the Jobs page.", "health_warn_zombie": "{n} job threads look stuck — consider restarting the server.", "health_warn_public": "The server is reachable from the outside network — keep a strong password and HTTPS.", "health_warn_setup": "The first admin is not created yet — create it from Get started.", "health_unknown": "Could not tell", "health_refresh": "Refresh",
+    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "activity_by": "By: {actor}", "activity_target": "On: {target}",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1390,6 +1390,7 @@ var state = {
   lastRows: [], lastFiles: [], lastBackups: [], backups: [],
   lastSchedule: null, lastReportSchedule: null, reportViewing: null,
   quota: null, lastActivity: null, lastHealth: null,
+  lastSettings: null, settingsSeq: 0,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1402,6 +1403,16 @@ var state = {
   ledgerPages: { ledger: 1, board: 1, books: 1 }, ledgerPageInfo: null,
   ledgerQuery: "", ledgerSearchTimer: null
 };
+/* Audit24 auth M1: per-user generation (epoch). Every clear of
+   per-user state and every new session bumps it; per-user loaders
+   capture it before fetching and discard a response (or error)
+   that lands after the bump, so a pre-logout response can never
+   repopulate a cleared or different user's SPA on a shared
+   browser. Public board/ledger/health state is not per-user and
+   is not guarded. */
+var perUserGeneration = 0;
+function perUserEpoch() { return perUserGeneration; }
+function perUserStale(epoch) { return epoch !== perUserGeneration; }
 
 function t(key) { return STRINGS[state.lang][key] || STRINGS.hi[key] || key; }
 function el(id) { return document.getElementById(id); }
@@ -1511,6 +1522,7 @@ function errorMessage(body) {
    (token from auth responses only; Audit2 Low 11 removed the dead
    gb_csrf cookie fallback the server never set). */
 function api(method, path, payload, isFormData) {
+  var epoch = perUserEpoch();
   var headers = { "Accept": "application/json" };
   var options = { method: method, headers: headers, credentials: "same-origin" };
   if (method !== "GET" && method !== "HEAD") {
@@ -1528,7 +1540,11 @@ function api(method, path, payload, isFormData) {
         err.status = response.status; err.body = body;
         throw err;
       }
-      if (body.data && body.data.csrf_token) state.csrf = body.data.csrf_token;
+      /* Audit24 auth M1: a stale response must not re-adopt the
+         previous session CSRF token into cleared/new-user state. */
+      if (body.data && body.data.csrf_token && !perUserStale(epoch)) {
+        state.csrf = body.data.csrf_token;
+      }
       return body.data;
     });
   }, function () { throw new Error(t("network_error")); });
@@ -1595,6 +1611,7 @@ function applyLang(lang) {
   }
   if (!el("view-start").hidden) loadStart();
   if (!el("view-data").hidden) renderWizard();
+  if (!el("view-settings").hidden && state.lastSettings) renderSettings();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -2475,6 +2492,11 @@ function renderUser() {
   if (reportsNav) reportsNav.hidden = !(state.user && state.user.role === "admin");
   var activityNav = document.querySelector('[data-nav="activity"]');
   if (activityNav) activityNav.hidden = !(state.user && state.user.role === "admin");
+  var settingsNav = document.querySelector('[data-nav="settings"]');
+  if (settingsNav) settingsNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 552: settings names the account/bind/schedules -- never
+     keep it past logout or a non-admin session (shared browser). */
+  if (!(state.user && state.user.role === "admin")) clearSettings();
   /* Task 540: activity names actors/targets -- never keep it in the
      DOM or state past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearActivity();
@@ -2489,6 +2511,7 @@ function renderUser() {
 }
 function loadMe() {
   return api("GET", "/api/v1/auth/me").then(function (data) {
+    perUserGeneration += 1; /* Audit24 auth M1: new session epoch */
     state.user = data.user || data; renderUser();
   }).catch(function () {
     state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
@@ -2503,6 +2526,9 @@ function afterAuth(data) {
       && String(state.user.id) !== String(nextUser.id)) {
     clearPerUserState();
   }
+  /* Audit24 auth M1: a new session is a new epoch even from anon,
+     so fetches started before login cannot land into it. */
+  perUserGeneration += 1;
   state.user = nextUser; renderUser();
   flash("logged_in");
   /* Task 512: a brand-new admin (no tables yet, onboarding not
@@ -2514,10 +2540,14 @@ function afterAuth(data) {
   if (dismissed || !state.user || state.user.role !== "admin") {
     location.hash = "#/tables"; return;
   }
+  var epoch = perUserEpoch();
   api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return;
     var names = Array.isArray(data) ? data : (data.tables || []);
     location.hash = names.length ? "#/tables" : "#/start";
-  }).catch(function () { location.hash = "#/tables"; });
+  }).catch(function () {
+    if (!perUserStale(epoch)) location.hash = "#/tables";
+  });
 }
 el("login-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -2749,7 +2779,9 @@ function loadStart() {
   el("start-create-btn").disabled = !admin;
   el("start-backup-btn").disabled = !admin;
   if (!loggedIn) { renderStartSteps(false, false, 0); return; }
+  var epoch = perUserEpoch();
   api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return null;
     var names = (Array.isArray(data) ? data : (data.tables || []))
       .map(function (e) { return typeof e === "string" ? e : e.name; });
     var link = el("start-first-table-link");
@@ -2761,8 +2793,10 @@ function loadStart() {
       link.textContent = t("start_open_tables");
     }
     return probeStartFirstRow(names).then(function (hasRow) {
+      if (perUserStale(epoch)) return null;
       if (!admin) { renderStartSteps(names.length > 0, hasRow, 0); return; }
       return api("GET", "/api/v1/backup").then(function (bdata) {
+        if (perUserStale(epoch)) return;
         var count = ((bdata && bdata.backups) || []).length +
           ((bdata && bdata.encrypted_backups) || []).length;
         el("start-backup-note").textContent = count
@@ -2772,11 +2806,14 @@ function loadStart() {
           el("start-result").textContent = t("start_all_done");
         }
       }).catch(function () {
+        if (perUserStale(epoch)) return;
         el("start-backup-note").textContent = t("start_backup_unknown");
         renderStartSteps(names.length > 0, hasRow, 0);
       });
     });
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("start-create-btn").addEventListener("click", function () {
   var chosen = el("start-pack-list").querySelector("input:checked");
@@ -2956,13 +2993,19 @@ function renderQuota(quota) {
 }
 function loadQuota() {
   if (!state.user) return Promise.resolve();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/quota").then(function (data) {
+    if (perUserStale(epoch)) return;
     state.quota = data.quota; renderQuota(data.quota);
-  }).catch(function () { renderQuota(null); });
+  }).catch(function () {
+    if (!perUserStale(epoch)) renderQuota(null);
+  });
 }
 function loadTables() {
   loadQuota();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return null;
     var names = Array.isArray(data) ? data : (data.tables || []);
     return Promise.all(names.map(function (entry) {
       if (entry && typeof entry === "object" && entry.columns) return entry;
@@ -2971,8 +3014,11 @@ function loadTables() {
         .then(function (d) { return d.table || d; });
     }));
   }).then(function (tables) {
+    if (perUserStale(epoch) || !tables) return;
     state.tables = tables; renderTables();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 
 var columnCounter = 0;
@@ -3237,8 +3283,10 @@ function forceDeleteRow(table, row, button) {
      refuse, instead of a blind warning. */
   var base = "/api/v1/tables/" + encodeURIComponent(table.name) +
     "/rows/" + encodeURIComponent(row.id);
+  var epoch = perUserEpoch();
   busy(button, api("GET", base + "/force-preview")
     .then(function (data) {
+      if (perUserStale(epoch)) return null;
       var preview = (data && data.preview) || {};
       var required = preview.required_counts
         ? Object.keys(preview.required_counts).map(function (name) {
@@ -3254,7 +3302,7 @@ function forceDeleteRow(table, row, button) {
       return api("DELETE", base + "?force=1");
     })
     .then(function (data) {
-      if (!data) return null;  /* a confirm was cancelled */
+      if (!data || perUserStale(epoch)) return null;
       var count = typeof data.references_nullified === "number"
         ? data.references_nullified : 0;
       var tables = Array.isArray(data.tables) && data.tables.length
@@ -3268,7 +3316,9 @@ function forceDeleteRow(table, row, button) {
       }
       return loadRows().then(function () { el("rows-title").focus(); });
     })
-    .catch(function (e) { handleErr(e, true); }));
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    }));
 }
 function loadRows() {
   var table = state.currentTable;
@@ -3290,11 +3340,15 @@ function loadRows() {
     path += "&filter=" + encodeURIComponent(state.rowsSearchColumn +
       ":" + op + ":" + JSON.stringify(state.rowsSearchQuery));
   }
+  var epoch = perUserEpoch();
   return api("GET", path).then(function (data) {
+    if (perUserStale(epoch)) return;
     state.lastRows = Array.isArray(data) ? data : (data.rows || []);
     state.rowsTotal = typeof data.total === "number" ? data.total : state.lastRows.length;
     renderRows(state.lastRows);
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("rows-search-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -3360,6 +3414,7 @@ function referenceStatus(select, status) {
   }
 }
 function loadReferenceOptions(table, col, select, search, status) {
+  var epoch = perUserEpoch();
   var seq = (parseInt(select.dataset.requestSeq || "0", 10) || 0) + 1;
   select.dataset.requestSeq = String(seq);
   var keep = select.value;
@@ -3370,6 +3425,7 @@ function loadReferenceOptions(table, col, select, search, status) {
   if (q) path += "&q=" + encodeURIComponent(q);
   if (keep) path += "&selected=" + encodeURIComponent(keep);
   return api("GET", path).then(function (data) {
+    if (perUserStale(epoch)) return; /* Audit24 auth M1 */
     if (select.dataset.requestSeq !== String(seq)) return; /* stale */
     clear(select);
     var empty = make("option", null,
@@ -3397,6 +3453,7 @@ function loadReferenceOptions(table, col, select, search, status) {
     }
     referenceStatus(select, status);
   }).catch(function () {
+    if (perUserStale(epoch)) return; /* Audit24 auth M1 */
     if (select.dataset.requestSeq !== String(seq)) return;
     clear(select);
     var empty = make("option", null,
@@ -3801,8 +3858,10 @@ function showPreview(file, opener) {
   var panel = el("file-preview"), body = el("file-preview-body");
   panel.hidden = false; clear(body);
   body.appendChild(make("p", "note", t("preview_loading")));
+  var epoch = perUserEpoch();
   api("GET", "/api/v1/files/" + encodeURIComponent(file.id) + "/preview")
     .then(function (data) {
+      if (perUserStale(epoch)) return;
       var p = (data && data.preview) || {};
       clear(body);
       body.appendChild(make("strong", null, p.original_name || ""));
@@ -3842,7 +3901,10 @@ function showPreview(file, opener) {
          the list, so without this a keyboard/SR user is left on the
          button with no sign anything opened. */
       el("file-preview-title").focus();
-    }).catch(function (e) { panel.hidden = true; handleErr(e, true); });
+    }).catch(function (e) {
+      if (perUserStale(epoch)) return;
+      panel.hidden = true; handleErr(e, true);
+    });
 }
 el("file-preview-close").addEventListener("click", function () {
   el("file-preview").hidden = true;
@@ -3854,9 +3916,13 @@ el("file-preview-close").addEventListener("click", function () {
   previewOpener = null;
 });
 function loadFiles() {
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/files").then(function (data) {
+    if (perUserStale(epoch)) return;
     renderFiles(Array.isArray(data) ? data : (data.files || []));
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("upload-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -3900,7 +3966,9 @@ function renderBackups(backups) {
   });
 }
 function loadBackups() {
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/backup").then(function (data) {
+    if (perUserStale(epoch)) return;
     var plain = Array.isArray(data) ? data : (data.backups || []);
     var enc = (data && data.encrypted_backups) || [];
     state.backups = plain.concat(enc);
@@ -3911,7 +3979,9 @@ function loadBackups() {
     el("enc-backup-create-btn").disabled = !!unavailable;
     if (data && data.schedule) renderSchedule(data.schedule, true);
     renderBackups(state.backups);
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 /* Task 87: backup schedule. Status (last/next/failures) is rendered
    from the server's generated truth; failures are listed, never
@@ -4256,14 +4326,18 @@ function renderReportSchedule(sched, fillForm) {
       btn.setAttribute("aria-current", "true");
     }
     btn.addEventListener("click", function () {
+      var epoch = perUserEpoch();
       busy(btn, api("GET", "/api/v1/reports/"
                     + encodeURIComponent(row.filename)))
         .then(function (data) {
+          if (perUserStale(epoch)) return;
           if (data && data.report) {
             renderReportViewer(data.report, row.filename);
             renderReportSchedule(state.lastReportSchedule, false);
           }
-        }).catch(function (e) { handleErr(e, true); });
+        }).catch(function (e) {
+          if (!perUserStale(epoch)) handleErr(e, true);
+        });
     });
     item.appendChild(btn);
     history.appendChild(item);
@@ -4274,10 +4348,14 @@ function loadReports() {
      see a prior admin's retained report text/counts while the
      server 403s; clear first, then let the API answer. */
   if (!isAdmin()) clearReportState();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/reports").then(function (data) {
+    if (perUserStale(epoch)) return null;
     if (data && data.schedule) renderReportSchedule(data.schedule, true);
     return data;
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("report-cadence").addEventListener("change", syncReportWeekday);
 ["report-enabled", "report-cadence", "report-weekday", "report-time",
@@ -4697,7 +4775,9 @@ function renderKeys(keys) {
   });
 }
 function loadKeyTables() {
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return;
     var names = Array.isArray(data) ? data : (data.tables || []);
     var select = el("key-scope-table");
     var current = select.value;
@@ -4715,9 +4795,13 @@ function loadKeys() {
   el("key-scope-admin-option").disabled = !isAdmin();
   el("key-admin-scope-note").hidden = isAdmin();
   loadKeyTables();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/api-keys").then(function (data) {
+    if (perUserStale(epoch)) return;
     renderKeys(Array.isArray(data) ? data : (data.api_keys || []));
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("create-key-form").addEventListener("submit", async function (event) {
   event.preventDefault();
@@ -4808,9 +4892,13 @@ function renderJobs(data) {
   });
 }
 function loadJobs() {
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/jobs").then(function (data) {
+    if (perUserStale(epoch)) return;
     renderJobs(data);
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("jobs-refresh-btn").addEventListener("click", loadJobs);
 
@@ -4973,9 +5061,13 @@ function renderUsers(users) {
 function loadUsers() {
   el("admin-users-card").hidden = !isAdmin();
   if (!isAdmin()) return Promise.resolve();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/auth/users").then(function (data) {
+    if (perUserStale(epoch)) return;
     renderUsers(Array.isArray(data) ? data : (data.users || []));
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 /* ---------------- MFA account page (Task 101) ----------------
    Secret and recovery codes exist only in the enrol/confirm/regen
@@ -5046,6 +5138,9 @@ function clearReportState() {
   syncReportWeekday();
 }
 function clearPerUserState() {
+  /* Audit24 auth M1: bump first, so any per-user response already
+     in flight is stale by the time it lands and is discarded. */
+  perUserGeneration += 1;
   state.tables = []; state.currentTable = null;
   state.editingRowId = null; state.rowsPage = 1;
   state.rowsTotal = 0; state.rowsOffsets = [0];
@@ -5064,6 +5159,8 @@ function clearPerUserState() {
   clearReportState();
   clearActivity();
   clearHealth();
+  clearGlobalSearch();
+  clearSettings();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
    "schedules-list", "webhooks-list", "users-list",
@@ -5102,7 +5199,7 @@ function clearAllSecrets() {
   ["key-raw", "webhook-secret-raw", "setup-password", "setup-token",
    "login-password", "current-password", "new-password",
    "new-password-again", "enc-backup-password",
-   "enc-backup-password2"].forEach(function (id) {
+   "enc-backup-password2", "restore-password"].forEach(function (id) {
     var node = el(id); if (node) node.value = "";
   });
   el("key-reveal").hidden = true;
@@ -5245,15 +5342,20 @@ function loadAccount() {
     showError(t("need_login")); location.hash = "#/login"; return;
   }
   loadUsers();
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/auth/mfa/status").then(function (data) {
+    if (perUserStale(epoch)) return null;
     state.mfaStatus = data; renderMfaStatus();
     if (isAdmin()) {
       return api("GET", "/api/v1/auth/users").then(function (u) {
+        if (perUserStale(epoch)) return;
         state.mfaUsers = u.users || []; renderMfaUsers();
       });
     }
     state.mfaUsers = []; renderMfaUsers();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 function revealRecoveryCodes(data) {
   var codes = (data && data.recovery_codes) || [];
@@ -5575,12 +5677,16 @@ function renderWebhooks(data) {
           btn.setAttribute("aria-expanded", "false");
           return;
         }
+        var epoch = perUserEpoch();
         busy(btn, api("GET", base)).then(function (detail) {
+          if (perUserStale(epoch)) return;
           renderWebhookDeliveries(panel,
             (detail && detail.deliveries) || []);
           panel.hidden = false;
           btn.setAttribute("aria-expanded", "true");
-        }).catch(function (e) { handleErr(e, true); });
+        }).catch(function (e) {
+          if (!perUserStale(epoch)) handleErr(e, true);
+        });
       });
     deliveriesBtn.setAttribute("aria-expanded", "false");
     deliveriesBtn.setAttribute("aria-controls", panel.id);
@@ -5617,9 +5723,13 @@ function renderWebhooks(data) {
   });
 }
 function loadWebhooks() {
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/webhooks").then(function (data) {
+    if (perUserStale(epoch)) return;
     renderWebhooks(data || {});
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("webhook-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -5756,15 +5866,20 @@ function loadWizard() {
   if (!state.user) { clearWizardState(); return; }
   if (!isAdmin()) state.wizBackups = [];
   renderWizard();
+  var epoch = perUserEpoch();
   api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return;
     var names = Array.isArray(data) ? data : (data.tables || []);
     state.wizTables = names.map(function (entry) {
       return typeof entry === "string" ? entry : entry.name;
     }).filter(Boolean);
     renderWizard();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
   if (isAdmin()) {
     api("GET", "/api/v1/backup").then(function (data) {
+      if (perUserStale(epoch)) return;
       var all = (Array.isArray(data) ? data : (data.backups || []))
         .concat((data && data.encrypted_backups) || []);
       state.wizBackups = all.map(function (b) {
@@ -5772,7 +5887,9 @@ function loadWizard() {
           : (b.filename || b.name || b.id || "");
       }).filter(Boolean);
       renderWizard();
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
   }
 }
 document.querySelectorAll('input[name="data-task"]').forEach(function (r) {
@@ -5857,8 +5974,10 @@ function wizPreview(mapping) {
   }
   var payload = { file_id: state.wizFileId };
   if (mapping) payload.mapping = mapping;
+  var epoch = perUserEpoch();
   return api("POST", "/api/v1/tables/" + encodeURIComponent(table) +
     "/import/preview", payload).then(function (data) {
+    if (perUserStale(epoch)) return;
     renderWizPreview(data.import || data);
   });
 }
@@ -5954,7 +6073,20 @@ el("data-backup-download-btn").addEventListener("click", function () {
    tables, first 4 text columns each, 5 rows per column, deduped
    by row id; honest summary says when caps applied. */
 var GSEARCH_MAX_TABLES = 20, GSEARCH_MAX_COLS = 4, GSEARCH_LIMIT = 5;
+/* Audit24 auth M1: search results hold real row values from every
+   table the previous user could see, plus their query text. They
+   are per-user state like wizard/report/activity and must clear
+   on logout, session death and user switch (via clearPerUserState)
+   and whenever an anon reaches the search view. */
+function clearGlobalSearch() {
+  var results = el("gsearch-results"); if (results) clear(results);
+  var summary = el("gsearch-summary");
+  if (summary) summary.textContent = "";
+  var query = el("gsearch-q"); if (query) query.value = "";
+  var clearBtn = el("gsearch-clear"); if (clearBtn) clearBtn.hidden = true;
+}
 function loadGlobalSearch() {
+  if (!state.user) clearGlobalSearch();
   el("gsearch-login-note").hidden = !!state.user;
   el("gsearch-btn").disabled = !state.user;
 }
@@ -5998,7 +6130,9 @@ el("gsearch-form").addEventListener("submit", function (event) {
   if (!q || !state.user) return;
   el("gsearch-summary").textContent = t("gsearch_searching");
   clear(el("gsearch-results"));
+  var epoch = perUserEpoch();
   api("GET", "/api/v1/tables").then(function (data) {
+    if (perUserStale(epoch)) return null;
     var names = Array.isArray(data) ? data : (data.tables || []);
     var capped = names.length > GSEARCH_MAX_TABLES;
     return Promise.all(names.slice(0, GSEARCH_MAX_TABLES).map(function (entry) {
@@ -6008,6 +6142,7 @@ el("gsearch-form").addEventListener("submit", function (event) {
         .then(function (d) { return d.table || d; })
         .catch(function () { return null; });
     })).then(function (tables) {
+      if (perUserStale(epoch)) return null;
       tables = tables.filter(Boolean);
       if (!tables.length) {
         el("gsearch-summary").textContent = t("gsearch_no_tables");
@@ -6036,12 +6171,15 @@ el("gsearch-form").addEventListener("submit", function (event) {
                    more: more || rows.length > GSEARCH_LIMIT * 2 };
         });
       })).then(function (groups) {
+        if (perUserStale(epoch)) return;
         renderGlobalResults(groups.filter(function (g) {
           return g.rows.length > 0;
         }), capped);
       });
     });
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 });
 el("gsearch-clear").addEventListener("click", function () {
   el("gsearch-q").value = ""; el("gsearch-clear").hidden = true;
@@ -6094,6 +6232,12 @@ function activityWhen(ts) {
 }
 function clearActivity() {
   state.lastActivity = null;
+  /* Audit24 auth Low overlap: the filter text often holds an
+     actor email; it clears with the feed it filtered. */
+  var filterText = el("activity-filter-text");
+  if (filterText) filterText.value = "";
+  var filterResult = el("activity-filter-result");
+  if (filterResult) filterResult.value = "";
   var list = el("activity-list"); if (list) clear(list);
   ["activity-summary", "activity-report-strip", "activity-showing"]
     .forEach(function (id) { var n = el(id); if (n) n.textContent = ""; });
@@ -6166,16 +6310,21 @@ function loadActivity() {
   }
   gate.hidden = true;
   el("activity-main").hidden = false;
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/audit?limit=50").then(function (data) {
+    if (perUserStale(epoch)) return null;
     state.lastActivity = { events: (data && data.events) || [],
                            total: data && data.total, reports: [] };
     renderActivity();
     return api("GET", "/api/v1/reports").then(function (rep) {
+      if (perUserStale(epoch) || !state.lastActivity) return;
       var hist = rep && rep.schedule && rep.schedule.history;
       state.lastActivity.reports = hist || [];
       renderActivity();
     }).catch(function () { /* strip already says no report */ });
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 ["activity-filter-text", "activity-filter-result"].forEach(function (id) {
   el(id).addEventListener("input", renderActivity);
@@ -6308,13 +6457,134 @@ el("health-refresh-btn").addEventListener("click", function () {
   busy(el("health-refresh-btn"), loadHealthPage());
 });
 
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "webhooks", "account"];
+/* Task 552: settings overview (admin, read-only) over the
+   existing admin health detail + backup/report schedule
+   aggregates. Each source that fails renders as unknown --
+   never an invented value. A sequence guard drops responses
+   that land after logout / a newer load (shared browser). */
+function clearSettings() {
+  state.lastSettings = null;
+  state.settingsSeq += 1;
+  var list = el("settings-list"); if (list) clear(list);
+  var main = el("settings-main"); if (main) main.hidden = true;
+}
+function settingsSchedLine(sched) {
+  if (!sched) return t("settings_unknown");
+  if (!sched.enabled) return t("settings_off");
+  return t("settings_on") + " · " + t("settings_sched_line")
+    .replace("{cadence}", sched.cadence === "weekly"
+             ? t("sched_weekly") : t("sched_daily"))
+    .replace("{time}", sched.daily_at || t("settings_unknown"))
+    .replace("{retention}",
+             sched.retention != null ? String(sched.retention)
+                                     : t("settings_unknown"))
+    .replace("{next}", sched.next_run ? fmtIso(sched.next_run)
+                                       : t("sched_none"));
+}
+function renderSettings() {
+  var data = state.lastSettings;
+  if (!data) return;
+  var health = data.health || {};
+  var rows = [
+    ["settings_language",
+     state.lang === "en" ? "English"
+       : state.lang === "hinglish" ? "Hinglish" : "हिंदी", false],
+    ["settings_account",
+     state.user ? String(state.user.email || "") + " (" +
+       String(state.user.role || "") + ")" : t("settings_unknown"),
+     false],
+    ["settings_version",
+     health.version ? String(health.version)
+                    : t("settings_unknown"), false],
+    ["settings_bind",
+     health.bind === "loopback" ? t("settings_bind_loopback")
+       : health.bind === "public" ? t("settings_bind_public")
+       : t("settings_unknown"),
+     health.bind === "public"],
+    ["settings_proxy",
+     health.trusted_proxy == null ? t("settings_unknown")
+       : health.trusted_proxy ? t("settings_on")
+                              : t("settings_off"), false],
+    ["settings_disk",
+     health.disk_low == null ? t("settings_unknown")
+       : health.disk_low ? t("settings_disk_low")
+                         : t("settings_disk_ok"),
+     !!health.disk_low],
+    ["settings_backup_sched", settingsSchedLine(data.backupSched),
+     !!(data.backupSched && !data.backupSched.enabled)],
+    ["settings_encryption",
+     data.encryptionAvailable == null ? t("settings_unknown")
+       : data.encryptionAvailable ? t("settings_encryption_yes")
+                                  : t("settings_encryption_no"),
+     false],
+    ["settings_report_sched", settingsSchedLine(data.reportSched),
+     false]
+  ];
+  var list = el("settings-list"); clear(list);
+  rows.forEach(function (row) {
+    var li = make("li", "settings-item");
+    li.appendChild(make("strong", null, t(row[0]) + ": "));
+    li.appendChild(make("span", row[2] ? "settings-warn" : null,
+                        row[1]));
+    list.appendChild(li);
+  });
+}
+function loadSettings() {
+  var gate = el("settings-gate");
+  if (!state.user) {
+    clearSettings();
+    gate.textContent = t("settings_need_login");
+    gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearSettings();
+    gate.textContent = t("settings_need_admin");
+    gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("settings-main").hidden = false;
+  var seq = ++state.settingsSeq;
+  var data = { health: null, backupSched: null,
+               encryptionAvailable: null, reportSched: null };
+  state.lastSettings = data;
+  renderSettings();
+  function done() {
+    if (seq !== state.settingsSeq) return;
+    if (!(state.user && state.user.role === "admin")) return;
+    renderSettings();
+  }
+  api("GET", "/health").then(function (health) {
+    /* Admin detail only: a bare liveness answer (no version)
+       stays unknown rather than posing as detail. */
+    if (health && health.version) data.health = health;
+    done();
+  }).catch(done);
+  api("GET", "/api/v1/backup").then(function (backup) {
+    if (backup && backup.schedule) data.backupSched = backup.schedule;
+    if (backup && backup.encryption_available != null) {
+      data.encryptionAvailable = !!backup.encryption_available;
+    }
+    done();
+  }).catch(done);
+  return api("GET", "/api/v1/reports").then(function (rep) {
+    if (rep && rep.schedule) data.reportSched = rep.schedule;
+    done();
+  }).catch(done);
+}
+el("settings-refresh-btn").addEventListener("click", function () {
+  busy(el("settings-refresh-btn"), loadSettings());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", data: "data-title", search: "search-title", keys: "keys-title",
   jobs: "jobs-title", reports: "reports-title", activity: "activity-title",
   health: "health-title",
+  settings: "settings-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -6350,8 +6620,10 @@ function route() {
     catch (e) { page = "board"; showView("board"); loadHealth(); loadBoard(); return; }
     /* Always fetch fresh describe: a cached list can be stale, and a
        failed list load must not mask the real (e.g. 401) error. */
+    var epoch = perUserEpoch();
     api("GET", "/api/v1/tables/" + encodeURIComponent(name))
       .then(function (data) {
+        if (perUserStale(epoch)) return;
         state.currentTable = data.table || data;
         var cached = findTable(name);
         if (cached) state.tables[state.tables.indexOf(cached)] = state.currentTable;
@@ -6364,6 +6636,7 @@ function route() {
             state.currentTable.warnings.length) flash("unique_warning");
         resetRowForm(); renderRowForm(); loadRows();
       }).catch(function (e) {
+        if (perUserStale(epoch)) return;
         if (e && e.status === 401) { handleErr(e, true); return; }
         handleErr(e, false); showView("tables"); loadTables();
       });
@@ -6384,6 +6657,7 @@ function route() {
   if (page === "reports") loadReports();
   if (page === "activity") loadActivity();
   if (page === "health") loadHealthPage();
+  if (page === "settings") loadSettings();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }

@@ -3317,37 +3317,317 @@ def _inert_run_pattern(active_lookahead: bool) -> re.Pattern:
 
 _INERT_RUN = _inert_run_pattern(False)
 _INERT_RUN_ACTIVE = _inert_run_pattern(True)
-# Audit23 data-M1 (adaptive proof): a window full of slow
-# tags that are none of the run shapes above (entity-bearing
-# quoted values and kin) still cannot fire when the rest of
-# the window provably carries no active tag, no over-long
-# tag, and no trigger word in decoded/compacted form. The
-# proof runs only after many slow tags, so ordinary windows
-# never pay it. Trigger words may spell a letter as a numeric
-# reference and may join across tab/CR/LF (literal, reference,
-# or a named reference formed by a decoded letter, as in
-# o&t&#97;b;n); the first-letter substring gates keep most
-# word patterns from scanning at all.
-_TRIGGER_CONTROL_RUN = (
-    r"(?:[\t\r\n]|" + _entity_char_pattern("\t")
-    + r"|" + _entity_char_pattern("\n")
-    + r"|" + _entity_char_pattern("\r")
-    + r"|" + _named_spelling_pattern("tab")
-    + r"|" + _named_spelling_pattern("newline") + r")*+")
-_TRIGGER_WORDS = (
-    ("on", ("o", "111", "6f", "6F")),
-    ("javascript", ("j", "106", "6a", "6A")),
-    ("vbscript", ("v", "118", "76")),
-    ("data", ("d", "100", "64")),
-    ("ping", ("p", "112", "70")),
-    ("style", ("s", "115", "73")),
-    ("srcset", ("s", "115", "73")),
-    ("ſ", ("ſ", "383", "17f", "17F")),
-)
-_TRIGGER_PATTERNS = tuple(
-    (gates, re.compile(_TRIGGER_CONTROL_RUN.join(
-        _entity_char_pattern(char) for char in word)))
-    for word, gates in _TRIGGER_WORDS)
+# Audit24 data-M1/M2: raw-spelling scan tokens. The judges
+# below used to decode a whole entity-dense window (M1:
+# distinct numeric references defeated the distinct-reference
+# bulk decoder and the bare-digit substring gates, ~12 s for
+# a 1.2 MB zip, re-paid on extract) or run the inert-run
+# regex over every attribute-bearing tag (M2: ~0.4 s/MB,
+# zip-amplified). Both are replaced by necessary-condition
+# proofs checked on the raw spelling: a decoded character
+# is spelled literally, as a numeric reference (leading
+# zeros, optional semicolon, exact digit run), or -- for
+# tab/newline/colon/amp/lt/gt/quot/apos -- as a named
+# reference whose letters may themselves be references
+# (&t&#97;b; decodes to a tab). Token alternatives group
+# every reference spelling behind one literal "&" so a
+# non-reference position fails in two regex steps.
+def _ref_alternatives(codes) -> str:
+    """Reference spellings (after the "&") of the given
+    code points, decimal and hex, exact digit run."""
+    parts = []
+    for code in codes:
+        hex_digits = "".join(
+            digit if digit.isdigit()
+            else "[%s%s]" % (digit, digit.upper())
+            for digit in "%x" % code)
+        parts.append(r"#0*+%d(?![0-9]);?" % code)
+        parts.append(r"#[xX]0*+%s(?![0-9A-Fa-f]);?" % hex_digits)
+    return "(?:" + "|".join(parts) + ")"
+
+
+def _letter_token(char: str, md: bool = False) -> str:
+    """One decoded letter. Tag judges lower the decoded
+    tag, so an uppercase reference (&#79;nclick=) and, for
+    s, a long-s spelling (javaſcript:, which the IGNORECASE
+    scheme pattern matches) count. The markdown-link rule
+    runs on the decoded window as-is (case-sensitive), so
+    md=True keeps only the lowercase spelling."""
+    if md:
+        return ("(?:" + re.escape(char) + "|&"
+                + _ref_alternatives([ord(char)]) + ")")
+    codes = [ord(char), ord(char.upper())]
+    literal = re.escape(char)
+    if char == "s":
+        codes.append(0x17F)
+        literal += "|ſ"
+    return ("(?:" + literal + "|&"
+            + _ref_alternatives(codes) + ")")
+
+
+def _named_body(name: str) -> str:
+    """A named reference after its "&", letters literal or
+    reference-spelled (the decoder's second pass)."""
+    return ("".join(_letter_token(char, md=True)
+                    for char in name) + r";?")
+
+
+# Tab/CR/LF in decoded form: literal, numeric reference,
+# or a tab/newline named reference however spelled.
+_SCAN_CTRL = (
+    r"(?:[\t\r\n]|&(?:#0*+(?:9|10|13)(?![0-9]);?"
+    r"|#[xX]0*+(?:9|[aAdD])(?![0-9A-Fa-f]);?|"
+    + _named_body("tab") + "|" + _named_body("newline")
+    + r"))*+")
+# A decoded URL-lead character ([\x00-\x20]): literal, a
+# reference to a C0/space code or to <>"'& / a C1 control
+# (all decoded to space), or a space/tab/newline named
+# reference.
+_SCAN_LEAD_REFS = (
+    r"#0*+(?:[0-9]|[12][0-9]|3[0-2]|34|38|39|60|62"
+    r"|12[7-9]|1[3-5][0-9])(?![0-9]);?"
+    r"|#[xX]0*+(?:[0-9a-fA-F]|1[0-9a-fA-F]|20|22|26|27"
+    r"|3[cCeE]|7[fF]|[89][0-9a-fA-F])(?![0-9A-Fa-f]);?|"
+    + "|".join(_named_body(name) for name in
+               ("tab", "newline", "amp", "lt", "gt",
+                "quot", "apos")))
+_SCAN_LEAD_TOKEN = (
+    r"(?:[\x00-\x20]|&(?:" + _SCAN_LEAD_REFS + r"))")
+_SCAN_LEAD = _SCAN_LEAD_TOKEN + r"*+"
+# A decoded whitespace character: the lead set plus
+# literal Unicode whitespace and references to Unicode
+# spaces.
+_SCAN_SPACE = (
+    r"(?:\s|&(?:#0*+(?:160|5760|819[2-9]|820[0-2]|8232"
+    r"|8233|8239|8287|12288)(?![0-9]);?"
+    r"|#[xX]0*+(?:[aA]0|1680|200[0-9aA]|202[89]"
+    r"|202[fF]|205[fF]|3000)(?![0-9A-Fa-f]);?|"
+    + _SCAN_LEAD_REFS + r"))*+")
+_SCAN_COLON = (
+    r"(?::|&(?:" + _ref_alternatives([58]) + "|"
+    + _named_body("colon") + r"))")
+_SCAN_EQUALS = r"(?:=|&" + _ref_alternatives([61]) + r")"
+_SCAN_LPAREN = r"(?:\(|&" + _ref_alternatives([40]) + r")"
+_SCAN_SLASH = r"(?:/|&" + _ref_alternatives([47]) + r")"
+_SCAN_DASH = r"(?:-|&" + _ref_alternatives([45]) + r")"
+
+
+def _word_token(word: str, first: str = "",
+                md: bool = False) -> str:
+    """A decoded word, tab/CR/LF allowed between letters
+    (the compacted tag / scheme patterns strip them).
+    first="lit" forces a literal first letter and
+    first="ent" a reference first letter, so each pass
+    starts with a literal the regex search can skip to."""
+    parts = []
+    for index, char in enumerate(word):
+        if index:
+            parts.append(_SCAN_CTRL)
+        if index == 0 and first == "lit":
+            parts.append(re.escape(char))
+        elif index == 0 and first == "ent":
+            parts.append("&" + _ref_alternatives(
+                [ord(char)] if md else
+                [ord(char), ord(char.upper())]))
+        else:
+            parts.append(_letter_token(char, md=md))
+    return "".join(parts)
+
+
+def _scheme_token(first: str = "", md: bool = False) -> str:
+    """javascript:/vbscript:/data:text/html in decoded
+    form, mirroring _JS_SCHEME/_DATA_HTML_SCHEME plus the
+    whitespace run before the javascript/vbscript colon."""
+    return (
+        r"(?:(?:" + _word_token("javascript", first, md)
+        + r"|" + _word_token("vbscript", first, md) + r")"
+        + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON
+        + r"|" + _word_token("data", first, md) + _SCAN_CTRL
+        + _SCAN_COLON + _SCAN_CTRL
+        + _word_token("text", md=md) + _SCAN_CTRL
+        + _SCAN_SLASH + _SCAN_CTRL
+        + _word_token("html", md=md) + r")")
+
+
+# Audit24 data-M2 (adaptive proof, generalised): a tag can
+# fire only through a handler/ping attribute, an active
+# scheme, a style danger shape, an active tag name, or the
+# over-long-tag refusal. Each trigger below is a necessary
+# condition for one of those judges on the raw spelling,
+# so a window with no trigger, no active-tag candidate, no
+# over-long candidate and no long quoted string is inert
+# without judging every tag. Handler/ping names are
+# contiguous in the decoded tag (that judge does not
+# compact tab/CR/LF); scheme/style words join across them
+# (that judge does). A style value is also CSS-unescaped
+# and comment-stripped, so a backslash or comment opener
+# in any spelling defeats the proof outright. This also
+# fixes the Audit23 proof's blind spot: it spelled trigger
+# letters lowercase-only, so a capital reference
+# (&#79;nclick=, &#74;avascript:) after many slow tags was
+# skipped; _letter_token covers both cases. Substring
+# gates keep each pass from scanning windows that cannot
+# contain its shape; every gate is itself necessary.
+_SCAN_LETTER_ANY = (
+    r"(?:[a-z]|&(?:#0*+(?:[6-9][0-9]|1[01][0-9]|12[0-2])"
+    r"(?![0-9]);?|#[xX]0*+(?:[46][1-9a-fA-F]|5[0-9aA])"
+    r"(?![0-9A-Fa-f]);?))")
+_SCAN_ALNUM_ANY = (
+    r"(?:[a-z0-9]|&(?:#0*+(?:4[8-9]|5[0-9]|[6-9][0-9]"
+    r"|1[01][0-9]|12[0-2])(?![0-9]);?"
+    r"|#[xX]0*+(?:3[0-9]|[46][1-9a-fA-F]|5[0-9aA])"
+    r"(?![0-9A-Fa-f]);?))")
+_HANDLER_TAIL = (
+    _SCAN_LETTER_ANY + _SCAN_ALNUM_ANY + r"*+"
+    + _SCAN_SPACE + _SCAN_EQUALS)
+_TRIGGER_PASSES = {
+    # No separator lookbehind on handler/ping: it defeats
+    # the regex literal-prefix search and made the pass
+    # scan every position. A name merely ending in a
+    # handler shape (xonclick=) is a false positive that
+    # only defeats the proof, falling back to the inert
+    # run, which still skips it.
+    "handler_lit": re.compile(r"on" + _HANDLER_TAIL),
+    "handler_ent_o": re.compile(
+        r"&" + _ref_alternatives([111, 79])
+        + _letter_token("n") + _HANDLER_TAIL),
+    "handler_o_ent_n": re.compile(
+        r"o&" + _ref_alternatives([110, 78])
+        + _HANDLER_TAIL),
+    "ping_lit": re.compile(
+        r"p" + "".join(
+            _letter_token(char) for char in "ing")
+        + _SCAN_SPACE + _SCAN_EQUALS),
+    "ping_ent": re.compile(
+        r"&" + _ref_alternatives([112, 80])
+        + "".join(_letter_token(char) for char in "ing")
+        + _SCAN_SPACE + _SCAN_EQUALS),
+    "scheme_lit": re.compile(_scheme_token("lit")),
+    "scheme_ent": re.compile(_scheme_token("ent")),
+    "expr_lit": re.compile(
+        _word_token("expression", "lit") + _SCAN_SPACE
+        + _SCAN_LPAREN),
+    "expr_ent": re.compile(
+        _word_token("expression", "ent") + _SCAN_SPACE
+        + _SCAN_LPAREN),
+    "behav_lit": re.compile(
+        _word_token("behavior", "lit") + _SCAN_SPACE
+        + _SCAN_COLON),
+    "behav_ent": re.compile(
+        _word_token("behavior", "ent") + _SCAN_SPACE
+        + _SCAN_COLON),
+    "moz_lit": re.compile(
+        _SCAN_DASH + _word_token("moz", "lit") + _SCAN_CTRL
+        + _SCAN_DASH + _word_token("binding")
+        + _SCAN_SPACE + _SCAN_COLON),
+    "moz_ent": re.compile(
+        _SCAN_DASH + _word_token("moz", "ent") + _SCAN_CTRL
+        + _SCAN_DASH + _word_token("binding")
+        + _SCAN_SPACE + _SCAN_COLON),
+    "url_lit": re.compile(
+        _word_token("url", "lit") + _SCAN_SPACE
+        + _SCAN_LPAREN + _SCAN_SPACE + r"[\"']?"
+        + _SCAN_LEAD + _scheme_token()),
+    "url_ent": re.compile(
+        _word_token("url", "ent") + _SCAN_SPACE
+        + _SCAN_LPAREN + _SCAN_SPACE + r"[\"']?"
+        + _SCAN_LEAD + _scheme_token()),
+}
+# Reference first letters of the entity-first passes:
+# o p j v d e b m u, both cases.
+_ENTITY_FIRST_RE = re.compile(
+    r"&#0*+(?:111|79|112|80|106|74|118|86|100|68|101|69"
+    r"|98|66|109|77|117|85)(?![0-9])"
+    r"|&#[xX]0*+(?:6[fF]|4[fF]|70|50|6[aA]|4[aA]|76|56"
+    r"|64|44|65|45|62|42|6[dD]|4[dD]|75|55)"
+    r"(?![0-9A-Fa-f])")
+_CSS_DEFEAT_RE = re.compile(
+    r"\\|/\*|&" + _ref_alternatives([92])
+    + r"|&" + _ref_alternatives([47]) + r"\*"
+    + r"|/&" + _ref_alternatives([42])
+    + r"|&" + _ref_alternatives([47])
+    + r"&" + _ref_alternatives([42]))
+_CSS_DEFEAT_ENTITY_GATES = (
+    "&#92", "&#x5c", "&#x5C", "&#47", "&#x2f", "&#x2F",
+    "/&#42", "/&#x2a", "/&#x2A")
+_LONG_DQUOTE_RE = re.compile(r'"[^"]{256,}')
+_LONG_SQUOTE_RE = re.compile(r"'[^']{256,}")
+
+
+def _active_trigger_present(window: str) -> bool:
+    """Any handler/ping/scheme/style-danger shape, or a
+    CSS escape/comment spelling, in raw form (see above).
+    False positives only defeat the inert proof."""
+    has_amp = "&" in window
+    has_ctrl = ("\t" in window or "\r" in window
+                or "\n" in window)
+    # An equals/colon/paren token is literal or a reference.
+    equals_possible = "=" in window or has_amp
+    colon_possible = ":" in window or has_amp
+    paren_possible = "(" in window or has_amp
+    passes = _TRIGGER_PASSES
+    if equals_possible and "on" in window \
+            and passes["handler_lit"].search(window):
+        return True
+    if equals_possible and has_amp and "o&" in window \
+            and passes["handler_o_ent_n"].search(window):
+        return True
+    if equals_possible and ("ping" in window
+                            or (has_amp and ("p&" in window
+                                             or "i&" in window
+                                             or "n&" in window))) \
+            and passes["ping_lit"].search(window):
+        return True
+    if colon_possible and (
+            # "java"/"vb" also gate the long-s spellings.
+            "java" in window or "vb" in window
+            or "data" in window
+            or (has_amp and ("j" in window or "v" in window
+                             or "d" in window))
+            or (has_ctrl and ("j" in window
+                              or "v" in window
+                              or "d" in window))) \
+            and passes["scheme_lit"].search(window):
+        return True
+    if paren_possible and (
+            "expre" in window
+            or (has_amp and "e" in window)
+            or (has_ctrl and "e" in window)) \
+            and passes["expr_lit"].search(window):
+        return True
+    if colon_possible and (
+            "behavior" in window
+            or (has_amp and "b" in window)
+            or (has_ctrl and "b" in window)) \
+            and passes["behav_lit"].search(window):
+        return True
+    if colon_possible and (
+            "moz" in window
+            or (has_amp and "m" in window)
+            or (has_ctrl and "m" in window)) \
+            and passes["moz_lit"].search(window):
+        return True
+    if paren_possible and colon_possible and (
+            "url" in window
+            or (has_amp and "u" in window)
+            or (has_ctrl and "u" in window)) \
+            and passes["url_lit"].search(window):
+        return True
+    if has_amp and _ENTITY_FIRST_RE.search(window):
+        for name in ("handler_ent_o", "ping_ent",
+                     "scheme_ent", "expr_ent", "behav_ent",
+                     "moz_ent", "url_ent"):
+            if passes[name].search(window):
+                return True
+    if ("\\" in window or "/*" in window
+            or (has_amp and any(
+                gate in window
+                for gate in _CSS_DEFEAT_ENTITY_GATES))) \
+            and _CSS_DEFEAT_RE.search(window):
+        return True
+    return False
+
+
 # An over-long tag body (over _MAX_ACTIVE_TAG_CHARS) with no
 # quoted string of 256+ characters is at least 64 body tokens
 # (ordinary characters / short quoted strings); either shape
@@ -3355,23 +3635,28 @@ _TRIGGER_PATTERNS = tuple(
 # only continue the slow loop.
 _OVERLONG_TAG_CANDIDATE_RE = re.compile(
     r"<[a-z][a-z0-9-]*\b"
-    r"(?:[^>\"']|\"[^\"]{0,255}\"|'[^']{0,255}'){64}")
+    r"(?:[^>\"']|\"[^\"]{0,255}\"|'[^']{0,255}'){64}+")
 _LONG_QUOTE_RE = re.compile(r"\"[^\"]{256,}|'[^']{256,}")
+
+
+def _window_tags_inert(window: str) -> bool:
+    """No tag in ``window`` can fire (see proof above)."""
+    if _active_trigger_present(window):
+        return False
+    if _ACTIVE_TAG_CANDIDATE_RE.search(window):
+        return False
+    if _OVERLONG_TAG_CANDIDATE_RE.search(window):
+        return False
+    if '"' in window and _LONG_DQUOTE_RE.search(window):
+        return False
+    if "'" in window and _LONG_SQUOTE_RE.search(window):
+        return False
+    return True
 
 
 def _remaining_text_inert(window: str, pos: int) -> bool:
     """No tag at/after ``pos`` can fire (see proof above)."""
-    rest = window[pos:]
-    for gates, pattern in _TRIGGER_PATTERNS:
-        if any(gate in rest for gate in gates) \
-                and pattern.search(rest):
-            return False
-    if _ACTIVE_TAG_CANDIDATE_RE.search(rest):
-        return False
-    if _OVERLONG_TAG_CANDIDATE_RE.search(rest) \
-            or _LONG_QUOTE_RE.search(rest):
-        return False
-    return True
+    return _window_tags_inert(window[pos:])
 
 
 _CONTROL_STRIP_TABLE = {9: None, 10: None, 13: None}
@@ -3398,28 +3683,146 @@ def _md_link_possible(window: str) -> bool:
         or "data:text/html" in stripped
 
 
+# Audit24 data-M1: the entity-decoded markdown-link rule
+# checked on the raw spelling, in passes split by anchor
+# shape so each search starts from a literal. This is the
+# same verdict as _ACTIVE_MD_LINK_RE over
+# _html_decode_for_scan(window): every decoded character
+# the rule can consume is spelled as a token above (anchor
+# brackets/paren, lead run, scheme letters joined by
+# tab/CR/LF, colon, slash), a decoded "<" is literal-only
+# (a reference decodes to space), and the reference-label
+# token counts decoded characters (a reference or named
+# reference is one, and one decoding to "]" or newline
+# ends the label). Distinct-entity soup contains none of
+# the exact ingredient references, so the gate below
+# rejects it in one C scan instead of a whole-window
+# decode; sprinkling the ingredients still only pays the
+# anchor-anchored passes, never a decode.
+_MD_TAIL = _SCAN_LEAD + r"<?" + _SCAN_LEAD \
+    + _scheme_token(md=True)
+_MD_LABEL_TOKEN = (
+    r"(?:[^\]\n&]|&(?:#(?:[xX](?![0]*5[dD]"
+    r"(?![0-9A-Fa-f]))(?![0]*[aA](?![0-9A-Fa-f]))"
+    r"[0-9A-Fa-f]+|(?![0]*93(?![0-9]))"
+    r"(?![0]*10(?![0-9]))[0-9]+);?|"
+    + "|".join(_named_body(name) for name in
+               ("tab", "colon", "amp", "lt", "gt",
+                "quot", "apos"))
+    + r"|(?!(?:#(?:[xX][0-9A-Fa-f]+|[0-9]+)|"
+    + "|".join(_named_body(name) for name in
+               ("tab", "newline", "colon", "amp", "lt",
+                "gt", "quot", "apos"))
+    + r"))))")
+# A decoded space/tab (refdef indent): space-decoding
+# codes and tab, but not LF/CR (10/13, a/A and d/D hex).
+_MD_SPACE_TAB_TOKEN = (
+    r"(?:[ \t]|&(?:#0*+(?:[0-9]|11|12|1[4-9]|2[0-9]"
+    r"|3[0-2]|34|38|39|60|62|12[7-9]|1[3-5][0-9])"
+    r"(?![0-9]);?"
+    r"|#[xX]0*+(?:[0-9]|[bBcC]|1[0-9a-fA-F]|20|22|26|27"
+    r"|3[cCeE]|7[fF]|[89][0-9a-fA-F])(?![0-9A-Fa-f]);?|"
+    + "|".join(_named_body(name) for name in
+               ("tab", "amp", "lt", "gt", "quot", "apos"))
+    + r"))")
+_MD_PASSES = (
+    re.compile(r"\]\(" + _MD_TAIL),
+    re.compile(r"\](?:\(|&" + _ref_alternatives([40])
+               + r")" + _MD_TAIL),
+    re.compile(r"&" + _ref_alternatives([93])
+               + r"(?:\(|&" + _ref_alternatives([40])
+               + r")" + _MD_TAIL),
+    # Autolink alternative is javascript/vbscript only,
+    # never data:text/html (see _ACTIVE_MD_LINK_RE).
+    re.compile(
+        r"<" + _SCAN_LEAD + r"(?:"
+        + _word_token("javascript", md=True) + r"|"
+        + _word_token("vbscript", md=True) + r")"
+        + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON),
+    # A reference definition starts a decoded line: at
+    # the window start, after a literal newline (the ^
+    # anchor), or after a reference/named newline.
+    re.compile(
+        r"(?:^|&(?:" + _ref_alternatives([10]) + r"|"
+        + _named_body("newline") + r"))"
+        + _MD_SPACE_TAB_TOKEN + r"{0,3}"
+        r"(?:\[|&" + _ref_alternatives([91]) + r")"
+        + _MD_LABEL_TOKEN + r"{0,200}+"
+        r"(?:\]|&" + _ref_alternatives([93]) + r")"
+        + _SCAN_COLON + _MD_TAIL, re.MULTILINE),
+)
+# Exact ingredient references: colon (58/3a) and scheme
+# first letters j/v/d (106/118/100, 6a/76/64). Bare digit
+# substrings (the Audit23 gate) match inside unrelated
+# references (&#1093; carries "93"); these do not.
+_MD_COLON_REF_RE = re.compile(
+    r"&" + _ref_alternatives([58]))
+_MD_SCHEME_FIRST_REF_RE = re.compile(
+    r"&" + _ref_alternatives([106, 118, 100]))
+_MD_NAMED_COLON_RE = re.compile(
+    r"&" + _named_body("colon"))
+_MD_ENT_ANCHOR_RE = re.compile(
+    r"&" + _ref_alternatives([93, 40]))
+# A reference definition needs a "]:" token pair; gate
+# the label scan on the pair, not on "]" and "&" anywhere
+# (sprinkled ingredients in entity soup paid the scan).
+_MD_REFDEF_PAIR_RES = (
+    re.compile(r"\]" + _SCAN_COLON),
+    re.compile(r"&" + _ref_alternatives([93])
+               + _SCAN_COLON),
+)
+
+
 def _entity_md_link_possible(window: str) -> bool:
     """Necessary conditions for _ACTIVE_MD_LINK_RE on the
     entity-decoded window, checked on the raw window: a
-    decoded anchor (< is literal-only; ] may be a reference),
-    a decoded colon (literal, reference, &colon;, or a colon
-    reference formed by decoded letters, whose first letter
-    c is literal or a reference), and a scheme first letter
-    (literal or reference). Audit23 data-M1: entity-dense
-    text with none of these (&#97; repeated) paid a whole-
-    window decode plus regex search per chunk."""
-    if "<" not in window and "]" not in window \
-            and "93" not in window and "5d" not in window \
-            and "5D" not in window:
+    decoded colon and a decoded scheme first letter, each
+    literal or exact-reference/named spelled (Audit24
+    data-M1; the Audit23 bare-digit gates matched inside
+    distinct-entity soup)."""
+    colon = ":" in window or (
+        "&" in window and (
+            _MD_COLON_REF_RE.search(window) is not None
+            or (("colon" in window or "&c" in window
+                 or "&#99" in window or "&#x63" in window
+                 or "&#x63".upper() in window)
+                and _MD_NAMED_COLON_RE.search(window)
+                is not None)))
+    if not colon:
         return False
-    if ":" not in window and "colon" not in window \
-            and "58" not in window and "3a" not in window \
-            and "3A" not in window and "c" not in window \
-            and "99" not in window and "63" not in window:
+    return ("j" in window or "v" in window
+            or "d" in window
+            or ("&" in window
+                and _MD_SCHEME_FIRST_REF_RE.search(window)
+                is not None))
+
+
+def _entity_md_link_has_active(window: str) -> bool:
+    """_ACTIVE_MD_LINK_RE over the entity-decoded window,
+    judged on the raw spelling (see above)."""
+    if not _entity_md_link_possible(window):
         return False
-    return any(gate in window for gate in (
-        "j", "v", "d", "106", "118", "100", "6a", "6A",
-        "76", "64"))
+    lit_anchor, lit_rbrack, ent_rbrack, autolink, \
+        refdef = _MD_PASSES
+    if "](" in window and lit_anchor.search(window):
+        return True
+    if "]" in window and "&" in window \
+            and lit_rbrack.search(window):
+        return True
+    ent_anchor = "&" in window \
+        and _MD_ENT_ANCHOR_RE.search(window) is not None
+    if ent_anchor and ent_rbrack.search(window):
+        return True
+    if "<" in window and autolink.search(window):
+        return True
+    if ("]:" in window
+            or ("]" in window and "&" in window
+                and _MD_REFDEF_PAIR_RES[0].search(window))
+            or (ent_anchor
+                and _MD_REFDEF_PAIR_RES[1].search(window))) \
+            and refdef.search(window):
+        return True
+    return False
 
 
 def _tag_end(text: str, start: int, limit: int) -> int:
@@ -3497,18 +3900,25 @@ def _text_has_active(window: str) -> bool:
     # Audit13 data-L2: entity-encoded markdown link targets
     # ([x](&#106;avascript:...) / [x](javascript&#58;...)) are
     # decoded by downstream renderers; judge the decoded window
-    # by the same link rule. Decoded <>"'& become spaces, so an
-    # entity can never fabricate the ]( link syntax itself. An
-    # entity tab inside the scheme ([x](java&#9;script:...))
-    # decodes to a literal tab the scheme pattern allows.
-    # Audit23 data-M1: decode only when the raw window carries
-    # the anchor/colon/scheme ingredients (see
-    # _entity_md_link_possible).
-    if "&" in window and _entity_md_link_possible(window) \
-            and _ACTIVE_MD_LINK_RE.search(
-                _html_decode_for_scan(window)):
+    # by the same link rule. An entity tab inside the scheme
+    # ([x](java&#9;script:...)) decodes to a literal tab the
+    # scheme pattern allows.
+    # Audit24 data-M1: judged on the raw spelling in
+    # anchor-anchored passes, never by decoding the whole
+    # window (distinct references made that ~1 s/MB).
+    if "&" in window and _entity_md_link_has_active(window):
         return True
     if "<" not in window:
+        return False
+    # Audit24 data-M2: a window with no trigger shape, no
+    # active-tag candidate, no over-long candidate and no
+    # long quoted string is inert as a whole (see
+    # _window_tags_inert); dense attribute-bearing tags
+    # skip the inert-run regex entirely. The "=" gate is
+    # only an optimisation choice: every trigger judge
+    # needs an equals token, and a window without a literal
+    # one keeps the run/slow path below unchanged.
+    if "=" in window and _window_tags_inert(window):
         return False
     # Audit23 data-M1: inert tag/text runs skip in C (see
     # _inert_run_pattern); the slow judge below handles one
@@ -7029,9 +7439,8 @@ class UploadJail:
                 if (_md_link_possible(lowered)
                         and _ACTIVE_MD_LINK_RE.search(lowered)) \
                         or ("&" in lowered
-                            and _entity_md_link_possible(lowered)
-                            and _ACTIVE_MD_LINK_RE.search(
-                                _html_decode_for_scan(lowered))):
+                            and _entity_md_link_has_active(
+                                lowered)):
                     return "active"
             return check_line(pending)
         return None

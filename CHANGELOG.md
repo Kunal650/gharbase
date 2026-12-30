@@ -22,6 +22,117 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 87 — Board perf + settings overview (Task 552, 2026-12-30)
+
+### Fixed
+
+- Board cold fold: credential-shape prefilters tightened to
+  substrings every core name contains one of (loose "pass"/"api"
+  fragments ran the two most expensive secret shapes on every
+  PASS ledger entry), extra necessary-condition guards for the
+  YAML/prose/assignment credential shapes, and bounded verdict
+  caches for decoded plains. Cold-fold CPU ~2.1s -> ~1.4s
+  measured interleaved against canonical v82 on the shared VM;
+  detection semantics unchanged (differential verdicts identical
+  on shipped ledger texts + every core name in every arm).
+
+### Added
+
+- Hindi settings overview (`#/settings`, admin, read-only):
+  language, account, version, bind, trusted proxy, disk,
+  automatic backup/report schedules and encrypted-backup
+  availability from the existing admin health detail and
+  schedule aggregates. Missing data says unknown; nothing is
+  changed here, links go to the pages that change it.
+  Trilingual, textContent-only, cleared on logout/non-admin,
+  sequence-guarded against pre-logout responses.
+
+
+## Wave 87 — Audit24 auth M1 fix (Task 551 auth slice, 2026-12-30)
+
+### Security
+
+- Search-everywhere results, query text and summary are now
+  per-user state on the clear path: they clear on logout,
+  session death, restore and login as a different user, and when
+  an anonymous visitor reaches the search view, so the next
+  person on a shared browser no longer reads the previous
+  user's rendered row values.
+- A per-user generation (epoch) guard discards stale per-user
+  fetch responses and errors landing after a clear or user
+  switch (search, activity, reports, wizard, tables, rows,
+  files, backups, keys, jobs, webhooks, users, account, quota,
+  start, reference options, file preview, report viewer,
+  webhook deliveries, force-delete preview, table route), and a
+  stale response can no longer re-adopt the previous session
+  CSRF token. Public board/ledger/health are not per-user and
+  stay unguarded.
+- Same clear path, tested: the restore-password input and the
+  activity filter text/result now clear on logout. The rest of
+  Audit24 auth L1 (row-form draft, MFA status text) is not
+  claimed fixed by this slice.
+
+## Wave 87 — Audit24 Mediums fix, data slice (Task 551, 2026-12-30)
+
+### Security
+
+- Audit24 data M1: distinct numeric entities defeated the
+  Audit23 distinct-reference bulk decoder and its bare-digit
+  gates (1,227,112 B zip of 4x ~1 MB distinct-entity inner
+  text: 12.088 s store, 11.578 s extract, vs 0.227 s for the
+  same-entity control). The entity-decoded markdown-link rule
+  is now judged on the raw spelling in anchor-anchored passes
+  gated on exact ingredient references, never by decoding the
+  whole window; sprinkling the ingredients into the soup does
+  not bring the decode back. Differential-tested against the
+  decoded-window oracle on a structured/random corpus.
+- Audit24 data M2: dense attribute-bearing tags paid the
+  inert-run regex at ~0.4 s/MB, zip-amplified (136,616 B
+  `<p a=b>` zip: 3.520 s store, 4.302 s extract). A window
+  with no handler/ping/scheme/style-danger trigger shape, no
+  active-tag candidate, no over-long candidate and no long
+  quoted string is now proved inert as a whole, skipping the
+  per-tag regex; windows that fail the proof keep the exact
+  inert-run/slow-judge path. The proof spells trigger letters
+  in both cases, also closing the Audit23 adaptive proof's
+  blind spot for capital references (`&#79;nclick=`,
+  `&#74;avascript:`) after many slow tags, which now refuse.
+  No bound was raised and no active-content check weakened.
+  Limits: benign dense shapes carrying a trigger shape in
+  inert positions (a quoted `javascript:` caption, a CSS
+  escape/comment spelling, a name ending in `onclick=`) fall
+  back to the inert-run/slow path at the old cost.
+
+## Wave 87 — Audit24 platform Mediums (Task 551 slice, 2026-12-30)
+
+### Security
+- M1: redaction/scanner/board/jobs next shapes closed —
+  CLI `--password`/`-p`, quoted/prose and Hindi/Hinglish/
+  Devanagari name forms, `curl -u`, OAuth `?code=`,
+  triple-quote/YAML-anchor/brace values, homoglyph/
+  invisible/math names, percent/entity/escape/base64/
+  base32/hex encoded assignments, provider shapes
+  (bcrypt, sha512crypt, xprv, Brevo, Mailgun, Instagram,
+  Teams webhook, Google refresh, Shopify `shppa_`) and
+  the next sensitive names (psk, iccid, msisdn,
+  national_id, loan_account, uan_number, `*_value`, …),
+  mirrored across all four surfaces; ledger append and
+  jobs payload/result persistence refuse/scrub them.
+  Legit values stay visible; redaction stays idempotent.
+- M2: scanner superlinear blow-up on repeated shapes
+  (`QUJD-`/`4111-`/`password=` repeats, seconds at
+  5–36 KB) made linear/bounded via long-line prefilters,
+  bounded regex prefixes/lookaheads, merged-interval
+  overlap checks and encoded-run dedup; verdicts
+  differential-tested against the no-prefilter scan.
+- M3: JS SDK IDNA ignored-character collapse refused
+  typed on the raw authority (soft hyphen, CGJ, ZWSP,
+  word joiner, U+206A–206F, Mongolian/Khmer, variation
+  selectors); Python SDK and webhooks aligned
+  (U+180B/U+FE0F and neighbours). Legit IDN/ASCII/`xn--`
+  hosts still work.
+
+
 ## Wave 86 — Machine health page (Task 548, 2026-12-30)
 
 ### Added
