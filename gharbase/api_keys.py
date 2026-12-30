@@ -103,6 +103,7 @@ __all__ = [
     "PermissionDenied",
     "RateLimited",
     "ScopeDenied",
+    "ServerBusy",
     "ValidationError",
     "has_scope",
     "normalize_scopes",
@@ -200,6 +201,39 @@ class RateLimited(ApiKeyError):
     def __init__(self, message: str, retry_after: float):
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class ServerBusy(RateLimited):
+    """Audit21 auth L5: a cross-instance writer held the DB past
+    the retry deadline on a mint/rotate/revoke BEGIN IMMEDIATE.
+    Typed and retryable (HTTP 503, like auth.ServerBusy), never a
+    raw sqlite3.OperationalError 500. Subclasses RateLimited so
+    existing library callers catching the retryable family keep
+    working; the HTTP layer catches this first for the 503 shape."""
+
+    def __init__(self, retry_after: float = 2.0):
+        super().__init__(
+            "Server vyast hai; thodi der baad phir try karo.",
+            retry_after)
+
+
+def _expiry_live(expires_at, now: float) -> bool:
+    """Audit21 auth L4: is a stored expiry live at ``now``, judged
+    in Python. SQL ``expires_at > ?`` is type-ordered in SQLite:
+    TEXT 'never' sorts above every REAL, so a poisoned sibling row
+    counted as live forever (lifting aggregate ceilings and
+    consuming the active-key cap). None = never expires (live);
+    bool/non-numeric/non-finite = poisoned, NOT live (fail
+    closed, matching verify/is_expired)."""
+    if expires_at is None:
+        return True
+    if isinstance(expires_at, bool) or not isinstance(
+            expires_at, (int, float)):
+        return False
+    try:
+        return math.isfinite(expires_at) and expires_at > now
+    except OverflowError:
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -510,29 +544,37 @@ class ApiKeyService:
 
     def _begin_immediate_retry(self, *,
                                deadline_seconds: float = 30.0) -> None:
-        """Audit20 auth M1: eviction BEGIN IMMEDIATE that a brief
-        cross-instance writer cannot make fail raw. Locked/busy
-        retries until the deadline, then typed RateLimited
-        (retryable); other errors propagate at once. Caller
-        holds _lock."""
+        """Audit20 auth M1 + Audit21 auth L5: BEGIN IMMEDIATE that
+        a cross-instance writer cannot make fail raw -- eviction,
+        mint (create) and rotate all take this path. Locked/busy
+        retries with backoff until the deadline (30 s, the auth
+        _begin_immediate shape), then typed ServerBusy (503,
+        retryable); other errors (e.g. a leaked transaction)
+        propagate at once. Each attempt's busy wait is bounded
+        to 1 s so the deadline is honoured promptly and a writer
+        releasing mid-wait is picked up on the next attempt; the
+        connection's usual 5 s busy_timeout is restored on exit.
+        Caller holds _lock."""
         deadline = time.monotonic() + max(0.0, deadline_seconds)
         delay = 0.05
-        while True:
-            try:
-                self._conn.execute("BEGIN IMMEDIATE")
-                return
-            except sqlite3.OperationalError as exc:
-                if not _is_locked_error(exc):
-                    raise
-                if self._conn.in_transaction:
-                    self._conn.rollback()
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise RateLimited(
-                        "Server vyast hai; thodi der baad phir "
-                        "try karo.", 2) from None
-                time.sleep(min(delay, remaining))
-                delay = min(delay * 2, 0.5)
+        self._conn.execute("PRAGMA busy_timeout=1000")
+        try:
+            while True:
+                try:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    return
+                except sqlite3.OperationalError as exc:
+                    if not _is_locked_error(exc):
+                        raise
+                    if self._conn.in_transaction:
+                        self._conn.rollback()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ServerBusy(2) from None
+                    time.sleep(min(delay, remaining))
+                    delay = min(delay * 2, 0.5)
+        finally:
+            self._conn.execute("PRAGMA busy_timeout=5000")
 
     # -- internal helpers --------------------------------------------------
 
@@ -800,11 +842,13 @@ class ApiKeyService:
             # joins that transaction -- no commit/rollback/audit
             # here; the caller commits (then audits the rotation) or
             # rolls the whole rotation back.
-            self._conn.execute("PRAGMA busy_timeout=5000")
             if _join_txn and not self._conn.in_transaction:
                 raise ValidationError("rotate transaction sahi nahi hai")
             if not _join_txn:
-                self._conn.execute("BEGIN IMMEDIATE")
+                # Audit21 auth L5: retry past a >5 s cross-instance
+                # writer, typed ServerBusy after the deadline --
+                # never a raw OperationalError.
+                self._begin_immediate_retry()
             try:
                 # Audit19 auth M1: the HTTP layer names the acting
                 # session (+ proved password hash for sensitive
@@ -867,12 +911,17 @@ class ApiKeyService:
                 # exclusion is belt-and-braces, never a live exclusion).
                 cap = (ADMIN_MAX_ACTIVE_KEYS if actor.is_admin
                        else MEMBER_MAX_ACTIVE_KEYS)
-                active = self._conn.execute(
-                    "SELECT COUNT(*) FROM api_keys WHERE owner_id = ?"
-                    " AND revoked_at IS NULL"
-                    " AND (expires_at IS NULL OR expires_at > ?)"
-                    " AND id != ?",
-                    (owner, now, _replacing_key_id or "")).fetchone()[0]
+                # Audit21 auth L4: expiry judged in Python
+                # (_expiry_live) -- SQL type ordering counted a
+                # poisoned expires_at='never' row as live forever,
+                # consuming cap it must not consume.
+                active = sum(
+                    1 for _row in self._conn.execute(
+                        "SELECT expires_at FROM api_keys"
+                        " WHERE owner_id = ? AND revoked_at IS NULL"
+                        " AND id != ?",
+                        (owner, _replacing_key_id or ""))
+                    if _expiry_live(_row[0], now))
                 if active >= cap:
                     raise ValidationError(
                         f"too many active api keys for this owner "
@@ -1223,7 +1272,8 @@ class ApiKeyService:
         ``denied`` class and the no-qualifying-key fallback (only
         reachable for authenticate-only per-table keys) cap at the
         presenting key's own rate. Poisoned sibling rows (bad
-        scopes JSON / non-integer rate) are ignored for ceilings:
+        scopes JSON / non-integer rate / non-numeric expiry,
+        Audit21 auth L4) are ignored for ceilings:
         they cannot raise a ceiling, and one bad row must not lock
         the owner out of every key.
         """
@@ -1234,11 +1284,16 @@ class ApiKeyService:
         reach_ceiling = None
         total_ceiling = None
         rows = self._conn.execute(
-            "SELECT prefix, scopes, rate_limit_per_minute FROM api_keys"
-            " WHERE owner_id = ? AND revoked_at IS NULL"
-            " AND (expires_at IS NULL OR expires_at > ?)",
-            (owner_id, now)).fetchall()
+            "SELECT prefix, scopes, rate_limit_per_minute, expires_at"
+            " FROM api_keys"
+            " WHERE owner_id = ? AND revoked_at IS NULL",
+            (owner_id,)).fetchall()
         for row in rows:
+            # Audit21 auth L4: expiry type-checked in Python; a
+            # poisoned expires_at='never' sibling is not live and
+            # cannot raise any ceiling (docstring promise).
+            if not _expiry_live(row["expires_at"], now):
+                continue
             prefix = row["prefix"]
             if not isinstance(prefix, str) \
                     or not prefix.startswith(env_prefix):
@@ -1634,8 +1689,8 @@ class ApiKeyService:
         committed in between to be undone by the rollback.
         """
         with self._lock:
-            self._conn.execute("PRAGMA busy_timeout=5000")
-            self._conn.execute("BEGIN IMMEDIATE")
+            # Audit21 auth L5: retry + typed ServerBusy (see create).
+            self._begin_immediate_retry()
             try:
                 # Audit19 auth M1: actor recheck inside the claim+
                 # mint transaction (see create_key) -- rotation on

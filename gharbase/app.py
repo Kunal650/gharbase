@@ -164,6 +164,7 @@ from .api_keys import (Actor as KeyActor, ApiKeyService, InvalidApiKey,
 from .api_keys import NotFound as KeyNotFound
 from .api_keys import PermissionDenied as KeyPermissionDenied
 from .api_keys import RateLimited as KeyRateLimited
+from .api_keys import ServerBusy as KeyServerBusy
 from .api_keys import ValidationError as KeyValidation
 from .audit_log import AuditLog
 from .hooks import HookRegistry
@@ -2932,12 +2933,18 @@ def _make_handler(app: GharBaseApp):
                     for off in range(0, len(body), 64 * 1024):
                         try:
                             chunk_revalidate()
-                        except ApiError as exc:
+                        except (ApiError, PermissionDenied) as exc:
                             # Evicted mid-send: close short of
                             # Content-Length, never pad, never
-                            # keep-alive past the abort.
+                            # keep-alive past the abort. Audit21
+                            # auth L6: a mid-send ROLE change raises
+                            # PermissionDenied (not ApiError); it
+                            # must abort the same clean way, never
+                            # escape to dispatch and append a second
+                            # HTTP response to the truncated body.
                             self.close_connection = True
-                            self._log(exc.status, started)
+                            self._log(getattr(exc, "status", 403),
+                                      started)
                             return sent_bytes
                         piece = body[off:off + 64 * 1024]
                         self.wfile.write(piece)
@@ -3184,7 +3191,10 @@ def _make_handler(app: GharBaseApp):
             return path
 
         def _read_json(self) -> dict:
-            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+            # Audit21 auth L8: media types are case-insensitive
+            # (RFC 9110) -- Application/JSON is application/json.
+            ctype = (self.headers.get("Content-Type") or "") \
+                .split(";")[0].strip().lower()
             if ctype != "application/json":
                 raise _err(415, "bad_content_type",
                            "Content-Type must be application/json.")
@@ -3204,8 +3214,14 @@ def _make_handler(app: GharBaseApp):
         def _read_optional_json(self) -> dict:
             """JSON body if one was sent, else {} (Audit7 M1: DELETE /
             rotate gained an optional step-up password body; existing
-            no-body callers keep working)."""
-            if not self.headers.get("Content-Length"):
+            no-body callers keep working). Audit21 auth L8:
+            Content-Length: 0 with no Content-Type (common HTTP
+            clients) is the no-body shape, not a 415."""
+            raw = self.headers.get("Content-Length")
+            if not raw:
+                return {}
+            if not self.headers.get("Transfer-Encoding") \
+                    and _strict_content_length(raw) == 0:
                 return {}
             return self._read_json()
 
@@ -3425,8 +3441,7 @@ def _make_handler(app: GharBaseApp):
                                "Invalid API key.") from None
                 fresh = app.auth.get_user(user["id"])
                 if info.revoked_at is not None \
-                        or (info.expires_at is not None
-                            and info.expires_at <= time.time()) \
+                        or info.is_expired(time.time()) \
                         or fresh is None or not fresh["is_active"] \
                         or (admin and fresh["role"] != "admin"):
                     raise _err(401, "invalid_api_key",
@@ -4561,13 +4576,24 @@ def _make_handler(app: GharBaseApp):
                             # an evicted session cannot strip MFA.
                             user = self._revalidate_session_locked(
                                 token, user)
+                            # Audit21 auth L1: API keys die inside
+                            # the disable transaction, like
+                            # confirm/regenerate.
+                            _key_actor = KeyActor(
+                                user_id=str(user["id"]),
+                                is_admin=user["role"] == "admin")
+                            _hook, _kstate = self._key_eviction_hook(
+                                user["id"], _key_actor)
                             new_token = app.auth.disable_mfa(
                                 user["id"], body.get("password", ""),
                                 body.get("code", ""),
                                 keep_session_token=token,
                                 ip=self._client_ip(),
                                 user_agent=self.headers.get(
-                                    "User-Agent", ""))
+                                    "User-Agent", ""),
+                                key_eviction_hook=_hook)
+                            keys_revoked = self._finish_key_eviction(
+                                _kstate, _key_actor)
                             # Audit18 auth L3 (see confirm).
                             app.bus.close_owner(str(user["id"]))
                     except Exception:
@@ -4581,9 +4607,12 @@ def _make_handler(app: GharBaseApp):
                         "credential_change", user)
                     app.audit_event(user["email"], "auth.mfa_disable",
                                     "success",
-                                    target=f"user:{user['id']}")
+                                    target=f"user:{user['id']}",
+                                    details={"api_keys_revoked":
+                                             keys_revoked})
                     # Audit18 auth L2: rotated cookie + CSRF (above).
-                    payload = {"enabled": False}
+                    payload = {"enabled": False,
+                               "api_keys_revoked": keys_revoked}
                     if new_token:
                         payload["csrf_token"] = \
                             app.csrf_token(new_token)
@@ -5013,6 +5042,14 @@ def _make_handler(app: GharBaseApp):
                            started)
             except ScopeDenied as exc:
                 self._fail(_err(403, "scope_denied", str(exc)), started)
+            except KeyServerBusy as exc:
+                # Audit21 auth L5: mint/rotate/revoke BEGIN
+                # IMMEDIATE past the retry deadline -- honest
+                # retryable 503, never a raw locked 500. Caught
+                # before KeyRateLimited (its parent class).
+                self._fail(_err(503, "server_busy", str(exc)), started,
+                           {"Retry-After":
+                            str(int(exc.retry_after) + 1)})
             except KeyRateLimited as exc:
                 self._fail(_err(429, "rate_limited", str(exc)), started,
                            {"Retry-After": str(int(exc.retry_after) + 1)})
@@ -7002,7 +7039,8 @@ def _make_handler(app: GharBaseApp):
                     if revalidate is not None:
                         try:
                             revalidate()
-                        except ApiError:
+                        except (ApiError, PermissionDenied):
+                            # Audit21 auth L6: same clean abort.
                             self.close_connection = True
                             result = "denied"
                             break
@@ -7424,16 +7462,32 @@ def _make_handler(app: GharBaseApp):
                     # ceiling when the actor is an admin (rotation
                     # preserves it; a member actor's rotation clamps it
                     # to the ceiling in rotate_key, so no step-up there).
+                    # Audit21 auth L7(c): a poisoned stored expiry
+                    # ('never' TEXT) or rate must fail closed into
+                    # the step-up judgement, never TypeError -> 500
+                    # on the subtraction/comparison. rotate_key
+                    # then refuses the dead key typed (KeyNotLive).
+                    _exp = _existing.expires_at
+                    _exp_sensitive = (
+                        _exp is None
+                        or isinstance(_exp, bool)
+                        or not isinstance(_exp, (int, float))
+                        or (isinstance(_exp, float)
+                            and not math.isfinite(_exp))
+                        or _exp - time.time()
+                        > MEMBER_MAX_TTL_SECONDS)
+                    _rate = _existing.rate_limit_per_minute
+                    _rate_sensitive = (
+                        isinstance(_rate, bool)
+                        or not isinstance(_rate, int)
+                        or _rate > MEMBER_MAX_RATE_LIMIT_PER_MINUTE)
                     _proof = None
                     if str(_existing.owner_id) != str(user["id"]) \
                             or any(sc.startswith("admin:")
                                    for sc in _existing.scopes) \
-                            or _existing.expires_at is None \
-                            or _existing.expires_at - time.time() \
-                            > MEMBER_MAX_TTL_SECONDS \
+                            or _exp_sensitive \
                             or (user["role"] == "admin"
-                                and _existing.rate_limit_per_minute
-                                > MEMBER_MAX_RATE_LIMIT_PER_MINUTE):
+                                and _rate_sensitive):
                         _proof = self._require_step_up(
                             user, body, "api_key.rotate",
                             target=f"key:{rest[1]}")

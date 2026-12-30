@@ -659,6 +659,14 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".iqy", ".oqy", ".dqy", ".odc", ".udl", ".dsn", ".xll",
     ".xlc", ".ahk", ".au3", ".msix", ".appx", ".wim",
     ".webloc", ".pem", ".key", ".p12",
+    # Audit21 data-L4: the next set -- code/package installers
+    # (.vsix/.whl/.gem/.nupkg/.egg/.snap/.flatpak/.msixbundle,
+    # installable code a downstream tool runs), config/credential
+    # carriers (.ovpn, which can embed scripts/keys; .pfx, a
+    # PKCS#12 key bundle like .p12 above) and a Windows theme
+    # pack (.themepack, can point at remote resources).
+    ".vsix", ".whl", ".gem", ".nupkg", ".egg", ".snap",
+    ".flatpak", ".msixbundle", ".ovpn", ".pfx", ".themepack",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1855,7 +1863,7 @@ _PDF_USER_UNIT_ESCAPED_RE = re.compile(
 # three escaped-regex scans of the whole window. False
 # positives only run the escaped scans as before.
 _PDF_ESCAPED_MARKER_PRESENT_RE = re.compile(
-    rb"/[A-Za-z]*(?:#[0-9A-Fa-f]{2}[A-Za-z]*)+"
+    rb"/[A-Za-z0-9]*(?:#[0-9A-Fa-f]{2}[A-Za-z0-9]*)+"
     rb"|#2[Ff][A-Za-z0-9#]*"
     rb"|/(?:F|S|Subtype|OpenAction|UserUnit)(?![A-Za-z0-9])"
     + _PDF_SEP_STAR + rb"#"
@@ -6358,9 +6366,22 @@ class UploadJail:
                     basename = name.rsplit("/", 1)[-1]
                     inner_ext = "." + basename.rpartition(".")[2] \
                         .lower() if "." in basename else ""
+                    # Audit21 data-L4: judge EVERY dotted suffix,
+                    # not only the last -- a double-extension /
+                    # versioned shape (x.so.1, x.php.123,
+                    # x.html.bak) carries the dangerous type one
+                    # suffix in, and a downstream extractor or
+                    # rename can surface it. Ordinary dotted
+                    # names whose suffixes are all benign
+                    # (notes.v2.txt, data.backup.csv) stay
+                    # allowed; archive.tar.gz was already refused
+                    # on its last suffix and still is.
                     if basename.lower() in _DANGEROUS_INNER_NAMES \
-                            or inner_ext in \
-                            _DANGEROUS_INNER_EXTENSIONS:
+                            or any(
+                                "." + segment in
+                                _DANGEROUS_INNER_EXTENSIONS
+                                for segment in
+                                basename.lower().split(".")[1:]):
                         raise UnsafeArchiveError(
                             f"dangerous file inside archive: {name!r}"
                         )

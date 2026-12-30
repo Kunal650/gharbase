@@ -767,7 +767,7 @@
 
     <form id="mfa-disable-form" class="card form" novalidate hidden>
       <h3 data-i18n="mfa_disable_title">MFA बंद करो</h3>
-      <p class="note" data-i18n="mfa_disable_note">बंद करने के लिए password और सही code दोनों चाहिए। बंद होते ही login सिर्फ़ password से होगा और बाकी session बंद हो जाएँगे।</p>
+      <p class="note" data-i18n="mfa_disable_note">बंद करने के लिए password और सही code दोनों चाहिए। बंद होते ही login सिर्फ़ password से होगा, बाकी session और सारी API keys बंद हो जाएँगी।</p>
       <label for="mfa-disable-password" data-i18n="mfa_password">तुम्हारा password</label>
       <input id="mfa-disable-password" name="mfa_disable_password" type="password" autocomplete="current-password" required>
       <label for="mfa-disable-code" data-i18n="mfa_code">Authenticator का code</label>

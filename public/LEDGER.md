@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **358 / 10,000 tasks passed (3.58%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **360 / 10,000 tasks passed (3.6%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-30 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -390,6 +390,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 512 | Product engineer | User milestone\: Hindi onboarding | wave77/task512-onboarding/ | PASS | 2026-12-30 |
 | 515 | Security engineer | Audit21 Mediums fix | wave78/task515-fix/ | PASS | 2026-12-30 |
 | 516 | Product engineer | User milestone\: mobile dashboard | wave78/task516-mobile/ | PASS | 2026-12-30 |
+| 519 | Security engineer | Audit21 Lows fix | wave79/task519-lows/ | PASS | 2026-12-30 |
+| 520 | QA engineer | Fuzzing round 36 \(reachable only\) | wave79/task520-fuzz36/ | PASS | 2026-12-30 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2134,8 +2136,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000751` 2026-12-30 · attempt 1 · ASSIGNED
 - `L-000752` 2026-12-30 · attempt 1 · PASS
 
+### Task 519 — standing state: PASS
+
+- `L-000753` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000754` 2026-12-30 · attempt 1 · PASS
+
+### Task 520 — standing state: PASS
+
+- `L-000755` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000756` 2026-12-30 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (752 entries, head `d06a8fab6154`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (756 entries, head `e7945a5ee7a7`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

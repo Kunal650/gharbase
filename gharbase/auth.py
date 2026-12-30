@@ -717,22 +717,22 @@ def _parse_stored_hash(stored: str) -> Optional[tuple[int, int, int, bytes, byte
     return n, r, p, salt, expected
 
 
-def verify_password(password: str, stored: str, *,
-                    allow_weak_params: bool = False) -> bool:
-    """Constant-time verify of a password against a stored scrypt string.
-
-    Audit2 Low 3: a stored hash below the production floor
-    (n < 2**14) is refused unless the caller explicitly opted into
-    test parameters -- a tampered/weakened row must not quietly
-    downgrade login cost. Work-product and salt bounds live in
-    _parse_stored_hash."""
+def _verify_password_match(password: str, stored: str, *,
+                           allow_weak_params: bool = False):
+    """Which spelling matched: ``"nfc"`` (stored hash is canonical),
+    ``"legacy"`` (only the exact non-NFC presented bytes matched --
+    a pre-Audit12-L6 hash), or None. Audit21 auth L3:
+    authenticate() rehashes on a legacy match (one-time migration)
+    or outdated parameters only; an NFD spelling against an
+    already-canonical hash must not rotate ``password_hash`` on
+    every login and kill in-flight step-up proofs."""
     if not isinstance(password, str) or len(password) > MAX_PASSWORD_LENGTH:
-        return False
+        return None
     parsed = _parse_stored_hash(stored) if isinstance(stored, str) else None
     if parsed is None:
-        return False
+        return None
     if parsed[0] < SCRYPT_MIN_PRODUCTION_N and not allow_weak_params:
-        return False
+        return None
     n, r, p, salt, expected = parsed
 
     def _matches(candidate: str) -> bool:
@@ -759,12 +759,29 @@ def verify_password(password: str, stored: str, *,
     try:
         normalized = _nfc(password)
     except ValueError:
-        return False
+        return None
     if _matches(normalized):
-        return True
-    if normalized != password:
-        return _matches(password)
-    return False
+        return "nfc"
+    if normalized != password and _matches(password):
+        return "legacy"
+    return None
+
+
+def verify_password(password: str, stored: str, *,
+                    allow_weak_params: bool = False,
+                    _match_out=None) -> bool:
+    """Constant-time verify of a password against a stored scrypt string.
+
+    Audit2 Low 3: a stored hash below the production floor
+    (n < 2**14) is refused unless the caller explicitly opted into
+    test parameters -- a tampered/weakened row must not quietly
+    downgrade login cost. Work-product and salt bounds live in
+    _parse_stored_hash."""
+    match = _verify_password_match(
+        password, stored, allow_weak_params=allow_weak_params)
+    if _match_out is not None:
+        _match_out.append(match)
+    return match is not None
 
 
 def _valid_user_id(user_id: object) -> bool:
@@ -1313,11 +1330,29 @@ class AuthService:
         with self._scrypt_slot():
             return hash_password(password, n=self.config.scrypt_n)
 
-    def _verify(self, password: str, stored: str) -> bool:
+    def _verify(self, password: str, stored: str,
+                _match_out=None) -> bool:
+        """Semaphore-bounded verify. Audit21 auth L3: when
+        ``_match_out`` (a list) is given, the match kind
+        ("nfc"/"legacy"/None, see _verify_password_match) is
+        appended for authenticate()'s rehash decision -- through
+        this same seam, so phase-2 pause/interleave shapes that
+        wrap _verify still wrap the whole verify."""
+        # Merge v76 fix: go through the module-level
+        # verify_password seam (tests/operators wrap it to pause
+        # or count scrypt); calling _verify_password_match
+        # directly bypassed that seam.
         with self._scrypt_slot():
             return verify_password(
                 password, stored,
-                allow_weak_params=self.config.allow_test_scrypt_params)
+                allow_weak_params=self.config.allow_test_scrypt_params,
+                _match_out=_match_out)
+
+    def _verify_match(self, password: str, stored: str):
+        """Audit21 auth L3: which spelling matched, via _verify."""
+        out: list = []
+        self._verify(password, stored, _match_out=out)
+        return out[0] if out else None
 
     # -- first-admin setup (no default credentials, ever) ------------------
 
@@ -2302,6 +2337,29 @@ class AuthService:
             else:
                 self._login_inflight.pop(key_hash, None)
 
+    def _next_failure_count(self, row, threshold: int) -> int:
+        """Audit21 auth L7(b): next throttle count from a stored row,
+        poison-safe. A huge stored count (restored/hand-edited DB)
+        is capped just past the escalation the backoff can use, and
+        a non-integer count fails closed at the threshold -- the
+        exponent in _throttle_backoff is capped before any pow, so
+        failure_count=100000000 cannot blow up the login path."""
+        raw = row["failure_count"]
+        if isinstance(raw, bool) or not isinstance(raw, int) \
+                or raw < 0:
+            return threshold
+        return min(raw + 1, threshold + 64)
+
+    def _throttle_backoff(self, count: int, threshold: int) -> float:
+        """Exponential lockout, exponent capped BEFORE the pow
+        (Audit21 auth L7(b)): base >= 1 and max <= 7 days by config
+        validation, so 2**20 already overshoots every legal cap;
+        32 is belt-and-braces and keeps the pow trivial."""
+        cfg = self.config
+        exponent = min(max(count - threshold, 0), 32)
+        return min(cfg.base_lockout_seconds * (2 ** exponent),
+                   cfg.max_lockout_seconds)
+
     def _record_login_failure(self, email: str, ip: str, now: float) -> None:
         """Count one failure on every throttle key.
 
@@ -2331,16 +2389,12 @@ class AuthService:
                         row, threshold, now):
                     count, first = 1, now
                 else:
-                    count = row["failure_count"] + 1
+                    count = self._next_failure_count(row, threshold)
                     first = row["first_failure_at"]
                 locked_until = 0.0
                 if count >= threshold:
-                    backoff = min(
-                        cfg.base_lockout_seconds
-                        * (2 ** (count - threshold)),
-                        cfg.max_lockout_seconds,
-                    )
-                    locked_until = now + backoff
+                    locked_until = now + self._throttle_backoff(
+                        count, threshold)
                 # Audit19 auth L4: tag account-scoped rows
                 # (account / IP+account) with the account
                 # hash so a password change can clear them all;
@@ -2575,8 +2629,13 @@ class AuthService:
         Audit6 L3: pending MFA challenges die too (as on password
         change / deactivation) -- this is the compromise-response
         path, and a challenge minted before it must not mint a fresh
-        session after it. Returns sessions removed (challenges are
-        not counted, keeping the HTTP response shape).
+        session after it. Audit21 auth L2: a PENDING MFA enrolment
+        dies too (the secret was shown to whoever began it, the
+        Audit12 L4 password-change/deactivation rule) -- it must
+        not confirm after a fresh login following logout-all. An
+        ACTIVE enrolment is untouched. Returns sessions removed
+        (challenges/enrolments are not counted, keeping the HTTP
+        response shape).
 
         Audit16 auth L2: with ``created_before`` (the moment the
         logout-all request authenticated, on this service's clock),
@@ -2619,6 +2678,9 @@ class AuthService:
                     self._conn.execute(
                         "DELETE FROM mfa_challenges WHERE user_id = ?",
                         (user_id,))
+                    self._conn.execute(
+                        "DELETE FROM mfa_totp WHERE user_id = ?"
+                        " AND status = 'pending'", (user_id,))
                 else:
                     cursor = self._conn.execute(
                         "DELETE FROM sessions WHERE user_id = ? AND ("
@@ -2628,6 +2690,16 @@ class AuthService:
                     removed = cursor.rowcount
                     self._conn.execute(
                         "DELETE FROM mfa_challenges WHERE user_id = ?"
+                        " AND (typeof(created_at) NOT IN"
+                        " ('integer', 'real') OR created_at <= ?)",
+                        (user_id, float(cutoff)))
+                    # Audit21 auth L2: pending enrolment begun at
+                    # or before the cutoff (or poisoned created_at)
+                    # dies; one begun after it is the responder's
+                    # fresh act and survives, like fresh sessions.
+                    self._conn.execute(
+                        "DELETE FROM mfa_totp WHERE user_id = ?"
+                        " AND status = 'pending'"
                         " AND (typeof(created_at) NOT IN"
                         " ('integer', 'real') OR created_at <= ?)",
                         (user_id, float(cutoff)))
@@ -2869,15 +2941,13 @@ class AuthService:
                             row, threshold, now):
                         count, first = 1, now
                     else:
-                        count = row["failure_count"] + 1
+                        count = self._next_failure_count(
+                            row, threshold)
                         first = row["first_failure_at"]
                     locked_until = 0.0
                     if count >= threshold:
-                        backoff = min(
-                            cfg.base_lockout_seconds
-                            * (2 ** (count - threshold)),
-                            cfg.max_lockout_seconds)
-                        locked_until = now + backoff
+                        locked_until = now + self._throttle_backoff(
+                            count, threshold)
                     self._conn.execute(
                         "INSERT INTO login_throttle"
                         " (key_hash, failure_count, first_failure_at,"
@@ -3271,6 +3341,22 @@ class AuthService:
         renew the lockout either."""
         row = self._mfa_row(user_id)
         locked_until = row["attempts_locked_until"] if row else 0
+        # Audit21 auth L7(a): a poisoned attempts_locked_until
+        # (text/blob/NaN/inf from a restored/hand-edited DB) raised
+        # TypeError inside the caller's transaction, which disable/
+        # regenerate caught only for InvalidMfaCode -- the
+        # transaction leaked and the next login failed raw. A
+        # non-numeric/non-finite lock fails CLOSED as locked
+        # (typed, code unexamined, nothing to commit but the
+        # caller's rollback/commit of an unchanged row); it never
+        # silently unlocks the gate.
+        if isinstance(locked_until, bool) or not isinstance(
+                locked_until, (int, float)) or (
+                isinstance(locked_until, float)
+                and not math.isfinite(locked_until)):
+            err = InvalidMfaCode()
+            err.mfa_locked = True  # type: ignore[attr-defined]
+            raise err
         if locked_until and locked_until > now:
             if row is not None and row["status"] == "active" \
                     and self._check_recovery_code_locked(
@@ -3293,7 +3379,14 @@ class AuthService:
             row = self._mfa_row(user_id)
         method = self._check_mfa_code_locked(user_id, code, now)
         if method is None:
-            attempts = (row["attempts"] if row else 0) + 1
+            # Audit21 auth L7(a): poisoned attempts shape counts as
+            # a full budget (wrong code locks), never TypeError.
+            raw_attempts = row["attempts"] if row else 0
+            if isinstance(raw_attempts, bool) or not isinstance(
+                    raw_attempts, int) or raw_attempts < 0:
+                raw_attempts = self.config.mfa_max_attempts
+            attempts = min(raw_attempts,
+                           self.config.mfa_max_attempts) + 1
             lock = (now + self.config.mfa_code_lockout_seconds
                     if attempts >= self.config.mfa_max_attempts else 0)
             self._conn.execute(
@@ -3311,12 +3404,18 @@ class AuthService:
     def disable_mfa(self, user_id: int, password: str, code: object,
                     keep_session_token: Optional[str] = None,
                     *, ip: str = "", user_agent: str = "",
-                    ) -> Optional[str]:
+                    key_eviction_hook=None) -> Optional[str]:
         """Turn MFA off: password AND a valid code (TOTP or recovery).
         Every session and pending challenge is revoked; Audit18
         auth L2: the kept session is rotated and its fresh token
         returned (None if the named token was not live), so a stolen
-        copy of the old token does not survive the downgrade."""
+        copy of the old token does not survive the downgrade.
+        Audit21 auth L1: the user's API keys are revoked in this
+        same transaction (key_eviction_hook, as confirm/regenerate/
+        admin-reset already did) -- disable is the strongest
+        downgrade act, and keys minted before it must not survive
+        it; a hook failure rolls the whole disable back."""
+        self._check_key_eviction_hook(key_eviction_hook)
         snapshot = self._verify_user_password(user_id, password, ip=ip)
         with self._lock:
             try:
@@ -3341,6 +3440,12 @@ class AuthService:
             except InvalidMfaCode:
                 self._conn.commit()  # persist the attempt count
                 raise
+            except BaseException:
+                # Audit21 auth L7(a): no gate failure shape may
+                # leak this transaction into the next act.
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             self._conn.execute(
                 "DELETE FROM mfa_totp WHERE user_id = ?", (user_id,))
             self._conn.execute(
@@ -3353,7 +3458,15 @@ class AuthService:
             new_token = self._evict_and_rotate_locked(
                 user_id, keep_session_token, now, snapshot["role"],
                 ip=ip, user_agent=user_agent)
-            self._conn.commit()
+            try:
+                # Audit21 auth L1: keys die in this transaction.
+                self._revoke_api_keys_locked(
+                    user_id, key_eviction_hook, now)
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
             return new_token
 
     def regenerate_recovery_codes(self, user_id: int, password: str,
@@ -3396,6 +3509,11 @@ class AuthService:
                                            commit=False)
             except InvalidMfaCode:
                 self._conn.commit()  # persist the attempt count
+                raise
+            except BaseException:
+                # Audit21 auth L7(a): see disable_mfa.
+                if self._conn.in_transaction:
+                    self._conn.rollback()
                 raise
             codes = self._mint_recovery_codes_locked(user_id, now)
             # Audit12 L3 + Audit18 auth L2 (see docstring): evict
@@ -3474,6 +3592,11 @@ class AuthService:
                             user_id, code, self._now(), commit=False)
                     except InvalidMfaCode:
                         self._conn.commit()  # persist attempt count
+                        raise
+                    except BaseException:
+                        # Audit21 auth L7(a): see disable_mfa.
+                        if self._conn.in_transaction:
+                            self._conn.rollback()
                         raise
             existed = self._mfa_row(user_id) is not None
             self._conn.execute(
@@ -3743,22 +3866,29 @@ class AuthService:
             # known/unknown accounts. ServerBusy propagates after the
             # reservation is released below, with NO failure recorded:
             # a busy machine must not count towards anyone's lockout.
-            verified = self._verify(password, stored)
+            _match_out: list = []
+            verified = self._verify(
+                password, stored, _match_out=_match_out)
+            match = _match_out[0] if _match_out else None
             # Transparent hash upgrade if parameters were raised since;
             # hashed here, outside the lock, applied by CAS in phase 3.
             upgraded_hash = None
             if verified and snapshot is not None:
                 parsed = _parse_stored_hash(stored)
-                # Audit12 L6: also rehash when the presented spelling
-                # is non-NFC -- if it verified via the legacy raw
-                # fallback, this migrates the stored hash to NFC so
-                # every spelling works from now on; if it verified
-                # via NFC, the rehash is a harmless same-password
-                # refresh. _hash NFCs, so the new hash is canonical.
+                # Audit12 L6 + Audit21 auth L3: rehash ONLY when the
+                # stored hash is not already canonical/current --
+                # a legacy raw-bytes match (one-time migration to
+                # NFC, after which every spelling verifies as
+                # "nfc") or outdated scrypt parameters. An NFD
+                # spelling matching the canonical hash ("nfc")
+                # rehashes nothing: rotating password_hash on every
+                # such login killed in-flight step-up proofs
+                # (hash-equality recheck) for the same password.
                 if parsed is not None and (
-                        parsed[0] < self.config.scrypt_n
-                        or (isinstance(password, str)
-                            and _nfc(password) != password)):
+                        match == "legacy"
+                        or parsed[0] < self.config.scrypt_n
+                        or parsed[1] < SCRYPT_R
+                        or parsed[2] < SCRYPT_P):
                     upgraded_hash = self._hash(password)
         except BaseException:
             with self._lock:

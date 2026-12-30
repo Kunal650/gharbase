@@ -22,6 +22,111 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 79 — Fuzzing round 36 (Task 520, 2026-12-30)
+
+Reachable-surface only per Padding Audit 5: crafted backup
+manifest, admin webhook create, admin job enqueue, admin
+permission rules, CSV import mapping, member filter list
+(registry 218 targets).
+
+### Fixed
+
+- Crafted backup-manifest shapes echoed whole into refusal
+  messages: a 50k manifest file entry or duplicate manifest key
+  (admin restore upload) made a ~50k error response. Manifest /
+  archive error echoes in `gharbase/backup.py` are now capped
+  (`_short_repr`, 80 chars); short names keep their exact repr.
+  Refusals themselves unchanged; no check weakened.
+- Oversize job payloads burned credential-scrub CPU before the
+  size cap refused them (10,000 small keys: ~2.4 s). Payload
+  validation now judges the size estimate first and scrubs only
+  payloads already known to fit; credential refusals unchanged.
+
+## Wave 79 — Audit21 auth Lows fix (Task 519 slice, 2026-12-30)
+
+### Fixed
+- Audit21 auth Lows L1–L8 fixed in this slice (auth slice of
+  Task 519; coordinator integrates): MFA disable revokes API
+  keys in its transaction like confirm/regenerate; logout-all
+  deletes a pending MFA enrolment; an NFD-spelling login against
+  an already-canonical hash no longer rotates `password_hash`
+  (legacy raw hashes still migrate once, outdated scrypt
+  parameters still upgrade); a poisoned sibling key with
+  `expires_at='never'` neither lifts aggregate rate ceilings
+  nor consumes the active-key cap (expiry type-checked in
+  Python); API-key create/rotate retry past a long
+  cross-instance writer and fail typed `ServerBusy` (503)
+  instead of a raw locked error; a mid-send role change aborts
+  a chunked export cleanly with no second response appended;
+  poisoned MFA lock/throttle-count/key-expiry rows fail closed
+  typed with no transaction leak or exponent blowup; JSON
+  Content-Type matching is case-insensitive and a bodyless
+  DELETE (`Content-Length: 0`, no Content-Type) is accepted.
+  Dashboard MFA-disable copy now says API keys close too.
+  Regressions: `tests/test_audit21_auth_lows_task519.py`.
+  Audit21 Mediums were fixed in Task 515 (canonical since
+  v75); with this task Audit21 is fully fixed.
+
+## Wave 79 — Audit21 data Lows fix (Task 519, 2026-12-30)
+
+### Security
+- Audit21 data L1: CSV preview's JSON cell walk now refuses the
+  table API's forbidden Cc controls (all but tab/CR/LF/FF) in
+  keys and values, so preview blesses exactly what import
+  accepts; a literal backslash-u0001 string stays data.
+- Audit21 data L2: CSV datetime coercion keeps fractional
+  seconds at microseconds precision instead of silently
+  truncating them; whole-second shapes are unchanged.
+- Audit21 data L3: `search_hi` nukta fold covers precomposed
+  ऩ/ऱ/ऴ (U+0929/U+0931/U+0934), so ऩगर/नगर and ऱाम/राम match
+  both ways; exact search is unchanged.
+- Audit21 data L4: zip inner dangerous extensions add
+  .vsix/.whl/.gem/.nupkg/.egg/.snap/.flatpak/.msixbundle/
+  .ovpn/.pfx/.themepack, and every dotted suffix is judged,
+  not only the last (x.so.1, x.php.123, x.html.bak refuse);
+  ordinary dotted names (notes.v2.txt, data.backup.csv) stay
+  stored. A benign name carrying a dangerous inner suffix
+  (notes.html.txt) is refused fail-closed, like the earlier
+  inner-extension sets.
+
+## Wave 79 — Audit21 platform Lows fix (Task 519, 2026-12-30)
+
+### Security
+- L1: backups exclude editor-backup copies of secret files
+  (`config.json.bak`/`~`, `key.pem.bak`) and generic secret
+  files (`.config.json`, `.env*`, `id_rsa`/`id_ed25519`,
+  `.ssh/`, `.aws/credentials`, `credentials.json`,
+  `service-account.json`, `firebase-adminsdk-*.json`,
+  `.netrc`, `.npmrc`, `*.jks`, `*.keystore`, `*.ppk`,
+  `private.der`) at any depth; the restore classifier strips
+  editor suffixes (`.bak`/`~`/`.orig`/`.save`) and catches the
+  same shapes in old/hand-made archives. Legit neighbours
+  (`myconfig.json`, `id_rsa.pub`, `notes.txt.bak`,
+  `.aws/config`) still back up and restore;
+  `include_secrets=True` remains the explicit opt-in.
+- L2: scanner and board gain 14 provider token shapes
+  (`csk-`, `tvly-`, `fc-`, `lsv2_pt_`, `pa-`, `jina_`,
+  `apify_api_`, `pcsk_`, `sntrys_`, `phx_`, `CFPAT-`,
+  `pscale_tkn_`, `rnd_`, `npg_`) at realistic body lengths,
+  mirrored at the same index with prefilters (board
+  email/digit indexes moved +14); the board email extra now
+  also blocks IDN/EAI addresses. Short lookalike identifiers
+  stay clean.
+- L3: jobs payload keys `keyfile`/`passcode`/`keystore`/
+  `seed_words`/`mnemonic_words`/`recovery_words`/
+  `secret_key_bytes`/`password_bytes`/`token_bytes`/
+  `auth_header`/`cookie_header`/`password_file`/
+  `credentials_file`/`token_file`/`secret_path`/
+  `private_key_pem`/`key_pem`/`credential_json`/
+  `service_account_json`/`keypair`/`pin_number` (plus
+  camelCase/separator-free spellings) are refused at enqueue;
+  the result scrubber redacts quoted-JSON credential values
+  and the L2 provider shapes. Audit-log redaction itself is
+  Audit21 M1 (Task 515), untouched here.
+- L4: `canonical_ip` folds ISATAP (`::5efe:a.b.c.d`, any
+  prefix) and NAT64 local-use `64:ff9b:1::/48` embeddings to
+  the embedded IPv4; legit IPv6 is unchanged.
+
 ## Wave 78 — Mobile dashboard milestone (Task 516, 2026-12-30)
 
 ### Changed

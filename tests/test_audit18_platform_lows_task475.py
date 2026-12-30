@@ -137,7 +137,10 @@ class L1BackupScrubTest(unittest.TestCase):
         self.assertTrue(is_secret_restore_path("a/b/CONFIG.JSON"))
         self.assertTrue(is_secret_restore_path("config.json.tmp"))
         self.assertFalse(is_secret_restore_path("sub/myconfig.json"))
-        self.assertFalse(is_secret_restore_path("sub/config.json.bak"))
+        # Audit21 platform L1: editor-backup copy of the
+        # secret file is secret too (was pinned allowed).
+        self.assertTrue(is_secret_restore_path("sub/config.json.bak"))
+        self.assertFalse(is_secret_restore_path("sub/myconfig.json.bak"))
 
 
 class L2IncidentCardTest(unittest.TestCase):
@@ -304,10 +307,10 @@ class L5ScannerBoardTest(unittest.TestCase):
         # Audit19 platform L1 (Task 487) inserted 9 more at the
         # same mirror position, moving them +9 again.
         self.assertEqual(board_mod._FIXTURE_PHONE_SHAPE_INDEXES,
-                         frozenset({39, 40, 62}))
-        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 61)
+                         frozenset({39, 40, 76}))
+        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 75)
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:61]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:75]],
             [rx.pattern for _n, rx in scanner._PATTERNS])
 
 

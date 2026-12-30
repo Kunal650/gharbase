@@ -62,6 +62,12 @@ def canonical_owner_id(value) -> str:
 # the IPv4 in the low 32 bits, like the mapped/compatible/6to4
 # forms folded in canonical_ip below.
 _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+# Audit21 platform L4: NAT64 local-use prefix (RFC 8215)
+# 64:ff9b:1::/48 embeds the IPv4 per RFC 6052 /48 encoding
+# (bits 48-63 = IPv4[0:16], u octet, bits 72-79 = IPv4[16:24],
+# bits 80-87 = IPv4[24:32]); ISATAP embeds it in the interface
+# identifier 0000:5efe:<IPv4> under any prefix.
+_NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
 
 
 def canonical_ip(value) -> str:
@@ -77,6 +83,10 @@ def canonical_ip(value) -> str:
     (``2002:cb00:7107::1``), NAT64 well-known
     (``64:ff9b::cb00:7107``) and Teredo (client IPv4 in the low
     bits) -- or one client got a bucket per presented form.
+    Audit21 platform L4: ISATAP (``::5efe:cb00:7107``, any
+    prefix with the 0000:5efe interface identifier) and NAT64
+    local-use ``64:ff9b:1::/48`` (RFC 6052 /48 embedding, e.g.
+    ``64:ff9b:1:cb00:71:700::``) fold the same way.
     ``::`` and ``::1`` are NOT folded: unspecified/loopback are
     their own identities, not 0.0.0.0/0.0.0.1.
     Non-IP labels (``"unknown"``, ``""``) pass through stripped --
@@ -129,6 +139,23 @@ def canonical_ip(value) -> str:
             # IPv4-translated ::ffff:0:a.b.c.d (SIIT).
             return str(ipaddress.IPv4Address(number & 0xFFFFFFFF))
         if parsed in _NAT64_WELL_KNOWN:
+            return str(ipaddress.IPv4Address(number & 0xFFFFFFFF))
+        if parsed in _NAT64_LOCAL_USE:
+            # RFC 6052 /48 embedding (see _NAT64_LOCAL_USE);
+            # a plain low-32 spelling (64:ff9b:1::cb00:7107,
+            # RFC-decoded 0.0.0.0) folds to its low bits too,
+            # so both presented forms share one bucket.
+            embedded = (((number >> 64) & 0xFFFF) << 16) \
+                | (((number >> 48) & 0xFF) << 8) \
+                | ((number >> 40) & 0xFF)
+            if embedded:
+                return str(ipaddress.IPv4Address(embedded))
+            if number & 0xFFFFFFFF:
+                return str(ipaddress.IPv4Address(
+                    number & 0xFFFFFFFF))
+            return str(parsed)
+        if (number >> 32) & 0xFFFFFFFF == 0x00005EFE:
+            # ISATAP interface identifier 0000:5efe:<IPv4>.
             return str(ipaddress.IPv4Address(number & 0xFFFFFFFF))
     return str(parsed)
 

@@ -54,10 +54,14 @@ SHORT_LATIN_MAX_LEN = 4
 
 MAX_VARIANTS_PER_TERM = 24
 
-# Precomposed nukta letters -> base letter (U+0958..U+095F).
+# Precomposed nukta letters -> base letter (U+0958..U+095F, plus
+# Audit21 data-L3: U+0929/U+0931/U+0934, which NFC composes from
+# न/र/ळ + combining nukta -- without them ऩगर/ऱाम never folded to
+# नगर/राम and search_hi missed the other spelling).
 _NUKTA_PRECOMPOSED = {
     0x0958: "क", 0x0959: "ख", 0x095A: "ग", 0x095B: "ज",
     0x095C: "ड", 0x095D: "ढ", 0x095E: "फ", 0x095F: "य",
+    0x0929: "न", 0x0931: "र", 0x0934: "ळ",
 }
 _NUKTA = "़"          # U+093C combining nukta
 _CHANDRABINDU = "ँ"   # U+0901

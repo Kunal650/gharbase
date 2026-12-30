@@ -330,6 +330,12 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # credential itself (passkey_id / verifier_count metadata,
     # with the word non-final, stays allowed like token_count).
     "passkey", "passkeys", "verifier",
+    # Audit21 platform L3: keyfile/passcode/keystore/keypair
+    # as the final segment hold the credential itself
+    # (keystore_type / passcode_policy metadata, word
+    # non-final, stays allowed like token_count).
+    "keyfile", "keyfiles", "passcode", "passcodes",
+    "keystore", "keystores", "keypair", "keypairs",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -355,6 +361,27 @@ _CREDENTIAL_PAIRS = frozenset({
     ("database", "url"), ("connection", "string"),
     # Audit19 platform L2.
     ("code", "verifier"),
+    # Audit21 platform L3: *_words seed material, *_bytes
+    # credential bytes, *_header auth material, *_file /
+    # secret_path credential locations, *_pem key material,
+    # credential/service-account JSON, pin_number. Metadata
+    # neighbours (stop_words, file_bytes, header_count,
+    # file_name, json_count) stay allowed: the pair, not the
+    # final word alone, is the credential shape.
+    ("seed", "words"), ("mnemonic", "words"),
+    ("recovery", "words"),
+    ("key", "bytes"), ("password", "bytes"),
+    ("token", "bytes"), ("secret", "bytes"),
+    ("auth", "header"), ("cookie", "header"),
+    ("authorization", "header"),
+    ("password", "file"), ("credentials", "file"),
+    ("credential", "file"), ("token", "file"),
+    ("secret", "file"), ("key", "file"),
+    ("secret", "path"), ("password", "path"),
+    ("token", "path"), ("credentials", "path"),
+    ("key", "pem"),
+    ("credential", "json"), ("credentials", "json"),
+    ("pin", "number"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -371,6 +398,17 @@ _CREDENTIAL_SUFFIXES = (
     "databaseurl", "connectionstring",
     # Audit19 platform L2: separator-free spellings.
     "passkey", "codeverifier",
+    # Audit21 platform L3: separator-free spellings (the
+    # service_account_json triple is a suffix, not the
+    # account_json pair, so bank_account_json stays allowed).
+    "keyfile", "passcode", "keystore", "keypair",
+    "seedwords", "mnemonicwords", "recoverywords",
+    "secretkeybytes", "passwordbytes", "tokenbytes",
+    "authheader", "cookieheader",
+    "passwordfile", "credentialsfile", "tokenfile",
+    "secretpath", "privatekeypem", "keypem",
+    "credentialjson", "credentialsjson",
+    "serviceaccountjson", "pinnumber",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -537,7 +575,15 @@ _RESULT_STRING_PATTERNS = (
     (re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,31}://)"
                 r"([^\s/@:\"'<>]{0,128}):([^\s/\"'<>]{1,256})@"),
      r"\1\2:" + _RESULT_REDACTED + "@"),
-    # credential assignments (Audit17/18 names included)
+    # Credential assignments (Audit17/18 names included).
+    # Audit21 platform L3: a quoted JSON/dict name puts a
+    # closing quote between name and colon
+    # ({"password": "..."}), which the bare separator missed
+    # and the value persisted verbatim; the separator arm
+    # below allows that quote (optionally backslash-escaped,
+    # for JSON embedded in a string). L3 key names join the
+    # assignment names too. (Audit-log redaction's quoted
+    # names are Audit21 M1, Task 515 -- not this scrubber.)
     (re.compile(
         r"(?i)\b(password|passwd|pwd|pass[_\- ]?phrase|secret|"
         r"token|api[_\-]?key|access[_\-]?key|private[_\-]?key|"
@@ -551,8 +597,22 @@ _RESULT_STRING_PATTERNS = (
         r"[_\-]?key|"
         r"(?:verification|reset|confirmation|security|login|"
         r"access|backup|invite|one[_\-]?time|authenticator|"
-        r"totp|otp|mfa|2fa|recovery|auth)[_\-]?code|otp|totp)"
-        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)"
+        r"totp|otp|mfa|2fa|recovery|auth)[_\-]?code|otp|totp|"
+        r"keyfile|passcode|keystore|keypair|"
+        r"(?:seed|mnemonic|recovery)[_\- ]?words|"
+        r"(?:secret[_\- ]?key|password|token|secret)"
+        r"[_\- ]?bytes|"
+        r"(?:auth|cookie|authorization)[_\- ]?header|"
+        r"(?:password|credentials?|token|secret|key)"
+        r"[_\- ]?file|"
+        r"(?:secret|password|token|credentials?)"
+        r"[_\- ]?path|"
+        r"(?:private[_\- ]?key|key)[_\- ]?pem|"
+        r"credentials?[_\- ]?json|"
+        r"service[_\- ]?account[_\- ]?json|"
+        r"pin[_\- ]?number)"
+        r"((?:\\?['\"`])?\s*[:=]\s*)"
+        r"(?!\x5bREDACTED\x5d)"
         r"(?:'[^']*'|\"[^\"]*\"|\S+)"),
      r"\1\2" + _RESULT_REDACTED),
     # provider / own token prefixes, bare
@@ -579,7 +639,24 @@ _RESULT_STRING_PATTERNS = (
         r"=[0-9a-f]{32,}\b)"
         r"|\bX-Amz-Security-Token=[A-Za-z0-9%+/=_\-]{32,}"
         r"|[?&]sig=(?:[A-Za-z0-9+/]|%[0-9A-Fa-f]{2}){24,}"
-        r"(?:%3[dD]|=)?"),
+        r"(?:%3[dD]|=)?"
+        # Audit21 platform L2 provider shapes (scanner/board
+        # floors; a bare token in a result string persists
+        # into jobs.db exactly like the shapes above).
+        r"|\bcsk-[A-Za-z0-9]{32,}\b"
+        r"|\btvly-(?:dev-)?[A-Za-z0-9]{24,}\b"
+        r"|\bfc-[A-Za-z0-9]{24,}\b"
+        r"|\blsv2_pt_[A-Za-z0-9_\-]{32,}\b"
+        r"|\bpa-[A-Za-z0-9]{24,}\b"
+        r"|\bjina_[A-Za-z0-9_\-]{32,}\b"
+        r"|\bapify_api_[A-Za-z0-9]{24,}\b"
+        r"|\bpcsk_[A-Za-z0-9_\-]{24,}\b"
+        r"|\bsntrys_[A-Za-z0-9_\-]{32,}\b"
+        r"|\bphx_[A-Za-z0-9_\-]{32,}\b"
+        r"|\bCFPAT-[A-Za-z0-9_\-]{24,}\b"
+        r"|\bpscale_tkn_[A-Za-z0-9_\-]{24,}\b"
+        r"|\brnd_[A-Za-z0-9]{24,}\b"
+        r"|\bnpg_[A-Za-z0-9]{12,}\b"),
      _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
@@ -971,8 +1048,17 @@ class PersistentJobQueue:
         # the size cap used to fire only after json.dumps expanded
         # it. Non-string keys are refused too: {1:"a","1":"b"} used
         # to enqueue as {"1":"b"}, silently losing a value.
+        # Fuzz round 36: judge the size estimate BEFORE the
+        # credential scrub. Scrubbing every key/value first meant
+        # an oversize payload (10,000 small keys, ~90 KB JSON)
+        # burned ~2.4 s of regex work before the size cap refused
+        # it. First pass only estimates + collects references
+        # (bounded by the estimate cap); scrubbing runs second,
+        # on payloads already known to fit.
         stack = [(payload, 0)]
         estimated = 0
+        texts: list[str] = []
+        keys: list[str] = []
         while stack:
             value, depth = stack.pop()
             if depth > 100:
@@ -983,21 +1069,7 @@ class PersistentJobQueue:
             estimated += 2
             if isinstance(value, str):
                 estimated += len(value)
-                # Audit19 platform L2: innocent-key credential
-                # VALUES ({"note": "password=..."}, a userinfo
-                # URL, "Authorization: Token ...") persisted
-                # verbatim -- only key names were judged. Refuse
-                # any string the result/error scrubber would
-                # redact, at any depth, before insert. Trade-off:
-                # prose carrying a credential-assignment label
-                # ("password: required") is refused too; payloads
-                # are machine fields, not prose, and the key-name
-                # refusal already takes the same bargain.
-                if _scrub_result_string(value) != value:
-                    raise JobError(
-                        "payload must not contain credential "
-                        "values (password=/Authorization:/userinfo "
-                        "style strings are refused at any depth)")
+                texts.append(value)
             if estimated > self._max_payload_bytes:
                 raise JobError("payload exceeds size cap")
             if isinstance(value, dict):
@@ -1005,26 +1077,34 @@ class PersistentJobQueue:
                     if not isinstance(key, str):
                         raise JobError(
                             "payload keys must be strings (JSON object)")
-                    # Audit13 L2: a step-up password must never ride
-                    # into jobs.db at ANY depth, for any job kind or
-                    # caller. The HTTP route pops the top-level field
-                    # after step-up; a nested copy (or a direct
-                    # enqueue) is refused here, typed, before insert.
-                    # Audit16 platform L1: case/separator-insensitive
-                    # credential-field check (Admin_Password,
-                    # admin-password, password, step_up_password,
-                    # nested api_key all persisted before). The key
-                    # itself is not echoed: it may be secret-shaped.
-                    if _is_credential_payload_key(key) \
-                            or _scrub_result_string(key) != key:
-                        raise JobError(
-                            "payload must not contain credential "
-                            "fields (password/secret/token/api-key "
-                            "style keys are refused at any depth)")
                     estimated += len(key) + 2
+                    if estimated > self._max_payload_bytes:
+                        raise JobError("payload exceeds size cap")
+                    keys.append(key)
                     stack.append((item, depth + 1))
             elif isinstance(value, (list, tuple)):
                 stack.extend((v, depth + 1) for v in value)
+        for key in keys:
+            # Audit13 L2 / Audit16 platform L1: credential-field
+            # keys (any depth, case/separator-insensitive) are
+            # refused typed, before insert; the key itself is
+            # not echoed: it may be secret-shaped.
+            if _is_credential_payload_key(key) \
+                    or _scrub_result_string(key) != key:
+                raise JobError(
+                    "payload must not contain credential "
+                    "fields (password/secret/token/api-key "
+                    "style keys are refused at any depth)")
+        for value in texts:
+            # Audit19 platform L2: innocent-key credential
+            # VALUES persisted verbatim before; refuse any
+            # string the result/error scrubber would redact,
+            # at any depth, before insert.
+            if _scrub_result_string(value) != value:
+                raise JobError(
+                    "payload must not contain credential "
+                    "values (password=<redacted>"
+                    "style strings are refused at any depth)")
         try:
             encoded = json.dumps(payload, ensure_ascii=False,
                                  allow_nan=False)

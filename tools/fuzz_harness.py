@@ -31,7 +31,8 @@ round 31 Wave 70 Task 484;
 round 32 Wave 71 Task 488;
 round 33 Wave 72 Task 492;
 round 34 Wave 73 Task 496;
-round 35 Wave 76 Task 508)
+round 35 Wave 76 Task 508;
+round 36 Wave 79 Task 520)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -919,6 +920,12 @@ SEEDS: dict[str, list[bytes]] = {
     "auth_code_shapes": [b"ok", b"absurd", b"huge", b""],
     "api_key_create_shapes": [b"ok", b"huge", b"absurd", b""],
     "http_path_query_shapes": [b"/health", b"/api/v1/board", b"absurd", b""],
+    "backup_manifest_echo_bound": [b"ok", b"huge-entry", b"dup-key", b""],
+    "webhook_create_shapes": [b"ok", b"huge", b"absurd", b""],
+    "job_enqueue_shapes": [b"ok", b"huge", b"absurd", b""],
+    "permission_rule_shapes": [b"ok", b"huge", b"absurd", b""],
+    "csv_mapping_shapes": [b"ok", b"huge", b"absurd", b""],
+    "filter_list_shapes": [b"ok", b"huge", b"absurd", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9102,6 +9109,204 @@ class _HttpPathTarget:
 
 
 
+# ----------------------------------------------------------------------
+# Round 36 (Wave 79, Task 520): reachable-surface only (Padding
+# Audit 5 cap) -- plain JSON/archive shapes a real client can send:
+# crafted backup manifest (admin restore upload), admin webhook
+# create, admin job enqueue, admin permission rules, CSV import
+# mapping, member filter list.
+# ----------------------------------------------------------------------
+
+def _target_backup_manifest_echo_bound(data: bytes) -> str:
+    import json as _json
+    import zipfile as _zip
+    from gharbase.backup import (FORMAT_NAME, FORMAT_VERSION,
+                                 BackupError, verify_backup)
+    huge = "x" * 50000
+    base = {"format": FORMAT_NAME, "version": FORMAT_VERSION,
+            "files": [], "file_count": 0, "total_bytes": 0}
+    manifests = [
+        _json.dumps({**base, "files": [huge]}),
+        '{"' + huge + '":1,"' + huge + '":2}',
+        _json.dumps({**base, "files": [{
+            "path": "a" * 4000 + ".txt", "restore_path": "a.txt",
+            "kind": "nope", "size": 0, "sha256": "0" * 64}],
+            "file_count": 1}),
+        _json.dumps({**base, "file_count": huge}),
+        _json.dumps({**base, "auxiliary_databases": [huge]}),
+        _json.dumps({**base, "directories": [huge]}),
+    ]
+    raw = _pick(data, manifests, 0)
+    with tempfile.TemporaryDirectory(prefix="gharbase-fuzz-manifest-") as td:
+        path = Path(td) / "crafted.zip"
+        with _zip.ZipFile(path, "w") as zf:
+            zf.writestr("manifest.json", raw)
+        try:
+            verify_backup(path)
+        except BackupError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("crafted manifest accepted")
+    return "backup-manifest-echo-ok"
+
+
+def _target_webhook_create_shapes(data: bytes) -> str:
+    from gharbase.webhooks import WebhookError, WebhookService
+    service = WebhookService(":memory:", server_secret="s" * 32)
+    try:
+        created, _secret = service.create_endpoint(
+            "ok", "https://example.com/hook", events=["row.created"])
+        if not created["id"]:
+            raise Crash("legit webhook create broken")
+        huge = "z" * 50000
+        bad = [
+            (huge, "https://example.com/h", {}),
+            ("ok", "https://example.com/" + huge, {}),
+            ("ok", "https://example.com/h", {"events": [huge]}),
+            ("ok", "https://example.com/h", {"tables": [huge]}),
+            ("ok", "https://example.com/h", {"fields": [huge]}),
+            (123, "https://example.com/h", {}),
+            ("ok", "https://example.com/h", {"events": "row.created"}),
+            ("ok", "http://example.com/h", {}),
+        ]
+        name, url, kw = _pick(data, bad, 0)
+        try:
+            service.create_endpoint(name, url, **kw)
+        except WebhookError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd webhook create accepted")
+        return "webhook-create-ok"
+    finally:
+        service.close()
+
+
+def _target_job_enqueue_shapes(data: bytes) -> str:
+    from gharbase.jobs import JobError, PersistentJobQueue
+    queue = PersistentJobQueue(":memory:")
+    try:
+        queue.register("fuzz_noop", lambda payload: None)
+        if not queue.enqueue("fuzz_noop", {"a": 1}):
+            raise Crash("legit job enqueue broken")
+        huge = "y" * 50000
+        bad = [
+            (huge, {}),
+            ("nope" + huge, {}),
+            ("fuzz_noop", {"a": huge * 2}),
+            ("fuzz_noop", {f"k{i}": i for i in range(10000)}),
+            ("fuzz_noop", {"a": eval("[" * 200 + "]" * 200)}),
+            (123, {}),
+            ("fuzz_noop", [1, 2]),
+            ("fuzz_noop", {"admin_password": "x"}),
+        ]
+        name, payload = _pick(data, bad, 0)
+        try:
+            queue.enqueue(name, payload)
+        except JobError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd job enqueue accepted")
+        return "job-enqueue-ok"
+    finally:
+        queue.close()
+
+
+def _target_permission_rule_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    try:
+        api.create_table("notes", [{"name": "title", "type": "text"}],
+                         admin)
+        api.set_permissions("notes", admin, read_rule="member")
+        huge = "x" * 50000
+        bad = [
+            {"read_rule": huge},
+            {"write_rule": huge},
+            {"read_rule": 123},
+            {"owner_only": "yes"},
+            {"read_rule": "everyone"},
+            {"write_rule": ["member"]},
+        ]
+        kw = _pick(data, bad, 0)
+        try:
+            api.set_permissions("notes", admin, **kw)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd permission rule accepted")
+        return "permission-rule-ok"
+    finally:
+        api.close()
+
+
+def _target_csv_mapping_shapes(data: bytes) -> str:
+    from gharbase.csv_import import CsvImportError, preview_csv
+    cols = [{"name": "title", "type": "text", "writable": True},
+            {"name": "qty", "type": "int", "writable": True}]
+    raw = b"title,qty\nkitab,2\n"
+    preview_csv(raw, cols, mapping={"title": "title", "qty": "qty"})
+    huge = "x" * 50000
+    bad = [
+        {huge: "title"},
+        {"title": huge},
+        {f"k{i}": "title" for i in range(10000)},
+        ["title"],
+        {1: "title"},
+        {"title": 123},
+    ]
+    mapping = _pick(data, bad, 0)
+    try:
+        preview_csv(raw, cols, mapping=mapping)
+    except CsvImportError as exc:
+        _bounded_error(exc)
+    else:
+        raise Crash("absurd CSV mapping accepted")
+    return "csv-mapping-ok"
+
+
+def _target_filter_list_shapes(data: bytes) -> str:
+    from gharbase.table_api import Actor, TableAPI, ValidationError
+    api = TableAPI(":memory:")
+    admin = Actor(1, "admin")
+    member = Actor(7, "member")
+    try:
+        api.create_table("notes", [
+            {"name": "title", "type": "text", "searchable": True},
+            {"name": "qty", "type": "int"}], admin)
+        api.set_permissions("notes", admin, read_rule="member",
+                            write_rule="member", owner_only=True)
+        api.insert("notes", {"title": "kitab", "qty": 1}, member)
+        rows = api.list_rows(
+            "notes", member,
+            filters=[["title", "contains", "kit"]])["rows"]
+        if len(rows) != 1:
+            raise Crash("legit filter broken")
+        huge = "x" * 50000
+        bad = [
+            [[huge, "eq", 1]],
+            [["title", huge, 1]],
+            [["title", "contains", huge]],
+            [["qty", "in", list(range(100000))]],
+            [["title", "in", [huge] * 100]],
+            [["title"]],
+            [["title", "eq", 1, "extra"]],
+            ["title"],
+            [["qty", "eq", 10 ** 5000]],
+            [["title", "search_hi", huge]],
+        ]
+        filters = _pick(data, bad, 0)
+        try:
+            api.list_rows("notes", member, filters=filters)
+        except ValidationError as exc:
+            _bounded_error(exc)
+        else:
+            raise Crash("absurd filter list accepted")
+        return "filter-list-ok"
+    finally:
+        api.close()
+
+
 def _build_targets(names):
     """Return {name: (callable, expected_exceptions, closer)}."""
     targets = {}
@@ -9863,6 +10068,22 @@ def _build_targets(names):
         http_path_target = _HttpPathTarget()
         closers.append(http_path_target.close)
         targets["http_path_query_shapes"] = (http_path_target, ())
+
+    if "backup_manifest_echo_bound" in names:
+        targets["backup_manifest_echo_bound"] = (
+            _target_backup_manifest_echo_bound, ())
+    if "webhook_create_shapes" in names:
+        targets["webhook_create_shapes"] = (
+            _target_webhook_create_shapes, ())
+    if "job_enqueue_shapes" in names:
+        targets["job_enqueue_shapes"] = (_target_job_enqueue_shapes, ())
+    if "permission_rule_shapes" in names:
+        targets["permission_rule_shapes"] = (
+            _target_permission_rule_shapes, ())
+    if "csv_mapping_shapes" in names:
+        targets["csv_mapping_shapes"] = (_target_csv_mapping_shapes, ())
+    if "filter_list_shapes" in names:
+        targets["filter_list_shapes"] = (_target_filter_list_shapes, ())
     return targets, closers
 
 

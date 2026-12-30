@@ -376,9 +376,16 @@ class M2LibraryTest(Audit18AuthBase):
                 keep_session_token=token)
         status = a.mfa_status(user["id"])
         self.assertFalse(status["enabled"])
-        self.assertTrue(status["pending"])
-        # Legit confirm with a live session delivers the codes.
+        # Audit21 auth L2 (Task 519): logout-all also deletes a
+        # pending enrolment, so it cannot confirm after a fresh
+        # login; the user re-enrols below.
+        self.assertFalse(status["pending"])
+        # Legit re-enrol + confirm with a live session delivers
+        # the codes.
         token = a.create_session(user["id"])
+        enrolment = a.begin_mfa_enrolment(
+            user["id"], MEMBER_PW, keep_session_token=token)
+        secret = enrolment["secret"]
         code = totp_at(decode_secret_b32(secret), time.time())
         confirmed = a.confirm_mfa_enrolment(
             user["id"], code, password=MEMBER_PW,
@@ -460,7 +467,13 @@ class M2HttpTest(Audit18AuthBase):
         s, _, p, _ = victim.request("GET", "/api/v1/auth/mfa/status")
         self.assertEqual(s, 200, p)
         self.assertFalse(p["data"]["enabled"])
-        self.assertTrue(p["data"]["pending"])
+        # Audit21 auth L2 (Task 519): the pending enrolment died
+        # with logout-all; re-enrol, then confirm.
+        self.assertFalse(p["data"]["pending"])
+        s, _, p, _ = victim.request(
+            "POST", "/api/v1/auth/mfa/enrol", {"password": ADMIN_PW})
+        self.assertEqual(s, 200, p)
+        secret = p["data"]["secret"]
         # Legit confirm still delivers exactly one code set.
         code = totp_at(decode_secret_b32(secret), time.time())
         s, _, p, _ = victim.request(

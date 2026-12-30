@@ -494,7 +494,45 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
      re.compile(r"(?i)\b(?:X-Amz-Signature|X-Goog-Signature)=[0-9a-f]{32,}\b|\bX-Amz-Security-Token=[A-Za-z0-9%+/=_\-]{40,}")),
     ("azure-sas-signature",
      re.compile(r"[?&]sig=(?:[A-Za-z0-9+/]|%[0-9A-Fa-f]{2}){24,}(?:%3[dD]|=)?")),
+    # Audit21 platform L2: next provider shapes that passed
+    # bare (Cerebras, Tavily, Firecrawl, LangSmith, Voyage,
+    # Jina, Apify, Pinecone, Sentry, PostHog, CFPAT,
+    # PlanetScale, Render, Neon). Lengths are realistic token
+    # bodies with slack below, so short lookalike identifiers
+    # (csk-123, fc-2024, pa-12345678) stay clean; npg_ bodies
+    # are short by design, hence the lower floor. Mirrored in
+    # board.py at the same index, prefilters inserted at the
+    # same position (board email/digit indexes moved +14).
+    ("cerebras-key",
+     re.compile(r"\bcsk-[A-Za-z0-9]{32,}\b")),
+    ("tavily-key",
+     re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9]{24,}\b")),
+    ("firecrawl-key",
+     re.compile(r"\bfc-[A-Za-z0-9]{24,}\b")),
+    ("langsmith-token",
+     re.compile(r"\blsv2_pt_[A-Za-z0-9_\-]{32,}\b")),
+    ("voyage-key",
+     re.compile(r"\bpa-[A-Za-z0-9]{24,}\b")),
+    ("jina-key",
+     re.compile(r"\bjina_[A-Za-z0-9_\-]{32,}\b")),
+    ("apify-token",
+     re.compile(r"\bapify_api_[A-Za-z0-9]{24,}\b")),
+    ("pinecone-key",
+     re.compile(r"\bpcsk_[A-Za-z0-9_\-]{24,}\b")),
+    ("sentry-token",
+     re.compile(r"\bsntrys_[A-Za-z0-9_\-]{32,}\b")),
+    ("posthog-key",
+     re.compile(r"\bphx_[A-Za-z0-9_\-]{32,}\b")),
+    ("cfpat-token",
+     re.compile(r"\bCFPAT-[A-Za-z0-9_\-]{24,}\b")),
+    ("planetscale-token",
+     re.compile(r"\bpscale_tkn_[A-Za-z0-9_\-]{24,}\b")),
+    ("render-token",
+     re.compile(r"\brnd_[A-Za-z0-9]{24,}\b")),
+    ("neon-token",
+     re.compile(r"\bnpg_[A-Za-z0-9]{12,}\b")),
 ]
+
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")

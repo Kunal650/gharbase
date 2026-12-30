@@ -78,7 +78,8 @@ canonical v68, Task 487 —
 Mediums fixed in canonical v70, Task 495; Lows fixed in
 canonical v71, Task 499 — `docs/audits/AUDIT20.md`), and Wave 77
 Task 511 Audit21 (21 findings: 0 Critical, 0 High, 5 Medium,
-16 Low; Mediums fixed in canonical v75, Task 515; Lows open —
+16 Low; Mediums fixed in canonical v75, Task 515; Lows fixed in
+canonical v76, Task 519 —
 `docs/audits/AUDIT21.md`).
 None is an external
 audit, and no real

@@ -77,8 +77,11 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
         # long-digit extras; prefilters stay parallel (Task 427).
         # Audit19 platform L1 (Task 487) inserted 9 shapes at
         # the mirror position: 52 -> 61, email 52 -> 61.
+        # Audit21 platform L2 (Task 519) inserted 14 more:
+        # 61 -> 75, email 61 -> 75, and the board email extra
+        # widened to IDN forms (no longer scanner's pattern).
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:61]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:75]],
             [rx.pattern for _name, rx in scanner._PATTERNS])
         self.assertEqual(len(board_mod._SECRET_SHAPES),
                          len(board_mod._SHAPE_PREFILTERS))
@@ -86,8 +89,8 @@ class L1BoardFixtureExemptionTest(unittest.TestCase):
         self.assertEqual(
             board_mod._SECRET_SHAPES[40].pattern, mobile.pattern)
         self.assertEqual(
-            board_mod._SECRET_SHAPES[61].pattern,
-            scanner._EMAIL_RE.pattern)
+            board_mod._SECRET_SHAPES[75].pattern,
+            board_mod._BOARD_IDN_EMAIL_RE)
 
 
 class L2DoubleBase64Test(unittest.TestCase):

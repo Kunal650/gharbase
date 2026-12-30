@@ -125,6 +125,64 @@ DEFAULT_SECRET_EXCLUDES = (
     # are secrets too: excluded by default at any depth, like
     # config.json; include_secrets=True is the explicit opt-in.
     "*.pem", "*.key", "*.p12", "*.pfx",
+    # Audit21 platform L1: editor-backup copies of secret files
+    # (config.json.bak / config.json~, key.pem.bak) and generic
+    # secret files shipped in a plain backup. Every shape below
+    # is excluded at ANY depth, mirroring is_secret_restore_path
+    # (which strips .bak/~/.orig/.save editor suffixes before
+    # judging the core name, so restore catches the same set).
+    # Legit neighbours stay: myconfig.json, config.example.json,
+    # id_rsa.pub, notes.txt.bak, .aws/config.
+    "*.pem.bak", "*.pem~", "*.pem.orig", "*.pem.save",
+    "*.key.bak", "*.key~", "*.key.orig", "*.key.save",
+    "*.p12.bak", "*.p12~", "*.pfx.bak", "*.pfx~",
+    "*.jks", "*.jks.bak", "*.jks~",
+    "*.keystore", "*.keystore.bak", "*.keystore~",
+    "*.ppk", "*.ppk.bak", "*.ppk~",
+    ".env*", "*/.env*",
+    ".ssh", ".ssh/*", "*/.ssh", "*/.ssh/*",
+    ".aws/credentials", "*/.aws/credentials",
+    ".aws/credentials.bak", "*/.aws/credentials.bak",
+    ".aws/credentials~", "*/.aws/credentials~",
+    ".aws/credentials.json", "*/.aws/credentials.json",
+    "firebase-adminsdk-*.json", "*/firebase-adminsdk-*.json",
+    "firebase-adminsdk-*.json.bak",
+    "*/firebase-adminsdk-*.json.bak",
+    "firebase-adminsdk-*.json~", "*/firebase-adminsdk-*.json~",
+    # Exact secret basenames, root and any depth, each with its
+    # editor-backup spellings.
+    "config.json.bak", "*/config.json.bak",
+    "config.json~", "*/config.json~",
+    "config.json.orig", "*/config.json.orig",
+    "config.json.save", "*/config.json.save",
+    ".config.json", "*/.config.json",
+    ".config.json.bak", "*/.config.json.bak",
+    ".config.json~", "*/.config.json~",
+    "id_rsa", "*/id_rsa", "id_rsa.bak", "*/id_rsa.bak",
+    "id_rsa~", "*/id_rsa~",
+    "id_ed25519", "*/id_ed25519",
+    "id_ed25519.bak", "*/id_ed25519.bak",
+    "id_ed25519~", "*/id_ed25519~",
+    "id_ecdsa", "*/id_ecdsa", "id_ecdsa.bak", "*/id_ecdsa.bak",
+    "id_ecdsa~", "*/id_ecdsa~",
+    "id_dsa", "*/id_dsa", "id_dsa.bak", "*/id_dsa.bak",
+    "id_dsa~", "*/id_dsa~",
+    ".netrc", "*/.netrc", ".netrc.bak", "*/.netrc.bak",
+    ".netrc~", "*/.netrc~",
+    ".npmrc", "*/.npmrc", ".npmrc.bak", "*/.npmrc.bak",
+    ".npmrc~", "*/.npmrc~",
+    "credentials.json", "*/credentials.json",
+    "credentials.json.bak", "*/credentials.json.bak",
+    "credentials.json~", "*/credentials.json~",
+    "service-account.json", "*/service-account.json",
+    "service-account.json.bak", "*/service-account.json.bak",
+    "service-account.json~", "*/service-account.json~",
+    "service_account.json", "*/service_account.json",
+    "service_account.json.bak", "*/service_account.json.bak",
+    "service_account.json~", "*/service_account.json~",
+    "private.der", "*/private.der",
+    "private.der.bak", "*/private.der.bak",
+    "private.der~", "*/private.der~",
     "storage/tmp", "storage/tmp/*",
     "*/storage/tmp", "*/storage/tmp/*",
     "storage/extracts", "storage/extracts/*",
@@ -281,12 +339,39 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # Audit20 platform L2: TLS/private-key files likewise, and
     # the backups / storage-tmp / storage-extracts trees at any
     # depth, matching the create-side excludes.
+    # Audit21 platform L1: editor-backup copies and generic
+    # secret files likewise. Editor suffixes (.bak, ~, .orig,
+    # .save, repeated) strip before judging, so
+    # config.json.bak / key.pem~ / .env.bak classify by their
+    # core name -- while notes.txt.bak and id_rsa.pub (a public
+    # key) stay ordinary files.
     name = restore_rel.rsplit("/", 1)[-1]
-    if name in ("config.json", "config.json.tmp") \
-            or name.endswith((".pem", ".key", ".p12", ".pfx")):
+    core = name
+    while True:
+        for suffix in (".bak", ".orig", ".save", "~"):
+            if core.endswith(suffix) and len(core) > len(suffix):
+                core = core[:-len(suffix)]
+                break
+        else:
+            break
+    if core in ("config.json", "config.json.tmp", ".config.json",
+                "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+                ".netrc", ".npmrc", "credentials.json",
+                "service-account.json", "service_account.json",
+                "private.der") \
+            or core.startswith(".env") \
+            or core.endswith((".pem", ".key", ".p12", ".pfx",
+                              ".jks", ".keystore", ".ppk")) \
+            or (core.startswith("firebase-adminsdk-")
+                and core.endswith(".json")):
         return True
     parts = restore_rel.split("/")
-    if "backups" in parts:
+    if ".ssh" in parts or "backups" in parts:
+        return True
+    # .aws/credentials at any depth (the .aws tree itself and
+    # .aws/config are ordinary; only the credential file is).
+    if len(parts) >= 2 and parts[-2] == ".aws" \
+            and core in ("credentials", "credentials.json"):
         return True
     return any(parts[i:i + 2] in (["storage", "tmp"],
                                    ["storage", "extracts"])
@@ -317,6 +402,22 @@ def _fsync_dir(path: Path) -> None:
     finally:
         os.close(fd)
 
+
+def _short_repr(value, limit: int = 80) -> str:
+    """Bounded ascii repr for error echoes (fuzz round 36).
+
+    Crafted archive/manifest shapes (admin restore upload) echoed
+    whole into refusal messages: a 50k manifest entry or duplicate
+    key made a 50k error. Short values keep their exact repr;
+    longer ones are truncated, never the whole input.
+    """
+    try:
+        text = ascii(value)
+    except Exception:
+        text = "<unrepr-able>"
+    if len(text) > limit:
+        return text[:limit - 3] + "..."
+    return text
 
 class TamperedBackupError(BackupError):
     """Archive contents do not match the manifest (hash/size/count/rows)."""
@@ -382,7 +483,7 @@ def _check_safe_relpath(path: str, what: str = "path") -> str:
         if ":" in part:
             raise UnsafePathError(
                 f"{what} contains a colon (Windows ADS/drive alias): "
-                f"{path!r}")
+                f"{_short_repr(path)}")
         if part != part.rstrip(". "):
             raise UnsafePathError(
                 f"{what} has a trailing dot/space segment "
@@ -668,7 +769,7 @@ def _assert_no_live_rows(conn: sqlite3.Connection, actual: str,
     ).fetchone()[0]
     if live:
         raise BackupError(
-            f"credential table {actual!r} still has {live} live "
+            f"credential table {_short_repr(actual)} still has {live} live "
             "row(s) after scrub/revocation, refusing")
 
 
@@ -806,7 +907,7 @@ def _check_restored_database(db_file: Path,
         result = conn.execute("PRAGMA integrity_check").fetchone()
         if not result or result[0] != "ok":
             raise TamperedBackupError(
-                f"{label} failed integrity_check: {result!r}"
+                f"{label} failed integrity_check: {_short_repr(result)}"
             )
         counts = _table_row_counts(conn)
     except sqlite3.DatabaseError as exc:
@@ -816,7 +917,7 @@ def _check_restored_database(db_file: Path,
     if expected_counts is not None and counts != expected_counts:
         raise TamperedBackupError(
             f"database row counts do not match manifest: "
-            f"manifest={expected_counts!r} restored={counts!r}"
+            f"manifest={_short_repr(expected_counts)} restored={_short_repr(counts)}"
         )
     return counts
 
@@ -907,7 +1008,7 @@ def _check_canonical_aux_triggers(db_file: Path, canonical: str,
     if unexpected:
         raise TamperedBackupError(
             f"{label} restores to canonical {canonical} but "
-            f"carries unexpected trigger(s) {unexpected!r} on "
+            f"carries unexpected trigger(s) {_short_repr(unexpected)} on "
             "its live tables; refusing")
 
 
@@ -1171,14 +1272,28 @@ def create_backup(
             excluded_inodes.add((st.st_dev, st.st_ino))
         except OSError:
             continue
+    # Audit21 platform L1: create-side parity with the restore
+    # classifier, so editor-suffix spellings the fnmatch list
+    # does not enumerate (id_rsa.orig, config.json.bak~) are
+    # excluded too -- and their hardlink aliases with them.
+    def _is_excluded(rel: str) -> bool:
+        # Merge v76 fix: a non-UTF-8 name is not a silent secret
+        # exclusion -- the walk below records it in
+        # skipped_unsafe_paths (Audit13 platform L2).
+        if not _is_utf8_encodable(rel):
+            return False
+        if not include_secrets and is_secret_restore_path(rel):
+            return True
+        return any(fnmatch.fnmatchcase(fold_restore_path(rel),
+                                       fold_restore_path(pat))
+                   for pat in exclude)
+
     # Pre-pass: an alias may sort before the excluded name.
     for _root, _dirs, _files in os.walk(data_dir):
         for _name in _files:
             _full = Path(_root) / _name
             _rel = _full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatchcase(fold_restore_path(_rel),
-                                       fold_restore_path(pat))
-                   for pat in exclude):
+            if _is_excluded(_rel):
                 try:
                     _st = os.stat(_full)
                     excluded_inodes.add((_st.st_dev, _st.st_ino))
@@ -1207,9 +1322,7 @@ def create_backup(
                     "refusing to back up symlink directory: "
                     f"{_recordable_path(str(full))}")
             rel = full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatchcase(fold_restore_path(rel),
-                               fold_restore_path(pat))
-                   for pat in exclude):
+            if _is_excluded(rel):
                 dirnames.remove(dirname)
                 continue
             if not _is_utf8_encodable(rel):
@@ -1232,9 +1345,7 @@ def create_backup(
         for filename in sorted(filenames):
             full = root_path / filename
             rel = full.relative_to(data_dir).as_posix()
-            if any(fnmatch.fnmatchcase(fold_restore_path(rel),
-                               fold_restore_path(pat))
-                   for pat in exclude):
+            if _is_excluded(rel):
                 continue
             # Audit5 M8: lstat, never open, non-regular files. A FIFO
             # (or device/socket) opened for hashing blocks forever,
@@ -1548,7 +1659,7 @@ def _load_manifest(zf: zipfile.ZipFile) -> dict:
         obj = {}
         for key, value in pairs:
             if key in obj:
-                raise ValueError(f"duplicate manifest key {key!r}")
+                raise ValueError(f"duplicate manifest key {_short_repr(key)}")
             obj[key] = value
         return obj
     try:
@@ -1597,13 +1708,13 @@ def _validate_backup_caps(max_entries, max_total_bytes) -> None:
             or not 1 <= max_entries <= _MAX_ENTRY_CAP:
         raise BackupError(
             f"max_entries must be an int in 1..{_MAX_ENTRY_CAP}, "
-            f"got {max_entries!r}"[:160])
+            f"got {_short_repr(max_entries)}"[:160])
     if isinstance(max_total_bytes, bool) \
             or not isinstance(max_total_bytes, int) \
             or max_total_bytes < 0:
         raise BackupError(
             f"max_total_bytes must be a non-negative int, "
-            f"got {max_total_bytes!r}"[:160])
+            f"got {_short_repr(max_total_bytes)}"[:160])
 
 
 @contextmanager
@@ -1707,27 +1818,27 @@ def verify_backup(
                     raise UnsafePathError(
                         f"archive directory entry is not a plain "
                         f"directory (symlink or special file): "
-                        f"{name!r}")
+                        f"{_short_repr(name)}")
                 if info.file_size != 0:
                     raise TamperedBackupError(
                         f"archive directory entry carries data: "
-                        f"{name!r}")
+                        f"{_short_repr(name)}")
                 if fold_restore_path(entry) in seen_folded:
                     raise TamperedBackupError(
                         "archive entries collide case-insensitively: "
-                        f"{name!r}")
+                        f"{_short_repr(name)}")
                 seen_folded.add(fold_restore_path(entry))
                 directory_entries.append(entry)
                 continue
             _check_safe_relpath(name, "archive entry")
             if _is_symlink_entry(info):
-                raise UnsafePathError(f"archive entry is a symlink: {name!r}")
+                raise UnsafePathError(f"archive entry is a symlink: {_short_repr(name)}")
             if name in seen:
-                raise TamperedBackupError(f"duplicate archive entry: {name!r}")
+                raise TamperedBackupError(f"duplicate archive entry: {_short_repr(name)}")
             if fold_restore_path(name) in seen_folded:
                 raise TamperedBackupError(
                     "archive entries collide case-insensitively: "
-                    f"{name!r}")
+                    f"{_short_repr(name)}")
             seen.add(name)
             seen_folded.add(fold_restore_path(name))
 
@@ -1768,7 +1879,7 @@ def verify_backup(
             if entry not in allowed_directories:
                 raise TamperedBackupError(
                     f"archive directory entry not listed in "
-                    f"manifest directories: {entry!r}")
+                    f"manifest directories: {_short_repr(entry)}")
         skipped = manifest.get("skipped_non_regular", [])
         if not isinstance(skipped, list):
             raise TamperedBackupError(
@@ -1784,7 +1895,7 @@ def verify_backup(
                     or any(not isinstance(v, str) or len(v) > 4096
                            for v in _vals):
                 raise TamperedBackupError(
-                    f"manifest {_key!r} is not a bounded list of strings")
+                    f"manifest {_short_repr(_key)} is not a bounded list of strings")
 
         expected: dict[str, dict] = {}
         restore_paths: set[str] = set()
@@ -1792,7 +1903,7 @@ def verify_backup(
         folded_arcnames: set[str] = set()
         for entry in files:
             if not isinstance(entry, dict):
-                raise TamperedBackupError(f"manifest file entry is not an object: {entry!r}")
+                raise TamperedBackupError(f"manifest file entry is not an object: {_short_repr(entry)}")
             arcname = _check_safe_relpath(entry.get("path"), "manifest file path")
             restore_rel = _check_safe_relpath(
                 entry.get("restore_path"), "manifest restore path"
@@ -1800,36 +1911,36 @@ def verify_backup(
             if arcname == MANIFEST_NAME:
                 raise TamperedBackupError("manifest lists itself as a payload file")
             if arcname in expected:
-                raise TamperedBackupError(f"manifest lists {arcname!r} twice")
+                raise TamperedBackupError(f"manifest lists {_short_repr(arcname)} twice")
             if restore_rel in restore_paths:
                 raise TamperedBackupError(
-                    f"manifest restore path used twice: {restore_rel!r}"
+                    f"manifest restore path used twice: {_short_repr(restore_rel)}"
                 )
             # Audit8 M2: File.txt + file.txt (or NFC + NFD) are one
             # file on Windows/macOS -- refuse, never overwrite.
             if fold_restore_path(restore_rel) in folded_restore_paths:
                 raise TamperedBackupError(
                     "manifest restore paths collide "
-                    f"case-insensitively: {restore_rel!r}")
+                    f"case-insensitively: {_short_repr(restore_rel)}")
             if fold_restore_path(arcname) in folded_arcnames:
                 raise TamperedBackupError(
                     "manifest archive paths collide "
-                    f"case-insensitively: {arcname!r}")
+                    f"case-insensitively: {_short_repr(arcname)}")
             folded_restore_paths.add(fold_restore_path(restore_rel))
             folded_arcnames.add(fold_restore_path(arcname))
             if entry.get("kind") not in ("file", "database"):
-                raise TamperedBackupError(f"bad kind in manifest for {arcname!r}")
+                raise TamperedBackupError(f"bad kind in manifest for {_short_repr(arcname)}")
             if isinstance(entry.get("size"), bool) \
                     or not isinstance(entry.get("size"), int) \
                     or entry["size"] < 0:
-                raise TamperedBackupError(f"bad size in manifest for {arcname!r}")
+                raise TamperedBackupError(f"bad size in manifest for {_short_repr(arcname)}")
             sha = entry.get("sha256")
             if (
                 not isinstance(sha, str)
                 or len(sha) != 64
                 or any(c not in "0123456789abcdef" for c in sha)
             ):
-                raise TamperedBackupError(f"bad sha256 in manifest for {arcname!r}")
+                raise TamperedBackupError(f"bad sha256 in manifest for {_short_repr(arcname)}")
             expected[arcname] = entry
             restore_paths.add(restore_rel)
 
@@ -1857,21 +1968,21 @@ def verify_backup(
                     break
                 if node.get(None):
                     raise TamperedBackupError(
-                        f"manifest directory {directory!r} collides "
+                        f"manifest directory {_short_repr(directory)} collides "
                         "with a file restore path")
         # Audit6 L9: bool is an int subclass -- True must not pass
         # as file_count/total_bytes/size/row_counts.
         if isinstance(manifest.get("file_count"), bool) \
                 or manifest.get("file_count") != len(files):
             raise TamperedBackupError(
-                f"manifest file_count {manifest.get('file_count')!r} "
+                f"manifest file_count {_short_repr(manifest.get('file_count'))} "
                 f"does not match {len(files)} listed files"
             )
         total_bytes = sum(e["size"] for e in files)
         if isinstance(manifest.get("total_bytes"), bool) \
                 or manifest.get("total_bytes") != total_bytes:
             raise TamperedBackupError(
-                f"manifest total_bytes {manifest.get('total_bytes')!r} "
+                f"manifest total_bytes {_short_repr(manifest.get('total_bytes'))} "
                 f"does not match {total_bytes} from listed files"
             )
         if total_bytes > max_total_bytes:
@@ -1886,7 +1997,7 @@ def verify_backup(
             extra = sorted(actual - set(expected))
             raise TamperedBackupError(
                 f"archive contents do not match manifest; "
-                f"missing={missing!r} unlisted={extra!r}"
+                f"missing={_short_repr(missing)} unlisted={_short_repr(extra)}"
             )
 
         database = manifest.get("database")
@@ -1910,23 +2021,23 @@ def verify_backup(
             db_entry = expected[db_arc]
             if db_entry.get("restore_path") != db_restore:
                 raise TamperedBackupError(
-                    f"manifest database restore_path {db_restore!r} "
+                    f"manifest database restore_path {_short_repr(db_restore)} "
                     f"does not match file entry restore_path "
-                    f"{db_entry.get('restore_path')!r} for {db_arc!r}")
+                    f"{_short_repr(db_entry.get('restore_path'))} for {_short_repr(db_arc)}")
             if is_runtime_restore_path(db_restore) or \
                     is_secret_restore_path(db_restore):
                 raise TamperedBackupError(
-                    f"manifest database restore_path {db_restore!r} "
+                    f"manifest database restore_path {_short_repr(db_restore)} "
                     "is a runtime/secret path; refusing")
             if db_entry.get("kind") != "database":
                 raise TamperedBackupError(
-                    f"manifest database entry {db_arc!r} has kind "
-                    f"{db_entry.get('kind')!r}, not 'database'")
+                    f"manifest database entry {_short_repr(db_arc)} has kind "
+                    f"{_short_repr(db_entry.get('kind'))}, not 'database'")
             stray = [arc for arc, e in expected.items()
                      if e.get("kind") == "database" and arc != db_arc]
             if stray:
                 raise TamperedBackupError(
-                    f"manifest lists extra database entries: {stray!r}")
+                    f"manifest lists extra database entries: {_short_repr(stray)}")
             row_counts = database.get("row_counts")
             if not isinstance(row_counts, dict) or not all(
                 isinstance(v, int) and not isinstance(v, bool)
@@ -1967,8 +2078,8 @@ def verify_backup(
             if arcname != database_arc and fold_restore_path(
                     entry["restore_path"]) == "gharbase.db":
                 raise TamperedBackupError(
-                    f"manifest entry {arcname!r} restores to "
-                    f"{entry['restore_path']!r}, the canonical "
+                    f"manifest entry {_short_repr(arcname)} restores to "
+                    f"{_short_repr(entry['restore_path'])}, the canonical "
                     "database path, but is not the manifest "
                     "database entry; refusing (restore revocation "
                     "would not reach it)")
@@ -1995,7 +2106,7 @@ def verify_backup(
             if not isinstance(aux, dict):
                 raise TamperedBackupError(
                     "manifest auxiliary database entry is not an "
-                    f"object: {aux!r}")
+                    f"object: {_short_repr(aux)}")
             aux_arc = _check_safe_relpath(
                 aux.get("arcname"), "auxiliary database arcname")
             aux_restore = _check_safe_relpath(
@@ -2004,7 +2115,7 @@ def verify_backup(
             if aux_arc in db_checks or aux_arc not in expected:
                 raise TamperedBackupError(
                     "manifest auxiliary database arcname is not a "
-                    f"distinct listed file: {aux_arc!r}")
+                    f"distinct listed file: {_short_repr(aux_arc)}")
             aux_entry = expected[aux_arc]
             if aux_entry.get("restore_path") != aux_restore \
                     or aux_entry.get("kind") != "file" \
@@ -2012,22 +2123,22 @@ def verify_backup(
                     or is_secret_restore_path(aux_restore):
                 raise TamperedBackupError(
                     "manifest auxiliary database entry does not "
-                    f"match its file entry: {aux_arc!r}")
+                    f"match its file entry: {_short_repr(aux_arc)}")
             aux_counts = aux.get("row_counts")
             if not isinstance(aux_counts, dict) or not all(
                     isinstance(v, int) and not isinstance(v, bool)
                     and v >= 0 for v in aux_counts.values()):
                 raise TamperedBackupError(
                     "manifest auxiliary database row_counts are "
-                    f"invalid: {aux_arc!r}")
+                    f"invalid: {_short_repr(aux_arc)}")
             if isinstance(aux.get("total_rows"), bool) \
                     or aux.get("total_rows") != sum(
                         aux_counts.values()):
                 raise TamperedBackupError(
                     "manifest auxiliary database total_rows does "
-                    f"not match row_counts: {aux_arc!r}")
+                    f"not match row_counts: {_short_repr(aux_arc)}")
             db_checks[aux_arc] = (
-                aux_counts, f"auxiliary database {aux_restore!r}",
+                aux_counts, f"auxiliary database {_short_repr(aux_restore)}",
                 True)
         # Audit18 platform L1: an UNLISTED payload entry gets the
         # integrity check whenever its bytes carry a SQLite
@@ -2043,7 +2154,7 @@ def verify_backup(
                     and not is_secret_restore_path(
                         entry["restore_path"]):
                 sniff_checks[arcname] = (
-                    f"auxiliary database {entry['restore_path']!r}")
+                    f"auxiliary database {_short_repr(entry['restore_path'])}")
 
         actual_total = 0
         # Audit14 platform M2: DB payloads are teed to a temp file
@@ -2089,7 +2200,7 @@ def verify_backup(
                                 actual_total += len(chunk)
                                 if size > entry["size"]:
                                     raise TamperedBackupError(
-                                        f"{arcname!r} decompresses past "
+                                        f"{_short_repr(arcname)} decompresses past "
                                         f"its claimed {entry['size']} "
                                         "bytes (zip bomb / tampered)")
                                 if actual_total > max_total_bytes:
@@ -2105,7 +2216,7 @@ def verify_backup(
                     except _ZIP_READ_ERRORS as exc:
                         # Audit5 L9: Bad CRC-32 etc. land here, at EOF.
                         raise TamperedBackupError(
-                            f"{arcname!r} cannot be read from archive "
+                            f"{_short_repr(arcname)} cannot be read from archive "
                             f"(corrupt/tampered): {exc}") from exc
                 finally:
                     if tee is not None:
@@ -2113,7 +2224,7 @@ def verify_backup(
                 sha256 = digest.hexdigest()
                 if size != entry["size"] or sha256 != entry["sha256"]:
                     raise TamperedBackupError(
-                        f"hash/size mismatch for {arcname!r}: manifest "
+                        f"hash/size mismatch for {_short_repr(arcname)}: manifest "
                         f"says size={entry['size']} "
                         f"sha256={entry['sha256']}, archive has "
                         f"size={size} sha256={sha256}")
@@ -2222,7 +2333,7 @@ def restore_backup(
                 # Defence in depth: resolved target must stay in staging.
                 if not target.resolve().is_relative_to(staging.resolve()):
                     raise UnsafePathError(
-                        f"restore path escapes destination: {entry['restore_path']!r}"
+                        f"restore path escapes destination: {_short_repr(entry['restore_path'])}"
                     )
                 target.parent.mkdir(parents=True, exist_ok=True)
                 # Audit M9: intermediate dirs not listed in the
@@ -2249,7 +2360,7 @@ def restore_backup(
                         if size > entry["size"] or \
                                 actual_total > max_total_bytes:
                             raise TamperedBackupError(
-                                f"{entry['path']!r} decompresses past its "
+                                f"{_short_repr(entry['path'])} decompresses past its "
                                 f"claimed size / the total cap (zip bomb); "
                                 f"restore aborted, staging removed")
                         digest.update(chunk)
@@ -2258,7 +2369,7 @@ def restore_backup(
                     os.fsync(out.fileno())  # Task 56: power-cut safe
                 if size != entry["size"] or digest.hexdigest() != entry["sha256"]:
                     raise TamperedBackupError(
-                        f"hash/size mismatch while restoring {entry['path']!r}"
+                        f"hash/size mismatch while restoring {_short_repr(entry['path'])}"
                     )
                 restored_bytes += size
 
@@ -2276,7 +2387,7 @@ def restore_backup(
         for aux in manifest.get("auxiliary_databases", []):
             _check_restored_database(
                 staging / aux["restore_path"], aux["row_counts"],
-                label=f"auxiliary database {aux['restore_path']!r}")
+                label=f"auxiliary database {_short_repr(aux['restore_path'])}")
             auxiliary_restored.append(aux["restore_path"])
         # Audit20 platform L3: canonical aux DBs that landed in
         # staging get definition validation on the landed
@@ -2293,7 +2404,7 @@ def restore_backup(
             _check_canonical_aux_triggers(
                 landed, canonical,
                 label=f"auxiliary database "
-                      f"{entry['restore_path']!r}")
+                      f"{_short_repr(entry['restore_path'])}")
             if canonical == "jobs.db":
                 canonical_aux_sanitized = \
                     _sanitize_restored_jobs_db(landed)

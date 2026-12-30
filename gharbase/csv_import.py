@@ -116,6 +116,13 @@ _DATE_FORMATS = (
     "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
     "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M", "%d-%m-%Y",
 )
+# Audit21 data-L1: exactly the table API's forbidden JSON control
+# set (table_api._JSON_FORBIDDEN_CONTROL_RE, Audit16 data-L11):
+# Cc controls other than tab/CR/LF/FF. Preview must refuse an
+# escaped control (``{"x":"\u0001"}``) in a key or value just as
+# table insert does, instead of blessing a row import then fails.
+_JSON_FORBIDDEN_CONTROL_RE = re.compile(
+    "[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
 # Leading junk a spreadsheet may skip before a formula (Audit3 L6):
 # all Unicode whitespace (incl. NBSP, form feed, vertical tab) plus
 # C0/C1-ish controls and BOM. Audit6 L9: zero-width and bidi-control
@@ -1022,7 +1029,12 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
                     f"{_shown(col_name)} (out of range).",
                     f"{_shown(raw)} column {_shown(col_name)} के लिए "
                     f"तारीख़ सीमा से बाहर है।") from None
-        return dt.isoformat(timespec="seconds")
+        # Audit21 data-L2: fractional seconds must survive
+        # coercion at the table API's microseconds precision
+        # instead of being silently truncated; a whole-second
+        # value keeps its established seconds shape.
+        return dt.isoformat(
+            timespec="microseconds" if dt.microsecond else "seconds")
     if col_type == "json":
         # Audit15 data-L5: duplicate object keys silently kept
         # the last value, so preview/import could bless a cell
@@ -1073,11 +1085,18 @@ def coerce_cell(col_type: str, raw: str, col_name: str) -> Any:
         # refuses them at insert, so preview must not bless them.
         # A valid surrogate PAIR parses to one character and stays
         # allowed.
+        # Audit21 data-L1: same walk also rejects the table API's
+        # forbidden Cc controls (all but tab/CR/LF/FF) in keys and
+        # values, so an escaped ``\u0001``/``\u007f`` is a preview
+        # row error, not a blessed row the import insert refuses.
+        # A literal backslash-u0001 six-character string is data
+        # and stays allowed, exactly as in table_api.
         stack = [(value, 0)]
         while stack:
             item, depth = stack.pop()
             if isinstance(item, str):
-                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in item):
+                if _JSON_FORBIDDEN_CONTROL_RE.search(item) or any(
+                        0xD800 <= ord(ch) <= 0xDFFF for ch in item):
                     raise _CellError(
                         f"{_shown(raw)} JSON has invalid characters "
                         f"for column {_shown(col_name)}.",

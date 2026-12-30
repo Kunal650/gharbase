@@ -430,9 +430,9 @@ class TestL10MultiInstanceThrottle(unittest.TestCase):
             for svc in (a, b):
                 original = svc._verify
 
-                def synced(password, stored, _orig=original):
+                def synced(password, stored, _orig=original, **kwargs):
                     barrier.wait(timeout=15)
-                    return _orig(password, stored)
+                    return _orig(password, stored, **kwargs)
 
                 svc._verify = synced
             outcomes = []

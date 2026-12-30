@@ -95,10 +95,10 @@ class L1ScannerBoardShapesTest(unittest.TestCase):
         self.assertEqual(len(board_mod._SECRET_SHAPES),
                          len(board_mod._SHAPE_PREFILTERS))
         self.assertEqual(board_mod._FIXTURE_PHONE_SHAPE_INDEXES,
-                         frozenset({39, 40, 62}))
-        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 61)
+                         frozenset({39, 40, 76}))
+        self.assertEqual(board_mod._EXAMPLE_EMAIL_SHAPE_INDEX, 75)
         self.assertEqual(
-            [s.pattern for s in board_mod._SECRET_SHAPES[:61]],
+            [s.pattern for s in board_mod._SECRET_SHAPES[:75]],
             [rx.pattern for _n, rx in scanner._PATTERNS])
 
 

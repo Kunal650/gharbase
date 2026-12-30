@@ -229,6 +229,32 @@ def _strict_loads(line: str):
 # (the old hand-copied subset accepted Stripe/Slack/UPI/connection-
 # string secrets into the public ledger); matched values are never
 # echoed in details. Keep in step with scanner._PATTERNS.
+# Audit21 platform L2: board-only email extra, widened to
+# IDN/EAI forms (unicode local part, domain labels and TLD).
+# Label chars are word chars (not underscore) plus combining
+# marks: Indic vowel signs/virama are Mc/Mn, not \w, so a
+# plain [^\W_] label breaks a Devanagari domain in two.
+# A dot plus a letters-only TLD is still required, so
+# @mentions and host-only handles stay clean. (Scanner email
+# shape unchanged; this extra sits outside the mirrored
+# slice, at _EXAMPLE_EMAIL_SHAPE_INDEX.)
+_BOARD_MARK_RANGES = (
+    "\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f"
+    "\u0900-\u097f\u0980-\u09ff\u0a00-\u0a7f\u0a80-\u0aff"
+    "\u0b00-\u0b7f\u0b80-\u0bff\u0c00-\u0c7f\u0c80-\u0cff"
+    "\u0d00-\u0d7f\u0e31-\u0e3a\u0e47-\u0e4e")
+_BOARD_LABEL_CHAR = r"(?:[^\W_]|[" + _BOARD_MARK_RANGES + "])"
+_BOARD_LABEL_MID = r"(?:[^\W_\-]|[" + _BOARD_MARK_RANGES + "])"
+_BOARD_IDN_EMAIL_RE = (
+    r"(?:[\w.%+\-]|[" + _BOARD_MARK_RANGES + r"]){1,64}@"
+    + _BOARD_LABEL_CHAR
+    + r"(?:" + _BOARD_LABEL_MID + r"{0,61}"
+    + _BOARD_LABEL_CHAR + r")?"
+    + r"(?:\." + _BOARD_LABEL_CHAR
+    + r"(?:" + _BOARD_LABEL_MID + r"{0,61}"
+    + _BOARD_LABEL_CHAR + r")?)*"
+    + r"\.[^\W\d_](?:[^\W\d_]|[" + _BOARD_MARK_RANGES
+    + r"]){1,23}\b")
 _SECRET_SHAPES = [
     # Audit13 L1: mirror scanner -- real PGP header ends
     # "PRIVATE KEY BLOCK"; PKCS#8 encrypted keys read
@@ -377,7 +403,25 @@ _SECRET_SHAPES = [
     re.compile(r"\bHRKU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"),
     re.compile(r"(?i)\b(?:X-Amz-Signature|X-Goog-Signature)=[0-9a-f]{32,}\b|\bX-Amz-Security-Token=[A-Za-z0-9%+/=_\-]{40,}"),
     re.compile(r"[?&]sig=(?:[A-Za-z0-9+/]|%[0-9A-Fa-f]{2}){24,}(?:%3[dD]|=)?"),
-    re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"),
+    # Audit21 platform L2: mirror scanner provider shapes at
+    # the same index (before the board-only email/digit
+    # extras; prefilters inserted at the same position below;
+    # identical patterns).
+    re.compile(r"\bcsk-[A-Za-z0-9]{32,}\b"),
+    re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\bfc-[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\blsv2_pt_[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bpa-[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\bjina_[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bapify_api_[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\bpcsk_[A-Za-z0-9_\-]{24,}\b"),
+    re.compile(r"\bsntrys_[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bphx_[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bCFPAT-[A-Za-z0-9_\-]{24,}\b"),
+    re.compile(r"\bpscale_tkn_[A-Za-z0-9_\-]{24,}\b"),
+    re.compile(r"\brnd_[A-Za-z0-9]{24,}\b"),
+    re.compile(r"\bnpg_[A-Za-z0-9]{12,}\b"),
+    re.compile(_BOARD_IDN_EMAIL_RE),
     re.compile(r"(?<!\d)\d{11,}(?!\d)"),
 ]
 # Demo fixture phones the tooling allowlists exactly (templates seed).
@@ -393,8 +437,8 @@ _FIXTURE_PHONES = {"9000000001", "9000000002", "9000000011", "9000000012",
 # credential or connection string built around a fixture phone
 # entered the public ledger. If shapes are inserted above, these
 # positions move with them (pinned by the Task 463 tests).
-_FIXTURE_PHONE_SHAPE_INDEXES = frozenset({39, 40, 62})
-_EXAMPLE_EMAIL_SHAPE_INDEX = 61
+_FIXTURE_PHONE_SHAPE_INDEXES = frozenset({39, 40, 76})
+_EXAMPLE_EMAIL_SHAPE_INDEX = 75
 
 
 _MAX_ENTRY_DEPTH = 32
@@ -795,6 +839,21 @@ _SHAPE_PREFILTERS = [
     ("any", ("HRKU-",)),
     ("lower", ("x-amz-", "x-goog-")),
     ("any", ("sig=",)),
+    # Audit21 platform L2 shapes -- prefilters at same position.
+    ("any", ("csk-",)),
+    ("any", ("tvly-",)),
+    ("any", ("fc-",)),
+    ("any", ("lsv2_pt_",)),
+    ("any", ("pa-",)),
+    ("any", ("jina_",)),
+    ("any", ("apify_api_",)),
+    ("any", ("pcsk_",)),
+    ("any", ("sntrys_",)),
+    ("any", ("phx_",)),
+    ("any", ("CFPAT-",)),
+    ("any", ("pscale_tkn_",)),
+    ("any", ("rnd_",)),
+    ("any", ("npg_",)),
     ("any", ("@",)),
     ("digit",),
 ]
