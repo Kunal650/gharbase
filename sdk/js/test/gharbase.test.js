@@ -1019,6 +1019,13 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://example.com:0", "https://exa_mple.com",
     "https://example.com..", "https:///example.com",
     "https:example.com",
+    // Audit22 M3: deviation hosts refuse typed (Kelvin sign
+    // mapped to k.example.com, sharp-s/final-sigma, ligature/
+    // fullwidth collapse, percent-encoded host).
+    "https://\u212a.example.com", "https://fa\u00df.example.com",
+    "https://\u03c2.example.com", "https://\ufb01le.example.com",
+    "https://\uff26\uff2f\uff2f.example.com",
+    "https://%e2%84%aa.example.com",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),
@@ -1040,6 +1047,8 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     ["http://127.0.0.1:8765///", "http://127.0.0.1:8765"],
     // Audit15 L5: IDN punycoded; single trailing dot accepted.
     ["https://münchen.de", "https://xn--mnchen-3ya.de"],
+    ["https://xn--fa-hia.example.com",
+     "https://xn--fa-hia.example.com"],
     ["https://example.com.", "https://example.com."],
   ];
   for (const [input, expected] of good) {

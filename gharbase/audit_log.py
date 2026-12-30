@@ -298,6 +298,40 @@ _METADATA_TAIL_SEGMENTS = frozenset({
     "expiration", "required", "present", "configured", "revoked",
     "error", "errors", "result", "outcome", "protection",
     "attempts", "failures", "set", "exists",
+    # Audit22 platform M1: algorithm/policy/length/version tails
+    # are about the credential, not it (hash_algorithm,
+    # password_policy, token_length, key_version stay visible
+    # in dicts too, not only in free text).
+    "algorithm", "policy", "length", "version",
+})
+
+# Audit22 platform M1: the next credential/PII name shape set.
+# Joined names judge BEFORE the metadata-tail guard: card_expiry
+# and expiry_date end in metadata-looking segments but the value
+# is the PII itself (passport_expiry, with no such joined name,
+# keeps its visibility). Specific *_id names (client/upi/device/
+# face/voter/kisan/employee) join here; generic id tails
+# (key_id, account_id, ticket_id) stay visible. Bare segment
+# names judge after the metadata guard, so pan_count /
+# salary_type / digest_algorithm stay visible.
+_AUDIT22_JOINED_KEYS = (
+    "clientid", "upiid", "deviceid", "faceid", "voterid",
+    "kisanid", "employeeid", "cardnumber", "cardexpiry",
+    "expirydate", "dateofbirth", "birthdate", "mothermaiden",
+    "securityquestion", "voiceprint", "gpslocation",
+    "homeaddress", "walletaddress", "btcaddress",
+    "cryptoaddress", "drivinglicence", "drivinglicense",
+    "licencenumber", "licensenumber", "dlnumber", "rationcard",
+    "swiftcode", "routingnumber", "sortcode", "recoverywords",
+    "backupwords", "seedwords", "keyphrase", "checksumvalue",
+    "passhint", "hintanswer",
+)
+_AUDIT22_SEGMENTS = frozenset({
+    "pass", "pan", "dob", "imei", "imsi", "upi", "card",
+    "fingerprint", "digest", "phrase", "words", "answer",
+    "hint", "biometric", "latitude", "longitude", "salary",
+    "income", "ifsc", "checksum", "maiden", "gps", "birth",
+    "location", "wallet",
 })
 _METADATA_TAIL_SUFFIXES = frozenset({
     "at", "on", "in", "date", "time", "seconds", "second", "ms",
@@ -329,12 +363,23 @@ def _is_sensitive_key(raw_key: str) -> bool:
         raw_key.encode("utf-8")
     except UnicodeEncodeError:
         return True
-    if _SENSITIVE_KEY_RE.search(raw_key):
-        return True
     segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(raw_key)]
     if not segments:
         return False
     joined = "".join(segments)
+    # Audit22 platform M1: joined PII names first (see above),
+    # then the metadata-tail guard for every arm -- a flag/count
+    # about a credential (password_enabled, token_count,
+    # hash_algorithm, session_count) is not the credential, in
+    # a dict just as in free text. Older substring arms below
+    # keep their wider net for every non-metadata tail
+    # (password_hint, token_value, session_id still redact).
+    if any(name in joined for name in _AUDIT22_JOINED_KEYS):
+        return True
+    if _metadata_tail(segments):
+        return False
+    if _SENSITIVE_KEY_RE.search(raw_key):
+        return True
     if any(name in joined for name in _SENSITIVE_JOINED_KEYS):
         return True
     # Audit17 platform M1: a bare "code" key holds the credential
@@ -377,7 +422,10 @@ def _is_sensitive_key(raw_key: str) -> bool:
         return True
     if segments[-1] in _AUDIT20_TAIL_SEGMENTS:
         return False
-    return any(seg in _AUDIT20_SEGMENTS for seg in segments)
+    # Audit22 platform M1 segment names (pass/pan/dob/imei/upi/
+    # card/fingerprint/digest/phrase/...; see the set above).
+    return any(seg in _AUDIT20_SEGMENTS
+               or seg in _AUDIT22_SEGMENTS for seg in segments)
 
 
 # Audit18 platform M1: Cookie / Set-Cookie header values. Every
@@ -437,6 +485,133 @@ def _redact_iban(match: re.Match) -> str:
             return text
     return "[IBAN]" if remainder == 1 else text
 
+
+def _redact_named_assignment(match: re.Match) -> str:
+    """Audit22 platform M1: generic name=value / name: value /
+    "name": "value" / <name>value</name> scrub, judged by the
+    same _is_sensitive_key as dict keys.
+
+    The named arms below each knew only their own name list, so
+    a prefixed core name in the most common log shape
+    (db_password=, client_secret:, access_token=, db_pass=,
+    upi_pin=, mpin:, auth:, key:) stored verbatim while the
+    quoted form redacted. Judging the assignment name with the
+    dict-key rule closes the whole class at once, separator-
+    and camel-insensitive (dbPassword=, accessToken=), while
+    metadata tails (password_enabled=true, token_count=42,
+    hash_algorithm=sha256) and innocent names (author: kunal,
+    monkey=bandar, key_id=k-1, page=2) stay visible. The value
+    stops at the next param separator so following innocent
+    params survive; phrase-valued names are eaten whole by the
+    phrase arm, which runs before this one."""
+    name = match.group("name")
+    # Header arms above already scrubbed these keeping the
+    # scheme / cookie-pair names for diagnosis.
+    if name.lower() in ("authorization", "proxy-authorization",
+                        "cookie", "set-cookie"):
+        return match.group(0)
+    if _is_sensitive_key(name):
+        # Ambiguous bare names keep their prose forms: a
+        # "sort key: name" / "auth: required" mention and
+        # "status code: 200" are not credentials, while
+        # key=/auth=, quoted "key": "..." and token-shaped
+        # colon values (auth: <sentinel>) are. A bare code:
+        # redacts digit codes only, never after status/error/
+        # sort/country (the Audit17 bargain).
+        segments = [seg.lower()
+                    for seg in _KEY_SEGMENT_RE.findall(name)]
+        value = match.group("value").strip("\"'")
+        pre = match.group("pre")
+        if segments == ["code"]:
+            before = match.string[:match.start()].rstrip()
+            prev = before.rsplit(None, 1)[-1].lower() \
+                if before else ""
+            if prev in ("status", "error", "sort", "country",
+                        "state", "zip", "postal") \
+                    or not re.fullmatch(r"\d{4,8}", value):
+                pass  # innocent: fall through to inner scrub
+            else:
+                return pre + REDACTED + match.group("post")
+        elif segments in (["key"], ["auth"]) \
+                and not pre.lstrip().startswith(("\"", "'")) \
+                and not ("=" in pre and "<" not in pre):
+            token_like = (
+                any(ch.isdigit() for ch in value)
+                or len(value) >= 16
+                or (len(value) >= 8 and not value.islower()))
+            if token_like:
+                return pre + REDACTED + match.group("post")
+        else:
+            return pre + REDACTED + match.group("post")
+    # Innocent outer name: its value may still carry a
+    # sensitive assignment the match consumed whole
+    # (https://x/cb?db_password=... is one bare match under
+    # the name "https"; note: db_password=... likewise).
+    # Scrub the value with the same generic patterns; it is
+    # strictly shorter than the match, so this terminates.
+    value = match.group("value")
+    for pattern, replacement in _GENERIC_ASSIGNMENT_PATTERNS:
+        value = pattern.sub(replacement, value)
+    return match.group("pre") + value + match.group("post")
+
+
+
+# Audit22 platform M1: generic assignment patterns judged by
+# _is_sensitive_key (see _redact_named_assignment). Quoted
+# name/value, quoted name with bare value, XML element text
+# and value-attribute forms, then the bare name=value /
+# name: value form -- the prefixed-core shape
+# (db_password=, client_secret:, access_token=) and every
+# Audit22 name (db_pass=, upi_pin=, mpin:, auth:, key:,
+# card_number=, dob=, password_hint:) in one rule.
+_GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
+    (re.compile(
+        r"(?P<pre>[\"'](?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
+        r"[\"']\s*[:=]\s*[\"'])"
+        r"(?!\x5bREDACTED\x5d[\"'])(?P<value>[^\"']*)"
+        r"(?P<post>[\"'])"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>[\"'](?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
+        r"[\"']\s*:\s*)"
+        r"(?![\"'])(?!\x5bREDACTED\x5d)"
+        r"(?P<value>[^\s,\}\]]+)"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?i)(?P<pre><(?P<name>[A-Za-z][A-Za-z0-9_:\-]{0,63})"
+        r"(?:\s[^>]*)?>)"
+        r"(?!\s*\x5bREDACTED\x5d\s*<)"
+        r"(?P<value>(?:(?!</(?P=name)\s*>)[\s\S]){1,512}?)"
+        r"(?P<post></(?P=name)\s*>)"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?i)(?P<pre><(?P<name>[A-Za-z][A-Za-z0-9_:\-]{0,63})"
+        r"\b[^>]{0,256}?\bvalue\s*=\s*[\"'])"
+        r"(?P<value>[^\"']*)"
+        r"(?P<post>[\"'])"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?i)(?P<pre><[^>]{0,256}?\b(?:name|id)\s*=\s*[\"']"
+        r"(?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})[\"']"
+        r"[^>]{0,256}?\bvalue\s*=\s*[\"'])"
+        r"(?P<value>[^\"']*)"
+        r"(?P<post>[\"'])"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?i)(?P<pre><[^>]{0,256}?\bvalue\s*=\s*[\"'])"
+        r"(?P<value>[^\"']*)"
+        r"(?P<post>[\"'][^>]{0,256}?\b(?:name|id)\s*=\s*[\"']"
+        r"(?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})[\"'])"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>\b(?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
+        r"\s*[:=]\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+)"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+]
 
 # Value patterns scrubbed out of any free-text string, even under an
 # innocent-looking key. Order matters: specific shapes first.
@@ -559,11 +734,22 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # id segments stay for diagnosis; the token segment
     # goes, query string included (it can only be part of
     # the credential URL, never an innocent param here).
-    (re.compile(r"(?i)(https?://discord(?:app)?\.com/api/"
+    # Audit22 platform M1: canary/ptb subdomains, the
+    # discordapp.com/api/v10 form, Slack trigger URLs and the
+    # scheme-less spellings carried the same token segment
+    # verbatim (the id segment was eaten as [CARD], the token
+    # left). Outlook incoming-webhook URLs likewise.
+    (re.compile(r"(?i)((?:https?://)?(?:canary\.|ptb\.)?"
+                r"discord(?:app)?\.com/api/(?:v\d+/)?"
                 r"webhooks/\d+/)[^\s\"'<>]+"),
      r"\1" + REDACTED),
-    (re.compile(r"(?i)(https?://hooks\.slack\.com/services/"
+    (re.compile(r"(?i)((?:https?://)?hooks\.slack\.com/"
+                r"(?:services|triggers)/"
                 r"[^/\s\"'<>]+/[^/\s\"'<>]+/)[^\s\"'<>]+"),
+     r"\1" + REDACTED),
+    (re.compile(r"(?i)((?:https?://)?outlook\."
+                r"(?:office|office365)\.com/webhook/[^\s\"'<>]+?"
+                r"/IncomingWebhook/)[^/\s\"'<>]+"),
      r"\1" + REDACTED),
     # JWT (three base64url segments, header starts eyJ).
     # Audit20 platform M1: a JWE has five segments; eating
@@ -803,7 +989,12 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         # are phrase-valued too. Word tokens may carry digits
         # (a phrase word like abc123 must not split the match
         # and leave its tail verbatim).
-        r"backup[ _.\-]?phrase|security[ _.\-]?answer)"
+        # Audit22 platform M1: the *_words spellings and bare /
+        # secret / key phrase likewise (seed_words: alpha
+        # bravo ... stored whole).
+        r"backup[ _.\-]?phrase|security[ _.\-]?answer|"
+        r"(?:seed|recovery|backup)[ _.\-]?words|"
+        r"(?:secret|key|pass)[ _.\-]?phrase|phrase)"
         r"(\s*[:=]\s*)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:[A-Za-z0-9]{2,} ){0,23}[A-Za-z0-9]{2,}"),
@@ -814,6 +1005,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?i)\b(passphrase)(\s*[:=]\s*)"
         r"(?!\x5bREDACTED\x5d)[^\s;][^;]{0,255}"),
      r"\1\2" + REDACTED),
+    *_GENERIC_ASSIGNMENT_PATTERNS,
     # key=value / key: value secrets in text (Audit16 M2: the
     # separator-insensitive names from _is_sensitive_key too;
     # Audit17 M1: verification/reset/totp code names and
@@ -929,7 +1121,8 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # on body length like whsec_ above: a truncated/shortened
     # copy of a live token must not survive either). Short
     # lookalike identifiers (hf_model, a bare prefix) stay.
-    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}[A-Za-z0-9]*"),
+    (re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}"
+                r"[A-Za-z0-9]*"),
      REDACTED),
     (re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{8,}"), REDACTED),
     (re.compile(r"\bglpat-[A-Za-z0-9_\-]{16,}"), REDACTED),
@@ -969,13 +1162,52 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\bSG\.[A-Za-z0-9_\-]{8,}"
                 r"\.[A-Za-z0-9_\-]{8,}"), REDACTED),
     (re.compile(r"\bdop_v1_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    # Audit22 platform M1: provider tokens the scanner/board
+    # already know but audit redaction lagged (Resend, Linear,
+    # Notion, Figma, Slack app, Google refresh, Supabase
+    # secret, Perplexity, Replicate, Databricks, Meta EAA,
+    # Vault, Square, Postman, Airtable, Heroku, Supabase
+    # service). Bodies err a little short like the arms above;
+    # short lookalikes (re_short, ntn_short, EAAshort) stay.
+    (re.compile(r"\bre_[A-Za-z0-9]{16,}"), REDACTED),
+    (re.compile(r"\blin_api_[A-Za-z0-9]{16,}"), REDACTED),
+    (re.compile(r"\b(?:ntn_|secret_)[A-Za-z0-9]{24,}"),
+     REDACTED),
+    (re.compile(r"\bfigd_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bxapp-[A-Za-z0-9\-]{12,}"), REDACTED),
+    (re.compile(r"\b1//0[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bsb_secret_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bsbp_[A-Za-z0-9]{24,}"), REDACTED),
+    (re.compile(r"\bpplx-[A-Za-z0-9]{24,}"), REDACTED),
+    (re.compile(r"\br8_[A-Za-z0-9]{24,}"), REDACTED),
+    (re.compile(r"\bdapi[A-Za-z0-9]{24,}"), REDACTED),
+    (re.compile(r"\bEAA[A-Za-z0-9]{40,}"), REDACTED),
+    (re.compile(r"\b(?:hvs|hvb|hvr)\.[A-Za-z0-9_\-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bsq0(?:atp|csp)-[A-Za-z0-9_\-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bPMAK-[A-Za-z0-9]{16,}-[A-Za-z0-9]{24,}"),
+     REDACTED),
+    (re.compile(r"\bpat[A-Za-z0-9]{14,20}\.[A-Za-z0-9]{32,}"),
+     REDACTED),
+    (re.compile(r"\bHRKU-[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-"
+                r"[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-"
+                r"[A-Za-z0-9]{12}"), REDACTED),
     # Telegram bot token: <bot-id>:AA<secret>. The AA arm
     # and 20+ secret chars keep times/ratios visible.
     (re.compile(r"\b\d{6,12}:AA[A-Za-z0-9_\-]{20,}\b"),
      REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
-    (re.compile(r"\b(ghp|gho|github_pat|sk|nc_live|nc_test)"
+    (re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat|sk|"
+                r"nc_live|nc_test)"
                 r"_[A-Za-z0-9_]{8,}\b"), REDACTED),
+    # Audit22 platform M1: UPI id (local part, at-sign, bank
+    # handle, no dot-TLD; a dotted domain is an email, handled
+    # next). Judged before the phone arm so a mobile-number
+    # UPI id goes whole, not just its
+    # digits. @mentions have no local part and do not match.
+    (re.compile(r"(?<![A-Za-z0-9._\-/])[A-Za-z0-9.\-_]{2,}"
+                r"@[A-Za-z]{2,}\b(?!\.[A-Za-z])"), "[UPI]"),
     # Email (PII in details/free text; the actor field is kept as-is
     # because the audit log's job is to say *who* acted — see README)
     (re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b"), "[EMAIL]"),
@@ -1013,8 +1245,9 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
                 r"|\b\d{4}\.\d{6}\.\d{5}\b"), "[CARD]"),
     # Indian mobile: optional +91, then 10 digits starting
     # 6-9. Audit20 platform M1: the grouped 5-5 spelling
-    # (+91 98765 43210) is the same number.
-    (re.compile(r"(?<!\d)(?:\+91[ -]?)?"
+    # (+91 98765 43210) is the same number. Audit22 platform
+    # M1: trunk-0 and bare-91 spellings too.
+    (re.compile(r"(?<!\d)(?:\+91[ -]?|91[ -]|0)?"
                 r"(?:[6-9]\d{9}|[6-9]\d{4}[ -]\d{5})(?!\d)"),
      "[PHONE]"),
 ]

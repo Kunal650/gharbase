@@ -420,6 +420,35 @@ function parseBaseUrl(baseUrl) {
   if (url.username || url.password || authority.includes("@")) {
     throw bad("userinfo (user:password@) nahi chalega");
   }
+  // Audit22 platform M3: judge deviation characters on the
+  // RAW authority, like the Python SDK/webhooks. new URL()
+  // UTS46-maps the Kelvin sign to plain "k" (a different
+  // domain: credentials/API key went to k.example.com),
+  // ligature/fullwidth labels onto plain ASCII, and punycodes
+  // sharp-s/final-sigma/ZWJ/ZWNJ spellings the Python SDK
+  // refuses. Fail closed typed: write the xn-- form (or the
+  // plain ASCII domain, if that is really the one meant).
+  // Legit IDN labels still punycode (münchen.de ->
+  // xn--mnchen-3ya.de), and xn--/ASCII hosts work as before.
+  // A percent-encoded host is refused for the same reason:
+  // the typed spelling is not the domain that would be used.
+  const rawHost = authority.startsWith("[")
+    ? authority.slice(1, authority.indexOf("]"))
+    : authority.split(":")[0];
+  const deviation = "host ke is akshar ka punycode (xn--) roop " +
+    "likho; ye spelling dusre domain par ja sakti hai";
+  if (rawHost.includes("%")
+      || /[ßẞς\u200c\u200d\u212a]/.test(rawHost)) {
+    throw bad(deviation);
+  }
+  const rawLabels = rawHost.replace(/\.$/, "").split(".");
+  const hostLabels = url.hostname.replace(/\.$/, "").split(".");
+  if (rawLabels.length === hostLabels.length
+      && rawLabels.some((label, at) =>
+        /[^\x00-\x7f]/.test(label)
+        && !hostLabels[at].startsWith("xn--"))) {
+    throw bad(deviation);
+  }
   if (!/^\/*$/.test(url.pathname)) {
     throw bad("path nahi chalega");
   }

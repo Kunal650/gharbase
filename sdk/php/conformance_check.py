@@ -138,6 +138,7 @@ for name, needle in [
      "$status >= 300 && $status < 400) || $status >= 400"),
     ("M2 redirect off", "'follow_location' => 0"),
     ("M3 base url validator", "validateBaseUrl"),
+    ("Audit22 M3 IDN host refusal", "Audit22 platform M3"),
     ("M3 loopback only http", "isLoopbackHost"),
     ("M4 retry clamp", "clampRetry"),
     ("M5 overall deadline", "stream_set_timeout($stream, $sec, $usec)"),

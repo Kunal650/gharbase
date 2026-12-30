@@ -311,6 +311,11 @@ func TestBaseURLValidationAudit4(t *testing.T) {
 		"javascript:alert(1)",
 		"//127.0.0.1:8765",
 		"ftp://127.0.0.1",
+		// Audit22 M3: typed IDN/deviation hosts refuse; the
+		// xn-- form below is the way to write them.
+		"https://\u212a.example.com",
+		"https://fa\u00df.example.com",
+		"https://m\u00fcnchen.de",
 	}
 	for _, raw := range bad {
 		if _, err := NewClient(raw); err == nil {
@@ -322,6 +327,7 @@ func TestBaseURLValidationAudit4(t *testing.T) {
 	for _, raw := range []string{
 		"http://localhost:8765", "http://127.0.0.2:8765",
 		"http://[::1]:8765", "https://example.com",
+		"https://xn--mnchen-3ya.de",
 	} {
 		gb, err := NewClient(raw)
 		if err != nil {

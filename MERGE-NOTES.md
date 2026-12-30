@@ -1,75 +1,78 @@
-# Merge v77 notes — Task 525 (Wave 81, 2026-12-30, UNCOUNTED)
+# Merge v78 notes — Task 529 (Wave 82, 2026-12-30, UNCOUNTED)
 
-Canonical v77 built from canonical v76
-(`wave80/task521-merge-v76/repo`, board 360/10,000, Blocked: 1,
-Rejected: 24), merging Wave 80 counted branches Task 523
-(Security Audit22) and Task 524 (export/import wizard
-milestone). Both branches were based on canonical v75, so
-they were merged 3-way against that base. CHANGELOG Wave 80
-sections (524, then 523) inserted above Wave 79. Tasks 521
-(merge v76) and 522 (clean-clone) uncounted, no PASS entries.
+Canonical v78 built from canonical v77
+(`wave81/task525-merge-v77/repo`, board 362/10,000, Blocked: 1,
+Rejected: 24), merging Wave 81 counted branches Task 527
+(Audit22 Mediums fix) and Task 528 (reports dashboard
+milestone). Both branches were based on canonical v76, so
+they were merged 3-way against that base. CHANGELOG Wave 81
+sections (528, then 527) inserted above Wave 80. Tasks 525
+(merge v77) and 526 (clean-clone) uncounted, no PASS entries.
 Routine merge, **uncounted**. Nothing pushed by this task
 (boss pushes); repo is LIVE at
 https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2–v76 notes alongside. 965 files, artefacts cleaned.
+cost ₹0. v2–v77 notes alongside. Artefacts cleaned.
 
 ## Board (generated, not typed)
 
-**362 / 10,000 tasks passed (3.62%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 760 entries,
-head `0c892aab5cbc`. Tasks 523 and 524 appended ASSIGNED+PASS
-via `ledger.append_entry` from `WAVE80-REPORT.md` boss verdicts
-(360 + 2 = 362). BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/
+**364 / 10,000 tasks passed (3.64%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 764 entries,
+head `5dbb9042063d`. Tasks 527 and 528 appended ASSIGNED+PASS
+via `ledger.append_entry` from `WAVE81-REPORT.md` boss verdicts
+(362 + 2 = 364). BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/
 HEAD-ANCHORS regenerated.
 
 ## Merged
 
-- Security Audit22 (523): report-only, branch repo
-  diff-identical to v75; `docs/audits/AUDIT22.md` recorded —
-  0 Critical / 0 High / 7 Medium / 11 Low, findings **open**
-  (Mediums fix Wave 81 Task 527). Audit21 is fully fixed
-  canonical.
-- Export/import wizard (524): Hindi dashboard wizard
-  (`#/data`), three steps — CSV import (dry-run first), CSV
-  export (exported/total/truncated stated), full-backup
-  download (not-encrypted warning + admin password). Existing
-  APIs only, zero backend changes; trilingual, labelled radio
-  cards, aria-live results.
+- Audit22 Mediums fix (527): 7/7 — password change no longer
+  clears the MFA attempt lock (recovery during lockout kept);
+  backup snapshot reconciles storage metadata with payload
+  bytes; restore-from-upload staging refuses mutating writes
+  typed 503; zip inner-image walk buffered/linear with honest
+  charge; audit-log redaction bare prefixed assignments +
+  next provider shapes + Audit22 dict keys; scanner
+  comment-strip linear; JS/Go/Dart/Ruby/PHP SDKs refuse
+  IDN/deviation hosts typed. **Audit22 Lows 11 remain open**
+  (fix Wave 82 Task 531).
+- Reports dashboard (528): health strip with plain-language
+  warnings, live schedule preview, per-table activity bars,
+  copy button, history filter, empty-state steps — existing
+  aggregates-only payload, zero backend changes, trilingual.
 - README/SECURITY/LAUNCH-GATE/VERSIONING/release/tag-checklist/
-  Hindi FAQ synced 360→362 (audit count Twenty-one→Twenty-two;
-  stale Audit21-Lows-open line corrected); `qa_browser6.py`
-  board expectation synced 360→362. No check weakened.
+  Hindi FAQ synced 362→364 (Audit22 Mediums fixed, Lows open);
+  `qa_browser6.py` board expectation synced 362→364. No check
+  weakened.
 
 ## Conflicts
 
-None textual: every branch file merged clean 3-way against
-the v75 base (dashboard `app.css`/`app.js`/`index.html`).
-CHANGELOG ordering as above. Artefacts cleaned (browser
-chrome-profile/screenshots/results, pilot demo-data,
-`__pycache__`, ledger lock).
+CHANGELOG ordering (528, then 527, above Wave 80) and
+dashboard `app.css` appends (Task 524 wizard + Task 528
+reports) unioned; dashboard `app.js`/`index.html` merged
+clean 3-way. All Task 527 files clean vs the v76 base.
+Artefacts cleaned (browser chrome-profile/screenshots/data/
+results, pilot demo-data, `__pycache__`, ledger lock).
 
 ## Recorded run history
 
-First full app run was interrupted by a runtime restart
-(no summary); re-run green. Browser QA first attempt scored
-32/35, second crashed at the tables view (onboarding landing
-race after setup), third isolated run 35/35 — no bound
-raised. `qa_browser6.py` first failed on this worker's wrong
-`./repo` symlink level; correct symlink → 34/34.
+Browser QA first scored 32/35 twice under heavy shared-VM
+load (reference-picker async load), then 35/35 isolated; the
+same script scored 35/35 on the v77 tree. No bound raised,
+no check weakened.
 
 ## Suites — everything run on the final tree
 
-- App **2843/2843 OK** (re-run, 445.9s) · dashboard static
-  ALL PASSED · live QA **239/239**
+- App **2890/2890 OK** · dashboard static ALL PASSED · live
+  QA **239/239**
 - Tools **134/134** · pilot **19/19** + demo PASS + rehearsal
   PASS + restore-proof PASS
 - Python SDK **52/52** · JS SDK **77 pass / 0 fail** ·
   conformance Python/JS rc=0
-- Dart/Go/PHP/Ruby trees unchanged from v76 (diff clean;
-  compile CI-proven since v48, no local toolchains)
-- Browser click-through **35/35 + 44/44 + 34/34** (board 362)
+- Dart **129** · Go **130** · PHP **132** · Ruby **125**
+  (conformance harnesses; compile not proven locally, no
+  toolchains — CI runs them)
+- Browser click-through **35/35 + 44/44 + 34/34** (board 364)
 - Templates **ALL VALID (78)** · claims **0 forbidden in
-  386 docs**
+  387 docs**
 - generate_public verify/check OK · build_public
   verify/check OK · open-books ₹0/₹0/0 · decisions 10 OK
 - Scanner clean incl. `--no-exemptions` full tree ·
@@ -80,6 +83,6 @@ raised. `qa_browser6.py` first failed on this worker's wrong
 
 Launch gate not fully passed (17/24, Task 100 BLOCKED):
 IP India check, dedicated contact/conduct emails,
-phone/screen-reader, boss clean-clone of final tree, launch
-decision, no tag. Audit22 findings open. Pilot startable,
-not started.
+phone/screen-reader test, boss clean-clone of final tree,
+launch decision, no tag. Audit22 Lows 11 open. Pilot
+startable, not started.

@@ -993,6 +993,27 @@ module GharBase
       if base_url.include?("?") || base_url.include?("#")
         raise bad.call("query/fragment nahi chalega")
       end
+      # Audit22 platform M3: refuse a typed IDN/deviation host.
+      # This SDK has no vetted IDNA2008 in its dependency-free
+      # contract, and downcase folds e.g. the Kelvin sign to
+      # plain "k" -- a different domain than configured, so
+      # credentials/API key would go to its owner. Judge the
+      # raw authority (parsers may normalise first); legit
+      # ASCII and xn-- punycode hosts work, write the xn--
+      # form for IDN.
+      authority = base_url.split("://", 2)[1].to_s
+                          .split("/", 2)[0].to_s
+                          .split("@").last.to_s
+      raw_host = if authority.start_with?("[")
+                   authority[1...authority.index("]")].to_s
+                 else
+                   authority.split(":", 2)[0].to_s
+                 end
+      if raw_host.match?(/[^\u0000-\u007f%]/)
+        raise bad.call("host ke is akshar ka punycode (xn--) " \
+                       "roop likho; ye spelling dusre domain " \
+                       "par ja sakti hai")
+      end
 
       uri = begin
         URI.parse(base_url)

@@ -1006,20 +1006,74 @@ def _block_comment_end(text: str, start: int, opener: str,
     if not nested:
         at = text.find(closer, start)
         return None if at < 0 else at + len(closer)
+    # Audit22 platform M2: cache each find result until it is
+    # consumed. Re-finding the closer from scratch after every
+    # opener made one scan quadratic when the only closer sits
+    # at the end of a file full of openers; with the cache each
+    # find advances monotonically, so the scan is linear.
     depth = 1
     i = start
+    next_open = text.find(opener, i)
+    next_close = text.find(closer, i)
     while depth:
-        next_open = text.find(opener, i)
-        next_close = text.find(closer, i)
         if next_close < 0:
             return None
         if 0 <= next_open < next_close:
             depth += 1
             i = next_open + len(opener)
+            next_open = text.find(opener, i)
+            if next_close < i:
+                next_close = text.find(closer, i)
         else:
             depth -= 1
             i = next_close + len(closer)
+            if not depth:
+                return i
+            next_close = text.find(closer, i)
+            if 0 <= next_open < i:
+                next_open = text.find(opener, i)
     return i
+
+
+def _nested_comment_matches(text: str, opener: str,
+                            closer: str) -> tuple[dict, set]:
+    """Audit22 platform M2: stack-match every nested block
+    comment of one type in a single linear pass.
+
+    Returns ({opener_start: end_past_closer}, {opener_start})
+    for the openers the greedy tokenisation sees; an opener in
+    the set with no match is unterminated. Tokenisation after
+    an opener is exactly the greedy earliest-token scan
+    _block_comment_end does from that opener, so a stack match
+    is the same end the depth scan returns -- but computed
+    once for all openers instead of rescanning to end-of-text
+    per unterminated opener (``/*`` x4000 took 5s). An opener
+    the tokenisation does not see (its start was consumed by
+    an overlapping token) is absent from both and the caller
+    falls back to the direct scan for it."""
+    matches: dict[int, int] = {}
+    tokenized: set[int] = set()
+    stack: list[int] = []
+    i = 0
+    next_open = text.find(opener, i)
+    next_close = text.find(closer, i)
+    while next_open >= 0 or next_close >= 0:
+        if 0 <= next_open and (next_close < 0
+                               or next_open < next_close):
+            tokenized.add(next_open)
+            stack.append(next_open)
+            i = next_open + len(opener)
+            next_open = text.find(opener, i)
+            if 0 <= next_close < i:
+                next_close = text.find(closer, i)
+        else:
+            if stack:
+                matches[stack.pop()] = next_close + len(closer)
+            i = next_close + len(closer)
+            next_close = text.find(closer, i)
+            if 0 <= next_open < i:
+                next_open = text.find(opener, i)
+    return matches, tokenized
 
 
 def _before_context(out: list[str], pending: str) -> tuple[str, str]:
@@ -1074,6 +1128,17 @@ def _strip_comments(text: str, *, nested: bool) -> str:
     instead of it."""
     out: list[str] = []
     i = 0
+    # Audit22 platform M2: per-type nested matches, computed
+    # lazily on first sight of the marker (one linear pass
+    # each), and closers proven absent. A non-nested failure
+    # proves no closer exists after that point, hence none
+    # after any later opener of the same type either; without
+    # the memo each retry rescanned to end-of-text and a few
+    # KB of unterminated /* hung the publish gate. Verdicts
+    # are unchanged: unterminated comments stay verbatim and
+    # callers still scan the original text in addition.
+    nested_cache: dict[str, tuple[dict, set]] = {}
+    dead_closers: set[str] = set()
     while True:
         m = _COMMENT_CANDIDATE_RE.search(text, i)
         if m is None:
@@ -1081,9 +1146,24 @@ def _strip_comments(text: str, *, nested: bool) -> str:
             return "".join(out)
         marker = m.group(0)
         if marker in _BLOCK_BY_OPENER:
-            end = _block_comment_end(
-                text, m.end(), marker, _BLOCK_BY_OPENER[marker],
-                nested)
+            closer = _BLOCK_BY_OPENER[marker]
+            if nested:
+                if marker not in nested_cache:
+                    nested_cache[marker] = \
+                        _nested_comment_matches(text, marker, closer)
+                matches, tokenized = nested_cache[marker]
+                if m.start() in tokenized:
+                    end = matches.get(m.start())
+                else:
+                    end = _block_comment_end(
+                        text, m.end(), marker, closer, nested)
+            elif closer in dead_closers:
+                end = None
+            else:
+                end = _block_comment_end(
+                    text, m.end(), marker, closer, nested)
+                if end is None:
+                    dead_closers.add(closer)
             if end is None:
                 out.append(text[i:m.end()])
                 i = m.end()

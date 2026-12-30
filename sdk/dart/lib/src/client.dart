@@ -77,6 +77,31 @@ String _validateBaseUrl(String raw) {
       raw.codeUnits.any((c) => c <= 0x20 || c == 0x7F)) {
     throw bad();
   }
+  // Audit22 platform M3: refuse a typed IDN/deviation host.
+  // This SDK has no vetted IDNA2008 in its dependency-free
+  // contract, and toLowerCase folds e.g. the Kelvin sign to
+  // plain "k" -- a different domain than configured, so
+  // credentials/API key would go to its owner. Judge the raw
+  // authority (parsers may normalise first); legit ASCII and
+  // xn-- punycode hosts work, write the xn-- form for IDN.
+  final schemeEnd = raw.indexOf('://');
+  if (schemeEnd >= 0) {
+    var authority = raw.substring(schemeEnd + 3).split('/').first;
+    final userAt = authority.lastIndexOf('@');
+    if (userAt >= 0) authority = authority.substring(userAt + 1);
+    final String rawHost;
+    if (authority.startsWith('[')) {
+      final end = authority.indexOf(']');
+      rawHost = end >= 0 ? authority.substring(1, end) : authority;
+    } else {
+      rawHost = authority.split(':').first;
+    }
+    if (rawHost.codeUnits.any((c) => c > 0x7F || c == 0x25)) {
+      throw ValidationError(
+          'baseUrl host ka punycode (xn--) roop likho; typed '
+          'IDN/deviation spelling dusre domain par ja sakti hai');
+    }
+  }
   final parsed = Uri.tryParse(raw);
   if (parsed == null ||
       (parsed.scheme != 'http' && parsed.scheme != 'https') ||

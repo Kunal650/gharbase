@@ -372,3 +372,20 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
 @media (forced-colors: active) {
   #data-steps li[aria-current="step"] { outline: 2px solid Highlight; }
 }
+/* Task 528: reports dashboard — health warnings, activity bars,
+   history filter. Text carries the meaning; bars are decoration. */
+.report-warn { border-color: var(--danger); }
+.report-bar {
+  height: .5rem; margin-top: .45rem; border-radius: 999px;
+  background: var(--accent-soft); overflow: hidden;
+}
+.report-bar-fill { height: 100%; background: var(--accent); }
+.report-filter {
+  display: grid; gap: .6rem; margin: .6rem 0;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.report-filter label { font-weight: 600; display: block; margin-bottom: .3rem; }
+@media (forced-colors: active) {
+  .report-bar { border: 1px solid CanvasText; }
+  .report-bar-fill { background: CanvasText; }
+}

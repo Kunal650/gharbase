@@ -534,6 +534,11 @@ ERROR_MESSAGES = {
                        "गया है।",
                        "Restore beech me ruk gaya. Purana data wapas rakh "
                        "diya gaya hai."),
+    "restore_in_progress": (
+        "अभी restore चल रहा है। कुछ नहीं बदला — restore पूरा होने के "
+        "बाद फिर कोशिश करो।",
+        "Abhi restore chal raha hai. Kuch nahi badla -- restore "
+        "poora hone ke baad phir koshish karo."),
     "invalid_api_key": ("API key सही नहीं है।", "API key sahi nahi hai."),
     "api_key_not_allowed_here": (
         "API key यहाँ नहीं चलेगी। Login session चाहिए।",
@@ -749,6 +754,111 @@ def disk_full_error() -> ApiError:
                 "Existing data was not changed.")
 
 
+def restore_in_progress_error() -> ApiError:
+    """Audit22 auth M3: typed refusal for writes during restore
+    staging -- the swap would silently discard them, so they are
+    refused honestly instead of acknowledged then lost."""
+    return _err(503, "restore_in_progress",
+                "A restore is in progress. Nothing was changed; "
+                "try again after it finishes.")
+
+
+class _FencedWriteLock:
+    """The app write lock (an RLock) plus a restore fence.
+
+    Audit22 auth M3: restore-from-upload verifies/stages under
+    _backup_lock only (Audit21 M1, eviction must not queue), but
+    writes acknowledged during staging were silently discarded
+    by the swap. While the fence is up, a non-exempt thread's
+    OUTERMOST acquire refuses typed 503 instead of acting on
+    data about to be replaced. The fence is set/cleared while
+    holding the lock itself, so an act already holding it
+    completes before the fence rises (and lands in the safety
+    backup), and an act queued behind it sees the fence and
+    refuses -- no check-then-act window. Exempt threads are the
+    restore itself, read-only (GET/HEAD) requests, and eviction
+    routes (logout/logout-all/change-password/MFA-disable/
+    deactivate), which must never queue behind a restore.
+    Nested acquires by a thread already holding the lock never
+    re-judge the fence mid-act."""
+
+    def __init__(self):
+        self._inner = threading.RLock()
+        self._local = threading.local()
+        self.fence_active = False
+
+    def _depth(self) -> int:
+        return getattr(self._local, "depth", 0)
+
+    def _exempt_depth(self) -> int:
+        return getattr(self._local, "exempt", 0)
+
+    @contextlib.contextmanager
+    def exempt(self):
+        self._local.exempt = self._exempt_depth() + 1
+        try:
+            yield
+        finally:
+            self._local.exempt = self._exempt_depth() - 1
+
+    def set_exempt(self, value: bool) -> None:
+        """Dispatch-time exemption for this handler thread; reset
+        at the start of every request so keep-alive reuse cannot
+        leak it into the next request."""
+        self._local.exempt = 1 if value else 0
+
+    def check_fence(self) -> None:
+        """Refuse typed if the restore fence is up and this
+        thread is not exempt. For mutation paths that act under
+        the auth DB guard instead of this lock."""
+        if self.fence_active and not self._exempt_depth():
+            raise restore_in_progress_error()
+
+    def raise_fence(self) -> None:
+        with self.exempt():
+            with self:
+                self.fence_active = True
+
+    def lower_fence(self) -> None:
+        with self.exempt():
+            with self:
+                self.fence_active = False
+
+    def acquire(self, blocking=True, timeout=-1):
+        if self._depth():
+            acquired = self._inner.acquire(blocking, timeout)
+            if acquired:
+                self._local.depth = self._depth() + 1
+            return acquired
+        acquired = self._inner.acquire(blocking, timeout)
+        if not acquired:
+            return False
+        if self.fence_active and not self._exempt_depth():
+            self._inner.release()
+            raise restore_in_progress_error()
+        self._local.depth = 1
+        return True
+
+    def release(self):
+        if self._depth():
+            self._local.depth = self._depth() - 1
+        self._inner.release()
+
+    def locked(self) -> bool:
+        return self._inner.locked()
+
+    def _is_owned(self) -> bool:
+        return self._inner._is_owned()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
 class GharBaseApp:
     """One process: config + auth + tables + storage + realtime + jobs."""
 
@@ -896,8 +1006,11 @@ class GharBaseApp:
         self._register_jobs()
         # Serialises mutations against eviction (Audit14 pattern):
         # credential mints / eviction acts hold it across
-        # revalidate + act, so the two serialise.
-        self._write_lock = threading.RLock()
+        # revalidate + act, so the two serialise. Audit22 auth
+        # M3: it also carries the restore fence (see
+        # _FencedWriteLock) -- writes during restore staging
+        # refuse typed instead of being discarded by the swap.
+        self._write_lock = _FencedWriteLock()
         # Audit21 auth M1: backup-family serialisation (create /
         # encrypted create / verify / restore) lives on its OWN
         # lock. A snapshot or verify scales with DB/archive size
@@ -2177,17 +2290,26 @@ class GharBaseApp:
         # Audit21 auth M1: decrypt + verify + safety +
         # staging run under _backup_lock, never _write_lock;
         # only the swap itself takes _write_lock (below).
-        with self._backup_lock:
-            plain_path, was_encrypted, decrypt_temp = \
-                self._decrypt_if_encrypted(zip_path, password)
+        # Audit22 auth M3: the restore fence is up for the whole
+        # staging window, so other sessions' writes refuse typed
+        # 503 instead of being acknowledged then discarded by
+        # the swap. Eviction routes and reads stay exempt (see
+        # _FencedWriteLock); this thread is exempt throughout.
+        with self._backup_lock, self._write_lock.exempt():
+            self._write_lock.raise_fence()
             try:
-                return self._restore_plain_upload(
-                    plain_path, admin_id=admin_id,
-                    was_encrypted=was_encrypted,
-                    pre_swap_check=pre_swap_check)
+                plain_path, was_encrypted, decrypt_temp = \
+                    self._decrypt_if_encrypted(zip_path, password)
+                try:
+                    return self._restore_plain_upload(
+                        plain_path, admin_id=admin_id,
+                        was_encrypted=was_encrypted,
+                        pre_swap_check=pre_swap_check)
+                finally:
+                    if decrypt_temp is not None:
+                        decrypt_temp.unlink(missing_ok=True)
             finally:
-                if decrypt_temp is not None:
-                    decrypt_temp.unlink(missing_ok=True)
+                self._write_lock.lower_fence()
 
     def _restore_plain_upload(self, zip_path, *, admin_id=None,
                               was_encrypted=False,
@@ -3594,6 +3716,9 @@ def _make_handler(app: GharBaseApp):
                 user, admin=admin, password_hash=password_hash)
 
             def _guard(conn):
+                # Audit22 auth M3: restore fence at act time, for
+                # requests that passed dispatch before it rose.
+                app._write_lock.check_fence()
                 try:
                     app.auth.recheck_actor_on_conn(conn, **identity)
                 except ActorEvicted:
@@ -3611,6 +3736,8 @@ def _make_handler(app: GharBaseApp):
             refusal is the plain 401 shape, nothing acts."""
             identity = self._guard_identity(
                 user, admin=admin, password_hash=password_hash)
+            # Audit22 auth M3: restore fence at act time.
+            app._write_lock.check_fence()
             try:
                 with app.auth.actor_write_guard(**identity):
                     yield
@@ -3826,6 +3953,9 @@ def _make_handler(app: GharBaseApp):
         # -- routing ------------------------------------------------------------
         def _dispatch(self, head_only=False):
             self._read_identity = None  # Audit20 auth L1, per request
+            # Audit22 auth M3: restore-fence exemption is
+            # per-request; never leak it across keep-alive reuse.
+            app._write_lock.set_exempt(False)
             started = time.monotonic()
             self._rid = secrets.token_hex(8)
             _AUDIT_CTX.set({"ip": self._client_ip(), "rid": self._rid})
@@ -4092,6 +4222,29 @@ def _make_handler(app: GharBaseApp):
                     raise _err(404, "not_found", "Route not found.",
                                "Ye rasta nahi mila.")
                 rest = parts[2:]
+
+                # Audit22 auth M3: restore fence. While a
+                # restore-from-upload is staging, mutating routes
+                # refuse typed 503 before any body/auth work --
+                # the swap would silently discard an acknowledged
+                # write. Reads (GET/HEAD) and eviction routes
+                # (logout, logout-all, change-password, MFA
+                # disable, user deactivate) stay exempt: eviction
+                # must never queue behind a restore (Audit21 M1),
+                # and the swap revokes sessions anyway. The
+                # write-lock fence + actor-guard checks below
+                # close the slow-body race for requests that
+                # passed this gate before the fence rose.
+                _eviction_route = rest in (
+                    ["auth", "logout"], ["auth", "logout-all"],
+                    ["auth", "change-password"],
+                    ["auth", "mfa", "disable"]) or (
+                    len(rest) == 4 and rest[:2] == ["auth", "users"]
+                    and rest[3] in ("deactivate", "reset-mfa"))
+                if method in ("GET", "HEAD") or _eviction_route:
+                    app._write_lock.set_exempt(True)
+                elif mutating and app._write_lock.fence_active:
+                    raise restore_in_progress_error()
 
                 # ---- setup / auth (no session yet: Origin check only) ----
                 if rest == ["setup"] and method == "POST":

@@ -160,6 +160,9 @@ check("audit10 L7 each_row bound enforced + nil opt-out",
       "pages >= max_pages" in client_src
       and "pagination page bound exceeded (max_pages)" in client_src
       and "max_pages must be a positive Integer or nil" in client_src)
+check("Audit22 M3 IDN host refusal",
+      "Audit22 platform M3" in client_src
+      and "xn--" in client_src)
 check("audit10 L7 each_row repeating cursor guard",
       "seen_cursors" in client_src
       and "dohraaya next_cursor" in client_src)

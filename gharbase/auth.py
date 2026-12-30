@@ -2095,28 +2095,22 @@ class AuthService:
                 self._conn.execute(
                     "DELETE FROM mfa_totp WHERE user_id = ?"
                     " AND status = 'pending'", (user_id,))
-                # Audit21 auth M2: the compromise response also
-                # clears the MFA code-gate lockout (attempts +
-                # attempts_locked_until on the ACTIVE enrolment),
-                # in this same transaction, like the login
-                # throttle below -- a lock burned against the old
-                # credential must not keep refusing the owner
-                # after they rotate it. Bound to a LIVE kept
-                # session (rotate): the HTTP owner in-session is
-                # the compromise responder, while a password-only
-                # caller with no session (exactly who the TOTP
-                # gate throttles, and who cannot mint a session
-                # without a code) must not reset the guessing
-                # budget by alternating passwords. Recovery codes
-                # work during the lockout regardless (see
-                # _mfa_code_gate_locked), so nobody with the
-                # designed escape path depends on this clear.
-                if rotate:
-                    self._conn.execute(
-                        "UPDATE mfa_totp SET attempts = 0,"
-                        " attempts_locked_until = 0"
-                        " WHERE user_id = ? AND status = 'active'",
-                        (user_id,))
+                # Audit22 auth M1: the MFA code-gate lockout
+                # (attempts + attempts_locked_until on the ACTIVE
+                # enrolment) is deliberately NOT cleared here, in
+                # session or otherwise. Audit21 auth M2 cleared it
+                # for a live kept session, but password + stolen
+                # session is exactly who MFA step-up exists to
+                # throttle: alternating passwords in-session reset
+                # the 5-guess budget every cycle, so TOTP guessing
+                # at disable/regenerate/login was uncapped. The
+                # owner is not locked out by keeping the lock:
+                # a valid recovery code works during the lockout
+                # (see _mfa_code_gate_locked, Audit21 M2 escape
+                # path) and clears it on use, and the lock itself
+                # expires on schedule. Only a correct MFA/recovery
+                # code or expiry may reset this budget -- never a
+                # password change alone.
                 # Audit19 auth L4: the compromise response resets
                 # the guessing budget judged against the OLD
                 # password. Clear every account-scoped throttle

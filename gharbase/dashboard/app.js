@@ -220,6 +220,28 @@ var STRINGS = {
     "report_table_line": "कुल {total} · नए {new} · बदले {updated}",
     "report_skipped": "{n} तालिका रिपोर्ट में नहीं आई — नाम/ढांचा जाँच में नहीं उतरा।",
     "report_no_tables": "अभी कोई तालिका नहीं है।",
+    "report_health": "हालत: {status} · अगली रिपोर्ट: {next} · आख़िरी रिपोर्ट: {last} · रखी रिपोर्ट: {n}",
+    "report_health_ok": "सब ठीक लग रहा है — कोई चेतावनी नहीं।",
+    "report_warn_off": "अपने-आप रिपोर्ट बंद है — नई रिपोर्ट अपने-आप नहीं बनेगी।",
+    "report_warn_no_report": "अभी तक एक भी रिपोर्ट नहीं बनी है।",
+    "report_warn_backup_none": "अभी कोई scheduled backup नहीं बना — backup schedule जाँचो।",
+    "report_warn_backup_stale": "आख़िरी scheduled backup {n} घंटे पहले का है — backup schedule जाँचो।",
+    "report_warn_failures": "हाल में {n} backup गलतियाँ हुईं।",
+    "report_warn_dead_jobs": "{n} jobs हार गए हैं — Jobs पेज देखो।",
+    "report_preview_off": "ऐसे रहेगा: अपने-आप रिपोर्ट बंद रहेगी; सिर्फ़ हाथ से बनाई रिपोर्ट आएगी।",
+    "report_preview_daily": "ऐसे रहेगा: रोज़ {time} बजे रिपोर्ट बनेगी, आख़िरी {n} रिपोर्ट रखी जाएँगी।",
+    "report_preview_weekly": "ऐसे रहेगा: हर {weekday} {time} बजे रिपोर्ट बनेगी, आख़िरी {n} रिपोर्ट रखी जाएँगी।",
+    "report_copy": "रिपोर्ट copy करो", "report_copied": "रिपोर्ट copy हो गई — जहाँ चाहो चिपका दो।",
+    "report_copy_manual": "Copy नहीं हुआ — नीचे पूरी रिपोर्ट खोलकर खुद चुनकर copy करो।",
+    "report_filter_label": "तारीख़ से खोजो", "report_filter_cadence": "कितनी बार वाली",
+    "report_filter_all": "सभी", "report_showing": "{shown} / {total} रिपोर्ट दिख रही हैं",
+    "report_no_match": "इस खोज से कोई रिपोर्ट नहीं मिली।",
+    "report_empty_step1": "ऊपर \"अपने-आप रिपोर्ट चालू करो\" चुनो, समय तय करो।",
+    "report_empty_step2": "\"Report schedule सहेजो\" दबाओ।",
+    "report_empty_step3": "या अभी देखने के लिए \"अभी एक रिपोर्ट बनाओ\" दबाओ।",
+    "report_tables_sorted": "तालिकाएँ सबसे ज़्यादा नए/बदले rows वाली पहले हैं।",
+    "report_just_now": "अभी-अभी", "report_ago_min": "{n} मिनट पहले",
+    "report_ago_hour": "{n} घंटे पहले", "report_ago_day": "{n} दिन पहले",
     "logged_in": "लॉगिन हो गया।", "logged_out": "लॉगआउट हो गया।",
     "need_login": "पहले लॉगिन करो।", "generic_error": "कुछ गड़बड़ हुई। फिर कोशिश करो।",
     "network_error": "Server से संपर्क नहीं हुआ। Server चल रहा है?",
@@ -651,6 +673,28 @@ var STRINGS = {
     "report_table_line": "Kul {total} · naye {new} · badle {updated}",
     "report_skipped": "{n} table report me nahi aayi — naam/dhancha jaanch me nahi utra.",
     "report_no_tables": "Abhi koi table nahi hai.",
+    "report_health": "Haalat: {status} · agli report: {next} · aakhri report: {last} · rakhi report: {n}",
+    "report_health_ok": "Sab theek lag raha hai — koi chetaavni nahi.",
+    "report_warn_off": "Apne-aap report band hai — nayi report apne-aap nahi banegi.",
+    "report_warn_no_report": "Abhi tak ek bhi report nahi bani hai.",
+    "report_warn_backup_none": "Abhi koi scheduled backup nahi bana — backup schedule jaancho.",
+    "report_warn_backup_stale": "Aakhri scheduled backup {n} ghante pehle ka hai — backup schedule jaancho.",
+    "report_warn_failures": "Haal me {n} backup galtiyan huin.",
+    "report_warn_dead_jobs": "{n} jobs haar gaye hain — Jobs page dekho.",
+    "report_preview_off": "Aise rahega: apne-aap report band rahegi; sirf haath se banayi report aayegi.",
+    "report_preview_daily": "Aise rahega: roz {time} baje report banegi, aakhri {n} report rakhi jayengi.",
+    "report_preview_weekly": "Aise rahega: har {weekday} {time} baje report banegi, aakhri {n} report rakhi jayengi.",
+    "report_copy": "Report copy karo", "report_copied": "Report copy ho gayi — jahan chaho chipka do.",
+    "report_copy_manual": "Copy nahi hua — neeche poori report kholkar khud chunkar copy karo.",
+    "report_filter_label": "Taareekh se khojo", "report_filter_cadence": "Kitni baar wali",
+    "report_filter_all": "Sabhi", "report_showing": "{shown} / {total} report dikh rahi hain",
+    "report_no_match": "Is khoj se koi report nahi mili.",
+    "report_empty_step1": "Upar \"Apne-aap report chalu karo\" chuno, samay tay karo.",
+    "report_empty_step2": "\"Report schedule save karo\" dabao.",
+    "report_empty_step3": "Ya abhi dekhne ke liye \"Abhi ek report banao\" dabao.",
+    "report_tables_sorted": "Tables sabse zyada naye/badle rows wali pehle hain.",
+    "report_just_now": "Abhi-abhi", "report_ago_min": "{n} minute pehle",
+    "report_ago_hour": "{n} ghante pehle", "report_ago_day": "{n} din pehle",
     "logged_in": "Login ho gaya.", "logged_out": "Logout ho gaya.",
     "need_login": "Pehle login karo.", "generic_error": "Kuch gadbar hui. Phir koshish karo.",
     "network_error": "Server se sampark nahi hua. Server chal raha hai?",
@@ -1082,6 +1126,28 @@ var STRINGS = {
     "report_table_line": "Total {total} · new {new} · changed {updated}",
     "report_skipped": "{n} table(s) not in the report — name/structure check failed.",
     "report_no_tables": "There are no tables yet.",
+    "report_health": "Status: {status} · next report: {next} · last report: {last} · reports kept: {n}",
+    "report_health_ok": "All looks well — no warnings.",
+    "report_warn_off": "Automatic reports are off — no new report will be made by itself.",
+    "report_warn_no_report": "No report has been made yet.",
+    "report_warn_backup_none": "No scheduled backup yet — check the backup schedule.",
+    "report_warn_backup_stale": "The last scheduled backup was {n} hours ago — check the backup schedule.",
+    "report_warn_failures": "{n} recent backup failures.",
+    "report_warn_dead_jobs": "{n} jobs have died — see the Jobs page.",
+    "report_preview_off": "This means: automatic reports stay off; only reports you make by hand will appear.",
+    "report_preview_daily": "This means: a report every day at {time}, keeping the last {n} reports.",
+    "report_preview_weekly": "This means: a report every {weekday} at {time}, keeping the last {n} reports.",
+    "report_copy": "Copy the report", "report_copied": "Report copied — paste it anywhere.",
+    "report_copy_manual": "Copy failed — open the full report below and copy it yourself.",
+    "report_filter_label": "Search by date", "report_filter_cadence": "How often",
+    "report_filter_all": "All", "report_showing": "Showing {shown} / {total} reports",
+    "report_no_match": "No report matches this search.",
+    "report_empty_step1": "Above, turn on automatic reports and pick a time.",
+    "report_empty_step2": "Press \"Save report schedule\".",
+    "report_empty_step3": "Or press \"Make a report now\" to see one right away.",
+    "report_tables_sorted": "Tables with the most new/changed rows come first.",
+    "report_just_now": "just now", "report_ago_min": "{n} minutes ago",
+    "report_ago_hour": "{n} hours ago", "report_ago_day": "{n} days ago",
     "logged_in": "Logged in.", "logged_out": "Logged out.",
     "need_login": "Please log in first.", "generic_error": "Something went wrong. Try again.",
     "network_error": "Could not reach the server. Is it running?",
@@ -3816,6 +3882,75 @@ el("sched-run-btn").addEventListener("click", function () {
    buttons that open that report (GET /api/v1/reports/<filename>,
    admin-only, jailed server-side). Nothing here can show row data:
    the report itself holds counts only. */
+function reportRelTime(iso) {
+  if (!iso) return t("sched_none");
+  var then = new Date(iso).getTime();
+  if (isNaN(then)) return fmtIso(iso);
+  var mins = Math.floor((Date.now() - then) / 60000);
+  if (mins < 1) return t("report_just_now");
+  if (mins < 60) return t("report_ago_min").replace("{n}", String(mins));
+  if (mins < 1440) return t("report_ago_hour")
+    .replace("{n}", String(Math.floor(mins / 60)));
+  return t("report_ago_day").replace("{n}", String(Math.floor(mins / 1440)));
+}
+function reportPreview() {
+  var box = el("report-preview");
+  if (!box) return;
+  if (!el("report-enabled").checked) {
+    box.textContent = t("report_preview_off"); return;
+  }
+  var days = ["weekday_mon", "weekday_tue", "weekday_wed", "weekday_thu",
+              "weekday_fri", "weekday_sat", "weekday_sun"];
+  var n = el("report-retention").value || "30";
+  box.textContent = el("report-cadence").value === "weekly"
+    ? t("report_preview_weekly")
+        .replace("{weekday}", t(days[Number(el("report-weekday").value) || 0]))
+        .replace("{time}", el("report-time").value || "08:00")
+        .replace("{n}", n)
+    : t("report_preview_daily")
+        .replace("{time}", el("report-time").value || "08:00")
+        .replace("{n}", n);
+}
+function renderReportHealth(sched) {
+  var history = sched.history || [];
+  var latest = sched.latest || null;
+  el("report-health").textContent = t("report_health")
+    .replace("{status}", sched.enabled ? t("sched_status_on")
+                                        : t("sched_status_off"))
+    .replace("{next}", sched.next_run ? fmtIso(sched.next_run)
+                                       : t("sched_none"))
+    .replace("{last}", latest ? reportRelTime(latest.generated_at)
+                               : t("sched_none"))
+    .replace("{n}", String(history.length));
+  var warnings = [];
+  if (!sched.enabled) warnings.push(t("report_warn_off"));
+  if (!latest) warnings.push(t("report_warn_no_report"));
+  if (latest) {
+    var backup = latest.backup || {}, jobs = latest.jobs || {};
+    var age = backup.last_backup_age_hours;
+    if (age === null || age === undefined) {
+      warnings.push(t("report_warn_backup_none"));
+    } else if (age > 48) {
+      warnings.push(t("report_warn_backup_stale")
+        .replace("{n}", String(age)));
+    }
+    if (backup.recent_failures) {
+      warnings.push(t("report_warn_failures")
+        .replace("{n}", String(backup.recent_failures)));
+    }
+    if (jobs.dead) {
+      warnings.push(t("report_warn_dead_jobs")
+        .replace("{n}", String(jobs.dead)));
+    }
+  }
+  var list = el("report-warnings"); clear(list);
+  if (!warnings.length) {
+    list.appendChild(make("li", "note", t("report_health_ok")));
+  }
+  warnings.forEach(function (w) {
+    list.appendChild(make("li", "card report-warn", w));
+  });
+}
 function reportStat(labelKey, value) {
   var box = make("div", "card");
   box.appendChild(make("p", "stat-label", t(labelKey)));
@@ -3825,7 +3960,9 @@ function reportStat(labelKey, value) {
 function renderReportViewer(report, filename) {
   state.reportViewing = report ? { report: report, filename: filename } : null;
   el("report-download-btn").disabled = !(report && report.text_hi);
+  el("report-copy-btn").disabled = !(report && report.text_hi);
   el("report-none").hidden = !!report;
+  el("report-empty-steps").hidden = !!report;
   el("report-text-details").hidden = !report;
   var summary = el("report-summary"); clear(summary);
   var tables = el("report-tables"); clear(tables);
@@ -3845,7 +3982,8 @@ function renderReportViewer(report, filename) {
   el("report-meta").textContent =
     (report.cadence === "weekly" ? t("report_period_weekly")
                                  : t("report_period_daily"))
-    + " · " + t("report_made_at") + ": " + fmtIso(report.generated_at);
+    + " · " + t("report_made_at") + ": " + fmtIso(report.generated_at)
+    + " (" + reportRelTime(report.generated_at) + ")";
   summary.appendChild(reportStat("report_tables", totals.tables || 0));
   summary.appendChild(reportStat("report_rows_total", totals.rows || 0));
   summary.appendChild(reportStat("report_rows_new", totals.new_rows || 0));
@@ -3872,12 +4010,31 @@ function renderReportViewer(report, filename) {
   if (!rows.length) {
     tables.appendChild(make("li", "note", t("report_no_tables")));
   }
-  rows.forEach(function (row) {
-    tables.appendChild(make("li", "card",
+  var sorted = rows.slice().sort(function (a, b) {
+    return ((b.new_rows || 0) + (b.updated_rows || 0))
+         - ((a.new_rows || 0) + (a.updated_rows || 0));
+  });
+  var maxActivity = sorted.reduce(function (m, row) {
+    return Math.max(m, (row.new_rows || 0) + (row.updated_rows || 0));
+  }, 0);
+  sorted.forEach(function (row) {
+    var item = make("li", "card");
+    item.appendChild(make("span", null,
       row.name + " — " + t("report_table_line")
         .replace("{total}", String(row.total_rows))
         .replace("{new}", String(row.new_rows))
         .replace("{updated}", String(row.updated_rows))));
+    if (maxActivity > 0) {
+      var track = make("div", "report-bar");
+      track.setAttribute("aria-hidden", "true");
+      var fill = make("div", "report-bar-fill");
+      fill.style.width = Math.round(100
+        * ((row.new_rows || 0) + (row.updated_rows || 0))
+        / maxActivity) + "%";
+      track.appendChild(fill);
+      item.appendChild(track);
+    }
+    tables.appendChild(item);
   });
   if (report.tables_skipped) {
     el("report-skipped").hidden = false;
@@ -3901,6 +4058,8 @@ function renderReportSchedule(sched, fillForm) {
     el("report-deliver").checked = !!sched.deliver_outbox;
   }
   syncReportWeekday();
+  reportPreview();
+  renderReportHealth(sched);
   el("report-status").textContent =
     (sched.enabled ? t("sched_status_on") : t("sched_status_off"))
     + " · " + t("report_next") + ": "
@@ -3930,7 +4089,21 @@ function renderReportSchedule(sched, fillForm) {
     renderReportViewer(sched.latest || null, null);
   }
   var history = el("report-history"); clear(history);
-  (sched.history || []).forEach(function (row) {
+  var needle = (el("report-filter-text").value || "").trim().toLowerCase();
+  var cadence = el("report-filter-cadence").value || "";
+  var shown = (sched.history || []).filter(function (row) {
+    if (cadence && row.cadence !== cadence) return false;
+    if (!needle) return true;
+    return (fmtIso(row.created_at) + " " + row.created_at)
+      .toLowerCase().indexOf(needle) !== -1;
+  });
+  el("report-showing").textContent = t("report_showing")
+    .replace("{shown}", String(shown.length))
+    .replace("{total}", String((sched.history || []).length));
+  if (!shown.length && (sched.history || []).length) {
+    history.appendChild(make("li", "note", t("report_no_match")));
+  }
+  shown.forEach(function (row) {
     var item = make("li", "card");
     var label = (row.cadence === "weekly" ? t("sched_weekly")
                                           : t("sched_daily"))
@@ -3965,6 +4138,35 @@ function loadReports() {
   }).catch(function (e) { handleErr(e, true); });
 }
 el("report-cadence").addEventListener("change", syncReportWeekday);
+["report-enabled", "report-cadence", "report-weekday", "report-time",
+ "report-retention"].forEach(function (id) {
+  el(id).addEventListener("change", reportPreview);
+  el(id).addEventListener("input", reportPreview);
+});
+["report-filter-text", "report-filter-cadence"].forEach(function (id) {
+  el(id).addEventListener("input", function () {
+    if (state.lastReportSchedule) {
+      renderReportSchedule(state.lastReportSchedule, false);
+    }
+  });
+  el(id).addEventListener("change", function () {
+    if (state.lastReportSchedule) {
+      renderReportSchedule(state.lastReportSchedule, false);
+    }
+  });
+});
+el("report-copy-btn").addEventListener("click", function () {
+  var viewing = state.reportViewing;
+  if (!viewing || !viewing.report.text_hi) return;
+  function manual() {
+    el("report-text-details").open = true;
+    showError(t("report_copy_manual"));
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(viewing.report.text_hi)
+      .then(function () { flash("report_copied"); }).catch(manual);
+  } else manual();
+});
 el("report-refresh-btn").addEventListener("click", function () {
   busy(el("report-refresh-btn"), loadReports());
 });

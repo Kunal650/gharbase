@@ -152,6 +152,10 @@ Future<void> main() async {
     'https://user@example.com',
     'javascript:alert(1)',
     '//127.0.0.1:8765',
+    // Audit22 M3: typed IDN/deviation hosts refuse; xn-- below.
+    'https://\u212a.example.com',
+    'https://fa\u00df.example.com',
+    'https://m\u00fcnchen.de',
   ]) {
     checkThrows('bad base url ${badIndex++}', () => GharBaseClient(bad));
   }
@@ -166,6 +170,7 @@ Future<void> main() async {
     'http://127.0.0.2:8765',
     'http://[::1]:8765',
     'https://example.com',
+    'https://xn--mnchen-3ya.de',
   ]) {
     final c = GharBaseClient(good);
     check('good base url $good', c.baseUrl == good);

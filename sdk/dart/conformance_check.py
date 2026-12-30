@@ -128,6 +128,7 @@ for name, needle in [
      "status >= 300 && status < 400) || status >= 400"),
     ("M2 redirect off", "followRedirects = false"),
     ("M3 base url validator", "_validateBaseUrl"),
+    ("Audit22 M3 IDN host refusal", "Audit22 platform M3"),
     ("M3 loopback only http", "_isLoopbackHost"),
     ("M4 retry clamp", "_clampRetry"),
     ("M5 body deadline read", "_readBody"),

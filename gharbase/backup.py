@@ -385,6 +385,25 @@ class BackupError(Exception):
     """Base error for backup / verify / restore failures."""
 
 
+class _VanishedDuringBackup(BackupError):
+    """A payload file was deleted between collection and reading.
+
+    Audit22 auth M2: an ordinary file delete during a (scheduled)
+    backup must not fail the whole run. Callers either record the
+    skip in the manifest or retry the snapshot; the message shape
+    is unchanged from the plain BackupError this replaces."""
+
+
+class _ChangedDuringBackup(BackupError):
+    """Payload vanished after collection/snapshot.
+
+    Audit22 auth M2: retryable -- create_backup re-runs the whole
+    snapshot a bounded number of times instead of shipping a
+    skewed archive or failing a scheduled run on one delete.
+    Changed file CONTENT is not retryable: it fails loudly
+    (Audit5 M8), exactly as before."""
+
+
 def _fsync_dir(path: Path) -> None:
     """Best-effort directory fsync (power-loss durability of renames).
 
@@ -528,6 +547,11 @@ def _open_regular_file(path: Path):
         | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
+    except FileNotFoundError as exc:
+        # Audit22 auth M2: deleted mid-backup is its own shape so
+        # create can skip/retry instead of failing the run.
+        raise _VanishedDuringBackup(
+            f"cannot read file for backup: {path}: {exc}") from exc
     except OSError as exc:
         raise BackupError(f"cannot read file for backup: {path}: {exc}") \
             from exc
@@ -974,6 +998,103 @@ def _aux_table_columns(conn, table: str) -> set | None:
         if isinstance(r[1], str)}
 
 
+# Audit22 auth M2: storage metadata/bytes consistency. Uploads and
+# deletes proceed during a backup (Audit21 M1 removed the write
+# fence), so the payload walk and the metadata snapshot can skew:
+# a row without its bytes shipped in a verify-passing archive, and
+# a delete in the window failed the whole run. Create reconciles
+# the snapshot copy against the payload (add late bytes that still
+# match their row, drop rows whose bytes are gone, exclude orphan
+# bytes with no row, record every such skip), and verify refuses
+# an archive whose metadata rows reference absent bytes.
+_METADATA_RESTORE_REL = "storage/metadata.sqlite3"
+_STORAGE_FILE_RE = re.compile(
+    r"storage/files/([0-9a-f]{2})/([0-9a-f]{32})"
+    r"(\.[A-Za-z0-9]{1,16})\Z")
+_STORAGE_ID_RE = re.compile(r"[0-9a-f]{32}\Z")
+_STORAGE_EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,16}\Z")
+
+
+def _storage_expected_rel(file_id, extension) -> str | None:
+    """Restore path of a stored file's bytes, or None if the
+    metadata row shape cannot name one (poisoned/foreign row)."""
+    if not isinstance(file_id, str) \
+            or not _STORAGE_ID_RE.match(file_id) \
+            or not isinstance(extension, str) \
+            or not _STORAGE_EXT_RE.match(extension):
+        return None
+    return f"storage/files/{file_id[:2]}/{file_id}{extension}"
+
+
+def _metadata_file_rows(db_file: Path) -> list[dict] | None:
+    """Files-table rows of a storage metadata DB copy.
+
+    None when the DB carries no files table with id+extension
+    columns (foreign/damaged schema: nothing to cross-check,
+    faithful copy as before). Each row: id, extension, size and
+    sha256 where those columns exist (else None)."""
+    from urllib.parse import quote as _q
+    try:
+        conn = sqlite3.connect(
+            f"file:{_q(str(db_file))}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        cols = _aux_table_columns(conn, "files")
+        if cols is None or not {"id", "extension"} <= cols:
+            return None
+        actual = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name=? COLLATE NOCASE", ("files",)).fetchone()[0]
+        wanted = [c for c in ("id", "extension", "size", "sha256")
+                  if c in cols]
+        rows = conn.execute(
+            "SELECT " + ", ".join(_quoted_ident(c) for c in wanted)
+            + f" FROM {_quoted_ident(actual)}").fetchall()
+        out = []
+        for row in rows:
+            entry = dict(zip(wanted, row))
+            entry.setdefault("size", None)
+            entry.setdefault("sha256", None)
+            out.append(entry)
+        return out
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+
+
+def _drop_metadata_rows(snapshot_path: Path, file_ids) -> dict:
+    """Delete files rows (and their extracts rows) from a metadata
+    snapshot COPY; returns fresh row counts for the manifest."""
+    conn = sqlite3.connect(str(snapshot_path))
+    try:
+        tables = _actual_table_names(conn)
+        files_table = tables.get("files")
+        if files_table is not None:
+            for file_id in file_ids:
+                conn.execute(
+                    f"DELETE FROM {_quoted_ident(files_table)}"
+                    " WHERE id = ?", (file_id,))
+        extracts_table = tables.get("extracts")
+        if extracts_table is not None:
+            cols = _aux_table_columns(conn, "extracts") or set()
+            if "file_id" in cols:
+                for file_id in file_ids:
+                    conn.execute(
+                        f"DELETE FROM {_quoted_ident(extracts_table)}"
+                        " WHERE file_id = ?", (file_id,))
+        conn.commit()
+        return _table_row_counts(conn)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        raise BackupError(
+            f"backup metadata reconciliation failed, backup "
+            f"refused: {exc}") from exc
+    finally:
+        conn.close()
+
+
 def _check_canonical_aux_triggers(db_file: Path, canonical: str,
                                   label: str) -> None:
     """Audit20 L3: refuse unexpected triggers on the live
@@ -1137,6 +1258,37 @@ def create_backup(
     exclude: tuple[str, ...] | list[str] = (),
     include_secrets: bool = False,
 ) -> dict:
+    """Create a backup, retrying a bounded number of times when
+    the live tree changes under the snapshot (Audit22 auth M2).
+
+    One attempt reconciles storage metadata against payload bytes
+    and records vanished/orphan skips; a file that vanishes after
+    collection raises the retryable _ChangedDuringBackup and the
+    whole snapshot re-runs (at most 3 attempts), so an ordinary
+    upload/delete during a scheduled backup neither ships a
+    skewed archive nor kills the run. Persistent churn, and
+    changed file content, still fail loudly with BackupError."""
+    last_error: BackupError | None = None
+    for _attempt in range(3):
+        try:
+            return _create_backup_once(
+                data_dir, db_path, output_zip,
+                exclude=exclude, include_secrets=include_secrets)
+        except _ChangedDuringBackup as exc:
+            last_error = exc
+    raise BackupError(
+        f"backup failed: files kept changing during backup "
+        f"({last_error}); retry the backup") from last_error
+
+
+def _create_backup_once(
+    data_dir: str | os.PathLike,
+    db_path: str | os.PathLike | None,
+    output_zip: str | os.PathLike,
+    *,
+    exclude: tuple[str, ...] | list[str] = (),
+    include_secrets: bool = False,
+) -> dict:
     """Export ``data_dir`` plus a consistent SQLite snapshot into a ZIP.
 
     Secrets are excluded BY DEFAULT (audit H1): ``config.json`` (server
@@ -1259,6 +1411,11 @@ def create_backup(
     # Both are skipped and RECORDED in the manifest.
     skipped_excluded_aliases: list[str] = []
     skipped_unsafe_paths: list[str] = []
+    # Audit22 auth M2: payload that vanished / was orphaned by a
+    # concurrent upload/delete is skipped and RECORDED here, so a
+    # scheduled backup neither fails on an ordinary delete nor
+    # silently pretends completeness.
+    skipped_changed: list[str] = []
     excluded_inodes: set[tuple[int, int]] = set()
     # With include_secrets=True the operator explicitly opted
     # config in; only the DB/sidecars stay alias-protected
@@ -1353,6 +1510,17 @@ def create_backup(
             # skip in the manifest instead of pretending completeness.
             try:
                 mode = os.lstat(full).st_mode
+            except FileNotFoundError:
+                # Audit22 auth M2: deleted between walk listing
+                # and stat -- recorded skip, not a failed run.
+                # The metadata DB itself vanishing retries the
+                # whole snapshot (its absence would orphan every
+                # stored file's bytes).
+                if fold_restore_path(rel) == _METADATA_RESTORE_REL:
+                    raise _ChangedDuringBackup(
+                        "storage metadata changed during backup")
+                skipped_changed.append(_recordable_path(rel))
+                continue
             except OSError as exc:
                 raise BackupError(
                     "cannot stat file for backup: "
@@ -1379,6 +1547,12 @@ def create_backup(
             # protected file = the secret under another name.
             try:
                 st = os.stat(full)
+            except FileNotFoundError:
+                if fold_restore_path(rel) == _METADATA_RESTORE_REL:
+                    raise _ChangedDuringBackup(
+                        "storage metadata changed during backup")
+                skipped_changed.append(_recordable_path(rel))
+                continue
             except OSError as exc:
                 raise BackupError(
                     "cannot stat file for backup: "
@@ -1445,10 +1619,23 @@ def create_backup(
             # because the snapshot+scrub gate was suffix-scoped.
             # _looks_like_sqlite reads only the 16-byte header
             # (plus sidecar sizes), so plain files cost one open.
-            if not _looks_like_sqlite(source):
+            try:
+                looks_sqlite = _looks_like_sqlite(source)
+            except _VanishedDuringBackup as exc:
+                # Audit22 auth M2: deleted after the walk; retry
+                # the snapshot rather than failing the run (the
+                # next attempt's walk/metadata agree again).
+                raise _ChangedDuringBackup(str(exc)) from exc
+            if not looks_sqlite:
                 continue
             aux_snapshot = tmp_dir / f"aux-snapshot-{index}.db"
-            aux_counts = _snapshot_database(source, aux_snapshot)
+            try:
+                aux_counts = _snapshot_database(source, aux_snapshot)
+            except BackupError:
+                if not source.exists():
+                    raise _ChangedDuringBackup(
+                        f"file vanished during backup: {source}")
+                raise
             if not include_secrets:
                 # Audit15 platform L1: scrub aux snapshots too --
                 # the whole credential set, since restore
@@ -1463,6 +1650,94 @@ def create_backup(
                 "total_rows": sum(aux_counts.values()),
             })
         auxiliary_info.sort(key=lambda entry: entry["arcname"])
+        # Audit22 auth M2: reconcile storage metadata vs payload
+        # bytes (see _METADATA_RESTORE_REL block). The metadata
+        # snapshot is the storage consistency point: rows it holds
+        # must ship their bytes, bytes with no row do not ship.
+        meta_snapshot: Path | None = None
+        meta_aux_entry: dict | None = None
+        meta_rows_by_rel: dict[str, dict] = {}
+        for _src, _arc, _rel in payload:
+            if fold_restore_path(_rel) == _METADATA_RESTORE_REL:
+                for _entry in auxiliary_info:
+                    if _entry["restore_path"] == _rel:
+                        meta_snapshot = _src
+                        meta_aux_entry = _entry
+                break
+        if meta_snapshot is not None:
+            meta_rows = _metadata_file_rows(meta_snapshot)
+            if meta_rows is not None:
+                drop_ids: list[str] = []
+                expected_rels: set[str] = set()
+                for row in meta_rows:
+                    expected = _storage_expected_rel(
+                        row.get("id"), row.get("extension"))
+                    if expected is None:
+                        # Poisoned/foreign row cannot name its
+                        # bytes; drop it from the snapshot copy
+                        # rather than ship a dangling reference.
+                        if isinstance(row.get("id"), str):
+                            drop_ids.append(row["id"])
+                        skipped_changed.append(
+                            _METADATA_RESTORE_REL)
+                        continue
+                    expected_rels.add(expected)
+                    meta_rows_by_rel[expected] = row
+                payload_rels = {rel for _s, _a, rel in payload}
+                kept_payload = []
+                for source, arcname, restore_rel in payload:
+                    if _STORAGE_FILE_RE.match(restore_rel) \
+                            and restore_rel not in expected_rels:
+                        # Orphan bytes: uploaded after the
+                        # metadata snapshot (or row deleted
+                        # before it). Not in this backup's
+                        # consistency point; recorded, not shipped.
+                        skipped_changed.append(restore_rel)
+                        continue
+                    kept_payload.append(
+                        (source, arcname, restore_rel))
+                payload = kept_payload
+                payload_rels = {rel for _s, _a, rel in payload}
+                for expected, row in sorted(
+                        meta_rows_by_rel.items()):
+                    if expected in payload_rels:
+                        continue
+                    # Row without bytes: uploaded after the walk
+                    # but before the metadata snapshot. Ship the
+                    # live bytes only if they still match the
+                    # row exactly; otherwise drop the row.
+                    live = data_dir / expected
+                    try:
+                        live_stat = os.stat(live)
+                        if (live_stat.st_dev, live_stat.st_ino) \
+                                in excluded_inodes:
+                            raise BackupError(
+                                "late storage file aliases an "
+                                "excluded file")
+                        live_sha, live_size = _sha256_file(live)
+                    except (BackupError, OSError):
+                        live_sha, live_size = None, None
+                    row_sha = row.get("sha256")
+                    row_size = row.get("size")
+                    if live_sha is not None and (
+                            not isinstance(row_sha, str)
+                            or live_sha == row_sha) and (
+                            not isinstance(row_size, int)
+                            or isinstance(row_size, bool)
+                            or live_size == row_size):
+                        payload.append(
+                            (live, "data/" + expected, expected))
+                    else:
+                        drop_ids.append(row["id"])
+                        skipped_changed.append(expected)
+                        del meta_rows_by_rel[expected]
+                if drop_ids:
+                    counts = _drop_metadata_rows(
+                        meta_snapshot, drop_ids)
+                    if meta_aux_entry is not None:
+                        meta_aux_entry["row_counts"] = counts
+                        meta_aux_entry["total_rows"] = sum(
+                            counts.values())
         database_info = None
         snapshot_path: Path | None = None
         if db_resolved is not None:
@@ -1485,11 +1760,37 @@ def create_backup(
             }
             payload.append((snapshot_path, db_arcname, db_restore_rel))
 
+        # Audit22 auth M2: hash the metadata snapshot LAST, so a
+        # row dropped for a vanished storage file (below) lands
+        # before the snapshot's own manifest hash is taken.
+        payload.sort(key=lambda entry: fold_restore_path(entry[2])
+                     == _METADATA_RESTORE_REL)
         files_meta = []
+        kept_payload = []
         for source, arcname, restore_rel in payload:
             _check_safe_relpath(arcname, "archive path")
             _check_safe_relpath(restore_rel, "restore path")
-            sha256, size = _sha256_file(source)
+            try:
+                sha256, size = _sha256_file(source)
+            except _VanishedDuringBackup:
+                # Audit22 auth M2: deleted after collection /
+                # reconciliation. A live payload file is a
+                # recorded skip (dropping its metadata row so
+                # the archive stays consistent); a snapshot temp
+                # vanishing is an internal failure, never a skip.
+                if source.is_relative_to(tmp_dir):
+                    raise
+                skipped_changed.append(restore_rel)
+                row = meta_rows_by_rel.pop(restore_rel, None)
+                if row is not None and meta_snapshot is not None:
+                    counts = _drop_metadata_rows(
+                        meta_snapshot, [row["id"]])
+                    if meta_aux_entry is not None:
+                        meta_aux_entry["row_counts"] = counts
+                        meta_aux_entry["total_rows"] = sum(
+                            counts.values())
+                continue
+            kept_payload.append((source, arcname, restore_rel))
             files_meta.append(
                 {
                     "path": arcname,
@@ -1499,6 +1800,7 @@ def create_backup(
                     "sha256": sha256,
                 }
             )
+        payload = kept_payload
         files_meta.sort(key=lambda entry: entry["path"])
         if len({e["path"] for e in files_meta}) != len(files_meta):
             raise BackupError("duplicate archive paths in backup payload")
@@ -1528,6 +1830,11 @@ def create_backup(
             # the manifest, never silent, never restored.
             "skipped_excluded_aliases": sorted(skipped_excluded_aliases),
             "skipped_unsafe_paths": sorted(skipped_unsafe_paths),
+            # Audit22 auth M2: concurrent upload/delete skips
+            # (vanished payload, orphan bytes, dropped metadata
+            # rows) -- visible, never silent, never restored.
+            "skipped_changed_during_backup": sorted(
+                set(skipped_changed)),
             "files": files_meta,
             "database": database_info,
             # Audit14 platform M2: auxiliary DB snapshots taken
@@ -1558,7 +1865,13 @@ def create_backup(
                     # archive; the tmp ZIP is verified again below
                     # before it may replace the output.
                     source = source_by_arcname[entry["path"]]
-                    with _open_regular_file(source) as src:
+                    try:
+                        src_handle = _open_regular_file(source)
+                    except _VanishedDuringBackup as exc:
+                        # Audit22 auth M2: deleted after hashing;
+                        # retry the whole snapshot (bounded).
+                        raise _ChangedDuringBackup(str(exc)) from exc
+                    with src_handle as src:
                         info = zipfile.ZipInfo(entry["path"])
                         info.compress_type = zipfile.ZIP_DEFLATED
                         info.external_attr = 0o600 << 16
@@ -1577,6 +1890,9 @@ def create_backup(
                                 dest.write(chunk)
                     if size != entry["size"] or \
                             digest.hexdigest() != entry["sha256"]:
+                        # Changed CONTENT still fails loudly
+                        # (Audit5 M8): only a vanished file (an
+                        # ordinary delete) retries/skips.
                         raise BackupError(
                             f"file changed during backup: {source}; "
                             f"archive not written, retry the backup")
@@ -1889,7 +2205,8 @@ def verify_backup(
         # Audit9 platform L4/L5 recorded skips are informational
         # (never restored) and may name unsafe paths by
         # definition: validate shape, not safety.
-        for _key in ("skipped_excluded_aliases", "skipped_unsafe_paths"):
+        for _key in ("skipped_excluded_aliases", "skipped_unsafe_paths",
+                     "skipped_changed_during_backup"):
             _vals = manifest.get(_key, [])
             if not isinstance(_vals, list) or len(_vals) > max_entries \
                     or any(not isinstance(v, str) or len(v) > 4096
@@ -2157,6 +2474,10 @@ def verify_backup(
                     f"auxiliary database {_short_repr(entry['restore_path'])}")
 
         actual_total = 0
+        # Audit22 auth M2: expected storage-bytes paths from the
+        # metadata DB, collected while it is teed below and
+        # cross-checked against the manifest after the loop.
+        metadata_expected: list[str] | None = None
         # Audit14 platform M2: DB payloads are teed to a temp file
         # while hashing so verify itself integrity-checks them
         # (main + auxiliary, counts against the manifest) instead
@@ -2238,9 +2559,43 @@ def verify_backup(
                         _check_restored_database(
                             tee_path, None,
                             label=sniff_checks[arcname])
+                    if fold_restore_path(entry["restore_path"]) \
+                            == _METADATA_RESTORE_REL:
+                        rows = _metadata_file_rows(tee_path)
+                        if rows is not None:
+                            metadata_expected = []
+                            for row in rows:
+                                expected_rel = \
+                                    _storage_expected_rel(
+                                        row.get("id"),
+                                        row.get("extension"))
+                                if expected_rel is None:
+                                    raise TamperedBackupError(
+                                        "storage metadata row "
+                                        "cannot name its file "
+                                        f"bytes: {_short_repr(row.get('id'))}; "
+                                        "archive is inconsistent, "
+                                        "refusing")
+                                metadata_expected.append(
+                                    expected_rel)
                     tee_path.unlink(missing_ok=True)
         finally:
             shutil.rmtree(verify_tmp, ignore_errors=True)
+        # Audit22 auth M2: a metadata row whose bytes are absent
+        # from the archive must fail verify here, not be
+        # discovered at restore time. (Bytes with no row are
+        # orphan payload; create excludes them, verify tolerates
+        # them in old archives.)
+        if metadata_expected is not None:
+            missing_bytes = sorted(
+                rel for rel in metadata_expected
+                if fold_restore_path(rel)
+                not in folded_restore_paths)
+            if missing_bytes:
+                raise TamperedBackupError(
+                    "storage metadata references file bytes "
+                    "absent from the archive: "
+                    f"{_short_repr(missing_bytes)}; refusing")
 
     return manifest
 

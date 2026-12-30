@@ -173,6 +173,10 @@ foreach ([
     'https://user@example.com',
     'javascript:alert(1)',
     '//127.0.0.1:8765',
+    // Audit22 M3: typed IDN/deviation hosts refuse; xn-- below.
+    "https://\u{212a}.example.com",
+    "https://fa\u{00df}.example.com",
+    "https://m\u{00fc}nchen.de",
 ] as $i => $badUrl) {
     throws("bad base url $i", ValidationError::class, function () use ($badUrl) {
         new GharBaseClient($badUrl);
@@ -190,6 +194,7 @@ foreach ([
     'http://127.0.0.2:8765',
     'http://[::1]:8765',
     'https://example.com',
+    'https://xn--mnchen-3ya.de',
 ] as $goodUrl) {
     $c = new GharBaseClient($goodUrl);
     check("good base url $goodUrl", $c->sessionToken() === null);

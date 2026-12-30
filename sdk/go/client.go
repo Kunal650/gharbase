@@ -102,6 +102,35 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 			return bad()
 		}
 	}
+	// Audit22 platform M3: refuse a typed IDN/deviation host.
+	// This SDK has no vetted IDNA2008 in its dependency-free
+	// contract, and strings.ToLower folds e.g. the Kelvin sign
+	// to plain "k" -- a different domain than configured, so
+	// credentials/API key would go to its owner. Judge the raw
+	// authority (parsers may normalise first); legit ASCII and
+	// xn-- punycode hosts work, write the xn-- form for IDN.
+	if at := strings.Index(raw, "://"); at >= 0 {
+		authority := strings.SplitN(raw[at+3:], "/", 2)[0]
+		if userAt := strings.LastIndex(authority, "@"); userAt >= 0 {
+			authority = authority[userAt+1:]
+		}
+		rawHost := authority
+		if strings.HasPrefix(rawHost, "[") {
+			if end := strings.Index(rawHost, "]"); end >= 0 {
+				rawHost = rawHost[1:end]
+			}
+		} else {
+			rawHost = strings.SplitN(rawHost, ":", 2)[0]
+		}
+		for _, r := range rawHost {
+			if r > 0x7F || r == '%' {
+				return "", "", "", validationErrorf(
+					"base_url host ka punycode (xn--) roop likho; " +
+						"typed IDN/deviation spelling dusre domain " +
+						"par ja sakti hai")
+			}
+		}
+	}
 	parsed, parseErr := url.Parse(raw)
 	if parseErr != nil {
 		return bad()

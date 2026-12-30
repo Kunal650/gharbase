@@ -358,7 +358,10 @@ class GharBaseClientTest < Minitest::Test
     ["http://example.com",
      ["https://user", "pass@example.com"].join(":"),
      "https://example.com/path", "https://example.com?x=1",
-     "https://example.com#frag", "https://exam ple.com"].each do |url|
+     "https://example.com#frag", "https://exam ple.com",
+     # Audit22 M3: typed IDN/deviation hosts refuse; xn-- below.
+     "https://\u212a.example.com", "https://fa\u00df.example.com",
+     "https://m\u00fcnchen.de"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)
       end
@@ -366,6 +369,9 @@ class GharBaseClientTest < Minitest::Test
     end
     assert_equal "https://example.com",
                  GharBase::Client.new("https://example.com/").base_url
+    assert_equal "https://xn--mnchen-3ya.de",
+                 GharBase::Client.new(
+                   "https://xn--mnchen-3ya.de").base_url
     assert_equal "http://localhost:8765",
                  GharBase::Client.new("http://localhost:8765").base_url
     assert_equal "http://[::1]:8765",

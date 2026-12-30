@@ -664,6 +664,10 @@
   <section id="view-reports" class="view" aria-labelledby="reports-title" hidden>
     <h2 id="reports-title" tabindex="-1" data-i18n="reports_title">रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)</h2>
     <p class="note" data-i18n="reports_note">तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।</p>
+    <div class="card">
+      <p class="note" id="report-health" aria-live="polite"></p>
+      <ul id="report-warnings" class="file-list"></ul>
+    </div>
     <div class="card form">
       <label class="check" for="report-enabled">
         <input id="report-enabled" name="report_enabled" type="checkbox">
@@ -693,6 +697,7 @@
         <input id="report-deliver" name="report_deliver" type="checkbox">
         <span data-i18n="report_deliver">Local outbox में भी copy रखो (.eml, machine से बाहर नहीं जाएगी)</span>
       </label>
+      <p class="note" id="report-preview" aria-live="polite"></p>
       <div class="row-actions">
         <button type="button" id="report-save-btn" class="btn primary" data-i18n="report_save">Report schedule सहेजो</button>
         <button type="button" id="report-run-btn" class="btn ghost" data-i18n="report_run_now">अभी एक रिपोर्ट बनाओ</button>
@@ -705,6 +710,7 @@
       <p class="note" data-i18n="report_privacy_view">नीचे सिर्फ़ गिनती है — किसी row का data, email, फ़ाइल का नाम या छिपे column का नाम इसमें नहीं है।</p>
       <p class="note" id="report-meta" aria-live="polite"></p>
       <div class="grid" id="report-summary"></div>
+      <p class="note" data-i18n="report_tables_sorted">तालिकाएँ सबसे ज़्यादा नए/बदले rows वाली पहले हैं।</p>
       <ul id="report-tables" class="file-list"></ul>
       <p class="note" id="report-skipped" hidden></p>
       <details id="report-text-details">
@@ -712,11 +718,32 @@
         <pre id="report-latest"></pre>
       </details>
       <p class="note" id="report-none" hidden data-i18n="report_none">अभी कोई रिपोर्ट नहीं बनी है।</p>
+      <ol id="report-empty-steps" hidden>
+        <li data-i18n="report_empty_step1">ऊपर "अपने-आप रिपोर्ट चालू करो" चुनो, समय तय करो।</li>
+        <li data-i18n="report_empty_step2">"Report schedule सहेजो" दबाओ।</li>
+        <li data-i18n="report_empty_step3">या अभी देखने के लिए "अभी एक रिपोर्ट बनाओ" दबाओ।</li>
+      </ol>
       <div class="row-actions">
         <button type="button" id="report-refresh-btn" class="btn ghost" data-i18n="report_refresh">ताज़ा हालत देखो</button>
         <button type="button" id="report-download-btn" class="btn ghost" data-i18n="report_download" disabled>रिपोर्ट .txt में download करो</button>
+        <button type="button" id="report-copy-btn" class="btn ghost" data-i18n="report_copy" disabled>रिपोर्ट copy करो</button>
       </div>
       <h3 data-i18n="report_history">पुरानी रिपोर्ट</h3>
+      <div class="report-filter">
+        <div>
+          <label for="report-filter-text" data-i18n="report_filter_label">तारीख़ से खोजो</label>
+          <input id="report-filter-text" name="report_filter_text" type="search" autocomplete="off">
+        </div>
+        <div>
+          <label for="report-filter-cadence" data-i18n="report_filter_cadence">कितनी बार वाली</label>
+          <select id="report-filter-cadence" name="report_filter_cadence">
+            <option value="" data-i18n="report_filter_all">सभी</option>
+            <option value="daily" data-i18n="sched_daily">रोज़</option>
+            <option value="weekly" data-i18n="sched_weekly">हर हफ़्ते</option>
+          </select>
+        </div>
+      </div>
+      <p class="note" id="report-showing" aria-live="polite"></p>
       <ul id="report-history" class="file-list"></ul>
     </div>
   </section>

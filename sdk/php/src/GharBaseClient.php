@@ -253,6 +253,38 @@ class GharBaseClient
         ) {
             throw $bad();
         }
+        // Audit22 platform M3: refuse a typed IDN/deviation
+        // host. This SDK has no vetted IDNA2008 in its
+        // dependency-free contract, and a unicode host kept
+        // verbatim may be IDNA2003-mapped by the transport to
+        // a different domain than configured, so credentials/
+        // API key would go to its owner. Judge the raw
+        // authority (parsers may normalise first); legit ASCII
+        // and xn-- punycode hosts work, write the xn-- form
+        // for IDN.
+        $schemeEnd = strpos($raw, '://');
+        if ($schemeEnd !== false) {
+            $authority = explode('/', substr($raw, $schemeEnd + 3))[0];
+            $userAt = strrpos($authority, '@');
+            if ($userAt !== false) {
+                $authority = substr($authority, $userAt + 1);
+            }
+            if (str_starts_with($authority, '[')) {
+                $end = strpos($authority, ']');
+                $rawHost = $end === false
+                    ? $authority
+                    : substr($authority, 1, $end - 1);
+            } else {
+                $rawHost = explode(':', $authority)[0];
+            }
+            if (preg_match('/[^\x00-\x7F%]/', $rawHost) === 1) {
+                throw new ValidationError(
+                    'base_url host ka punycode (xn--) roop likho; '
+                    . 'typed IDN/deviation spelling dusre domain '
+                    . 'par ja sakti hai'
+                );
+            }
+        }
         $parts = parse_url($raw);
         if ($parts === false
             || !isset($parts['scheme'], $parts['host'])

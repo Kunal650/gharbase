@@ -86,8 +86,10 @@ class M1RedactionKeysTest(unittest.TestCase):
                    "authenticator_enabled": True,
                    "2fa_enabled": True, "magic_link_enabled": True,
                    "seedling": "plant", "refreshed_at": "now",
-                   "invited_count": 5,
-                   "security_question": "pet name?"}
+                   "invited_count": 5}
+        # Audit22 M1 supersedes: security_question is a
+        # sensitive dict key now (its value may carry the
+        # answer), so it no longer stays visible.
         self.assertEqual(redact(details), details)
 
 

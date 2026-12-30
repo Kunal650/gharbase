@@ -22,6 +22,49 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 81 — Reports dashboard milestone (Task 528, 2026-12-30)
+
+Dashboard-only user milestone (non-audit/non-fuzz per Padding
+Audit 5); zero backend changes, every number from the existing
+aggregates-only reports payload.
+
+### Added
+
+- Health strip on the reports page: schedule on/off, next report,
+  last report ("... ago"), reports kept, plus plain-language
+  warnings (schedule off, no report yet, backup missing or older
+  than 48 hours, recent backup failures, dead jobs) — or an honest
+  "all looks well" when there are none.
+- Live plain-language schedule preview ("every day at 08:00,
+  keeping the last 30 reports") that updates as the form changes,
+  before saving.
+- Per-table activity bars sorted by new+changed rows (bars are
+  decoration, `aria-hidden`; counts stay in text), relative
+  made-at time, a copy-report button with manual fallback, history
+  search by date + cadence filter with a showing count, and
+  empty-state steps when no report exists yet. Trilingual
+  (hi/hinglish/en), textContent-only.
+
+## Wave 81 — Audit22 Mediums fix (Task 527, 2026-12-30)
+
+### Security
+- Auth: password change no longer clears the MFA attempt lock
+  (recovery code during lockout still works); backup snapshot
+  reconciles storage metadata with payload bytes (late upload /
+  delete during backup recorded in `skipped_changed_during_backup`,
+  verify refuses metadata without bytes); restore-from-upload
+  staging refuses mutating writes with typed 503
+  `restore_in_progress` instead of silently discarding them.
+- Data: zip inner-image geometry walk buffered/linear with honest
+  full-size charge against the scanned-inner cap (audit shape
+  18.7 s -> ~0.5 s).
+- Platform: audit-log redaction covers bare prefixed assignments,
+  next provider shapes and Audit22 dict keys; scanner comment-strip
+  linear on unterminated comments; JS/Go/Dart/Ruby/PHP SDKs refuse
+  IDN/deviation hosts typed (ASCII and xn-- still work).
+
+Audit22 Lows 11 remain open. Gate BLOCKED 17/24.
+
 ## Wave 80 — Export/import wizard milestone (Task 524, 2026-12-30)
 
 ### Added

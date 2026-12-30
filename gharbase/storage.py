@@ -397,67 +397,258 @@ def _image_dimensions_too_large(extension: str,
     return False
 
 
-def _skip_bytes(handle, count: int) -> bool:
-    """Seek forward ``count`` bytes; False at EOF. Seeking a
-    zip entry decompresses through the skipped span, bounded
-    by the entry/file caps the caller already enforced."""
-    if count <= 0:
-        return True
-    try:
-        handle.seek(count, 1)
-        return True
-    except (OSError, ValueError):
-        return False
+# Audit22 data-M1: the geometry walk parses from in-memory
+# chunks of this size, refilled only near a chunk end. The old
+# walk issued 1-2-byte reads (and seek-skips) per JPEG segment /
+# GIF sub-block / WebP chunk; through the zip entry reader each
+# tiny read re-fed the decompressor (deflate) or re-read a fresh
+# 64 KiB slice (stored), so a 211 KB zip of segment-dense inner
+# JPEGs burned ~19 s of CPU. Parsing a buffered chunk makes the
+# walk linear in the bytes the caller already capped, at the
+# same verdicts: truncation/unknown structure still keeps the
+# magic-only limit, and payload skips past EOF still end the
+# walk with no declared geometry judged.
+_WALK_CHUNK = 256 * 1024
+_SOF_MARKERS = frozenset((
+    0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA,
+    0xCB, 0xCD, 0xCE, 0xCF))
+# A run of small ordinary JPEG segments / GIF data
+# sub-blocks / WebP chunks that declare no geometry is a
+# walk no-op and is the density worst case (2-12
+# bytes/unit at the caps: the 40 MiB scanned-inner charge
+# admits ~19.5M GIF sub-blocks or ~4.9M JPEG segments /
+# WebP chunks, seconds of per-unit Python even buffered).
+# Skip such runs in C instead of per-unit Python; larger
+# units are sparse enough for the inline loops below.
+# Every alternative is fixed-size and told apart by its
+# name/size bytes, and the run quantifier is possessive
+# (Python 3.11+), so matching stays linear with no
+# backtracking blow-up on a near-miss run: a unit that
+# matches any alternative consumes exactly its own bytes,
+# and a unit that matches none ends the run for the slow
+# step, at the same verdicts as the per-unit walk.
+#
+# JPEG: ordinary length-bearing markers only -- all except
+# fill 0xFF, standalone 0x01/0xD0-0xD8, SOS 0xDA and the
+# SOF set above -- with length 2-33 (payload 0-31 bytes).
+_JPEG_SMALL_SEGMENT_RUN = re.compile(
+    rb"(?:\xff[\x00\x02-\xbf\xc4\xc8\xcc\xd9\xdb-\xfe](?:"
+    + b"|".join(
+        rb"\x00\x%02x" % length
+        + (b".{%d}" % (length - 2) if length > 3
+           else b"." * (length - 2))
+        for length in range(2, 34))
+    + rb"))++",
+    re.DOTALL)
+# GIF: data sub-blocks of 1-63 payload bytes. The zero-size
+# terminator is not in the run; the walk still sees it and
+# moves to the next block.
+_GIF_SUBBLOCK_RUN = re.compile(
+    rb"(?:"
+    + b"|".join(
+        rb"\x%02x" % size
+        + (b".{%d}" % size if size > 1 else b".")
+        for size in range(1, 64))
+    + rb")++",
+    re.DOTALL)
+
+
+def _webp_size_alternatives(lo: int, hi: int) -> bytes:
+    """``size + payload + pad`` alternatives for WebP chunk
+    sizes lo..hi (little-endian size, high bytes zero)."""
+    return b"|".join(
+        rb"\x%02x\x00\x00\x00" % size
+        + (b".{%d}" % (size + (size & 1))
+           if size + (size & 1) > 1
+           else b"." * (size + (size & 1)))
+        for size in range(lo, hi + 1))
+
+
+# WebP: chunks of at most 63 payload bytes that declare no
+# geometry the walk judges --
+# * any name, size 0-4 (VP8L needs 5 payload bytes, VP8 /
+#   VP8X need 10, ANMF needs 16, so nothing is declared);
+# * a non-geometry name (not VP8X/VP8 /VP8L/ANMF), any
+#   small size;
+# * VP8X / VP8 with size 5-9 (too short to declare);
+# * VP8 size 10-63 whose frame signature is absent;
+# * VP8L size 5-63 whose signature byte is absent;
+# * ANMF size 5-15 (too short to declare).
+# A geometry-bearing chunk (VP8X/VP8 /VP8L/ANMF with the
+# payload and signature to declare) ends the run and is
+# judged by the inline/slow steps, canvas state included.
+_WEBP_NON_GEOMETRY_NAME = (
+    rb"(?:[^VA]...|V[^P]..|VP[^8].|VP8[^XL ]"
+    rb"|A[^N]..|AN[^M].|ANM[^F])")
+_WEBP_SMALL_CHUNK_RUN = re.compile(
+    rb"(?:.{4}(?:"
+    + _webp_size_alternatives(0, 4)
+    + rb")|"
+    + _WEBP_NON_GEOMETRY_NAME
+    + rb"(?:"
+    + _webp_size_alternatives(5, 63)
+    + rb")|VP8X(?:"
+    + _webp_size_alternatives(5, 9)
+    + rb")|VP8 (?:"
+    + _webp_size_alternatives(5, 9)
+    + rb")|VP8 (?:"
+    + b"|".join(
+        rb"\x%02x\x00\x00\x00" % size
+        + rb"...(?:[^\x9d]..|\x9d[^\x01].|\x9d\x01[^\x2a])"
+        + (b".{%d}" % (size + (size & 1) - 6)
+           if size + (size & 1) - 6 > 1
+           else b"." * (size + (size & 1) - 6))
+        for size in range(10, 64))
+    + rb")|VP8L(?:"
+    + b"|".join(
+        rb"\x%02x\x00\x00\x00" % size
+        + rb"[^\x2f]"
+        + (b".{%d}" % (size + (size & 1) - 1)
+           if size + (size & 1) - 1 > 1
+           else b"." * (size + (size & 1) - 1))
+        for size in range(5, 64))
+    + rb")|ANMF(?:"
+    + _webp_size_alternatives(5, 15)
+    + rb"))++",
+    re.DOTALL)
 
 
 def _image_stream_too_large(extension: str, handle) -> bool:
     """Geometry walk over a whole image stream (Audit19
     data-L5): JPEG segments to SOF however much APP padding
     precedes it, GIF blocks to every frame descriptor, WebP
-    chunks to every frame. Payloads are seek-skipped, never
-    loaded; the walk is bounded by the file/entry size the
+    chunks to every frame. Payloads are skipped, never loaded
+    whole; the walk is bounded by the file/entry size the
     caller capped. Truncation/unknown structure keeps the
     magic-only limit (no declared geometry to allocate)."""
     try:
         handle.seek(0)
+        buf = b""
+        pos = 0
+        eof = False
+
+        def refill(min_avail: int) -> None:
+            nonlocal buf, pos, eof
+            if len(buf) - pos >= min_avail or eof:
+                return
+            buf = buf[pos:]
+            pos = 0
+            while len(buf) < min_avail and not eof:
+                chunk = handle.read(
+                    max(_WALK_CHUNK, min_avail - len(buf)))
+                if not chunk:
+                    eof = True
+                else:
+                    buf += chunk
+
+        def take(count: int) -> bytes:
+            nonlocal pos
+            refill(count)
+            out = buf[pos:pos + count]
+            pos += len(out)
+            return out
+
+        def skip(count: int) -> bool:
+            """Advance ``count`` bytes; False past EOF (the
+            next read would fail there anyway, which every
+            call site already treats as walk-over). A skip
+            past the buffer seeks the handle, so a huge WebP
+            chunk payload is not read through; seeking a zip
+            entry decompresses through the skipped span,
+            bounded by the entry/file caps already enforced."""
+            nonlocal buf, pos
+            if count <= 0:
+                return True
+            avail = len(buf) - pos
+            if avail >= count:
+                pos += count
+                return True
+            if eof:
+                return False
+            buf = b""
+            pos = 0
+            try:
+                handle.seek(count - avail, 1)
+            except (OSError, ValueError):
+                return False
+            return True
+
         if extension in (".jpg", ".jpeg"):
-            if handle.read(2) != b"\xff\xd8":
+            if take(2) != b"\xff\xd8":
                 return False
             while True:
-                marker_bytes = handle.read(2)
-                if len(marker_bytes) < 2 \
-                        or marker_bytes[0] != 0xFF:
-                    return False
-                marker = marker_bytes[1]
-                while marker == 0xFF:  # padding fill bytes
-                    nxt = handle.read(1)
-                    if not nxt:
+                run = _JPEG_SMALL_SEGMENT_RUN.match(buf, pos)
+                if run is not None:
+                    pos = run.end()
+                # Fast path: ordinary length-bearing segments
+                # wholly inside the buffer, parsed over local
+                # aliases (the segment-dense shape). Anything
+                # else -- fill bytes, standalone/SOS/SOF
+                # markers, a segment crossing the buffer end,
+                # truncation -- falls to the slow step below,
+                # which handles exactly one such case.
+                b, p, end = buf, pos, len(buf)
+                while p + 4 <= end:
+                    if b[p] != 0xFF:
                         return False
-                    marker = nxt[0]
+                    marker = b[p + 1]
+                    if marker == 0xFF or (marker < 0xE0 and (
+                            marker == 0xDA
+                            or marker in _SOF_MARKERS
+                            or marker in (0xD8, 0x01)
+                            or 0xD0 <= marker <= 0xD7)):
+                        break
+                    length = (b[p + 2] << 8) | b[p + 3]
+                    if length < 2:
+                        return False
+                    nxt = p + 2 + length
+                    if nxt > end:
+                        break
+                    p = nxt
+                buf, pos = b, p
+                if len(buf) - pos < 4:
+                    refill(4)
+                    if len(buf) - pos < 2:
+                        return False
+                if buf[pos] != 0xFF:
+                    return False
+                marker = buf[pos + 1]
+                pos += 2
+                while marker == 0xFF:  # padding fill bytes
+                    if pos >= len(buf):
+                        refill(1)
+                        if pos >= len(buf):
+                            return False
+                    marker = buf[pos]
+                    pos += 1
                 if marker in (0xD8, 0x01) \
                         or 0xD0 <= marker <= 0xD7:
                     continue
-                if marker == 0xDA:  # scan data: SOF already judged
+                if marker == 0xDA:  # scan data: SOF judged
                     return False
-                raw_len = handle.read(2)
-                if len(raw_len) < 2:
-                    return False
-                length = int.from_bytes(raw_len, "big")
+                if len(buf) - pos < 2:
+                    refill(2)
+                    if len(buf) - pos < 2:
+                        return False
+                length = (buf[pos] << 8) | buf[pos + 1]
+                pos += 2
                 if length < 2:
                     return False
-                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5,
-                              0xC6, 0xC7, 0xC9, 0xCA, 0xCB,
-                              0xCD, 0xCE, 0xCF):
-                    sof = handle.read(5)
-                    if len(sof) < 5:
-                        return False
+                if marker in _SOF_MARKERS:
+                    if len(buf) - pos < 5:
+                        refill(5)
+                        if len(buf) - pos < 5:
+                            return False
                     return _geometry_too_large(
-                        int.from_bytes(sof[3:5], "big"),
-                        int.from_bytes(sof[1:3], "big"))
-                if not _skip_bytes(handle, length - 2):
+                        (buf[pos + 3] << 8) | buf[pos + 4],
+                        (buf[pos + 1] << 8) | buf[pos + 2])
+                payload = length - 2
+                if pos + payload <= len(buf):
+                    pos += payload
+                elif not skip(payload):
                     return False
         if extension == ".gif":
-            header = handle.read(13)
+            header = take(13)
             if len(header) < 13 or header[:6] not in (
                     b"GIF87a", b"GIF89a"):
                 return False
@@ -465,59 +656,207 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                       int.from_bytes(header[8:10], "little"))
             if _geometry_too_large(*canvas):
                 return True
-            if header[10] & 0x80 and not _skip_bytes(
-                    handle, 3 * (2 ** ((header[10] & 0x07) + 1))):
+            if header[10] & 0x80 and not skip(
+                    3 * (2 ** ((header[10] & 0x07) + 1))):
                 return False
             while True:
-                block = handle.read(1)
-                if not block or block == b";":
-                    return False
-                if block == b"!":  # extension label
-                    if not handle.read(1):
+                if pos >= len(buf):
+                    refill(1)
+                    if pos >= len(buf):
                         return False
-                elif block == b",":
-                    desc = handle.read(9)
+                block = buf[pos]
+                pos += 1
+                if block == 0x3B:  # ';' trailer
+                    return False
+                if block == 0x21:  # '!' extension label
+                    if pos >= len(buf):
+                        refill(1)
+                        if pos >= len(buf):
+                            return False
+                    pos += 1
+                elif block == 0x2C:  # ',' image descriptor
+                    desc = take(9)
                     if len(desc) < 9:
                         return False
-                    width = int.from_bytes(desc[4:6], "little")
-                    height = int.from_bytes(desc[6:8], "little")
+                    width = desc[4] | (desc[5] << 8)
+                    height = desc[6] | (desc[7] << 8)
                     if _geometry_too_large(width, height) \
                             or width > canvas[0] \
                             or height > canvas[1]:
                         return True
-                    if desc[8] & 0x80 and not _skip_bytes(
-                            handle,
+                    if desc[8] & 0x80 and not skip(
                             3 * (2 ** ((desc[8] & 0x07) + 1))):
                         return False
-                    if not handle.read(1):  # LZW min code size
-                        return False
+                    if pos >= len(buf):
+                        refill(1)
+                        if pos >= len(buf):
+                            return False
+                    pos += 1  # LZW minimum code size
                 else:
                     return False
                 while True:  # data sub-blocks
-                    size_byte = handle.read(1)
-                    if not size_byte:
-                        return False
-                    if size_byte[0] == 0:
+                    # Audit22 data-M1: small sub-blocks are a
+                    # no-op run (skipped in C); larger ones
+                    # wholly inside the buffer take the inline
+                    # loop. Only a sub-block crossing the
+                    # buffer end, the terminator, or EOF falls
+                    # to the slow step below, one at a time.
+                    run = _GIF_SUBBLOCK_RUN.match(buf, pos)
+                    if run is not None:
+                        pos = run.end()
+                    b, p, end = buf, pos, len(buf)
+                    while p < end:
+                        size = b[p]
+                        if size == 0 or p + 1 + size > end:
+                            break
+                        p += 1 + size
+                    pos = p
+                    if pos >= len(buf):
+                        refill(1)
+                        if pos >= len(buf):
+                            return False
+                        continue
+                    size = buf[pos]
+                    pos += 1
+                    if size == 0:
                         break
-                    if not _skip_bytes(handle, size_byte[0]):
+                    # Crossing the buffer end: skip the
+                    # payload through the handle, as before.
+                    if not skip(size):
                         return False
         if extension == ".webp":
-            header = handle.read(12)
+            header = take(12)
             if len(header) < 12 or header[:4] != b"RIFF" \
                     or header[8:12] != b"WEBP":
                 return False
             canvas = None
             while True:
-                chunk_head = handle.read(8)
-                if len(chunk_head) < 8:
-                    return False
-                chunk = chunk_head[:4]
-                size = int.from_bytes(chunk_head[4:8], "little")
-                # Only the geometry-bearing payload head is read;
-                # the rest of the chunk is seek-skipped. ANMF
+                # Audit22 data-M1: small no-geometry chunks
+                # are a no-op run (skipped in C); chunks
+                # wholly inside the buffer take the inline
+                # loop below, geometry judged from payload
+                # bytes in place (same fixed offsets
+                # _webp_frame_dims reads, no payload slice or
+                # take/skip call per chunk). Only a chunk
+                # crossing the buffer end or declaring a
+                # size of 256+ falls to the slow step, one
+                # at a time.
+                run = _WEBP_SMALL_CHUNK_RUN.match(buf, pos)
+                if run is not None:
+                    pos = run.end()
+                b, p, end = buf, pos, len(buf)
+                while p + 8 <= end:
+                    if b[p + 5] | b[p + 6] | b[p + 7]:
+                        break  # size >= 256: slow step
+                    size = b[p + 4]
+                    total = 8 + size + (size & 1)
+                    if p + total > end:
+                        break
+                    if size <= 4:
+                        # Too short to declare geometry,
+                        # whatever the name (see run comment).
+                        p += total
+                        continue
+                    first = b[p]
+                    if first == 0x56:  # 'V': VP8X/VP8 /VP8L
+                        if b[p + 1] != 0x50 or b[p + 2] != 0x38:
+                            p += total
+                            continue
+                        kind = b[p + 3]
+                        if kind != 0x58 and kind != 0x4C \
+                                and kind != 0x20:
+                            p += total
+                            continue
+                    elif first == 0x41:  # 'A': ANMF
+                        if b[p + 1] != 0x4E or b[p + 2] != 0x4D \
+                                or b[p + 3] != 0x46:
+                            p += total
+                            continue
+                        kind = 0x46
+                    else:
+                        p += total
+                        continue
+                    # Geometry-bearing name; payload at p+8.
+                    # ``kind`` is the name's last byte, which
+                    # tells the four names apart.
+                    if kind == 0x58:  # VP8X canvas
+                        if size >= 10:
+                            canvas = (
+                                (b[p + 12] | b[p + 13] << 8
+                                 | b[p + 14] << 16) + 1,
+                                (b[p + 15] | b[p + 16] << 8
+                                 | b[p + 17] << 16) + 1)
+                            if _geometry_too_large(*canvas):
+                                return True
+                        p += total
+                        continue
+                    dims = None
+                    sub_dims = None
+                    if kind == 0x20:  # VP8 frame
+                        if size >= 10 and b[p + 11] == 0x9D \
+                                and b[p + 12] == 0x01 \
+                                and b[p + 13] == 0x2A:
+                            dims = (
+                                (b[p + 14] | b[p + 15] << 8)
+                                & 0x3FFF,
+                                (b[p + 16] | b[p + 17] << 8)
+                                & 0x3FFF)
+                    elif kind == 0x4C:  # VP8L frame
+                        if b[p + 8] == 0x2F:
+                            bits = (b[p + 9] | b[p + 10] << 8
+                                    | b[p + 11] << 16
+                                    | b[p + 12] << 24)
+                            dims = ((bits & 0x3FFF) + 1,
+                                    ((bits >> 14) & 0x3FFF) + 1)
+                    elif size >= 16:  # ANMF frame
+                        dims = (
+                            (b[p + 14] | b[p + 15] << 8
+                             | b[p + 16] << 16) + 1,
+                            (b[p + 17] | b[p + 18] << 8
+                             | b[p + 19] << 16) + 1)
+                        if size >= 24:
+                            # Sub-chunk head at payload+16,
+                            # its payload at payload+24; the
+                            # slow step judges it from a
+                            # 40-byte payload head, so the
+                            # sub-payload length it sees is
+                            # min(size, 40) - 24.
+                            sub_avail = min(size, 40) - 24
+                            sub_dims = _webp_frame_dims(
+                                b[p + 24:p + 28],
+                                b[p + 32:p + 32 + sub_avail])
+                    for candidate in (dims, sub_dims):
+                        if candidate is None:
+                            continue
+                        width, height = candidate
+                        if _geometry_too_large(width, height):
+                            return True
+                        if canvas is not None and (
+                                width > canvas[0]
+                                or height > canvas[1]):
+                            return True
+                    p += total
+                pos = p
+                if len(buf) - pos < 8:
+                    refill(8)
+                    if len(buf) - pos < 8:
+                        return False
+                    continue
+                # Slow step: one chunk crossing the buffer
+                # end or declaring size >= 256.
+                chunk = buf[pos:pos + 4]
+                size = int.from_bytes(
+                    buf[pos + 4:pos + 8], "little")
+                pos += 8
+                if size == 0:
+                    # Empty chunk: no payload head, so no
+                    # geometry candidate and no canvas (the
+                    # VP8X/frame reads all need payload bytes).
+                    continue
+                # Only the geometry-bearing payload head is
+                # read; the rest of the chunk is skipped. ANMF
                 # needs its 16-byte header + sub-chunk head.
-                peek = min(size, 40)
-                payload = handle.read(peek)
+                payload = take(min(size, 40))
                 if chunk == b"VP8X" and len(payload) >= 10:
                     canvas = (
                         int.from_bytes(payload[4:7], "little") + 1,
@@ -541,13 +880,12 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                                 width > canvas[0]
                                 or height > canvas[1]):
                             return True
-                if not _skip_bytes(
-                        handle,
-                        size - len(payload) + (size & 1)):
+                if not skip(size - len(payload) + (size & 1)):
                     return False
     except (OSError, ValueError):
         return False
     return False
+
 
 # Audit9 data-L3: text-shaped inner-zip entries get the same
 # text + formula validation as a direct .txt/.md upload, not just
@@ -561,10 +899,11 @@ _TEXT_SHAPED_INNER_EXTENSIONS = {
     ".json", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".toml",
     ".properties", ".rst", ".srt", ".vtt", ".ics", ".vcf", ".eml",
 }
-# Inner entries whose content is fully scanned (formula / active /
-# magic+EOF / OOXML parts) charge their size against the scanned-
-# inner-bytes cap (4x the per-file cap); image entries charge only
-# the head bytes actually read for the magic check.
+# Inner entries whose content is scanned (formula / active /
+# magic+EOF / OOXML parts, and images -- Audit22 data-M1: the
+# geometry walk reads the whole inner image, so it charges its
+# full size too, not the old 512-byte magic head) charge their
+# size against the scanned-inner-bytes cap (4x the per-file cap).
 _ORPHAN_FILE_GRACE_SECONDS = 3600  # Audit9 data-L5, like tmp/ sweep
 
 # Inner entries with these extensions make a plain .zip upload unsafe to
@@ -3988,7 +4327,19 @@ class _BoundedZipEntryReader:
     declared, CRC matches, decompressor reached its stream end
     exactly at the end of the compressed data. Seek supports
     the image-geometry walk (rewind + forward skip, discarding
-    through the same bounded decompression)."""
+    through the same bounded decompression).
+
+    Audit22 data-M1: decompressed output is buffered in
+    ``_ENTRY_READ_CHUNK`` blocks and tiny reads are served from
+    the buffer. The old reader produced exactly the requested
+    1-2 bytes per call, so the geometry walk re-fed and copied
+    the decompressor tail per segment (deflate) or re-seeked
+    and re-read a fresh 64 KiB slice per segment (stored) --
+    quadratic-feeling CPU on segment-dense inner images.
+    Buffering changes only when bytes are produced, not the
+    verdicts: a stream expanding past its declared size still
+    refuses, after delivering the declared prefix exactly as
+    tiny reads would have seen it."""
 
     def __init__(self, archive, entry):
         self._entry = entry
@@ -4093,6 +4444,12 @@ class _BoundedZipEntryReader:
         self._comp_pos = 0          # compressed bytes consumed
         self._pending = b""         # compressed bytes not yet fed
         self._produced = 0          # decompressed bytes returned
+        self._generated = 0         # decompressed bytes buffered
+        self._buffer = b""          # produced, not yet returned
+        self._buf_pos = 0
+        # Refusal deferred until the buffered declared prefix
+        # has been delivered (expands-past-declared only).
+        self._pending_error = None
         self._crc = 0
         self._verified_eof = False
         self._decomp = None
@@ -4103,7 +4460,7 @@ class _BoundedZipEntryReader:
         elif method == zipfile.ZIP_BZIP2:
             self._decomp = bz2.BZ2Decompressor()
         # ZIP_LZMA decompressor is built once its property
-        # header has been read from the stream (see _produce).
+        # header has been read from the stream (see _produce_block).
 
     def _make_lzma(self, header: bytes) -> bytes:
         """Build the raw LZMA1 decompressor from the ZIP-LZMA
@@ -4156,7 +4513,7 @@ class _BoundedZipEntryReader:
 
     def _finish(self) -> bytes:
         """Verify the whole entry at stream end; return b""."""
-        if self._produced != self._declared:
+        if self._generated != self._declared:
             self._fail(
                 "archive entry size does not match its headers")
         if self._crc != self._entry.CRC:
@@ -4169,22 +4526,22 @@ class _BoundedZipEntryReader:
         self._verified_eof = True
         return b""
 
-    def _produce(self, want: int) -> bytes:
-        """Up to ``want`` decompressed bytes (want >= 1); b""
-        only at verified EOF. Never returns past declared+1
-        total bytes: the byte past declared refuses instead."""
+    def _produce_block(self, want: int) -> bytes:
+        """Up to ``want`` decompressed bytes for the buffer;
+        b"" only at verified EOF (or with ``_pending_error``
+        set). Never buffers past the declared size: output
+        past it is cut at the declared prefix and the refusal
+        is deferred until that prefix has been delivered."""
         if self._verified_eof:
             return b""
         method = self._entry.compress_type
         if method == zipfile.ZIP_STORED:
             if self._comp_pos >= self._compressed_total:
                 return self._finish()
-            chunk = self._read_compressed()
-            out = chunk[:want]
-            if len(chunk) > want:
-                # Rewind the unread tail of this slice.
-                self._comp_pos -= len(chunk) - want
-            self._produced += len(out)
+            # Whole slice into the buffer; tiny reads slice
+            # it there instead of re-reading per read.
+            out = self._read_compressed()
+            self._generated += len(out)
             self._crc = binascii.crc32(out, self._crc)
             return out
         empty_drain_tried = False
@@ -4232,11 +4589,12 @@ class _BoundedZipEntryReader:
             if tail:
                 self._pending = tail + self._pending
             if out:
-                if self._produced + len(out) > self._declared:
-                    self._fail(
+                if self._generated + len(out) > self._declared:
+                    out = out[:self._declared - self._generated]
+                    self._pending_error = (
                         "archive entry expands past its "
                         "declared size")
-                self._produced += len(out)
+                self._generated += len(out)
                 self._crc = binascii.crc32(out, self._crc)
                 return out
             # No output yet: loop to drain (needs_input False)
@@ -4244,6 +4602,25 @@ class _BoundedZipEntryReader:
             # bounded by the compressed size: every feed either
             # consumes compressed bytes or drains buffered
             # output, and exhausted input refuses below.
+
+    def _fill(self) -> bool:
+        """Buffer the next block; False at verified EOF.
+        Raises the deferred expands-past-declared refusal
+        once the declared prefix has been delivered."""
+        if self._buf_pos < len(self._buffer):
+            return True
+        if self._pending_error is not None:
+            self._fail(self._pending_error)
+        if self._verified_eof:
+            return False
+        block = self._produce_block(_ENTRY_READ_CHUNK)
+        if not block:
+            if self._pending_error is not None:
+                self._fail(self._pending_error)
+            return False
+        self._buffer = block
+        self._buf_pos = 0
+        return True
 
     def read(self, size: int = -1) -> bytes:
         if self._closed:
@@ -4255,17 +4632,26 @@ class _BoundedZipEntryReader:
         parts = []
         remaining = size
         while remaining > 0:
-            # One byte past declared is the lying-stream probe;
-            # _produce refuses if that byte actually exists.
-            want = min(remaining,
-                       self._declared - self._produced + 1)
-            if want <= 0:
-                want = 1
-            chunk = self._produce(want)
-            if not chunk:
-                break
-            parts.append(chunk)
-            remaining -= len(chunk)
+            avail = len(self._buffer) - self._buf_pos
+            if avail <= 0:
+                # One byte past declared is the lying-stream
+                # probe; _fill refuses if that byte exists.
+                if not self._fill():
+                    break
+                continue
+            take = min(remaining, avail)
+            if take == avail and self._buf_pos == 0:
+                # Whole buffered block: hand it over as-is
+                # (bytes are immutable) instead of copying.
+                parts.append(self._buffer)
+            else:
+                parts.append(self._buffer[
+                    self._buf_pos:self._buf_pos + take])
+            self._buf_pos += take
+            self._produced += take
+            remaining -= take
+        if len(parts) == 1:
+            return parts[0]
         return b"".join(parts)
 
     def seek(self, offset: int, whence: int = os.SEEK_SET) -> int:
@@ -4284,9 +4670,12 @@ class _BoundedZipEntryReader:
         if target < self._produced:
             self._reset()
         while self._produced < target:
-            if not self.read(
-                    min(_ENTRY_READ_CHUNK,
-                        target - self._produced)):
+            avail = len(self._buffer) - self._buf_pos
+            if avail > 0:
+                step = min(avail, target - self._produced)
+                self._buf_pos += step
+                self._produced += step
+            elif not self._fill():
                 break  # EOF: position stays at declared size
         return self._produced
 
@@ -5921,12 +6310,29 @@ class UploadJail:
             with _open_entry_bounded(archive, entry) as handle:
                 head = handle.read(512)
                 # Audit19 data-L5: same whole-stream geometry
-                # walk as a direct upload (seek-skipping entry
-                # payloads, bounded by the archive caps); an
+                # walk as a direct upload (chunk-buffered since
+                # Audit22 data-M1, bounded by the archive caps
+                # and the full-size scanned-inner charge); an
                 # inner JPEG SOF / GIF frame / WebP frame past
                 # the head window is judged, not waved through.
                 stream_too_large = _image_stream_too_large(
                     extension, handle)
+                if self._magic_matches(extension, head) \
+                        and not stream_too_large \
+                        and not _image_dimensions_too_large(
+                            extension, head):
+                    # Audit22 data-M1: on the pass path, drain
+                    # the entry through the same bounded
+                    # reader, verifying actual size/CRC/stream
+                    # end in the pass that already decompressed
+                    # the walk prefix. The caller marks the
+                    # entry verified instead of decompressing
+                    # it a second time in _verify_entry_actual.
+                    # A lying entry refuses here, typed, as it
+                    # did there; refusal paths above need no
+                    # drain because the archive is refused.
+                    while handle.read(_CHUNK):
+                        pass
         except (RuntimeError, zipfile.BadZipFile, OSError):
             raise UnsafeArchiveError(
                 f"unreadable image inside archive: "
@@ -6227,9 +6633,12 @@ class UploadJail:
             # Audit20 data-H1: entries whose content scan read
             # them to verified EOF (text/PDF/inner OOXML, via
             # _BoundedZipEntryReader) need no second pass; every
-            # other entry (image head-only, unknown binary,
-            # directory) is verified actual-vs-declared after
-            # the loop, so a lying header never stores.
+            # other entry (unknown binary, directory) is
+            # verified actual-vs-declared after the loop, so a
+            # lying header never stores. Audit22 data-M1:
+            # inner images join the verified set -- their
+            # pass path drains the same bounded reader to
+            # verified EOF instead of decompressing twice.
             verified_actual: set = set()
             # Audit11 data-L3: one scanned-XML budget for the
             # whole upload, shared by inner documents in a .zip.
@@ -6404,22 +6813,28 @@ class UploadJail:
                     # + active scan, text + formula rules for
                     # text-shaped and extensionless entries. Every
                     # scanned entry charges the scanned-inner cap
-                    # BEFORE it is decompressed (images charge
-                    # only the magic head actually read), so the
-                    # total validation work per archive is bounded
+                    # BEFORE it is decompressed, so the total
+                    # validation work per archive is bounded
                     # however the entries are shaped; past the cap
                     # the archive is refused, never scan-skipped.
                     if inner_ext in _IMAGE_EXTENSIONS:
-                        # 512-byte head charge as before; the
-                        # Audit13 data-L12 wider JPEG head read
-                        # is bounded by the uncompressed cap.
-                        scanned_inner_bytes += min(entry.file_size, 512)
+                        # Audit22 data-M1: the Audit19 geometry
+                        # walk reads the whole inner image, so
+                        # charge its full size like text/PDF/
+                        # OOXML -- the old 512-byte head charge
+                        # let ~90 segment-dense inner JPEGs
+                        # under the per-entry ratio exemption
+                        # burn ~170 s extrapolated at the caps.
+                        scanned_inner_bytes += entry.file_size
                         if scanned_inner_bytes > max_scanned_inner:
                             raise UnsafeArchiveError(
                                 "too much content inside archive to "
                                 "validate safely; split the archive")
                         self._validate_inner_image(
                             archive, entry, inner_ext)
+                        # Pass path drained to verified EOF
+                        # (Audit22 data-M1, see above).
+                        verified_actual.add(id(entry))
                     elif inner_ext in (".docx", ".xlsx", ".pdf") \
                             or inner_ext in \
                             _TEXT_SHAPED_INNER_EXTENSIONS \
