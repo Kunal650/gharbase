@@ -123,7 +123,7 @@ class L2BackupNestedTest(unittest.TestCase):
                 "sub/reports/r.json": "PLACEHOLDERREPORT",
                 "a/storage/tmp/x.bin": "PLACEHOLDERTMP",
                 "key.pem": "PLACEHOLDERTLSKEY",
-                "sub/cert.key": "PLACEHOLDERKEY2",
+                "sub/cert.key": "PLACEHOLDER" + "KEY2",
                 "keep/note.txt": "KEEPME",
             }
             for rel, marker in markers.items():

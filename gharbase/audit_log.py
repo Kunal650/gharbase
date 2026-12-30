@@ -404,6 +404,17 @@ _AUDIT24_SEGMENTS = frozenset({
     "psk", "xprv", "entropy", "iccid", "msisdn",
 })
 
+# Audit25 platform M2: office/billing/street address and
+# epic_number joined names, bare sid/epic segments (dict key
+# and free-text assignment judged by the same rule; the
+# metadata-tail guard keeps sid_count / epic_count visible).
+_AUDIT25_JOINED_KEYS = (
+    "officeaddress", "billingaddress", "streetaddress",
+    "postaladdress", "mailingaddress", "shippingaddress",
+    "deliveryaddress", "epicnumber", "epicno",
+)
+_AUDIT25_SEGMENTS = frozenset({"sid", "epic"})
+
 # Audit23 platform M1: disguised key spellings segment like
 # the plain one -- fullwidth letters (NFKC), zero-width /
 # soft-hyphen / combining-mark inserts, Cyrillic/Greek
@@ -420,9 +431,25 @@ _KEY_CONFUSABLES = str.maketrans({
     "\u0391": "A", "\u0395": "E", "\u0399": "I", "\u039f": "O",
     "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
     "\u039a": "K", "\u039d": "N",
+    # Audit25 platform M2: small-caps / IPA lookalikes.
+    "\u1d00": "a", "\u0299": "b", "\u1d04": "c", "\u1d05": "d",
+    "\u1d07": "e", "\ua730": "f", "\u0262": "g", "\u029c": "h",
+    "\u026a": "i", "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",
+    "\u1d0d": "m", "\u0274": "n", "\u1d0f": "o", "\u1d18": "p",
+    "\ua7af": "q", "\u0280": "r", "\ua731": "s", "\u1d1b": "t",
+    "\u1d1c": "u", "\u1d20": "v", "\u1d21": "w", "\u028f": "y",
+    "\u1d22": "z", "\u0251": "a", "\u0250": "a", "\u0259": "e",
+    "\u025b": "e", "\u028a": "u", "\u028c": "a", "\u0254": "o",
+    "\u00e6": "a", "\u00f0": "d", "\u03b8": "t", "\u0283": "s",
+    "\u0292": "z", "\u014b": "n", "\u0263": "y", "\u03c6": "p",
+    "\u03b2": "b", "\u0281": "r", "\u027e": "r", "\u026c": "l",
+    "\u026e": "l", "\u0261": "g", "\u0266": "h", "\u02b0": "h",
+    "\u02b7": "w", "\u02b2": "j", "\u02e1": "l", "\u207f": "n",
+    "\u02e2": "s", "\u02e3": "x",
 })
 _KEY_INVISIBLE_RE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff"
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff"
+    "\u115f\u1160\uffa0\u3164\u180e\u2800"
     "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
     "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
@@ -488,6 +515,10 @@ def _is_sensitive_key(raw_key: str) -> bool:
     # Audit20 id/name tail (national_id ends in "id").
     if any(name in joined for name in _AUDIT24_JOINED_KEYS) \
             or any(seg in _AUDIT24_SEGMENTS for seg in segments):
+        return True
+    # Audit25 platform M2 names (see above).
+    if any(name in joined for name in _AUDIT25_JOINED_KEYS) \
+            or any(seg in _AUDIT25_SEGMENTS for seg in segments):
         return True
     if _SENSITIVE_KEY_RE.search(folded):
         return True
@@ -791,6 +822,28 @@ _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?P<value>" + _GENERIC_VALUE + r")"
         r"(?P<post>)"),
      _redact_named_assignment),
+    # Audit25 platform M2: markdown/backtick assignments
+    # (`password`: `value`, **password:** value,
+    # password: **value**) judged by the same key rule.
+    (re.compile(
+        r"(?P<pre>`(?P<name>" + _GENERIC_NAME + r")"
+        r"`\s*[:=]\s*`)"
+        r"(?!\x5bREDACTED\x5d)(?P<value>[^`]*)"
+        r"(?P<post>`)"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>(?:\*\*|__)(?P<name>" + _GENERIC_NAME + r")"
+        r"(?:\s*[:=]\s*(?:\*\*|__)|(?:\*\*|__)\s*[:=]\s*)"
+        r"(?:\*\*|__)?\s*)"
+        r"(?!\x5bREDACTED\x5d)(?P<value>[^\s&;\"'<>]+)"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s*[:=]\s*(?:\*\*|__|`))"
+        r"(?!\x5bREDACTED\x5d)(?P<value>[^\s&;\"'<>`*]+)"
+        r"(?P<post>(?:\*\*|__|`)?)"),
+     _redact_named_assignment),
     # Prose separator: password is/was/equals <token>
     # (token-shape guard in the handler).
     (re.compile(
@@ -1035,6 +1088,55 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?:\s+(?:\u0939\u0948|hai))?\s*[:=]?\s*)"
         r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
      r"\1" + REDACTED),
+    # Audit25 platform M2: attached CLI password
+    # (mysql -p<value>, generic -p<token>), Hinglish
+    # ye-hai / batao forms and Indic-script password
+    # names. Token-shaped values only, like the arms
+    # above, so "-p 2222" / "password batao please" stay.
+    (re.compile(
+        r"(?i)(?<![\w-])(-p)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b"
+        r"(?:\s+-\S+){0,8}?\s+-p)"
+        r"(?!(?:required|mandatory|missing|invalid|"
+        r"expired|empty|present|configured|enabled|"
+        r"disabled)\b)"
+        r"(?:[A-Za-z]{8,}(?![A-Za-z])|\d{8,}(?!\d)|"
+        r"[A-Za-z0-9!@#^*~:.?$_\-+/=]{8,}(?![\w(]))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:(?:mera|meri|apna|apni|uska|uski|"
+        r"tumhara|tumhari)\s+)?(?:password|passwd|pwd|"
+        r"secret|token|otp|totp|pin|mpin|psk)\s+"
+        r"(?:(?:ye|yah|yeh)\s+)?(?:hai|tha|thi)"
+        r"\s*[:=]?\s*)(?:\d{4,8}\b|"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|secret|token|"
+        r"otp|totp|pin|mpin|psk)\s+(?:batao|bataiye|"
+        r"bata\s+do|dedo|de\s+do)\s*[:=]?\s*)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])"
+        r"(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + REDACTED),
+    (re.compile(
+        r"((?:\u09aa\u09be\u09b8\u0993\u09df\u09be\u09b0\u09cd\u09a1|\u0b95\u0b9f\u0bb5\u0bc1\u0b9a\u0bcd\u0b9a\u0bca\u0bb2\u0bcd|\u0aaa\u0abe\u0ab8\u0ab5\u0ab0\u0acd\u0aa1|\u0a2a\u0a3e\u0a38\u0a35\u0a30\u0a21|\u0caa\u0cbe\u0cb8\u0ccd\u0cb5\u0cb0\u0ccd\u0ca1\u0ccd|\u0d2a\u0d3e\u0d38\u0d4d\u0d35\u0d47\u0d21\u0d4d|\u067e\u0627\u0633\s?\u0648\u0631\u0688|\u0c2a\u0c3e\u0c38\u0c4d\u0c35\u0c30\u0c4d\u0c21\u0c4d|\u0b2a\u0b3e\u0b38\u0b71\u0b3e\u0b30\u0b4d\u0b21)\s*(?:[:=]\s*)?)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])"
+        r"(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + REDACTED),
     # Audit24 platform M1 providers: bcrypt / sha512crypt
     # password hashes, BIP32 xprv, Brevo, Mailgun,
     # Instagram. Bodies err short like the arms below;
@@ -1238,7 +1340,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"[\"'])"),
      r"\1" + REDACTED + r"\2"),
     # Audit21 platform M1: quoted core name with an UNQUOTED
-    # value (JSON number / bare token: {"otp": 482913},
+    # value (JSON number / bare token: {"otp": <6 digits>},
     # 'password': hunter2). Quoted values were eaten by the
     # arm above and are excluded here, as is [REDACTED].
     (re.compile(
@@ -1531,6 +1633,46 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9]{16,}"),
      REDACTED),
     (re.compile(r"\bfc-[A-Za-z0-9]{16,}"), REDACTED),
+    # Audit25 platform M2: password-hash shapes (Argon2,
+    # sha256crypt/md5crypt/yescrypt/scrypt, apr1, Django
+    # pbkdf2) and next provider tokens, bare in free text.
+    (re.compile(r"\$argon2(?:id|i|d)\$v=\d+\$[^\s$]{1,32}"
+                r"\$[A-Za-z0-9+/=_-]{8,}\$[A-Za-z0-9+/=_-]{8,}"),
+     REDACTED),
+    (re.compile(r"\$5\$(?:rounds(?:=|P)\d+\$)?[./A-Za-z0-9]{1,16}"
+                r"\$[./A-Za-z0-9]{20,}"), REDACTED),
+    (re.compile(r"\$1\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{10,}"),
+     REDACTED),
+    (re.compile(r"\$y\$[^\s$]{1,16}\$[^\s$]{1,64}"
+                r"\$[./A-Za-z0-9]{10,}"), REDACTED),
+    (re.compile(r"\$7\$[^\s$]{1,64}\$[./A-Za-z0-9]{10,}"),
+     REDACTED),
+    (re.compile(r"\$apr1\$[./A-Za-z0-9]{1,16}"
+                r"\$[./A-Za-z0-9]{10,}"), REDACTED),
+    (re.compile(r"\bpbkdf2_(?:sha256|sha1|sha512)\$\d+"
+                r"\$[^\s$]{1,64}\$[A-Za-z0-9+/=_-]{10,}"),
+     REDACTED),
+    (re.compile(r"\bATATT3xFfGF0[A-Za-z0-9_-]{20,}"), REDACTED),
+    (re.compile(r"\bnfp_[A-Za-z0-9_-]{20,}"), REDACTED),
+    (re.compile(r"\bFlyV1\s+fo1_[A-Za-z0-9_-]{20,}"
+                r"|\bfo1_[A-Za-z0-9_-]{24,}"), REDACTED),
+    (re.compile(r"\bddo_[A-Za-z0-9_-]{20,}"), REDACTED),
+    (re.compile(r"\bcfsk_(?:ma_)?(?:prod|test)_"
+                r"[A-Za-z0-9_-]{16,}"), REDACTED),
+    (re.compile(r"\bpscale_(?:tkn|pw)_[A-Za-z0-9_-]{16,}"),
+     REDACTED),
+    (re.compile(r"\btr_(?:prod|dev)_[A-Za-z0-9_-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bsignkey-(?:prod|dev|test)-"
+                r"[A-Za-z0-9_-]{16,}"), REDACTED),
+    (re.compile(r"\bfw_(?=[A-Za-z0-9_-]{0,64}?\d)"
+                r"(?=[A-Za-z0-9_-]{0,64}?[A-Za-z])"
+                r"[A-Za-z0-9_-]{20,}"), REDACTED),
+    (re.compile(r"\blsv2_(?:pt|sk)_[A-Za-z0-9_-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bAAAA[A-Za-z0-9_-]{6,}:"
+                r"[A-Za-z0-9_-]*APA91b[A-Za-z0-9_-]{20,}"),
+     REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
     (re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat|sk|"
                 r"nc_live|nc_test)"
@@ -1604,17 +1746,24 @@ def _scrub_value_patterns(text: str) -> str:
 # jobs.py (_scrub_result_string).
 _ESCAPE_DECODE_RE = re.compile(
     r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})"
-    r"|x([0-9a-fA-F]{2}))")
+    r"|x([0-9a-fA-F]{2})|([0-3][0-7]{2})"
+    r"|([0-7]{1,2})(?![0-9]))")
 _ENCODED_TOKEN_RES = (
     ("b64", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
     ("b32", re.compile(r"[A-Z2-7]{32,}={0,6}")),
+    # Audit25 platform M2: base32hex assignment token.
+    ("b32hex", re.compile(r"[0-9A-V]{32,}={0,6}")),
     ("hex", re.compile(r"[0-9a-fA-F]{48,}")),
 )
 
 
 def _decode_escapes_audit(text: str) -> str:
     def repl(m):
-        code = int(next(g for g in m.groups() if g), 16)
+        groups = m.groups()
+        if groups[3] is not None or groups[4] is not None:
+            code = int(groups[3] or groups[4], 8)
+        else:
+            code = int(next(g for g in groups[:3] if g), 16)
         return chr(code) if 0x20 <= code < 0x7F else m.group(0)
     for _ in range(3):
         decoded = _ESCAPE_DECODE_RE.sub(repl, text)
@@ -1642,6 +1791,9 @@ def _encoded_token_scrub(text: str, scrub) -> str:
                         validate=True)
                 elif kind == "b32":
                     raw = base64.b32decode(
+                        token + "=" * (-len(token) % 8))
+                elif kind == "b32hex":
+                    raw = base64.b32hexdecode(
                         token + "=" * (-len(token) % 8))
                 else:
                     if len(token) % 2:
@@ -1679,6 +1831,8 @@ def _variant_scrub(text: str, scrub) -> str:
         if nxt == decoded:
             break
         decoded = nxt
+    # Audit25 platform M2: QP soft break joins the name.
+    decoded = re.sub(r"=\r?\n", "", decoded)
     decoded = _decode_escapes_audit(decoded)
     if decoded != text:
         scrubbed = scrub(decoded)

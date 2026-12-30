@@ -126,7 +126,7 @@ var STRINGS = {
     "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
-    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "nav_uov": "Users का हाल", "uov_title": "Users का हाल (सिर्फ़ admin)", "uov_note": "एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।", "uov_need_login": "Users का हाल देखने के लिए पहले admin login चाहिए।", "uov_need_admin": "तुम login हो, पर users का हाल सिर्फ़ admin देख सकता है। Admin से कहो।", "uov_unknown": "पता नहीं चला", "uov_total": "कुल users", "uov_active": "चालू users", "uov_inactive": "बंद users", "uov_admins": "Admin (चालू/कुल)", "uov_members": "Member (चालू/कुल)", "uov_recent": "पिछले 30 दिन में नए users", "uov_newest": "सबसे नया user कब बना", "uov_none": "अभी कोई user नहीं है", "uov_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "uov_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "uov_warn_one_admin": "सिर्फ़ एक चालू admin है — वो account बंद हुआ तो कोई admin नहीं बचेगा। दूसरा admin बनाना सोचो।", "uov_warn_inactive": "{n} users बंद हैं — ज़रूरत न हो तो ठीक है, चालू करना हो तो Account page देखो।", "uov_warn_no_member": "अभी कोई member नहीं है — सिर्फ़ admin ही इस machine को इस्तेमाल कर रहा है।", "uov_manage": "सुरक्षा (Account) page पर users संभालो", "uov_refresh": "ताज़ा हालत देखो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
+    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "nav_settings": "सेटिंग्स का हाल", "settings_title": "सेटिंग्स का हाल (सिर्फ़ admin)", "settings_note": "एक जगह सारी मुख्य सेटिंग्स का हाल — सिर्फ़ देखने के लिए। बदलना हो तो नीचे दिए page पर जाओ। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है, नंबर नहीं बनाया गया।", "settings_need_login": "इसके लिए पहले login चाहिए।", "settings_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "settings_refresh": "ताज़ा हालत देखो", "settings_unknown": "पता नहीं चला", "settings_on": "चालू", "settings_off": "बंद", "settings_language": "भाषा", "settings_account": "तुम्हारा account", "settings_version": "GharBase version", "settings_bind": "कहाँ से खुलता है", "settings_bind_loopback": "सिर्फ़ इसी machine से", "settings_bind_public": "बाहर से भी (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "ठीक है", "settings_disk_low": "जगह कम है — backup हटाओ या disk बढ़ाओ", "settings_backup_sched": "अपने-आप backup", "settings_report_sched": "अपने-आप report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "इस machine पर बन सकता है", "settings_encryption_no": "इस machine पर नहीं बन सकता", "settings_sched_line": "{cadence} {time} बजे · {retention} रखे जाएँगे · अगला: {next}", "settings_change_backup": "Backup page पर बदलो", "settings_change_reports": "Report page पर बदलो", "settings_change_account": "सुरक्षा (Account) page पर बदलो", "nav_uov": "Users का हाल", "uov_title": "Users का हाल (सिर्फ़ admin)", "uov_note": "एक नज़र में कितने users हैं, कितने चालू हैं और कितने admin हैं। यहाँ सिर्फ़ गिनती दिखती है — किसी का email नहीं। User चालू/बंद करना हो तो सुरक्षा (Account) page पर जाओ।", "uov_need_login": "Users का हाल देखने के लिए पहले admin login चाहिए।", "uov_need_admin": "तुम login हो, पर users का हाल सिर्फ़ admin देख सकता है। Admin से कहो।", "uov_unknown": "पता नहीं चला", "uov_total": "कुल users", "uov_active": "चालू users", "uov_inactive": "बंद users", "uov_admins": "Admin (चालू/कुल)", "uov_members": "Member (चालू/कुल)", "uov_recent": "पिछले 30 दिन में नए users", "uov_newest": "सबसे नया user कब बना", "uov_none": "अभी कोई user नहीं है", "uov_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "uov_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "uov_warn_one_admin": "सिर्फ़ एक चालू admin है — वो account बंद हुआ तो कोई admin नहीं बचेगा। दूसरा admin बनाना सोचो।", "uov_warn_inactive": "{n} users बंद हैं — ज़रूरत न हो तो ठीक है, चालू करना हो तो Account page देखो।", "uov_warn_no_member": "अभी कोई member नहीं है — सिर्फ़ admin ही इस machine को इस्तेमाल कर रहा है।", "uov_manage": "सुरक्षा (Account) page पर users संभालो", "uov_refresh": "ताज़ा हालत देखो", "nav_tablesov": "तालिकाओं का हाल", "tablesov_title": "तालिकाओं का हाल (सिर्फ़ admin)", "tablesov_note": "एक नज़र में सारी तालिकाएँ: कितनी हैं, कितने column, कौन पढ़/लिख सकता है। सिर्फ़ गिनती दिखती है — किसी row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।", "tablesov_need_login": "इसके लिए पहले login चाहिए।", "tablesov_need_admin": "ये हाल सिर्फ़ admin देख सकता है।", "tablesov_refresh": "ताज़ा हालत देखो", "tablesov_unknown": "पता नहीं चला", "tablesov_total": "कुल तालिकाएँ", "tablesov_described": "जिनका हाल पढ़ा गया", "tablesov_columns": "कुल column (छिपे समेत)", "tablesov_hidden": "छिपे column", "tablesov_public_read": "सबके लिए खुली पढ़ने वाली (public read)", "tablesov_public_write": "सबके लिए खुली लिखने वाली (public write)", "tablesov_member_read": "Member पढ़ सकते हैं", "tablesov_owner_only": "सिर्फ़ मालिक की rows (owner-only)", "tablesov_warnings": "Schema चेतावनियाँ", "tablesov_report_rows": "आख़िरी रिपोर्ट में कुल rows", "tablesov_report_when": "आख़िरी रिपोर्ट कब बनी", "tablesov_open_tables": "तालिकाएँ page खोलो", "tablesov_open_reports": "Report page खोलो", "tablesov_warn_none": "कोई तालिका नहीं है — तालिकाएँ page से पहली बनाओ।", "tablesov_warn_public_write": "{n} तालिका सबके लिए लिखने को खुली है — पक्का करो कि यही चाहिए।", "tablesov_warn_warnings": "{n} schema चेतावनी है — तालिका खोलकर देखो।", "tablesov_warn_partial": "{n} तालिका का हाल नहीं पढ़ा गया (पहली 50 ही पढ़ी जाती हैं, या कोई पढ़ने में रुकी)।", "tablesov_ok_all": "सब ठीक लग रहा है।", "tablesov_warn_count": "{n} बात पर ध्यान दो:", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
     "nav_health": "मशीन की हालत", "health_title": "मशीन की हालत (सिर्फ़ admin)", "health_note": "एक नज़र में: server चल रहा है या नहीं, disk, backup, jobs और report की हालत। सिर्फ़ गिनती दिखती है — किसी row का data नहीं।", "health_need_login": "मशीन की हालत देखने के लिए पहले admin login चाहिए।", "health_need_admin": "तुम login हो, पर मशीन की हालत सिर्फ़ admin देख सकता है। Admin से कहो।", "health_ok_all": "सब ठीक लग रहा है — कोई चेतावनी नहीं।", "health_warn_count": "{n} बातों पर ध्यान दो — नीचे देखो।", "health_server": "Server", "health_version": "Version", "health_uptime": "कब से चल रहा है", "health_uptime_h": "{h} घंटे {m} मिनट", "health_uptime_m": "{m} मिनट", "health_bind": "कहाँ से खुलता है", "health_bind_loopback": "सिर्फ़ इसी machine से", "health_bind_public": "बाहर के network से भी", "health_disk": "Disk", "health_disk_ok": "ठीक है", "health_disk_low": "जगह कम है", "health_jobs": "Jobs (कतार/चल रहे/हो गए/हार गए)", "health_audit": "Audit घटनाएँ कुल", "health_webhooks": "Webhook (चालू पते)", "health_backup_age": "आख़िरी backup (घंटे पहले)", "health_report_sched": "अपने-आप report", "health_totals": "Tables / rows / users / फ़ाइलें", "health_warn_disk": "Disk में जगह कम है — पुराने backup हटाओ या जगह बढ़ाओ।", "health_warn_dead": "{n} jobs हार गए हैं — Jobs पेज देखो।", "health_warn_zombie": "{n} job धागे अटके लग रहे हैं — server restart पर विचार करो।", "health_warn_public": "Server बाहर के network से भी खुलता है — मज़बूत password और HTTPS ज़रूर रखो।", "health_warn_setup": "पहला admin अभी बना नहीं है — शुरुआत पेज से बनाओ।", "health_unknown": "पता नहीं चला", "health_refresh": "ताज़ा हालत देखो",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
@@ -583,7 +583,7 @@ var STRINGS = {
     "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
-    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "nav_uov": "Users ka haal", "uov_title": "Users ka haal (sirf admin)", "uov_note": "Ek nazar mein kitne users hain, kitne chaalu hain aur kitne admin hain. Yahan sirf ginti dikhti hai — kisi ka email nahi. User chaalu/band karna ho to Suraksha (Account) page par jao.", "uov_need_login": "Users ka haal dekhne ke liye pehle admin login chahiye.", "uov_need_admin": "Tum login ho, par users ka haal sirf admin dekh sakta hai. Admin se kaho.", "uov_unknown": "Pata nahi chala", "uov_total": "Kul users", "uov_active": "Chaalu users", "uov_inactive": "Band users", "uov_admins": "Admin (chaalu/kul)", "uov_members": "Member (chaalu/kul)", "uov_recent": "Pichhle 30 din mein naye users", "uov_newest": "Sabse naya user kab bana", "uov_none": "Abhi koi user nahi hai", "uov_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "uov_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "uov_warn_one_admin": "Sirf ek chaalu admin hai — wo account band hua to koi admin nahi bachega. Doosra admin banana socho.", "uov_warn_inactive": "{n} users band hain — zaroorat na ho to theek hai, chaalu karna ho to Account page dekho.", "uov_warn_no_member": "Abhi koi member nahi hai — sirf admin hi is machine ko istemaal kar raha hai.", "uov_manage": "Suraksha (Account) page par users sambhalo", "uov_refresh": "Taaza haalat dekho", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
+    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "nav_settings": "Settings ka haal", "settings_title": "Settings ka haal (sirf admin)", "settings_note": "Ek jagah saari mukhya settings ka haal — sirf dekhne ke liye. Badalna ho to neeche diye page par jao. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai, number nahi banaya gaya.", "settings_need_login": "Iske liye pehle login chahiye.", "settings_need_admin": "Ye haal sirf admin dekh sakta hai.", "settings_refresh": "Taaza haalat dekho", "settings_unknown": "Pata nahi chala", "settings_on": "Chalu", "settings_off": "Band", "settings_language": "Bhasha", "settings_account": "Tumhara account", "settings_version": "GharBase version", "settings_bind": "Kahan se khulta hai", "settings_bind_loopback": "Sirf isi machine se", "settings_bind_public": "Bahar se bhi (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "Theek hai", "settings_disk_low": "Jagah kam hai — backup hatao ya disk badhao", "settings_backup_sched": "Apne-aap backup", "settings_report_sched": "Apne-aap report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Is machine par ban sakta hai", "settings_encryption_no": "Is machine par nahi ban sakta", "settings_sched_line": "{cadence} {time} baje · {retention} rakhe jayenge · agla: {next}", "settings_change_backup": "Backup page par badlo", "settings_change_reports": "Report page par badlo", "settings_change_account": "Suraksha (Account) page par badlo", "nav_uov": "Users ka haal", "uov_title": "Users ka haal (sirf admin)", "uov_note": "Ek nazar mein kitne users hain, kitne chaalu hain aur kitne admin hain. Yahan sirf ginti dikhti hai — kisi ka email nahi. User chaalu/band karna ho to Suraksha (Account) page par jao.", "uov_need_login": "Users ka haal dekhne ke liye pehle admin login chahiye.", "uov_need_admin": "Tum login ho, par users ka haal sirf admin dekh sakta hai. Admin se kaho.", "uov_unknown": "Pata nahi chala", "uov_total": "Kul users", "uov_active": "Chaalu users", "uov_inactive": "Band users", "uov_admins": "Admin (chaalu/kul)", "uov_members": "Member (chaalu/kul)", "uov_recent": "Pichhle 30 din mein naye users", "uov_newest": "Sabse naya user kab bana", "uov_none": "Abhi koi user nahi hai", "uov_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "uov_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "uov_warn_one_admin": "Sirf ek chaalu admin hai — wo account band hua to koi admin nahi bachega. Doosra admin banana socho.", "uov_warn_inactive": "{n} users band hain — zaroorat na ho to theek hai, chaalu karna ho to Account page dekho.", "uov_warn_no_member": "Abhi koi member nahi hai — sirf admin hi is machine ko istemaal kar raha hai.", "uov_manage": "Suraksha (Account) page par users sambhalo", "uov_refresh": "Taaza haalat dekho", "nav_tablesov": "Talikaon ka haal", "tablesov_title": "Talikaon ka haal (sirf admin)", "tablesov_note": "Ek nazar mein saari talikaayein: kitni hain, kitne column, kaun padh/likh sakta hai. Sirf ginti dikhti hai — kisi row ka data nahi. Jo jaankari nahi mili, wahan 'pata nahi chala' likha hai.", "tablesov_need_login": "Iske liye pehle login chahiye.", "tablesov_need_admin": "Ye haal sirf admin dekh sakta hai.", "tablesov_refresh": "Taaza haalat dekho", "tablesov_unknown": "Pata nahi chala", "tablesov_total": "Kul talikaayein", "tablesov_described": "Jinka haal padha gaya", "tablesov_columns": "Kul column (chhipe samet)", "tablesov_hidden": "Chhipe column", "tablesov_public_read": "Sabke liye khuli padhne wali (public read)", "tablesov_public_write": "Sabke liye khuli likhne wali (public write)", "tablesov_member_read": "Member padh sakte hain", "tablesov_owner_only": "Sirf malik ki rows (owner-only)", "tablesov_warnings": "Schema chetaavniyaan", "tablesov_report_rows": "Aakhri report mein kul rows", "tablesov_report_when": "Aakhri report kab bani", "tablesov_open_tables": "Talikaayein page kholo", "tablesov_open_reports": "Report page kholo", "tablesov_warn_none": "Koi talika nahi hai — talikaayein page se pehli banao.", "tablesov_warn_public_write": "{n} talika sabke liye likhne ko khuli hai — pakka karo ki yahi chahiye.", "tablesov_warn_warnings": "{n} schema chetaavni hai — talika kholkar dekho.", "tablesov_warn_partial": "{n} talika ka haal nahi padha gaya (pehli 50 hi padhi jaati hain, ya koi padhne mein ruki).", "tablesov_ok_all": "Sab theek lag raha hai.", "tablesov_warn_count": "{n} baat par dhyaan do:", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
     "nav_health": "Machine ki haalat", "health_title": "Machine ki haalat (sirf admin)", "health_note": "Ek nazar mein: server chal raha hai ya nahi, disk, backup, jobs aur report ki haalat. Sirf ginti dikhti hai — kisi row ka data nahi.", "health_need_login": "Machine ki haalat dekhne ke liye pehle admin login chahiye.", "health_need_admin": "Tum login ho, par machine ki haalat sirf admin dekh sakta hai. Admin se kaho.", "health_ok_all": "Sab theek lag raha hai — koi chetaavni nahi.", "health_warn_count": "{n} baaton par dhyaan do — neeche dekho.", "health_server": "Server", "health_version": "Version", "health_uptime": "Kab se chal raha hai", "health_uptime_h": "{h} ghante {m} minute", "health_uptime_m": "{m} minute", "health_bind": "Kahan se khulta hai", "health_bind_loopback": "Sirf isi machine se", "health_bind_public": "Baahar ke network se bhi", "health_disk": "Disk", "health_disk_ok": "Theek hai", "health_disk_low": "Jagah kam hai", "health_jobs": "Jobs (kataar/chal rahe/ho gaye/haar gaye)", "health_audit": "Audit ghatnaayein kul", "health_webhooks": "Webhook (chaalu pate)", "health_backup_age": "Aakhri backup (ghante pehle)", "health_report_sched": "Apne-aap report", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk mein jagah kam hai — purane backup hatao ya jagah badhao.", "health_warn_dead": "{n} jobs haar gaye hain — Jobs page dekho.", "health_warn_zombie": "{n} job dhaage atke lag rahe hain — server restart par vichaar karo.", "health_warn_public": "Server baahar ke network se bhi khulta hai — mazboot password aur HTTPS zaroor rakho.", "health_warn_setup": "Pehla admin abhi bana nahi hai — Shuruaat page se banao.", "health_unknown": "Pata nahi chala", "health_refresh": "Taaza haalat dekho",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
@@ -1041,7 +1041,7 @@ var STRINGS = {
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
     "nav_health": "Machine health", "health_title": "Machine health (admin only)", "health_note": "At a glance: is the server running, disk, backup, jobs and report state. Counts only — no row data.", "health_need_login": "Log in as admin first to see machine health.", "health_need_admin": "You are logged in, but only an admin can see machine health. Ask the admin.", "health_ok_all": "All looks well — no warnings.", "health_warn_count": "{n} things need attention — see below.", "health_server": "Server", "health_version": "Version", "health_uptime": "Running for", "health_uptime_h": "{h} hours {m} minutes", "health_uptime_m": "{m} minutes", "health_bind": "Reachable from", "health_bind_loopback": "This machine only", "health_bind_public": "Outside network too", "health_disk": "Disk", "health_disk_ok": "OK", "health_disk_low": "Low space", "health_jobs": "Jobs (queued/running/done/dead)", "health_audit": "Audit events total", "health_webhooks": "Webhooks (endpoints)", "health_backup_age": "Last backup (hours ago)", "health_report_sched": "Automatic reports", "health_totals": "Tables / rows / users / files", "health_warn_disk": "Disk space is low — remove old backups or add space.", "health_warn_dead": "{n} jobs have died — see the Jobs page.", "health_warn_zombie": "{n} job threads look stuck — consider restarting the server.", "health_warn_public": "The server is reachable from the outside network — keep a strong password and HTTPS.", "health_warn_setup": "The first admin is not created yet — create it from Get started.", "health_unknown": "Could not tell", "health_refresh": "Refresh",
-    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "nav_uov": "Users overview", "uov_title": "Users overview (admin only)", "uov_note": "At a glance: how many users there are, how many are active, and how many are admins. Counts only here — no email addresses. To activate or deactivate a user, use the Account page.", "uov_need_login": "Log in as admin first to see the users overview.", "uov_need_admin": "You are logged in, but only an admin can see the users overview. Ask the admin.", "uov_unknown": "Could not tell", "uov_total": "Total users", "uov_active": "Active users", "uov_inactive": "Inactive users", "uov_admins": "Admins (active/total)", "uov_members": "Members (active/total)", "uov_recent": "New users in the last 30 days", "uov_newest": "Newest user created", "uov_none": "No users yet", "uov_ok_all": "All looks well — no warnings.", "uov_warn_count": "{n} things need attention — see below.", "uov_warn_one_admin": "Only one active admin — if that account is deactivated, no admin remains. Consider adding a second admin.", "uov_warn_inactive": "{n} users are inactive — fine if intended; use the Account page to reactivate.", "uov_warn_no_member": "No members yet — only the admin uses this machine.", "uov_manage": "Manage users on the Account page", "uov_refresh": "Refresh", "activity_by": "By: {actor}", "activity_target": "On: {target}",
+    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "nav_settings": "Settings overview", "settings_title": "Settings overview (admin only)", "settings_note": "The main settings in one place — read-only. To change anything, use the pages linked below. Anything we could not read says 'unknown'; no number is invented.", "settings_need_login": "Please log in first.", "settings_need_admin": "Only an admin can see this overview.", "settings_refresh": "Refresh", "settings_unknown": "Unknown", "settings_on": "On", "settings_off": "Off", "settings_language": "Language", "settings_account": "Your account", "settings_version": "GharBase version", "settings_bind": "Reachable from", "settings_bind_loopback": "This machine only", "settings_bind_public": "Outside too (public bind)", "settings_proxy": "Trusted proxy", "settings_disk": "Disk", "settings_disk_ok": "OK", "settings_disk_low": "Low space — remove backups or grow the disk", "settings_backup_sched": "Automatic backup", "settings_report_sched": "Automatic report", "settings_encryption": "Encrypted backup", "settings_encryption_yes": "Available on this machine", "settings_encryption_no": "Not available on this machine", "settings_sched_line": "{cadence} at {time} · keep {retention} · next: {next}", "settings_change_backup": "Change on the Backup page", "settings_change_reports": "Change on the Reports page", "settings_change_account": "Change on the Account page", "nav_uov": "Users overview", "uov_title": "Users overview (admin only)", "uov_note": "At a glance: how many users there are, how many are active, and how many are admins. Counts only here — no email addresses. To activate or deactivate a user, use the Account page.", "uov_need_login": "Log in as admin first to see the users overview.", "uov_need_admin": "You are logged in, but only an admin can see the users overview. Ask the admin.", "uov_unknown": "Could not tell", "uov_total": "Total users", "uov_active": "Active users", "uov_inactive": "Inactive users", "uov_admins": "Admins (active/total)", "uov_members": "Members (active/total)", "uov_recent": "New users in the last 30 days", "uov_newest": "Newest user created", "uov_none": "No users yet", "uov_ok_all": "All looks well — no warnings.", "uov_warn_count": "{n} things need attention — see below.", "uov_warn_one_admin": "Only one active admin — if that account is deactivated, no admin remains. Consider adding a second admin.", "uov_warn_inactive": "{n} users are inactive — fine if intended; use the Account page to reactivate.", "uov_warn_no_member": "No members yet — only the admin uses this machine.", "uov_manage": "Manage users on the Account page", "uov_refresh": "Refresh", "nav_tablesov": "Tables overview", "tablesov_title": "Tables overview (admin only)", "tablesov_note": "All tables at a glance: how many, how many columns, who can read/write. Counts only — no row data. Anything we could not read says 'unknown'.", "tablesov_need_login": "Please log in first.", "tablesov_need_admin": "Only an admin can see this overview.", "tablesov_refresh": "Refresh", "tablesov_unknown": "Unknown", "tablesov_total": "Total tables", "tablesov_described": "Tables read in detail", "tablesov_columns": "Total columns (incl. hidden)", "tablesov_hidden": "Hidden columns", "tablesov_public_read": "Open for anyone to read (public read)", "tablesov_public_write": "Open for anyone to write (public write)", "tablesov_member_read": "Members can read", "tablesov_owner_only": "Owner-only rows", "tablesov_warnings": "Schema warnings", "tablesov_report_rows": "Total rows in latest report", "tablesov_report_when": "Latest report made", "tablesov_open_tables": "Open the Tables page", "tablesov_open_reports": "Open the Reports page", "tablesov_warn_none": "No tables yet — create the first one on the Tables page.", "tablesov_warn_public_write": "{n} table(s) are open for anyone to write — make sure that is intended.", "tablesov_warn_warnings": "{n} schema warning(s) — open the table to see.", "tablesov_warn_partial": "{n} table(s) were not read in detail (only the first 50 are read, or one failed).", "tablesov_ok_all": "Everything looks fine.", "tablesov_warn_count": "{n} thing(s) to look at:", "activity_by": "By: {actor}", "activity_target": "On: {target}",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1392,6 +1392,7 @@ var state = {
   quota: null, lastActivity: null, lastHealth: null,
   lastSettings: null, settingsSeq: 0,
   lastUsersOverview: null, usersSeq: 0,
+  lastTablesOv: null, tablesOvSeq: 0,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1410,7 +1411,20 @@ var state = {
    that lands after the bump, so a pre-logout response can never
    repopulate a cleared or different user's SPA on a shared
    browser. Public board/ledger/health state is not per-user and
-   is not guarded. */
+   is not guarded. Audit25 auth M1: the same guard covers
+   secret-revealing / downloading mutation completions (raw API
+   key, MFA secret + recovery codes, webhook signing secret,
+   backup/CSV downloads): those handlers capture the epoch before
+   the await (and re-check after askSecret, so a stale act is not
+   even sent under a new session) and discard a stale completion
+   whole -- no reveal, no download click, no flash, no error.
+   api() also marks an error stalePerUser when the epoch moved
+   during flight, and handleErr drops it, so a late mutation
+   error cannot clear a newer user's SPA or bounce them to
+   #/login. Identity-rotating acts themselves (login, setup,
+   logout, change-password, MFA confirm/disable/regen session
+   rotation) still apply their own handling; only their reveal
+   payloads are stale-checked. */
 var perUserGeneration = 0;
 function perUserEpoch() { return perUserGeneration; }
 function perUserStale(epoch) { return epoch !== perUserGeneration; }
@@ -1493,11 +1507,14 @@ function firstEmpty(ids) {
    settle if nothing else took focus meanwhile (Task 70). */
 function busy(button, promise) {
   var wasFocused = button && document.activeElement === button;
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   if (button) button.disabled = true;
   function settle() {
     if (!button) return;
     button.disabled = false;
-    if (wasFocused && document.activeElement === document.body &&
+    /* A stale completion must not steal focus in a newer session. */
+    if (!perUserStale(epoch) && wasFocused &&
+        document.activeElement === document.body &&
         !button.hidden && button.offsetParent !== null) button.focus();
   }
   return promise.then(function (v) { settle(); return v; },
@@ -1539,6 +1556,8 @@ function api(method, path, payload, isFormData) {
       if (!body || body.ok !== true) {
         var err = new Error(errorMessage(body));
         err.status = response.status; err.body = body;
+        /* Audit25 auth M1: epoch moved in flight -> stale error. */
+        if (perUserStale(epoch)) err.stalePerUser = true;
         throw err;
       }
       /* Audit24 auth M1: a stale response must not re-adopt the
@@ -1548,7 +1567,11 @@ function api(method, path, payload, isFormData) {
       }
       return body.data;
     });
-  }, function () { throw new Error(t("network_error")); });
+  }, function () {
+    var err = new Error(t("network_error"));
+    if (perUserStale(epoch)) err.stalePerUser = true;
+    throw err;
+  });
 }
 /* Task 293: not every 401 means the session died. A wrong step-up
    (confirmation) password, a wrong current password, or a wrong MFA
@@ -1566,6 +1589,9 @@ function isSessionDead(err) {
   return code === "unauthenticated" || !code;
 }
 function handleErr(err, redirectLogin) {
+  /* Audit25 auth M1: a response that lands after logout / user
+     switch must not clear the newer user's SPA or show its error. */
+  if (err && err.stalePerUser) return;
   if (redirectLogin && isSessionDead(err)) {
     state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
     showError(t("need_login")); location.hash = "#/login"; return;
@@ -1614,6 +1640,7 @@ function applyLang(lang) {
   if (!el("view-data").hidden) renderWizard();
   if (!el("view-settings").hidden && state.lastSettings) renderSettings();
   if (!el("view-users").hidden && state.lastUsersOverview) renderUsersOverview();
+  if (!el("view-tables-overview").hidden && state.lastTablesOv) renderTablesOv();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -2503,6 +2530,10 @@ function renderUser() {
   if (usersNav) usersNav.hidden = !(state.user && state.user.role === "admin");
   /* Task 560: users overview is admin counts -- clear like settings. */
   if (!(state.user && state.user.role === "admin")) clearUsersOverview();
+  var tablesOvNav = document.querySelector('[data-nav="tables-overview"]');
+  if (tablesOvNav) tablesOvNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 564: table rules/counts are admin detail -- clear like settings. */
+  if (!(state.user && state.user.role === "admin")) clearTablesOv();
   /* Task 540: activity names actors/targets -- never keep it in the
      DOM or state past logout or a non-admin session (shared browser). */
   if (!(state.user && state.user.role === "admin")) clearActivity();
@@ -3783,9 +3814,11 @@ el("csv-import-btn").addEventListener("click", function () {
 el("csv-export-btn").addEventListener("click", function () {
   var table = state.currentTable;
   if (!table) return;
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var request = fetch("/api/v1/tables/" + encodeURIComponent(table.name) +
         "/export.csv", { method: "GET", credentials: "same-origin" })
     .then(function (response) {
+      if (perUserStale(epoch)) return; /* no download after logout */
       if (!response.ok) {
         return response.json().catch(function () { return null; })
           .then(function (body) { throw new Error(errorMessage(body)); });
@@ -3795,6 +3828,7 @@ el("csv-export-btn").addEventListener("click", function () {
       var truncated =
         response.headers.get("X-GharBase-Truncated") === "true";
       return response.blob().then(function (blob) {
+        if (perUserStale(epoch)) return;
         var url = URL.createObjectURL(blob);
         var link = make("a"); link.href = url;
         link.download = table.name + ".csv";
@@ -3806,7 +3840,9 @@ el("csv-export-btn").addEventListener("click", function () {
       });
     });
   busy(el("csv-export-btn"), request)
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 
 /* ---------------- files ---------------- */
@@ -4513,14 +4549,16 @@ function downloadBackup(name) {
   var confirmKey = name.slice(-6) === ".gbenc"
     ? "enc_download_confirm" : "backup_download_confirm";
   if (!window.confirm(t(confirmKey))) return;
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   /* Audit8 M1: download needs the admin's own password again
      (masked dialog; sent as a header, never stored). */
   askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-    if (!pw) return;
+    if (!pw || perUserStale(epoch)) return; /* stale: never send */
     fetch("/api/v1/backup/" + encodeURIComponent(name) + "/download",
         { method: "GET", credentials: "same-origin",
           headers: { "X-Admin-Password-B64": passwordHeaderB64(pw) } })
     .then(function (response) {
+      if (perUserStale(epoch)) return null;
       if (!response.ok) {
         return response.json().catch(function () { return null; })
           .then(function (body) { throw new Error(errorMessage(body)); });
@@ -4528,12 +4566,15 @@ function downloadBackup(name) {
       return response.blob();
     })
     .then(function (blob) {
+      if (!blob || perUserStale(epoch)) return; /* no click stale */
       var url = URL.createObjectURL(blob);
       var link = make("a"); link.href = url; link.download = name;
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     })
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
   });
 }
 /* Restore-from-upload: verify first (server checks hashes, nothing
@@ -4543,6 +4584,7 @@ function restoreFileKey(file) {
   return file ? file.name + ":" + file.size + ":" + file.lastModified : null;
 }
 function restoreApi(path, file, confirmRestore, adminPassword) {
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var headers = { "Accept": "application/json",
                   "Content-Type": "application/octet-stream" };
   var token = state.csrf;
@@ -4567,11 +4609,17 @@ function restoreApi(path, file, confirmRestore, adminPassword) {
         .then(function (body) {
           if (!body || body.ok !== true) {
             var err = new Error(errorMessage(body));
-            err.status = response.status; throw err;
+            err.status = response.status;
+            if (perUserStale(epoch)) err.stalePerUser = true;
+            throw err;
           }
           return body.data;
         });
-    }, function () { throw new Error(t("network_error")); });
+    }, function () {
+      var err = new Error(t("network_error"));
+      if (perUserStale(epoch)) err.stalePerUser = true;
+      throw err;
+    });
 }
 el("restore-file").addEventListener("change", function () {
   state.restoreVerifiedKey = null;
@@ -4739,6 +4787,7 @@ function renderKeys(keys) {
       rotateBtn.setAttribute("aria-label", t("key_rotate") + ": " + (key.name || ""));
       rotateBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_rotate_key"))) return;
+        var epoch = perUserEpoch(); /* Audit25 auth M1 */
         var payload = {};
         var crossOwner = state.user &&
           String(key.owner_id) !== String(state.user.id);
@@ -4751,11 +4800,17 @@ function renderKeys(keys) {
           if (!pw) return;
           payload.admin_password = pw;
         }
+        if (perUserStale(epoch)) return; /* stale: never send */
         busy(rotateBtn, api("POST",
             "/api/v1/api-keys/" + encodeURIComponent(key.id) + "/rotate",
             payload))
-          .then(function (data) { revealRawKey(data); return loadKeys(); })
-          .catch(function (e) { handleErr(e, true); });
+          .then(function (data) {
+            if (perUserStale(epoch)) return; /* no raw-key reveal */
+            revealRawKey(data); return loadKeys();
+          })
+          .catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
       });
       item.appendChild(rotateBtn);
       var revokeBtn = make("button", "btn danger", t("key_revoke"));
@@ -4811,6 +4866,7 @@ function loadKeys() {
 }
 el("create-key-form").addEventListener("submit", async function (event) {
   event.preventDefault();
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var name = el("key-name").value.trim();
   if (!name) { showError(t("fill_required")); return; }
   if (!state.chosenScopes.length) { showError(t("key_need_scope")); return; }
@@ -4831,13 +4887,17 @@ el("create-key-form").addEventListener("submit", async function (event) {
     if (!pw) return;
     payload.admin_password = pw;
   }
+  if (perUserStale(epoch)) return; /* stale: never send */
   busy(el("create-key-submit"), api("POST", "/api/v1/api-keys", payload))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no raw-key reveal */
       el("key-name").value = "";
       state.chosenScopes = []; renderChosenScopes();
       revealRawKey(data);
       return loadKeys();
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 
 /* ---------------- jobs (Task 62, admin) ---------------- */
@@ -5168,6 +5228,7 @@ function clearPerUserState() {
   clearGlobalSearch();
   clearSettings();
   clearUsersOverview();
+  clearTablesOv();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
    "schedules-list", "webhooks-list", "users-list",
@@ -5386,12 +5447,14 @@ function revealRecoveryCodes(data) {
 }
 el("mfa-enrol-form").addEventListener("submit", function (event) {
   event.preventDefault();
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var password = el("mfa-enrol-password").value;
   if (!password) { showError(t("fill_required"));
     markInvalid(el("mfa-enrol-password")); return; }
   busy(el("mfa-enrol-submit"),
     api("POST", "/api/v1/auth/mfa/enrol", { password: password }))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no secret reveal */
       el("mfa-enrol-password").value = "";
       el("mfa-secret").value = data.secret ? String(data.secret) : "";
       el("mfa-otpauth-uri").value =
@@ -5402,11 +5465,13 @@ el("mfa-enrol-form").addEventListener("submit", function (event) {
         { behavior: "smooth", block: "start" });
       el("mfa-secret").focus(); el("mfa-secret").select();
       return loadAccount().then(function () {
+        if (perUserStale(epoch)) return;
         /* loadAccount re-renders from status; keep the reveal open. */
         el("mfa-secret-reveal").hidden = false;
         el("mfa-confirm-form").hidden = false;
       });
     }).catch(function (e) {
+      if (perUserStale(epoch)) return;
       el("mfa-enrol-password").value = ""; handleErr(e, true);
     });
 });
@@ -5420,6 +5485,7 @@ el("mfa-secret-hide-btn").addEventListener("click", function () {
 });
 el("mfa-confirm-form").addEventListener("submit", function (event) {
   event.preventDefault();
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var code = el("mfa-confirm-code").value.trim();
   var password = el("mfa-confirm-password").value;
   if (!code) { showError(t("fill_required"));
@@ -5429,12 +5495,16 @@ el("mfa-confirm-form").addEventListener("submit", function (event) {
   busy(el("mfa-confirm-submit"),
     api("POST", "/api/v1/auth/mfa/confirm", { code: code, password: password }))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no recovery-code reveal */
       el("mfa-confirm-code").value = ""; el("mfa-confirm-password").value = "";
       el("mfa-secret").value = ""; el("mfa-otpauth-uri").value = "";
       el("mfa-secret-reveal").hidden = true;
       flash("mfa_enabled_done");
-      return loadAccount().then(function () { revealRecoveryCodes(data); });
+      return loadAccount().then(function () {
+        if (!perUserStale(epoch)) revealRecoveryCodes(data);
+      });
     }).catch(function (e) {
+      if (perUserStale(epoch)) return;
       el("mfa-confirm-code").value = ""; el("mfa-confirm-password").value = ""; handleErr(e, true);
       el("mfa-confirm-code").focus();
     });
@@ -5448,6 +5518,7 @@ el("mfa-recovery-hide-btn").addEventListener("click", function () {
 });
 el("mfa-regen-form").addEventListener("submit", function (event) {
   event.preventDefault();
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var password = el("mfa-regen-password").value;
   var code = el("mfa-regen-code").value.trim();
   if (!password || !code) { showError(t("fill_required"));
@@ -5457,10 +5528,14 @@ el("mfa-regen-form").addEventListener("submit", function (event) {
     api("POST", "/api/v1/auth/mfa/recovery-codes",
         { password: password, code: code }))
     .then(function (data) {
+      if (perUserStale(epoch)) return; /* no recovery-code reveal */
       el("mfa-regen-password").value = ""; el("mfa-regen-code").value = "";
       flash("mfa_regen_done");
-      return loadAccount().then(function () { revealRecoveryCodes(data); });
+      return loadAccount().then(function () {
+        if (!perUserStale(epoch)) revealRecoveryCodes(data);
+      });
     }).catch(function (e) {
+      if (perUserStale(epoch)) return;
       el("mfa-regen-password").value = ""; el("mfa-regen-code").value = "";
       handleErr(e, true);
     });
@@ -5711,15 +5786,19 @@ function renderWebhooks(data) {
     item.appendChild(webhookButton("webhook_rotate", "btn ghost", hook,
       function (btn) {
         if (!window.confirm(t("webhook_confirm_rotate"))) return;
+        var epoch = perUserEpoch(); /* Audit25 auth M1 */
         /* Audit9 L6: rotate-secret needs the admin password. */
         askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-          if (!pw) return;
+          if (!pw || perUserStale(epoch)) return; /* never send stale */
           busy(btn, api("POST", base + "/rotate-secret",
               { admin_password: pw }))
             .then(function (result) {
+              if (perUserStale(epoch)) return; /* no secret reveal */
               revealWebhookSecret(result);
               return loadWebhooks();
-            }).catch(function (e) { handleErr(e, true); });
+            }).catch(function (e) {
+              if (!perUserStale(epoch)) handleErr(e, true);
+            });
         });
       }));
     item.appendChild(webhookButton("webhook_delete", "btn danger", hook,
@@ -5750,6 +5829,7 @@ function loadWebhooks() {
 }
 el("webhook-form").addEventListener("submit", function (event) {
   event.preventDefault();
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var name = el("webhook-name").value.trim();
   var url = el("webhook-url").value.trim();
   var editing = state.editingWebhookId;
@@ -5777,18 +5857,21 @@ el("webhook-form").addEventListener("submit", function (event) {
      needs the admin password again. Audit4 L3: enabled rides in
      the create payload and is honoured at insert. */
   askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-    if (!pw) return;
+    if (!pw || perUserStale(epoch)) return; /* never send stale */
     payload.admin_password = pw;
     var request = editing
       ? api("PATCH",
           "/api/v1/webhooks/" + encodeURIComponent(editing), payload)
       : api("POST", "/api/v1/webhooks", payload);
     busy(el("webhook-submit"), request).then(function (data) {
+      if (perUserStale(epoch)) return; /* no signing-secret reveal */
       resetWebhookForm();
       if (editing) flash("webhook_saved");
       else { flash("webhook_created"); revealWebhookSecret(data); }
       return loadWebhooks();
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
   });
 });
 
@@ -6038,9 +6121,11 @@ el("data-import-btn").addEventListener("click", function () {
 el("data-export-btn").addEventListener("click", function () {
   var table = el("data-table").value;
   if (!table) { showError(t("data_pick_table")); return; }
+  var epoch = perUserEpoch(); /* Audit25 auth M1 */
   var request = fetch("/api/v1/tables/" + encodeURIComponent(table) +
         "/export.csv", { method: "GET", credentials: "same-origin" })
     .then(function (response) {
+      if (perUserStale(epoch)) return; /* no download after logout */
       if (!response.ok) {
         return response.json().catch(function () { return null; })
           .then(function (body) { throw new Error(errorMessage(body)); });
@@ -6050,6 +6135,7 @@ el("data-export-btn").addEventListener("click", function () {
       var truncated =
         response.headers.get("X-GharBase-Truncated") === "true";
       return response.blob().then(function (blob) {
+        if (perUserStale(epoch)) return;
         var url = URL.createObjectURL(blob);
         var link = make("a"); link.href = url;
         link.download = table + ".csv";
@@ -6061,7 +6147,9 @@ el("data-export-btn").addEventListener("click", function () {
       });
     });
   busy(el("data-export-btn"), request)
-    .catch(function (e) { handleErr(e, true); });
+    .catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 el("data-backup-create-btn").addEventListener("click", function () {
   el("data-backup-status").textContent = t("backup_making");
@@ -6687,7 +6775,132 @@ el("uov-refresh-btn").addEventListener("click", function () {
   busy(el("uov-refresh-btn"), loadUsersOverview());
 });
 
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "users", "webhooks", "account"];
+/* Task 564: tables overview (admin, counts-only) over the
+   existing table list + per-table describe (schema counts and
+   rules; first 50 tables) + latest report totals. No row data
+   is fetched or rendered. A sequence guard drops responses that
+   land after logout / a newer load (shared browser). */
+function clearTablesOv() {
+  state.lastTablesOv = null;
+  state.tablesOvSeq += 1;
+  var list = el("tablesov-list"); if (list) clear(list);
+  var verdict = el("tablesov-verdict"); if (verdict) verdict.textContent = "";
+  var main = el("tablesov-main"); if (main) main.hidden = true;
+}
+function renderTablesOv() {
+  var data = state.lastTablesOv;
+  if (!data) return;
+  var descs = data.descs || [];
+  var cols = 0, hidden = 0, pubRead = 0, pubWrite = 0;
+  var memberRead = 0, ownerOnly = 0, warns = 0;
+  descs.forEach(function (d) {
+    var columns = d.columns || [];
+    cols += columns.length;
+    columns.forEach(function (c) { if (c.hidden) hidden += 1; });
+    if (d.read_rule === "public") pubRead += 1;
+    if (d.write_rule === "public") pubWrite += 1;
+    if (d.read_rule === "member") memberRead += 1;
+    if (d.owner_only) ownerOnly += 1;
+    warns += (d.warnings || []).length;
+  });
+  var latest = data.latest || null;
+  var rows = [
+    ["tablesov_total", data.total == null ? t("tablesov_unknown")
+       : String(data.total), false],
+    ["tablesov_described", String(descs.length), false],
+    ["tablesov_columns", String(cols), false],
+    ["tablesov_hidden", String(hidden), false],
+    ["tablesov_public_read", String(pubRead), pubRead > 0],
+    ["tablesov_public_write", String(pubWrite), pubWrite > 0],
+    ["tablesov_member_read", String(memberRead), false],
+    ["tablesov_owner_only", String(ownerOnly), false],
+    ["tablesov_warnings", String(warns), warns > 0],
+    ["tablesov_report_rows",
+     latest && latest.totals && latest.totals.rows != null
+       ? String(latest.totals.rows) : t("tablesov_unknown"), false],
+    ["tablesov_report_when",
+     latest && latest.generated_at ? fmtIso(latest.generated_at)
+       : t("tablesov_unknown"), false]
+  ];
+  var list = el("tablesov-list"); clear(list);
+  rows.forEach(function (row) {
+    var li = make("li", "settings-item");
+    li.appendChild(make("strong", null, t(row[0]) + ": "));
+    li.appendChild(make("span", row[2] ? "settings-warn" : null, row[1]));
+    list.appendChild(li);
+  });
+  var warnings = [];
+  if (data.total === 0) warnings.push(t("tablesov_warn_none"));
+  if (pubWrite > 0) warnings.push(t("tablesov_warn_public_write")
+    .replace("{n}", String(pubWrite)));
+  if (warns > 0) warnings.push(t("tablesov_warn_warnings")
+    .replace("{n}", String(warns)));
+  var unread = data.total == null ? 0 : data.total - descs.length;
+  if (unread > 0) warnings.push(t("tablesov_warn_partial")
+    .replace("{n}", String(unread)));
+  el("tablesov-verdict").textContent = warnings.length
+    ? t("tablesov_warn_count").replace("{n}", String(warnings.length))
+      + " " + warnings.join(" ")
+    : t("tablesov_ok_all");
+}
+function loadTablesOv() {
+  var gate = el("tablesov-gate");
+  if (!state.user) {
+    clearTablesOv();
+    gate.textContent = t("tablesov_need_login"); gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearTablesOv();
+    gate.textContent = t("tablesov_need_admin"); gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("tablesov-main").hidden = false;
+  var seq = ++state.tablesOvSeq;
+  var data = { total: null, descs: [], latest: null };
+  state.lastTablesOv = data;
+  renderTablesOv();
+  function done() {
+    if (seq !== state.tablesOvSeq) return;
+    if (!(state.user && state.user.role === "admin")) return;
+    renderTablesOv();
+  }
+  api("GET", "/api/v1/reports").then(function (rep) {
+    var sched = rep && rep.schedule ? rep.schedule : null;
+    if (sched && sched.latest) data.latest = sched.latest;
+    done();
+  }).catch(done);
+  return api("GET", "/api/v1/tables").then(function (resp) {
+    if (seq !== state.tablesOvSeq) return null;
+    var names = (Array.isArray(resp) ? resp : (resp.tables || []))
+      .map(function (e) { return typeof e === "string" ? e : e.name; })
+      .filter(function (n) { return typeof n === "string" && n; });
+    data.total = names.length;
+    done();
+    var chain = Promise.resolve();
+    names.slice(0, 50).forEach(function (name) {
+      chain = chain.then(function () {
+        if (seq !== state.tablesOvSeq) return null;
+        return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
+          .then(function (d) {
+            if (seq !== state.tablesOvSeq) return;
+            var desc = d && d.table ? d.table : d;
+            if (desc && desc.columns) data.descs.push(desc);
+            done();
+          }).catch(function () { /* unread count says so */ });
+      });
+    });
+    return chain;
+  }).catch(function (e) {
+    if (seq === state.tablesOvSeq) handleErr(e, true);
+  });
+}
+el("tablesov-refresh-btn").addEventListener("click", function () {
+  busy(el("tablesov-refresh-btn"), loadTablesOv());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "health", "settings", "users", "tables-overview", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
@@ -6696,6 +6909,7 @@ var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledge
   health: "health-title",
   settings: "settings-title",
   users: "users-ov-title",
+  settings: "settings-title", "tables-overview": "tablesov-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -6770,6 +6984,7 @@ function route() {
   if (page === "health") loadHealthPage();
   if (page === "settings") loadSettings();
   if (page === "users") loadUsersOverview();
+  if (page === "tables-overview") loadTablesOv();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }

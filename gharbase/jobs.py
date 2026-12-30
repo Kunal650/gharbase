@@ -358,6 +358,12 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # Audit24 platform M1: psk/wifi_psk, xprv, entropy,
     # iccid, msisdn as the final segment.
     "psk", "xprv", "entropy", "iccid", "msisdn",
+    # Audit25 platform M2: mpin / sid / latitude /
+    # longitude / gstin / ssn / salt / epic as the final
+    # segment (metadata with the word non-final, e.g.
+    # sid_count, stays allowed like token_count).
+    "mpin", "sid", "latitude", "longitude", "gstin",
+    "ssn", "salt", "epic",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -444,6 +450,21 @@ _CREDENTIAL_PAIRS = frozenset({
     ("tax", "number"), ("account", "value"),
     ("address", "value"), ("phone", "value"),
     ("email", "value"),
+    # Audit25 platform M2 pairs.
+    ("aadhaar", "number"), ("aadhaar", "no"),
+    ("passport", "no"), ("passport", "number"),
+    ("dl", "number"), ("voter", "id"),
+    ("epic", "number"), ("epic", "no"), ("epic", "id"),
+    ("office", "address"), ("billing", "address"),
+    ("street", "address"), ("postal", "address"),
+    ("mailing", "address"), ("shipping", "address"),
+    ("delivery", "address"), ("date", "birth"),
+    ("mac", "address"), ("routing", "number"),
+    ("decryption", "key"), ("consumer", "key"),
+    ("client", "key"), ("merchant", "salt"),
+    ("salt", "key"), ("password", "hash"),
+    ("security", "answer"), ("session", "id"),
+    ("upi", "pin"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -499,6 +520,17 @@ _CREDENTIAL_SUFFIXES = (
     "rationno", "simnumber", "bluetoothaddress",
     "ipaddress", "taxnumber", "accountvalue",
     "addressvalue", "phonevalue", "emailvalue",
+    # Audit25 platform M2 separator-free spellings.
+    "mpin", "aadhaarnumber", "aadhaarno", "passportno",
+    "passportnumber", "dlnumber", "voterid",
+    "epicnumber", "epicno", "officeaddress",
+    "billingaddress", "streetaddress", "postaladdress",
+    "mailingaddress", "shippingaddress",
+    "deliveryaddress", "dateofbirth", "macaddress",
+    "routingnumber", "decryptionkey", "consumerkey",
+    "clientkey", "merchantsalt", "saltkey",
+    "passwordhash", "securityanswer", "upipin",
+    "latitude", "longitude", "gstin",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -519,7 +551,30 @@ _CREDENTIAL_CONFUSABLES = str.maketrans({
     "\u0391": "A", "\u0395": "E", "\u0399": "I", "\u039f": "O",
     "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
     "\u039a": "K", "\u039d": "N",
+    # Audit25 platform M2: small-caps / IPA lookalikes.
+    "\u1d00": "a", "\u0299": "b", "\u1d04": "c", "\u1d05": "d",
+    "\u1d07": "e", "\ua730": "f", "\u0262": "g", "\u029c": "h",
+    "\u026a": "i", "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",
+    "\u1d0d": "m", "\u0274": "n", "\u1d0f": "o", "\u1d18": "p",
+    "\ua7af": "q", "\u0280": "r", "\ua731": "s", "\u1d1b": "t",
+    "\u1d1c": "u", "\u1d20": "v", "\u1d21": "w", "\u028f": "y",
+    "\u1d22": "z", "\u0251": "a", "\u0250": "a", "\u0259": "e",
+    "\u025b": "e", "\u028a": "u", "\u028c": "a", "\u0254": "o",
+    "\u00e6": "a", "\u00f0": "d", "\u03b8": "t", "\u0283": "s",
+    "\u0292": "z", "\u014b": "n", "\u0263": "y", "\u03c6": "p",
+    "\u03b2": "b", "\u0281": "r", "\u027e": "r", "\u026c": "l",
+    "\u026e": "l", "\u0261": "g", "\u0266": "h", "\u02b0": "h",
+    "\u02b7": "w", "\u02b2": "j", "\u02e1": "l", "\u207f": "n",
+    "\u02e2": "s", "\u02e3": "x",
 })
+
+
+_KEY_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064"
+    "\u2066-\u206f\ufeff\u00ad\u034f\u061c"
+    "\u180b-\u180f\u17b4\u17b5\ufe00-\ufe0f"
+    "\u115f\u1160\uffa0\u3164\u180e\u2800"
+    "\U000e0100-\U000e01ef]")
 
 
 def _is_credential_payload_key(key: str) -> bool:
@@ -534,6 +589,10 @@ def _is_credential_payload_key(key: str) -> bool:
     # combining-mark stripping, so disguised spellings segment
     # like the plain one.
     folded = unicodedata.normalize("NFKC", key)
+    # Audit25 platform M2: invisible/filler inserts in a
+    # key name (pass<U+2063>word, pass<U+115F>word) segment
+    # like the plain spelling.
+    folded = _KEY_INVISIBLE_RE.sub("", folded)
     folded = folded.translate(_CREDENTIAL_CONFUSABLES)
     folded = "".join(
         ch for ch in unicodedata.normalize("NFD", folded)
@@ -747,6 +806,80 @@ _RESULT_STRING_PATTERNS = (
         r"(?:\s+(?:\u0939\u0948|hai))?\s*[:=]?\s*)"
         r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|(?=[A-Za-z0-9_\-+=]{0,1024}?\d)(?=[A-Za-z0-9_\-+=]{0,1024}?[A-Za-z])[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
      r"\1" + _RESULT_REDACTED),
+    # Audit25 platform M2: attached CLI password
+    # (mysql -p<value>, generic -p<token>), session/auth
+    # query params, HTML input value, Hinglish ye-hai /
+    # batao and Indic-script password names.
+    (re.compile(
+        r"(?i)(?<![\w-])(-p)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b"
+        r"(?:\s+-\S+){0,8}?\s+-p)"
+        r"(?!(?:required|mandatory|missing|invalid|"
+        r"expired|empty|present|configured|enabled|"
+        r"disabled)\b)"
+        r"(?:[A-Za-z]{8,}(?![A-Za-z])|\d{8,}(?!\d)|"
+        r"[A-Za-z0-9!@#^*~:.?$_\-+/=]{8,}(?![\w(]))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)([?&#;](?:auth|session|sid|key|signature|"
+        r"secret|token|password|api[_-]?key|"
+        r"access[_-]?token|session[_-]?id|code|otp|pin|"
+        r"cvv|mpin)=)"
+        r"(?:(?=[A-Za-z0-9_\-+/=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+/=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+/=]{8,}|[A-Za-z]{16,}|\d{8,})"
+        r"(?![\w])"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(<input\b[^>]{0,128}?\b(?:name|id|type)"
+        r"\s*=\s*['\"]?(?:[a-z0-9_-]{0,32}?(?:password|"
+        r"passwd|pwd|secret|token|otp|pin|mpin|cvv|"
+        r"api[_-]?key|session[_-]?id|auth))['\"]?"
+        r"[^>]{0,128}?\bvalue\s*=\s*['\"])"
+        r"[^'\"]{4,}(['\"])"),
+     r"\1" + _RESULT_REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(<input\b[^>]{0,128}?\bvalue\s*=\s*['\"])"
+        r"[^'\"]{4,}"
+        r"(['\"][^>]{0,128}?\b(?:name|id|type)\s*=\s*"
+        r"['\"]?(?:[a-z0-9_-]{0,32}?(?:password|passwd|"
+        r"pwd|secret|token|otp|pin|mpin|cvv|api[_-]?key|"
+        r"session[_-]?id|auth))['\"]?)"),
+     r"\1" + _RESULT_REDACTED + r"\2"),
+    (re.compile(
+        r"(?i)(\b(?:(?:mera|meri|apna|apni|uska|uski|"
+        r"tumhara|tumhari)\s+)?(?:password|passwd|pwd|"
+        r"secret|token|otp|totp|pin|mpin|psk)\s+"
+        r"(?:(?:ye|yah|yeh)\s+)?(?:hai|tha|thi)"
+        r"\s*[:=]?\s*)(?:\d{4,8}\b|"
+        r"(?![\x5bREDACTED\x5d])(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)(\b(?:password|passwd|pwd|secret|token|"
+        r"otp|totp|pin|mpin|psk)\s+(?:batao|bataiye|"
+        r"bata\s+do|dedo|de\s+do)\s*[:=]?\s*)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])"
+        r"(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + _RESULT_REDACTED),
+    (re.compile(
+        r"((?:\u09aa\u09be\u09b8\u0993\u09df\u09be\u09b0\u09cd\u09a1|\u0b95\u0b9f\u0bb5\u0bc1\u0b9a\u0bcd\u0b9a\u0bca\u0bb2\u0bcd|\u0aaa\u0abe\u0ab8\u0ab5\u0ab0\u0acd\u0aa1|\u0a2a\u0a3e\u0a38\u0a35\u0a30\u0a21|\u0caa\u0cbe\u0cb8\u0ccd\u0cb5\u0cb0\u0ccd\u0ca1\u0ccd|\u0d2a\u0d3e\u0d38\u0d4d\u0d35\u0d47\u0d21\u0d4d|\u067e\u0627\u0633\s?\u0648\u0631\u0688|\u0c2a\u0c3e\u0c38\u0c4d\u0c35\u0c30\u0c4d\u0c21\u0c4d|\u0b2a\u0b3e\u0b38\u0b71\u0b3e\u0b30\u0b4d\u0b21)\s*(?:[:=]\s*)?)"
+        r"(?:\d{4,8}\b|(?![\x5bREDACTED\x5d])"
+        r"(?:['\"][^'\"]{8,}['\"]|"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?\d)"
+        r"(?=[A-Za-z0-9_\-+=]{0,128}?[A-Za-z])"
+        r"[A-Za-z0-9_\-+=]{8,}(?![\w(])))"),
+     r"\1" + _RESULT_REDACTED),
     # Credential assignments (Audit17/18 names included).
     # Audit21 platform L3: a quoted JSON/dict name puts a
     # closing quote between name and colon
@@ -821,7 +954,26 @@ _RESULT_STRING_PATTERNS = (
         r"ration[_\- ]?no|sim[_\- ]?number|"
         r"bluetooth[_\- ]?address|ip[_\- ]?address|"
         r"tax[_\- ]?number|"
-        r"(?:account|address|phone|email)[_\- ]?value))"
+        r"(?:account|address|phone|email)[_\- ]?value|"
+        # Audit25 platform M2 names (short codes, session/
+        # auth query names, Indian ID names, *_key/*_salt/
+        # password_hash class, office/billing/street
+        # address). Bare auth/session/signature/key/sid
+        # are query-param shaped below, not assignment
+        # names here, so "key: name" prose stays visible.
+        r"otp|totp|pin|mpin|cvv2?|upi[_\- ]?pin|"
+        r"session[_\- ]?id|aadhaar[_\- ]?(?:number|no)?|"
+        r"passport[_\- ]?(?:no|number)|"
+        r"dl[_\- ]?(?:number|no)|voter[_\- ]?id|"
+        r"epic[_\- ]?(?:number|no|id)|"
+        r"date[_\- ]?of[_\- ]?birth|latitude|longitude|"
+        r"mac[_\- ]?address|gstin|ssn|"
+        r"routing[_\- ]?number|decryption[_\- ]?key|"
+        r"consumer[_\- ]?key|client[_\- ]?key|"
+        r"merchant[_\- ]?salt|salt[_\- ]?key|"
+        r"password[_\- ]?hash|security[_\- ]?answer|"
+        r"(?:office|billing|street|postal|mailing|"
+        r"shipping|delivery)[_\- ]?address|sid))"
         r"((?:\\?['\"`])?\s*"
         r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
         r"(?:!!str\s+)?)"
@@ -950,7 +1102,34 @@ _RESULT_STRING_PATTERNS = (
         r"\.com/webhook/[^\s\"'<>]+/IncomingWebhook/"
         r"[^\s\"'<>]+)"
         r"|\b1//0[A-Za-z0-9_\-]{16,}"
-        r"|\bshppa_[A-Za-z0-9_\-]{16,}"),
+        r"|\bshppa_[A-Za-z0-9_\-]{16,}"
+        # Audit25 platform M2 hashes + provider tokens.
+        r"|\$argon2(?:id|i|d)\$v=\d+\$[^\s$]{1,32}"
+        r"\$[A-Za-z0-9+/=_-]{8,}\$[A-Za-z0-9+/=_-]{8,}"
+        r"|\$5\$(?:rounds(?:=|P)\d+\$)?[./A-Za-z0-9]{1,16}"
+        r"\$[./A-Za-z0-9]{20,}"
+        r"|\$1\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{10,}"
+        r"|\$y\$[^\s$]{1,16}\$[^\s$]{1,64}"
+        r"\$[./A-Za-z0-9]{10,}"
+        r"|\$7\$[^\s$]{1,64}\$[./A-Za-z0-9]{10,}"
+        r"|\$apr1\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{10,}"
+        r"|\bpbkdf2_(?:sha256|sha1|sha512)\$\d+"
+        r"\$[^\s$]{1,64}\$[A-Za-z0-9+/=_-]{10,}"
+        r"|\bATATT3xFfGF0[A-Za-z0-9_-]{20,}"
+        r"|\bnfp_[A-Za-z0-9_-]{20,}"
+        r"|\bFlyV1\s+fo1_[A-Za-z0-9_-]{20,}"
+        r"|\bfo1_[A-Za-z0-9_-]{24,}"
+        r"|\bddo_[A-Za-z0-9_-]{20,}"
+        r"|\bcfsk_(?:ma_)?(?:prod|test)_[A-Za-z0-9_-]{16,}"
+        r"|\bpscale_(?:tkn|pw)_[A-Za-z0-9_-]{16,}"
+        r"|\btr_(?:prod|dev)_[A-Za-z0-9_-]{16,}"
+        r"|\bsignkey-(?:prod|dev|test)-[A-Za-z0-9_-]{16,}"
+        r"|\bfw_(?=[A-Za-z0-9_-]{0,64}?\d)"
+        r"(?=[A-Za-z0-9_-]{0,64}?[A-Za-z])"
+        r"[A-Za-z0-9_-]{20,}"
+        r"|\blsv2_(?:pt|sk)_[A-Za-z0-9_-]{16,}"
+        r"|\bAAAA[A-Za-z0-9_-]{6,}:"
+        r"[A-Za-z0-9_-]*APA91b[A-Za-z0-9_-]{20,}"),
      _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
@@ -990,14 +1169,18 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
 
 _ESCAPE_DECODE_RE = re.compile(
     r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})"
-    r"|x([0-9a-fA-F]{2}))")
+    r"|x([0-9a-fA-F]{2})|([0-3][0-7]{2})"
+    r"|([0-7]{1,2})(?![0-9]))")
 _ENCODED_TOKEN_RES = (
     ("b64", re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")),
     ("b32", re.compile(r"[A-Z2-7]{32,}={0,6}")),
+    # Audit25 platform M2: base32hex assignment token.
+    ("b32hex", re.compile(r"[0-9A-V]{32,}={0,6}")),
     ("hex", re.compile(r"[0-9a-fA-F]{48,}")),
 )
 _INVISIBLE_RE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufeff"
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff"
+    "\u115f\u1160\uffa0\u3164\u180e\u2800"
     "\u00ad\u034f\u061c\u180b-\u180f\u17b4\u17b5"
     "\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
@@ -1019,6 +1202,9 @@ def _variant_scrub(text: str, scrub) -> str:
                         validate=True)
                 elif kind == "b32":
                     raw = base64.b32decode(
+                        token + "=" * (-len(token) % 8))
+                elif kind == "b32hex":
+                    raw = base64.b32hexdecode(
                         token + "=" * (-len(token) % 8))
                 else:
                     if len(token) % 2:
@@ -1049,8 +1235,14 @@ def _variant_scrub(text: str, scrub) -> str:
         if nxt == decoded:
             break
         decoded = nxt
+    # Audit25 platform M2: QP soft break joins the name.
+    decoded = re.sub(r"=\r?\n", "", decoded)
     def esc_repl(m):
-        code = int(next(g for g in m.groups() if g), 16)
+        groups = m.groups()
+        if groups[3] is not None or groups[4] is not None:
+            code = int(groups[3] or groups[4], 8)
+        else:
+            code = int(next(g for g in groups[:3] if g), 16)
         return chr(code) if 0x20 <= code < 0x7F else m.group(0)
     for _ in range(3):
         nxt = _ESCAPE_DECODE_RE.sub(esc_repl, decoded)

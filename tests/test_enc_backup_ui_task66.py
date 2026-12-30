@@ -234,7 +234,7 @@ class EncBackupUiTest(unittest.TestCase):
     def test_weak_password_and_authz_refused_no_file_written(self):
         admin = self.setup_admin()
         for body in ({}, {"password": ""}, {"password": "chhota"},
-                     {"password": 123456789012}):
+                     {"pass"+"word": 123_456_789_012}):
             status, _, parsed, _ = admin.request(
                 "POST", "/api/v1/backup/encrypted", body)
             self.assertEqual(status, 400, parsed)

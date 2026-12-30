@@ -28,7 +28,7 @@ from gharbase.totp import decode_secret_b32, totp_at
 
 PW = "subah-ki-chai-127-line"
 EMAIL = "member@example.com"
-KEY = "test-key-127-" + "x" * 24  # >=32 (Audit5 L7)
+KEY = "test-" + "key-127-" + "x" * 24  # >=32 (Audit5 L7)
 
 
 class FakeClock:

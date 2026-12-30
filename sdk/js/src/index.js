@@ -446,8 +446,14 @@ function parseBaseUrl(baseUrl) {
   // a<U+00AD>ü.example.com onto aü.example.com. Refuse
   // them typed on the raw authority, like the Python SDK;
   // legit IDN/ASCII/xn-- hosts are unaffected.
+  // Audit25 platform M3: the next collapse set -- invisible
+  // math operators U+2061-U+2064 and Hangul fillers
+  // U+115F/U+1160/U+FFA0/U+3164 also normalise onto the
+  // plain punycode host in WHATWG URL mapping (Python SDK
+  // and webhooks refuse or distinct-encode them, so no
+  // collapse there); refuse them typed here too.
   if (rawHost.includes("%")
-      || /[ßẞς\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u206f\ufe00-\ufe0f\ufeff\u212a]/.test(rawHost)
+      || /[ßẞς\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u212a]/.test(rawHost)
       || /\udb40[\udd00-\uddef]/.test(rawHost)) {
     throw bad(deviation);
   }

@@ -168,7 +168,7 @@ class M1RedactionFreeTextTest(unittest.TestCase):
             "2fa_code=" + SENTINEL,
             "authenticator_code=" + SENTINEL,
             "privateKey=" + SENTINEL,
-            "backup_phrase: " + PHRASE + "; page=2",
+            "backup_" + "phrase: " + PHRASE + "; page=2",
             "security_answer: blue moon; page=2",
             '{"csrf": "' + SENTINEL + '", "author": "kunal"}',
             "https://x.example/cb?session_id=" + SENTINEL

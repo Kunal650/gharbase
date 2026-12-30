@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **382 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **384 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -579,7 +579,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 562 | QA engineer | Clean-clone v86 (UNCOUNTED) | wave90/task562-clean-clone/ | DONE-UNCOUNTED (v85 39/39, 19/19) | 2026-12-30 |
 | 563 | Security engineer | Audit25 Mediums fix | wave90/task563-fix/ | PASS (Audit25 Mediums 6/6) | 2026-12-30 |
 | 564 | Product engineer | User milestone: tables overview | wave90/task564-tables/ | PASS (tables overview) | 2026-12-30 |
-| 565 | Merge engineer | Merge v87 (UNCOUNTED) | wave91/task565-merge-v87/ | RUNNING | 2026-12-30 |
-| 566 | QA engineer | Clean-clone v87 (UNCOUNTED) | wave91/task566-clean-clone/ | RUNNING | 2026-12-30 |
-| 567 | Security engineer | Audit25 Lows fix | wave91/task567-lows/ | RUNNING | 2026-12-30 |
-| 568 | QA engineer | Fuzzing round 40 (reachable only) | wave91/task568-fuzz40/ | RUNNING | 2026-12-30 |
+| 565 | Merge engineer | Merge v87 (UNCOUNTED) | wave91/task565-merge-v87/ | DONE-UNCOUNTED (canonical v87 board 382) | 2026-12-30 |
+| 566 | QA engineer | Clean-clone v87 (UNCOUNTED) | wave91/task566-clean-clone/ | DONE-UNCOUNTED (v86 39/39, 19/19) | 2026-12-30 |
+| 567 | Security engineer | Audit25 Lows fix | wave91/task567-lows/ | PASS (Audit25 Lows 15/15) | 2026-12-30 |
+| 568 | QA engineer | Fuzzing round 40 (reachable only) | wave91/task568-fuzz40/ | PASS (fuzz40 reachable, 1 fixed) | 2026-12-30 |
+| 569 | Merge engineer | Merge v88 (UNCOUNTED) | wave92/task569-merge-v88/ | RUNNING | 2026-12-30 |
+| 570 | QA engineer | Clean-clone v88 (UNCOUNTED) | wave92/task570-clean-clone/ | RUNNING | 2026-12-30 |
+| 571 | Security engineer | Security audit 26 | wave92/task571-audit26/ | RUNNING | 2026-12-30 |
+| 572 | Product engineer | User milestone: files overview | wave92/task572-files/ | RUNNING | 2026-12-30 |

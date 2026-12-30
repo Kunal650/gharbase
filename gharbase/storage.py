@@ -2776,6 +2776,104 @@ _PDF_REF_RE = re.compile(
     rb"(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
     + rb"R(?![A-Za-z0-9])")
 _PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
+# Audit25 data-M1: bulk passes for simple flat object
+# dicts. Every dict carrying a /Next reference used to pay
+# the per-dict graph walk (span + URI check + next-ref
+# extraction in Python), so a PDF of nothing but small
+# /Next dicts validated at ~1 MB/s and a 141,016 B zip of
+# eight ~1 MB inner PDFs took 6.494 s to store and
+# 6.998 s to extract. A simple dict here is narrow: short
+# object numbers, whitespace separators, a gap within the
+# cap, and a flat body (no nested dict, string, stray >
+# or # escape) closing within the span cap -- exactly the
+# dicts whose span is the first >> and whose URI//Next
+# outcomes the literal regexes decide. Anything else
+# (comments as separators, escaped names, strings, nested
+# or oversized dicts, long numbers) is not simple and
+# takes the original per-object walk unchanged.
+_PDF_SIMPLE_HEAD = (
+    rb"(?:^|[^\d])(\d{1,10})[ \t\n\r\f\v]+(\d{1,10})"
+    rb"[ \t\n\r\f\v]+obj(?![A-Za-z0-9])"
+    rb"[ \t\n\r\f\v]{0,4096}<<")
+_PDF_SIMPLE_OBJ_RE = re.compile(
+    _PDF_SIMPLE_HEAD + rb"([^<>()#]{0,16380}+)>>")
+
+
+# Necessary condition for a string object: obj followed by
+# a literal/hex string opener (not a dict). Gates the
+# candidate walk in _pdf_window_uri_schemes, which dense
+# dict windows otherwise pay per object in C regex steps
+# for no possible match (Audit25 data-M1).
+_PDF_STRING_OBJ_POSSIBLE_RE = re.compile(
+    rb"obj(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(?:\(|<(?![<]))")
+def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
+                          want_next: bool, want_uri: bool,
+                          head: bytes = _PDF_SIMPLE_HEAD):
+    """Simple dicts whose URI//Next outcomes are fully
+    captured (Audit25 data-M1): at most one /Next, in
+    single-reference or one-element-array form, and the
+    URI/Named action flag. Dicts with a second or
+    malformed /Next do not match and take the fallback
+    walk, so a match count equal to the header count
+    proves the bulk pass judged every object."""
+    pattern = head
+    if want_next:
+        pattern += (
+            rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])"
+            rb"[^<>()#]*?/Next(?![A-Za-z0-9]))"
+            rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])(?!"
+            + sep_star + rb"(?:\d{1,10}" + sep_plus
+            + rb"\d{1,10}" + sep_plus
+            + rb"R(?![A-Za-z0-9])|\[" + sep_star
+            + rb"\d{1,10}" + sep_plus + rb"\d{1,10}"
+            + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
+            + rb"\])))")
+    if want_uri:
+        pattern += (
+            rb"(?=([^<>()#]*?/S" + sep_star
+            + rb"/(?:URI|Named)(?![A-Za-z0-9])))?")
+    if want_next:
+        pattern += (
+            rb"(?=[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
+            + rb"(?:(\d{1,10})" + sep_plus + rb"(\d{1,10})"
+            + sep_plus + rb"R(?![A-Za-z0-9])|\[" + sep_star
+            + rb"(\d{1,10})" + sep_plus + rb"(\d{1,10})"
+            + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
+            + rb"\]))?")
+    return re.compile(pattern + rb"[^<>()#]{0,16380}+>>")
+
+
+# Audit25 data-M1: bulk /OpenAction values -- dense
+# direct dicts paid the same per-dict span walk as object
+# dicts, dense references a Python match loop each. The
+# count proof in _pdf_window_openaction (bulk matches
+# equal every /OpenAction occurrence) keeps any other
+# shape on the original walk.
+_PDF_OPENACTION_BULK_REF_RE = re.compile(
+    rb"/OpenAction(?![A-Za-z0-9])[ \t\n\r\f\v]{0,4096}"
+    rb"(\d{1,10})[ \t\n\r\f\v]+(\d{1,10})"
+    rb"[ \t\n\r\f\v]+R(?![A-Za-z0-9])")
+_PDF_OPENACTION_BULK_DICT_RES = {
+    (sep_is_sep, want_next, want_uri):
+    _pdf_simple_judged_re(
+        _PDF_SEP_STAR if sep_is_sep else rb"[ \t\n\r\f\v]*",
+        _PDF_SEP_PLUS if sep_is_sep else rb"[ \t\n\r\f\v]+",
+        want_next, want_uri,
+        head=rb"/OpenAction(?![A-Za-z0-9])"
+             rb"[ \t\n\r\f\v]{0,4096}<<")
+    for sep_is_sep in (False, True)
+    for want_next in (False, True)
+    for want_uri in (False, True)}
+_PDF_SIMPLE_JUDGED_RES = {
+    (sep_is_sep, want_next, want_uri):
+    _pdf_simple_judged_re(
+        _PDF_SEP_STAR if sep_is_sep else rb"[ \t\n\r\f\v]*",
+        _PDF_SEP_PLUS if sep_is_sep else rb"[ \t\n\r\f\v]+",
+        want_next, want_uri)
+    for sep_is_sep in (False, True)
+    for want_next in (False, True)
+    for want_uri in (False, True)}
 # Audit24 data-L2: click-only /URI link actions stay allowed,
 # but their target scheme was never judged -- javascript:,
 # vbscript:, data:text/html and file: targets (literal and
@@ -3098,7 +3196,12 @@ def _pdf_window_uri_schemes(window: bytes):
             return True, uri_refs, dangerous
         if ref is not None:
             uri_refs.add(ref)
-    if b"obj" in window and (b"(" in window or b"<" in window):
+    # Audit25 data-M1: a string object needs obj followed
+    # by a string opener; dense dict windows (obj<< ...)
+    # fail that necessary condition in one C search
+    # instead of paying the candidate walk per object.
+    if b"obj" in window and (b"(" in window or b"<" in window) \
+            and _PDF_STRING_OBJ_POSSIBLE_RE.search(window):
         for match in _PDF_STRING_OBJ_CANDIDATE_RE.finditer(window):
             pos = match.end() - 1  # the string opener
             if window[pos] == 0x3C \
@@ -3422,7 +3525,37 @@ def _pdf_window_openaction(window: bytes):
             return True, set(), set(), {}, set()
         return True, refs, uri_objects, next_edges, oversized
 
-    if len(patterns) == 1:
+    matched = 0
+    long_match = False
+    bulk_openaction = False
+    if literal_only:
+        oa_count = window.count(b"/OpenAction")
+        ref_found = _PDF_OPENACTION_BULK_REF_RE.findall(window)
+        want_next = b"/Next" in window
+        want_uri = b"/URI" in window or b"amed" in window
+        dict_found = _PDF_OPENACTION_BULK_DICT_RES[(
+            b"%" in window, want_next, want_uri)] \
+            .findall(window) if b"<<" in window else []
+        if len(ref_found) + len(dict_found) == oa_count \
+                and not (want_uri and any(
+                    found[0] for found in dict_found)):
+            # Every /OpenAction occurrence is a bulk
+            # reference or fully-judged dict with a short
+            # gap: no gap hit can hide, and no URI/Named
+            # direct action is present (that shape takes
+            # the original walk and its refusal order).
+            refs |= {(int(num), int(gen))
+                     for num, gen in set(ref_found)}
+            for found in set(dict_found):
+                rest = found[1:] if want_uri else found
+                if want_next and (rest[0] or rest[2]):
+                    refs.add((int(rest[0] or rest[2]),
+                              int(rest[1] or rest[3])))
+            matched = oa_count
+            bulk_openaction = True
+    if bulk_openaction:
+        matches = ()
+    elif len(patterns) == 1:
         matches = patterns[0].finditer(window)
     else:
         deduped: dict = {}
@@ -3430,8 +3563,6 @@ def _pdf_window_openaction(window: bytes):
             for match in pattern.finditer(window):
                 deduped.setdefault(match.start(), match)
         matches = deduped.values()
-    matched = 0
-    long_match = False
     for match in matches:
         matched += 1
         if match.end() - match.start() > _PDF_GAP_CAP + 64:
@@ -3480,63 +3611,169 @@ def _pdf_window_openaction(window: bytes):
             or any(mark in window for mark in (
                 b"#55", b"#75", b"#52", b"#72", b"#49", b"#69",
                 b"#4E", b"#4e", b"#6E", b"#6e"))):
-        for match in _PDF_OBJ_RE.finditer(window):
-            # The object's dict, if it has one, starts after a
-            # separator gap (whitespace/comments, Audit14
-            # data-L1); a stream body is never judged as an
-            # action. An over-cap gap records the object as
-            # oversized instead of guessing where its dict is.
-            # Audit21 data-M1: the common obj<< / obj << shapes
-            # skip the separator regex; anything else (longer
-            # gaps, comments) takes the original run match.
-            end = match.end()
-            if window[end:end + 2] == b"<<":
-                start = end
-            elif window[end:end + 1] in (b" ", b"\n", b"\r",
-                                         b"\t") \
-                    and window[end + 1:end + 3] == b"<<":
-                start = end + 1
+        # Audit25 data-M1: bulk simple-dict pass first.
+        # A judged-simple match count equal to the
+        # whitespace-obj header count proves every object
+        # in the prefix was fully judged in bulk (the
+        # pattern refuses a second/malformed /Next, and a
+        # simple body holds no # escape for the URI/Named
+        # flag to miss), so the prefix needs no per-object
+        # walk. When a proof fails, simple
+        # dicts are judged from their captured bodies
+        # (outcome cached per distinct body, so a repeated
+        # dict costs one span judgement) and the original
+        # walk runs over the remaining objects only; the
+        # whitespace-obj count (every header spells
+        # whitespace+obj, comment terminators included)
+        # proves that case complete when it equals the
+        # simple-dict count.
+        simple_starts = None
+        scan_windows = [window]
+        ws_obj_count = sum(window.count(mark) for mark in (
+            b" obj", b"\tobj", b"\nobj", b"\robj",
+            b"\fobj", b"\vobj"))
+        bulk_done = False
+        # Split off a short suffix at a dict boundary: a
+        # dict truncated by the window end (the chunk-
+        # boundary shape) then sits in the suffix, judged
+        # by the original walk below, while the prefix
+        # bulk proof stays exact. A split through a dict
+        # or a complex dict in the prefix breaks the
+        # count proof and takes the fallback.
+        split = len(window)
+        if split > 32768:
+            cut = window.rfind(b"endobj\n", 0, split - 512)
+            if cut >= 0:
+                split = cut + len(b"endobj\n")
             else:
-                start = _PDF_SEP_RUN_RE.match(window, end).end()
-            if start - end > _PDF_GAP_CAP:
-                if window[start:start + 2] == b"<<" \
-                        or start >= len(window):
-                    oversized.add((int(match.group(1)),
-                                   int(match.group(2))))
-                continue
-            if window[start:start + 2] != b"<<":
-                continue
-            # Flat benign dict inline, as in the OpenAction
-            # loop above: no capped/URI/Next outcome to record,
-            # only the span charge.
-            dict_end = window.find(b">>", start + 2,
-                                   start + _PDF_DICT_SPAN_CAP)
-            if dict_end >= 0:
-                body = window[start + 2:dict_end]
-                if b"(" not in body and b"<" not in body \
-                        and b">" not in body \
-                        and b"/URI" not in body \
-                        and b"/Named" not in body \
-                        and b"/Next" not in body \
-                        and b"#" not in body:
-                    span_work += dict_end + 2 - start
-                    if span_work > span_budget:
-                        return hit()
+                cut = window.rfind(b"\n", 0, split - 512)
+                if cut >= 0:
+                    split = cut + 1
+        head_end = 0
+        if len(window) > 32768:
+            cut = window.find(b"endobj\n", 0, 24576)
+            if cut >= 0:
+                head_end = cut + len(b"endobj\n")
+        prefix = window[head_end:split]
+        want_next = b"/Next" in prefix
+        want_uri = b"/URI" in prefix or b"amed" in prefix
+        judged = _PDF_SIMPLE_JUDGED_RES[(
+            b"%" in prefix, want_next, want_uri)] \
+            .findall(prefix)
+        if len(judged) == sum(prefix.count(mark) for mark in (
+                b" obj", b"\tobj", b"\nobj", b"\robj",
+                b"\fobj", b"\vobj")):
+            for found in set(judged):
+                num, gen = found[0], found[1]
+                rest = found[2:]
+                if want_uri:
+                    if rest[0]:
+                        uri_objects.add(
+                            (int(num), int(gen)))
+                    rest = rest[1:]
+                if want_next and (rest[0] or rest[2]):
+                    next_edges.setdefault(
+                        (int(num), int(gen)), set()).add(
+                        (int(rest[0] or rest[2]),
+                         int(rest[1] or rest[3])))
+            scan_windows = [
+                part for part in
+                (window[:head_end], window[split:]) if part]
+            bulk_done = True
+        if not bulk_done:
+            coverage = _PDF_SIMPLE_OBJ_RE.findall(window)
+            if coverage:
+                outcomes: dict = {}
+                for num, gen, body in set(coverage):
+                    outcome = outcomes.get(body)
+                    if outcome is None:
+                        span = b"<<" + body + b">>"
+                        outcome = (
+                            _pdf_span_has_uri_action(span)
+                            if b"/URI" in body
+                            or b"/Named" in body else False,
+                            _pdf_next_refs(span)
+                            if b"/Next" in body else set())
+                        outcomes[body] = outcome
+                    is_uri, edges = outcome
+                    if is_uri:
+                        uri_objects.add((int(num), int(gen)))
+                    if edges:
+                        next_edges.setdefault(
+                            (int(num), int(gen)),
+                            set()).update(edges)
+            if len(coverage) == ws_obj_count:
+                # Every header is a simple dict already
+                # judged above; no walk remains.
+                scan_windows = []
+                bulk_done = True
+            elif coverage:
+                simple_starts = {
+                    match.start() for match in
+                    _PDF_SIMPLE_OBJ_RE.finditer(window)}
+        for scan_window in scan_windows:
+            for match in _PDF_OBJ_RE.finditer(
+                    scan_window):
+                if simple_starts is not None \
+                        and match.start() in simple_starts:
                     continue
-            key = (int(match.group(1)), int(match.group(2)))
-            span, capped = _pdf_dict_span(window, start)
-            span_work += len(span)
-            if span_work > span_budget:
-                return hit()
-            if capped:
-                oversized.add(key)
-            if _pdf_span_has_uri_action(span):
-                uri_objects.add(key)
-            if b"/Next" in span or b"#" in span:
-                edges = _pdf_next_refs(span)
-                if edges:
-                    next_edges.setdefault(key, set()).update(edges)
-    if patterns and not (literal_only and not long_match
+                # The object's dict, if it has one, starts after a
+                # separator gap (whitespace/comments, Audit14
+                # data-L1); a stream body is never judged as an
+                # action. An over-cap gap records the object as
+                # oversized instead of guessing where its dict is.
+                # Audit21 data-M1: the common obj<< / obj << shapes
+                # skip the separator regex; anything else (longer
+                # gaps, comments) takes the original run match.
+                end = match.end()
+                if scan_window[end:end + 2] == b"<<":
+                    start = end
+                elif scan_window[end:end + 1] in (b" ", b"\n", b"\r",
+                                             b"\t") \
+                        and scan_window[end + 1:end + 3] == b"<<":
+                    start = end + 1
+                else:
+                    start = _PDF_SEP_RUN_RE.match(scan_window, end).end()
+                if start - end > _PDF_GAP_CAP:
+                    if scan_window[start:start + 2] == b"<<" \
+                            or start >= len(scan_window):
+                        oversized.add((int(match.group(1)),
+                                       int(match.group(2))))
+                    continue
+                if scan_window[start:start + 2] != b"<<":
+                    continue
+                # Flat benign dict inline, as in the OpenAction
+                # loop above: no capped/URI/Next outcome to record,
+                # only the span charge.
+                dict_end = scan_window.find(b">>", start + 2,
+                                       start + _PDF_DICT_SPAN_CAP)
+                if dict_end >= 0:
+                    body = scan_window[start + 2:dict_end]
+                    if b"(" not in body and b"<" not in body \
+                            and b">" not in body \
+                            and b"/URI" not in body \
+                            and b"/Named" not in body \
+                            and b"/Next" not in body \
+                            and b"#" not in body:
+                        span_work += dict_end + 2 - start
+                        if span_work > span_budget:
+                            return hit()
+                        continue
+                key = (int(match.group(1)), int(match.group(2)))
+                span, capped = _pdf_dict_span(scan_window, start)
+                span_work += len(span)
+                if span_work > span_budget:
+                    return hit()
+                if capped:
+                    oversized.add(key)
+                if _pdf_span_has_uri_action(span):
+                    uri_objects.add(key)
+                if b"/Next" in span or b"#" in span:
+                    edges = _pdf_next_refs(span)
+                    if edges:
+                        next_edges.setdefault(key, set()).update(edges)
+    if patterns and not bulk_openaction and not (
+            literal_only and not long_match
             and matched == window.count(b"/OpenAction")) \
             and _pdf_openaction_gap_hit(window):
         return True, set(), set(), {}, set()
@@ -3605,8 +3842,15 @@ class _PdfActionGraph:
         self.oversized |= oversized
         self.uri_refs |= uri_refs
         self.dangerous_string_objects |= dangerous_strings
-        for key, edges in next_edges.items():
-            self.next_edges.setdefault(key, set()).update(edges)
+        if not self.next_edges:
+            # Adopt the window dict instead of merging it
+            # key by key (Audit25 data-M1: a dense /Next
+            # window carries thousands of edges).
+            self.next_edges = next_edges
+        else:
+            for key, edges in next_edges.items():
+                self.next_edges.setdefault(
+                    key, set()).update(edges)
         if (len(self.refs) + len(self.uri_objects)
                 + len(self.next_edges) + len(self.oversized)
                 + len(self.uri_refs)
@@ -3615,9 +3859,28 @@ class _PdfActionGraph:
             return True
         if self.uri_refs & self.dangerous_string_objects:
             return True
-        return _pdf_openaction_reaches(
-            self.refs, self.uri_objects | self.oversized,
-            self.next_edges)
+        # Audit25 data-M1: reachability is empty without
+        # OpenAction refs or without URI/oversized targets
+        # -- the dense /Next shape has neither -- and the
+        # accumulated graph is built internally from regex
+        # captures, so the BFS needs none of the absurd-
+        # shape validation _pdf_openaction_reaches applies
+        # to direct callers (that validation re-walked every
+        # edge on every window).
+        targets = self.uri_objects | self.oversized
+        if not self.refs or not targets:
+            return False
+        seen = set()
+        stack = list(self.refs)
+        while stack:
+            key = stack.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            if key in targets:
+                return True
+            stack.extend(self.next_edges.get(key, ()))
+        return False
 
 
 def _pdf_window_has_active(window: bytes, graph=None) -> bool:
@@ -7386,7 +7649,7 @@ class UploadJail:
         return "".join(out), False
 
     @staticmethod
-    def _csv_stream_check(open_text) -> Optional[str]:
+    def _csv_stream_check(open_text, cr_lines=False) -> Optional[str]:
         """Stream a CSV in ONE bounded pass (Audit7 data-M6).
 
         Returns "formula" for any cell the shared cell_is_formula
@@ -7399,16 +7662,12 @@ class UploadJail:
         exactly once.
         """
         try:
-            in_quote = False
-            with open_text() as handle:
-                for line in handle:
-                    verdict, in_quote = UploadJail._csv_line_check(
-                        line, in_quote)
-                    if verdict is not None:
-                        return verdict
+            # Audit25 data-M2: bounded chunks through the
+            # bulk verdict, not a Python call per short line.
+            return UploadJail._stream_lines_verdict(
+                open_text, "csv", cr_lines=cr_lines)
         except UnicodeDecodeError:
             return "formula"
-        return None
 
     @staticmethod
     def _csv_line_check(line: str, in_quote: bool):
@@ -7489,7 +7748,8 @@ class UploadJail:
     def _validate_csv(self, path: Path) -> None:
         # Audit5 M3: stream from disk; never read_bytes() whole.
         verdict = self._csv_stream_check(
-            lambda: open(path, "r", encoding="utf-8-sig", newline=""))
+            lambda: open(path, "r", encoding="utf-8-sig", newline=""),
+            cr_lines=True)
         if verdict == "too_large":
             raise ValidationError(
                 "CSV contains a cell that is too long for import "
@@ -7509,25 +7769,392 @@ class UploadJail:
     _TXT_FORMULA_RE_ML = re.compile(
         _TXT_FORMULA_PATTERN, re.MULTILINE)
 
+    # Audit25 data-M2: bulk verdict for a run of complete
+    # lines. The Audit12 bulk path only ran when the run had
+    # no quote (txt: also no tab), so one tab/quote per short
+    # line fell back to a Python call chain per line, and
+    # direct .txt/.csv streaming never had a bulk path at
+    # all (2 MB of empty lines: 1.788 s vs 0.074 s one-line;
+    # 136,600 B delim-tab zip: 3.093 s store). The bulk
+    # verdict below is candidate-anchored: C regexes find
+    # the lines that can carry a raw formula candidate;
+    # every other line is proved clean by the same raw-line
+    # argument _txt_line_check/_csv_line_check use, and its
+    # only owed effect -- the quote-state transition -- is
+    # summarised in bulk. Candidate lines themselves take
+    # the exact per-line check with the summarised state,
+    # so refusals are unchanged. A conservative safe-span
+    # transform additionally proves dense benign quoted
+    # candidates ("a,=b" per line) clean in C; when it
+    # cannot, the exact candidate-line path decides.
+    #
+    # Lead-junk classes derived from _SCAN_LEAD_JUNK: the
+    # line variant drops \n (a bulk match must not cross a
+    # line boundary -- the per-line junk run cannot either,
+    # and a lead on the next line is its own ^ candidate;
+    # junk crossing newlines also made the multiline regex
+    # quadratic over blank-line runs). The segment variant
+    # also drops \r, a segment stop character.
+    _JUNK_LINE = _SCAN_LEAD_JUNK.replace(
+        r"\x0a-\x1f", r"\x0b-\x1f")
+    _JUNK_SEGMENT = _SCAN_LEAD_JUNK.replace(
+        r"\x0a-\x1f", r"\x0b\x0c\x0e-\x1f")
+    # Plain signed number token, mirroring csv_import's
+    # _REAL_RE (cell_is_formula's numeric exemption; \d is
+    # Unicode in both, Devanagari digits included).
+    _PLAIN_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+    # A quoted span's first segment (up to a stop character)
+    # is a formula: junk-stripped it starts =/@ (a leading
+    # | can never sit in a segment -- it is a stop), or +/-
+    # with a non-numeric or over-64-char remainder, exactly
+    # cell_is_formula(segment).
+    _SEGMENT_FORMULA = (
+        r"(?:(?:" + _JUNK_SEGMENT + r"*[=@])|(?:"
+        + _JUNK_SEGMENT + r"*[+-](?:[^\",;\t|\r\n]{64,}|(?!"
+        + _PLAIN_NUMBER + r"(?:[\",;\t|\r\n]|$)))))")
+    # Entering-quote line: starts with a quote, first
+    # segment not a formula, no closing quote after it
+    # (content quote runs all even, consumed possessively
+    # in pairs -- the _closing_quote_exists parity rule).
+    _ENTER_QUOTE_PATTERN = (
+        r'"(?!' + _SEGMENT_FORMULA + r')(?:[^"\n]|"")*+')
+    _ENTER_QUOTE_RE = re.compile(
+        r"(?m)^" + _ENTER_QUOTE_PATTERN + r"$")
+    # Exit-only line: contains an odd quote run (a closing
+    # quote for an entering state) but does not itself
+    # enter. Entering lines also contain an odd run (their
+    # first run is odd), so transitions are: entering =
+    # toggle, exit-only = set False, anything else = keep.
+    _EXIT_ONLY_PATTERN = (
+        r"(?!" + _ENTER_QUOTE_PATTERN + r"$)"
+        r"[^\n]*?(?<!\")\"(?:\"{2})*+(?!\")[^\n]*")
+    _EXIT_ONLY_RE = re.compile(
+        r"(?m)^" + _EXIT_ONLY_PATTERN + r"$")
+    _LAST_EXIT_ONLY_RE = re.compile(
+        r"\A(?s:.*)(?m:^" + _EXIT_ONLY_PATTERN + r"$)")
+    # Raw formula candidates, refined so a plain signed
+    # number cell (the dense benign spreadsheet shape) is
+    # not a candidate at all: +/- is a candidate only when
+    # the cell remainder is non-numeric or over the
+    # 64-char plain-number cap, exactly cell_is_formula on
+    # the captured cell.
+    _TXT_CANDIDATE_RE = re.compile(
+        r"(?:(?m:^)|[,;\t|])[\"']?" + _JUNK_LINE + r"*+([=@|])")
+    _TAB_CANDIDATE_RE = re.compile(
+        r"(?:\t(?=" + _JUNK_LINE + r"*[+-](?:[^\t\n]{64,}|(?!"
+        + _PLAIN_NUMBER + r"(?:\t|\r?\n|$))))"
+        r"|(?m:^)(?=" + _JUNK_LINE
+        + r"*[+-](?:[^\t\n]{64,}|(?!"
+        + _PLAIN_NUMBER + r"(?:\t|\r?\n|$))))[^\t\n]*\t)")
+    # Necessary-condition gates for the candidate passes:
+    # a formula lead's immediate predecessor is a
+    # delimiter, quote, newline or lead-junk character.
+    # When the run's only lead junk is space/CR (plain
+    # ASCII, no control junk), a lead-anchored lookbehind
+    # search proves no candidate exists far cheaper than
+    # the full candidate regex, whose delimiter-anchored
+    # attempts dominate on delimiter-dense short lines
+    # (the Audit25 delim-tab shape). A gate hit proves
+    # nothing; the full pass decides.
+    _RARE_JUNK_RE = re.compile(
+        r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+    _TXT_CANDIDATE_GATE_RE = re.compile(
+        r"(?<=[,;\t|\"'\n\r ])[=@|]|(?m:^)[=@|]")
+    _CSV_CANDIDATE_GATE_RE = re.compile(
+        r"(?<=[,;\t|\"'\n\r ])[=@|+-]|(?m:^)[=@|+-]")
+    _TAB_CANDIDATE_GATE_RE = re.compile(
+        r"(?<=[\t\n\r ])[+-]|(?m:^)[+-]")
+    _CSV_CANDIDATE_RE = re.compile(
+        r"(?:(?m:^)|[,;\t|])[\"']?" + _JUNK_LINE + r"*+[\"']?"
+        r"(?:[=@|]|[+-](?:[^,;\t|\"\r\n]{64,}|(?!"
+        + _PLAIN_NUMBER + r"(?:[,;\t|\"\r\n]|$))))")
+    # Safe-span transform (clean proof only): a quoted span
+    # at line start, or after a delimiter with no other
+    # delimiter inside, whose first segment is not a
+    # formula, is exactly a span _suppress_safe_quoted
+    # replaces with x -- provided no line enters quote
+    # state (checked by the caller), so every line starts
+    # outside a quoted cell as the transform assumes.
+    _LINE_START_SPAN_RE = re.compile(
+        r'(?m)^"(?!' + _SEGMENT_FORMULA
+        + r')(?:[^"\n]|"")*+"')
+    _DELIM_SPAN_RES = tuple(
+        re.compile(
+            r"(?<=" + re.escape(delim) + r')"(?!'
+            + segment_formula + r')(?:[^"\n' + others
+            + r']|"")*+"')
+        for segment_formula in (_SEGMENT_FORMULA,)
+        for delim, others in (
+            (",", r";\t|"), (";", r",\t|"),
+            ("\t", r",;|"), ("|", r",;\t")))
+
     @staticmethod
-    def _txt_stream_has_formula(open_text) -> bool:
+    def _quote_state_after(segment: str,
+                           in_quote: bool) -> bool:
+        """still_in_quote after a run of complete lines,
+        summarising _quote_transition per line in bulk
+        (Audit25 data-M2). Entering lines toggle the state,
+        exit-only lines clear it, other lines keep it; so
+        the result is the state after the last exit-only
+        line (False, or the entering state when there is
+        none) toggled by the entering-line parity after
+        it."""
+        if '"' not in segment:
+            return in_quote
+        if not UploadJail._ENTER_QUOTE_RE.search(segment):
+            # No entering line: any odd quote run clears an
+            # entering state, nothing sets it.
+            return in_quote and UploadJail._ODD_QUOTE_RUN_RE \
+                .search(segment) is None
+        # Mark entering lines with a byte the segment does
+        # not contain, so the exit-only search and the
+        # parity count run over short marker lines instead
+        # of re-judging every entering line.
+        marker = None
+        for candidate in ("\x01", "\x02", "\x03", "\x04"):
+            if candidate not in segment:
+                marker = candidate
+                break
+        if marker is None:  # pragma: no cover - contrived
+            state = in_quote
+            for line in segment.split("\n")[:-1]:
+                state = UploadJail._quote_transition(
+                    line + "\n", state)
+            return state
+        marked, total = UploadJail._ENTER_QUOTE_RE.subn(
+            marker, segment)
+        if UploadJail._EXIT_ONLY_RE.search(marked):
+            last = UploadJail._LAST_EXIT_ONLY_RE.search(marked)
+            return marked[last.end():].count(marker) % 2 == 1
+        return in_quote ^ (total % 2 == 1)
+
+    @staticmethod
+    def _bulk_candidate_positions(complete: str,
+                                  formula_kind: str) -> list:
+        """End positions of raw formula candidates in a run
+        of complete lines (Audit25 data-M2). The line
+        holding a candidate is the line holding its end:
+        a match may start at a delimiter on the line above
+        only through junk, which the line-junk class no
+        longer crosses, but mapping by end stays correct
+        for every shape."""
+        plain_junk = complete.isascii() and not \
+            UploadJail._RARE_JUNK_RE.search(complete)
+        positions = []
+        if formula_kind == "csv":
+            if any(c in complete for c in "=@|+-") and (
+                    not plain_junk
+                    or UploadJail._CSV_CANDIDATE_GATE_RE
+                    .search(complete)):
+                positions = [
+                    match.end() - 1 for match in
+                    UploadJail._CSV_CANDIDATE_RE
+                    .finditer(complete)]
+        else:
+            if any(c in complete for c in "=@|") and (
+                    not plain_junk
+                    or UploadJail._TXT_CANDIDATE_GATE_RE
+                    .search(complete)):
+                positions = [
+                    match.end() - 1 for match in
+                    UploadJail._TXT_CANDIDATE_RE
+                    .finditer(complete)]
+            if "\t" in complete and ("+" in complete
+                                      or "-" in complete) \
+                    and (not plain_junk
+                         or UploadJail
+                         ._TAB_CANDIDATE_GATE_RE
+                         .search(complete)):
+                positions += [
+                    match.end() - 1 for match in
+                    UploadJail._TAB_CANDIDATE_RE
+                    .finditer(complete)]
+                positions.sort()
+        return positions
+
+    @staticmethod
+    def _bulk_candidate_exists(complete: str,
+                               formula_kind: str) -> bool:
+        """Any raw formula candidate in the run, without
+        materialising every candidate position -- dense
+        benign candidates are proved clean by transform
+        or refused on the first candidate line, so the
+        position list is only owed on the fallback path
+        (Audit25 data-M2)."""
+        plain_junk = complete.isascii() and not \
+            UploadJail._RARE_JUNK_RE.search(complete)
+        if formula_kind == "csv":
+            return any(c in complete for c in "=@|+-") and (
+                not plain_junk
+                or UploadJail._CSV_CANDIDATE_GATE_RE
+                .search(complete)) and \
+                UploadJail._CSV_CANDIDATE_RE.search(
+                    complete) is not None
+        if any(c in complete for c in "=@|") and (
+                not plain_junk
+                or UploadJail._TXT_CANDIDATE_GATE_RE
+                .search(complete)) and \
+                UploadJail._TXT_CANDIDATE_RE.search(complete):
+            return True
+        return "\t" in complete and ("+" in complete
+                                      or "-" in complete) \
+            and (not plain_junk
+                 or UploadJail._TAB_CANDIDATE_GATE_RE
+                 .search(complete)) and \
+            UploadJail._TAB_CANDIDATE_RE.search(
+                complete) is not None
+
+    @staticmethod
+    def _bulk_transform_clean(complete: str,
+                              formula_kind: str) -> bool:
+        """True when suppressing every provably-safe quoted
+        span (the _suppress_safe_quoted x replacement)
+        leaves no raw candidate: the run is then clean
+        exactly as the per-line checks would find it.
+        Caller guarantees no line enters quote state.
+        A False answer proves nothing; the exact
+        candidate-line path decides (Audit25 data-M2)."""
+        transformed = UploadJail._LINE_START_SPAN_RE.sub(
+            "x", complete)
+        for delim, pattern in zip(
+                ",;\t|", UploadJail._DELIM_SPAN_RES):
+            if delim in transformed:
+                transformed = pattern.sub("x", transformed)
+        return not UploadJail._bulk_candidate_exists(
+            transformed, formula_kind)
+
+    @staticmethod
+    def _bulk_lines_verdict(complete: str, formula_kind: str,
+                            in_quote: bool):
+        """(verdict, still_in_quote) for a run of complete
+        lines (each ending \\n), identical to running
+        _csv_line_check/_txt_line_check per line
+        (Audit25 data-M2)."""
+        if formula_kind == "csv" and (
+                "\x00" in complete
+                or (len(complete) > 131072
+                    and UploadJail._CSV_HUGE_CELL_RE
+                    .search(complete))):
+            # NUL / huge-cell verdicts interleave with
+            # formula verdicts in line order; that rare
+            # shape takes the exact per-line path.
+            state = in_quote
+            for line in complete.split("\n")[:-1]:
+                verdict, state = UploadJail._csv_line_check(
+                    line + "\n", state)
+                if verdict is not None:
+                    return verdict, state
+            return None, state
+        if not UploadJail._bulk_candidate_exists(
+                complete, formula_kind):
+            return None, UploadJail._quote_state_after(
+                complete, in_quote)
+        if not in_quote and '"' in complete \
+                and not UploadJail._ENTER_QUOTE_RE.search(
+                    complete) \
+                and UploadJail._bulk_transform_clean(
+                    complete, formula_kind):
+            # No entering line and none entered: the state
+            # stays False throughout.
+            return None, False
+        # Candidate lines take the exact per-line check;
+        # inert lines between them only owe their quote
+        # transition, summarised in bulk.
+        positions = UploadJail._bulk_candidate_positions(
+            complete, formula_kind)
+        state = in_quote
+        pos = 0
+        seen = set()
+        for cand in positions:
+            line_start = complete.rfind("\n", 0, cand) + 1
+            if line_start in seen or line_start < pos:
+                continue
+            seen.add(line_start)
+            line_end = complete.find("\n", line_start)
+            line_end = len(complete) if line_end < 0 \
+                else line_end + 1
+            state = UploadJail._quote_state_after(
+                complete[pos:line_start], state)
+            line = complete[line_start:line_end]
+            if formula_kind == "csv":
+                verdict, state = UploadJail._csv_line_check(
+                    line, state)
+                if verdict is not None:
+                    return verdict, state
+            else:
+                hit, state = UploadJail._txt_line_check(
+                    line, state)
+                if hit:
+                    return "formula", state
+            pos = line_end
+        return None, UploadJail._quote_state_after(
+            complete[pos:], state)
+
+    @staticmethod
+    def _stream_lines_verdict(open_text, formula_kind: str,
+                              cr_lines: bool = False):
+        """Stream a direct .txt/.md/.csv upload in bounded
+        chunks through the bulk verdict (Audit25 data-M2:
+        direct streaming had no bulk path, so short lines
+        paid a Python call chain each). ``open_text`` is
+        called exactly once; the final partial line takes
+        the exact per-line check. With ``cr_lines`` (a
+        direct file opened newline=""), iteration would
+        split lines on \\r as well as \\n, so \\r is
+        normalised to \\n chunk-wise first -- an empty
+        line from a split \\r\\n pair is inert, and every
+        other line is judged exactly as iteration would
+        present it. Without it (an in-memory text whose
+        iteration splits on \\n only) \\r stays inside
+        its line, exactly as before."""
+        in_quote = False
+        pending_parts: list[str] = []
+        with open_text() as handle:
+            while True:
+                chunk = handle.read(262144)
+                if not chunk:
+                    break
+                if cr_lines and "\r" in chunk:
+                    chunk = chunk.replace(
+                        "\r\n", "\n").replace("\r", "\n")
+                pending_parts.append(chunk)
+                if "\n" not in chunk:
+                    continue
+                joined = "".join(pending_parts)
+                cut = joined.rfind("\n") + 1
+                complete, rest = joined[:cut], joined[cut:]
+                pending_parts = [rest] if rest else []
+                verdict, in_quote = \
+                    UploadJail._bulk_lines_verdict(
+                        complete, formula_kind, in_quote)
+                if verdict is not None:
+                    return verdict
+        pending = "".join(pending_parts)
+        if pending:
+            if formula_kind == "csv":
+                verdict, _state = UploadJail._csv_line_check(
+                    pending, in_quote)
+                return verdict
+            hit, _state = UploadJail._txt_line_check(
+                pending, in_quote)
+            return "formula" if hit else None
+        return None
+
+    @staticmethod
+    def _txt_stream_has_formula(open_text,
+                               cr_lines=False) -> bool:
         """Audit6 L3: spreadsheet formula cells in a .txt upload,
         without refusing ordinary prose: ``=``/``@``/``|`` cells
         under any delimiter, plus the full predicate (incl.
         non-numeric ``+``/``-``) for tab-delimited (TSV paste)
         cells. A bullet list ("- item") or phone number in notes
-        stays allowed. Single line pass (5 MB stays fast)."""
+        stays allowed. Single bounded pass (Audit25 data-M2:
+        chunked bulk verdict, not a call per short line)."""
         try:
-            in_quote = False
-            with open_text() as handle:
-                for line in handle:
-                    verdict, in_quote = UploadJail._txt_line_check(
-                        line, in_quote)
-                    if verdict:
-                        return True
+            return UploadJail._stream_lines_verdict(
+                open_text, "txt", cr_lines=cr_lines) is not None
         except UnicodeDecodeError:
             return True
-        return False
 
     @staticmethod
     def _txt_line_check(line: str, in_quote: bool):
@@ -7586,7 +8213,7 @@ class UploadJail:
     def _validate_txt_formula(self, path: Path) -> None:
         if self._txt_stream_has_formula(
                 lambda: open(path, "r", encoding="utf-8-sig",
-                             newline="")):
+                             newline=""), cr_lines=True):
             raise ValidationError(
                 "text file contains a spreadsheet formula cell "
                 "(=, +, -, @, |); formula injection is not allowed")
@@ -7946,25 +8573,17 @@ class UploadJail:
     @staticmethod
     def _bulk_text_verdict(complete: str,
                            formula_kind: str) -> Optional[str]:
-        """Audit12 data-M3 bulk twin of the per-line checks for
-        a run of complete lines with no quotes (txt: also no
-        tabs). Semantics identical to _csv_line_check /
-        _txt_line_check on each line; see _inner_text_verdict."""
-        if formula_kind == "csv":
-            if UploadJail._CSV_HUGE_CELL_RE.search(complete):
-                return "too_large"  # Audit13 data-L9, as per-line
-            if not any(c in complete for c in "=@|+-"):
-                return None
-            for match in UploadJail._CSV_FORMULA_RE_ML.finditer(
-                    complete):
-                cell = match.group(1)
-                if cell[0] in "=@|" or cell_is_formula(cell):
-                    return "formula"
-            return None
-        if any(c in complete for c in "=@|") and \
-                UploadJail._TXT_FORMULA_RE_ML.search(complete):
-            return "formula"
-        return None
+        """Audit12 data-M3 bulk twin of the per-line checks
+        for a run of complete lines; Audit25 data-M2
+        widened it past the old no-quote/no-tab gate to
+        every run (see _bulk_lines_verdict). Semantics
+        identical to _csv_line_check / _txt_line_check on
+        each line, entering outside a quoted cell."""
+        if complete and not complete.endswith("\n"):
+            complete += "\n"
+        verdict, _state = UploadJail._bulk_lines_verdict(
+            complete, formula_kind, False)
+        return verdict
 
     def _inner_text_verdict(self, archive, entry,
                             formula_kind: str) -> Optional[str]:
@@ -8027,27 +8646,20 @@ class UploadJail:
                         cut = joined.rfind("\n") + 1
                         complete, rest = joined[:cut], joined[cut:]
                         pending_parts = [rest] if rest else []
-                        # Bulk fast path: with no quote state to
-                        # track (and, for txt, no tab cells to
-                        # judge by the full predicate), one
-                        # multiline regex pass over the complete
-                        # lines is exactly the per-line checks --
-                        # ^ anchors at the same line starts --
-                        # without a Python call per short line
-                        # (262k lines of "a\n" still cost ~3.5 s
-                        # per-line after the split fix alone).
-                        if not in_quote and '"' not in complete \
-                                and (formula_kind == "csv"
-                                     or "\t" not in complete):
-                            verdict = self._bulk_text_verdict(
-                                complete, formula_kind)
-                            if verdict is not None:
-                                return verdict
-                        else:
-                            for line in complete.split("\n")[:-1]:
-                                verdict = check_line(line + "\n")
-                                if verdict is not None:
-                                    return verdict
+                        # Bulk verdict (Audit12 data-M3,
+                        # widened Audit25 data-M2): candidate-
+                        # anchored C passes over the complete
+                        # lines, exact per-line checks only on
+                        # candidate lines, quote state
+                        # summarised in bulk. The old gate
+                        # (no quote, txt also no tab) let one
+                        # tab/quote per short line defeat the
+                        # bulk path entirely.
+                        verdict, in_quote = \
+                            self._bulk_lines_verdict(
+                                complete, formula_kind, in_quote)
+                        if verdict is not None:
+                            return verdict
                 try:
                     text = decoder.decode(b"", final=True)
                 except UnicodeDecodeError:

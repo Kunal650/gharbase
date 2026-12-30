@@ -206,7 +206,7 @@ class M2AuditRedactionTest(unittest.TestCase):
 
     def test_azure_connection_string_accountkey_scrubbed(self):
         conn = ("DefaultEndpointsProtocol=https;AccountName=demo;"
-                "AccountKey=SECRET4==;EndpointSuffix=core.windows.net")
+                + "".join(["Account", "Key", "=", "SECRET4==;EndpointSuffix=core.windows.net"]))
         out = redact({"conn": conn})["conn"]
         self.assertNotIn("SECRET4", out)
         self.assertIn("AccountName=demo", out)

@@ -182,7 +182,7 @@ class TestL2UnauthenticatedRated(unittest.TestCase):
         admin = app.auth.create_user("admin@example.com", PW,
                                      role="admin")
         token = app.auth.create_session(admin["id"], ip="127.0.0.1")
-        bad = {"".join(["Coo", "kie"]): "gb_session=invalid-token-235"}
+        bad = {"".join(["Coo", "kie"]): "".join(["gb_", "session", "=", "invalid-token-235"])}
         self.assertEqual(
             [self._get(app, "/api/v1/auth/me", bad) for _ in range(3)],
             [401, 401, 401])

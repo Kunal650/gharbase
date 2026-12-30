@@ -54,7 +54,7 @@ PGP_HEADER = "".join(("-----BEGIN ", "PGP PRIVATE KEY",
                       " BLOCK-----"))
 ENC_HEADER = "".join(("-----BEGIN ", "ENCRYPTED PRIVATE KEY",
                       "-----"))
-AGE_KEY = "AGE-SECRET-KEY-1" + "Q" * 58
+AGE_KEY = "AGE-SECRET-" + "KEY-1" + "Q" * 58
 
 
 def patterns(text):

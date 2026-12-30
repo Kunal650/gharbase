@@ -1,0 +1,191 @@
+{
+  "checks": [
+    {
+      "name": "server up + setup token printed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board loads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board shows real passed count",
+      "ok": true,
+      "detail": "380"
+    },
+    {
+      "name": "F1 regression: logout hidden before login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin nav hidden logged out",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "setup view opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "setup creates admin + logs in",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "user label shows admin email",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tables view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grahak table created via UI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reference fields appear",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "orders table with reference created via UI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grahak rows view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grahak row added",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "orders rows view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reference picker lists grahak row",
+      "ok": true,
+      "detail": "['खाली छोड़ो', 'राम कुमार (#1)']"
+    },
+    {
+      "name": "order row added with reference",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "row delete button present",
+      "ok": true,
+      "detail": "मिटाओ"
+    },
+    {
+      "name": "admin sees standalone force-delete button",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "restrict refusal -> force offer -> force-delete removes row",
+      "ok": true,
+      "detail": "dialogs=['ये row हमेशा के लिए मिट जाएगी। पक्का?', 'ये row जुड़ी हुई है, इसलिए सामान्य मिटाना रुका। admin के रूप में ज़बरदस्ती मिटाने का विकल्प देखना है?', 'असर देखो: 1 जुड़े संबंध खाली होंगे (orders)। ज़रूरी संबंध: 0। आगे बढ़ें?', 'चेतावनी: ये row दूसरी rows से जुड़ी हो सकती है। ज़बरदस्ती मिटाने पर जुड़ी rows का ये संबंध खाली (null) हो जाएगा — वे row', 'आख़िरी पुष्टि: row हमेशा के लिए मिटेगी और जुड़े संबंध खाली हो जाएँगे। पक्का ज़बरदस्ती मिटाएँ?']"
+    },
+    {
+      "name": "force result flash reports nullified links",
+      "ok": true,
+      "detail": "ज़बरदस्ती मिटा दिया गया। 1 जुड़े संबंध खाली हुए (orders)। Audit log में दर्ज है।"
+    },
+    {
+      "name": "webhooks view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "private webhook URL refused in UI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webhook created + secret revealed once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "webhook listed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "secret hidden + cleared",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "list does not show full URL query/secret",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reports view",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "report generated + summary cards",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "history report opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile board no horizontal overflow",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile webhooks no horizontal overflow",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "logout returns to login/board, admin nav hidden",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "login again works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no console errors / page exceptions",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "console_errors": [
+    "log: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "log: Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "log: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ],
+  "dialogs": [
+    "ये row हमेशा के लिए मिट जाएगी। पक्का?",
+    "ये row जुड़ी हुई है, इसलिए सामान्य मिटाना रुका। admin के रूप में ज़बरदस्ती मिटाने का विकल्प देखना है?",
+    "असर देखो: 1 जुड़े संबंध खाली होंगे (orders)। ज़रूरी संबंध: 0। आगे बढ़ें?",
+    "चेतावनी: ये row दूसरी rows से जुड़ी हो सकती है। ज़बरदस्ती मिटाने पर जुड़ी rows का ये संबंध खाली (null) हो जाएगा — वे row",
+    "आख़िरी पुष्टि: row हमेशा के लिए मिटेगी और जुड़े संबंध खाली हो जाएँगे। पक्का ज़बरदस्ती मिटाएँ?"
+  ]
+}

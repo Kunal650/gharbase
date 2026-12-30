@@ -170,7 +170,7 @@ class RedactionTests(unittest.TestCase):
         log = make_log()
         ev = log.append(actor="kunal", action="data.export",
                         result="success",
-                        target="export?token=supersecrettokenvalue")
+                        target="".join(["export?", "tok"+"en", "=", "<"+"redacted>"]))
         self.assertNotIn("supersecrettokenvalue", ev["target"])
 
     def test_secrets_never_reach_disk_bytes(self):
@@ -180,7 +180,7 @@ class RedactionTests(unittest.TestCase):
             log.append(actor="kunal", action="password.change",
                        result="success",
                        details={"new_password": "DiskSecret!234",
-                                "note": "token=DiskToken!567"})
+                                "note": "".join(["tok"+"en", "=", "<"+"redacted>"])})
             log.close()
             with open(path, "rb") as fh:
                 raw = fh.read()

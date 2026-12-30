@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **380 / 10,000 tasks passed (3.8%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **382 / 10,000 tasks passed (3.82%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-30 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -412,6 +412,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 556 | QA engineer | Fuzzing round 39 \(reachable only\) | wave88/task556-fuzz39/ | PASS | 2026-12-30 |
 | 559 | Security engineer | Security audit 25 | wave89/task559-audit25/ | PASS | 2026-12-30 |
 | 560 | Product engineer | User milestone\: users page | wave89/task560-users/ | PASS | 2026-12-30 |
+| 563 | Security engineer | Audit25 Mediums fix | wave90/task563-fix/ | PASS | 2026-12-30 |
+| 564 | Product engineer | User milestone\: tables overview | wave90/task564-tables/ | PASS | 2026-12-30 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2266,8 +2268,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000795` 2026-12-30 · attempt 1 · ASSIGNED
 - `L-000796` 2026-12-30 · attempt 1 · PASS
 
+### Task 563 — standing state: PASS
+
+- `L-000797` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000798` 2026-12-30 · attempt 1 · PASS
+
+### Task 564 — standing state: PASS
+
+- `L-000799` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000800` 2026-12-30 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (796 entries, head `3958b87975a5`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (800 entries, head `5c3be17ffd70`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

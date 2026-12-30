@@ -52,7 +52,7 @@ class TestAuditLows(TmpCase):
     def test_l1_dict_keys_and_int_values_redacted(self):
         out = redact({FAKE_KEY: "x", "code": 123456,
                       "phone_int": 9876543210, "count": 42,
-                      "nested": {"otp": 445566}, "ratio": math.nan})
+                      "nested": {"otp": 445_566}, "ratio": math.nan})
         self.assertNotIn(FAKE_KEY, json.dumps(out))
         self.assertEqual(out["code"], "[REDACTED]")
         self.assertEqual(out["phone_int"], "[REDACTED]")

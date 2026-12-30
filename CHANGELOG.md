@@ -22,6 +22,120 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 90 — Tables overview milestone (Task 564, 2026-12-30)
+
+### Added
+- Hindi tables overview (`#/tables-overview`, admin-only nav,
+  read-only, counts-only) over the existing table list +
+  per-table describe (schema counts/rules, first 50 tables) +
+  latest report totals: total/described tables, columns incl.
+  hidden, public-read/write, member-read, owner-only, schema
+  warnings, latest report rows/when. Plain-language warnings
+  (no tables, public-write, schema warnings, unread tables);
+  missing data says unknown, never invented. No row data is
+  fetched or rendered. Non-admins get an honest note and no
+  fetch; state/DOM cleared on logout/non-admin, sequence guard
+  drops pre-logout responses. Trilingual 26 new keys.
+  Zero backend changes.
+
+## Wave 90 — Audit25 platform Mediums (Task 563 platform slice, 2026-12-30)
+
+### Security
+- M1 prefilter weakening: the Task 552 prefilter tightening
+  left dlno/simnumber/taxnumber (incl. camelCase), the Latin
+  pin arms and "backup words is …" with no trigger, so the
+  board was clean always and the scanner clean on lines of
+  128+ chars (a padded PIN brief entered a temp ledger).
+  Triggers/guards restored in `gharbase/board.py` and
+  `tools/scanner.py` without giving back the perf; verdicts
+  differential-tested raw-vs-prefiltered on long texts,
+  legit prose stays clean.
+- M2 next leak shapes closed across audit redaction,
+  scanner, board and jobs: attached MySQL `-p` values and
+  generic attached `-p` tokens, invisible/small-caps/IPA/
+  Indic-script/Hinglish password names,
+  office/billing/street address names, `?sid=` and the other
+  session/auth query params, unquoted alpha/numeric/symbol
+  passwords, otp/pin/mpin/cvv assignments, Indian ID names
+  (aadhaar_number, passport_no, gstin, …), the
+  decryption_key/password_hash class, HTML input values,
+  markdown/backtick assignments, Argon2/crypt/Django
+  password hashes, the next provider token shapes,
+  base32hex-encoded assignments and quoted-printable
+  soft-break names. Live jobs no longer store
+  mpin/aadhaar_number/office_address or an attached MySQL
+  password verbatim: enqueue refuses, handler results are
+  screened. Legit values stay visible, redaction stays
+  idempotent, scanner stays linear on the Audit24 shapes.
+  Patterns widened in place (scanner 75, board 77, indexes
+  unchanged).
+- M3 JS SDK IDNA collapse: invisible math operators
+  U+2061–U+2064 and Hangul fillers U+115F/U+1160/U+FFA0/
+  U+3164 in a host normalised onto the plain punycode host;
+  now typed-refused (`invalid_base_url`) on the raw
+  authority like the prior IDNA fixes, legit
+  IDN/ASCII/`xn--` hosts unaffected. Python SDK and
+  webhooks checked: they refuse U+2061–U+2063 and
+  distinct-encode the rest, so no collapse gap there and
+  no change was needed.
+
+## Wave 90 — Audit25 data Mediums (Task 563 data slice, 2026-12-30)
+
+### Security
+- M1 dense PDF `/Next` dicts: simple flat object dicts
+  (and dense `/OpenAction` references/dicts) are now
+  judged in bulk regex passes proved complete by header
+  counts, with the original per-object graph walk kept
+  for complex/truncated suffixes and every proof
+  failure; the graph BFS no longer re-validates every
+  edge per window, and dense dict windows skip the
+  string-object candidate walk on a necessary-condition
+  gate. Measured on the shared VM: the 141,016 B zip of
+  eight ~1 MB inner `/Next` PDFs stored in ~1.6 s and
+  extracted in ~1.6 s (audit: 6.494 s / 6.998 s; this
+  slice's pre-fix run: 10.118 s / 7.906 s). OpenAction
+  URI/Named refusals, escaped-name chains and
+  click-only URI allowances are unchanged (differential
+  fuzz vs the canonical walk).
+- M2 short-line txt formula check: a candidate-anchored
+  bulk verdict now serves inner-zip text and direct
+  `.txt`/`.md`/`.csv` streaming alike -- tab/quote per
+  line no longer defeats the bulk path, and direct
+  streaming is no longer a Python call per short line.
+  Candidate lines take the exact per-line check and the
+  quote state is summarised in bulk, so formula
+  refusals are unchanged (differential fuzz vs the
+  per-line checks). Measured: 2 MB empty-line txt
+  ~0.09 s (audit 1.788 s), the 136,600 B delim-tab zip
+  ~1.0 s store / ~0.9 s extract (audit 3.093 s /
+  2.766 s). Inner delim-tab/quotes zips remain ~3x the
+  plain-line control on the remaining active-content
+  scan; that residual is recorded, not hidden.
+
+## Wave 90 — Audit25 auth Medium fix (Task 563 auth slice, 2026-12-30)
+
+### Security
+- Auth M1: the Task 551 per-user generation (epoch) guard covered
+  GET loaders and CSRF adoption, but no secret-revealing or
+  downloading mutation handler captured the epoch, so a response
+  landing after logout / user switch still revealed the raw API
+  key, MFA enrol secret, recovery codes or webhook signing secret
+  into the cleared SPA, auto-clicked a backup/CSV download, or
+  (stale 401 via `handleErr`) cleared a newer user's SPA. Those
+  handlers (key create/rotate, MFA enrol/confirm/regen, webhook
+  create/rotate-secret, backup download, both CSV exports) now
+  capture the epoch before the await, re-check after the admin-
+  password dialog so a stale act is never sent under a new
+  session, and discard a stale completion whole — no reveal, no
+  download click, no flash, no error. `api()`/`restoreApi()` mark
+  an error `stalePerUser` when the epoch moved in flight and
+  `handleErr` drops it, covering stale mutation errors generally.
+  Identity-rotating acts (login, setup, logout, change-password,
+  MFA session rotation) still apply their own handling; only
+  their reveal payloads are stale-checked. Audit25 auth Lows are
+  not part of this slice (the stale-error drop also covers a late
+  health-page *error* as a side effect; the health/`loadMe`
+  success paths remain for the Lows task).
 ## Wave 89 — Users overview (Task 560, 2026-12-30)
 
 ### Added
@@ -43,6 +157,7 @@ Honesty notes that apply to every entry below:
   0 High / 6 Medium / 15 Low on canonical v84. Findings are
   **open** here (Mediums fix Wave 90 Task 563); Audit24 is
   fully fixed canonical. No code changed by the audit itself.
+
 
 ## Wave 88 — Fuzzing round 39 (Task 556, 2026-12-30)
 

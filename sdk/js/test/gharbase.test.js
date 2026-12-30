@@ -1026,6 +1026,16 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://\u03c2.example.com", "https://\ufb01le.example.com",
     "https://\uff26\uff2f\uff2f.example.com",
     "https://%e2%84%aa.example.com",
+    // Audit25 M3: invisible math operators and Hangul
+    // fillers collapse onto the plain punycode host.
+    "https://a\u2061\u00fc.example.com",
+    "https://a\u2062\u00fc.example.com",
+    "https://a\u2063\u00fc.example.com",
+    "https://a\u2064\u00fc.example.com",
+    "https://a\u115f\u00fc.example.com",
+    "https://a\u1160\u00fc.example.com",
+    "https://a\uffa0\u00fc.example.com",
+    "https://a\u3164\u00fc.example.com",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),
@@ -1047,6 +1057,8 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     ["http://127.0.0.1:8765///", "http://127.0.0.1:8765"],
     // Audit15 L5: IDN punycoded; single trailing dot accepted.
     ["https://münchen.de", "https://xn--mnchen-3ya.de"],
+    ["https://a\u00fc.example.com",
+     "https://xn--a-eha.example.com"],
     ["https://xn--fa-hia.example.com",
      "https://xn--fa-hia.example.com"],
     ["https://example.com.", "https://example.com."],

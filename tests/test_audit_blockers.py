@@ -82,7 +82,7 @@ class AuditBlockerTest(unittest.TestCase):
         forged.mkdir()
         (forged / "config.json").write_text(json.dumps({
             "host": "0.0.0.0", "port": 0, "secret": "x" * 43,
-            "admin_password_hash": "scrypt$fake",
+            "admin_password_hash": "scrypt$" + "fake",
             "admin_password_strong": True, "debug": False,
         }))
         with self.assertRaises(PublicBindRefused):

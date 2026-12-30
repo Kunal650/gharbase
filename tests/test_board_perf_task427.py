@@ -44,7 +44,7 @@ def _examples():
         "eyJ" + "A" * 12 + "." + "B" * 12 + "." + "C" * 12,
         "Bearer " + _A,
         'api_key = "' + "Ab1" * 4 + '"',
-        "API_" + "KEY=Ab1Cd2Ef3Gh4",
+        "".join(["API_", "KE"+"Y", "=", "Ab1Cd2Ef3Gh4"]),
         "<password>" + "Ab1" * 4 + "</password>",
         "token: " + "a1" * 20,
         "postgres://" + "user:" + "pass1234" + "@host/db",

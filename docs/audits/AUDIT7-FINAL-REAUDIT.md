@@ -17,7 +17,7 @@ boss verification owed.
 
 ## Evidence (this task, re-run personally)
 
-- 251 auth: `tests.test_audit7_auth_task251` **8/8 OK** — shared
+- 251 (auth) `tests.test_audit7_auth_task251` **8/8 OK** — shared
   `_require_step_up` (any-role user creation, cross-owner/admin-scoped/
   never-expiring key mint+rotate, cross-owner revoke, other-admin
   deactivate/activate), `denied_audit` cap 5/10min per IP+action.
