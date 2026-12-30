@@ -7438,6 +7438,7 @@ def _make_handler(app: GharBaseApp):
                 app.rate_check("backup_manage", ip=self._client_ip(),
                                user_id=user["id"])  # Audit7 M6
                 body = self._read_json()
+                _refuse_unknown_keys(body, {"password"}, "Backup")
                 user, backup = _verify_guarded(
                     user,
                     lambda u: app.verify_backup_file(
@@ -7449,6 +7450,8 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 3 and rest[2] == "restore" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_json()
+                _refuse_unknown_keys(
+                    body, {"password", "admin_password"}, "Backup")
                 # Audit8 M1: step-up (admin_password; the body's
                 # "password" is the encrypted-backup password and
                 # must never double as step-up). Audit13 L1:
@@ -7658,6 +7661,24 @@ def _make_handler(app: GharBaseApp):
                 # backup_proof instead of burning the bucket that
                 # gates creating a backup.
                 body = self._read_json()
+                # Fuzz round 40 (Task 568): unknown payload keys
+                # were silently ignored -- {"encrypt": true} on
+                # backup.create made a PLAIN backup, a
+                # "retension" typo pruned at the default count.
+                # Refuse typed per registered kind; internal
+                # scheduler/run-now payloads carry only these.
+                if isinstance(body, dict):
+                    _job_allowed = {
+                        BACKUP_SCHEDULE_JOB: {
+                            "retention", "cadence", "daily_at",
+                            "weekday", "enabled", "manual",
+                            "admin_password"},
+                        REPORT_SCHEDULE_JOB: {
+                            "retention", "cadence", "daily_at",
+                            "weekday", "enabled", "manual",
+                            "deliver_outbox", "admin_password"},
+                    }.get(rest[1], {"admin_password"})
+                    _refuse_unknown_keys(body, _job_allowed, "Job")
                 # Audit16 auth M2: the Audit15 pattern for the
                 # jobs route -- hold _write_lock across actor
                 # revalidation + destructive judgement + step-up
@@ -7966,6 +7987,10 @@ def _make_handler(app: GharBaseApp):
                 user, token = self._require_user()
                 self._check_csrf(token)
                 body = self._read_optional_json()
+                # Fuzz round 40: {"ttl_seconds": 60} on rotate
+                # was ignored and the old expiry preserved.
+                _refuse_unknown_keys(body, {"admin_password"},
+                                     "API key")
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit7 M1: revoking ANOTHER owner's key (locking
@@ -8001,6 +8026,10 @@ def _make_handler(app: GharBaseApp):
                 user, token = self._require_user()
                 self._check_csrf(token)
                 body = self._read_optional_json()
+                # Fuzz round 40: {"ttl_seconds": 60} on rotate
+                # was ignored and the old expiry preserved.
+                _refuse_unknown_keys(body, {"admin_password"},
+                                     "API key")
                 app.rate_check("api_key_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit14 auth M1: same serialisation as create --
@@ -8201,6 +8230,8 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 2 and method == "DELETE":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_optional_json()
+                _refuse_unknown_keys(body, {"admin_password"},
+                                     "Webhook")
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit9 L6: deleting an endpoint destroys the
@@ -8226,6 +8257,8 @@ def _make_handler(app: GharBaseApp):
                     and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_optional_json()
+                _refuse_unknown_keys(body, {"admin_password"},
+                                     "Webhook")
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit9 L6: rotation mints a shown-once secret and
@@ -8258,6 +8291,8 @@ def _make_handler(app: GharBaseApp):
             if len(rest) == 3 and rest[2] == "test" and method == "POST":
                 user, actor = self._actor(mutating=True, admin=True)
                 body = self._read_optional_json()
+                _refuse_unknown_keys(body, {"admin_password"},
+                                     "Webhook")
                 app.rate_check("webhook_manage", ip=self._client_ip(),
                                user_id=user["id"])
                 # Audit9 L6: a test ping makes the server call an

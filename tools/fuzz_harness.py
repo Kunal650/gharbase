@@ -946,6 +946,12 @@ SEEDS: dict[str, list[bytes]] = {
     "csv_import_unknown_keys": [b"ok", b"typo", b"absurd", b""],
     "sort_shapes": [b"title", b"-title", b"absurd", b""],
     "user_action_shapes": [b"ok", b"absurd", b"huge", b""],
+    "jobs_enqueue_unknown_keys": [b"ok", b"encrypt", b"typo", b""],
+    "api_key_action_unknown_keys": [b"ok", b"ttl", b"absurd", b""],
+    "webhook_action_unknown_keys": [b"ok", b"typo", b"absurd", b""],
+    "backup_action_unknown_keys": [b"ok", b"typo", b"absurd", b""],
+    "schedule_route_unknown_keys": [b"ok", b"enable", b"absurd", b""],
+    "row_write_unknown_columns": [b"ok", b"bogus", b"huge", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9870,6 +9876,13 @@ class _AdminShapesTarget:
         if status != 201:
             raise Crash("legit webhook create broken")
         self.webhook_id = payload["data"]["webhook"]["id"]
+        status, _, payload = self._req(
+            "POST", "/api/v1/api-keys",
+            {"name": "k", "scopes": ["read"],
+             "admin_password": PW})
+        if status != 201:
+            raise Crash("legit api-key create broken")
+        self.key_id = payload["data"]["api_key"]["id"]
 
     def close(self):
         try:
@@ -9990,6 +10003,82 @@ class _AdminShapesTarget:
              {"password": PW}),
         ]
         return self._check(cases, data, "user-action")
+
+    def jobs_enqueue(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/jobs/backup.create",
+             {"encrypt": True}),
+            ("POST", "/api/v1/jobs/backup.scheduled",
+             {"retension": 1}),
+            ("POST", "/api/v1/jobs/report.scheduled",
+             {"deliver": True}),
+            ("POST", "/api/v1/jobs/webhooks.deliver",
+             {"force": True, "admin_password": PW}),
+            ("POST", "/api/v1/jobs/sessions.cleanup",
+             {huge: 1}),
+        ]
+        return self._check(cases, data, "jobs-enqueue-unknown")
+
+    def api_key_action(self, data: bytes) -> str:
+        kid = self.key_id
+        cases = [
+            ("POST", f"/api/v1/api-keys/{kid}/rotate",
+             {"ttl_seconds": 60, "admin_password": PW}),
+            ("POST", f"/api/v1/api-keys/{kid}/rotate",
+             {"scopes": ["read"], "admin_password": PW}),
+            ("DELETE", f"/api/v1/api-keys/{kid}",
+             {"force": True, "admin_password": PW}),
+        ]
+        return self._check(cases, data, "api-key-action-unknown")
+
+    def webhook_action(self, data: bytes) -> str:
+        wid = self.webhook_id
+        cases = [
+            ("DELETE", f"/api/v1/webhooks/{wid}",
+             {"force": True, "admin_password": PW}),
+            ("POST", f"/api/v1/webhooks/{wid}/rotate-secret",
+             {"secret": "x", "admin_password": PW}),
+            ("POST", f"/api/v1/webhooks/{wid}/test",
+             {"url": "https://example.com/x",
+              "admin_password": PW}),
+        ]
+        return self._check(cases, data, "webhook-action-unknown")
+
+    def backup_action(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/backup/nope.zip/verify",
+             {"passwrod": "long-" + "enough-pass"}),
+            ("POST", "/api/v1/backup/nope.zip/restore",
+             {"passwrod": "long-" + "enough-pass",
+              "admin_password": PW}),
+            ("POST", "/api/v1/backup/nope.zip/restore",
+             {"force": True, "admin_password": PW}),
+        ]
+        return self._check(cases, data, "backup-action-unknown")
+
+    def schedule_route(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/backup/schedule",
+             {"enable": False, "admin_password": PW}),
+            ("POST", "/api/v1/reports/schedule",
+             {"enable": False, "admin_password": PW}),
+            ("POST", "/api/v1/backup/schedule",
+             {"retension": 1, "admin_password": PW}),
+        ]
+        return self._check(cases, data, "schedule-route-unknown")
+
+    def row_write(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x", "bogus": 1}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x", huge: 1}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"titel": "x"}),
+        ]
+        return self._check(cases, data, "row-write-unknown")
 
 
 def _target_sort_shapes(data: bytes) -> str:
@@ -10834,7 +10923,13 @@ def _build_targets(names):
                     "permissions_patch_shapes",
                     "backup_create_unknown_keys",
                     "csv_import_unknown_keys",
-                    "user_action_shapes")
+                    "user_action_shapes",
+                    "jobs_enqueue_unknown_keys",
+                    "api_key_action_unknown_keys",
+                    "webhook_action_unknown_keys",
+                    "backup_action_unknown_keys",
+                    "schedule_route_unknown_keys",
+                    "row_write_unknown_columns")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -10853,6 +10948,24 @@ def _build_targets(names):
         if "user_action_shapes" in names:
             targets["user_action_shapes"] = (
                 admin_target.user_action, ())
+        if "jobs_enqueue_unknown_keys" in names:
+            targets["jobs_enqueue_unknown_keys"] = (
+                admin_target.jobs_enqueue, ())
+        if "api_key_action_unknown_keys" in names:
+            targets["api_key_action_unknown_keys"] = (
+                admin_target.api_key_action, ())
+        if "webhook_action_unknown_keys" in names:
+            targets["webhook_action_unknown_keys"] = (
+                admin_target.webhook_action, ())
+        if "backup_action_unknown_keys" in names:
+            targets["backup_action_unknown_keys"] = (
+                admin_target.backup_action, ())
+        if "schedule_route_unknown_keys" in names:
+            targets["schedule_route_unknown_keys"] = (
+                admin_target.schedule_route, ())
+        if "row_write_unknown_columns" in names:
+            targets["row_write_unknown_columns"] = (
+                admin_target.row_write, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

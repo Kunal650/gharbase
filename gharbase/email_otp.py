@@ -962,6 +962,32 @@ class EmailOtpService:
         self._audit("otp.issued", "success", purpose)
         return message_id
 
+    @staticmethod
+    def _otp_row_dead(row, now: float, max_attempts: int) -> bool:
+        """Audit25 auth L2: poison-safe judging of a stored row.
+
+        A restored/hand-edited DB row can carry text/blob/float
+        values SQLite affinity kept as-is. Non-int/bool/negative
+        ``attempts`` counts as a spent budget, non-numeric or
+        non-finite ``expires_at`` counts as expired (mirrors the
+        Audit23 ``_mfa_attempts_next`` shape) -- fail closed with
+        False, never a raw TypeError inside the transaction."""
+        attempts = row["attempts"]
+        if isinstance(attempts, bool) \
+                or not isinstance(attempts, int) \
+                or attempts < 0 or attempts >= max_attempts:
+            return True
+        expires = row["expires_at"]
+        if isinstance(expires, bool) \
+                or not isinstance(expires, (int, float)):
+            return True
+        try:
+            if not math.isfinite(expires):
+                return True
+        except (OverflowError, ValueError):
+            return True
+        return now > expires
+
     def verify_otp(self, purpose: str, email: str, code: str) -> bool:
         """True exactly once for a live code; False for everything else."""
         if purpose not in PURPOSES or not isinstance(code, str):
@@ -986,38 +1012,55 @@ class EmailOtpService:
             # across instances; the CAS updates below are the second
             # line of defence. Exactly one verify can succeed.
             self._conn.execute("BEGIN IMMEDIATE")
-            # Audit18 auth L5: expiry judged on time taken after
-            # the lock/BEGIN queue -- a verify queued past the
-            # code's TTL refuses instead of consuming it.
+            # Audit25 auth L2: any failure after BEGIN IMMEDIATE
+            # rolls back -- a leaked transaction broke every later
+            # verify AND issue on this instance until restart.
             try:
+                # Audit18 auth L5: expiry judged on time taken after
+                # the lock/BEGIN queue -- a verify queued past the
+                # code's TTL refuses instead of consuming it.
                 now = self._clock()
-            except BaseException:
-                self._conn.rollback()
-                raise
-            row = self._conn.execute(
-                "SELECT * FROM otp_codes WHERE purpose=? AND email=? "
-                "AND used_at IS NULL AND pending=0 ORDER BY id DESC LIMIT 1",
-                (purpose, email)).fetchone()
-            if row is None or now > row["expires_at"] \
-                    or row["attempts"] >= self.otp_max_attempts:
-                self._conn.rollback()
-                self._audit("otp.verify", "denied", purpose)
-                return False
-            ok = hmac.compare_digest(
-                row["code_hash"], self._code_hash(purpose, email, code))
-            if ok:
-                cursor = self._conn.execute(
-                    "UPDATE otp_codes SET used_at=? WHERE id=? "
+                if isinstance(now, bool) \
+                        or not isinstance(now, (int, float)) \
+                        or not math.isfinite(now):
+                    # A poisoned clock can never prove a code live.
+                    self._conn.rollback()
+                    self._audit("otp.verify", "denied", purpose)
+                    return False
+                row = self._conn.execute(
+                    "SELECT * FROM otp_codes WHERE purpose=? AND email=? "
                     "AND used_at IS NULL AND pending=0 "
-                    "AND attempts<? AND expires_at>=?",
-                    (now, row["id"], self.otp_max_attempts, now))
-                ok = cursor.rowcount == 1
-            else:
-                self._conn.execute(
-                    "UPDATE otp_codes SET attempts=attempts+1 "
-                    "WHERE id=? AND used_at IS NULL AND pending=0",
-                    (row["id"],))
-            self._conn.commit()
+                    "ORDER BY id DESC LIMIT 1",
+                    (purpose, email)).fetchone()
+                if row is None or self._otp_row_dead(
+                        row, now, self.otp_max_attempts):
+                    self._conn.rollback()
+                    self._audit("otp.verify", "denied", purpose)
+                    return False
+                # Audit25 auth L2: a non-str (blob/int/None) or
+                # non-ASCII stored hash is simply no match --
+                # compare_digest would raise TypeError on it.
+                stored = row["code_hash"]
+                ok = isinstance(stored, str) and stored.isascii() \
+                    and hmac.compare_digest(
+                        stored, self._code_hash(purpose, email, code))
+                if ok:
+                    cursor = self._conn.execute(
+                        "UPDATE otp_codes SET used_at=? WHERE id=? "
+                        "AND used_at IS NULL AND pending=0 "
+                        "AND attempts<? AND expires_at>=?",
+                        (now, row["id"], self.otp_max_attempts, now))
+                    ok = cursor.rowcount == 1
+                else:
+                    self._conn.execute(
+                        "UPDATE otp_codes SET attempts=attempts+1 "
+                        "WHERE id=? AND used_at IS NULL AND pending=0",
+                        (row["id"],))
+                self._conn.commit()
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
         self._audit("otp.verify", "success" if ok else "denied", purpose)
         return ok
 

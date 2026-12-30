@@ -71,9 +71,12 @@ String _validateBaseUrl(String raw) {
   ValidationError bad() => ValidationError(
       'baseUrl http(s)://host[:port] hona chahiye, bina userinfo, '
       'path, query ya fragment ke');
+  // Audit25 platform L7: backslash refuses explicitly,
+  // like JS/Python/Ruby.
   if (raw.isEmpty ||
       raw.contains('?') ||
       raw.contains('#') ||
+      raw.contains(r'\') ||
       raw.codeUnits.any((c) => c <= 0x20 || c == 0x7F)) {
     throw bad();
   }
@@ -124,8 +127,15 @@ String _validateBaseUrl(String raw) {
     final dns = parsed.host.endsWith('.')
         ? parsed.host.substring(0, parsed.host.length - 1)
         : parsed.host;
+    final labels = dns.split('.');
+    // Audit25 platform L7: numeric final label is not a
+    // DNS TLD (example.123; JS refuses it). IPv4 stays legal.
+    if (InternetAddress.tryParse(dns) == null &&
+        RegExp(r'^[0-9]+$').hasMatch(labels.last)) {
+      throw bad();
+    }
     if (dns.length > 253 ||
-        dns.split('.').any((label) =>
+        labels.any((label) =>
             label.isEmpty ||
             label.length > 63 ||
             // Audit24 L6: underscore hosts refuse (JS/Python parity).

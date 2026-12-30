@@ -2533,7 +2533,10 @@ def _md_escape(text) -> str:
     # the dot renders "www." literally and breaks the autolink;
     # done after backslash doubling so this escape survives.
     out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
-    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # Audit25 platform L6: U+2028/U+2029 flatten like
+    # newlines (mirror of tools/chain.py md_escape).
+    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") \
+        .replace("\u2028", " ").replace("\u2029", " ")
     # Fuzz round 29: bounded like tools/chain.py md_escape (twins).
     return out[:8192]
 

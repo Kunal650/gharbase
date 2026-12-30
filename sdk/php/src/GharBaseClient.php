@@ -246,9 +246,12 @@ class GharBaseClient
                 . 'userinfo, path, query ya fragment ke'
             );
         };
+        // Audit25 platform L7: backslash refuses
+        // explicitly, like JS/Python/Ruby.
         if ($raw === ''
             || strpos($raw, '?') !== false
             || strpos($raw, '#') !== false
+            || strpos($raw, '\\') !== false
             || preg_match('/[\x00-\x20\x7F]/', $raw) === 1
         ) {
             throw $bad();
@@ -310,11 +313,34 @@ class GharBaseClient
         // <=253, label 1..63, no leading/trailing hyphen).
         // IPv6 literals (colon) are not DNS names; skip them.
         if (strpos($host, ':') === false) {
-            $dns = rtrim($host, '.');
+            // Audit25 platform L7: strip ONE trailing dot
+            // only -- rtrim($host, '.') accepted
+            // example.com.. (empty label) where JS/Python
+            // refuse; the empty label now refuses below.
+            $dns = str_ends_with($host, '.')
+                ? substr($host, 0, -1) : $host;
             if (strlen($dns) > 253) {
                 throw $bad();
             }
-            foreach (explode('.', $dns) as $label) {
+            $labels = explode('.', $dns);
+            // Audit25 L7: numeric final label is not a DNS
+            // TLD (example.123; JS refuses it). A valid
+            // IPv4 literal stays legal.
+            $isIpv4 = count($labels) === 4;
+            if ($isIpv4) {
+                foreach ($labels as $octet) {
+                    if (!ctype_digit($octet)
+                        || (int) $octet > 255) {
+                        $isIpv4 = false;
+                        break;
+                    }
+                }
+            }
+            if (!$isIpv4
+                && ctype_digit($labels[count($labels) - 1])) {
+                throw $bad();
+            }
+            foreach ($labels as $label) {
                 // Audit24 platform L6: underscore hosts refuse,
                 // like JS/Python.
                 if ($label === '' || strlen($label) > 63
@@ -342,7 +368,8 @@ class GharBaseClient
 
     private static function isLoopbackHost(string $host): bool
     {
-        $h = strtolower(rtrim($host, '.'));
+        $h = strtolower(str_ends_with($host, '.')
+            ? substr($host, 0, -1) : $host);
         if ($h === 'localhost' || $h === '::1') {
             return true;
         }

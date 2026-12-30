@@ -22,6 +22,32 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 91 — Fuzzing round 40 (Task 568, 2026-12-30)
+
+### Security
+
+- Unknown JSON keys on the remaining action routes are now
+  refused typed (400, key never echoed) instead of silently
+  ignored: jobs enqueue payloads (`{"encrypt": true}` on
+  `backup.create` made a PLAIN backup; a `retension` typo
+  pruned at the default count), API-key rotate/revoke
+  (`{"ttl_seconds": 60}` preserved the old expiry), webhook
+  delete/rotate-secret/test, and backup verify/restore
+  bodies. Internal scheduler/run-now payloads carry only
+  the allowed keys and keep working.
+
+
+## Wave 91 — Audit25 Lows fixed (Task 567, 2026-12-30)
+
+### Security
+
+- Audit25 Lows 15/15 fixed in branch (auth 2, data 5, platform 8;
+  webhook unknown-keys Low already fixed by fuzz39 Task 556,
+  regression-pinned, not double-counted). Audit25 Mediums
+  were fixed by Task 563 (canonical v87); Audit25 is now
+  fully fixed canonical.
+
+
 ## Wave 90 — Tables overview milestone (Task 564, 2026-12-30)
 
 ### Added

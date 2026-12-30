@@ -94,7 +94,10 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 			"base_url http(s)://host[:port] hona chahiye, bina " +
 				"userinfo, path, query ya fragment ke")
 	}
-	if raw == "" || strings.ContainsAny(raw, "?#") {
+	// Audit25 platform L7: backslash refuses explicitly,
+	// like JS/Python/Ruby -- parsers may reinterpret it as
+	// an authority/path separator to a different host.
+	if raw == "" || strings.ContainsAny(raw, "?#\\") {
 		return bad()
 	}
 	for _, r := range raw {
@@ -156,7 +159,23 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 		if len(dns) > 253 {
 			return bad()
 		}
-		for _, label := range strings.Split(dns, ".") {
+		labels := strings.Split(dns, ".")
+		// Audit25 platform L7: numeric final label is not
+		// a DNS TLD (example.123; JS refuses it). A valid
+		// IPv4 literal stays legal.
+		if net.ParseIP(dns) == nil {
+			last := labels[len(labels)-1]
+			numeric := last != ""
+			for _, r := range last {
+				if r < '0' || r > '9' {
+					numeric = false
+				}
+			}
+			if numeric {
+				return bad()
+			}
+		}
+		for _, label := range labels {
 			// Audit24 platform L6: underscore hosts refuse,
 			// like JS/Python (search-domain spellings can
 			// resolve somewhere other than typed).

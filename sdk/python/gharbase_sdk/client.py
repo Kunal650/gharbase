@@ -238,10 +238,20 @@ def _parse_base_url(base_url):
     # IPv6 literals (colon) are not DNS names; skip them.
     if ":" not in host:
         dns = host.removesuffix(".")
+        labels = dns.split(".")
         if len(dns) > 253 or any(
                 not label or len(label) > 63
                 or label.startswith("-") or label.endswith("-")
-                for label in dns.split(".")):
+                for label in labels):
+            raise bad("host sahi nahi hai")
+        # Audit25 platform L7: numeric final label is not a
+        # DNS TLD (example.123; JS refuses it). A valid IPv4
+        # literal stays legal.
+        is_ipv4 = len(labels) == 4 and all(
+            label.isascii() and label.isdigit()
+            and int(label) <= 255 for label in labels)
+        if not is_ipv4 and labels[-1].isascii() \
+                and labels[-1].isdigit():
             raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(

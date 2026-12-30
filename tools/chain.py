@@ -287,7 +287,12 @@ def md_escape(text) -> str:
     # the dot renders "www." literally and breaks the autolink;
     # done after backslash doubling so this escape survives.
     out = re.sub(r"(?i)www\.", lambda m: m.group(0)[:-1] + "\\.", out)
-    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # Audit25 platform L6: U+2028/U+2029 line/paragraph
+    # separators flatten like newlines (the invisible set
+    # above already strips U+2061/U+2063/U+180E/U+115F/
+    # U+FFA0 since Audit24 L4).
+    out = out.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") \
+        .replace("\u2028", " ").replace("\u2029", " ")
     # Fuzz round 29: a 100k field rendered unbounded into generated
     # public Markdown; upstream field caps are far below 8192.
     # Byte-identical with gharbase/board.py _md_escape.
@@ -304,7 +309,8 @@ def md_code_escape(text) -> str:
     # value can never carry live math delimiters either.
     out = out.replace("`", "").replace("$", "\\$") \
         .replace("\r\n", " ") \
-        .replace("\n", " ").replace("\r", " ")
+        .replace("\n", " ").replace("\r", " ") \
+        .replace("\u2028", " ").replace("\u2029", " ")
     return out[:8192]  # fuzz round 29: bounded like md_escape
 
 

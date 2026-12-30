@@ -1355,6 +1355,15 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".pif", ".service", ".timer", ".socket", ".mount", ".path",
     ".jks", ".keystore", ".kdbx", ".ovf", ".sql", ".dump",
     ".bak", ".env",
+    # Audit25 data-L2: launchable package twins of the refused
+    # .flatpak/.msixbundle/.apk (.flatpakref is a click-to-
+    # install reference, .appxbundle/.aab are app bundles),
+    # Terraform state/vars (secret-bearing, the backup
+    # classifier's .tfstate/.tfvars class), PuTTY/Apple key
+    # material (.ppk/.p8/.keytab) and direnv config (.envrc,
+    # shell code a downstream direnv runs on cd).
+    ".flatpakref", ".appxbundle", ".aab", ".tfstate",
+    ".tfvars", ".ppk", ".p8", ".keytab", ".envrc",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1364,30 +1373,152 @@ _DANGEROUS_INNER_EXTENSIONS = {
 # Audit23 data-L1 adds credentials.json (secret carrier by
 # exact basename; suffixed spellings are judged in
 # _is_dangerous_inner_name below).
+# Audit25 data-L2: the next secret basenames stored and
+# extracted verbatim (id_ed25519/id_ecdsa/id_dsa, .netrc,
+# .npmrc, .pypirc, kubeconfig, secrets.yaml, .envrc) --
+# the same files backup's secret classifier
+# (backup.is_secret_restore_path) excludes from a plain
+# backup. The set below mirrors that classifier's secret
+# basenames so a shared zip is not a softer ride than a
+# backup; keep the two in step when either grows. Editor
+# copies (.bak/~/old/.txt of a key core) judge by core,
+# like backup. Legit neighbours stay: notes.txt,
+# credentials.txt, .aws/config, other/config,
+# other/hosts.yml, and config.json (a generic dukaan-pack
+# config shape; backup excludes GharBase's own config.json
+# because it holds the server secret, not because every
+# config.json is one). (id_*.pub was
+# already refused via the .pub segment, Audit13, and
+# stays refused -- no new exception is carved out.)
 _DANGEROUS_INNER_NAMES = {
     ".htaccess", ".env", ".user.ini", "web.config",
     "credentials.json",
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+    "id_ed25519_sk", "id_ecdsa_sk", "id_xmss",
+    ".netrc", ".npmrc", ".pypirc", ".envrc",
+    ".git-credentials", "kubeconfig", ".htpasswd",
+    "service-account.json", "service_account.json",
+    "service-account-key.json", "service_account_key.json",
+    "private.der", "private-key.json", "private_key.json",
+    "secret.json", "secrets.json", "secrets.yaml",
+    "secrets.yml", "credentials", "credentials.yaml",
+    "credentials.yml", "credentials.toml", "deploy_key",
+    "ssh_key", "cookies.txt", "session.json",
+    "api-keys.json", "api_keys.json", "vault.yml",
+    "vault.yaml", "token.txt", "passwords.txt", "auth.json",
+    "wp-config.php", "terraform.tfstate", ".vault-token",
+    ".authinfo", "wallet.dat", "seed.txt",
+    "seed-phrase.txt", "recovery-codes.txt",
+    "recovery_codes.txt", "logins.json", "key4.db",
+    "login data", "private_key", "private-key",
+    "application_default_credentials.json", "secring.gpg",
+    "wireguard.conf", "key.der", "secret.der",
+    "private-key.der", "private_key.der",
 }
+# Renamed spellings of the SSH key basenames refuse by
+# prefix, like id_rsa since Audit23 (id_ed25519_old,
+# id_ecdsa-2); a name merely containing one later
+# (my_id_ed25519.txt) is ordinary.
+_DANGEROUS_INNER_KEY_PREFIXES = (
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "id_xmss")
+_INNER_EDITOR_SUFFIXES = (
+    ".bak", ".orig", ".save", ".old", ".backup", ".swp",
+    ".swo", ".tmp", "~")
+_INNER_TXT_SECRET_CORES = frozenset({
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+    "id_ed25519_sk", "id_ecdsa_sk", "id_xmss",
+    "private_key", "private-key", "deploy_key", "ssh_key",
+    "kubeconfig",
+    ".netrc", ".npmrc", ".pypirc", ".vault-token",
+    ".authinfo", "wallet.dat",
+})
 
 
-def _is_dangerous_inner_name(basename_lower: str) -> bool:
-    """Audit23 data-L1: secret-carrier basenames judged by
-    shape, not only exact name. ``id_rsa`` and its renamed
-    spellings (``id_rsa.txt``, ``id_rsa_old``, ``id_rsa-2``)
-    refuse like the private-key extensions.
-    ``credentials.json`` with any further suffix
-    (``credentials.json.txt``) refuses too. The ``id_rsa``
-    rule is a plain prefix (``id_rsa2`` / ``id_rsa_notes.txt``
-    refuse fail-closed); a name merely containing it later
-    (``my_id_rsa.txt``, ``mycredentials.json``) is ordinary.
-    Note ``id_rsa.pub`` was already refused before this fix
-    (the ``.pub`` segment is a dangerous extension, Audit13)
-    and stays refused -- no new exception is carved out."""
-    if basename_lower in _DANGEROUS_INNER_NAMES:
+def _inner_editor_cores(name: str) -> list:
+    """[name, name-minus-editor-suffix, ...] candidates,
+    mirroring backup._editor_cores (Audit25 data-L2)."""
+    cores = [name]
+    core = name
+    while True:
+        stripped = None
+        for suffix in _INNER_EDITOR_SUFFIXES:
+            if core.endswith(suffix) and len(core) > len(suffix):
+                stripped = core[:-len(suffix)]
+                break
+        if stripped is None:
+            match = re.search(r"\.(?:tmp[0-9]+|sw[a-p])\Z", core)
+            if match and match.start() > 0:
+                stripped = core[:match.start()]
+        if not stripped:
+            break
+        core = stripped
+        cores.append(core)
+    for candidate in list(cores):
+        if candidate.endswith(".txt") \
+                and candidate[:-4] in _INNER_TXT_SECRET_CORES:
+            cores.append(candidate[:-4])
+    return cores
+
+
+def _is_dangerous_inner_name(path_lower: str) -> bool:
+    """Secret-carrier / launchable inner entry, judged on
+    the whole lowercased entry path (Audit23 data-L1,
+    Audit25 data-L2). Basename shapes above, plus the
+    path-shaped stores whose parent dir is part of the
+    secret shape (.aws/credentials, .kube/config,
+    .git/config -- the same basename elsewhere is
+    ordinary), any file under .git/hooks/ (a downstream
+    git operation in the extracted tree would run it),
+    and anything under .ssh/ or .gnupg/."""
+    if not isinstance(path_lower, str):
+        return True  # fail closed, as the other scan judges
+    parts = [part for part in path_lower.split("/") if part]
+    if not parts:
+        return False
+    basename = parts[-1]
+    cores = _inner_editor_cores(basename)
+    if any(core in _DANGEROUS_INNER_NAMES for core in cores):
         return True
-    if basename_lower.startswith("id_rsa"):
+    if basename.startswith(_DANGEROUS_INNER_KEY_PREFIXES):
         return True
-    return basename_lower.startswith("credentials.json.")
+    if basename.startswith("credentials.json.") \
+            or basename.startswith(".env"):
+        return True
+    if basename.startswith("firebase-adminsdk-") \
+            and any(core.endswith(".json") for core in cores):
+        return True
+    part_cores = [_inner_editor_cores(part) for part in parts]
+    if any(core in (".ssh", ".gnupg")
+           for pc in part_cores for core in pc):
+        return True
+    # .git/hooks/<anything>: executable hook by position.
+    if any(parts[i] == ".git" and parts[i + 1] == "hooks"
+           for i in range(len(parts) - 2)):
+        return True
+    parent = part_cores[-2] if len(parts) >= 2 else []
+    grandparent = part_cores[-3] if len(parts) >= 3 else []
+
+    def _under(parents, names) -> bool:
+        return any(p in parents for p in parent) \
+            and any(c in names for c in cores)
+
+    if _under({".aws"}, {"credentials", "credentials.json"}):
+        return True
+    if _under({".git", ".kube"}, {"config"}):
+        return True
+    if _under({".azure"}, {"accesstokens.json"}):
+        return True
+    if _under({".m2"}, {"settings.xml"}):
+        return True
+    if _under({"gh"}, {"hosts.yml", "hosts.yaml"}):
+        return True
+    if any(p == "gcloud" for p in parent) \
+            and any(g == ".config" for g in grandparent) \
+            and any(c in ("credentials.db",
+                          "application_default_credentials.json")
+                    for c in cores):
+        return True
+    return False
 
 # Active-content signatures that must never pass as a text file, however
 # the file was renamed. Checked case-insensitively over the whole text.
@@ -1398,7 +1529,20 @@ _ACTIVE_TEXT_MARKERS = (
     "<svg",
     "<?php",
     "<%",
+    # Audit25 data-L1: bogus comments. In HTML content
+    # <![CDATA[...]]> and <?...> are bogus comments ending
+    # at the first ">", whatever quotes sit inside, so a
+    # handler quoted after that ">" is a real element
+    # downstream while the quote-aware tag walk swallows
+    # it. Refuse the openers like <?php already was
+    # (a <?xml prolog in a text upload is refused
+    # fail-closed, as a <script> code sample already is).
+    # "<!foo" bogus declarations are judged in
+    # _text_has_active (<!-- comments stay allowed).
+    "<![",
+    "<?",
 )
+_BOGUS_DECL_RE = re.compile(r"<!(?!--)")
 # Audit11 data-L4: active HTML shapes beyond full documents/scripts --
 # embedding/form/media elements, event-handler attributes inside a
 # tag, and javascript:/vbscript:/data:text/html link targets. Plain
@@ -1411,6 +1555,18 @@ _ACTIVE_TEXT_TAGS = {
     "iframe", "object", "embed", "form", "base", "meta", "link",
     "style", "math", "frame", "frameset", "applet", "isindex",
     "annotation-xml", "mglyph", "malignmark",
+    # Audit25 data-L1: RCDATA (title/textarea) and raw-text
+    # (noscript with scripting on, xmp, noembed, noframes)
+    # elements end at their close tag regardless of quotes,
+    # so <title><a title='</title><img onerror=...>'>
+    # stored: the quote-aware walk swallowed the handler
+    # inside the quoted value, a downstream HTML tokenizer
+    # ends the title at </title> and the img is real.
+    # Refuse the openers like iframe/style already are;
+    # a title/textarea in a text upload is refused
+    # fail-closed rather than context-tracked.
+    "title", "textarea", "noscript", "xmp", "noembed",
+    "noframes",
 }
 _ACTIVE_TAG_START_RE = re.compile(r"<([a-z][a-z0-9-]*)\b")
 # Audit13 data-L2: generic on* handler refusal. The enumerative
@@ -1527,15 +1683,43 @@ def _tag_slash_active_attr(tag: str, want_handler: bool,
 # inside the scheme word and prose stays allowed.
 def _scheme_pattern(word: str) -> str:
     # Fuzz round 18 (Task 432): absurd words crashed join raw or
-    # built unbounded/surrogate patterns.
+    # built unbounded/surrogate patterns. Audit25 data-L3:
+    # handler schemes carry a hyphen (ms-word, search-ms);
+    # letters and single inner hyphens only.
     if not isinstance(word, str) or not word.isascii() \
-            or not word.isalpha() or not (1 <= len(word) <= 32):
+            or not (1 <= len(word) <= 32) \
+            or not word.replace("-", "").isalpha() \
+            or word.startswith("-") or word.endswith("-") \
+            or "--" in word:
         raise ValidationError("scheme word is invalid")
-    return r"[\t\r\n]*".join(word)
+    return r"[\t\r\n]*".join(re.escape(char) for char in word)
 
 
-_JS_SCHEME = (r"(?:" + _scheme_pattern("javascript") + r"|"
-              + _scheme_pattern("vbscript") + r")[\t\r\n]*")
+# Audit25 data-L3: dangerous protocol-handler schemes.
+# Click-only link targets with OS handler schemes stored
+# in every surface (markdown link and HTML href in txt,
+# docx hyperlink relationship): ms-word:ofe|u|<remote doc>
+# opens a remote document in Word (ms-excel/ms-powerpoint
+# and the other Office URI twins likewise), search-ms:/
+# shell:/mshta: reach Windows shell handlers, and file:
+# reaches local/UNC paths. Refused wherever the
+# javascript:/vbscript:/data:text/html scheme rule runs
+# (text attr/markdown/entity passes, _active_url_scheme
+# for OOXML/PDF/srcset/formula targets); https/mailto/
+# tel/relative and other ordinary schemes stay allowed.
+# This is a named set, not an allowlist: an unlisted
+# handler scheme (steam:, vscode:, ...) still stores --
+# click-required and browsers prompt, the Low calibration.
+_HANDLER_SCHEMES = (
+    "ms-word", "ms-excel", "ms-powerpoint", "ms-visio",
+    "ms-access", "ms-project", "ms-publisher", "mshta",
+    "search-ms", "shell", "file",
+)
+_DANGEROUS_SCHEMES = ("javascript", "vbscript") \
+    + _HANDLER_SCHEMES
+_JS_SCHEME = (r"(?:" + r"|".join(
+    _scheme_pattern(word) for word in _DANGEROUS_SCHEMES)
+    + r")[\t\r\n]*")
 _DATA_HTML_SCHEME = (_scheme_pattern("data") + r"[\t\r\n]*:"
                      r"[\t\r\n]*" + _scheme_pattern("text")
                      + r"[\t\r\n]*/[\t\r\n]*"
@@ -1695,7 +1879,7 @@ def _srcset_value_has_active(value: str) -> bool:
     # j/v/d however cased; a value with none of those letters
     # anywhere -- the ordinary a.png/b.png candidate list --
     # needs no per-candidate split or scheme judging at all.
-    if not any(letter in value for letter in "jJvVdD"):
+    if not any(letter in value for letter in "jJvVdDmMsSfF"):
         return False
     for candidate in value.split(","):
         token = candidate.strip().split()
@@ -1708,7 +1892,7 @@ def _srcset_value_has_active(value: str) -> bool:
         # an active scheme. d.png still reaches the judge,
         # which now refuses it at the second character.
         lead = target.lstrip(_C0_SPACE)
-        if lead and lead[0] in "jJvVdD" \
+        if lead and lead[0] in "jJvVdDmMsSfF" \
                 and _active_url_scheme(target):
             return True
     return False
@@ -2890,8 +3074,12 @@ _PDF_SIMPLE_JUDGED_RES = {
 # parsing stops as soon as the prefix can no longer spell a
 # dangerous scheme -- a long https URL costs a few bytes.
 # A UTF-16BE/LE BOM string is judged by its ASCII chars.
+# Audit25 data-L3: handler schemes judge here too, so a
+# click-only /URI(ms-word:...) refuses like the txt/docx
+# twin.
 _PDF_URI_SCHEME_TARGETS = (
-    "javascript:", "vbscript:", "data:text/html", "file:")
+    "javascript:", "vbscript:", "data:text/html") + tuple(
+    word + ":" for word in _HANDLER_SCHEMES)
 _PDF_CONTROL_RUN_RE = re.compile(rb"[\x00-\x20\x7f]+")
 _PDF_DIGITS_RE = re.compile(rb"\d+")
 # Provably-safe string shapes, judged in C so a link-dense
@@ -2910,14 +3098,18 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # nested parens, truncated -- is a candidate and takes the
 # exact Python judge at the same verdicts.
 _PDF_SAFE_LITERAL = (
-    rb"\((?![\x00-\x20\x7f]*(?:javascript:|vbscript:"
-    rb"|data:text/html|file:))"
+    rb"\((?![\x00-\x20\x7f]*(?:"
+    + b"|".join(target.encode()
+                for target in _PDF_URI_SCHEME_TARGETS)
+    + rb"))"
     rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}[\x00\\])"
     rb"(?:\\.|[^()\\])*+\)")
 _PDF_SAFE_HEX = (
     rb"<[ \t\n\r\f\v]*+(?!(?:00|09|0a|0c|0d|20|7f)*+"
-    rb"(?:6a6176617363726970743a|76627363726970743a"
-    rb"|646174613a746578742f68746d6c|66696c653a|feff|fffe))"
+    rb"(?:"
+    + b"|".join(target.encode().hex().encode()
+                for target in _PDF_URI_SCHEME_TARGETS)
+    + rb"|feff|fffe))"
     rb"[0-9A-Fa-f]*+[ \t\n\r\f\v]*+>")
 _PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
                                     _PDF_SAFE_HEX)
@@ -4117,17 +4309,44 @@ _INERT_DANGER = (
     r"(?:java[sſ]cript|vb[sſ]cript|data:text/html"
     r"|expre[sſ][sſ]ion\s*\(|behavior\s*:|-moz-binding\s*:"
     r"|url\s*\(|\\|/\*)")
+# Audit25 data-L3: handler schemes (file:/shell:/ms-word:
+# and kin) are ordinary English words in a caption --
+# dense <p title="file: notes"> slow-judged every tag at
+# ~0.7 s/MB when the handler word banned the inert skip
+# anywhere in any value. Only a URL-bearing attribute's
+# value can carry the scheme to a judge (href/src/srcset
+# and kin, _ACTIVE_URL_ATTRS), so those attributes keep
+# the strict value (handler scheme at the start or
+# anywhere, srcset's later candidates included) while a
+# generic attribute's value bans the handler word only
+# after =/(/, -- title="href=file:x" still slow-judges
+# and refuses like title="href=javascript:x", while
+# title="file: notes" skips in C.
+_INERT_HANDLER_SCHEME = (
+    r"(?:m[sſ]-(?:word|excel|powerpoint|vi[sſ]io"
+    r"|acce[sſ][sſ]|project|publi[sſ]her)"
+    r"|m[sſ]hta|[sſ]earch-m[sſ]|[sſ]hell|file)\s*:")
+_INERT_DANGER_STRICT = (
+    r"(?:" + _INERT_DANGER + r"|" + _INERT_HANDLER_SCHEME
+    + r")")
+_INERT_DANGER_GENERIC = (
+    r"(?:" + _INERT_DANGER
+    + r"|[=\(,]\s*[\"']?\s*" + _INERT_HANDLER_SCHEME + r")")
 _INERT_ENTITY = (
     r"(?:&#(?:[xX][0-9A-Fa-f]+|[0-9]+);?"
     r"|&(?:tab|newline|colon|amp|lt|gt|quot|apos);?)")
 
 
-def _inert_quoted_value(quote: str) -> str:
+def _inert_quoted_value(quote: str, strict: bool = False) -> str:
+    start = (
+        r"java[sſ]cript\s*:|vb[sſ]cript\s*:|data:text/html"
+        + (r"|" + _INERT_HANDLER_SCHEME if strict else ""))
+    danger = (_INERT_DANGER_STRICT if strict
+              else _INERT_DANGER_GENERIC)
     return (
         quote
-        + r"(?![ ]*(?:java[sſ]cript\s*:|vb[sſ]cript\s*:"
-          r"|data:text/html))"
-        + r"(?![^" + quote + r"]*" + _INERT_DANGER + r")"
+        + r"(?![ ]*(?:" + start + r"))"
+        + r"(?![^" + quote + r"]*" + danger + r")"
         + r"[^" + quote + r"&\t\r\n\f]*+" + quote)
 
 
@@ -4148,23 +4367,35 @@ def _inert_entity_quoted_value(quote: str) -> str:
         + _INERT_ENTITY + r")*+" + quote)
 
 
-_INERT_VALUE = (
-    r"(?:" + _inert_quoted_value('"')
-    + r"|" + _inert_quoted_value("'")
-    + r"|" + _inert_entity_quoted_value('"')
-    + r"|" + _inert_entity_quoted_value("'")
-    + r"|\"" + _INERT_ENTITY + r"\""
-    + r"|'" + _INERT_ENTITY + r"'"
-    + r"|" + _INERT_ENTITY + r"(?=[\s/>])"
-    + r"|(?![^\s>\"']*" + _INERT_VALUE_FORBIDDEN + r")"
-      r"(?:[^\s>\"'=&()]+|" + _INERT_ENTITY
-      + r"|&(?![#a-z]))++"
-    + r"|(?![^\s>\"']*" + _INERT_DANGER + r")"
-      r"(?:[^\s>\"'=&()]+|&(?![#a-z]))++)")
+def _inert_value(strict: bool = False) -> str:
+    danger = (_INERT_DANGER_STRICT if strict
+              else _INERT_DANGER_GENERIC)
+    return (
+        r"(?:" + _inert_quoted_value('"', strict)
+        + r"|" + _inert_quoted_value("'", strict)
+        + r"|" + _inert_entity_quoted_value('"')
+        + r"|" + _inert_entity_quoted_value("'")
+        + r"|\"" + _INERT_ENTITY + r"\""
+        + r"|'" + _INERT_ENTITY + r"'"
+        + r"|" + _INERT_ENTITY + r"(?=[\s/>])"
+        + r"|(?![^\s>\"']*" + _INERT_VALUE_FORBIDDEN + r")"
+          r"(?:[^\s>\"'=&()]+|" + _INERT_ENTITY
+          + r"|&(?![#a-z]))++"
+        + r"|(?![^\s>\"']*" + danger + r")"
+          r"(?:[^\s>\"'=&()]+|&(?![#a-z]))++)")
+
+
+_INERT_VALUE = _inert_value()
+# URL-bearing attributes (the _ACTIVE_URL_ATTRS vocabulary)
+# take the strict value; every other attribute name takes
+# the generic value, and handler/ping names take neither.
 _INERT_ATTR = (
-    r"(?!(?:on[a-z][a-z0-9]*|ping)(?![a-z0-9_-])\s*=)"
+    r"(?:(?:" + _ACTIVE_URL_ATTRS + r")(?![a-z0-9_-])"
+    r"(?:\s*=\s*" + _inert_value(strict=True) + r")?"
+    r"|(?!(?:on[a-z][a-z0-9]*|ping)(?![a-z0-9_-])\s*=)"
+    r"(?!" + _ACTIVE_URL_ATTRS + r"(?![a-z0-9_-]))"
     r"[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*)?"
-    r"(?:\s*=\s*" + _INERT_VALUE + r")?")
+    r"(?:\s*=\s*" + _INERT_VALUE + r")?)")
 _INERT_AMP = (
     r"&(?![#]0*61(?![0-9])|[#][xX]0*3[dD](?![0-9A-Fa-f]))")
 # _ACTIVE_TEXT_TAGS as a trie: the candidate search runs on
@@ -4173,7 +4404,8 @@ _ACTIVE_TAG_PATTERN = (
     r"(?:i(?:frame|sindex)|object|embed"
     r"|f(?:orm|rame(?:set)?)|base"
     r"|m(?:eta|ath|glyph|alignmark)|link|style"
-    r"|a(?:pplet|nnotation-xml))")
+    r"|a(?:pplet|nnotation-xml)"
+    r"|t(?:itle|extarea)|no(?:script|embed|frames)|xmp)")
 _ACTIVE_TAG_CANDIDATE_RE = re.compile(
     r"<" + _ACTIVE_TAG_PATTERN + r"(?![a-z0-9-])")
 
@@ -4208,8 +4440,12 @@ def _inert_run_pattern(active_lookahead: bool) -> re.Pattern:
         + r"(?:[^=&>\"']++|" + _INERT_AMP
         + r"|\"(?:[^=&\"]++|" + _INERT_AMP + r")*+\""
         + r"|'(?:[^=&']++|" + _INERT_AMP + r")*+')*+>")
+    # Audit25 data-L1: <xmp> is the first active tag short
+    # enough for the short-tag run alternative, which has
+    # no active-tag lookahead -- exclude it explicitly or
+    # the run skips the opener the slow judge must refuse.
     return re.compile(
-        r"(?:</?[a-z][a-z0-9-]{0,2}>|" + structured
+        r"(?:</?(?!xmp>)[a-z][a-z0-9-]{0,2}>|" + structured
         + r"|" + no_equals + r"|[^<]++)++")
 
 
@@ -4327,18 +4563,24 @@ def _word_token(word: str, first: str = "",
             parts.append("&" + _ref_alternatives(
                 [ord(char)] if md else
                 [ord(char), ord(char.upper())]))
+        elif char == "-":
+            # Audit25 data-L3: handler-scheme hyphen, literal
+            # or reference-spelled (&#45;) like the letters.
+            parts.append(_SCAN_DASH)
         else:
             parts.append(_letter_token(char, md=md))
     return "".join(parts)
 
 
 def _scheme_token(first: str = "", md: bool = False) -> str:
-    """javascript:/vbscript:/data:text/html in decoded
-    form, mirroring _JS_SCHEME/_DATA_HTML_SCHEME plus the
-    whitespace run before the javascript/vbscript colon."""
+    """Dangerous scheme in decoded form, mirroring
+    _JS_SCHEME/_DATA_HTML_SCHEME plus the whitespace run
+    before the colon (Audit25 data-L3 handler schemes
+    included)."""
     return (
-        r"(?:(?:" + _word_token("javascript", first, md)
-        + r"|" + _word_token("vbscript", first, md) + r")"
+        r"(?:(?:" + r"|".join(
+            _word_token(word, first, md)
+            for word in _DANGEROUS_SCHEMES) + r")"
         + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON
         + r"|" + _word_token("data", first, md) + _SCAN_CTRL
         + _SCAN_COLON + _SCAN_CTRL
@@ -4432,12 +4674,13 @@ _TRIGGER_PASSES = {
         + _SCAN_LEAD + _scheme_token()),
 }
 # Reference first letters of the entity-first passes:
-# o p j v d e b m u, both cases.
+# o p j v d e b m u, both cases; Audit25 data-L3 adds
+# s/f (search-ms/shell/file scheme first letters).
 _ENTITY_FIRST_RE = re.compile(
     r"&#0*+(?:111|79|112|80|106|74|118|86|100|68|101|69"
-    r"|98|66|109|77|117|85)(?![0-9])"
+    r"|98|66|109|77|117|85|115|83|102|70)(?![0-9])"
     r"|&#[xX]0*+(?:6[fF]|4[fF]|70|50|6[aA]|4[aA]|76|56"
-    r"|64|44|65|45|62|42|6[dD]|4[dD]|75|55)"
+    r"|64|44|65|45|62|42|6[dD]|4[dD]|75|55|73|53|66|46)"
     r"(?![0-9A-Fa-f])")
 _CSS_DEFEAT_RE = re.compile(
     r"\\|/\*|&" + _ref_alternatives([92])
@@ -4478,13 +4721,16 @@ def _active_trigger_present(window: str) -> bool:
         return True
     if colon_possible and (
             # "java"/"vb" also gate the long-s spellings.
+            # Audit25 data-L3: handler-scheme first letters
+            # m/s/f join the entity/control gates.
             "java" in window or "vb" in window
-            or "data" in window
-            or (has_amp and ("j" in window or "v" in window
-                             or "d" in window))
-            or (has_ctrl and ("j" in window
-                              or "v" in window
-                              or "d" in window))) \
+            or "data" in window or "ms-" in window
+            or "mshta" in window or "search-ms" in window
+            or "shell" in window or "file" in window
+            or (has_amp and any(
+                letter in window for letter in "jvdmsf"))
+            or (has_ctrl and any(
+                letter in window for letter in "jvdmsf"))) \
             and passes["scheme_lit"].search(window):
         return True
     if paren_possible and (
@@ -4569,16 +4815,18 @@ def _md_link_possible(window: str) -> bool:
     if "](" not in window and "]:" not in window \
             and "<" not in window:
         return False
-    if "javascript" in window or "vbscript" in window \
-            or "data:text/html" in window:
+    # Audit25 data-L3: handler schemes gate the same way;
+    # the colon is part of the gate word so prose "file"
+    # or "shell" without a scheme colon stays cheap.
+    gate_words = ("javascript", "vbscript", "data:text/html") \
+        + tuple(word + ":" for word in _HANDLER_SCHEMES)
+    if any(word in window for word in gate_words):
         return True
     if "\t" not in window and "\r" not in window \
             and "\n" not in window:
         return False
     stripped = window.translate(_CONTROL_STRIP_TABLE)
-    return "javascript" in stripped \
-        or "vbscript" in stripped \
-        or "data:text/html" in stripped
+    return any(word in stripped for word in gate_words)
 
 
 # Audit24 data-M1: the entity-decoded markdown-link rule
@@ -4630,12 +4878,12 @@ _MD_PASSES = (
     re.compile(r"&" + _ref_alternatives([93])
                + r"(?:\(|&" + _ref_alternatives([40])
                + r")" + _MD_TAIL),
-    # Autolink alternative is javascript/vbscript only,
+    # Autolink alternative is the dangerous schemes only,
     # never data:text/html (see _ACTIVE_MD_LINK_RE).
     re.compile(
         r"<" + _SCAN_LEAD + r"(?:"
-        + _word_token("javascript", md=True) + r"|"
-        + _word_token("vbscript", md=True) + r")"
+        + r"|".join(_word_token(word, md=True)
+                    for word in _DANGEROUS_SCHEMES) + r")"
         + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON),
     # A reference definition starts a decoded line: at
     # the window start, after a literal newline (the ^
@@ -4650,13 +4898,13 @@ _MD_PASSES = (
         + _SCAN_COLON + _MD_TAIL, re.MULTILINE),
 )
 # Exact ingredient references: colon (58/3a) and scheme
-# first letters j/v/d (106/118/100, 6a/76/64). Bare digit
+# first letters j/v/d/m/s/f (Audit25 data-L3). Bare digit
 # substrings (the Audit23 gate) match inside unrelated
 # references (&#1093; carries "93"); these do not.
 _MD_COLON_REF_RE = re.compile(
     r"&" + _ref_alternatives([58]))
 _MD_SCHEME_FIRST_REF_RE = re.compile(
-    r"&" + _ref_alternatives([106, 118, 100]))
+    r"&" + _ref_alternatives([106, 118, 100, 109, 115, 102]))
 _MD_NAMED_COLON_RE = re.compile(
     r"&" + _named_body("colon"))
 _MD_ENT_ANCHOR_RE = re.compile(
@@ -4688,8 +4936,7 @@ def _entity_md_link_possible(window: str) -> bool:
                 is not None)))
     if not colon:
         return False
-    return ("j" in window or "v" in window
-            or "d" in window
+    return (any(letter in window for letter in "jvdmsf")
             or ("&" in window
                 and _MD_SCHEME_FIRST_REF_RE.search(window)
                 is not None))
@@ -4768,7 +5015,68 @@ def _strip_url_controls(value: str) -> str:
         .replace("\n", "")
 
 
-def _text_has_active(window: str) -> bool:
+# Audit25 data-L1 (comment half): a comment ends at -->
+# regardless of quotes, so <!-- <a title='--><img
+# onerror=...>'> stored -- the quote-aware walk swallowed
+# the handler inside the quoted value, a downstream HTML
+# tokenizer ends the comment at --> and the img is real.
+# The segment after a --> that sits inside a quoted value
+# is therefore judged as markup in its own right. The
+# candidate regex only fires when that segment carries a
+# trigger ingredient (handler/ping/scheme/active tag/
+# entity/style-danger word), so dense benign comments
+# (<!--x--> carries no quote at all) and quoted --> with
+# inert text after it never pay the segment judge. The
+# tempered possessive run to the first --> keeps the
+# scan linear on -->-dense quoted text. No comment
+# opener is required: the opener may sit past the
+# callers' overlap tail while the close + handler sit in
+# this window, and a quoted --> followed by a real
+# handler shape is refused fail-closed either way (the
+# same shape in an ordinary tag's quoted value with a
+# </p> close stays allowed -- only --> ends a context
+# the walk does not track).
+_COMMENT_CLOSE_TRIGGER = (
+    r"(?:<(?:" + _ACTIVE_TAG_PATTERN
+    + r"|script|svg|html)(?![a-z0-9-])"
+    r"|on[a-z][a-z0-9]*\s*=|ping\s*="
+    r"|java|vbscript|data|&#"
+    r"|ms-(?:word|excel|powerpoint|visio|access|project"
+    r"|publisher)\s*:|search-ms\s*:|shell\s*:|mshta\s*:"
+    r"|file\s*:"
+    r"|(?:url|expression|behavior|-moz-binding)\s*[:(])")
+
+
+def _comment_close_re(quote: str) -> re.Pattern:
+    return re.compile(
+        quote + r"(?:(?!-->)[^" + quote + r"])*+-->"
+        + r"(?=[^" + quote + r"]*?" + _COMMENT_CLOSE_TRIGGER
+        + r")([^" + quote + r"]*)(?:" + quote + r"|\Z)")
+
+
+_COMMENT_CLOSE_RES = (_comment_close_re("'"),
+                      _comment_close_re('"'))
+
+
+def _comment_close_hides_active(window: str,
+                               depth: int) -> bool:
+    if "-->" not in window \
+            or ("'" not in window and '"' not in window):
+        return False
+    for pattern in _COMMENT_CLOSE_RES:
+        for match in pattern.finditer(window):
+            # Nested quoted --> shapes recurse on a strictly
+            # shorter segment; past a small depth refuse
+            # fail-closed instead of recursing on crafted
+            # alternating-quote nesting.
+            if depth >= 8:
+                return True
+            if _text_has_active(match.group(1), depth + 1):
+                return True
+    return False
+
+
+def _text_has_active(window: str, _depth: int = 0) -> bool:
     """Active HTML/script shapes in one lowercased text window
     (Audit11 data-L4). Tag walk is linear: the search position
     only moves forward and each tag is scanned quote-aware up to
@@ -4785,6 +5093,15 @@ def _text_has_active(window: str) -> bool:
         return True  # fuzz round 16: fail closed
     window = _scan_text(window)
     if any(marker in window for marker in _ACTIVE_TEXT_MARKERS):
+        return True
+    # Audit25 data-L1: bogus declaration (<!foo ...>) --
+    # a bogus comment in HTML content, ending at the
+    # first ">" regardless of quotes (see markers above).
+    # Real comments (<!--) stay allowed; their close is
+    # judged by _comment_close_hides_active below.
+    if "<!" in window and _BOGUS_DECL_RE.search(window):
+        return True
+    if _comment_close_hides_active(window, _depth):
         return True
     # The link rule itself allows tab/CR/LF inside the scheme
     # word (Audit14 data-L2, _scheme_pattern above), so a literal
@@ -4886,7 +5203,12 @@ def _text_has_active(window: str) -> bool:
         has_ping = "ping" in compact
         has_scheme_word = (
             "javascript" in compact or "vbscript" in compact
-            or "data" in compact or "ſ" in compact)
+            or "data" in compact or "ſ" in compact
+            # Audit25 data-L3: handler-scheme words (compact
+            # is tab-stripped, so ms-word spells contiguously).
+            or "ms-" in compact or "mshta" in compact
+            or "search-ms" in compact or "shell" in compact
+            or "file" in compact)
         if has_on or has_ping or has_scheme_word \
                 or "style" in compact or "srcset" in compact:
             # Audit21 data-M1: each judge is gated on the
@@ -5293,28 +5615,41 @@ _OOXML_STYLE_IMPORT_RE = re.compile(
 # letters in either case. [sSſ] is the one casefold spelling
 # beyond ASCII case (javaſcript: casefolds to javascript:);
 # explicit classes keep İ/ı out exactly as casefold did, where
-# re.IGNORECASE would have let them in.
+# re.IGNORECASE would have let them in. Audit25 data-L3: the
+# pattern is generated from _DANGEROUS_SCHEMES so the handler
+# schemes judge here exactly as in the text passes.
+def _scheme_regex_alt(word: str) -> str:
+    parts = []
+    for char in word:
+        if char == "-":
+            parts.append("-")
+        elif char == "s":
+            parts.append("[sSſ]")
+        else:
+            parts.append("[%s%s]" % (char, char.upper()))
+    return r"[\t\r\n]*".join(parts) + r"[\t\r\n]*:"
+
+
 _ACTIVE_SCHEME_RE = re.compile(
     r"\A[\x00-\x20]*(?:"
-    r"[jJ][\t\r\n]*[aA][\t\r\n]*[vV][\t\r\n]*[aA][\t\r\n]*"
-    r"[sSſ][\t\r\n]*[cC][\t\r\n]*[rR][\t\r\n]*[iI][\t\r\n]*"
-    r"[pP][\t\r\n]*[tT][\t\r\n]*:"
-    r"|[vV][\t\r\n]*[bB][\t\r\n]*[sSſ][\t\r\n]*[cC][\t\r\n]*"
-    r"[rR][\t\r\n]*[iI][\t\r\n]*[pP][\t\r\n]*[tT][\t\r\n]*:"
-    r"|[dD][\t\r\n]*[aA][\t\r\n]*[tT][\t\r\n]*[aA][\t\r\n]*:"
-    r"[\t\r\n]*[tT][\t\r\n]*[eE][\t\r\n]*[xX][\t\r\n]*[tT]"
-    r"[\t\r\n]*/[\t\r\n]*[hH][\t\r\n]*[tT][\t\r\n]*[mM]"
-    r"[\t\r\n]*[lL])")
+    + r"|".join(_scheme_regex_alt(word)
+                for word in _DANGEROUS_SCHEMES)
+    + r"|[dD][\t\r\n]*[aA][\t\r\n]*[tT][\t\r\n]*[aA]"
+      r"[\t\r\n]*:[\t\r\n]*[tT][\t\r\n]*[eE][\t\r\n]*"
+      r"[xX][\t\r\n]*[tT][\t\r\n]*/[\t\r\n]*[hH]"
+      r"[\t\r\n]*[tT][\t\r\n]*[mM][\t\r\n]*[lL])")
 
 
 def _active_url_scheme(value: str) -> bool:
-    """javascript:/vbscript:/data:text/html target, judged as a
-    browser reads it: leading C0/space stripped, tab/CR/LF
-    removed inside the scheme (Audit14/16 text-scan rules).
-    Audit21 data-M1: one anchored regex match instead of
-    encode/decode + three replaces + a rebuilt lstrip set +
-    casefold of the whole value per candidate -- that constant
-    made srcset-dense uploads scan at ~0.2 MB/s."""
+    """Dangerous-scheme target (javascript:/vbscript:/
+    data:text/html plus the Audit25 data-L3 handler
+    schemes), judged as a browser reads it: leading
+    C0/space stripped, tab/CR/LF removed inside the scheme
+    (Audit14/16 text-scan rules). Audit21 data-M1: one
+    anchored regex match instead of encode/decode + three
+    replaces + a rebuilt lstrip set + casefold of the
+    whole value per candidate -- that constant made
+    srcset-dense uploads scan at ~0.2 MB/s."""
     if not isinstance(value, str):
         return True  # fail closed, as the other scan judges
     return _ACTIVE_SCHEME_RE.match(value) is not None
@@ -8968,7 +9303,7 @@ class UploadJail:
                     # (notes.v2.txt, data.backup.csv) stay
                     # allowed; archive.tar.gz was already refused
                     # on its last suffix and still is.
-                    if _is_dangerous_inner_name(basename.lower()) \
+                    if _is_dangerous_inner_name(name.lower()) \
                             or any(
                                 "." + segment in
                                 _DANGEROUS_INNER_EXTENSIONS

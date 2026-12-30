@@ -1047,6 +1047,16 @@ module GharBase
       # the plain-http refusal. IPv6 literals skip this.
       unless host.include?(":")
         dns = host.sub(/\.\z/, "")
+        # Audit25 platform L7: numeric final label is not a
+        # DNS TLD (example.123; JS refuses it). A valid IPv4
+        # literal stays legal.
+        labels = dns.split(".")
+        ipv4 = labels.length == 4 && labels.all? { |label|
+          label.match?(/\A\d{1,3}\z/) && label.to_i <= 255
+        }
+        if !ipv4 && labels.last.to_s.match?(/\A\d+\z/)
+          raise bad.call("host sahi nahi hai")
+        end
         if dns.length > 253 ||
            dns.split(".").any? { |label|
              # Audit24 L6: underscore hosts refuse (JS/Python parity).

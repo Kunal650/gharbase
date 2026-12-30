@@ -36,6 +36,15 @@ distinctions stay exact there, so "किला" still does not match "क़ि
   digits/letters (１２３, ＡＢＣ) fold to ASCII like
   Devanagari digits. Same shadow-rebuild limit for rows
   folded before this change.
+  Audit25 data-L4 added: Latin letters with no NFD
+  decomposition (ł in Łódź, ø, đ, æ, œ, ß and kin) fold to
+  their ASCII spelling, and Latin ligatures (ﬁle) unfold,
+  so lodz/file meet Łódź/ﬁle. Same shadow-rebuild limit:
+  a row folded before this change keeps ł/ﬁ in its shadow
+  until rewritten/rebuilt. Conjunct transliteration
+  spellings meet query-side instead (ज्ञानी = ग्यानी,
+  क्षत्रिय = छत्रिय as expand_term variants), so no
+  stored fold changes and no rebuild is owed for those.
 - **Hinglish transliteration lite**: common words typed in Roman
   (kitab, dukaan, mohalla, grahak) match the Devanagari form and
   vice versa. This is a fixed dictionary of common words, NOT a
@@ -115,6 +124,26 @@ _FULLWIDTH_LETTERS = {
     **{0xFF21 + i: chr(ord("a") + i) for i in range(26)},
     **{0xFF41 + i: chr(ord("a") + i) for i in range(26)},
 }
+# Audit25 data-L4: Latin letters NFD does not decompose
+# (ł/Ł in Łódź never folded, so lodz missed it while ó/ź
+# folded) and Latin ligatures (ﬁle missed file). Fold to
+# the ASCII spelling a user types; both cases map to the
+# lowercase form (the fold lowercases after translate).
+_LATIN_NONDECOMPOSING = {
+    0x0142: "l", 0x0141: "l",    # ł Ł
+    0x00F8: "o", 0x00D8: "o",    # ø Ø
+    0x0111: "d", 0x0110: "d",    # đ Đ
+    0x00F0: "d", 0x00D0: "d",    # ð Ð
+    0x00FE: "th", 0x00DE: "th",  # þ Þ
+    0x00E6: "ae", 0x00C6: "ae",  # æ Æ
+    0x0153: "oe", 0x0152: "oe",  # œ Œ
+    0x00DF: "ss",                # ß
+    0x0127: "h", 0x0126: "h",    # ħ Ħ
+    0x014B: "n", 0x014A: "n",    # ŋ Ŋ
+    0xFB00: "ff", 0xFB01: "fi", 0xFB02: "fl",
+    0xFB03: "ffi", 0xFB04: "ffl", 0xFB05: "st",
+    0xFB06: "st",
+}
 _OM = 0x0950  # ॐ -> ओम
 _ZERO_WIDTH = {"​", "‌", "‍", "﻿"}
 
@@ -131,6 +160,7 @@ _FOLD_TABLE.update(_ARABIC_INDIC_DIGITS)
 _FOLD_TABLE.update(_EASTERN_ARABIC_INDIC_DIGITS)
 _FOLD_TABLE.update(_INDIC_DIGITS)
 _FOLD_TABLE.update(_FULLWIDTH_LETTERS)
+_FOLD_TABLE.update(_LATIN_NONDECOMPOSING)
 _FOLD_TABLE[_OM] = "ओम"
 _FOLD_TABLE[ord(_NUKTA)] = None
 _FOLD_TABLE[ord(_CHANDRABINDU)] = _ANUSVARA
@@ -429,6 +459,32 @@ def _stem_variants(word: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# Audit25 data-L4: conjunct transliteration spellings.
+# ज्ञ is spoken/written ग्य (ज्ञानी = ग्यानी) and क्ष is
+# written छ (क्षत्रिय = छत्रिय); neither met the other
+# spelling. Query-side variants only -- the stored fold
+# is unchanged, so no shadow rebuild is owed and a stored
+# ज्ञानी is not rewritten to match every ग्य query word
+# beyond the variant needle itself. Both directions
+# variant, so either spelling finds either. A word with
+# छ gains a क्ष variant (छात्र also tries क्षात्र): the
+# documented search_hi over-match trade, exact contains
+# untouched.
+_CONJUNCT_VARIANT_PAIRS = (("ज्ञ", "ग्य"), ("क्ष", "छ"))
+
+
+def _conjunct_variants(word: str) -> list[str]:
+    if type(word) is not str:
+        return []
+    out = []
+    for conjunct, spoken in _CONJUNCT_VARIANT_PAIRS:
+        if conjunct in word:
+            out.append(word.replace(conjunct, spoken))
+        if spoken in word:
+            out.append(word.replace(spoken, conjunct))
+    return list(dict.fromkeys(out))
+
+
 def is_short_latin_needle(needle: str) -> bool:
     """True for a folded needle that must match as a whole word.
 
@@ -498,6 +554,12 @@ def expand_term(term: str) -> list[str]:
     if group:
         for word in group:
             add(word)
+    # Audit25 data-L4: conjunct variants of the term and
+    # its synonyms, before stemming so variant stems
+    # (ग्यानी -> ग्यान, ज्ञानी -> ज्ञान) are tried too.
+    for word in list(seen):
+        for variant in _conjunct_variants(word):
+            add(variant)
     stems = []
     for word in list(seen):
         for stem in _stem_variants(word):

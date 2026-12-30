@@ -275,6 +275,48 @@ DEFAULT_SECRET_EXCLUDES = (
     ".azure/accessTokens.json", "*/.azure/accessTokens.json",
     ".config/gcloud/credentials.db",
     "*/.config/gcloud/credentials.db",
+    # Audit25 platform L1: next secret/history/wallet files
+    # (shell/DB histories, rc files with credentials, password
+    # manager exports/stores, browser profile stores, cloud
+    # token caches, wallet/seed material, Kerberos cache).
+    # Basenames/extensions at any depth; path-shaped stores
+    # below; editor copies caught by the classifier parity
+    # check in _is_excluded. Legit neighbours stay:
+    # notes.txt, id_rsa.pub, .aws/config.
+    ".bash_history", "*/.bash_history",
+    ".zsh_history", "*/.zsh_history",
+    ".mysql_history", "*/.mysql_history",
+    ".psql_history", "*/.psql_history",
+    ".python_history", "*/.python_history",
+    ".curlrc", "*/.curlrc",
+    ".yarnrc", "*/.yarnrc",
+    ".yarnrc.yml", "*/.yarnrc.yml",
+    ".terraformrc", "*/.terraformrc",
+    "fish_variables", "*/fish_variables",
+    "login.keychain-db", "*/login.keychain-db",
+    "mnemonic.txt", "*/mnemonic.txt",
+    "seed_phrase.txt", "*/seed_phrase.txt",
+    "default_wallet", "*/default_wallet",
+    "msal_token_cache.json", "*/msal_token_cache.json",
+    "access_tokens.db", "*/access_tokens.db",
+    "Cookies", "*/Cookies", "cookies", "*/cookies",
+    "Web Data", "*/Web Data", "web data", "*/web data",
+    "History", "*/History", "history", "*/history",
+    "*.gpg", "*.1pux", "*.wallet", "*.keyring", "*.sec",
+    "bitwarden_export*.json", "*/bitwarden_export*.json",
+    "krb5cc_*", "*/krb5cc_*",
+    "UTC--*", "*/UTC--*",
+    ".password-store", ".password-store/*",
+    "*/.password-store", "*/.password-store/*",
+    ".electrum", ".electrum/*", "*/.electrum", "*/.electrum/*",
+    ".aws/sso/cache/token.json", "*/.aws/sso/cache/token.json",
+    ".azure/msal_token_cache.json",
+    "*/.azure/msal_token_cache.json",
+    ".config/gcloud/access_tokens.db",
+    "*/.config/gcloud/access_tokens.db",
+    ".age/keys.txt", "*/.age/keys.txt",
+    ".config/fish/fish_variables",
+    "*/.config/fish/fish_variables",
     "storage/tmp", "storage/tmp/*",
     "*/storage/tmp", "*/storage/tmp/*",
     "storage/extracts", "storage/extracts/*",
@@ -398,6 +440,10 @@ _TXT_SECRET_CORES = frozenset({
     "config.json", ".config.json", "kubeconfig",
     ".netrc", ".npmrc", ".pypirc", ".vault-token",
     ".authinfo", "wallet.dat",
+    # Audit25 platform L1: .bash_history.txt-style copies.
+    ".bash_history", ".zsh_history", ".mysql_history",
+    ".psql_history", ".python_history", ".curlrc",
+    ".terraformrc", "mnemonic", "seed_phrase",
 })
 
 
@@ -540,7 +586,16 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "private_key", "private-key", "id_xmss",
             "credentials.toml",
             "application_default_credentials.json",
-            "secring.gpg", "wireguard.conf") \
+            "secring.gpg", "wireguard.conf",
+            # Audit25 platform L1 (see DEFAULT_SECRET_EXCLUDES).
+            ".bash_history", ".zsh_history", ".mysql_history",
+            ".psql_history", ".python_history", ".curlrc",
+            ".yarnrc", ".yarnrc.yml", ".terraformrc",
+            "fish_variables", "login.keychain-db",
+            "mnemonic.txt", "seed_phrase.txt",
+            "default_wallet", "msal_token_cache.json",
+            "access_tokens.db", "cookies", "web data",
+            "history") \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -552,19 +607,29 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                               ".tfstate", ".tfvars",
                               ".tfvars.json", ".kdbx", ".ovpn",
                               ".swp", ".swo",
-                              ".p8", ".keytab")) \
+                              ".p8", ".keytab",
+                              ".gpg", ".1pux", ".wallet",
+                              ".keyring", ".sec")) \
             or core in ("key.der", "secret.der",
                         "private-key.der", "private_key.der") \
             or ".tfstate." in core \
             or re.fullmatch(r"wg[0-9a-z_-]*\.conf", core) \
             or (core.startswith("firebase-adminsdk-")
+                and core.endswith(".json")) \
+            or re.fullmatch(r"\.[a-z0-9_-]*history", core) \
+            or core.startswith("krb5cc_") \
+            or re.fullmatch(r"utc--.*--[0-9a-f]+", core) \
+            or (core.startswith("bitwarden_export")
                 and core.endswith(".json"))
 
     if any(_core_secret(core) for core in cores):
         return True
     parts = restore_rel.split("/")
     part_cores = [_editor_cores(part) for part in parts]
-    if any(core in (".ssh", ".gnupg", "backups", "wireguard")
+    if any(core in (".ssh", ".gnupg", "backups", "wireguard",
+                    # Audit25 L1: password-store / electrum
+                    # trees are secret material whole.
+                    ".password-store", ".electrum")
            for pc in part_cores for core in pc):
         return True
     # Path-shaped token stores: the parent dir is part of
@@ -589,6 +654,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     if _under({".m2"}, {"settings.xml"}):
         return True
     if _under({"gh"}, {"hosts.yml", "hosts.yaml"}):
+        return True
+    # Audit25 platform L1 path-shaped token stores.
+    if _under({".age"}, {"keys.txt"}):
+        return True
+    if _under({"fish"}, {"fish_variables"}):
+        return True
+    if any(c == "token.json" for c in cores) and any(
+            ".aws" in pc for pc in part_cores[:-1]):
         return True
     if any(p == "gcloud" for p in parent) \
             and any(g == ".config" for g in grandparent) \
@@ -2508,8 +2581,32 @@ def verify_backup(
         trie: dict = {}
         for restore_rel in restore_paths:
             node = trie
-            for part in fold_restore_path(restore_rel).split("/"):
+            parts = fold_restore_path(restore_rel).split("/")
+            for depth, part in enumerate(parts):
+                # Audit25 data-L5: file-vs-directory prefix
+                # collision between two file restore paths
+                # (data/a and data/a/b.txt) verified OK,
+                # then restore died with a raw
+                # FileExistsError at target.parent.mkdir.
+                # A terminal node met before this path ends
+                # is an ancestor file; children already
+                # under this path's end are descendant
+                # files. Either order refuses typed here,
+                # folded like the duplicate check above.
+                if node.get(None):
+                    raise TamperedBackupError(
+                        "manifest restore paths collide "
+                        "file-vs-directory: "
+                        f"{_short_repr(restore_rel)} is under "
+                        "another file restore path")
                 node = node.setdefault(part, {})
+                if depth == len(parts) - 1 and node:
+                    raise TamperedBackupError(
+                        "manifest restore paths collide "
+                        "file-vs-directory: "
+                        f"{_short_repr(restore_rel)} is a "
+                        "directory prefix of another file "
+                        "restore path")
             node[None] = True
         for directory in directories:
             node = trie
@@ -2935,10 +3032,19 @@ def restore_backup(
     )
 
     dest_parent = dest_dir.resolve().parent
-    dest_parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(
-        tempfile.mkdtemp(prefix=dest_dir.name + ".restore-", dir=str(dest_parent))
-    )
+    try:
+        dest_parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(
+            tempfile.mkdtemp(prefix=dest_dir.name + ".restore-",
+                             dir=str(dest_parent))
+        )
+    except OSError as exc:
+        # Audit25 data-L5: filesystem failures restore typed
+        # (BackupError), never raw OSError; the staging path
+        # stays out of the message.
+        raise BackupError(
+            "restore staging could not be created: "
+            f"{exc.strerror or type(exc).__name__}") from exc
     try:
         os.chmod(staging, 0o700)  # audit M9: restored tree stays private
         for directory in manifest.get("directories", []):
@@ -3077,6 +3183,18 @@ def restore_backup(
             raise BackupError(
                 "restore could not be moved into place: "
                 f"{dest_dir} ({exc})") from exc
+    except BackupError:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    except OSError as exc:
+        # Audit25 data-L5: a filesystem failure mid-restore
+        # (mkdir/chmod/open/write/fsync) is a typed
+        # BackupError, not a raw OSError 500, and the
+        # staging path is not leaked in the message.
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BackupError(
+            "restore failed while writing restored files: "
+            f"{exc.strerror or type(exc).__name__}") from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

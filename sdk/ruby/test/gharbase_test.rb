@@ -364,7 +364,10 @@ class GharBaseClientTest < Minitest::Test
      "https://m\u00fcnchen.de",
      # Audit24 L6 parity vectors.
      "https://bad_host.example.com", "https://@example.com",
-     "https://example.com:0"].each do |url|
+     "https://example.com:0",
+     # Audit25 L7 parity vectors.
+     "https://example.123", "https://example.com..",
+     "https://example.com\\evil.example"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)
       end

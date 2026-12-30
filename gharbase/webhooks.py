@@ -198,9 +198,23 @@ _FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".lan", ".home", ".corp", ".invalid", ".test",
                      ".example", ".onion", ".home.arpa", ".alt",
-                     ".localdomain", ".consul", ".docker")
+                     ".localdomain", ".consul", ".docker",
+                     # Audit25 platform L2: next special-use /
+                     # alternative-root suffixes refused at
+                     # config time too (.arpa covers
+                     # in-addr.arpa/home.arpa; .private,
+                     # Tor/I2P/Freenet-style .exit/.i2p, and
+                     # blockchain/alternative roots .bit/.eth/
+                     # .crypto/.wallet/.zil, dynamic/free
+                     # naming .dyn/.free). Delivery-time
+                     # is_public_ip remains the backstop.
+                     ".private", ".arpa", ".exit", ".i2p",
+                     ".bit", ".eth", ".crypto", ".wallet",
+                     ".zil", ".dyn", ".free")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
-                  "docker")
+                  "docker", "private", "arpa", "exit", "i2p",
+                  "bit", "eth", "crypto", "wallet", "zil",
+                  "dyn", "free")
 _NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)\Z", re.IGNORECASE)
 # Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
 # host like "foo.localhost\u3002" used to slip past the trailing-dot
@@ -538,6 +552,13 @@ def validate_webhook_url(url) -> ParsedUrl:
             raise WebhookError(
                 "Webhook host poora public naam hona chahiye "
                 "(jaise hooks.example.com).",
+                code="webhook_invalid_url")
+        # Audit25 platform L2: a numeric final label is not a
+        # DNS TLD (example.123); resolvers may reinterpret it
+        # as an IP spelling. IP literals were handled above.
+        if labels[-1].isdigit():
+            raise WebhookError(
+                "Webhook host sahi nahi hai.",
                 code="webhook_invalid_url")
         ascii_labels = []
         for label in labels:

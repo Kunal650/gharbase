@@ -141,6 +141,11 @@ def add_day(path, used: bool, parallel_register: bool,
             raise TrackerError(f"{field} haan/na (bool) do.")
     data = _load(path)
     day = _check_date(on or date.today().isoformat(), "Din")
+    # Audit25 platform L5: a future day cannot be logged --
+    # it has not happened yet.
+    if date.fromisoformat(day) > date.today():
+        raise TrackerError(
+            f"{day} aane wala din hai — pehle din aane do.")
     if any(d["date"] == day for d in data["days"]):
         raise TrackerError(f"{day} pehle se likha hai — dohra nahi hoga.")
     data["days"].append({"date": day, "used": used,
@@ -164,17 +169,38 @@ def add_event(path, kind: str, ok: bool) -> dict:
     return data
 
 
-def verdict(data: dict) -> dict:
+def verdict(data: dict, today: date | None = None) -> dict:
     # Audit24 L3: validate first (duplicates/string-bool
     # refuse typed), count DISTINCT dates, strict-bool
     # checks, latest day by date -- not list order.
+    # Audit25 platform L5: the 14-30-day window is a SPAN,
+    # not just a count -- 14 days spread one per year, or
+    # 14 future-dated days, once read "safal". Days/events
+    # after today do not count toward success, and the
+    # first-to-last day span must fit 30 calendar days.
     _validate(data)
+    if today is None:
+        today = date.today()
+    elif isinstance(today, str):
+        today = date.fromisoformat(_check_date(today, "today"))
     days = sorted(data["days"], key=lambda d: d["date"])
     events = data["events"]
     distinct_days = len({d["date"] for d in days})
     used_days = sum(1 for d in days if d["used"] is True)
+    day_dates = [date.fromisoformat(d["date"]) for d in days]
+    span_ok = bool(day_dates) and \
+        (day_dates[-1] - day_dates[0]).days < MAX_DAYS
+    no_future = date.fromisoformat(data["started_on"]) <= today \
+        and all(d <= today for d in day_dates) \
+        and all(date.fromisoformat(e["date"]) <= today
+                for e in events)
+    # Future positive events do not count as shown/done;
+    # future hard-fail events still fail (conservative).
+    done_events = [e for e in events
+                   if date.fromisoformat(e["date"]) <= today]
     checks = {
-        "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS,
+        "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
+        and span_ok and no_future,
         "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),
@@ -182,13 +208,13 @@ def verdict(data: dict) -> dict:
             and days[-1]["help_needed"] is False,
         "restore_dikhaya": any(e["kind"] == "restore-demo"
                                and e["ok"] is True
-                               for e in events),
+                               for e in done_events),
         "export_dikhaya": any(e["kind"] == "export-demo"
                               and e["ok"] is True
-                              for e in events),
+                              for e in done_events),
         "feedback_mila": any(e["kind"] == "feedback"
                              and e["ok"] is True
-                             for e in events),
+                             for e in done_events),
         "zero_unrecovered_loss": not any(
             e["kind"] == "data-loss-unrecovered" for e in events),
         "zero_privacy_ghatna": not any(

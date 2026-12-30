@@ -93,7 +93,8 @@ fixed in canonical v84, Task 551; Lows fixed in
 canonical v85, Task 555 —
 `docs/audits/AUDIT24.md`), and Wave 89 Task 559 Audit25
 (21 findings: 0 Critical, 0 High, 6 Medium, 15 Low; Mediums
-fixed in canonical v87, Task 563; Lows open — `docs/audits/AUDIT25.md`).
+fixed in canonical v87, Task 563; Lows fixed in
+canonical v88, Task 567 — `docs/audits/AUDIT25.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

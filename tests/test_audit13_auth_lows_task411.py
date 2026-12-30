@@ -187,7 +187,7 @@ class TestL2JobPayloadPassword(AppCase):
                      "backup.create"):
             status, _h, parsed, _ = admin.request(
                 "POST", f"/api/v1/jobs/{kind}",
-                {"admin_password": ADMIN_PW, "note": "x"})
+                {"admin_password": ADMIN_PW})  # fuzz40: unknown keys refused
             self.assertEqual(status, 202, (kind, parsed))
             job_id = parsed["data"]["job_id"]
             status, _h, parsed, raw = admin.request(

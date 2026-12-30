@@ -1036,6 +1036,8 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://a\u1160\u00fc.example.com",
     "https://a\uffa0\u00fc.example.com",
     "https://a\u3164\u00fc.example.com",
+    // Audit25 L7: numeric TLD.
+    "https://example.123",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),
@@ -1066,6 +1068,24 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
   for (const [input, expected] of good) {
     assert.equal(new GharBaseClient({ baseUrl: input }).baseUrl, expected);
   }
+});
+
+test("Audit25 L4: unknown constructor options refuse typed", () => {
+  for (const opts of [
+    { baseURL: "https://example.com" },
+    { baseUrl: "https://example.com", api_key: "fake" },
+    { baseUrl: "https://example.com", timeout: 1 },
+    { baseUrl: "https://example.com",
+      apiKey: "x".repeat(100000) },
+    null, [],
+  ]) {
+    assert.throws(() => new GharBaseClient(opts),
+      (e) => e instanceof ValidationError
+        && e.code === "invalid_option");
+  }
+  const client = new GharBaseClient({
+    baseUrl: "https://example.com", apiKey: "fake-key" });
+  assert.equal(client.hasApiKey, true);
 });
 
 test("M4: SSE retry hint clamped to 250..30000 ms", async () => {

@@ -1,6 +1,7 @@
 """Task 503: pilot-start milestone — start_pilot, restore proof, tracker."""
 import json
 import sys
+from datetime import date, timedelta
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,9 +72,13 @@ class TrackerTests(unittest.TestCase):
     def test_full_success_and_middle_and_hard_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tracker(tmp)
+            # Audit25 L5: future days no longer count -- log
+            # the past 14 days ending today.
             for i in range(14):
-                tracker.add_day(path, True, True, i < 3,
-                                f"2027-01-{i + 1:02d}")
+                tracker.add_day(
+                    path, True, True, i < 3,
+                    (date.today()
+                     - timedelta(days=13 - i)).isoformat())
             for kind in ("restore-demo", "export-demo", "feedback"):
                 tracker.add_event(path, kind, True)
             self.assertEqual(
@@ -86,8 +91,10 @@ class TrackerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tracker(tmp)
             for i in range(14):
-                tracker.add_day(path, i % 2 == 0, True, False,
-                                f"2027-02-{i + 1:02d}")
+                tracker.add_day(
+                    path, i % 2 == 0, True, False,
+                    (date.today()
+                     - timedelta(days=13 - i)).isoformat())
             self.assertEqual(
                 tracker.verdict(tracker._load(path))["verdict"], "beech-ka")
 

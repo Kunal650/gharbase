@@ -498,9 +498,19 @@ function parseBaseUrl(baseUrl) {
   // literals (colon) are not DNS names; skip them.
   if (!url.hostname.includes(":")) {
     const dns = url.hostname.replace(/\.$/, "");
-    if (dns.length > 253 || dns.split(".").some((label) =>
+    const dnsLabels = dns.split(".");
+    if (dns.length > 253 || dnsLabels.some((label) =>
         !label || label.length > 63
         || label.startsWith("-") || label.endsWith("-"))) {
+      throw bad("host sahi nahi hai");
+    }
+    // Audit25 platform L7: numeric final label is not a DNS
+    // TLD (example.123). WHATWG URL already refuses it in
+    // Node/browsers; refuse explicitly so every runtime
+    // agrees. A valid IPv4 literal stays legal.
+    const isIpv4 = dnsLabels.length === 4 && dnsLabels.every(
+      (label) => /^\d{1,3}$/.test(label) && Number(label) <= 255);
+    if (!isIpv4 && /^\d+$/.test(dnsLabels[dnsLabels.length - 1])) {
       throw bad("host sahi nahi hai");
     }
   }
@@ -522,7 +532,10 @@ function parseBaseUrl(baseUrl) {
  * control characters. Returns the value unchanged.
  */
 function checkSecretValue(value, what) {
+  // Audit25 platform L4: cap like the Python SDK (4096) -- a
+  // 100,000-char apiKey was accepted whole.
   if (typeof value !== "string" || value === ""
+      || value.length > 4096
       || /[;\s\u0000-\u001f\u007f]/.test(value)) {
     throw new ValidationError(
       `${what} khali nahi ho sakta aur usme ; ya whitespace nahi chalega / ` +
@@ -840,6 +853,42 @@ export class GharBaseClient {
    *   auth headers are SDK-managed and route-scoped.
    */
   constructor(options = {}) {
+    // Audit25 platform L4: unknown options refuse typed,
+    // never silently ignore -- {baseURL: ...} used the
+    // same-origin default, {api_key: ...} dropped the key,
+    // {timeout: 1} ignored the timeout. A typo must fail
+    // at construction, like Python kwargs.
+    if (!options || typeof options !== "object"
+        || Array.isArray(options)) {
+      throw new ValidationError(
+        "options object hona chahiye / options must be an object",
+        { code: "invalid_option" });
+    }
+    const knownOptions = new Set([
+      "baseUrl", "token", "apiKey", "fetch", "credentials",
+      "timeoutMs", "headers", "maxResponseBytes",
+      "maxSseEventBytes", "maxUploadBytes",
+    ]);
+    let optionKeys;
+    try {
+      optionKeys = Reflect.ownKeys(options);
+    } catch {
+      throw new ValidationError(
+        "options padhe nahi ja sake / options could not be read",
+        { code: "invalid_option" });
+    }
+    const unknownOptions = optionKeys.filter(
+      (key) => typeof key !== "string" || !knownOptions.has(key));
+    if (unknownOptions.length) {
+      const shown = unknownOptions.slice(0, 4).map(
+        (key) => JSON.stringify(String(key).slice(0, 64))).join(", ");
+      throw new ValidationError(
+        `options me anjaan field hai: ${shown} -- sahi naam ` +
+        "baseUrl/token/apiKey/fetch/credentials/timeoutMs/" +
+        "headers/maxResponseBytes/maxSseEventBytes/" +
+        `maxUploadBytes hain / unknown option(s): ${shown}`,
+        { code: "invalid_option" });
+    }
     const {
       baseUrl = "", token = null, apiKey = null,
       fetch: fetchImpl = globalThis.fetch,

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **384 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **386 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -583,7 +583,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 566 | QA engineer | Clean-clone v87 (UNCOUNTED) | wave91/task566-clean-clone/ | DONE-UNCOUNTED (v86 39/39, 19/19) | 2026-12-30 |
 | 567 | Security engineer | Audit25 Lows fix | wave91/task567-lows/ | PASS (Audit25 Lows 15/15) | 2026-12-30 |
 | 568 | QA engineer | Fuzzing round 40 (reachable only) | wave91/task568-fuzz40/ | PASS (fuzz40 reachable, 1 fixed) | 2026-12-30 |
-| 569 | Merge engineer | Merge v88 (UNCOUNTED) | wave92/task569-merge-v88/ | RUNNING | 2026-12-30 |
-| 570 | QA engineer | Clean-clone v88 (UNCOUNTED) | wave92/task570-clean-clone/ | RUNNING | 2026-12-30 |
-| 571 | Security engineer | Security audit 26 | wave92/task571-audit26/ | RUNNING | 2026-12-30 |
-| 572 | Product engineer | User milestone: files overview | wave92/task572-files/ | RUNNING | 2026-12-30 |
+| 569 | Merge engineer | Merge v88 (UNCOUNTED) | wave92/task569-merge-v88/ | DONE-UNCOUNTED (canonical v88 board 384) | 2026-12-30 |
+| 570 | QA engineer | Clean-clone v88 (UNCOUNTED) | wave92/task570-clean-clone/ | DONE-UNCOUNTED (v87, flakes isolated green) | 2026-12-30 |
+| 571 | Security engineer | Security audit 26 | wave92/task571-audit26/ | PASS (Audit26 0C/0H/6M/13L) | 2026-12-30 |
+| 572 | Product engineer | User milestone: files overview | wave92/task572-files/ | PASS (files overview) | 2026-12-30 |
+| 573 | Merge engineer | Merge v89 (UNCOUNTED) | wave93/task573-merge-v89/ | RUNNING | 2026-12-30 |
+| 574 | QA engineer | Clean-clone v89 (UNCOUNTED) | wave93/task574-clean-clone/ | RUNNING | 2026-12-30 |
+| 575 | Security engineer | Audit26 Mediums fix | wave93/task575-fix/ | RUNNING | 2026-12-30 |
+| 576 | Product engineer | User milestone: jobs overview | wave93/task576-jobs/ | RUNNING | 2026-12-30 |

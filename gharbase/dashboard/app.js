@@ -1410,8 +1410,10 @@ var state = {
    capture it before fetching and discard a response (or error)
    that lands after the bump, so a pre-logout response can never
    repopulate a cleared or different user's SPA on a shared
-   browser. Public board/ledger/health state is not per-user and
-   is not guarded. Audit25 auth M1: the same guard covers
+   browser. Public board/ledger state and the public liveness
+   dot (loadHealth) are not per-user and are not guarded; the
+   admin health PAGE detail (loadHealthPage, Audit25 auth L1)
+   is per-user and is guarded. Audit25 auth M1: the same guard covers
    secret-revealing / downloading mutation completions (raw API
    key, MFA secret + recovery codes, webhook signing secret,
    backup/CSV downloads): those handlers capture the epoch before
@@ -2547,10 +2549,18 @@ function renderUser() {
   if (accountNav) accountNav.hidden = !state.user;
 }
 function loadMe() {
+  /* Audit25 auth L1: identity adoption is epoch-guarded like the
+     loaders. A slow /auth/me for the previous session landing
+     after a clear + different-user login must not overwrite the
+     new user's identity (CSRF adoption in api() already checks),
+     and a late failure must not clear the new user's state. */
+  var epoch = perUserEpoch();
   return api("GET", "/api/v1/auth/me").then(function (data) {
+    if (perUserStale(epoch)) return;
     perUserGeneration += 1; /* Audit24 auth M1: new session epoch */
     state.user = data.user || data; renderUser();
   }).catch(function () {
+    if (perUserStale(epoch)) return;
     state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
   });
 }
@@ -6549,14 +6559,22 @@ function loadHealthPage() {
   }
   gate.hidden = true;
   el("health-main").hidden = false;
+  /* Audit25 auth L1: admin health detail is per-user; a response
+     landing after logout / user switch must not repopulate the
+     cleared DOM/state (mirrors loadActivity). */
+  var epoch = perUserEpoch();
   return api("GET", "/health").then(function (data) {
+    if (perUserStale(epoch)) return;
     state.lastHealth = { health: data || {}, schedule: null };
     renderHealth();
     return api("GET", "/api/v1/reports").then(function (rep) {
+      if (perUserStale(epoch) || !state.lastHealth) return;
       state.lastHealth.schedule = rep && rep.schedule ? rep.schedule : null;
       renderHealth();
     }).catch(function () { /* stats already say unknown */ });
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 }
 el("health-refresh-btn").addEventListener("click", function () {
   busy(el("health-refresh-btn"), loadHealthPage());

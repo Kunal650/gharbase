@@ -991,7 +991,8 @@ def _encoded_gap_kind(gap: str):
     return None
 
 def _encoded_runs(text: str, chunk_re, min_total: int,
-                  irregular_min: int):
+                  irregular_min: int, max_run_chars=None,
+                  overflow=None):
     """Squashed maximal runs of grouped/wrapped encoded chunks.
 
     Two shapes (Audit11 M1): uniform chunk length (2..512, final
@@ -1002,72 +1003,102 @@ def _encoded_runs(text: str, chunk_re, min_total: int,
     newlines only, the editor/mailer re-wrap shape. Linear in the
     text length: one tokenisation pass, each chunk joined once
     (Audit11 M2: the old all-sub-sequences candidate generation
-    was quadratic-ish on repeated equal chunks)."""
+    was quadratic-ish on repeated equal chunks).
+
+    Audit25 platform L8: streaming (no whole-text chunk list)
+    and an optional per-run cap -- a run past max_run_chars
+    yields its first max_run_chars, flags overflow, and stops
+    tokenising, so one crafted grouped file cannot stall the
+    publish gate for minutes. The caller fails closed on
+    overflow (budget finding), never scans clean by skipping.
+    """
     # Fuzz round 22: non-text crashed finditer/len raw.
     if not isinstance(text, str):
         return
-    chunks = [(m.start(), m.end(), m.group(0))
-              for m in chunk_re.finditer(text)]
-    if not chunks:
-        return
-    start = 0
-    uniform_len = len(chunks[0][2])
+    run: list[str] = []
+    uniform_len = 0
     uniform_strict = True
-    irregular_ok = uniform_len >= irregular_min
-    # Task 427 perf: running total of chunk lengths in the open
-    # run, so a run shorter than min_total (most prose runs) is
-    # dropped without joining its chunks first. Same runs yielded.
-    run_total = uniform_len
+    irregular_ok = False
+    run_total = 0
+    prev_end = 0
 
-    def squashed(first: int, last: int, total: int):
-        if last < first or total < min_total:
-            return None
-        return "".join(c[2] for c in chunks[first:last + 1])
+    def take_run():
+        if run_total >= min_total:
+            return "".join(run)
+        return None
 
-    for i in range(1, len(chunks)):
-        gap = text[chunks[i - 1][1]:chunks[i][0]]
-        # Task 427 perf: inline the common gap shapes; the helper
-        # remains the reference for newline/QP/padded forms.
-        if gap in (" ", "\t", "  ", "   ", "    "):
-            kind = "ws"
-        elif len(gap) == 1 and gap in "-.,|:;_":
-            kind = gap
-        else:
-            kind = _encoded_gap_kind(gap)
-        length = len(chunks[i][2])
-        can_uniform = uniform_strict and 2 <= uniform_len <= 512 \
-            and length <= uniform_len
-        can_irregular = irregular_ok and kind in ("newline", "qp") \
-            and irregular_min <= length <= 512
-        if kind is None or not (can_uniform or can_irregular):
-            run = squashed(start, i - 1, run_total)
-            if run is not None:
-                yield run
-            start = i
+    for match in chunk_re.finditer(text):
+        chunk = match.group(0)
+        length = len(chunk)
+        if not run:
+            run = [chunk]
             uniform_len = length
             uniform_strict = True
             irregular_ok = length >= irregular_min
             run_total = length
-            continue
-        run_total += length
-        uniform_strict = uniform_strict and length == uniform_len
-        irregular_ok = irregular_ok and kind in ("newline", "qp") \
-            and length >= irregular_min
-        if length < uniform_len and not irregular_ok:
-            # Shorter final chunk of a uniform block: close here.
-            run = squashed(start, i, run_total)
-            if run is not None:
-                yield run
-            start = i + 1
-            if start < len(chunks):
-                uniform_len = len(chunks[start][2])
+            prev_end = match.end()
+        else:
+            gap = text[prev_end:match.start()]
+            # Task 427 perf: inline the common gap shapes; the
+            # helper remains the reference for newline/QP/
+            # padded forms. Audit25 L8 fast reject: a valid
+            # gap never starts alphanumeric and never exceeds
+            # the newline shape's 34 chars.
+            if gap in (" ", "\t", "  ", "   ", "    "):
+                kind = "ws"
+            elif len(gap) == 1 and gap in "-.,|:;_":
+                kind = gap
+            elif not gap or len(gap) > 34 or gap[0].isalnum():
+                kind = None
+            else:
+                kind = _encoded_gap_kind(gap)
+            can_uniform = uniform_strict \
+                and 2 <= uniform_len <= 512 \
+                and length <= uniform_len
+            can_irregular = irregular_ok \
+                and kind in ("newline", "qp") \
+                and irregular_min <= length <= 512
+            if kind is None or not (can_uniform or can_irregular):
+                done = take_run()
+                if done is not None:
+                    yield done
+                run = [chunk]
+                uniform_len = length
                 uniform_strict = True
-                irregular_ok = uniform_len >= irregular_min
-                run_total = uniform_len
-    if start < len(chunks):
-        run = squashed(start, len(chunks) - 1, run_total)
-        if run is not None:
-            yield run
+                irregular_ok = length >= irregular_min
+                run_total = length
+                prev_end = match.end()
+            else:
+                run.append(chunk)
+                run_total += length
+                uniform_strict = uniform_strict \
+                    and length == uniform_len
+                irregular_ok = irregular_ok \
+                    and kind in ("newline", "qp") \
+                    and length >= irregular_min
+                prev_end = match.end()
+                if length < uniform_len and not irregular_ok:
+                    # Shorter final chunk of a uniform block.
+                    if max_run_chars is not None \
+                            and run_total > max_run_chars:
+                        if overflow is not None:
+                            overflow.append(True)
+                        yield "".join(run)[:max_run_chars]
+                        return
+                    done = take_run()
+                    if done is not None:
+                        yield done
+                    run = []
+                    run_total = 0
+                    continue
+        if max_run_chars is not None and run_total > max_run_chars:
+            if overflow is not None:
+                overflow.append(True)
+            yield "".join(run)[:max_run_chars]
+            return
+    done = take_run()
+    if done is not None:
+        yield done
 
 def _wrapped_base64_candidates(text: str):
     """Squashed wrapped/grouped base64 runs (Audit10 M3 shape,
@@ -1079,7 +1110,16 @@ def _wrapped_base64_candidates(text: str):
     yield from _encoded_runs(text, _B64_CHUNK_RE, 24, 4)
 
 
-def _encoded_plain_segments(text: str):
+# Audit25 platform L8: per-scan encoded-pass budget, in
+# squashed/token chars across contiguous + grouped passes.
+# Past it the scanner reports an encoded-scan-budget finding
+# (fail closed: split the file) instead of spending minutes
+# decoding one crafted/legit grouped-encoded bulk file.
+_ENCODED_BUDGET_CHARS = 262144
+
+
+def _encoded_plain_segments(text: str, budget_chars=None,
+                            overflow=None):
     """Printable decoded segments from grouped/wrapped encodings.
 
     Yields (kind, plain) with kind "base64", "base32" or "hex".
@@ -1101,6 +1141,16 @@ def _encoded_plain_segments(text: str):
         return
     seen: set[str] = set()
     seen_squashed: set[str] = set()
+    # Merge v88: budget charges each distinct squashed run
+    # once, however many encoding specs re-find it (the
+    # contiguous pass already dedupes identical tokens).
+    # Charging per spec triple-counted one 100k run
+    # (base64+base32hex+hex) past the 262144 budget, so a
+    # 125 KB clean repeated-chunk text tripped the finding
+    # the budget reserves for >262K grouped bulk. Every
+    # spec still decodes the run; only accounting dedupes.
+    charged_squashed: set[str] = set()
+    spent = 0
     specs = (("base64", _B64_CHUNK_RE, 24, 4, 4),
              ("base32", _B32_CHUNK_RE, 32, 4, 8),  # Audit13 L1
              # Audit25 platform M2: base32hex of an assignment.
@@ -1119,12 +1169,45 @@ def _encoded_plain_segments(text: str):
         else:
             variants = (text,)
         for variant in variants:
+            run_overflow: list = []
+            remaining = None if budget_chars is None \
+                else budget_chars - spent
+            if remaining is not None and remaining <= 0:
+                if overflow is not None:
+                    overflow.append(True)
+                return
             for squashed in _encoded_runs(
-                    variant, chunk_re, min_total, irregular_min):
+                    variant, chunk_re, min_total, irregular_min,
+                    max_run_chars=remaining,
+                    overflow=run_overflow):
+                duplicate_charge = squashed in charged_squashed
+                if not duplicate_charge:
+                    charged_squashed.add(squashed)
+                    spent += len(squashed)
+                # Audit25 L8 cumulative budget: many medium
+                # runs spend it too, not only one giant run.
+                # Truncate the crossing run, flag overflow,
+                # decode what fits, then stop (return below).
+                if not duplicate_charge \
+                        and budget_chars is not None \
+                        and spent > budget_chars:
+                    allowed = budget_chars \
+                        - (spent - len(squashed))
+                    squashed = squashed[:max(0, allowed)]
+                    if not run_overflow:
+                        run_overflow.append(True)
+                    if len(squashed) < min_total:
+                        if overflow is not None:
+                            overflow.append(True)
+                        return
                 # Audit24 platform M2: identical squashed runs
                 # decode to identical segments (deduped below
                 # anyway); skip the repeat decode work.
                 if (kind, squashed) in seen_squashed:
+                    if run_overflow:
+                        if overflow is not None:
+                            overflow.append(True)
+                        return
                     continue
                 seen_squashed.add((kind, squashed))
                 # Task 427 perf: same prose gates via C-level
@@ -1134,6 +1217,10 @@ def _encoded_plain_segments(text: str):
                 if kind == "base64":
                     if squashed.isalpha() and (squashed.islower()
                                                or squashed.isupper()):
+                        if run_overflow:
+                            if overflow is not None:
+                                overflow.append(True)
+                            return
                         continue  # plain single-case prose words
                 elif kind == "base32":
                     # Audit13 L1 prose gate, mirror of scanner:
@@ -1142,8 +1229,16 @@ def _encoded_plain_segments(text: str):
                     if squashed.isalpha() and not (
                             len(squashed) >= 40
                             and squashed.isupper()):
+                        if run_overflow:
+                            if overflow is not None:
+                                overflow.append(True)
+                            return
                         continue
                 elif squashed.isalpha() or squashed.isdigit():
+                    if run_overflow:
+                        if overflow is not None:
+                            overflow.append(True)
+                        return
                     continue
                 for offset in range(offsets):
                     token = squashed[offset:]
@@ -1183,6 +1278,17 @@ def _encoded_plain_segments(text: str):
                                 continue
                             seen.add(window)
                             yield kind, window
+                if run_overflow or (budget_chars is not None
+                                    and spent >= budget_chars):
+                    if overflow is not None and run_overflow:
+                        overflow.append(True)
+                    elif overflow is not None \
+                            and spent > budget_chars:
+                        overflow.append(True)
+                    if run_overflow:
+                        return
+            if run_overflow:
+                return
 
 # Audit12 platform L1: comment syntaxes stripped for the joined
 # re-scan. Block comments strip wherever they appear (a space-flanked
@@ -1547,7 +1653,18 @@ def scan_text(text: str, source: str = "<text>", *,
         return (pattern, hashlib.sha256(value.encode()).hexdigest())
     exempted_matches: set[tuple[str, str]] = set()
     seen_exact: set[tuple[str, str]] = set()
+    # Audit25 platform L8: identical CLEAN lines are judged
+    # once -- a repeated grouped-encoded line otherwise pays
+    # every pattern per copy. Only lines that produced no
+    # finding and no seen/exempted side effect are cached,
+    # so findings, counts and cross-line suppression are
+    # byte-identical; the cache is capped.
+    _clean_lines: set[str] = set()
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        if raw_line in _clean_lines:
+            continue
+        _before = (len(findings), len(seen_exact),
+                   len(exempted_matches))
         line = _normalize(raw_line)
         exemption = _exemption_for_line(line) if allow_exemptions else None
 
@@ -1612,6 +1729,11 @@ def scan_text(text: str, source: str = "<text>", *,
         for f, end in _high_entropy_findings(line, source, line_no):
             if not exempt("high-entropy-token", end):
                 findings.append(f)
+        if _before == (len(findings), len(seen_exact),
+                       len(exempted_matches)) \
+                and len(raw_line) <= 16384 \
+                and len(_clean_lines) < 8192:
+            _clean_lines.add(raw_line)
     # A key split across lines (audit2 M13) evades every per-line
     # pattern. Re-scan the newline-joined normalized text for key
     # shapes only, and report shapes not already found on one line.
@@ -1757,9 +1879,29 @@ def scan_text(text: str, source: str = "<text>", *,
             for decoded in _second_level_plains(plain):
                 _report_encoded(kind + "-base64", decoded, 1)
 
+    # Audit25 platform L8: one encoded-pass budget across
+    # contiguous + grouped decoding, identical tokens deduped.
+    # Overflow fails closed with a budget finding below --
+    # never a clean scan by skipping the bulk.
+    _budget = {"remaining": _ENCODED_BUDGET_CHARS,
+               "overflow": False}
+    _seen_tokens: set[str] = set()
+
+    def _spend_token(token: str, quantum: int) -> str:
+        if token in _seen_tokens:
+            return ""
+        _seen_tokens.add(token)
+        if len(token) > _budget["remaining"]:
+            _budget["overflow"] = True
+            allowed = max(0, _budget["remaining"])
+            allowed -= allowed % quantum
+            token = token[:allowed]
+        _budget["remaining"] -= len(token)
+        return token
+
     for m in re.finditer(r"[A-Za-z0-9+/]{24,}={0,2}", normalized):
-        token = m.group(0)
-        if len(token) % 4 == 1:
+        token = _spend_token(m.group(0), 4)
+        if len(token) < 24 or len(token) % 4 == 1:
             continue
         try:
             plain = base64.b64decode(
@@ -1773,8 +1915,8 @@ def scan_text(text: str, source: str = "<text>", *,
     for m in re.finditer(
             r"(?<![0-9A-Za-z])[0-9a-fA-F]{48,}(?![0-9A-Za-z])",
             normalized):
-        token = m.group(0)
-        if len(token) % 2:
+        token = _spend_token(m.group(0), 2)
+        if len(token) < 48 or len(token) % 2:
             continue
         try:
             plain = bytes.fromhex(token).decode("ascii")
@@ -1782,8 +1924,17 @@ def scan_text(text: str, source: str = "<text>", *,
             continue
         if _printable_text(plain):
             _report_encoded("hex", plain)
-    for kind, plain in _encoded_plain_segments(normalized):
+    _overflow: list = []
+    for kind, plain in _encoded_plain_segments(
+            normalized,
+            budget_chars=max(0, _budget["remaining"]),
+            overflow=_overflow):
         _report_encoded(kind, plain)
+    if _budget["overflow"] or _overflow:
+        findings.append(Finding(
+            "encoded-scan-budget", source, 1,
+            "encoded pass budget exceeded; split the file "
+            "or remove grouped-encoded bulk"))
     return findings
 
 
