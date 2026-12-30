@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 366 / 10,000 (3.66%)
+Tasks passed: 368 / 10,000 (3.68%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-30 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 524, Wave 80, including 24 padding-audit
+entries through Task 536, Wave 83, including 24 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -276,13 +276,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(366/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
+(368/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v78 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v79 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -367,10 +367,15 @@ tree (Task 515); the 16 Lows are fixed in this tree
 (Task 519); Audit21 is fully fixed in canonical. Audit22 (Wave 80
 Task 523: 0 Critical / 0 High / 7 Medium / 11 Low,
 `docs/audits/AUDIT22.md`) Mediums are fixed in this
-tree (Task 527); the 11 Lows remain open. Hindi first-run onboarding (Task 512), the
-phone-first mobile dashboard (Task 516), and the Hindi
-export/import wizard (Task 524), and the reports
-dashboard (Task 528) are in this tree. Padding Audit 4 (Task 401)
+tree (Task 527); the 11 Lows are fixed in this tree
+(Task 531); Audit22 is fully fixed in canonical. Audit23 (Wave 83
+Task 535: 0 Critical / 0 High / 9 Medium / 10 Low,
+`docs/audits/AUDIT23.md`) findings are open here (Mediums fix
+Wave 84 Task 539). Hindi first-run onboarding (Task 512), the
+phone-first mobile dashboard (Task 516), the Hindi
+export/import wizard (Task 524), the reports
+dashboard (Task 528), and Hindi search-everywhere
+(Task 536) are in this tree. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Padding Audit 5 (Task 500) found audit+fuzz was 94% of counted
 progress and de-counted Tasks 404 and 408 (Rejected 24); new caps
@@ -436,7 +441,7 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Twenty-two internal security audits have happened (Wave 3 Task 24,
+- Twenty-three internal security audits have happened (Wave 3 Task 24,
   Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
@@ -483,7 +488,9 @@ pushed repo).
   16 Low, Mediums fixed Task 515, Lows fixed Task 519, see `docs/audits/AUDIT21.md`;
   and Wave 80 Task 523 Audit22: 0 Critical / 0 High / 7 Medium /
   11 Low, Mediums fixed Task 527, Lows fixed Task 531, see
-  `docs/audits/AUDIT22.md`). None is
+  `docs/audits/AUDIT22.md`; and Wave 83 Task 535 Audit23:
+  0 Critical / 0 High / 9 Medium / 10 Low, findings open, see
+  `docs/audits/AUDIT23.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

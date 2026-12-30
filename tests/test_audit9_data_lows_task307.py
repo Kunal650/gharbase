@@ -332,10 +332,15 @@ class L3InnerContentValidation(StorageBase):
                 text = b"line\n" * 800  # 4000 bytes
                 self.assert_zip_refused(
                     {f"f{i}.log": text for i in range(5)}, jail)
-                # Images charge only the 512-byte magic head.
+                # Audit22 Data M1 (Task 527) superseded the old
+                # 512-byte magic-head charge: inner images now
+                # charge their full size against the scanned cap,
+                # like PDF/text above. 4 fit, 5 do not.
                 big_png = PNG + b"\x00" * 4000
                 self.assert_zip_accepted(
-                    {f"f{i}.png": big_png for i in range(10)}, jail)
+                    {f"f{i}.png": big_png for i in range(4)}, jail)
+                self.assert_zip_refused(
+                    {f"f{i}.png": big_png for i in range(5)}, jail)
                 # Inner text-shaped entry over the direct cap.
                 self.assert_zip_refused(
                     {"README": b"x\n" * 3000}, jail)

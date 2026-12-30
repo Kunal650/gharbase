@@ -550,9 +550,21 @@ def _redact_named_assignment(match: re.Match) -> str:
     # Scrub the value with the same generic patterns; it is
     # strictly shorter than the match, so this terminates.
     value = match.group("value")
+    scrubbed = value
     for pattern, replacement in _GENERIC_ASSIGNMENT_PATTERNS:
-        value = pattern.sub(replacement, value)
-    return match.group("pre") + value + match.group("post")
+        scrubbed = pattern.sub(replacement, scrubbed)
+    # Merge v80 regression (clean-clone v78, fuzz audit_redact):
+    # the outer value stops at "]", so an already-redacted
+    # nested value arrives here as a truncated "[REDACTED"
+    # (its closing bracket sits just past this match and stays
+    # in the output). The inner scrub re-completes the marker
+    # to "[REDACTED]", which would duplicate the bracket on
+    # every pass -- redact was not idempotent. Drop the
+    # re-added bracket; the original one follows the match.
+    if value.endswith("[REDACTED") \
+            and scrubbed.endswith(REDACTED):
+        scrubbed = scrubbed[:-1]
+    return match.group("pre") + scrubbed + match.group("post")
 
 
 
@@ -1328,7 +1340,16 @@ def redact(value: Any, _depth: int = 0, _key_hint: str = "") -> Any:
             else:
                 raw_key = f"<{type(key).__name__}>"
             key_str = _redact_string(raw_key)
-            if _is_sensitive_key(raw_key):
+            # Merge v80 regression (fuzz seed 537): scrubbing a
+            # key can CREATE a sensitive name -- a card/UPI/phone
+            # shape in the key becomes "[CARD]"/"[UPI]"/"[PHONE]",
+            # which _is_sensitive_key then matches on a second
+            # pass, so redact was not idempotent (value kept
+            # first pass, whole-redacted second). Judge
+            # sensitivity on the scrubbed key too, so the first
+            # pass already reaches the fixed point.
+            if _is_sensitive_key(raw_key) \
+                    or _is_sensitive_key(key_str):
                 out[key_str] = REDACTED
             else:
                 out[key_str] = redact(item, _depth + 1, raw_key)

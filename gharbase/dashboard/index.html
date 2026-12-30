@@ -36,6 +36,7 @@
   <a href="#/files" data-nav="files" data-i18n="nav_files">फ़ाइलें</a>
   <a href="#/backup" data-nav="backup" data-i18n="nav_backup">Backup</a>
   <a href="#/data" data-nav="data" data-i18n="nav_data">डेटा लाओ/ले जाओ</a>
+  <a href="#/search" data-nav="search" data-i18n="nav_search">सब खोजो</a>
   <a href="#/keys" data-nav="keys" data-i18n="nav_keys" hidden>API Keys</a>
   <a href="#/jobs" data-nav="jobs" data-i18n="nav_jobs" hidden>काम (Jobs)</a>
   <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
@@ -918,6 +919,25 @@
   <footer>
     <p data-i18n="footer">GharBase open source है (MIT). तुम्हारा डेटा तुम्हारे laptop पर रहता है — कोई lock-in नहीं, कोई telemetry नहीं।</p>
   </footer>
+  <section id="view-search" class="view" aria-labelledby="search-title" hidden>
+    <h2 id="search-title" tabindex="-1" data-i18n="gsearch_title">सब खोजो — हर table में एक साथ</h2>
+    <p class="note" data-i18n="gsearch_note">एक शब्द लिखो, तुम्हें दिखने वाली हर table में खोजेंगे। हिंदी समझकर खोज होती है — kitab लिखो तो किताब/पुस्तक भी मिलेगा। जो table तुम्हें नहीं दिखती, उसमें खोज भी नहीं होगी।</p>
+    <p class="note" id="gsearch-login-note" hidden>
+      <span data-i18n="gsearch_need_login">इसके लिए पहले login चाहिए।</span>
+      <a href="#/login" data-i18n="start_go_login">Login करो</a>
+    </p>
+    <form class="card form" id="gsearch-form">
+      <label for="gsearch-q" data-i18n="gsearch_label">क्या खोजना है?</label>
+      <input id="gsearch-q" name="gsearch_q" type="search" autocomplete="off" data-i18n-placeholder="gsearch_placeholder" placeholder="जैसे: राम, kitab, उधार">
+      <div class="row-actions">
+        <button type="submit" id="gsearch-btn" class="btn primary" data-i18n="search_btn">खोजो</button>
+        <button type="button" id="gsearch-clear" class="btn ghost" data-i18n="ledger_search_clear" hidden>खोज साफ़ करो</button>
+      </div>
+    </form>
+    <p class="note" id="gsearch-summary" aria-live="polite"></p>
+    <div id="gsearch-results"></div>
+  </section>
+
 </main>
 <script src="/static/app.js"></script>
 </body>

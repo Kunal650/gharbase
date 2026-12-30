@@ -389,3 +389,12 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
   .report-bar { border: 1px solid CanvasText; }
   .report-bar-fill { background: CanvasText; }
 }
+
+/* Task 536: search everywhere. Grouped result cards; text carries
+   meaning, summary is aria-live. */
+#gsearch-q { width: 100%; }
+.gsearch-group { margin-top: .8rem; }
+.gsearch-group .file-list { margin: .4rem 0; }
+@media (forced-colors: active) {
+  .gsearch-group { border: 1px solid CanvasText; }
+}

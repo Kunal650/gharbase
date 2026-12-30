@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **366 / 10,000 tasks passed (3.66%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **368 / 10,000 tasks passed (3.68%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-30 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -398,6 +398,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 528 | Product engineer | User milestone\: reports dashboard | wave81/task528-reports/ | PASS | 2026-12-30 |
 | 531 | Security engineer | Audit22 Lows fix | wave82/task531-lows/ | PASS | 2026-12-30 |
 | 532 | QA engineer | Fuzzing round 37 | wave82/task532-fuzz37/ | PASS | 2026-12-30 |
+| 535 | Security engineer | Security audit 23 | wave83/task535-audit23/ | PASS | 2026-12-30 |
+| 536 | Product engineer | User milestone\: search everywhere | wave83/task536-search/ | PASS | 2026-12-30 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2182,8 +2184,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000767` 2026-12-30 · attempt 1 · ASSIGNED
 - `L-000768` 2026-12-30 · attempt 1 · PASS
 
+### Task 535 — standing state: PASS
+
+- `L-000769` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000770` 2026-12-30 · attempt 1 · PASS
+
+### Task 536 — standing state: PASS
+
+- `L-000771` 2026-12-30 · attempt 1 · ASSIGNED
+- `L-000772` 2026-12-30 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (768 entries, head `de5dd13e7460`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (772 entries, head `776431ad7786`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

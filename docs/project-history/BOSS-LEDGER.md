@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **368 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **370 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -551,7 +551,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 534 | QA engineer | Clean-clone v79 (UNCOUNTED) | wave83/task534-clean-clone/ | DONE-UNCOUNTED (v78, 3 deterministic FAIL) | 2026-12-30 |
 | 535 | Security engineer | Security audit 23 | wave83/task535-audit23/ | PASS (Audit23 0C/0H/9M/10L) | 2026-12-30 |
 | 536 | Product engineer | User milestone: search everywhere | wave83/task536-search/ | PASS (search everywhere) | 2026-12-30 |
-| 537 | Merge engineer | Merge v80 (UNCOUNTED) | wave84/task537-merge-v80/ | RUNNING | 2026-12-30 |
-| 538 | QA engineer | Clean-clone v80 (UNCOUNTED) | wave84/task538-clean-clone/ | RUNNING | 2026-12-30 |
-| 539 | Security engineer | Audit23 Mediums fix | wave84/task539-fix/ | RUNNING | 2026-12-30 |
-| 540 | Product engineer | User milestone: activity feed | wave84/task540-activity/ | RUNNING | 2026-12-30 |
+| 537 | Merge engineer | Merge v80 (UNCOUNTED) | wave84/task537-merge-v80/ | DONE-UNCOUNTED (canonical v80 board 368, 3 fixes) | 2026-12-30 |
+| 538 | QA engineer | Clean-clone v80 (UNCOUNTED) | wave84/task538-clean-clone/ | DONE-UNCOUNTED (v79, 3 FAIL confirmed) | 2026-12-30 |
+| 539 | Security engineer | Audit23 Mediums fix | wave84/task539-fix/ | PASS (Audit23 Mediums 9/9 + 3 failures fixed) | 2026-12-30 |
+| 540 | Product engineer | User milestone: activity feed | wave84/task540-activity/ | PASS (activity feed) | 2026-12-30 |
+| 541 | Merge engineer | Merge v81 (UNCOUNTED) | wave85/task541-merge-v81/ | RUNNING | 2026-12-30 |
+| 542 | QA engineer | Clean-clone v81 (UNCOUNTED) | wave85/task542-clean-clone/ | RUNNING | 2026-12-30 |
+| 543 | Security engineer | Audit23 Lows fix | wave85/task543-lows/ | RUNNING | 2026-12-30 |
+| 544 | QA engineer | Fuzzing round 38 (reachable only) | wave85/task544-fuzz38/ | RUNNING | 2026-12-30 |

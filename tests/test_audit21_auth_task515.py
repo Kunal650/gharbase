@@ -169,20 +169,35 @@ class TestM2RecoveryDuringLockout(M2Base):
         self.assertTrue(new_token)
         self.assertFalse(self.auth.mfa_status(self.user["id"])["enabled"])
 
-    def test_in_session_password_change_clears_lock(self):
-        self.lock_gate()
+    def test_in_session_password_change_does_not_clear_lock(self):
+        # Audit22 Auth M1 (Task 527) superseded the Task 515
+        # behaviour this test used to pin: a password change --
+        # even in-session -- must NOT clear the MFA attempt
+        # lock, or password + stolen session could guess TOTP
+        # in batches, clearing the lock each cycle. Only a
+        # correct MFA/recovery code or lock expiry clears it.
+        locked_until = self.lock_gate()
         new_token = self.auth.change_password(
             self.user["id"], PW, PW2,
             keep_session_token=self.session, ip="192.0.2.1")
         self.assertTrue(new_token)
         row = self.gate_row()
+        self.assertEqual(row["attempts_locked_until"], locked_until)
+        self.assertGreater(row["attempts"], 0)
+        # Correct TOTP is still refused while the lock stands...
+        ch = self.challenge(password=PW2, ip="192.0.2.1")
+        with self.assertRaises(InvalidMfaCode) as ctx:
+            self.auth.complete_mfa_login(ch, self.code(),
+                                         ip="192.0.2.1")
+        self.assertTrue(getattr(ctx.exception, "mfa_locked", False))
+        # ...but recovery during lockout still gets the owner in
+        # and clears the lock.
+        result = self.auth.complete_mfa_login(
+            ch, self.recovery[3], ip="192.0.2.1")
+        self.assertEqual(result["mfa_method"], "recovery")
+        row = self.gate_row()
         self.assertEqual((row["attempts"],
                           row["attempts_locked_until"]), (0, 0))
-        # Correct TOTP works at once under the new password.
-        ch = self.challenge(password=PW2, ip="192.0.2.1")
-        result = self.auth.complete_mfa_login(
-            ch, self.code(), ip="192.0.2.1")
-        self.assertEqual(result["mfa_method"], "totp")
 
     def test_password_only_change_does_not_clear_lock(self):
         locked_until = self.lock_gate()

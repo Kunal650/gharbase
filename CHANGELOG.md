@@ -22,6 +22,29 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 83 — Search everywhere milestone (Task 536, 2026-12-30)
+
+Dashboard-only user milestone (non-audit/non-fuzz per Padding
+Audit 5); zero backend changes.
+
+### Added
+
+- Hindi "सब खोजो" (`#/search`): one query searches every table
+  the signed-in user can see, Hindi-aware (`search_hi`, so kitab
+  finds पुस्तक), grouped result cards with table links, honest
+  summary, aria-live. Permission-safe by construction: the table
+  list is server-filtered, hidden columns are never searched or
+  shown. Bounded: first 20 tables, first 4 text columns each,
+  5 rows per column, deduped; caps stated in the summary.
+
+## Wave 83 — Security audit 23 (Task 535, 2026-12-30)
+
+### Security
+- Audit23 recorded (`docs/audits/AUDIT23.md`): 0 Critical /
+  0 High / 9 Medium / 10 Low on canonical v78. Findings are
+  **open** here (Mediums fix Wave 84 Task 539); Audit22 is
+  fully fixed canonical. No code changed by the audit itself.
+
 ## Wave 82 — Fuzzing round 37 (Task 532, 2026-12-30)
 
 ### Security
