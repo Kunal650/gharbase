@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **370 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **372 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -555,7 +555,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 538 | QA engineer | Clean-clone v80 (UNCOUNTED) | wave84/task538-clean-clone/ | DONE-UNCOUNTED (v79, 3 FAIL confirmed) | 2026-12-30 |
 | 539 | Security engineer | Audit23 Mediums fix | wave84/task539-fix/ | PASS (Audit23 Mediums 9/9 + 3 failures fixed) | 2026-12-30 |
 | 540 | Product engineer | User milestone: activity feed | wave84/task540-activity/ | PASS (activity feed) | 2026-12-30 |
-| 541 | Merge engineer | Merge v81 (UNCOUNTED) | wave85/task541-merge-v81/ | RUNNING | 2026-12-30 |
-| 542 | QA engineer | Clean-clone v81 (UNCOUNTED) | wave85/task542-clean-clone/ | RUNNING | 2026-12-30 |
-| 543 | Security engineer | Audit23 Lows fix | wave85/task543-lows/ | RUNNING | 2026-12-30 |
-| 544 | QA engineer | Fuzzing round 38 (reachable only) | wave85/task544-fuzz38/ | RUNNING | 2026-12-30 |
+| 541 | Merge engineer | Merge v81 (UNCOUNTED) | wave85/task541-merge-v81/ | DONE-UNCOUNTED (canonical v81 board 370) | 2026-12-30 |
+| 542 | QA engineer | Clean-clone v81 (UNCOUNTED) | wave85/task542-clean-clone/ | DONE-UNCOUNTED (v80, flake isolated green) | 2026-12-30 |
+| 543 | Security engineer | Audit23 Lows fix | wave85/task543-lows/ | PASS (Audit23 Lows 10/10) | 2026-12-30 |
+| 544 | QA engineer | Fuzzing round 38 (reachable only) | wave85/task544-fuzz38/ | PASS (fuzz38 reachable, 2 fixed) | 2026-12-30 |
+| 545 | Merge engineer | Merge v82 (UNCOUNTED) | wave86/task545-merge-v82/ | RUNNING | 2026-12-30 |
+| 546 | QA engineer | Clean-clone v82 (UNCOUNTED) | wave86/task546-clean-clone/ | RUNNING | 2026-12-30 |
+| 547 | Security engineer | Security audit 24 | wave86/task547-audit24/ | RUNNING | 2026-12-30 |
+| 548 | Product engineer | User milestone: health page | wave86/task548-health/ | RUNNING | 2026-12-30 |

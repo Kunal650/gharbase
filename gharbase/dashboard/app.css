@@ -398,3 +398,10 @@ summary { padding: .6rem 0; cursor: pointer; min-height: 2.75rem; }
 @media (forced-colors: active) {
   .gsearch-group { border: 1px solid CanvasText; }
 }
+/* Task 540: recent activity feed */
+.activity-item { padding: 0.45rem 0; border-bottom: 1px solid var(--border, #ccc); }
+.activity-ok { color: var(--ok, #137333); }
+.activity-fail { color: var(--danger, #b3261e); font-weight: 600; }
+@media (forced-colors: active) {
+  .activity-ok, .activity-fail { color: CanvasText; }
+}

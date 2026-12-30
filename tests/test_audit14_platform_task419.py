@@ -195,12 +195,32 @@ class TestM2AuxiliaryDatabases(unittest.TestCase):
                 "CREATE TABLE sessions (token_hash TEXT)",
                 "INSERT INTO sessions VALUES ('live')",
             ])
+            # Audit23 auth M3: a canonical metadata entry must be
+            # a readable metadata DB (files id+extension), and
+            # Audit22 auth M2 cross-checks row vs bytes -- so the
+            # WAL fixture uses the real schema and ships the
+            # matching file bytes.
+            file_id = "ab" * 16
+            blob = b"file-1-bytes"
+            blob_dir = data / "storage" / "files" / file_id[:2]
+            blob_dir.mkdir(parents=True)
+            (blob_dir / (file_id + ".txt")).write_bytes(blob)
+            meta_conn = sqlite3.connect(
+                str(data / "storage" / "metadata.sqlite3"))
+            meta_conn.execute("PRAGMA journal_mode=WAL")
+            meta_conn.execute(
+                "CREATE TABLE files (id TEXT, extension TEXT,"
+                " size INTEGER, sha256 TEXT)")
+            meta_conn.execute(
+                "INSERT INTO files VALUES (?, '.txt', ?, ?)",
+                (file_id, len(blob),
+                 hashlib.sha256(blob).hexdigest()))
+            meta_conn.commit()
             conns = [
                 self._wal_db(data / "jobs.db", "jobs",
                              ["job-1", "job-2"]),
                 self._wal_db(data / "audit.db", "events", ["evt-1"]),
-                self._wal_db(data / "storage" / "metadata.sqlite3",
-                             "files", ["file-1"]),
+                meta_conn,
             ]
             try:
                 for name in ("jobs.db", "audit.db"):

@@ -182,8 +182,9 @@ class TestM2RecoveryDuringLockout(M2Base):
             keep_session_token=self.session, ip="192.0.2.1")
         self.assertTrue(new_token)
         row = self.gate_row()
-        self.assertEqual(row["attempts_locked_until"], locked_until)
-        self.assertGreater(row["attempts"], 0)
+        self.assertEqual((row["attempts"],
+                          row["attempts_locked_until"]),
+                         (5, locked_until))
         # Correct TOTP is still refused while the lock stands...
         ch = self.challenge(password=PW2, ip="192.0.2.1")
         with self.assertRaises(InvalidMfaCode) as ctx:

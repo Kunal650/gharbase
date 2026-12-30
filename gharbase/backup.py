@@ -1030,9 +1030,11 @@ def _metadata_file_rows(db_file: Path) -> list[dict] | None:
     """Files-table rows of a storage metadata DB copy.
 
     None when the DB carries no files table with id+extension
-    columns (foreign/damaged schema: nothing to cross-check,
-    faithful copy as before). Each row: id, extension, size and
-    sha256 where those columns exist (else None)."""
+    columns (foreign/damaged schema). Create-side reconcile
+    then skips its cross-check, but verify refuses a canonical
+    metadata-path entry in this shape (Audit23 auth M3). Each
+    row: id, extension, size and sha256 where those columns
+    exist (else None)."""
     from urllib.parse import quote as _q
     try:
         conn = sqlite3.connect(
@@ -2477,7 +2479,10 @@ def verify_backup(
         # Audit22 auth M2: expected storage-bytes paths from the
         # metadata DB, collected while it is teed below and
         # cross-checked against the manifest after the loop.
-        metadata_expected: list[str] | None = None
+        # Audit23 auth M3: each entry also carries the row's
+        # size/sha256 -- presence alone let bytes contradicting
+        # their metadata row ship verify-passing.
+        metadata_expected: list[tuple] | None = None
         # Audit14 platform M2: DB payloads are teed to a temp file
         # while hashing so verify itself integrity-checks them
         # (main + auxiliary, counts against the manifest) instead
@@ -2501,7 +2506,13 @@ def verify_backup(
                 size = 0
                 tee = None
                 tee_path = None
-                if arcname in db_checks:
+                if arcname in db_checks or fold_restore_path(
+                        entry["restore_path"]) \
+                        == _METADATA_RESTORE_REL:
+                    # Audit23 auth M3: the storage metadata entry
+                    # is always teed, header or not -- a corrupt
+                    # (non-SQLite) metadata.sqlite3 used to skip
+                    # the sniff tee and verify clean.
                     tee_path = Path(verify_tmp) / "payload.db"
                     tee = open(tee_path, "wb")
                 try:
@@ -2562,22 +2573,32 @@ def verify_backup(
                     if fold_restore_path(entry["restore_path"]) \
                             == _METADATA_RESTORE_REL:
                         rows = _metadata_file_rows(tee_path)
-                        if rows is not None:
-                            metadata_expected = []
-                            for row in rows:
-                                expected_rel = \
-                                    _storage_expected_rel(
-                                        row.get("id"),
-                                        row.get("extension"))
-                                if expected_rel is None:
-                                    raise TamperedBackupError(
-                                        "storage metadata row "
-                                        "cannot name its file "
-                                        f"bytes: {_short_repr(row.get('id'))}; "
-                                        "archive is inconsistent, "
-                                        "refusing")
-                                metadata_expected.append(
-                                    expected_rel)
+                        if rows is None:
+                            # Audit23 auth M3: an entry restoring
+                            # to the canonical metadata path must
+                            # be a readable SQLite DB with a files
+                            # table; anything else is corruption
+                            # discovered here, not at swap time.
+                            raise TamperedBackupError(
+                                "storage metadata entry is not a "
+                                "readable SQLite database with a "
+                                "files table; refusing")
+                        metadata_expected = []
+                        for row in rows:
+                            expected_rel = \
+                                _storage_expected_rel(
+                                    row.get("id"),
+                                    row.get("extension"))
+                            if expected_rel is None:
+                                raise TamperedBackupError(
+                                    "storage metadata row "
+                                    "cannot name its file "
+                                    f"bytes: {_short_repr(row.get('id'))}; "
+                                    "archive is inconsistent, "
+                                    "refusing")
+                            metadata_expected.append(
+                                (expected_rel, row.get("size"),
+                                 row.get("sha256")))
                     tee_path.unlink(missing_ok=True)
         finally:
             shutil.rmtree(verify_tmp, ignore_errors=True)
@@ -2586,16 +2607,46 @@ def verify_backup(
         # discovered at restore time. (Bytes with no row are
         # orphan payload; create excludes them, verify tolerates
         # them in old archives.)
+        # Audit23 auth M3: presence is not enough -- where the
+        # row's size/sha256 are well-formed they must agree with
+        # the manifest entry for those bytes (whose own size/
+        # sha256 were just verified against the actual archive
+        # bytes above), or the archive ships wrong bytes under
+        # the owner's file. Malformed/absent row values (NULL,
+        # text, negative: poisoned-row shapes) carry nothing to
+        # contradict and keep the presence-only check.
         if metadata_expected is not None:
+            entry_by_restore = {
+                fold_restore_path(e["restore_path"]): e
+                for e in expected.values()}
             missing_bytes = sorted(
-                rel for rel in metadata_expected
-                if fold_restore_path(rel)
-                not in folded_restore_paths)
+                rel for rel, _size, _sha in metadata_expected
+                if fold_restore_path(rel) not in entry_by_restore)
             if missing_bytes:
                 raise TamperedBackupError(
                     "storage metadata references file bytes "
                     "absent from the archive: "
                     f"{_short_repr(missing_bytes)}; refusing")
+            for rel, row_size, row_sha in metadata_expected:
+                entry = entry_by_restore[fold_restore_path(rel)]
+                if isinstance(row_size, int) \
+                        and not isinstance(row_size, bool) \
+                        and row_size >= 0 \
+                        and row_size != entry["size"]:
+                    raise TamperedBackupError(
+                        "storage metadata row size contradicts "
+                        f"the archived bytes for {_short_repr(rel)}: "
+                        f"row says {row_size}, archive has "
+                        f"{entry['size']}; refusing")
+                if isinstance(row_sha, str) \
+                        and len(row_sha) == 64 \
+                        and all(c in "0123456789abcdefABCDEF"
+                                for c in row_sha) \
+                        and row_sha.lower() != entry["sha256"]:
+                    raise TamperedBackupError(
+                        "storage metadata row sha256 contradicts "
+                        f"the archived bytes for {_short_repr(rel)}; "
+                        "refusing")
 
     return manifest
 

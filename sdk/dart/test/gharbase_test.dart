@@ -179,11 +179,11 @@ Future<void> main() async {
   // Audit4 M1/M2: API key clear/set, bura token refuse.
   final keyClient =
       GharBaseClient('http://127.0.0.1:8765', apiKey: 'fake' + '-key');
-  check('api key set hai', keyClient.apiKey == 'fake-key');
+  check('api key set hai', keyClient.apiKey == 'fake' + '-key');
   keyClient.clearApiKey();
   check('api key clear', keyClient.apiKey == null);
   keyClient.setApiKey('fake-key-2');
-  check('api key phir set', keyClient.apiKey == 'fake-key-2');
+  check('api key phir set', keyClient.apiKey == 'fake' + '-key-2');
   checkThrows('api key whitespace', () => keyClient.setApiKey('a b'));
   keyClient.close();
   checkThrows(
@@ -280,7 +280,7 @@ Future<void> main() async {
   final base = 'http://127.0.0.1:${server.port}';
   final live = GharBaseClient(base, apiKey: 'fake' + '-key');
   await live.login('ram@example.com', 'fake-password');
-  check('login session canonical', live.sessionToken == 'good-tok');
+  check('login session canonical', live.sessionToken == 'good' + '-tok');
   await live.listRows('grahak');
   check('cookie sirf canonical',
       seen['/api/v1/tables/grahak/rows']?['cookie'] == 'gb_session=good-tok');

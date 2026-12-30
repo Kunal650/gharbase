@@ -336,6 +336,14 @@ _CREDENTIAL_FINAL_SEGMENTS = frozenset({
     # non-final, stays allowed like token_count).
     "keyfile", "keyfiles", "passcode", "passcodes",
     "keystore", "keystores", "keypair", "keypairs",
+    # Audit23 platform M1 (names) + L3 overlap: nonce /
+    # password_hint / vpa / aadhar / coordinates as the
+    # final segment hold the value itself (nonce_value
+    # strips its trailing "value" segment first).
+    # Metadata neighbours (nonce_count, vpa_count) stay
+    # allowed, like token_count before.
+    "nonce", "hint", "vpa", "aadhar", "coordinates",
+    "latlong",
 })
 _CREDENTIAL_PAIRS = frozenset({
     ("api", "key"), ("access", "key"), ("auth", "key"),
@@ -382,6 +390,21 @@ _CREDENTIAL_PAIRS = frozenset({
     ("key", "pem"),
     ("credential", "json"), ("credentials", "json"),
     ("pin", "number"),
+    # Audit23 platform M1 pairs (account_no, mobile_no,
+    # residential_address, nonce-adjacent PII names, ...).
+    ("account", "no"), ("acct", "number"), ("acct", "no"),
+    ("gst", "no"), ("mobile", "no"), ("mobile", "number"),
+    ("phone", "no"), ("phone", "number"),
+    ("contact", "number"), ("contact", "no"),
+    ("whatsapp", "number"), ("whatsapp", "no"),
+    ("email", "id"), ("mail", "id"),
+    ("residential", "address"), ("permanent", "address"),
+    ("current", "address"), ("home", "address"),
+    ("payment", "address"), ("serial", "number"),
+    ("serial", "no"), ("bank", "balance"),
+    ("account", "balance"), ("wallet", "balance"),
+    ("security", "q"), ("maiden", "name"),
+    ("pet", "name"), ("first", "school"), ("lat", "long"),
 })
 _CREDENTIAL_SUFFIXES = (
     "password", "passphrase", "passwd", "secret", "apikey",
@@ -409,6 +432,16 @@ _CREDENTIAL_SUFFIXES = (
     "secretpath", "privatekeypem", "keypem",
     "credentialjson", "credentialsjson",
     "serviceaccountjson", "pinnumber",
+    # Audit23 platform M1 separator-free spellings.
+    "virtualpaymentaddress", "accountno", "acctnumber",
+    "acctno", "aadhar", "gstno", "mobileno",
+    "mobilenumber", "phoneno", "phonenumber",
+    "contactnumber", "whatsappnumber", "emailid",
+    "mailid", "residentialaddress", "permanentaddress",
+    "currentaddress", "serialnumber", "noncevalue",
+    "bankbalance", "accountbalance", "walletbalance",
+    "securityq", "maidenname", "petname", "firstschool",
+    "passwordhint", "coordinates", "latlong",
 )
 _CREDENTIAL_TRAILING_SEGMENTS = frozenset({
     "value", "values", "text", "string", "data",
@@ -575,6 +608,21 @@ _RESULT_STRING_PATTERNS = (
     (re.compile(r"(?i)\b([a-z][a-z0-9+.\-]{0,31}://)"
                 r"([^\s/@:\"'<>]{0,128}):([^\s/\"'<>]{1,256})@"),
      r"\1\2:" + _RESULT_REDACTED + "@"),
+    # Audit23 platform M1: YAML block scalar / !!str tag
+    # under a credential name; the bounded scalar after
+    # the marker is the value (the assignment arm below
+    # ate only the marker, leaving the secret).
+    (re.compile(
+        r"(?i)\b((?:[a-z0-9]+[_\-]?)?(?:password|passwd|pwd|secret|token|"
+        r"api[_\-]?key|passphrase|mnemonic|vpa|"
+        r"account[_\-]?no|mobile[_\-]?no|aadhar|"
+        r"residential[_\-]?address|nonce[_\-]?value))"
+        r"(\s*[:\uff1a]\s*(?:[|>][+-]?\d?|!!str)\s+)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?:'[^']*'|\"[^\"]*\"|\S+"
+        r"(?:[ ](?![A-Za-z_][A-Za-z0-9_.\-]*[=:])\S+)"
+        r"{0,11})"),
+     r"\1\2" + _RESULT_REDACTED),
     # Credential assignments (Audit17/18 names included).
     # Audit21 platform L3: a quoted JSON/dict name puts a
     # closing quote between name and colon
@@ -585,7 +633,7 @@ _RESULT_STRING_PATTERNS = (
     # assignment names too. (Audit-log redaction's quoted
     # names are Audit21 M1, Task 515 -- not this scrubber.)
     (re.compile(
-        r"(?i)\b(password|passwd|pwd|pass[_\- ]?phrase|secret|"
+        r"(?i)\b((?:[a-z0-9]+[_\-]?)?(?:password|passwd|pwd|pass[_\- ]?phrase|secret|"
         r"token|api[_\-]?key|access[_\-]?key|private[_\-]?key|"
         r"auth[_\-]?key|client[_\-]?secret|authorization|cookie|"
         r"session[_\-]?id|csrf|xsrf|jwt|mnemonic|seed[_\-]?phrase|"
@@ -610,10 +658,70 @@ _RESULT_STRING_PATTERNS = (
         r"(?:private[_\- ]?key|key)[_\- ]?pem|"
         r"credentials?[_\- ]?json|"
         r"service[_\- ]?account[_\- ]?json|"
-        r"pin[_\- ]?number)"
-        r"((?:\\?['\"`])?\s*[:=]\s*)"
+        r"pin[_\- ]?number|"
+        # Audit23 platform M1 names + separators (=>, ->,
+        # :=, ==, ::, fullwidth, YAML !!str tag).
+        r"vpa|virtual[_\- ]?payment[_\- ]?address|"
+        r"account[_\- ]?no|acct[_\- ]?(?:number|no)|"
+        r"aadhar|gst[_\- ]?no|"
+        r"mobile[_\- ]?(?:no|number)|"
+        r"phone[_\- ]?(?:no|number)|"
+        r"contact[_\- ]?(?:number|no)|"
+        r"whatsapp[_\- ]?(?:number|no)|"
+        r"email[_\- ]?id|mail[_\- ]?id|"
+        r"(?:residential|permanent|current|home)"
+        r"[_\- ]?address|coordinates|lat[_\- ]?long|"
+        r"serial[_\- ]?(?:number|no)|"
+        r"nonce(?:[_\- ]?value)?|"
+        r"(?:bank|account|wallet)[_\- ]?balance|"
+        r"security[_\- ]?q|maiden[_\- ]?name|"
+        r"pet[_\- ]?name|first[_\- ]?school|"
+        r"password[_\- ]?hint))"
+        r"((?:\\?['\"`])?\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
+        r"(?:!!str\s+)?)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?:'[^']*'|\"[^\"]*\"|\S+"
+        r"(?:[ ](?=\S*\d)"
+        r"(?![A-Za-z_][A-Za-z0-9_.\-]*[=:])\S+){0,7})"),
+     r"\1\2" + _RESULT_REDACTED),
+    # Audit23 platform M1: bracket params db[password]=
+    # and prose name is/was <tokenlike> (password is
+    # required stays visible: the value must be quoted
+    # 8+ or digit+letter token-shaped).
+    (re.compile(
+        r"(?i)\b[a-z0-9_]+\[\s*['\"]?"
+        r"(password|passwd|pwd|secret|token|api[_\-]?key|"
+        r"vpa|account[_\-]?no|mobile[_\-]?no|aadhar|"
+        r"residential[_\-]?address|nonce[_\-]?value)"
+        r"['\"]?\s*\]\s*"
+        r"(?:=>|->|:=|==|::|[:=\uff1a\uff1d])\s*"
         r"(?!\x5bREDACTED\x5d)"
         r"(?:'[^']*'|\"[^\"]*\"|\S+)"),
+     _RESULT_REDACTED),
+    (re.compile(
+        r"(?i)\b((?:[a-z0-9]+[_\-]?)?(?:password|passwd|pwd|secret|token|"
+        r"api[_\-]?key|passphrase|mnemonic|vpa|"
+        r"account[_\-]?no|mobile[_\-]?no|aadhar|"
+        r"residential[_\-]?address|nonce[_\-]?value))"
+        r"(\s+(?:is|was|equals)\s+)"
+        r"(?:['\"][^'\"]{8,}['\"]"
+        r"|(?=[A-Za-z0-9_\-+/=]*\d)"
+        r"(?=[A-Za-z0-9_\-+/=]*[A-Za-z])"
+        r"[A-Za-z0-9_\-+/=]{8,}(?![\w(]))"),
+     r"\1\2" + _RESULT_REDACTED),
+    # Audit23 platform M1: phrase-valued prose form
+    # (mnemonic-is-alpha-bravo form); status words stay.
+    (re.compile(
+        r"(?i)\b(mnemonic|seed[ _\-]?phrase|"
+        r"recovery[ _\-]?phrase|backup[ _\-]?phrase|"
+        r"security[ _\-]?answer|passphrase|"
+        r"(?:seed|recovery|backup)[ _\-]?words)"
+        r"(\s+(?:is|was|equals)\s+)"
+        r"(?!(?:required|mandatory|missing|invalid|"
+        r"expired|empty|present|configured|enabled|"
+        r"disabled|needed|optional|strict|unset)\b)"
+        r"(?:[A-Za-z0-9]{2,} ){1,23}[A-Za-z0-9]{2,}"),
      r"\1\2" + _RESULT_REDACTED),
     # provider / own token prefixes, bare
     (re.compile(
@@ -656,7 +764,33 @@ _RESULT_STRING_PATTERNS = (
         r"|\bCFPAT-[A-Za-z0-9_\-]{24,}\b"
         r"|\bpscale_tkn_[A-Za-z0-9_\-]{24,}\b"
         r"|\brnd_[A-Za-z0-9]{24,}\b"
-        r"|\bnpg_[A-Za-z0-9]{12,}\b"),
+        r"|\bnpg_[A-Za-z0-9]{12,}\b"
+        # Audit23 platform M1 providers (Telegram non-AA +
+        # bot URL, Zapier/IFTTT webhook URLs, Discord
+        # bot/mfa., AWS AGPA/AIDA/..., PayPal, amzn.mws.,
+        # doo/dor_v1_, pat-, sntrys_, glsa_, tvly-, fc-).
+        r"|(?<!\d)\d{5,12}:(?:AA[A-Za-z0-9_\-]{20,}"
+        r"|[A-Za-z0-9_\-]{30,}+)\b"
+        r"|(?i:api\.telegram\.org/bot\d{5,12}:"
+        r"[A-Za-z0-9_\-]+)"
+        r"|https://hooks\.zapier\.com/hooks/catch/\d+/"
+        r"[A-Za-z0-9_\-]{8,}\b"
+        r"|https://maker\.ifttt\.com/trigger/[^\s\"'<>]+?"
+        r"/with/key/[A-Za-z0-9_\-]{8,}\b"
+        r"|\b[A-Za-z0-9_\-]{24,28}+\.[A-Za-z0-9_\-]{6}\."
+        r"[A-Za-z0-9_\-]{27,38}+\b"
+        r"|\bmfa\.[A-Za-z0-9_\-]{60,}+\b"
+        r"|\b(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|"
+        r"ANVA|APKA|AROA|ASCA)[0-9A-Z]{16}\b"
+        r"|\baccess_token\$(?:production|sandbox)\$"
+        r"[A-Za-z0-9_\-]{8,}\$[A-Za-z0-9_\-]{8,}\b"
+        r"|\bamzn\.mws\.[A-Za-z0-9_\-]{16,}\b"
+        r"|\bdo[opr]_v1_[A-Za-z0-9_\-]{16,}\b"
+        r"|\bpat-[A-Za-z0-9]{24,}\b"
+        r"|\bsntrys_[A-Za-z0-9_\-]{16,}\b"
+        r"|\bglsa_[A-Za-z0-9_\-]{16,}\b"
+        r"|\btvly-(?:dev-)?[A-Za-z0-9]{16,}\b"
+        r"|\bfc-[A-Za-z0-9]{16,}\b"),
      _RESULT_REDACTED),
 )
 _LONG_TOKEN_RE = re.compile(
@@ -675,10 +809,30 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
         return _RESULT_REDACTED
     out = value.encode("utf-8", errors="replace") \
         .decode("utf-8")[:65536]
-    for pattern, replacement in _RESULT_STRING_PATTERNS:
-        out = pattern.sub(replacement, out)
-    if bare_tokens:
-        out = _LONG_TOKEN_RE.sub(_RESULT_REDACTED, out)
+
+    def scrub(text: str) -> str:
+        for pattern, replacement in _RESULT_STRING_PATTERNS:
+            text = pattern.sub(replacement, text)
+        if bare_tokens:
+            text = _LONG_TOKEN_RE.sub(_RESULT_REDACTED, text)
+        return text
+
+    out = scrub(out)
+    # Audit23 platform M1: a disguised credential name
+    # (fullwidth letters, zero-width/combining inserts)
+    # segments like the plain one only after folding.
+    # Scrub a folded copy too; it replaces the stored
+    # text only when a credential shape was actually
+    # present, so legit fullwidth result text is stored
+    # verbatim.
+    folded = unicodedata.normalize("NFKC", out)
+    folded = re.sub(
+        "[\u200b-\u200f\u202a-\u202e\u2060\ufeff"
+        "\u00ad\u034f\u0300-\u036f]", "", folded)
+    if folded != out:
+        folded_scrubbed = scrub(folded)
+        if folded_scrubbed != folded:
+            return folded_scrubbed
     return out
 
 

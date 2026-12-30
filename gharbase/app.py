@@ -777,10 +777,17 @@ class _FencedWriteLock:
     backup), and an act queued behind it sees the fence and
     refuses -- no check-then-act window. Exempt threads are the
     restore itself, read-only (GET/HEAD) requests, and eviction
-    routes (logout/logout-all/change-password/MFA-disable/
-    deactivate), which must never queue behind a restore.
-    Nested acquires by a thread already holding the lock never
-    re-judge the fence mid-act."""
+    routes, which must never queue behind a restore. Audit23
+    auth M1: exemption alone let an acknowledged deactivate /
+    password-change / MFA-disable / MFA-reset during staging be
+    silently reverted by the swap, so those four acts now
+    refuse typed 503 at act time while the fence is up (see
+    GharBaseApp._check_eviction_fence) -- except against the
+    restoring admin, whose eviction must still land and abort
+    the swap at the pre-swap recheck. Logout/logout-all stay
+    allowed: the swap revokes every session anyway, so their
+    effect is never reverted. Nested acquires by a thread
+    already holding the lock never re-judge the fence mid-act."""
 
     def __init__(self):
         self._inner = threading.RLock()
@@ -1028,6 +1035,32 @@ class GharBaseApp:
         # evicted during it gets nothing. Lock order wherever
         # both are held: _backup_lock -> _write_lock.
         self._backup_lock = threading.RLock()
+        # Audit23 auth M1/M2: restore-window state, live only
+        # while the fence is up (set/cleared in
+        # restore_uploaded_backup, serialised by _backup_lock).
+        # _restore_acting_admin_id: eviction against this admin
+        # still lands during staging and aborts the swap at the
+        # pre-swap recheck; eviction against anyone else refuses
+        # typed instead of being acknowledged then reverted.
+        # _restore_generation: bumped when a restore starts, so
+        # a login that was in flight across the fence can refuse
+        # instead of minting against the pre-swap tree.
+        # _restore_audit_queue: audit entries for acts allowed
+        # during staging (backup download, logout, eviction)
+        # whose originals land in the doomed pre-swap audit.db;
+        # replayed into the restored audit.db inside the swap,
+        # discarded if the restore aborts (originals stay live).
+        # _restore_pending_reports: scheduled-report payloads
+        # deferred during staging, re-enqueued after the fence
+        # lowers (jobs.db itself is swapped, so an enqueue
+        # during staging would be discarded with the old tree).
+        self._restore_acting_admin_id = None
+        self._restore_generation = 0
+        self._restore_swapped = False
+        self._restore_audit_queue: list[dict] = []
+        self._restore_pending_reports: list[dict] = []
+        self._restore_accepting_deferrals = False
+        self._restore_state_lock = threading.Lock()
         self.started_at = time.monotonic()
         self._background_started = False
 
@@ -1210,6 +1243,119 @@ class GharBaseApp:
                               details=details or {})
         except Exception:
             log.exception("audit append failed action=%s", action)
+
+    def audit_event_surviving_restore(
+            self, actor: str, action: str, result: str,
+            target: str = "", details: dict | None = None) -> None:
+        """Audit23 auth M2: audit an act that is allowed during
+        restore staging (backup download, logout/logout-all,
+        eviction). The entry is written normally; while the
+        fence is up and the swap has not happened yet it is
+        also queued, because the original lands in the pre-swap
+        audit.db the swap discards. The queue is replayed into
+        the restored audit.db inside the swap (original
+        timestamp/ip/request-id kept, details marked
+        during_restore) and discarded on abort, when the
+        original is still live -- exactly one live entry either
+        way. The write-lock hold serialises the queue decision
+        against the swap, so an act finishing after the swap
+        audits straight into the live log and never queues."""
+        ctx = _AUDIT_CTX.get()
+        with self._write_lock.exempt():
+            with self._write_lock:
+                self.audit_event(actor, action, result,
+                                 target=target, details=details)
+                if self._write_lock.fence_active \
+                        and not self._restore_swapped:
+                    if len(self._restore_audit_queue) < 10000:
+                        self._restore_audit_queue.append({
+                            "actor": actor, "action": action,
+                            "result": result, "target": target,
+                            "details": dict(details or {}),
+                            "ip": ctx.get("ip", ""),
+                            "request_id": ctx.get("rid"),
+                            "timestamp": time.time()})
+                    else:
+                        log.error(
+                            "restore audit queue full; entry for "
+                            "action=%s may be lost in the swap",
+                            action)
+
+    def _replay_restore_audit_queue(self) -> int:
+        """Replay queued staging-window audit entries into the
+        restored audit.db. Caller holds _write_lock inside the
+        swap, services already reopened on the new tree."""
+        queued = self._restore_audit_queue
+        self._restore_audit_queue = []
+        for entry in queued:
+            try:
+                self.audit.append(
+                    actor=entry["actor"], action=entry["action"],
+                    result=entry["result"], target=entry["target"],
+                    ip=entry["ip"],
+                    request_id=entry["request_id"],
+                    details={**entry["details"],
+                             "during_restore": True},
+                    timestamp=entry["timestamp"])
+            except Exception:
+                log.exception(
+                    "restore audit replay failed action=%s",
+                    entry["action"])
+        return len(queued)
+
+    def _check_eviction_fence(self, target_id) -> None:
+        """Audit23 auth M1: a revertable eviction act (deactivate,
+        change-password, MFA disable, MFA reset) during restore
+        staging refuses typed 503 -- the swap would silently
+        undo an acknowledged act. The one exception is the
+        restoring admin: evicting them must land, because the
+        pre-swap recheck then aborts the restore and the act
+        survives. Caller holds _write_lock, so the check and
+        the act serialise against the fence rising / the swap."""
+        if self._write_lock.fence_active \
+                and target_id != self._restore_acting_admin_id:
+            raise restore_in_progress_error()
+
+    def _check_login_fence(self, generation: int) -> None:
+        """Audit23 auth M2: refuse a login/MFA-login that
+        completes while the fence is up, or that was in flight
+        across a restore starting (generation moved) -- its
+        session/throttle/audit writes would land in the
+        pre-swap tree and be discarded. Nothing is minted or
+        acknowledged; the client retries after the restore."""
+        if self._write_lock.fence_active \
+                or generation != self._restore_generation:
+            raise restore_in_progress_error()
+
+    def _defer_report_for_restore(self, payload: dict) -> bool:
+        """Queue a scheduled-report payload for re-enqueue once
+        the restore finishes. False when no restore is accepting
+        deferrals any more (it finished between the fence hit
+        and here): the caller then simply runs the report."""
+        with self._restore_state_lock:
+            if not self._restore_accepting_deferrals:
+                return False
+            if len(self._restore_pending_reports) < 100:
+                self._restore_pending_reports.append(dict(payload))
+            else:
+                log.error("restore report deferral queue full; "
+                          "scheduled report dropped")
+            return True
+
+    def _drain_deferred_reports(self) -> None:
+        """Re-enqueue deferred scheduled reports into the live
+        (post-swap or post-abort) jobs.db. Called with the
+        fence already lowered, so a worker picking one up runs
+        it instead of deferring again."""
+        with self._restore_state_lock:
+            self._restore_accepting_deferrals = False
+            pending = self._restore_pending_reports
+            self._restore_pending_reports = []
+        for payload in pending:
+            try:
+                self.jobs.enqueue(REPORT_SCHEDULE_JOB, payload)
+            except Exception:
+                log.exception("deferred report re-enqueue failed")
 
     def _actor_label_for_id(self, actor_id) -> str:
         """Audit9 L7: one actor identity everywhere -- the user's
@@ -1913,47 +2059,90 @@ class GharBaseApp:
 
     def run_scheduled_report(self, payload: dict | None) -> dict:
         """Job body for report.scheduled. A tampered payload (e.g.
-        from a restored jobs.db) fails loudly, never guesses."""
+        from a restored jobs.db) fails loudly, never guesses.
+
+        Audit23 auth M2: during restore staging this defers --
+        the payload is re-enqueued once the restore finishes
+        (see _defer_report_for_restore) and the job completes
+        with a deferred result instead of failing raw on the
+        fence and burning its retry/dead-letter budget."""
         payload = payload or {}
         clean = self._validate_report_settings(
             {"enabled": True, **payload})
-        report = build_report(
-            data_dir=self.data_dir, db_path=self.db_path,
-            cadence=clean["cadence"],
-            backup_status=self.backup_schedule_status())
-        with self._write_lock:
-            written = write_report(self.reports_dir, report,
-                                   retention=clean["retention"])
-        delivered = False
-        if clean["deliver_outbox"]:
-            admins = [u for u in self.auth.list_users()
-                      if u["role"] == "admin" and u["is_active"]]
-            if admins:
-                sender = (self._email_env.get("GHARBASE_EMAIL_FROM")
-                          or "gharbase" + "@" + "localhost").strip()
-                OutboxTransport(self.data_dir / "outbox").send(
-                    outbox_message(sender=sender, to=admins[0]["email"],
-                                   report=report))
-                delivered = True
-                # Audit4 L5: report outbox copies follow retention
-                # too (OTP mail in the same outbox is untouched).
-                prune_report_outbox(self.data_dir / "outbox",
-                                    clean["retention"])
-        result = {
-            "filename": written["filename"],
-            "cadence": clean["cadence"],
-            "generated_at": report["generated_at"],
-            "totals": report["totals"],
-            "delivered_outbox": delivered,
-            "pruned_count": len(written["pruned"]),
-        }
-        self.audit_event("system:schedule", "report.create", "success",
-                         target=written["filename"],
-                         details={"cadence": clean["cadence"],
-                                  "tables": report["totals"]["tables"],
-                                  "new_rows": report["totals"]["new_rows"],
-                                  "delivered_outbox": delivered})
-        return result
+        for attempt in (1, 2):
+            try:
+                if self._write_lock.fence_active:
+                    raise restore_in_progress_error()
+                report = build_report(
+                    data_dir=self.data_dir, db_path=self.db_path,
+                    cadence=clean["cadence"],
+                    backup_status=self.backup_schedule_status())
+                # Write + outbox delivery + audit under one
+                # write-lock hold: the fence cannot rise in
+                # between, so a report acknowledged here is
+                # never half-discarded by a swap (file in the
+                # old tree, audit/delivery lost).
+                with self._write_lock:
+                    written = write_report(
+                        self.reports_dir, report,
+                        retention=clean["retention"])
+                    delivered = False
+                    if clean["deliver_outbox"]:
+                        admins = [u for u in self.auth.list_users()
+                                  if u["role"] == "admin"
+                                  and u["is_active"]]
+                        if admins:
+                            sender = (
+                                self._email_env.get(
+                                    "GHARBASE_EMAIL_FROM")
+                                or "gharbase" + "@"
+                                + "localhost").strip()
+                            OutboxTransport(
+                                self.data_dir / "outbox").send(
+                                outbox_message(
+                                    sender=sender,
+                                    to=admins[0]["email"],
+                                    report=report))
+                            delivered = True
+                            # Audit4 L5: report outbox copies
+                            # follow retention too (OTP mail in
+                            # the same outbox is untouched).
+                            prune_report_outbox(
+                                self.data_dir / "outbox",
+                                clean["retention"])
+                    result = {
+                        "filename": written["filename"],
+                        "cadence": clean["cadence"],
+                        "generated_at": report["generated_at"],
+                        "totals": report["totals"],
+                        "delivered_outbox": delivered,
+                        "pruned_count": len(written["pruned"]),
+                    }
+                    self.audit_event(
+                        "system:schedule", "report.create",
+                        "success", target=written["filename"],
+                        details={
+                            "cadence": clean["cadence"],
+                            "tables": report["totals"]["tables"],
+                            "new_rows":
+                                report["totals"]["new_rows"],
+                            "delivered_outbox": delivered})
+                return result
+            except ApiError as exc:
+                if exc.code != "restore_in_progress":
+                    raise
+                if self._defer_report_for_restore(
+                        {k: clean[k] for k in
+                         ("cadence", "daily_at", "weekday",
+                          "retention", "deliver_outbox")}):
+                    return {"deferred": True,
+                            "reason": "restore_in_progress",
+                            "cadence": clean["cadence"]}
+                if attempt == 2:
+                    raise
+                # The restore finished between the fence hit
+                # and the deferral attempt: run it now.
+        raise restore_in_progress_error()  # pragma: no cover
 
     def run_report_schedule_now(self, *, actor: str = "admin") -> dict:
         status = self.report_schedule_status()
@@ -2314,7 +2503,22 @@ class GharBaseApp:
         # 503 instead of being acknowledged then discarded by
         # the swap. Eviction routes and reads stay exempt (see
         # _FencedWriteLock); this thread is exempt throughout.
+        # Audit23 auth M1/M2: publish the restore-window state
+        # (acting admin, generation, audit/deferral queues)
+        # before the fence rises, and clear it after the fence
+        # lowers on every outcome -- swap, abort, or failure.
         with self._backup_lock, self._write_lock.exempt():
+            acting_id = None
+            if isinstance(admin_id, int) \
+                    and not isinstance(admin_id, bool):
+                acting_id = admin_id
+            with self._restore_state_lock:
+                self._restore_acting_admin_id = acting_id
+                self._restore_generation += 1
+                self._restore_swapped = False
+                self._restore_audit_queue = []
+                self._restore_pending_reports = []
+                self._restore_accepting_deferrals = True
             self._write_lock.raise_fence()
             try:
                 plain_path, was_encrypted, decrypt_temp = \
@@ -2329,6 +2533,16 @@ class GharBaseApp:
                         decrypt_temp.unlink(missing_ok=True)
             finally:
                 self._write_lock.lower_fence()
+                # Audit queue: replayed inside a successful
+                # swap; on abort/failure the originals are
+                # still live, so the queue is simply dropped.
+                # Deferred reports re-enqueue into whichever
+                # jobs.db is live now, fence already down.
+                with self._write_lock:
+                    self._restore_audit_queue = []
+                    self._restore_acting_admin_id = None
+                    self._restore_swapped = False
+                self._drain_deferred_reports()
 
     def _restore_plain_upload(self, zip_path, *, admin_id=None,
                               was_encrypted=False,
@@ -2414,6 +2628,15 @@ class GharBaseApp:
                             raise RuntimeError(
                                 "restored data has no strong admin for a "
                                 "non-loopback bind")
+                        # Audit23 auth M2: the swap has landed;
+                        # replay staging-window audit entries
+                        # (e.g. a backup download) into the
+                        # restored audit.db, still under
+                        # _write_lock so a late act cannot queue
+                        # behind the drain. _restore_swapped
+                        # tells later acts to audit live only.
+                        self._restore_swapped = True
+                        self._replay_restore_audit_queue()
                     except Exception as exc:
                         # Roll back: drop the half-swapped new tree, put the
                         # old tree back, reopen on it. Never leave a mix.
@@ -4247,13 +4470,19 @@ def _make_handler(app: GharBaseApp):
                 # refuse typed 503 before any body/auth work --
                 # the swap would silently discard an acknowledged
                 # write. Reads (GET/HEAD) and eviction routes
-                # (logout, logout-all, change-password, MFA
-                # disable, user deactivate) stay exempt: eviction
-                # must never queue behind a restore (Audit21 M1),
-                # and the swap revokes sessions anyway. The
+                # stay exempt at dispatch: eviction must never
+                # queue behind a restore (Audit21 M1). Audit23
+                # auth M1: the revertable eviction acts
+                # (change-password, MFA disable, deactivate,
+                # reset-mfa) then refuse typed at act time
+                # inside _write_lock unless they target the
+                # restoring admin (whose eviction aborts the
+                # swap); logout/logout-all always land. The
                 # write-lock fence + actor-guard checks below
                 # close the slow-body race for requests that
-                # passed this gate before the fence rose.
+                # passed this gate before the fence rose, and
+                # login/MFA-login check the fence explicitly
+                # (Audit23 auth M2: they take neither lock).
                 _eviction_route = rest in (
                     ["auth", "logout"], ["auth", "logout-all"],
                     ["auth", "change-password"],
@@ -4334,6 +4563,16 @@ def _make_handler(app: GharBaseApp):
                 if rest == ["auth", "login"] and method == "POST":
                     self._check_origin_rated("auth.login")  # Audit13 L3
                     body = self._read_json()
+                    # Audit23 auth M2: login takes neither the
+                    # write lock nor an actor guard, so a
+                    # slow-body login that passed dispatch before
+                    # the fence rose minted a session against the
+                    # pre-swap tree (throttle/audit discarded).
+                    # Refuse typed at act time, and again after
+                    # authenticate() if a restore started while
+                    # the scrypt verify ran.
+                    _login_generation = app._restore_generation
+                    app._check_login_fence(_login_generation)
                     email = body.get("email", "")
                     # Audit9 L7: failure actor is "anonymous", never
                     # the attacker-supplied email; details carry only
@@ -4378,6 +4617,11 @@ def _make_handler(app: GharBaseApp):
                             "anonymous", "auth.login", "failure",
                             details=fp_details)
                         raise
+                    # Audit23 auth M2 (see above): a restore that
+                    # started during authenticate() means this
+                    # session/challenge belongs to the pre-swap
+                    # tree -- refuse instead of acknowledging it.
+                    app._check_login_fence(_login_generation)
                     if result.get("mfa_required"):
                         # Task 92: password correct, NO session yet.
                         # The challenge token is not a cookie and
@@ -4418,6 +4662,12 @@ def _make_handler(app: GharBaseApp):
                     # unauthenticated junk.
                     self._check_origin_rated("auth.mfa")  # Audit13 L3
                     body = self._read_json()
+                    # Audit23 auth M2: same act-time fence as
+                    # password login -- a slow-body MFA completion
+                    # must not burn challenge attempts / mint a
+                    # session against the pre-swap tree.
+                    _login_generation = app._restore_generation
+                    app._check_login_fence(_login_generation)
                     _mfa_uid = app.auth.mfa_challenge_user_id(
                         body.get("challenge_token", ""),
                         ip=self._client_ip())
@@ -4444,6 +4694,8 @@ def _make_handler(app: GharBaseApp):
                         self._audit_denied_capped(
                             "anonymous", "auth.mfa", "failure")
                         raise
+                    # Audit23 auth M2 (see above).
+                    app._check_login_fence(_login_generation)
                     app.audit_event(
                         result["user"]["email"], "auth.login", "success",
                         target=f"user:{result['user']['id']}",
@@ -4477,8 +4729,9 @@ def _make_handler(app: GharBaseApp):
                         # end now, not at the 30 s reauthorization.
                         app.bus.close_session_key(
                             self._sse_session_key(token))
-                    app.audit_event(user["email"], "auth.logout", "success",
-                                    target=f"user:{user['id']}")
+                    app.audit_event_surviving_restore(
+                        user["email"], "auth.logout", "success",
+                        target=f"user:{user['id']}")
                     return self._ok(200, {"logged_out": True}, started,
                                     {"Set-Cookie": clear_cookie_header(
                                         secure=app.secure_cookies)})
@@ -4510,6 +4763,12 @@ def _make_handler(app: GharBaseApp):
                             # proof or not (the MFA-route pattern).
                             user = self._revalidate_session_locked(
                                 token, user)
+                            # Audit23 auth M1: refuse typed during
+                            # restore staging (the swap would
+                            # revert this change), unless this is
+                            # the restoring admin, whose eviction
+                            # aborts the swap instead.
+                            app._check_eviction_fence(user["id"])
                             # Audit20 auth M2: keys are credentials
                             # too, revoked INSIDE the change
                             # transaction -- no second commit that
@@ -4543,10 +4802,10 @@ def _make_handler(app: GharBaseApp):
                         except ApiError:
                             pass  # bucket full: original 401 stands
                         raise
-                    app.audit_event(user["email"], "auth.password_change",
-                                    "success", target=f"user:{user['id']}",
-                                    details={"api_keys_revoked":
-                                             keys_revoked})
+                    app.audit_event_surviving_restore(
+                        user["email"], "auth.password_change",
+                        "success", target=f"user:{user['id']}",
+                        details={"api_keys_revoked": keys_revoked})
                     ttl = (app.auth.config.admin_session_ttl_seconds
                            if user["role"] == "admin"
                            else app.auth.config.session_ttl_seconds)
@@ -4605,9 +4864,10 @@ def _make_handler(app: GharBaseApp):
                         # survivor) also closes -- fail closed, it
                         # reconnects; no post-eviction row leaks.
                         app.bus.close_owner(str(user["id"]))
-                    app.audit_event(user["email"], "auth.logout_all",
-                                    "success", target=f"user:{user['id']}",
-                                    details={"sessions_revoked": removed})
+                    app.audit_event_surviving_restore(
+                        user["email"], "auth.logout_all", "success",
+                        target=f"user:{user['id']}",
+                        details={"sessions_revoked": removed})
                     return self._ok(200, {"logged_out": True,
                                           "sessions_revoked": removed},
                                     started,
@@ -4748,6 +5008,8 @@ def _make_handler(app: GharBaseApp):
                             # an evicted session cannot strip MFA.
                             user = self._revalidate_session_locked(
                                 token, user)
+                            # Audit23 auth M1: see change-password.
+                            app._check_eviction_fence(user["id"])
                             # Audit21 auth L1: API keys die inside
                             # the disable transaction, like
                             # confirm/regenerate.
@@ -4768,6 +5030,19 @@ def _make_handler(app: GharBaseApp):
                                 _kstate, _key_actor)
                             # Audit18 auth L3 (see confirm).
                             app.bus.close_owner(str(user["id"]))
+                    except ApiError as exc:
+                        # Audit23 auth M1: a fence refusal is not
+                        # a failed proof -- no bucket charge, no
+                        # failure audit (it would be discarded
+                        # by the swap anyway).
+                        if exc.code == "restore_in_progress":
+                            raise
+                        self._charge_best_effort(
+                            "credential_change", user)
+                        app.audit_event(user["email"], "auth.mfa_disable",
+                                        "failure",
+                                        target=f"user:{user['id']}")
+                        raise
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4777,11 +5052,10 @@ def _make_handler(app: GharBaseApp):
                         raise
                     self._charge_best_effort(
                         "credential_change", user)
-                    app.audit_event(user["email"], "auth.mfa_disable",
-                                    "success",
-                                    target=f"user:{user['id']}",
-                                    details={"api_keys_revoked":
-                                             keys_revoked})
+                    app.audit_event_surviving_restore(
+                        user["email"], "auth.mfa_disable", "success",
+                        target=f"user:{user['id']}",
+                        details={"api_keys_revoked": keys_revoked})
                     # Audit18 auth L2: rotated cookie + CSRF (above).
                     payload = {"enabled": False,
                                "api_keys_revoked": keys_revoked}
@@ -4890,6 +5164,10 @@ def _make_handler(app: GharBaseApp):
                             # an eviction could interleave with).
                             user = self._revalidate_session_locked(
                                 token, user, admin=True)
+                            # Audit23 auth M1: see change-password
+                            # (target is the user whose MFA would
+                            # silently return after the swap).
+                            app._check_eviction_fence(target_id)
                             # Audit7 L1 + Audit20 auth M2: MFA
                             # reset is a credential-eviction act
                             # -- target API keys die inside its
@@ -4910,6 +5188,17 @@ def _make_handler(app: GharBaseApp):
                             # Audit18 auth L3: target sessions are
                             # revoked; their SSE streams end now.
                             app.bus.close_owner(str(target_id))
+                    except ApiError as exc:
+                        # Audit23 auth M1: fence refusal is not
+                        # a failed proof (see MFA disable).
+                        if exc.code == "restore_in_progress":
+                            raise
+                        self._charge_best_effort(
+                            "credential_change", user)
+                        app.audit_event(
+                            user["email"], "auth.mfa_admin_reset",
+                            "failure", target=f"user:{target_id}")
+                        raise
                     except Exception:
                         self._charge_best_effort(
                             "credential_change", user)
@@ -4919,8 +5208,9 @@ def _make_handler(app: GharBaseApp):
                         raise
                     self._charge_best_effort(
                         "credential_change", user)
-                    app.audit_event(
-                        user["email"], "auth.mfa_admin_reset", "success",
+                    app.audit_event_surviving_restore(
+                        user["email"], "auth.mfa_admin_reset",
+                        "success",
                         target=f"user:{target_id}",
                         details={"had_mfa": existed,
                                  "sessions_revoked": True,
@@ -4966,6 +5256,16 @@ def _make_handler(app: GharBaseApp):
                     with app._write_lock:
                         user = self._revalidate_session_locked(
                             token, user, admin=True)
+                        # Audit23 auth M1: deactivate during
+                        # restore staging refuses typed (the swap
+                        # would reactivate the member), unless
+                        # the target is the restoring admin,
+                        # whose eviction aborts the swap.
+                        # Activate needs no check here: it is not
+                        # dispatch-exempt, so this lock acquire
+                        # already refused under the fence.
+                        if rest[3] == "deactivate":
+                            app._check_eviction_fence(target_id)
                         target = app.auth.get_user(target_id)
                         if target is None:
                             raise _err(404, "not_found",
@@ -5048,10 +5348,11 @@ def _make_handler(app: GharBaseApp):
                             keys_revoked = self._finish_key_eviction(
                                 _kstate, _key_actor)
                     if rest[3] == "deactivate":
-                        app.audit_event(
-                            user["email"], "user.deactivate", "success",
-                            target=f"user:{target_id}",
-                            details={"api_keys_revoked": keys_revoked})
+                        app.audit_event_surviving_restore(
+                            user["email"], "user.deactivate",
+                            "success", target=f"user:{target_id}",
+                            details={"api_keys_revoked":
+                                     keys_revoked})
                         return self._ok(200, {
                             "user": updated,
                             "api_keys_revoked": keys_revoked}, started)
@@ -7231,7 +7532,10 @@ def _make_handler(app: GharBaseApp):
                 # Audit7 L12: a backup download is data leaving the
                 # machine -- it belongs in the hash-chained audit
                 # log (who/which/how many bytes), not only log.info.
-                app.audit_event(
+                # Audit23 auth M2: a download during restore
+                # staging must leave a live audit entry after
+                # the swap, not one in the discarded tree.
+                app.audit_event_surviving_restore(
                     user["email"], "backup.download", result,
                     target=path.name,
                     details={"bytes": sent, "size": size,

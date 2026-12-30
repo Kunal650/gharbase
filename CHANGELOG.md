@@ -22,6 +22,47 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 84 — Recent activity feed (Task 540, 2026-12-30)
+
+### Added
+- Hindi "हाल की गतिविधि" dashboard page (`#/activity`, admin only)
+  over the existing admin-only audit query (latest 50 events) plus a
+  report-aggregates strip: plain-language action labels, who/when/
+  result, word + result filters, failure count. Event details are
+  never rendered; non-admins get an honest note and no fetch, and
+  the feed is cleared from state/DOM on logout or a non-admin
+  session. Zero backend changes.
+
+## Wave 84 -- Audit23 Medium fix (Task 539, 2026-12-30)
+
+### Security
+- Audit23 Mediums 9/9 fixed. Auth: eviction-shaped acts
+  (deactivate / password change / MFA disable+reset) during
+  restore staging refuse typed 503 instead of 200-then-
+  reverted (restoring-admin acts still abort the swap);
+  slow-body login/MFA-login cannot mint a session mid-staging;
+  backup-download audit entries queue and replay into the
+  restored audit log; scheduled reports defer instead of
+  dead-lettering on the fence; backup verify now compares
+  metadata sha256/size against the bytes and refuses corrupt
+  metadata.sqlite3; dashboard per-user SPA state (wizard
+  preview, backup names, report text) clears on logout.
+  Data: shortest-tag/entity-dense inner text and GIF
+  comment-extension-dense validation are linear run-skips
+  (audit zip shapes 18.8s -> 0.8s, 3.7s -> 0.4s) with
+  active-content refusals preserved. Platform: redaction /
+  scanner / board / jobs cover the next separator, name and
+  provider shapes (idempotent); scanner comment-strip is
+  linear on line comments too (32 KB shape 1.977s -> 0.079s);
+  JS SDK refuses ideographic/fullwidth-dot IDNA collapse.
+- Coordinator integration also fixed the three deterministic
+  failures clean-clone found on v78: stale Audit21 pin
+  (in-session password change no longer clears the MFA lock,
+  Audit22 M1), stale Audit9 pin (inner images charge full
+  size, Audit22 data-M1), and redact idempotence when an
+  innocent outer value truncates an inner [REDACTED] marker.
+  Audit23 Lows 10 remain open.
+
 ## Wave 83 — Search everywhere milestone (Task 536, 2026-12-30)
 
 Dashboard-only user milestone (non-audit/non-fuzz per Padding

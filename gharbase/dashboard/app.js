@@ -124,6 +124,7 @@ var STRINGS = {
     "sched_pruned": "{n} पुराने scheduled backup मिटाए गए।",
     "sched_invalid": "Schedule की जानकारी सही नहीं है। समय और संख्या जाँचो।",
     "nav_reports": "रिपोर्ट (Reports)",
+    "nav_activity": "हाल की गतिविधि", "activity_title": "हाल की गतिविधि (सिर्फ़ admin)", "activity_note": "इस machine पर हाल में क्या हुआ — login, backup, table/row के बदलाव। सिर्फ़ कौन, क्या और कब दिखता है; किसी row का data या छिपी जानकारी नहीं।", "activity_need_login": "गतिविधि देखने के लिए पहले admin login चाहिए।", "activity_need_admin": "तुम login हो, पर गतिविधि सिर्फ़ admin देख सकता है। Admin से कहो।", "activity_summary": "आख़िरी {shown} घटनाएँ (कुल {total}) — इनमें {fail} नहीं हुईं / रोकी गईं।", "activity_report_strip": "आख़िरी रिपोर्ट: {when} बनी, कुल {reports} रिपोर्ट रखी हैं। पूरी गिनती रिपोर्ट page पर है।", "activity_report_none": "अभी कोई रिपोर्ट नहीं बनी है — रिपोर्ट page से पहली रिपोर्ट बनाओ।", "activity_filter_label": "शब्द से खोजो (कौन / क्या)", "activity_filter_result": "नतीजा", "activity_filter_all": "सभी", "activity_ok": "हो गया", "activity_fail": "नहीं हुआ / रोका गया", "activity_showing": "{shown}/{total} दिख रही हैं", "activity_no_match": "कोई घटना नहीं मिली — खोज बदलकर देखो।", "activity_empty": "अभी कोई गतिविधि दर्ज नहीं है। Login या backup जैसा काम होते ही यहाँ दिखेगा।", "activity_refresh": "ताज़ा हालत देखो", "activity_by": "किसने: {actor}", "activity_target": "किस पर: {target}",
     "reports_title": "रिपोर्ट — रोज़/हफ़्ते की गिनती (सिर्फ़ admin)",
     "reports_note": "तय समय पर server गिनती वाली रिपोर्ट बनाएगा: तालिकाओं के कुल/नए/बदले rows, users, फ़ाइलें और backup की हालत। इसमें किसी row का data, email या फ़ाइल का नाम नहीं होता। रिपोर्ट इसी machine पर रहती है — अपने-आप बाहर email नहीं जाती।",
     "report_enabled": "अपने-आप रिपोर्ट चालू करो",
@@ -577,6 +578,7 @@ var STRINGS = {
     "sched_pruned": "{n} purane scheduled backup mitaye gaye.",
     "sched_invalid": "Schedule ki jaankari sahi nahi hai. Samay aur sankhya jaancho.",
     "nav_reports": "Report (Reports)",
+    "nav_activity": "Haal ki gatividhi", "activity_title": "Haal ki gatividhi (sirf admin)", "activity_note": "Is machine par haal mein kya hua — login, backup, table/row ke badlav. Sirf kaun, kya aur kab dikhta hai; kisi row ka data ya chhipi jaankari nahi.", "activity_need_login": "Gatividhi dekhne ke liye pehle admin login chahiye.", "activity_need_admin": "Tum login ho, par gatividhi sirf admin dekh sakta hai. Admin se kaho.", "activity_summary": "Aakhri {shown} ghatnaayein (kul {total}) — inmein {fail} nahi hui / roki gayi.", "activity_report_strip": "Aakhri report: {when} bani, kul {reports} report rakhi hain. Poori ginti report page par hai.", "activity_report_none": "Abhi koi report nahi bani hai — report page se pehli report banao.", "activity_filter_label": "Shabd se khojo (kaun / kya)", "activity_filter_result": "Nateeja", "activity_filter_all": "Sabhi", "activity_ok": "Ho gaya", "activity_fail": "Nahi hua / roka gaya", "activity_showing": "{shown}/{total} dikh rahi hain", "activity_no_match": "Koi ghatna nahi mili — khoj badalkar dekho.", "activity_empty": "Abhi koi ghatna darj nahi hai. Login ya backup jaisa kaam hote hi yahan dikhega.", "activity_refresh": "Taaza haalat dekho", "activity_by": "Kisne: {actor}", "activity_target": "Kis par: {target}",
     "reports_title": "Report — roz/hafte ki ginti (sirf admin)",
     "reports_note": "Tay samay par server ginti wali report banayega: tables ke kul/naye/badle rows, users, files aur backup ki halat. Isme kisi row ka data, email ya file ka naam nahi hota. Report isi machine par rehti hai — apne-aap bahar email nahi jati.",
     "report_enabled": "Apne-aap report chalu karo",
@@ -1030,6 +1032,7 @@ var STRINGS = {
     "sched_pruned": "{n} old scheduled backups deleted.",
     "sched_invalid": "Schedule settings are not valid. Check the time and count.",
     "nav_reports": "Reports",
+    "nav_activity": "Recent activity", "activity_title": "Recent activity (admin only)", "activity_note": "What happened recently on this machine — logins, backups, table/row changes. Only who, what and when; no row data or hidden information.", "activity_need_login": "Log in as admin first to see activity.", "activity_need_admin": "You are logged in, but only an admin can see activity. Ask the admin.", "activity_summary": "Latest {shown} events (of {total}) — {fail} of them failed / were refused.", "activity_report_strip": "Latest report: made {when}, {reports} reports kept. Full counts are on the Reports page.", "activity_report_none": "No report yet — make the first one from the Reports page.", "activity_filter_label": "Search by word (who / what)", "activity_filter_result": "Result", "activity_filter_all": "All", "activity_ok": "Succeeded", "activity_fail": "Failed / refused", "activity_showing": "Showing {shown}/{total}", "activity_no_match": "No event matched — try a different search.", "activity_empty": "No activity recorded yet. Logins, backups and similar work will appear here.", "activity_refresh": "Refresh", "activity_by": "By: {actor}", "activity_target": "On: {target}",
     "reports_title": "Reports — daily/weekly counts (admin only)",
     "reports_note": "At the chosen time the server builds a counts-only report: total/new/changed rows per table, users, files and backup status. It holds no row data, emails or file names. The report stays on this machine — it is never emailed out by itself.",
     "report_enabled": "Turn on automatic reports",
@@ -1376,7 +1379,8 @@ var state = {
   rowsOffsets: [0], rowsOffsetUsed: 0,
   rowsSearchColumn: "", rowsSearchQuery: "", rowsSearchMode: "search",
   lastRows: [], lastFiles: [], lastBackups: [], backups: [],
-  lastSchedule: null, lastReportSchedule: null,
+  lastSchedule: null, lastReportSchedule: null, reportViewing: null,
+  quota: null, lastActivity: null,
   lastKeys: [], chosenScopes: [], lastJobs: null, lastUsers: [],
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
@@ -1580,6 +1584,7 @@ function applyLang(lang) {
   if (!el("view-reports").hidden && state.lastReportSchedule) {
     renderReportSchedule(state.lastReportSchedule, false);
   }
+  if (!el("view-activity").hidden && state.lastActivity) renderActivity();
   if (!el("view-ledger").hidden) {
     renderLedgerDocButtons();
     if (state.ledgerCache[state.ledgerDoc] !== undefined) {
@@ -2436,6 +2441,11 @@ function renderUser() {
   if (jobsNav) jobsNav.hidden = !(state.user && state.user.role === "admin");
   var reportsNav = document.querySelector('[data-nav="reports"]');
   if (reportsNav) reportsNav.hidden = !(state.user && state.user.role === "admin");
+  var activityNav = document.querySelector('[data-nav="activity"]');
+  if (activityNav) activityNav.hidden = !(state.user && state.user.role === "admin");
+  /* Task 540: activity names actors/targets -- never keep it in the
+     DOM or state past logout or a non-admin session (shared browser). */
+  if (!(state.user && state.user.role === "admin")) clearActivity();
   var webhooksNav = document.querySelector('[data-nav="webhooks"]');
   if (webhooksNav) webhooksNav.hidden = !(state.user && state.user.role === "admin");
   var accountNav = document.querySelector('[data-nav="account"]');
@@ -2444,10 +2454,20 @@ function renderUser() {
 function loadMe() {
   return api("GET", "/api/v1/auth/me").then(function (data) {
     state.user = data.user || data; renderUser();
-  }).catch(function () { state.user = null; renderUser(); });
+  }).catch(function () {
+    state.user = null; state.csrf = ""; clearAllSecrets(); renderUser();
+  });
 }
 function afterAuth(data) {
-  state.user = (data && data.user) || state.user; renderUser();
+  var nextUser = (data && data.user) || state.user;
+  /* Audit23 auth M4: logging in as a different user on a shared
+     browser must not inherit the previous user's SPA state
+     (wizard preview sample, backup names, report, rows). */
+  if (state.user && nextUser
+      && String(state.user.id) !== String(nextUser.id)) {
+    clearPerUserState();
+  }
+  state.user = nextUser; renderUser();
   flash("logged_in");
   /* Task 512: a brand-new admin (no tables yet, onboarding not
      dismissed) lands on the Hindi first-run flow, not an empty
@@ -4202,6 +4222,10 @@ function renderReportSchedule(sched, fillForm) {
   });
 }
 function loadReports() {
+  /* Audit23 auth M4: a member/anon reaching #/reports must not
+     see a prior admin's retained report text/counts while the
+     server 403s; clear first, then let the API answer. */
+  if (!isAdmin()) clearReportState();
   return api("GET", "/api/v1/reports").then(function (data) {
     if (data && data.schedule) renderReportSchedule(data.schedule, true);
     return data;
@@ -4461,6 +4485,7 @@ el("restore-btn").addEventListener("click", function () {
     restoreApi("/api/v1/backup/restore", picked, true, pw)
     .then(function () {
       state.restoreVerifiedKey = null; state.user = null; state.csrf = "";
+      clearAllSecrets();
       input.value = ""; el("restore-confirm").value = "";
       el("restore-password").value = "";
       el("restore-summary").textContent = "";
@@ -4918,10 +4943,108 @@ function clearMfaSecrets() {
   el("mfa-login-form").hidden = true;
   el("login-form").hidden = false;
 }
+/* Audit23 auth M4: per-user SPA state must not survive logout
+   on a shared browser. The wizard CSV preview sample (real
+   rows), backup filenames and the reports text/counts are
+   admin data; the next user (anon or member) navigating to
+   #/data or #/reports saw them indefinitely because only
+   secret inputs were cleared. One reset for every per-user
+   state field and its rendered DOM, called from
+   clearAllSecrets (every logout / session-death path) and on
+   login as a different user. Public board/ledger/language
+   state is not per-user and stays. */
+function clearWizardState() {
+  state.wizTask = "import"; state.wizFileId = null;
+  state.wizPreview = null; state.wizTables = [];
+  state.wizBackups = [];
+  ["data-sample", "data-errors", "data-warnings",
+   "data-mapping-rows"].forEach(function (id) {
+    var node = el(id); if (node) clear(node);
+  });
+  ["data-summary", "data-import-result", "data-export-result",
+   "data-backup-status"].forEach(function (id) {
+    var node = el(id); if (node) node.textContent = "";
+  });
+  ["data-mapping-wrap", "data-warnings-wrap", "data-errors-wrap",
+   "data-sample-wrap"].forEach(function (id) {
+    var node = el(id); if (node) node.hidden = true;
+  });
+  var file = el("data-csv-file"); if (file) file.value = "";
+  renderWizard();
+}
+function clearReportState() {
+  state.reportViewing = null; state.lastReportSchedule = null;
+  renderReportViewer(null, null);
+  ["report-history", "report-failures",
+   "report-warnings"].forEach(function (id) {
+    var node = el(id); if (node) clear(node);
+  });
+  ["report-health", "report-status", "report-showing",
+   "report-preview"].forEach(function (id) {
+    var node = el(id); if (node) node.textContent = "";
+  });
+  el("report-enabled").checked = false;
+  el("report-cadence").value = "daily";
+  el("report-weekday").value = "0";
+  el("report-time").value = "08:00";
+  el("report-retention").value = "30";
+  el("report-deliver").checked = false;
+  el("report-filter-text").value = "";
+  el("report-filter-cadence").value = "";
+  syncReportWeekday();
+}
+function clearPerUserState() {
+  state.tables = []; state.currentTable = null;
+  state.editingRowId = null; state.rowsPage = 1;
+  state.rowsTotal = 0; state.rowsOffsets = [0];
+  state.rowsOffsetUsed = 0; state.rowsSearchColumn = "";
+  state.rowsSearchQuery = ""; state.rowsSearchMode = "search";
+  state.lastRows = []; state.lastFiles = [];
+  state.lastBackups = []; state.backups = [];
+  state.lastSchedule = null; state.lastKeys = [];
+  state.chosenScopes = []; state.lastJobs = null;
+  state.lastUsers = []; state.lastWebhooks = [];
+  state.lastWebhookDeliveries = {}; state.editingWebhookId = null;
+  state.restoreVerifiedKey = null; state.csvFileId = null;
+  state.csvPreview = null; state.quota = null;
+  state.mfaStatus = null; state.mfaUsers = [];
+  clearWizardState();
+  clearReportState();
+  clearActivity();
+  ["tables-list", "rows-head", "rows-body", "files-list",
+   "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
+   "schedules-list", "webhooks-list", "users-list",
+   "mfa-users-list", "quota-body", "csv-sample", "csv-errors",
+   "csv-warnings", "csv-mapping-rows", "sched-failures",
+   "file-preview-body"].forEach(function (id) {
+    var node = el(id); if (node) clear(node);
+  });
+  ["backup-status", "sched-status", "enc-backup-status",
+   "restore-summary", "csv-summary", "csv-result",
+   "csv-export-result", "file-preview-title", "rows-title",
+   "rows-caption", "rows-page-info", "jobs-queued",
+   "jobs-running", "jobs-done", "jobs-dead", "jobs-zombie",
+   "webhooks-counts", "start-result"].forEach(function (id) {
+    var node = el(id); if (node) node.textContent = "";
+  });
+  ["csv-mapping-wrap", "csv-warnings-wrap", "csv-errors-wrap",
+   "csv-sample-wrap", "file-preview"].forEach(function (id) {
+    var node = el(id); if (node) node.hidden = true;
+  });
+  ["login-email", "setup-email", "rows-search", "csv-file",
+   "upload-file", "restore-file", "restore-confirm",
+   "table-name", "key-name", "webhook-name", "webhook-url",
+   "webhook-tables", "webhook-fields"].forEach(function (id) {
+    var node = el(id); if (node) node.value = "";
+  });
+}
 /* Audit7 auth L3: one clear for EVERY secret surface, called on
    every logout / logout-all / session-gone path. Revealed API key
-   and webhook secret must not survive into the next user's DOM. */
+   and webhook secret must not survive into the next user's DOM.
+   Audit23 auth M4: per-user state/DOM clears here too, so every
+   existing logout/session-death call site is covered. */
 function clearAllSecrets() {
+  clearPerUserState();
   clearMfaSecrets();
   ["key-raw", "webhook-secret-raw", "setup-password", "setup-token",
    "login-password", "current-password", "new-password",
@@ -5564,8 +5687,12 @@ function renderWizard() {
   wizStepState();
 }
 function loadWizard() {
+  /* Audit23 auth M4: logged-out clears the whole wizard
+     (preview sample, backup filenames); a member never keeps
+     an admin's backup list (it is only refreshed for admins). */
+  if (!state.user) { clearWizardState(); return; }
+  if (!isAdmin()) state.wizBackups = [];
   renderWizard();
-  if (!state.user) return;
   api("GET", "/api/v1/tables").then(function (data) {
     var names = Array.isArray(data) ? data : (data.tables || []);
     state.wizTables = names.map(function (entry) {
@@ -5856,12 +5983,147 @@ el("gsearch-clear").addEventListener("click", function () {
 });
 
 /* ---------------- routing ---------------- */
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "webhooks", "account"];
+
+/* ---------------- recent activity (Task 540, admin) ----------------
+   Hindi feed over the existing admin-only audit query (latest 50)
+   plus the report aggregates strip. Event details are never
+   rendered -- who/what/when/result only. Non-admins get an honest
+   note and no fetch; the server enforces admin regardless. */
+var ACTIVITY_LABELS = {
+  "auth.login": "Login", "auth.logout": "Logout",
+  "auth.logout_all": "Sab jagah se logout",
+  "auth.password_change": "Password badla",
+  "auth.mfa_enrol": "MFA chalu kiya", "auth.mfa_disable": "MFA band kiya",
+  "auth.mfa_recovery_used": "Recovery code se login",
+  "backup.create": "Backup banaya", "backup.download": "Backup download",
+  "backup.restore": "Backup restore", "backup.scheduled": "Tay backup bana",
+  "table.create": "Table banayi", "row.created": "Row jodi",
+  "row.updated": "Row badli", "row.deleted": "Row mitayi",
+  "row.force_delete": "Row zabardasti mitayi",
+  "data.import": "CSV import", "data.export": "CSV export",
+  "file.delete": "File mitayi", "file.download": "File download",
+  "user.create": "User banaya", "user.activate": "User chalu kiya",
+  "user.deactivate": "User band kiya",
+  "permission.change": "Permission badli",
+  "report.create": "Report bani", "report.scheduled": "Tay report bani",
+  "audit.export": "Audit log download",
+  "webhook.create": "Webhook banaya", "webhook.delete": "Webhook mitaya"
+};
+function activityLabel(action) {
+  return ACTIVITY_LABELS[action] || String(action || "");
+}
+function activityOk(e) {
+  return !e.result || e.result === "ok" || e.result === "success";
+}
+function activityWhen(ts) {
+  var when = Date.parse(ts || "");
+  if (isNaN(when)) return String(ts || "");
+  var mins = Math.floor((Date.now() - when) / 60000);
+  if (mins < 1) return t("report_just_now");
+  if (mins < 60) return t("report_ago_min").replace("{n}", String(mins));
+  if (mins < 1440) return t("report_ago_hour")
+    .replace("{n}", String(Math.floor(mins / 60)));
+  return t("report_ago_day").replace("{n}", String(Math.floor(mins / 1440)));
+}
+function clearActivity() {
+  state.lastActivity = null;
+  var list = el("activity-list"); if (list) clear(list);
+  ["activity-summary", "activity-report-strip", "activity-showing"]
+    .forEach(function (id) { var n = el(id); if (n) n.textContent = ""; });
+  var main = el("activity-main"); if (main) main.hidden = true;
+}
+function renderActivity() {
+  var data = state.lastActivity;
+  if (!data) return;
+  var events = data.events || [];
+  var fails = events.filter(function (e) {
+    return !activityOk(e);
+  }).length;
+  el("activity-summary").textContent = t("activity_summary")
+    .replace("{shown}", String(events.length))
+    .replace("{total}", String(data.total != null ? data.total : events.length))
+    .replace("{fail}", String(fails));
+  var strip = el("activity-report-strip");
+  if (data.reports && data.reports.length) {
+    strip.textContent = t("activity_report_strip")
+      .replace("{when}", activityWhen(data.reports[0].made_at ||
+                                       data.reports[0].created_at || ""))
+      .replace("{reports}", String(data.reports.length));
+  } else {
+    strip.textContent = t("activity_report_none");
+  }
+  var q = el("activity-filter-text").value.trim().toLowerCase();
+  var want = el("activity-filter-result").value;
+  var shown = events.filter(function (e) {
+    var ok = activityOk(e);
+    if (want === "ok" && !ok) return false;
+    if (want === "fail" && ok) return false;
+    if (!q) return true;
+    return (activityLabel(e.action) + " " + (e.action || "") + " " +
+            (e.actor || "") + " " + (e.target || ""))
+      .toLowerCase().indexOf(q) !== -1;
+  });
+  el("activity-showing").textContent = t("activity_showing")
+    .replace("{shown}", String(shown.length))
+    .replace("{total}", String(events.length));
+  var list = el("activity-list"); clear(list);
+  el("activity-empty").hidden = events.length > 0;
+  if (!shown.length && events.length) {
+    list.appendChild(make("li", "note", t("activity_no_match")));
+  }
+  shown.forEach(function (e) {
+    var ok = activityOk(e);
+    var li = make("li", "activity-item");
+    li.appendChild(make("strong", null, activityLabel(e.action)));
+    li.appendChild(make("span", ok ? "activity-ok" : "activity-fail",
+                        " — " + t(ok ? "activity_ok" : "activity_fail")));
+    li.appendChild(make("span", "note", " · " + activityWhen(e.ts)));
+    if (e.actor) li.appendChild(make("div", "note",
+      t("activity_by").replace("{actor}", String(e.actor))));
+    if (e.target) li.appendChild(make("div", "note",
+      t("activity_target").replace("{target}", String(e.target))));
+    list.appendChild(li);
+  });
+}
+function loadActivity() {
+  var gate = el("activity-gate");
+  if (!state.user) {
+    clearActivity();
+    gate.textContent = t("activity_need_login"); gate.hidden = false;
+    return;
+  }
+  if (state.user.role !== "admin") {
+    clearActivity();
+    gate.textContent = t("activity_need_admin"); gate.hidden = false;
+    return;
+  }
+  gate.hidden = true;
+  el("activity-main").hidden = false;
+  return api("GET", "/api/v1/audit?limit=50").then(function (data) {
+    state.lastActivity = { events: (data && data.events) || [],
+                           total: data && data.total, reports: [] };
+    renderActivity();
+    return api("GET", "/api/v1/reports").then(function (rep) {
+      var hist = rep && rep.schedule && rep.schedule.history;
+      state.lastActivity.reports = hist || [];
+      renderActivity();
+    }).catch(function () { /* strip already says no report */ });
+  }).catch(function (e) { handleErr(e, true); });
+}
+["activity-filter-text", "activity-filter-result"].forEach(function (id) {
+  el(id).addEventListener("input", renderActivity);
+  el(id).addEventListener("change", renderActivity);
+});
+el("activity-refresh-btn").addEventListener("click", function () {
+  busy(el("activity-refresh-btn"), loadActivity());
+});
+
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "search", "keys", "jobs", "reports", "activity", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
   files: "files-title", backup: "backup-title", data: "data-title", search: "search-title", keys: "keys-title",
-  jobs: "jobs-title", reports: "reports-title",
+  jobs: "jobs-title", reports: "reports-title", activity: "activity-title",
   webhooks: "webhooks-title",
   account: "account-title" };
 var routedOnce = false;
@@ -5929,6 +6191,7 @@ function route() {
   if (page === "keys") loadKeys();
   if (page === "jobs") loadJobs();
   if (page === "reports") loadReports();
+  if (page === "activity") loadActivity();
   if (page === "webhooks") loadWebhooks();
   if (page === "account") loadAccount();
 }

@@ -443,14 +443,76 @@ _JPEG_SMALL_SEGMENT_RUN = re.compile(
 # GIF: data sub-blocks of 1-63 payload bytes. The zero-size
 # terminator is not in the run; the walk still sees it and
 # moves to the next block.
+_GIF_SUBBLOCK_ALTERNATIVES = b"|".join(
+    rb"\x%02x" % size
+    + (b".{%d}" % size if size > 1 else b".")
+    for size in range(1, 64))
 _GIF_SUBBLOCK_RUN = re.compile(
-    rb"(?:"
-    + b"|".join(
-        rb"\x%02x" % size
-        + (b".{%d}" % size if size > 1 else b".")
-        for size in range(1, 64))
-    + rb")++",
+    rb"(?:" + _GIF_SUBBLOCK_ALTERNATIVES + rb")++",
     re.DOTALL)
+# Audit23 data-M2: Task 527's run-skip covered sub-blocks
+# inside one GIF extension/image, but a whole comment
+# extension is 5 bytes (21 FE 01 61 00), so extension-dense
+# GIFs re-entered the Python block loop per unit (a 132,760 B
+# zip of inner comment-extension GIFs took 3.2-3.6 s; a direct
+# 8 MB one 4.4-4.7 s). The block run below skips whole inert
+# blocks in C: any extension (the walk judges no label, only
+# its sub-blocks) and any image descriptor whose frame fits
+# the canvas (the canvas itself already passed the geometry
+# caps, so a frame inside it cannot exceed them either),
+# each followed by small sub-blocks and the zero terminator.
+# The size-byte lookahead keeps the 63 sub-block alternatives
+# from being tried at every terminator (the empty-extension
+# unit is 3 bytes). A block with a sub-block over 63 payload
+# bytes, a frame over the canvas, the trailer, or an unknown
+# block byte ends the run for the per-block walk below, at
+# the same verdicts. Compiled per canvas (bounded cache):
+# the descriptor alternatives encode "width/height fit".
+_GIF_SMALL_SUBBLOCKS = (
+    rb"(?:(?=[\x01-\x3f])(?:"
+    + _GIF_SUBBLOCK_ALTERNATIVES + rb"))*+")
+_GIF_BLOCK_RUN_CACHE: dict = {}
+
+
+def _gif_dim_pattern(limit: int) -> bytes:
+    """Little-endian 16-bit value at most ``limit``."""
+    if limit >= 0xFFFF:
+        return rb".."
+    high, low = limit >> 8, limit & 0xFF
+    if high == 0:
+        return rb"[\x00-\x%02x]\x00" % low
+    return (rb"(?:.[\x00-\x%02x]|[\x00-\x%02x]\x%02x)"
+            % (high - 1, low, high))
+
+
+def _gif_block_run(canvas) -> re.Pattern:
+    run = _GIF_BLOCK_RUN_CACHE.get(canvas)
+    if run is not None:
+        return run
+    width = _gif_dim_pattern(canvas[0])
+    height = _gif_dim_pattern(canvas[1])
+    extension = rb"\x21." + _GIF_SMALL_SUBBLOCKS + rb"\x00"
+    descriptor = (
+        rb"\x2c...." + width + height
+        + rb"[\x00-\x7f]." + _GIF_SMALL_SUBBLOCKS + rb"\x00")
+    # Local colour table: packed flag 0x80 plus size exponent
+    # e in the low bits (interlace/sort/reserved bits vary),
+    # then 3 * 2**(e+1) table bytes before the LZW byte.
+    descriptor_lct = b"|".join(
+        rb"\x2c...." + width + height + rb"["
+        + b"".join(rb"\x%02x" % (0x80 | (bits << 3) | exp)
+                   for bits in range(16))
+        + rb"].{%d}." % (3 * (2 ** (exp + 1)))
+        + _GIF_SMALL_SUBBLOCKS + rb"\x00"
+        for exp in range(8))
+    run = re.compile(
+        rb"(?:" + extension + rb"|" + descriptor + rb"|"
+        + descriptor_lct + rb")++",
+        re.DOTALL)
+    if len(_GIF_BLOCK_RUN_CACHE) >= 32:
+        _GIF_BLOCK_RUN_CACHE.clear()
+    _GIF_BLOCK_RUN_CACHE[canvas] = run
+    return run
 
 
 def _webp_size_alternatives(lo: int, hi: int) -> bytes:
@@ -511,6 +573,62 @@ _WEBP_SMALL_CHUNK_RUN = re.compile(
     + _webp_size_alternatives(5, 15)
     + rb"))++",
     re.DOTALL)
+# Audit23 data-M2 (sibling shape): an ANMF chunk with exactly
+# the 16-byte frame header and no sub-chunk is 24 bytes, so
+# ANMF-dense WebP re-entered the inline chunk loop per unit
+# (~0.9 s at 4.8 MB in the audit probe). Skip runs of ANMF
+# chunks whose frame fits the canvas (or, before any VP8X
+# canvas, a conservative 10000x10000 bound inside the pixel
+# cap) in C. A larger ANMF (sub-chunk to judge), a frame over
+# the bound, or any other chunk ends the run for the inline
+# loop below, at the same verdicts. Compiled per canvas
+# (bounded cache), like the GIF block run.
+_WEBP_ANMF_RUN_CACHE: dict = {}
+
+
+def _webp_dim_pattern(limit: int) -> bytes:
+    """Little-endian 24-bit ``dimension - 1`` for a frame
+    dimension at most ``limit`` (limit at least 1)."""
+    value = limit - 1
+    if value >= 0xFFFFFF:
+        return rb"..."
+    high, rest = value >> 16, value & 0xFFFF
+    mid, low = rest >> 8, rest & 0xFF
+    if high == 0 and mid == 0:
+        return rb"[\x00-\x%02x]\x00\x00" % low
+    if high == 0:
+        return (rb"(?:.[\x00-\x%02x]\x00"
+                rb"|[\x00-\x%02x]\x%02x\x00)"
+                % (mid - 1, low, mid))
+    return (rb"(?:..[\x00-\x%02x]"
+            rb"|.[\x00-\x%02x]\x%02x"
+            rb"|[\x00-\x%02x]\x%02x\x%02x)"
+            % (high - 1, mid - 1 if mid else 0, high,
+               low, mid, high)) if mid else (
+        rb"(?:..[\x00-\x%02x]"
+        rb"|[\x00-\x%02x]\x00\x%02x)"
+        % (high - 1, low, high))
+
+
+def _webp_anmf_run(canvas) -> re.Pattern:
+    run = _WEBP_ANMF_RUN_CACHE.get(canvas)
+    if run is not None:
+        return run
+    if canvas is None:
+        width_limit = height_limit = 10000
+    else:
+        width_limit = max(1, min(canvas[0], MAX_IMAGE_DIMENSION))
+        height_limit = max(1, min(canvas[1], MAX_IMAGE_DIMENSION))
+    run = re.compile(
+        rb"(?:ANMF\x10\x00\x00\x00......"
+        + _webp_dim_pattern(width_limit)
+        + _webp_dim_pattern(height_limit)
+        + rb"....)++",
+        re.DOTALL)
+    if len(_WEBP_ANMF_RUN_CACHE) >= 32:
+        _WEBP_ANMF_RUN_CACHE.clear()
+    _WEBP_ANMF_RUN_CACHE[canvas] = run
+    return run
 
 
 def _image_stream_too_large(extension: str, handle) -> bool:
@@ -659,7 +777,20 @@ def _image_stream_too_large(extension: str, handle) -> bool:
             if header[10] & 0x80 and not skip(
                     3 * (2 ** ((header[10] & 0x07) + 1))):
                 return False
+            gif_block_run = _gif_block_run(canvas)
             while True:
+                # Audit23 data-M2: whole inert blocks (extension
+                # / canvas-fitting descriptor + small sub-blocks
+                # + terminator) skip in C; anything else falls
+                # to the per-block walk below, one block at a
+                # time. A block crossing the buffer end is not
+                # consumed by the run; the walk refills/skips it
+                # exactly as before.
+                if pos < len(buf):
+                    run = gif_block_run.match(buf, pos)
+                    if run is not None:
+                        pos = run.end()
+                        continue
                 if pos >= len(buf):
                     refill(1)
                     if pos >= len(buf):
@@ -731,6 +862,15 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                 return False
             canvas = None
             while True:
+                # Audit23 data-M2: header-only ANMF chunks with
+                # a canvas-fitting frame skip in C (see
+                # _webp_anmf_run); anything else takes the
+                # chunk loop below at the same verdicts.
+                if buf[pos:pos + 4] == b"ANMF":
+                    run = _webp_anmf_run(canvas).match(buf, pos)
+                    if run is not None:
+                        pos = run.end()
+                        continue
                 # Audit22 data-M1: small no-geometry chunks
                 # are a no-op run (skipped in C); chunks
                 # wholly inside the buffer take the inline
@@ -2917,6 +3057,11 @@ _HTML_NAMED_REF_RE = re.compile(
 # stored data; the XML .rels decoder keeps requiring ";".
 _HTML_CHAR_REF_RE = re.compile(
     r"&#(?:[xX]([0-9A-Fa-f]+)|([0-9]+));?")
+# Audit23 data-M1: capture twins for the bulk decoder below.
+_HTML_CHAR_REF_CAPTURE_RE = re.compile(
+    r"(&#(?:[xX][0-9A-Fa-f]+|[0-9]+);?)")
+_HTML_NAMED_CAPTURE_RE = re.compile(
+    r"(&(?:tab|newline|colon|amp|lt|gt|quot|apos);?)")
 
 
 def _html_decode_for_scan(value: str) -> str:
@@ -2941,9 +3086,37 @@ def _html_decode_for_scan(value: str) -> str:
                 and char not in "\t\r\n"):
             return " "
         return char
-    value = _HTML_CHAR_REF_RE.sub(char_ref, _scan_text(value))
-    return _HTML_NAMED_REF_RE.sub(
-        lambda m: _HTML_NAMED_REFS[m.group(1)], value)
+    value = _scan_text(value)
+    if "&" not in value:
+        return value
+    if len(value) < 4096:
+        value = _HTML_CHAR_REF_RE.sub(char_ref, value)
+        return _HTML_NAMED_REF_RE.sub(
+            lambda m: _HTML_NAMED_REFS[m.group(1)], value)
+    # Audit23 data-M1: entity-dense windows paid a Python
+    # callback per reference (&#97; repeated: ~0.4 s/MB for the
+    # markdown-link decode alone). The bulk path is the same
+    # two passes in the same order -- numeric references first,
+    # then named references on the result, so a named reference
+    # formed by a decoded letter (&t&#97;b; -> tab) still
+    # decodes -- but each pass splits on the reference pattern
+    # in C, decodes each distinct reference once, and rejoins
+    # through a dict lookup. Split matches are exactly the
+    # substitution matches (same pattern, leftmost,
+    # non-overlapping), so the decoded text is identical.
+    parts = _HTML_CHAR_REF_CAPTURE_RE.split(value)
+    if len(parts) > 1:
+        decoded = {
+            entity: char_ref(_HTML_CHAR_REF_RE.fullmatch(entity))
+            for entity in set(parts[1::2])}
+        value = "".join(map(decoded.get, parts, parts))
+    parts = _HTML_NAMED_CAPTURE_RE.split(value)
+    if len(parts) > 1:
+        decoded = {
+            entity: _HTML_NAMED_REFS[entity[1:].rstrip(";")]
+            for entity in set(parts[1::2])}
+        value = "".join(map(decoded.get, parts, parts))
+    return value
 
 
 _TAG_END_RE = re.compile(
@@ -2951,6 +3124,263 @@ _TAG_END_RE = re.compile(
 # Audit21 data-M1: compiled once instead of re.sub's pattern
 # cache lookup per judged tag.
 _QUOTED_VALUE_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
+# Audit23 data-M1: shortest-tag/entity-dense text. A 128,776 B
+# zip of eight ~1 MB inner .txt entries of "<p>" repeated took
+# 10.5-31.1 s to validate (and extract re-paid it); a direct
+# 9.9 MB "<p>" .txt took 17.8-18.7 s. The per-tag Python loop
+# in _text_has_active is the cost, so runs of provably inert
+# tags (and the text between them) skip in C, like Task 527's
+# image-unit run-skips. Two inert tag shapes:
+#
+# * No decoded "=" anywhere in the tag. Every judge below
+#   (handler, ping, URL-attribute scheme, style, srcset)
+#   requires a decoded "name=" shape, so such a tag cannot
+#   fire whatever words it carries ("<button>", "<p on>",
+#   "<p &#97;>", boolean attributes). The body is quote-aware
+#   exactly like _TAG_END_RE, and a literal "=" or a numeric
+#   reference decoding to "=" (&#61; / &#x3d;) ends the shape
+#   for the slow judge. Named references never decode to "=".
+# * Structured attributes: name / name=value pairs where the
+#   name is not a handler (on<letters>) or ping with a value,
+#   and the value cannot carry an active shape. Quoted values
+#   carry no entity, tab/CR/LF/FF, backslash or comment opener
+#   (so decoding/compacting/CSS-unescaping cannot join or
+#   reveal a trigger the raw value does not spell), do not
+#   start with an active scheme, and contain no active-scheme
+#   / style-script word anywhere (a quoted value is searched
+#   by the scheme/style/srcset judges, so "title=
+#   \"href=javascript:x\"" must not skip). Unquoted values
+#   are one token with the same word ban; a bare "&" that
+#   starts no reference and a lone reference as the whole
+#   value (one decoded character cannot spell a scheme,
+#   handler or style shape) are also inert. A value carrying
+#   references but no decoded colon, "=" or "(" is inert too:
+#   every scheme/style/srcset shape needs one of those to
+#   complete, however its letters are spelled. Anything else
+#   -- handler/ping attributes, active tag names, unclosed/
+#   over-long tags -- ends the run for the slow judge below,
+#   at the same verdicts.
+def _entity_char_pattern(char: str) -> str:
+    code = ord(char)
+    hex_digits = "".join(
+        digit if digit.isdigit()
+        else "[%s%s]" % (digit, digit.upper())
+        for digit in "%x" % code)
+    return (r"(?:%s|&#0*+%d(?![0-9]);?"
+            r"|&#[xX]0*+%s(?![0-9A-Fa-f]);?)"
+            % (re.escape(char), code, hex_digits))
+
+
+def _named_spelling_pattern(name: str) -> str:
+    return "&" + "".join(
+        _entity_char_pattern(char) for char in name) + r";?"
+
+
+_INERT_DANGER = (
+    r"(?:java[sſ]cript|vb[sſ]cript|data:text/html"
+    r"|expre[sſ][sſ]ion\s*\(|behavior\s*:|-moz-binding\s*:"
+    r"|url\s*\(|\\|/\*)")
+_INERT_ENTITY = (
+    r"(?:&#(?:[xX][0-9A-Fa-f]+|[0-9]+);?"
+    r"|&(?:tab|newline|colon|amp|lt|gt|quot|apos);?)")
+
+
+def _inert_quoted_value(quote: str) -> str:
+    return (
+        quote
+        + r"(?![ ]*(?:java[sſ]cript\s*:|vb[sſ]cript\s*:"
+          r"|data:text/html))"
+        + r"(?![^" + quote + r"]*" + _INERT_DANGER + r")"
+        + r"[^" + quote + r"&\t\r\n\f]*+" + quote)
+
+
+# No decoded colon / "=" / "(" in the value (see above):
+# literal spellings, numeric references for those codes, and
+# a colon named reference however its letters are spelled.
+_INERT_VALUE_FORBIDDEN = (
+    r"(?:[:=(]|&#0*+(?:58|61|40)(?![0-9]);?"
+    r"|&#[xX]0*+(?:3[aAdD]|28)(?![0-9A-Fa-f]);?"
+    r"|" + _named_spelling_pattern("colon") + r")")
+
+
+def _inert_entity_quoted_value(quote: str) -> str:
+    return (
+        quote
+        + r"(?![^" + quote + r"]*" + _INERT_VALUE_FORBIDDEN
+        + r")(?:[^" + quote + r"&\t\r\n\f]++|"
+        + _INERT_ENTITY + r")*+" + quote)
+
+
+_INERT_VALUE = (
+    r"(?:" + _inert_quoted_value('"')
+    + r"|" + _inert_quoted_value("'")
+    + r"|" + _inert_entity_quoted_value('"')
+    + r"|" + _inert_entity_quoted_value("'")
+    + r"|\"" + _INERT_ENTITY + r"\""
+    + r"|'" + _INERT_ENTITY + r"'"
+    + r"|" + _INERT_ENTITY + r"(?=[\s/>])"
+    + r"|(?![^\s>\"']*" + _INERT_VALUE_FORBIDDEN + r")"
+      r"(?:[^\s>\"'=&()]+|" + _INERT_ENTITY
+      + r"|&(?![#a-z]))++"
+    + r"|(?![^\s>\"']*" + _INERT_DANGER + r")"
+      r"(?:[^\s>\"'=&()]+|&(?![#a-z]))++)")
+_INERT_ATTR = (
+    r"(?!(?:on[a-z][a-z0-9]*|ping)(?![a-z0-9_-])\s*=)"
+    r"[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*)?"
+    r"(?:\s*=\s*" + _INERT_VALUE + r")?")
+_INERT_AMP = (
+    r"&(?![#]0*61(?![0-9])|[#][xX]0*3[dD](?![0-9A-Fa-f]))")
+# _ACTIVE_TEXT_TAGS as a trie: the candidate search runs on
+# every window with a "<", so shared prefixes matter.
+_ACTIVE_TAG_PATTERN = (
+    r"(?:i(?:frame|sindex)|object|embed"
+    r"|f(?:orm|rame(?:set)?)|base"
+    r"|m(?:eta|ath|glyph|alignmark)|link|style"
+    r"|a(?:pplet|nnotation-xml))")
+_ACTIVE_TAG_CANDIDATE_RE = re.compile(
+    r"<" + _ACTIVE_TAG_PATTERN + r"(?![a-z0-9-])")
+
+
+def _inert_run_pattern(active_lookahead: bool) -> re.Pattern:
+    # With no active-tag candidate anywhere in the window the
+    # lookahead is redundant (marker tags script/html/svg are
+    # refused before the loop); with one present -- even
+    # swallowed inside another tag or a quoted value, where
+    # the old loop never judged it -- the lookahead run keeps
+    # the exact old verdicts.
+    lookahead = (
+        r"(?!" + _ACTIVE_TAG_PATTERN + r"(?![a-z0-9-]))"
+        if active_lookahead else "")
+    # A run tag must also fit the slow judge's tag window:
+    # an over-long tag refuses fail-closed however inert its
+    # content (Audit17 data-L1), so the run only skips tags
+    # provably inside _MAX_ACTIVE_TAG_CHARS -- bounded name
+    # plus at most 63 body tokens (ordinary characters or
+    # quoted strings of at most 255 content characters).
+    # Longer tags end the run for the slow judge.
+    length_lookahead = (
+        r"(?=(?:[^>\"']|\"[^\"]{0,255}\"|'[^']{0,255}')"
+        r"{0,63}>)")
+    structured = (
+        r"<" + lookahead + r"[a-z][a-z0-9-]{0,63}\b"
+        + length_lookahead
+        + r"(?:[\s/]++" + _INERT_ATTR + r")*+[\s/]*+/?>")
+    no_equals = (
+        r"<" + lookahead + r"[a-z][a-z0-9-]{0,63}\b"
+        + length_lookahead
+        + r"(?:[^=&>\"']++|" + _INERT_AMP
+        + r"|\"(?:[^=&\"]++|" + _INERT_AMP + r")*+\""
+        + r"|'(?:[^=&']++|" + _INERT_AMP + r")*+')*+>")
+    return re.compile(
+        r"(?:</?[a-z][a-z0-9-]{0,2}>|" + structured
+        + r"|" + no_equals + r"|[^<]++)++")
+
+
+_INERT_RUN = _inert_run_pattern(False)
+_INERT_RUN_ACTIVE = _inert_run_pattern(True)
+# Audit23 data-M1 (adaptive proof): a window full of slow
+# tags that are none of the run shapes above (entity-bearing
+# quoted values and kin) still cannot fire when the rest of
+# the window provably carries no active tag, no over-long
+# tag, and no trigger word in decoded/compacted form. The
+# proof runs only after many slow tags, so ordinary windows
+# never pay it. Trigger words may spell a letter as a numeric
+# reference and may join across tab/CR/LF (literal, reference,
+# or a named reference formed by a decoded letter, as in
+# o&t&#97;b;n); the first-letter substring gates keep most
+# word patterns from scanning at all.
+_TRIGGER_CONTROL_RUN = (
+    r"(?:[\t\r\n]|" + _entity_char_pattern("\t")
+    + r"|" + _entity_char_pattern("\n")
+    + r"|" + _entity_char_pattern("\r")
+    + r"|" + _named_spelling_pattern("tab")
+    + r"|" + _named_spelling_pattern("newline") + r")*+")
+_TRIGGER_WORDS = (
+    ("on", ("o", "111", "6f", "6F")),
+    ("javascript", ("j", "106", "6a", "6A")),
+    ("vbscript", ("v", "118", "76")),
+    ("data", ("d", "100", "64")),
+    ("ping", ("p", "112", "70")),
+    ("style", ("s", "115", "73")),
+    ("srcset", ("s", "115", "73")),
+    ("ſ", ("ſ", "383", "17f", "17F")),
+)
+_TRIGGER_PATTERNS = tuple(
+    (gates, re.compile(_TRIGGER_CONTROL_RUN.join(
+        _entity_char_pattern(char) for char in word)))
+    for word, gates in _TRIGGER_WORDS)
+# An over-long tag body (over _MAX_ACTIVE_TAG_CHARS) with no
+# quoted string of 256+ characters is at least 64 body tokens
+# (ordinary characters / short quoted strings); either shape
+# is a candidate that defeats the proof. False positives
+# only continue the slow loop.
+_OVERLONG_TAG_CANDIDATE_RE = re.compile(
+    r"<[a-z][a-z0-9-]*\b"
+    r"(?:[^>\"']|\"[^\"]{0,255}\"|'[^']{0,255}'){64}")
+_LONG_QUOTE_RE = re.compile(r"\"[^\"]{256,}|'[^']{256,}")
+
+
+def _remaining_text_inert(window: str, pos: int) -> bool:
+    """No tag at/after ``pos`` can fire (see proof above)."""
+    rest = window[pos:]
+    for gates, pattern in _TRIGGER_PATTERNS:
+        if any(gate in rest for gate in gates) \
+                and pattern.search(rest):
+            return False
+    if _ACTIVE_TAG_CANDIDATE_RE.search(rest):
+        return False
+    if _OVERLONG_TAG_CANDIDATE_RE.search(rest) \
+            or _LONG_QUOTE_RE.search(rest):
+        return False
+    return True
+
+
+_CONTROL_STRIP_TABLE = {9: None, 10: None, 13: None}
+
+
+def _md_link_possible(window: str) -> bool:
+    """Necessary conditions for _ACTIVE_MD_LINK_RE on the raw
+    window: an anchor (](, ]: or <) and a scheme word, where
+    tab/CR/LF may sit between scheme letters (stripped here
+    in C). Audit23 data-M1: the regex itself scanned every
+    window at ~0.02-0.09 s/MB even with no link shape."""
+    if "](" not in window and "]:" not in window \
+            and "<" not in window:
+        return False
+    if "javascript" in window or "vbscript" in window \
+            or "data:text/html" in window:
+        return True
+    if "\t" not in window and "\r" not in window \
+            and "\n" not in window:
+        return False
+    stripped = window.translate(_CONTROL_STRIP_TABLE)
+    return "javascript" in stripped \
+        or "vbscript" in stripped \
+        or "data:text/html" in stripped
+
+
+def _entity_md_link_possible(window: str) -> bool:
+    """Necessary conditions for _ACTIVE_MD_LINK_RE on the
+    entity-decoded window, checked on the raw window: a
+    decoded anchor (< is literal-only; ] may be a reference),
+    a decoded colon (literal, reference, &colon;, or a colon
+    reference formed by decoded letters, whose first letter
+    c is literal or a reference), and a scheme first letter
+    (literal or reference). Audit23 data-M1: entity-dense
+    text with none of these (&#97; repeated) paid a whole-
+    window decode plus regex search per chunk."""
+    if "<" not in window and "]" not in window \
+            and "93" not in window and "5d" not in window \
+            and "5D" not in window:
+        return False
+    if ":" not in window and "colon" not in window \
+            and "58" not in window and "3a" not in window \
+            and "3A" not in window and "c" not in window \
+            and "99" not in window and "63" not in window:
+        return False
+    return any(gate in window for gate in (
+        "j", "v", "d", "106", "118", "100", "6a", "6A",
+        "76", "64"))
 
 
 def _tag_end(text: str, start: int, limit: int) -> int:
@@ -3019,7 +3449,11 @@ def _text_has_active(window: str) -> bool:
     # The link rule itself allows tab/CR/LF inside the scheme
     # word (Audit14 data-L2, _scheme_pattern above), so a literal
     # [x](java<TAB>script:...) destination is refused here.
-    if _ACTIVE_MD_LINK_RE.search(window):
+    # Audit23 data-M1: substring gates first (see
+    # _md_link_possible); the regex only runs when an anchor
+    # and a scheme word are both present.
+    if _md_link_possible(window) \
+            and _ACTIVE_MD_LINK_RE.search(window):
         return True
     # Audit13 data-L2: entity-encoded markdown link targets
     # ([x](&#106;avascript:...) / [x](javascript&#58;...)) are
@@ -3028,17 +3462,38 @@ def _text_has_active(window: str) -> bool:
     # entity can never fabricate the ]( link syntax itself. An
     # entity tab inside the scheme ([x](java&#9;script:...))
     # decodes to a literal tab the scheme pattern allows.
-    if "&" in window and _ACTIVE_MD_LINK_RE.search(
-            _html_decode_for_scan(window)):
+    # Audit23 data-M1: decode only when the raw window carries
+    # the anchor/colon/scheme ingredients (see
+    # _entity_md_link_possible).
+    if "&" in window and _entity_md_link_possible(window) \
+            and _ACTIVE_MD_LINK_RE.search(
+                _html_decode_for_scan(window)):
         return True
+    if "<" not in window:
+        return False
+    # Audit23 data-M1: inert tag/text runs skip in C (see
+    # _inert_run_pattern); the slow judge below handles one
+    # non-run tag at a time, exactly as before.
+    inert_run = (_INERT_RUN_ACTIVE
+                 if _ACTIVE_TAG_CANDIDATE_RE.search(window)
+                 else _INERT_RUN)
+    window_len = len(window)
     pos = 0
+    slow_tags = 0
+    next_inert_proof = 1024
     while True:
+        run = inert_run.match(window, pos)
+        if run is not None and run.end() > pos:
+            pos = run.end()
+            if pos >= window_len:
+                return False
+            continue
         match = _ACTIVE_TAG_START_RE.search(window, pos)
         if match is None:
             return False
         if match.group(1) in _ACTIVE_TEXT_TAGS:
             return True
-        limit = min(len(window), match.start()
+        limit = min(window_len, match.start()
                     + _MAX_ACTIVE_TAG_CHARS)
         # Audit21 data-M1: _tag_end inlined -- bounds here are
         # already valid ints inside the window, so its fuzz
@@ -3080,10 +3535,13 @@ def _text_has_active(window: str) -> bool:
         # either rule. Audit18 data-L1: style=/srcset= tags are
         # judged regardless -- a CSS-escaped scheme
         # (url(\6aavascript:...)) carries no scheme substring.
-        if "on" in compact or "javascript" in compact \
-                or "vbscript" in compact or "data" in compact \
-                or "ping" in compact or "style" in compact \
-                or "srcset" in compact or "ſ" in compact:
+        has_on = "on" in compact
+        has_ping = "ping" in compact
+        has_scheme_word = (
+            "javascript" in compact or "vbscript" in compact
+            or "data" in compact or "ſ" in compact)
+        if has_on or has_ping or has_scheme_word \
+                or "style" in compact or "srcset" in compact:
             # Audit21 data-M1: each judge is gated on the
             # substring its pattern cannot match without, so a
             # srcset/style tag no longer also pays the scheme
@@ -3097,10 +3555,7 @@ def _text_has_active(window: str) -> bool:
             # a javaſcript: href entirely before this fix). A
             # handler/ping match likewise spells on/ping in
             # the tag, and therefore in compact.
-            if ("javascript" in compact
-                    or "vbscript" in compact
-                    or "data" in compact
-                    or "ſ" in compact) \
+            if has_scheme_word \
                     and _ACTIVE_ATTR_SCHEME_RE.search(compact):
                 return True
             if _tag_style_srcset_has_active(compact):
@@ -3108,11 +3563,11 @@ def _text_has_active(window: str) -> bool:
             # Event handlers count only outside quoted attribute
             # values: alt="onerror=x" is a caption, not a handler.
             # Audit15 data-L6: ping= beacons judged the same way.
-            if "on" in compact or "ping" in compact:
+            if has_on or has_ping:
                 unquoted = _QUOTED_VALUE_RE.sub('""', tag)
-                if ("on" in compact
+                if (has_on
                         and _ACTIVE_HANDLER_RE.search(unquoted)) \
-                        or ("ping" in compact
+                        or (has_ping
                             and _ACTIVE_PING_RE.search(unquoted)):
                     return True
         # Past this tag when it closed; past the scanned span
@@ -3120,6 +3575,17 @@ def _text_has_active(window: str) -> bool:
         pos = i + 1 if i < limit else limit
         if pos <= match.start():  # pragma: no cover - progress guard
             pos = match.start() + 1
+        slow_tags += 1
+        if slow_tags >= next_inert_proof:
+            # Audit23 data-M1: many slow tags and none fired;
+            # if the rest of the window provably cannot fire
+            # either, stop instead of judging every remaining
+            # tag in Python. A failed proof re-checks only
+            # after four times as many slow tags, so proof
+            # scans stay a small fraction of the window work.
+            if _remaining_text_inert(window, pos):
+                return False
+            next_inert_proof = slow_tags * 4 + 1024
 
 
 _FIELD_TOKEN_RE = re.compile(r'''"([^"]*)"|'([^']*)'|(\S+)''')
@@ -6507,11 +6973,27 @@ class UploadJail:
                 return "script"
             if _FORBIDDEN_CONTROL_RE.search(pending):
                 return "control"
-            # Streaming windows already scanned tail+chunk; the
-            # final segment alone covers any decoder-flush tail
-            # without splicing file end onto file start.
-            if _text_has_active(pending.lower()):
-                return "active"
+            # Audit23 data-M1: the streaming windows already
+            # scanned every chunk with a _MAX_ACTIVE_TAG_CHARS
+            # overlap tail, and the decoder flush emits no text
+            # on success, so re-scanning the whole pending tail
+            # here re-paid the full active scan on a newline-
+            # free entry (the "<p>"-dense shape). The one shape
+            # a streaming window can miss is a markdown link
+            # whose lead/control run is longer than the overlap
+            # tail, splitting anchor and scheme across windows;
+            # that needs a pending line longer than one whole
+            # window, and only the link rule re-runs on it,
+            # gated on the same ingredients as the window scan.
+            if len(pending) > _CHUNK + _MAX_ACTIVE_TAG_CHARS:
+                lowered = pending.lower()
+                if (_md_link_possible(lowered)
+                        and _ACTIVE_MD_LINK_RE.search(lowered)) \
+                        or ("&" in lowered
+                            and _entity_md_link_possible(lowered)
+                            and _ACTIVE_MD_LINK_RE.search(
+                                _html_decode_for_scan(lowered))):
+                    return "active"
             return check_line(pending)
         return None
 

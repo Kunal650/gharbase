@@ -48,6 +48,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -337,6 +338,72 @@ _METADATA_TAIL_SUFFIXES = frozenset({
     "at", "on", "in", "date", "time", "seconds", "second", "ms",
 })
 
+# Audit23 platform M1: the next PII/credential name shape set
+# (UPI vpa/virtual_payment_address, account_no/acct_*,
+# aadhar misspelling, gst_no, mobile_no/phone_no/
+# contact_number/whatsapp_number, email_id/mail_id,
+# residential/permanent/current_address, coordinates/
+# lat_long, serial_number, nonce_value, bank/account
+# balance, security_q, maiden_name, pet_name, first_school),
+# bare and as dict keys. Joined matching covers separator/
+# camel variants; short names that collide as substrings
+# (vpa in devpanel, petname in carpetname, latlong in
+# flatlong) are judged by whole segment / segment pair.
+# The metadata-tail guard above still applies (vpa_count,
+# mobile_no_type stay visible); this arm judges before the
+# Audit20 id/name tail, which would otherwise un-redact
+# email_id / maiden_name / pet_name. Intentionally visible
+# neighbours stay visible: username, user_id, key_id,
+# token_type, password_length.
+_AUDIT23_JOINED_KEYS = (
+    "virtualpaymentaddress", "accountno", "acctnumber",
+    "acctno", "aadhar", "gstno", "mobileno", "phoneno",
+    "mobilenumber", "phonenumber", "contactnumber",
+    "contactno", "whatsappnumber", "whatsappno",
+    "emailid", "mailid", "emailaddress", "mailaddress",
+    "residentialaddress", "permanentaddress",
+    "currentaddress", "homeaddr", "serialnumber",
+    "serialno", "noncevalue", "bankbalance",
+    "accountbalance", "walletbalance",
+)
+_AUDIT23_SEGMENTS = frozenset({
+    "vpa", "coordinates", "latlong", "securityq",
+})
+_AUDIT23_PAIRS = frozenset({
+    ("lat", "long"), ("security", "q"), ("maiden", "name"),
+    ("pet", "name"), ("first", "school"),
+})
+
+# Audit23 platform M1: disguised key spellings segment like
+# the plain one -- fullwidth letters (NFKC), zero-width /
+# soft-hyphen / combining-mark inserts, Cyrillic/Greek
+# lookalikes (mirrors jobs.py credential-key folding).
+_KEY_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h",
+    "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0425": "X", "\u0423": "Y", "\u0406": "I",
+    "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03bf": "o",
+    "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
+    "\u03ba": "k", "\u03bd": "v",
+    "\u0391": "A", "\u0395": "E", "\u0399": "I", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+    "\u039a": "K", "\u039d": "N",
+})
+_KEY_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff"
+    "\u00ad\u034f\u061c\u180e]")
+
+
+def _fold_key_name(raw_key: str) -> str:
+    folded = unicodedata.normalize("NFKC", raw_key)
+    folded = _KEY_INVISIBLE_RE.sub("", folded)
+    folded = folded.translate(_KEY_CONFUSABLES)
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", folded)
+        if unicodedata.category(ch) not in ("Mn", "Me"))
+
 
 def _metadata_tail(segments: list) -> bool:
     # Fuzz round 32: absurd segment shapes (None/int/empty/dict)
@@ -363,7 +430,8 @@ def _is_sensitive_key(raw_key: str) -> bool:
         raw_key.encode("utf-8")
     except UnicodeEncodeError:
         return True
-    segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(raw_key)]
+    folded = _fold_key_name(raw_key)
+    segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(folded)]
     if not segments:
         return False
     joined = "".join(segments)
@@ -378,7 +446,14 @@ def _is_sensitive_key(raw_key: str) -> bool:
         return True
     if _metadata_tail(segments):
         return False
-    if _SENSITIVE_KEY_RE.search(raw_key):
+    # Audit23 platform M1 names (see the shape-set comment
+    # above), before the Audit20 id/name tail below.
+    if any(name in joined for name in _AUDIT23_JOINED_KEYS) \
+            or any(seg in _AUDIT23_SEGMENTS for seg in segments) \
+            or any(pair in _AUDIT23_PAIRS
+                   for pair in zip(segments, segments[1:])):
+        return True
+    if _SENSITIVE_KEY_RE.search(folded):
         return True
     if any(name in joined for name in _SENSITIVE_JOINED_KEYS):
         return True
@@ -518,8 +593,8 @@ def _redact_named_assignment(match: re.Match) -> str:
         # colon values (auth: <sentinel>) are. A bare code:
         # redacts digit codes only, never after status/error/
         # sort/country (the Audit17 bargain).
-        segments = [seg.lower()
-                    for seg in _KEY_SEGMENT_RE.findall(name)]
+        segments = [seg.lower() for seg in
+                    _KEY_SEGMENT_RE.findall(_fold_key_name(name))]
         value = match.group("value").strip("\"'")
         pre = match.group("pre")
         if segments == ["code"]:
@@ -531,6 +606,25 @@ def _redact_named_assignment(match: re.Match) -> str:
                     or not re.fullmatch(r"\d{4,8}", value):
                 pass  # innocent: fall through to inner scrub
             else:
+                return pre + REDACTED + match.group("post")
+        elif re.search(r"[ ](?:is|was|equals)(?:[ ]*[:\uff1a])?[ ]+$",
+                       pre):
+            # Audit23 platform M1: prose separator ("password
+            # is <token>"). Only a token-shaped value goes:
+            # "password is required" / "token is expired"
+            # stay visible for diagnosis, like the key/auth
+            # colon bargain below.
+            token_like = (
+                any(ch.isdigit() for ch in value)
+                or len(value) >= 16
+                or (len(value) >= 8 and not value.islower()))
+            if token_like and value.lower() not in (
+                    "required", "mandatory", "missing",
+                    "invalid", "expired", "empty", "present",
+                    "configured", "enabled", "disabled",
+                    "needed", "optional", "strict", "unset",
+                    "changed", "locked", "blocked", "denied",
+                    "allowed", "visible", "hidden", "unknown"):
                 return pre + REDACTED + match.group("post")
         elif segments in (["key"], ["auth"]) \
                 and not pre.lstrip().startswith(("\"", "'")) \
@@ -550,21 +644,17 @@ def _redact_named_assignment(match: re.Match) -> str:
     # Scrub the value with the same generic patterns; it is
     # strictly shorter than the match, so this terminates.
     value = match.group("value")
-    scrubbed = value
+    # The value class stops before "]", so an already-redacted
+    # inner assignment arrives truncated ("[REDACTED" with the
+    # bracket outside the match); scrubbing it as-is re-redacts
+    # the marker and grows a "]" per pass (fuzz idempotence).
+    # Hold the truncated marker aside while scrubbing the rest.
+    suffix = ""
+    if value.endswith("[REDACTED"):
+        value, suffix = value[:-len("[REDACTED")], "[REDACTED"
     for pattern, replacement in _GENERIC_ASSIGNMENT_PATTERNS:
-        scrubbed = pattern.sub(replacement, scrubbed)
-    # Merge v80 regression (clean-clone v78, fuzz audit_redact):
-    # the outer value stops at "]", so an already-redacted
-    # nested value arrives here as a truncated "[REDACTED"
-    # (its closing bracket sits just past this match and stays
-    # in the output). The inner scrub re-completes the marker
-    # to "[REDACTED]", which would duplicate the bracket on
-    # every pass -- redact was not idempotent. Drop the
-    # re-added bracket; the original one follows the match.
-    if value.endswith("[REDACTED") \
-            and scrubbed.endswith(REDACTED):
-        scrubbed = scrubbed[:-1]
-    return match.group("pre") + scrubbed + match.group("post")
+        value = pattern.sub(replacement, value)
+    return match.group("pre") + value + suffix + match.group("post")
 
 
 
@@ -576,18 +666,47 @@ def _redact_named_assignment(match: re.Match) -> str:
 # (db_password=, client_secret:, access_token=) and every
 # Audit22 name (db_pass=, upi_pin=, mpin:, auth:, key:,
 # card_number=, dob=, password_hint:) in one rule.
+# Audit23 platform M1: the next separator shapes -- PHP/Ruby
+# =>, ->, Go :=, ==, ::, fullwidth colon/equals, bracket
+# params db[password]=, YAML block/tag markers
+# (password: > / !!str, whose marker the old arm ate as the
+# value, leaving the secret), prose name is/was <token>,
+# and an unquoted multi-word value whose following words
+# are token-shaped (password: FAKE1 FAKE2 left FAKE2).
+# Following innocent params (page=2) and plain prose words
+# stop the multi-word capture; a YAML marker makes the
+# whole bounded scalar the value. Names may be spelled
+# fullwidth or with invisible/combining inserts; the
+# handler folds them before judging. Every arm refuses an
+# already-[REDACTED] value, so redaction stays idempotent.
+_GENERIC_NAME = (
+    r"[A-Za-z0-9_\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]"
+    r"[A-Za-z0-9_.\-\uff10-\uff19\uff21-\uff3a\uff41-\uff5a"
+    r"\u200b\u00ad\u034f\u0300-\u036f]{0,63}")
+_GENERIC_SEP = r"(?>=>|->|:=|==|::|[:=\uff1a\uff1d])"
+_GENERIC_VALUE = (
+    r"\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+"
+    r"(?:[ ](?=[^\s&;\"'<>]*\d)"
+    r"(?![A-Za-z_][A-Za-z0-9_.\-]*[=:])"
+    r"[^\s&;\"'<>]+){0,7}")
+_GENERIC_YAML_MARKER = r"(?:[|>][+-]?\d?|!!str)[ ]+"
 _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(
-        r"(?P<pre>[\"'](?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
-        r"[\"']\s*[:=]\s*[\"'])"
+        r"(?P<pre>[\"'](?P<name>" + _GENERIC_NAME + r")"
+        r"[\"']\s*" + _GENERIC_SEP + r"\s*[\"'])"
         r"(?!\x5bREDACTED\x5d[\"'])(?P<value>[^\"']*)"
         r"(?P<post>[\"'])"),
      _redact_named_assignment),
     (re.compile(
-        r"(?P<pre>[\"'](?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
-        r"[\"']\s*:\s*)"
+        r"(?P<pre>[\"'](?P<name>" + _GENERIC_NAME + r")"
+        r"[\"']\s*" + _GENERIC_SEP + r"\s*"
+        r"(?:" + _GENERIC_YAML_MARKER + r")?)"
         r"(?![\"'])(?!\x5bREDACTED\x5d)"
-        r"(?P<value>[^\s,\}\]]+)"
+        r"(?!(?:[|>][+-]?\d?|!!str)[ ]+\x5bREDACTED\x5d)"
+        r"(?P<value>[^\s,\}\]]+"
+        r"(?:[ ](?=[^\s,\}\]]*\d)"
+        r"(?![A-Za-z_][A-Za-z0-9_.\-]*[=:])"
+        r"[^\s,\}\]]+){0,7})"
         r"(?P<post>)"),
      _redact_named_assignment),
     (re.compile(
@@ -616,14 +735,50 @@ _GENERIC_ASSIGNMENT_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"(?P<post>[\"'][^>]{0,256}?\b(?:name|id)\s*=\s*[\"']"
         r"(?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})[\"'])"),
      _redact_named_assignment),
+    # YAML block scalar / !!str tag: the bounded scalar
+    # after the marker is the value, plain words included.
     (re.compile(
-        r"(?P<pre>\b(?P<name>[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63})"
-        r"\s*[:=]\s*)"
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s*[:\uff1a]\s*" + _GENERIC_YAML_MARKER + r")"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+"
+        r"(?:[ ](?![A-Za-z_][A-Za-z0-9_.\-]*[=:])"
+        r"[^\s&;\"'<>]+){0,11})"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+    # Bracket params: db[password]= / form['password'] =>.
+    (re.compile(
+        r"(?P<pre>\b[A-Za-z0-9_]{1,32}\[\s*[\"']?"
+        r"(?P<name>" + _GENERIC_NAME + r")"
+        r"[\"']?\]\s*" + _GENERIC_SEP + r"\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?P<value>" + _GENERIC_VALUE + r")"
+        r"(?P<post>)"),
+     _redact_named_assignment),
+    # Prose separator: password is/was/equals <token>
+    # (token-shape guard in the handler).
+    (re.compile(
+        r"(?i)(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"[ ]+(?:is|was|equals)(?:[ ]*[:\uff1a])?[ ]+)"
         r"(?!\x5bREDACTED\x5d)"
         r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+)"
         r"(?P<post>)"),
      _redact_named_assignment),
+    (re.compile(
+        r"(?P<pre>\b(?P<name>" + _GENERIC_NAME + r")"
+        r"\s*" + _GENERIC_SEP + r"\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?!(?:[|>][+-]?\d?|!!str)[ ]+\x5bREDACTED\x5d)"
+        r"(?P<value>" + _GENERIC_VALUE + r")"
+        r"(?P<post>)"),
+     _redact_named_assignment),
 ]
+
+_PHRASE_NAME = (
+    r"mnemonic|seed[ _.\-]?phrase|recovery[ _.\-]?phrase|"
+    r"backup[ _.\-]?phrase|security[ _.\-]?answer|"
+    r"(?:seed|recovery|backup)[ _.\-]?words|"
+    r"(?:secret|key|pass)[ _.\-]?phrase|phrase")
 
 # Value patterns scrubbed out of any free-text string, even under an
 # innocent-looking key. Order matters: specific shapes first.
@@ -991,30 +1146,36 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"(?i)\b(otp|totp)(\s+)\d{4,8}\b"),
      r"\1\2" + REDACTED),
     # Audit17 platform M1: phrase-valued assignments in free
-    # text. A mnemonic/seed phrase is many words -- eating only
+    # text. A mnemonic / seed-phrase value spans many words;
+# eating only
     # the first (the generic \S+ pass below) would leave the
     # rest of the phrase verbatim. Bounded to 24 word tokens.
+    # Audit18: backup_phrase / security_answer too; Audit22:
+    # *_words and bare/secret/key phrase. Audit23: the next
+    # separators (=>, ->, :=, ==, fullwidth) and the prose
+    # form (mnemonic-is-alpha-bravo, passphrase-is-token),
+    # whose first word must not be a status word, so
+    # "passphrase is required for login" stays visible.
     (re.compile(
-        r"(?i)\b(mnemonic|seed[ _.\-]?phrase|"
-        r"recovery[ _.\-]?phrase|"
-        # Audit18 platform M1: backup_phrase / security_answer
-        # are phrase-valued too. Word tokens may carry digits
-        # (a phrase word like abc123 must not split the match
-        # and leave its tail verbatim).
-        # Audit22 platform M1: the *_words spellings and bare /
-        # secret / key phrase likewise (seed_words: alpha
-        # bravo ... stored whole).
-        r"backup[ _.\-]?phrase|security[ _.\-]?answer|"
-        r"(?:seed|recovery|backup)[ _.\-]?words|"
-        r"(?:secret|key|pass)[ _.\-]?phrase|phrase)"
-        r"(\s*[:=]\s*)"
+        r"(?i)\b(" + _PHRASE_NAME + r")"
+        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)"
+        r"(?:[A-Za-z0-9]{2,} ){0,23}[A-Za-z0-9]{2,}"),
+     r"\1\2" + REDACTED),
+    (re.compile(
+        r"(?i)\b(passphrase|" + _PHRASE_NAME + r")"
+        r"(\s+(?:is|was|equals)\s*[:=]?\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?!(?:required|mandatory|missing|invalid|expired|"
+        r"empty|present|configured|enabled|disabled|needed|"
+        r"optional|strict|unset|changed|locked|blocked|"
+        r"denied|allowed|visible|hidden|unknown)\b)"
         r"(?:[A-Za-z0-9]{2,} ){0,23}[A-Za-z0-9]{2,}"),
      r"\1\2" + REDACTED),
     # A passphrase likewise contains spaces; bounded by the
     # next ";" (connection-string separator) or end of text.
     (re.compile(
-        r"(?i)\b(passphrase)(\s*[:=]\s*)"
+        r"(?i)\b(passphrase)(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
         r"(?!\x5bREDACTED\x5d)[^\s;][^;]{0,255}"),
      r"\1\2" + REDACTED),
     *_GENERIC_ASSIGNMENT_PATTERNS,
@@ -1091,7 +1252,10 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
         r"cookie(?=\s*=))"
         # Never re-eat a value the query-param pass already
         # redacted (its \S+ would swallow following &params).
-        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)\S+"), r"\1\2" + REDACTED),
+        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?!\x5bREDACTED\x5d)"
+        r"(?!(?:[|>][+-]?\d?|!!str)[ ]+\x5bREDACTED\x5d)"
+        r"\S+"), r"\1\2" + REDACTED),
     # Audit20 platform M1: any *_key / *-Key / camelCase
     # *Key assignment or header (access_key=, Access-Key:,
     # signing_key=, encryption_key:, shared_access_key=,
@@ -1108,14 +1272,16 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(
         r"(?i)\b((?:[a-z0-9]+[._\-])+key|"
         r"(?-i:[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*Key))"
-        r"(\s*[:=]\s*)(?!\x5bREDACTED\x5d)"
+        r"(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+        r"(?!\x5bREDACTED\x5d)"
         r"(?:\"[^\"]*\"|'[^']*'|[^\s&;\"'<>]+)"),
      r"\1\2" + REDACTED),
     # Audit17 platform M1: bare "code: 731905" in free text.
     # Digit codes only, so "status code: 200" (3 digits) and
     # prose "code: name" stay visible.
     (re.compile(r"(?i)(?<!status )(?<!error )(?<!country )"
-                r"\b(code)(\s*[:=]\s*)\d{4,8}\b"),
+                r"\b(code)(\s*(?>=>|->|:=|==|::|[:=\uff1a\uff1d])\s*)"
+                r"\d{4,8}\b"),
      r"\1\2" + REDACTED),
     # Audit16 platform M2: own shapes. The GharBase API key is
     # gb_live_/gb_test_<16 hex lookup>.<43-char secret>; the old
@@ -1133,7 +1299,8 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     # on body length like whsec_ above: a truncated/shortened
     # copy of a live token must not survive either). Short
     # lookalike identifiers (hf_model, a bare prefix) stay.
-    (re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}"
+    (re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|"
+                r"ANPA|ANVA|APKA|AROA|ASCA)[0-9A-Z]{16}"
                 r"[A-Za-z0-9]*"),
      REDACTED),
     (re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{8,}"), REDACTED),
@@ -1173,7 +1340,7 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
      REDACTED),
     (re.compile(r"\bSG\.[A-Za-z0-9_\-]{8,}"
                 r"\.[A-Za-z0-9_\-]{8,}"), REDACTED),
-    (re.compile(r"\bdop_v1_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\bdo[opr]_v1_[A-Za-z0-9_\-]{16,}"), REDACTED),
     # Audit22 platform M1: provider tokens the scanner/board
     # already know but audit redaction lagged (Resend, Linear,
     # Notion, Figma, Slack app, Google refresh, Supabase
@@ -1205,10 +1372,47 @@ _VALUE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"\bHRKU-[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-"
                 r"[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-"
                 r"[A-Za-z0-9]{12}"), REDACTED),
-    # Telegram bot token: <bot-id>:AA<secret>. The AA arm
-    # and 20+ secret chars keep times/ratios visible.
-    (re.compile(r"\b\d{6,12}:AA[A-Za-z0-9_\-]{20,}\b"),
+    # Audit23 platform M1: Telegram bot token whose secret
+    # does not start AA (123456:ABC-DEF... stored verbatim),
+    # the api.telegram.org/bot<id>:<secret> URL form, Zapier
+    # / IFTTT webhook-token URLs, Discord bot (three dotted
+    # segments) and mfa. tokens, PayPal access_token$...,
+    # Amazon MWS, Shopify-adjacent pat-, Sentry sntrys_ and
+    # Grafana glsa_ (scanner knew sntrys_; audit lagged, as
+    # with tvly-/fc-). Length floors keep times/ratios and
+    # short lookalikes (pat-short, glsa_short) visible;
+    # possessive bodies keep a long dotted token linear.
+    (re.compile(r"(?i)((?:https?://)?api\.telegram\.org/"
+                r"bot\d{5,12}:)[A-Za-z0-9_\-]+"),
+     r"\1" + REDACTED),
+    (re.compile(r"(?<!\d)\d{5,12}:"
+                r"(?:AA[A-Za-z0-9_\-]{20,}"
+                r"|[A-Za-z0-9_\-]{30,}+)\b"),
      REDACTED),
+    (re.compile(r"(?i)((?:https?://)?hooks\.zapier\.com/"
+                r"hooks/catch/\d+/)[^\s\"'<>]+"),
+     r"\1" + REDACTED),
+    (re.compile(r"(?i)((?:https?://)?maker\.ifttt\.com/"
+                r"trigger/[^\s\"'<>]+?/with/key/)"
+                r"[^\s\"'<>]+"),
+     r"\1" + REDACTED),
+    (re.compile(r"\b[A-Za-z0-9_\-]{24,}+\."
+                r"[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}+"
+                r"(?:\.[A-Za-z0-9_\-]{4,}+)*\b"),
+     REDACTED),
+    (re.compile(r"\bmfa\.[A-Za-z0-9_\-]{60,}+\b"), REDACTED),
+    (re.compile(r"\baccess_token\$(?:production|sandbox)\$"
+                r"[A-Za-z0-9_\-]{8,}\$[A-Za-z0-9_\-]{8,}"),
+     REDACTED),
+    (re.compile(r"\bamzn\.mws\.[A-Za-z0-9_\-]{16,}"),
+     REDACTED),
+    (re.compile(r"\bpat-[A-Za-z0-9]{24,}"), REDACTED),
+    (re.compile(r"\bsntrys_[A-Za-z0-9_\-]{16,}"
+                r"(?:\.[A-Za-z0-9_\-]{4,})*"), REDACTED),
+    (re.compile(r"\bglsa_[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9]{16,}"),
+     REDACTED),
+    (re.compile(r"\bfc-[A-Za-z0-9]{16,}"), REDACTED),
     # Well-known token prefixes (GitHub, OpenAI-style)
     (re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat|sk|"
                 r"nc_live|nc_test)"

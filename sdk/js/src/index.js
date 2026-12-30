@@ -441,12 +441,27 @@ function parseBaseUrl(baseUrl) {
       || /[ßẞς\u200c\u200d\u212a]/.test(rawHost)) {
     throw bad(deviation);
   }
-  const rawLabels = rawHost.replace(/\.$/, "").split(".");
+  // Audit23 platform M3: WHATWG URL also treats the
+  // ideographic/fullwidth dots (U+3002, U+FF0E, U+FF61)
+  // as label separators, so splitting the raw host only
+  // on ASCII "." made the label counts differ and the
+  // collapse check below was skipped entirely
+  // (fullwidth example + ideographic dot -> example.com).
+  // Split on every separator URL splits on, refuse a
+  // trailing unicode dot (the ASCII trailing dot stays
+  // legal), and drop the length-equality guard: any
+  // non-ASCII raw label whose mapped form is not xn--
+  // refuses, whatever the label count. Legit IDN still
+  // punycodes (m\u00fcnchen + ideographic dot included).
+  if (/[\u3002\uff0e\uff61]$/.test(rawHost)) {
+    throw bad(deviation);
+  }
+  const rawLabels = rawHost.replace(/\.$/, "")
+    .split(/[.\u3002\uff0e\uff61]/);
   const hostLabels = url.hostname.replace(/\.$/, "").split(".");
-  if (rawLabels.length === hostLabels.length
-      && rawLabels.some((label, at) =>
+  if (rawLabels.some((label, at) =>
         /[^\x00-\x7f]/.test(label)
-        && !hostLabels[at].startsWith("xn--"))) {
+        && !(hostLabels[at] || "").startsWith("xn--"))) {
     throw bad(deviation);
   }
   if (!/^\/*$/.test(url.pathname)) {

@@ -470,6 +470,13 @@ milestone Task 536) into this canonical v80 tree, appended PASS
 synced ledger/board to 368/10,000 with Blocked: 1, Rejected: 24.
 Audit23 findings are open here (Mediums fix Wave 84 Task 539).
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
+Task 541 (Wave 85, uncounted routine merge) merged the Wave 84
+counted branches (Audit23 Mediums fix Task 539; activity feed
+milestone Task 540) into this canonical v81 tree, appended PASS
+539, 540 (Tasks 537 and 538 uncounted, no PASS entries), and
+synced ledger/board to 370/10,000 with Blocked: 1, Rejected: 24.
+Audit23 Mediums are fixed here; Lows 10 remain open.
+Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -558,7 +565,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (368/10,000, 0 users,
+- [x] Board block matches the ledger+books (370/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-30, synced at Task 537; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
