@@ -9,7 +9,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 384 / 10,000 (3.84%)
+Tasks passed: 386 / 10,000 (3.86%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
 Updated: 2026-12-30 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
@@ -276,7 +276,7 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(384/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
+(386/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
@@ -380,7 +380,10 @@ tree (Task 551); the 12 Lows are fixed in this tree
 Task 559: 0 Critical / 0 High / 6 Medium / 15 Low,
 `docs/audits/AUDIT25.md`) Mediums are fixed in this
 tree (Task 563); the 15 Lows are fixed in this tree
-(Task 567); Audit25 is fully fixed in canonical. Hindi first-run onboarding (Task 512), the
+(Task 567); Audit25 is fully fixed in canonical. Audit26 (Wave 92
+Task 571: 0 Critical / 0 High / 6 Medium / 13 Low,
+`docs/audits/AUDIT26.md`) findings are open here (Mediums
+fix Wave 93 Task 575). Hindi first-run onboarding (Task 512), the
 phone-first mobile dashboard (Task 516), the Hindi
 export/import wizard (Task 524), the reports
 dashboard (Task 528), Hindi search-everywhere
@@ -388,7 +391,8 @@ dashboard (Task 528), Hindi search-everywhere
 (Task 540), the Hindi machine-health page
 (Task 548), and the Hindi settings overview (Task 552), and the
 Hindi users overview (Task 560), and the
-Hindi tables overview (Task 564) are in this tree. Padding Audit 4 (Task 401)
+Hindi tables overview (Task 564), and the
+Hindi files overview (Task 572) are in this tree. Padding Audit 4 (Task 401)
 de-counted Tasks 309, 328, 340, 358, 383 by CORRECTION entries.
 Padding Audit 5 (Task 500) found audit+fuzz was 94% of counted
 progress and de-counted Tasks 404 and 408 (Rejected 24); new caps
@@ -454,7 +458,7 @@ pushed repo).
   exact verification on the stored folded text; hidden /
   `searchable: false` columns keep a folded scan over visible rows
   and are slower on large tables. See `docs/hi/08-khoj-page.md`.
-- Twenty-five internal security audits have happened (Wave 3 Task 24,
+- Twenty-six internal security audits have happened (Wave 3 Task 24,
   Wave 9 Task 69 Audit2 with fixes merged in v7, Wave 15
   Task 114 Audit3: 0 Critical / 1 High / 12 Medium / 27 Low with
   Wave 16 fixes merged in v13, and Wave 22 Task 171 Audit4:
@@ -507,7 +511,9 @@ pushed repo).
   0 Critical / 0 High / 6 Medium / 12 Low, Mediums fixed Task 551,
   Lows fixed Task 555, see `docs/audits/AUDIT24.md`; and
   Wave 89 Task 559 Audit25: 0 Critical / 0 High / 6 Medium /
-  15 Low, Mediums fixed Task 563, Lows fixed Task 567, see `docs/audits/AUDIT25.md`). None is
+  15 Low, Mediums fixed Task 563, Lows fixed Task 567, see `docs/audits/AUDIT25.md`; and
+  Wave 92 Task 571 Audit26: 0 Critical / 0 High / 6 Medium /
+  13 Low, findings open, see `docs/audits/AUDIT26.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **386 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **388 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -587,7 +587,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 570 | QA engineer | Clean-clone v88 (UNCOUNTED) | wave92/task570-clean-clone/ | DONE-UNCOUNTED (v87, flakes isolated green) | 2026-12-30 |
 | 571 | Security engineer | Security audit 26 | wave92/task571-audit26/ | PASS (Audit26 0C/0H/6M/13L) | 2026-12-30 |
 | 572 | Product engineer | User milestone: files overview | wave92/task572-files/ | PASS (files overview) | 2026-12-30 |
-| 573 | Merge engineer | Merge v89 (UNCOUNTED) | wave93/task573-merge-v89/ | RUNNING | 2026-12-30 |
-| 574 | QA engineer | Clean-clone v89 (UNCOUNTED) | wave93/task574-clean-clone/ | RUNNING | 2026-12-30 |
-| 575 | Security engineer | Audit26 Mediums fix | wave93/task575-fix/ | RUNNING | 2026-12-30 |
-| 576 | Product engineer | User milestone: jobs overview | wave93/task576-jobs/ | RUNNING | 2026-12-30 |
+| 573 | Merge engineer | Merge v89 (UNCOUNTED) | wave93/task573-merge-v89/ | DONE-UNCOUNTED (canonical v89 board 386) | 2026-12-30 |
+| 574 | QA engineer | Clean-clone v89 (UNCOUNTED) | wave93/task574-clean-clone/ | DONE-UNCOUNTED (v88, load timeout isolated green) | 2026-12-30 |
+| 575 | Security engineer | Audit26 Mediums fix | wave93/task575-fix/ | PASS (Audit26 Mediums 6/6) | 2026-12-30 |
+| 576 | Product engineer | User milestone: jobs overview | wave93/task576-jobs/ | PASS (jobs overview) | 2026-12-30 |
+| 577 | Merge engineer | Merge v90 (UNCOUNTED) | wave94/task577-merge-v90/ | RUNNING | 2026-12-30 |
+| 578 | QA engineer | Clean-clone v90 (UNCOUNTED) | wave94/task578-clean-clone/ | RUNNING | 2026-12-30 |
+| 579 | Security engineer | Audit26 Lows fix | wave94/task579-lows/ | RUNNING | 2026-12-30 |
+| 580 | QA engineer | Fuzzing round 41 (reachable only) | wave94/task580-fuzz41/ | RUNNING | 2026-12-30 |

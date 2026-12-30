@@ -45,6 +45,7 @@
   <a href="#/settings" data-nav="settings" data-i18n="nav_settings" hidden>सेटिंग्स का हाल</a>
   <a href="#/users" data-nav="users" data-i18n="nav_uov" hidden>Users का हाल</a>
   <a href="#/tables-overview" data-nav="tables-overview" data-i18n="nav_tablesov" hidden>तालिकाओं का हाल</a>
+  <a href="#/files-overview" data-nav="files-overview" data-i18n="nav_filesov" hidden>फ़ाइलों का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -860,6 +861,25 @@
         <a class="btn ghost" href="#/tables" data-i18n="tablesov_open_tables">तालिकाएँ page खोलो</a>
         <a class="btn ghost" href="#/reports" data-i18n="tablesov_open_reports">Report page खोलो</a>
         <button type="button" id="tablesov-refresh-btn" class="btn ghost" data-i18n="tablesov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Files overview (Task 572, admin): counts-only summary over
+       the admin's own file list (first 100, names never shown) +
+       latest report file aggregates. Non-admins: note, no fetch. -->
+  <section id="view-files-overview" class="view" aria-labelledby="filesov-title" hidden>
+    <h2 id="filesov-title" tabindex="-1" data-i18n="filesov_title">फ़ाइलों का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="filesov_note">एक नज़र में फ़ाइलें: तुम्हारी कितनी हैं, कितनी जगह लेती हैं, और आख़िरी रिपोर्ट में सब users की कुल फ़ाइलें। सिर्फ़ गिनती दिखती है — किसी फ़ाइल का नाम नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="filesov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="filesov-main" hidden>
+      <p class="note" id="filesov-verdict" aria-live="polite"></p>
+      <ul id="filesov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/files" data-i18n="filesov_open_files">फ़ाइलें page खोलो</a>
+        <a class="btn ghost" href="#/reports" data-i18n="filesov_open_reports">Report page खोलो</a>
+        <button type="button" id="filesov-refresh-btn" class="btn ghost" data-i18n="filesov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

@@ -22,6 +22,28 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 92 — Files overview milestone (Task 572, 2026-12-30)
+
+### Added
+- Hindi files overview (`#/files-overview`, admin-only nav,
+  read-only, counts-only) over the admin's own file list (first
+  100; file names/hashes never rendered) + latest report file
+  aggregates (all users): own count/total size, images/documents/
+  other, largest, newest, report total files/bytes/new/when.
+  Plain-language warnings (no own files, 100-cap partial, no
+  report yet); missing data says unknown, never invented.
+  Non-admins get an honest note and no fetch; state/DOM cleared
+  on logout/non-admin, sequence guard drops pre-logout
+  responses. Trilingual 25 new keys. Zero backend changes.
+
+## Wave 92 — Security audit 26 (Task 571, 2026-12-30)
+
+### Security
+- Audit26 recorded open in `docs/audits/AUDIT26.md`:
+  0 Critical, 0 High, 6 Medium, 13 Low (auth 1M/6L,
+  data 3M/1L, platform 2M/6L). Mediums fix is Wave 93
+  Task 575. Audit25 is fully fixed canonical.
+
 ## Wave 91 — Fuzzing round 40 (Task 568, 2026-12-30)
 
 ### Security
