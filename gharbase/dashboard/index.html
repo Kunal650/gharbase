@@ -35,6 +35,7 @@
   <a href="#/tables" data-nav="tables" data-i18n="nav_tables">तालिकाएँ</a>
   <a href="#/files" data-nav="files" data-i18n="nav_files">फ़ाइलें</a>
   <a href="#/backup" data-nav="backup" data-i18n="nav_backup">Backup</a>
+  <a href="#/data" data-nav="data" data-i18n="nav_data">डेटा लाओ/ले जाओ</a>
   <a href="#/keys" data-nav="keys" data-i18n="nav_keys" hidden>API Keys</a>
   <a href="#/jobs" data-nav="jobs" data-i18n="nav_jobs" hidden>काम (Jobs)</a>
   <a href="#/reports" data-nav="reports" data-i18n="nav_reports" hidden>रिपोर्ट (Reports)</a>
@@ -386,6 +387,110 @@
       <h3 id="file-preview-title" tabindex="-1" data-i18n="preview_title">फ़ाइल की झलक</h3>
       <div id="file-preview-body"></div>
       <button type="button" class="btn ghost" id="file-preview-close" data-i18n="preview_close">झलक बंद करो</button>
+    </div>
+  </section>
+
+
+  <!-- Export/import wizard (Task 524): one Hindi path for CSV in,
+       CSV out, and backup download. Same server APIs and safety
+       rules as the table/backup pages (dry-run before import,
+       formula refusal, truncated export stated, plain backup not
+       encrypted + admin password on download). -->
+  <section id="view-data" class="view" aria-labelledby="data-title" hidden>
+    <h2 id="data-title" tabindex="-1" data-i18n="data_title">डेटा लाओ / ले जाओ — तीन आसान कदम</h2>
+    <p class="note" data-i18n="data_note">Excel/Sheets से CSV लाना हो, CSV ले जाना हो, या पूरा backup download करना हो — यहाँ से एक-एक कदम करके करो। Import से पहले हमेशा जाँच (dry-run) होगी, कुछ लिखा नहीं जाएगा।</p>
+    <ol class="start-steps" id="data-steps">
+      <li id="data-step-1" data-i18n="data_step1">1. काम चुनो</li>
+      <li id="data-step-2" data-i18n="data_step2">2. Table या backup चुनो</li>
+      <li id="data-step-3" data-i18n="data_step3">3. जाँच करके करो</li>
+    </ol>
+    <p class="note" id="data-login-note" hidden>
+      <span data-i18n="data_need_login">इसके लिए पहले login चाहिए।</span>
+      <a href="#/login" data-i18n="start_go_login">Login करो</a>
+    </p>
+    <div class="card form">
+      <fieldset class="column-row">
+        <legend data-i18n="data_task_legend">क्या करना है?</legend>
+        <div class="start-pack-list" id="data-task-list">
+          <label class="start-pack" for="data-task-import"><input type="radio" id="data-task-import" name="data-task" value="import" checked>
+            <span><span class="pack-name" data-i18n="data_task_import">CSV लाओ (Import)</span>
+            <span class="pack-desc" data-i18n="data_task_import_desc">Excel/Sheets की CSV किसी table में डालो — पहले जाँच, फिर import</span></span></label>
+          <label class="start-pack" for="data-task-export"><input type="radio" id="data-task-export" name="data-task" value="export">
+            <span><span class="pack-name" data-i18n="data_task_export">CSV ले जाओ (Export)</span>
+            <span class="pack-desc" data-i18n="data_task_export_desc">किसी table की rows Excel/Sheets के लिए download करो</span></span></label>
+          <label class="start-pack" for="data-task-backup"><input type="radio" id="data-task-backup" name="data-task" value="backup">
+            <span><span class="pack-name" data-i18n="data_task_backup">पूरा backup download करो</span>
+            <span class="pack-desc" data-i18n="data_task_backup_desc">पूरा डेटा एक फ़ाइल में — सिर्फ़ admin, password फिर से लगेगा</span></span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="card form" id="data-table-card">
+      <label for="data-table" data-i18n="data_table_label">कौन-सी table?</label>
+      <select id="data-table"></select>
+      <p class="note" id="data-no-tables" hidden>
+        <span data-i18n="data_no_tables">अभी कोई table नहीं है। पहले शुरुआत से table बनाओ।</span>
+        <a href="#/start" data-i18n="nav_start">शुरुआत</a>
+      </p>
+    </div>
+    <div class="card form" id="data-import-panel">
+      <h3 data-i18n="csv_import_title">CSV से import करो</h3>
+      <p class="note" data-i18n="csv_import_note">Excel/Sheets से CSV UTF-8 save करके चुनो। पहले जाँच (dry-run) होगी — कुछ लिखा नहीं जाएगा। Header को column से जोड़ो, गलत rows की सूची देखो, फिर import करो। सीमा: 5 MiB, 10,000 rows। Formula वाला ख़ाना (= से शुरू) सुरक्षा के लिए upload पर ही रुक जाएगा।</p>
+      <label for="data-csv-file" data-i18n="csv_file">CSV फ़ाइल चुनो (.csv)</label>
+      <input id="data-csv-file" name="data_csv_file" type="file" accept=".csv,text/csv">
+      <div class="row-actions">
+        <button type="button" id="data-preview-btn" class="btn ghost" data-i18n="csv_preview_btn">पहले जाँच करो (dry-run)</button>
+      </div>
+      <div id="data-mapping-wrap" hidden>
+        <h4 data-i18n="csv_mapping_title">Header किस column में जाए?</h4>
+        <div id="data-mapping-rows"></div>
+        <div class="row-actions">
+          <button type="button" id="data-repreview-btn" class="btn ghost" data-i18n="csv_repreview_btn">Mapping बदलकर फिर जाँचो</button>
+        </div>
+      </div>
+      <p class="note" id="data-summary" aria-live="polite"></p>
+      <div id="data-warnings-wrap" hidden>
+        <h4 data-i18n="csv_warnings_title">ध्यान दो</h4>
+        <ul id="data-warnings" class="file-list"></ul>
+      </div>
+      <div id="data-errors-wrap" hidden>
+        <h4 data-i18n="csv_errors_title">गलत rows — ये import नहीं होंगी</h4>
+        <ul id="data-errors" class="file-list"></ul>
+      </div>
+      <div id="data-sample-wrap" hidden>
+        <h4 data-i18n="csv_sample_title">झलक — पहली सही rows</h4>
+        <ul id="data-sample" class="file-list"></ul>
+      </div>
+      <label for="data-mode" data-i18n="csv_mode">गलती हो तो क्या हो?</label>
+      <select id="data-mode">
+        <option value="all_or_nothing" selected data-i18n="csv_mode_all">सब या कुछ नहीं — एक भी गलती हो तो कुछ import न हो</option>
+        <option value="skip_errors" data-i18n="csv_mode_skip">गलत rows छोड़कर बाकी import करो</option>
+      </select>
+      <div class="row-actions">
+        <button type="button" id="data-import-btn" class="btn primary" data-i18n="csv_import_btn">Import करो</button>
+      </div>
+      <p class="note" id="data-import-result" role="status" aria-live="polite"></p>
+    </div>
+    <div class="card form" id="data-export-panel" hidden>
+      <h3 data-i18n="csv_export_title">CSV download करो</h3>
+      <p class="note" data-i18n="csv_export_note">इस table की वे rows जो तुम देख सकते हो, Excel/Sheets के लिए CSV फ़ाइल में मिलेंगी। Formula वाला ख़ाना (= से शुरू) text बनकर जाएगा — spreadsheet उसे चलाएगा नहीं। सीमा: 10,000 rows; ज़्यादा हों तो फ़ाइल अधूरी होगी और नीचे साफ़ लिखा आएगा।</p>
+      <div class="row-actions">
+        <button type="button" id="data-export-btn" class="btn primary" data-i18n="csv_export_btn">CSV download करो</button>
+      </div>
+      <p class="note" id="data-export-result" role="status" aria-live="polite"></p>
+    </div>
+    <div class="card form" id="data-backup-panel" hidden>
+      <h3 data-i18n="data_backup_title">पूरा backup</h3>
+      <p class="note" data-i18n="backup_note">पूरा डेटा एक फ़ाइल में। साधारण backup encrypted नहीं है — उसे pen-drive की तरह निजी जगह रखो। नीचे password वाला encrypted backup भी बना सकते हो।</p>
+      <p class="note" id="data-backup-admin-note" hidden data-i18n="data_backup_admin_only">Backup सिर्फ़ admin बना/download कर सकता है। Admin से कहो।</p>
+      <label for="data-backup-select" data-i18n="data_backup_label">कौन-सा backup download करना है?</label>
+      <select id="data-backup-select"></select>
+      <p class="note" id="data-backup-empty" hidden data-i18n="backup_empty">अभी कोई backup नहीं बना है।</p>
+      <div class="row-actions">
+        <button type="button" id="data-backup-create-btn" class="btn ghost" data-i18n="backup_create">अभी backup बनाओ</button>
+        <button type="button" id="data-backup-download-btn" class="btn primary" data-i18n="data_backup_download">चुना backup download करो</button>
+        <a href="#/backup" class="btn ghost" data-i18n="data_backup_page">Backup page (schedule, encrypted, restore)</a>
+      </div>
+      <p class="note" id="data-backup-status" role="status" aria-live="polite"></p>
     </div>
   </section>
 

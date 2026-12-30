@@ -9,7 +9,8 @@
 var STRINGS = {
   "hi": {
     "skip": "मुख्य भाग पर जाएँ",
-    "nav_start": "शुरुआत", "start_title": "शुरुआत — तीन आसान कदम", "start_note": "पहली बार के लिए: अपने काम जैसा छोटा table-set चुनो, पहली row डालो, फिर backup बनाओ। सब कुछ इसी machine पर रहता है।", "start_step1": "1. काम चुनो — table अपने-आप बनेंगे", "start_step2": "2. पहली row डालो", "start_step3": "3. Backup बनाओ", "start_step_done": "हो गया", "start_need_login": "Table बनाने के लिए पहले admin login चाहिए।", "start_go_login": "Login करो", "start_go_setup": "पहला admin बनाओ", "start_need_admin": "तुम login हो, पर table सिर्फ़ admin बना सकता है। Admin से कहो, या अपनी tables देखो।", "start_pack_legend": "तुम्हारा काम कौन-सा है?", "start_pack_note": "चुने हुए table खाली बनेंगे (कोई नकली data नहीं) और शुरू में सिर्फ़ admin को दिखेंगे। बाद में नाम/column बदल सकते हो, और पूरा template pack pilot से भी लग सकता है।", "start_create_btn": "ये table बनाओ", "start_own_table": "अपनी table खुद बनाओ", "start_row_title": "पहली row डालो", "start_row_note": "Table बन जाए तो उसे खोलकर पहली असली row डालो — जैसे पहला सामान या पहला ग्राहक।", "start_open_tables": "Tables खोलो", "start_open_first": "पहली table खोलो", "start_backup_title": "Backup याद रखो", "start_backup_note": "Data डालने के बाद एक backup ज़रूर बनाओ और उसे pen-drive जैसी निजी जगह रखो। साधारण backup encrypted नहीं होता।", "start_backup_btn": "अभी backup बनाओ", "start_backup_page": "Backup page (schedule भी)", "start_backup_none": "अभी कोई backup नहीं बना है — पहला backup अभी बना लो।", "start_backup_some": "Backup बना हुआ है ({n})। नया data डालो तो नया backup भी बनाओ।", "start_backup_unknown": "Backup की हालत नहीं देख पाए — backup page पर जाँच लो।", "start_done_btn": "हो गया / बाद में करूँगा", "start_pack_kirana": "किराना दुकान", "start_pack_kirana_desc": "सामान, ग्राहक और उधार खाता", "start_pack_chai": "चाय की दुकान", "start_pack_chai_desc": "चाय की चीज़ें और रोज़ की बिक्री", "start_pack_tailor": "दर्ज़ी", "start_pack_tailor_desc": "ग्राहक और सिलाई के order", "start_pack_salon": "सैलून", "start_pack_salon_desc": "सेवाएँ और appointment", "start_pack_coaching": "कोचिंग", "start_pack_coaching_desc": "विद्यार्थी और fees", "start_pack_repair": "मरम्मत की दुकान", "start_pack_repair_desc": "ग्राहक और मरम्मत के काम", "start_tables_word": "table", "start_created": "बन गया", "start_exists": "पहले से है, छोड़ा", "start_failed": "नहीं बना", "start_result_ok": "तैयार! अब पहली row डालो।", "start_result_partial": "कुछ table बने, कुछ नहीं — ऊपर सूची देखो, फिर दोबारा कोशिश करो।", "start_choose_first": "पहले अपना काम चुनो।", "start_all_done": "तीनों कदम हो गए। अब tables में अपना काम चलाओ।", "tagline": "एक लैपटॉप, पूरा क्लाउड",
+    "nav_start": "शुरुआत",
+    "nav_data": "डेटा लाओ/ले जाओ", "data_title": "डेटा लाओ / ले जाओ — तीन आसान कदम", "data_note": "Excel/Sheets से CSV लाना हो, CSV ले जाना हो, या पूरा backup download करना हो — यहाँ से एक-एक कदम करके करो। Import से पहले हमेशा जाँच (dry-run) होगी, कुछ लिखा नहीं जाएगा।", "data_step1": "1. काम चुनो", "data_step2": "2. Table या backup चुनो", "data_step3": "3. जाँच करके करो", "data_need_login": "इसके लिए पहले login चाहिए।", "data_task_legend": "क्या करना है?", "data_task_import": "CSV लाओ (Import)", "data_task_import_desc": "Excel/Sheets की CSV किसी table में डालो — पहले जाँच, फिर import", "data_task_export": "CSV ले जाओ (Export)", "data_task_export_desc": "किसी table की rows Excel/Sheets के लिए download करो", "data_task_backup": "पूरा backup download करो", "data_task_backup_desc": "पूरा डेटा एक फ़ाइल में — सिर्फ़ admin, password फिर से लगेगा", "data_table_label": "कौन-सी table?", "data_no_tables": "अभी कोई table नहीं है। पहले शुरुआत से table बनाओ।", "data_backup_title": "पूरा backup", "data_backup_admin_only": "Backup सिर्फ़ admin बना/download कर सकता है। Admin से कहो।", "data_backup_label": "कौन-सा backup download करना है?", "data_backup_download": "चुना backup download करो", "data_backup_page": "Backup page (schedule, encrypted, restore)", "data_pick_table": "पहले table चुनो।", "data_pick_backup": "पहले backup चुनो, या नया बनाओ।", "start_title": "शुरुआत — तीन आसान कदम", "start_note": "पहली बार के लिए: अपने काम जैसा छोटा table-set चुनो, पहली row डालो, फिर backup बनाओ। सब कुछ इसी machine पर रहता है।", "start_step1": "1. काम चुनो — table अपने-आप बनेंगे", "start_step2": "2. पहली row डालो", "start_step3": "3. Backup बनाओ", "start_step_done": "हो गया", "start_need_login": "Table बनाने के लिए पहले admin login चाहिए।", "start_go_login": "Login करो", "start_go_setup": "पहला admin बनाओ", "start_need_admin": "तुम login हो, पर table सिर्फ़ admin बना सकता है। Admin से कहो, या अपनी tables देखो।", "start_pack_legend": "तुम्हारा काम कौन-सा है?", "start_pack_note": "चुने हुए table खाली बनेंगे (कोई नकली data नहीं) और शुरू में सिर्फ़ admin को दिखेंगे। बाद में नाम/column बदल सकते हो, और पूरा template pack pilot से भी लग सकता है।", "start_create_btn": "ये table बनाओ", "start_own_table": "अपनी table खुद बनाओ", "start_row_title": "पहली row डालो", "start_row_note": "Table बन जाए तो उसे खोलकर पहली असली row डालो — जैसे पहला सामान या पहला ग्राहक।", "start_open_tables": "Tables खोलो", "start_open_first": "पहली table खोलो", "start_backup_title": "Backup याद रखो", "start_backup_note": "Data डालने के बाद एक backup ज़रूर बनाओ और उसे pen-drive जैसी निजी जगह रखो। साधारण backup encrypted नहीं होता।", "start_backup_btn": "अभी backup बनाओ", "start_backup_page": "Backup page (schedule भी)", "start_backup_none": "अभी कोई backup नहीं बना है — पहला backup अभी बना लो।", "start_backup_some": "Backup बना हुआ है ({n})। नया data डालो तो नया backup भी बनाओ।", "start_backup_unknown": "Backup की हालत नहीं देख पाए — backup page पर जाँच लो।", "start_done_btn": "हो गया / बाद में करूँगा", "start_pack_kirana": "किराना दुकान", "start_pack_kirana_desc": "सामान, ग्राहक और उधार खाता", "start_pack_chai": "चाय की दुकान", "start_pack_chai_desc": "चाय की चीज़ें और रोज़ की बिक्री", "start_pack_tailor": "दर्ज़ी", "start_pack_tailor_desc": "ग्राहक और सिलाई के order", "start_pack_salon": "सैलून", "start_pack_salon_desc": "सेवाएँ और appointment", "start_pack_coaching": "कोचिंग", "start_pack_coaching_desc": "विद्यार्थी और fees", "start_pack_repair": "मरम्मत की दुकान", "start_pack_repair_desc": "ग्राहक और मरम्मत के काम", "start_tables_word": "table", "start_created": "बन गया", "start_exists": "पहले से है, छोड़ा", "start_failed": "नहीं बना", "start_result_ok": "तैयार! अब पहली row डालो।", "start_result_partial": "कुछ table बने, कुछ नहीं — ऊपर सूची देखो, फिर दोबारा कोशिश करो।", "start_choose_first": "पहले अपना काम चुनो।", "start_all_done": "तीनों कदम हो गए। अब tables में अपना काम चलाओ।", "tagline": "एक लैपटॉप, पूरा क्लाउड",
     "logout": "लॉगआउट", "nav_board": "सच्चा बोर्ड", "nav_tables": "तालिकाएँ",
     "nav_files": "फ़ाइलें", "nav_backup": "Backup", "nav_login": "लॉगिन",
     "status_title": "Server की हालत", "status_checking": "जाँच हो रही है…",
@@ -439,7 +440,8 @@ var STRINGS = {
   },
   "hinglish": {
     "skip": "Main hisse par jao",
-    "nav_start": "Shuruaat", "start_title": "Shuruaat — teen aasaan kadam", "start_note": "Pehli baar ke liye: apne kaam jaisa chhota table-set chuno, pehli row dalo, phir backup banao. Sab kuch isi machine par rehta hai.", "start_step1": "1. Kaam chuno — table apne-aap banenge", "start_step2": "2. Pehli row dalo", "start_step3": "3. Backup banao", "start_step_done": "ho gaya", "start_need_login": "Table banane ke liye pehle admin login chahiye.", "start_go_login": "Login karo", "start_go_setup": "Pehla admin banao", "start_need_admin": "Tum login ho, par table sirf admin bana sakta hai. Admin se kaho, ya apni tables dekho.", "start_pack_legend": "Tumhara kaam kaun-sa hai?", "start_pack_note": "Chune hue table khaali banenge (koi nakli data nahi) aur shuru mein sirf admin ko dikhenge. Baad mein naam/column badal sakte ho, aur poora template pack pilot se bhi lag sakta hai.", "start_create_btn": "Ye table banao", "start_own_table": "Apni table khud banao", "start_row_title": "Pehli row dalo", "start_row_note": "Table ban jaye to use kholkar pehli asli row dalo — jaise pehla saaman ya pehla grahak.", "start_open_tables": "Tables kholo", "start_open_first": "Pehli table kholo", "start_backup_title": "Backup yaad rakho", "start_backup_note": "Data dalne ke baad ek backup zaroor banao aur use pen-drive jaisi niji jagah rakho. Saadhaaran backup encrypted nahi hota.", "start_backup_btn": "Abhi backup banao", "start_backup_page": "Backup page (schedule bhi)", "start_backup_none": "Abhi koi backup nahi bana hai — pehla backup abhi bana lo.", "start_backup_some": "Backup bana hua hai ({n}). Naya data dalo to naya backup bhi banao.", "start_backup_unknown": "Backup ki haalat nahi dekh paye — backup page par jaanch lo.", "start_done_btn": "Ho gaya / baad mein karunga", "start_pack_kirana": "Kirana dukaan", "start_pack_kirana_desc": "Saaman, grahak aur udhaar khata", "start_pack_chai": "Chai ki dukaan", "start_pack_chai_desc": "Chai ki cheezein aur roz ki bikri", "start_pack_tailor": "Darzi", "start_pack_tailor_desc": "Grahak aur silai ke order", "start_pack_salon": "Salon", "start_pack_salon_desc": "Sevaayein aur appointment", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Vidyarthi aur fees", "start_pack_repair": "Marammat ki dukaan", "start_pack_repair_desc": "Grahak aur marammat ke kaam", "start_tables_word": "table", "start_created": "ban gaya", "start_exists": "pehle se hai, chhoda", "start_failed": "nahi bana", "start_result_ok": "Taiyaar! Ab pehli row dalo.", "start_result_partial": "Kuch table bane, kuch nahi — upar soochi dekho, phir dobara koshish karo.", "start_choose_first": "Pehle apna kaam chuno.", "start_all_done": "Teenon kadam ho gaye. Ab tables mein apna kaam chalao.", "tagline": "Ek laptop, pura cloud",
+    "nav_start": "Shuruaat",
+    "nav_data": "Data lao/le jao", "data_title": "Data lao / le jao — teen aasaan kadam", "data_note": "Excel/Sheets se CSV lana ho, CSV le jana ho, ya poora backup download karna ho — yahan se ek-ek kadam karke karo. Import se pehle hamesha jaanch (dry-run) hogi, kuch likha nahi jayega.", "data_step1": "1. Kaam chuno", "data_step2": "2. Table ya backup chuno", "data_step3": "3. Jaanch karke karo", "data_need_login": "Iske liye pehle login chahiye.", "data_task_legend": "Kya karna hai?", "data_task_import": "CSV lao (Import)", "data_task_import_desc": "Excel/Sheets ki CSV kisi table mein dalo — pehle jaanch, phir import", "data_task_export": "CSV le jao (Export)", "data_task_export_desc": "Kisi table ki rows Excel/Sheets ke liye download karo", "data_task_backup": "Poora backup download karo", "data_task_backup_desc": "Poora data ek file mein — sirf admin, password phir se lagega", "data_table_label": "Kaun-si table?", "data_no_tables": "Abhi koi table nahi hai. Pehle Shuruaat se table banao.", "data_backup_title": "Poora backup", "data_backup_admin_only": "Backup sirf admin bana/download kar sakta hai. Admin se kaho.", "data_backup_label": "Kaun-sa backup download karna hai?", "data_backup_download": "Chuna backup download karo", "data_backup_page": "Backup page (schedule, encrypted, restore)", "data_pick_table": "Pehle table chuno.", "data_pick_backup": "Pehle backup chuno, ya naya banao.", "start_title": "Shuruaat — teen aasaan kadam", "start_note": "Pehli baar ke liye: apne kaam jaisa chhota table-set chuno, pehli row dalo, phir backup banao. Sab kuch isi machine par rehta hai.", "start_step1": "1. Kaam chuno — table apne-aap banenge", "start_step2": "2. Pehli row dalo", "start_step3": "3. Backup banao", "start_step_done": "ho gaya", "start_need_login": "Table banane ke liye pehle admin login chahiye.", "start_go_login": "Login karo", "start_go_setup": "Pehla admin banao", "start_need_admin": "Tum login ho, par table sirf admin bana sakta hai. Admin se kaho, ya apni tables dekho.", "start_pack_legend": "Tumhara kaam kaun-sa hai?", "start_pack_note": "Chune hue table khaali banenge (koi nakli data nahi) aur shuru mein sirf admin ko dikhenge. Baad mein naam/column badal sakte ho, aur poora template pack pilot se bhi lag sakta hai.", "start_create_btn": "Ye table banao", "start_own_table": "Apni table khud banao", "start_row_title": "Pehli row dalo", "start_row_note": "Table ban jaye to use kholkar pehli asli row dalo — jaise pehla saaman ya pehla grahak.", "start_open_tables": "Tables kholo", "start_open_first": "Pehli table kholo", "start_backup_title": "Backup yaad rakho", "start_backup_note": "Data dalne ke baad ek backup zaroor banao aur use pen-drive jaisi niji jagah rakho. Saadhaaran backup encrypted nahi hota.", "start_backup_btn": "Abhi backup banao", "start_backup_page": "Backup page (schedule bhi)", "start_backup_none": "Abhi koi backup nahi bana hai — pehla backup abhi bana lo.", "start_backup_some": "Backup bana hua hai ({n}). Naya data dalo to naya backup bhi banao.", "start_backup_unknown": "Backup ki haalat nahi dekh paye — backup page par jaanch lo.", "start_done_btn": "Ho gaya / baad mein karunga", "start_pack_kirana": "Kirana dukaan", "start_pack_kirana_desc": "Saaman, grahak aur udhaar khata", "start_pack_chai": "Chai ki dukaan", "start_pack_chai_desc": "Chai ki cheezein aur roz ki bikri", "start_pack_tailor": "Darzi", "start_pack_tailor_desc": "Grahak aur silai ke order", "start_pack_salon": "Salon", "start_pack_salon_desc": "Sevaayein aur appointment", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Vidyarthi aur fees", "start_pack_repair": "Marammat ki dukaan", "start_pack_repair_desc": "Grahak aur marammat ke kaam", "start_tables_word": "table", "start_created": "ban gaya", "start_exists": "pehle se hai, chhoda", "start_failed": "nahi bana", "start_result_ok": "Taiyaar! Ab pehli row dalo.", "start_result_partial": "Kuch table bane, kuch nahi — upar soochi dekho, phir dobara koshish karo.", "start_choose_first": "Pehle apna kaam chuno.", "start_all_done": "Teenon kadam ho gaye. Ab tables mein apna kaam chalao.", "tagline": "Ek laptop, pura cloud",
     "logout": "Logout", "nav_board": "Sachcha Board", "nav_tables": "Tables",
     "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Login",
     "status_title": "Server ki halat", "status_checking": "Jaanch ho rahi hai…",
@@ -869,7 +871,8 @@ var STRINGS = {
   },
   "en": {
     "skip": "Skip to main content",
-    "nav_start": "Get started", "start_title": "Get started — three easy steps", "start_note": "First time here: pick a small table set for your work, add your first row, then make a backup. Everything stays on this machine.", "start_step1": "1. Pick your work — tables are created for you", "start_step2": "2. Add your first row", "start_step3": "3. Make a backup", "start_step_done": "done", "start_need_login": "Creating tables needs an admin login first.", "start_go_login": "Log in", "start_go_setup": "Create the first admin", "start_need_admin": "You are logged in, but only an admin can create tables. Ask your admin, or look at your tables.", "start_pack_legend": "What is your work?", "start_pack_note": "The chosen tables are created empty (no fake data) and are visible only to the admin at first. You can change names/columns later, and the full template pack can also be applied through the pilot.", "start_create_btn": "Create these tables", "start_own_table": "Make your own table", "start_row_title": "Add your first row", "start_row_note": "Once a table exists, open it and add your first real row — like your first item or first customer.", "start_open_tables": "Open tables", "start_open_first": "Open the first table", "start_backup_title": "Remember your backup", "start_backup_note": "After adding data, always make a backup and keep it somewhere private, like a pen drive. A plain backup is not encrypted.", "start_backup_btn": "Make a backup now", "start_backup_page": "Backup page (schedules too)", "start_backup_none": "No backup exists yet — make the first one now.", "start_backup_some": "A backup exists ({n}). When you add new data, make a new backup too.", "start_backup_unknown": "Could not check backup status — check on the backup page.", "start_done_btn": "Done / I will do it later", "start_pack_kirana": "Kirana shop", "start_pack_kirana_desc": "Items, customers and the udhaar (credit) ledger", "start_pack_chai": "Tea stall", "start_pack_chai_desc": "Tea items and daily sales", "start_pack_tailor": "Tailor", "start_pack_tailor_desc": "Customers and stitching orders", "start_pack_salon": "Salon", "start_pack_salon_desc": "Services and appointments", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Students and fees", "start_pack_repair": "Repair shop", "start_pack_repair_desc": "Customers and repair jobs", "start_tables_word": "tables", "start_created": "created", "start_exists": "already exists, skipped", "start_failed": "could not create", "start_result_ok": "Ready! Now add your first row.", "start_result_partial": "Some tables were created, some were not — see the list above and try again.", "start_choose_first": "Pick your work first.", "start_all_done": "All three steps are done. Run your work from the tables page.", "tagline": "One laptop, a whole cloud",
+    "nav_start": "Get started",
+    "nav_data": "Import / Export", "data_title": "Bring data in / take it out — three easy steps", "data_note": "Import a CSV from Excel/Sheets, export a CSV, or download a full backup — one step at a time here. Import always starts with a dry-run check; nothing is written.", "data_step1": "1. Pick the job", "data_step2": "2. Pick a table or backup", "data_step3": "3. Check, then do it", "data_need_login": "This needs a login first.", "data_task_legend": "What do you want to do?", "data_task_import": "Bring a CSV in (Import)", "data_task_import_desc": "Put an Excel/Sheets CSV into a table — check first, then import", "data_task_export": "Take a CSV out (Export)", "data_task_export_desc": "Download a table's rows for Excel/Sheets", "data_task_backup": "Download a full backup", "data_task_backup_desc": "All data in one file — admin only, password asked again", "data_table_label": "Which table?", "data_no_tables": "There is no table yet. Create one from Get started first.", "data_backup_title": "Full backup", "data_backup_admin_only": "Only an admin can create/download a backup. Ask your admin.", "data_backup_label": "Which backup do you want to download?", "data_backup_download": "Download the chosen backup", "data_backup_page": "Backup page (schedule, encrypted, restore)", "data_pick_table": "Pick a table first.", "data_pick_backup": "Pick a backup first, or make a new one.", "start_title": "Get started — three easy steps", "start_note": "First time here: pick a small table set for your work, add your first row, then make a backup. Everything stays on this machine.", "start_step1": "1. Pick your work — tables are created for you", "start_step2": "2. Add your first row", "start_step3": "3. Make a backup", "start_step_done": "done", "start_need_login": "Creating tables needs an admin login first.", "start_go_login": "Log in", "start_go_setup": "Create the first admin", "start_need_admin": "You are logged in, but only an admin can create tables. Ask your admin, or look at your tables.", "start_pack_legend": "What is your work?", "start_pack_note": "The chosen tables are created empty (no fake data) and are visible only to the admin at first. You can change names/columns later, and the full template pack can also be applied through the pilot.", "start_create_btn": "Create these tables", "start_own_table": "Make your own table", "start_row_title": "Add your first row", "start_row_note": "Once a table exists, open it and add your first real row — like your first item or first customer.", "start_open_tables": "Open tables", "start_open_first": "Open the first table", "start_backup_title": "Remember your backup", "start_backup_note": "After adding data, always make a backup and keep it somewhere private, like a pen drive. A plain backup is not encrypted.", "start_backup_btn": "Make a backup now", "start_backup_page": "Backup page (schedules too)", "start_backup_none": "No backup exists yet — make the first one now.", "start_backup_some": "A backup exists ({n}). When you add new data, make a new backup too.", "start_backup_unknown": "Could not check backup status — check on the backup page.", "start_done_btn": "Done / I will do it later", "start_pack_kirana": "Kirana shop", "start_pack_kirana_desc": "Items, customers and the udhaar (credit) ledger", "start_pack_chai": "Tea stall", "start_pack_chai_desc": "Tea items and daily sales", "start_pack_tailor": "Tailor", "start_pack_tailor_desc": "Customers and stitching orders", "start_pack_salon": "Salon", "start_pack_salon_desc": "Services and appointments", "start_pack_coaching": "Coaching", "start_pack_coaching_desc": "Students and fees", "start_pack_repair": "Repair shop", "start_pack_repair_desc": "Customers and repair jobs", "start_tables_word": "tables", "start_created": "created", "start_exists": "already exists, skipped", "start_failed": "could not create", "start_result_ok": "Ready! Now add your first row.", "start_result_partial": "Some tables were created, some were not — see the list above and try again.", "start_choose_first": "Pick your work first.", "start_all_done": "All three steps are done. Run your work from the tables page.", "tagline": "One laptop, a whole cloud",
     "logout": "Log out", "nav_board": "Honest Board", "nav_tables": "Tables",
     "nav_files": "Files", "nav_backup": "Backup", "nav_login": "Log in",
     "status_title": "Server status", "status_checking": "Checking…",
@@ -1312,6 +1315,8 @@ var state = {
   lastWebhooks: [], lastWebhookDeliveries: {}, editingWebhookId: null,
   restoreVerifiedKey: null, keepFlash: false,
   csvFileId: null, csvPreview: null,
+  wizTask: "import", wizFileId: null, wizPreview: null,
+  wizTables: [], wizBackups: [],
   mfaStatus: null, mfaUsers: [], mfaChallenge: "", mfaChallengeExpires: 0,
   lastBoard: null, boardFetchedAt: null, boardLoaded: false,
   ledgerDoc: "ledger", ledgerCache: {}, ledgerSeq: 0,
@@ -1488,6 +1493,7 @@ function applyLang(lang) {
     renderBoard(state.lastBoard, state.boardFetchedAt);
   }
   if (!el("view-start").hidden) loadStart();
+  if (!el("view-data").hidden) renderWizard();
   if (!el("view-tables").hidden) { renderTables(); if (state.quota) renderQuota(state.quota); }
   if (!el("view-files").hidden) renderFiles(state.lastFiles);
   if (!el("view-backup").hidden) {
@@ -5211,12 +5217,274 @@ el("webhook-form").addEventListener("submit", function (event) {
   });
 });
 
+/* ---------------- export/import wizard (Task 524) ----------------
+   One Hindi path over the existing APIs: CSV import (upload jail ->
+   dry-run preview with mapping/errors/sample -> confirm -> import),
+   CSV export (honest exported/total/truncated), backup download
+   (create + downloadBackup, which repeats the not-encrypted warning
+   and asks the admin password again). No new server surface, no
+   permission widening; changing task/table/file drops the preview
+   so an import can never ride on a stale dry-run. */
+function wizResetPreview() {
+  state.wizFileId = null; state.wizPreview = null;
+  el("data-summary").textContent = "";
+  el("data-import-result").textContent = "";
+  ["data-mapping-wrap", "data-warnings-wrap", "data-errors-wrap",
+   "data-sample-wrap"].forEach(function (id) { el(id).hidden = true; });
+}
+function wizStepState() {
+  var ready = state.wizTask === "backup"
+    ? state.wizBackups.length > 0 : state.wizTables.length > 0;
+  var checked = state.wizTask !== "import" || !!state.wizPreview;
+  var states = [true, ready, ready && checked];
+  var current = states.indexOf(false);
+  [1, 2, 3].forEach(function (n) {
+    var li = el("data-step-" + n); if (!li) return;
+    li.textContent = t("data_step" + n) +
+      (states[n - 1] && n - 1 !== current
+        ? " ✓ (" + t("start_step_done") + ")" : "");
+    if (n - 1 === current) li.setAttribute("aria-current", "step");
+    else li.removeAttribute("aria-current");
+  });
+}
+function renderWizard() {
+  var loggedIn = !!state.user;
+  el("data-login-note").hidden = loggedIn;
+  var radios = document.querySelectorAll('input[name="data-task"]');
+  for (var i = 0; i < radios.length; i++) {
+    radios[i].checked = radios[i].value === state.wizTask;
+  }
+  var isBackup = state.wizTask === "backup";
+  el("data-table-card").hidden = isBackup;
+  el("data-import-panel").hidden = state.wizTask !== "import";
+  el("data-export-panel").hidden = state.wizTask !== "export";
+  el("data-backup-panel").hidden = !isBackup;
+  var tableSel = el("data-table");
+  var keepTable = tableSel.value;
+  clear(tableSel);
+  state.wizTables.forEach(function (name) {
+    var opt = make("option", null, name); opt.value = name;
+    tableSel.appendChild(opt);
+  });
+  if (state.wizTables.indexOf(keepTable) !== -1) tableSel.value = keepTable;
+  el("data-no-tables").hidden = state.wizTables.length > 0;
+  tableSel.disabled = !loggedIn || !state.wizTables.length;
+  var backupSel = el("data-backup-select");
+  var keepBackup = backupSel.value;
+  clear(backupSel);
+  state.wizBackups.forEach(function (name) {
+    var opt = make("option", null, name); opt.value = name;
+    backupSel.appendChild(opt);
+  });
+  if (state.wizBackups.indexOf(keepBackup) !== -1) {
+    backupSel.value = keepBackup;
+  }
+  el("data-backup-empty").hidden = state.wizBackups.length > 0;
+  var admin = isAdmin();
+  el("data-backup-admin-note").hidden = !loggedIn || admin;
+  backupSel.disabled = !admin || !state.wizBackups.length;
+  el("data-backup-create-btn").disabled = !admin;
+  el("data-backup-download-btn").disabled =
+    !admin || !state.wizBackups.length;
+  el("data-preview-btn").disabled = !loggedIn || !state.wizTables.length;
+  el("data-import-btn").disabled = !loggedIn || !state.wizPreview;
+  el("data-export-btn").disabled = !loggedIn || !state.wizTables.length;
+  wizStepState();
+}
+function loadWizard() {
+  renderWizard();
+  if (!state.user) return;
+  api("GET", "/api/v1/tables").then(function (data) {
+    var names = Array.isArray(data) ? data : (data.tables || []);
+    state.wizTables = names.map(function (entry) {
+      return typeof entry === "string" ? entry : entry.name;
+    }).filter(Boolean);
+    renderWizard();
+  }).catch(function (e) { handleErr(e, true); });
+  if (isAdmin()) {
+    api("GET", "/api/v1/backup").then(function (data) {
+      var all = (Array.isArray(data) ? data : (data.backups || []))
+        .concat((data && data.encrypted_backups) || []);
+      state.wizBackups = all.map(function (b) {
+        return typeof b === "string" ? b
+          : (b.filename || b.name || b.id || "");
+      }).filter(Boolean);
+      renderWizard();
+    }).catch(function (e) { handleErr(e, true); });
+  }
+}
+document.querySelectorAll('input[name="data-task"]').forEach(function (r) {
+  r.addEventListener("change", function () {
+    if (!r.checked) return;
+    state.wizTask = r.value; wizResetPreview(); renderWizard();
+  });
+});
+el("data-table").addEventListener("change", function () {
+  wizResetPreview(); renderWizard();
+});
+el("data-csv-file").addEventListener("change", function () {
+  wizResetPreview(); renderWizard();
+});
+function wizMappingFromUi() {
+  var mapping = {};
+  var selects = el("data-mapping-rows").querySelectorAll("[data-header]");
+  for (var i = 0; i < selects.length; i++) {
+    mapping[selects[i].dataset.header] =
+      selects[i].value === "" ? null : selects[i].value;
+  }
+  return mapping;
+}
+function renderWizPreview(plan) {
+  state.wizPreview = plan;
+  el("data-summary").textContent = t("csv_summary")
+    .replace("{total}", plan.total_rows)
+    .replace("{valid}", plan.valid_count)
+    .replace("{errors}", plan.error_count);
+  var wrap = el("data-mapping-rows"); clear(wrap);
+  (plan.headers || []).forEach(function (header, idx) {
+    var label = make("label", null, header);
+    label.htmlFor = "data-map-" + idx;
+    wrap.appendChild(label);
+    var select = make("select");
+    select.id = "data-map-" + idx;
+    select.dataset.header = header;
+    select.setAttribute("aria-label",
+      t("csv_mapping_title") + ": " + header);
+    var ignore = make("option", null, t("csv_ignore")); ignore.value = "";
+    select.appendChild(ignore);
+    (plan.columns || []).forEach(function (col) {
+      var opt = make("option", null,
+        col.name + " (" + col.type + ")" +
+        (col.required ? " * (" + t("required_word") + ")" : ""));
+      opt.value = col.name;
+      select.appendChild(opt);
+    });
+    select.value = (plan.mapping && plan.mapping[header]) || "";
+    wrap.appendChild(select);
+  });
+  el("data-mapping-wrap").hidden = !(plan.headers || []).length;
+  function fillList(wrapId, listId, items, textOf) {
+    var list = el(listId); clear(list);
+    (items || []).forEach(function (item) {
+      list.appendChild(make("li", "card file-item", textOf(item)));
+    });
+    el(wrapId).hidden = !(items || []).length;
+  }
+  var msgField = state.lang === "hi" ? "message_hi" : "message_en";
+  fillList("data-warnings-wrap", "data-warnings", plan.warnings,
+    function (w) { return w[msgField] || w.message_en || ""; });
+  fillList("data-errors-wrap", "data-errors", plan.errors, function (e) {
+    return t("csv_row_word") + " " + (e.row === null ? "—" : e.row) +
+      ": " + (e[msgField] || e.message_en || "");
+  });
+  fillList("data-sample-wrap", "data-sample", plan.sample, function (row) {
+    return Object.keys(row).map(function (k) {
+      var v = row[k];
+      return k + ": " + (v === null ? "" :
+        typeof v === "object" ? JSON.stringify(v) : String(v));
+    }).join(" · ");
+  });
+  renderWizard();
+}
+function wizPreview(mapping) {
+  var table = el("data-table").value;
+  if (!table || !state.wizFileId) {
+    showError(t("csv_need_preview")); return Promise.resolve();
+  }
+  var payload = { file_id: state.wizFileId };
+  if (mapping) payload.mapping = mapping;
+  return api("POST", "/api/v1/tables/" + encodeURIComponent(table) +
+    "/import/preview", payload).then(function (data) {
+    renderWizPreview(data.import || data);
+  });
+}
+el("data-preview-btn").addEventListener("click", function () {
+  if (!el("data-table").value) { showError(t("data_pick_table")); return; }
+  var input = el("data-csv-file");
+  if (!input.files || !input.files.length) {
+    showError(t("pick_file")); markInvalid(input); return;
+  }
+  var picked = input.files[0];
+  busy(el("data-preview-btn"),
+    api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
+      picked, true).then(function (data) {
+      state.wizFileId = (data.file || data).id;
+      return wizPreview(null);
+    })).catch(function (e) { handleErr(e, true); });
+});
+el("data-repreview-btn").addEventListener("click", function () {
+  busy(el("data-repreview-btn"), wizPreview(wizMappingFromUi()))
+    .catch(function (e) { handleErr(e, true); });
+});
+el("data-import-btn").addEventListener("click", function () {
+  var table = el("data-table").value;
+  if (!table || !state.wizFileId || !state.wizPreview) {
+    showError(t("csv_need_preview")); return;
+  }
+  if (!window.confirm(t("csv_confirm"))) return;
+  busy(el("data-import-btn"),
+    api("POST", "/api/v1/tables/" + encodeURIComponent(table) +
+      "/import", { file_id: state.wizFileId,
+                   mapping: wizMappingFromUi(),
+                   mode: el("data-mode").value }))
+    .then(function (data) {
+      var plan = data.import || data;
+      renderWizPreview(plan);
+      el("data-import-result").textContent = plan.imported > 0
+        ? t("csv_done").replace("{n}", plan.imported)
+        : t("csv_none_imported");
+    }).catch(function (e) { handleErr(e, true); });
+});
+el("data-export-btn").addEventListener("click", function () {
+  var table = el("data-table").value;
+  if (!table) { showError(t("data_pick_table")); return; }
+  var request = fetch("/api/v1/tables/" + encodeURIComponent(table) +
+        "/export.csv", { method: "GET", credentials: "same-origin" })
+    .then(function (response) {
+      if (!response.ok) {
+        return response.json().catch(function () { return null; })
+          .then(function (body) { throw new Error(errorMessage(body)); });
+      }
+      var exported = response.headers.get("X-GharBase-Exported-Rows") || "?";
+      var total = response.headers.get("X-GharBase-Total-Rows") || "?";
+      var truncated =
+        response.headers.get("X-GharBase-Truncated") === "true";
+      return response.blob().then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var link = make("a"); link.href = url;
+        link.download = table + ".csv";
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        el("data-export-result").textContent =
+          t(truncated ? "csv_export_truncated" : "csv_export_done")
+            .replace("{n}", exported).replace("{total}", total);
+      });
+    });
+  busy(el("data-export-btn"), request)
+    .catch(function (e) { handleErr(e, true); });
+});
+el("data-backup-create-btn").addEventListener("click", function () {
+  el("data-backup-status").textContent = t("backup_making");
+  busy(el("data-backup-create-btn"), api("POST", "/api/v1/backup", {}))
+    .then(function () {
+      el("data-backup-status").textContent = "";
+      flash("backup_done"); loadWizard();
+    }).catch(function (e) {
+      el("data-backup-status").textContent = ""; handleErr(e, true);
+    });
+});
+el("data-backup-download-btn").addEventListener("click", function () {
+  var name = el("data-backup-select").value;
+  if (!name) { showError(t("data_pick_backup")); return; }
+  downloadBackup(name);
+});
+
 /* ---------------- routing ---------------- */
-var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "keys", "jobs", "reports", "webhooks", "account"];
+var VIEWS = ["board", "start", "ledger", "login", "setup", "tables", "rows", "files", "backup", "data", "keys", "jobs", "reports", "webhooks", "account"];
 var VIEW_HEADINGS = { board: "board-title", start: "start-title", ledger: "ledger-title",
   login: "login-title",
   setup: "setup-title", tables: "tables-title", rows: "rows-title",
-  files: "files-title", backup: "backup-title", keys: "keys-title",
+  files: "files-title", backup: "backup-title", data: "data-title", keys: "keys-title",
   jobs: "jobs-title", reports: "reports-title",
   webhooks: "webhooks-title",
   account: "account-title" };
@@ -5280,6 +5548,7 @@ function route() {
   if (page === "tables") loadTables();
   if (page === "files") loadFiles();
   if (page === "backup") loadBackups();
+  if (page === "data") loadWizard();
   if (page === "keys") loadKeys();
   if (page === "jobs") loadJobs();
   if (page === "reports") loadReports();

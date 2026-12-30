@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **362 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **364 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -539,7 +539,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 522 | QA engineer | Clean-clone v76 (UNCOUNTED) | wave80/task522-clean-clone/ | DONE-UNCOUNTED (v75, 1 deterministic FAIL) | 2026-12-30 |
 | 523 | Security engineer | Security audit 22 | wave80/task523-audit22/ | PASS (Audit22 0C/0H/7M/11L) | 2026-12-30 |
 | 524 | Product engineer | User milestone: export/import wizard | wave80/task524-wizard/ | PASS (export/import wizard) | 2026-12-30 |
-| 525 | Merge engineer | Merge v77 (UNCOUNTED) | wave81/task525-merge-v77/ | RUNNING | 2026-12-30 |
-| 526 | QA engineer | Clean-clone v77 (UNCOUNTED) | wave81/task526-clean-clone/ | RUNNING | 2026-12-30 |
-| 527 | Security engineer | Audit22 Mediums fix | wave81/task527-fix/ | RUNNING | 2026-12-30 |
-| 528 | Product engineer | User milestone: reports dashboard | wave81/task528-reports/ | RUNNING | 2026-12-30 |
+| 525 | Merge engineer | Merge v77 (UNCOUNTED) | wave81/task525-merge-v77/ | DONE-UNCOUNTED (canonical v77 board 362) | 2026-12-30 |
+| 526 | QA engineer | Clean-clone v77 (UNCOUNTED) | wave81/task526-clean-clone/ | DONE-UNCOUNTED (v76 39/39, 19/19) | 2026-12-30 |
+| 527 | Security engineer | Audit22 Mediums fix | wave81/task527-fix/ | PASS (Audit22 Mediums 7/7) | 2026-12-30 |
+| 528 | Product engineer | User milestone: reports dashboard | wave81/task528-reports/ | PASS (reports dashboard) | 2026-12-30 |
+| 529 | Merge engineer | Merge v78 (UNCOUNTED) | wave82/task529-merge-v78/ | RUNNING | 2026-12-30 |
+| 530 | QA engineer | Clean-clone v78 (UNCOUNTED) | wave82/task530-clean-clone/ | RUNNING | 2026-12-30 |
+| 531 | Security engineer | Audit22 Lows fix | wave82/task531-lows/ | RUNNING | 2026-12-30 |
+| 532 | QA engineer | Fuzzing round 37 (reachable only) | wave82/task532-fuzz37/ | RUNNING | 2026-12-30 |

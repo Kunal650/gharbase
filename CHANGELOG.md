@@ -22,6 +22,27 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 80 — Export/import wizard milestone (Task 524, 2026-12-30)
+
+### Added
+- Hindi dashboard wizard (`#/data`, nav "डेटा लाओ/ले जाओ"): three
+  steps — pick CSV import / CSV export / full-backup download, pick
+  the table or backup, then check and do it. Import keeps the
+  dry-run-first rule (mapping, bad rows, sample, mode, confirm;
+  changing task/table/file drops the preview), export states
+  exported/total/truncated honestly, backup download reuses the
+  not-encrypted warning + admin-password step. Existing APIs only,
+  no new server surface; trilingual, labelled radio cards,
+  aria-live results. Real-phone test still owed (gate 17/24).
+
+## Wave 80 — Security audit 22 (Task 523, 2026-12-30)
+
+### Security
+- Audit22 recorded (`docs/audits/AUDIT22.md`): 0 Critical /
+  0 High / 7 Medium / 11 Low on canonical v75. Findings are
+  **open** here (Mediums fix Wave 81 Task 527); Audit21 is
+  fully fixed canonical. No code changed by the audit itself.
+
 ## Wave 79 — Fuzzing round 36 (Task 520, 2026-12-30)
 
 Reachable-surface only per Padding Audit 5: crafted backup

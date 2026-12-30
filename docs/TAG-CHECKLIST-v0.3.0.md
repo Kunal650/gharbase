@@ -1,7 +1,7 @@
 # v0.3.0 tag checklist — DO NOT TAG YET
 
 Prepared 2026-12-27 (Task 176, Wave 22); refreshed 2026-12-28
-(Task 328, Wave 41; synced at Task 521 merge) on canonical v76 (board 360/10,000 · 0 users ·
+(Task 328, Wave 41; synced at Task 525 merge) on canonical v77 (board 362/10,000 · 0 users ·
 Revenue ₹0 · Cost ₹0 · Blocked 1 · Rejected 24, after padding-audit
 de-counts).
 **No tag and no GitHub Release were created by this task.**
