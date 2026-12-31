@@ -287,7 +287,60 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".localtunnel.me", ".serveo.net", ".pagekite.me",
                      ".bore.pub", ".localhost.run", ".zrok.io", ".fuf.me",
                      ".ddns.net", ".dyndns.org", ".changeip.com",
-                     ".metadata.goog")
+                     ".metadata.goog",
+                     # Audit30 platform L2: next alt-root /
+                     # fediverse / self-hosted / datastore /
+                     # router-ISP / intranet / service /
+                     # cloud-hosting final labels, DDNS/tunnel
+                     # suffixes and metadata.* hostnames.
+                     # Deliberate legal/public names stay:
+                     # real gTLDs/ccTLDs (.sky/.ee/.orange/
+                     # .site/.vet/.sc/.aws/.sites/.etc/.ad)
+                     # and plausible public names (.three/
+                     # .o2/.tim/.act/.den/.dc/.exchange/
+                     # .mail/.fly/.render/.pages).
+                     ".anon", ".darknet", ".deepweb", ".gnunet", ".handshake", ".ens",
+                     ".unstoppable", ".ada", ".xlm", ".op", ".lens", ".farcaster",
+                     ".warpcast", ".lemmy", ".kbin", ".misskey", ".pleroma", ".akkoma",
+                     ".pixelfed", ".peertube", ".writefreely", ".bookwyrm", ".funkwhale", ".owncast",
+                     ".jitsi", ".nextcloud", ".owncloud", ".seafile", ".syncthing", ".resilio",
+                     ".opensearch", ".solr", ".sphinx", ".manticore", ".typesense", ".meilisearch",
+                     ".algolia", ".pinecone", ".weaviate", ".qdrant", ".milvus", ".chroma",
+                     ".lancedb", ".cockroach", ".cockroachdb", ".yugabyte", ".tidb", ".vitess",
+                     ".planetscale", ".neon", ".supabase", ".firebase", ".firestore", ".dynamodb",
+                     ".cosmosdb", ".spanner", ".bigtable", ".timescale", ".questdb", ".druid",
+                     ".pinot", ".kudu", ".hbase", ".accumulo", ".janusgraph", ".tigergraph",
+                     ".memgraph", ".falkordb", ".surrealdb", ".edgedb", ".gel", ".prisma",
+                     ".drizzle", ".hasura", ".postgraphile", ".graphql", ".grpc", ".thrift",
+                     ".avro", ".protobuf", ".zeromq", ".zmq", ".mqtt", ".amqp",
+                     ".stomp", ".xmpp", ".sip", ".webrtc", ".rtsp", ".rtmp",
+                     ".fritz", ".fritzbox", ".speedport", ".easybox", ".connectbox", ".homehub",
+                     ".superhub", ".virginmedia", ".talktalk", ".plusnet", ".freebox", ".livebox",
+                     ".bbox", ".sfr", ".movistar", ".windtre", ".fastweb", ".hathway",
+                     ".excitel", ".tikona", ".gtpl", ".spectra", ".airtelxstream", ".jiogigafiber",
+                     ".bsnlftth", ".mtnl", ".railwire", ".alliance", ".wishnet", ".meghbela",
+                     ".siti", ".fastway", ".intra", ".office", ".workgroup", ".domain",
+                     ".forest", ".sharepoint", ".owa", ".vpn", ".remote", ".gateway",
+                     ".router", ".modem", ".firewall", ".proxy", ".cache", ".smtp",
+                     ".imap", ".pop3", ".ftp", ".sftp", ".ssh", ".telnet",
+                     ".rdp", ".vnc", ".citrix", ".vmware", ".esxi", ".vsphere",
+                     ".hyperv", ".proxmox", ".xenserver", ".openstack", ".swarm", ".marathon",
+                     ".rancher", ".openshift", ".terraform", ".ansible", ".puppet", ".chef",
+                     ".salt", ".jenkins", ".gitlab", ".github", ".bitbucket", ".jira",
+                     ".confluence", ".bamboo", ".teamcity", ".circleci", ".travis", ".azure",
+                     ".gcp", ".googlecloud", ".amazonaws", ".cloudfront", ".azurewebsites", ".herokuapp",
+                     ".netlify", ".vercel", ".firebaseapp", ".appspot", ".cloudfunctions", ".workers",
+                     ".r2", ".deta", ".railway", ".koyeb", ".cyclic", ".glitch",
+                     ".repl", ".replit", ".codepen", ".jsfiddle", ".stackblitz", ".codesandbox",
+                     ".gitpod", ".turso", ".upstash", ".elastic", ".hls",
+                     ".ddnsfree.com", ".dynu.com", ".dyn.com", ".dyndns.com", ".noip.com", ".dnsdynamic.org",
+                     ".zoneedit.com", ".dnsmadeeasy.com", ".cloudns.net", ".he.net", ".dynv6.net", ".ipv64.net",
+                     ".desec.io", ".cfargotunnel.com", ".tunnel.pyjam.as", ".pyjam.as", ".expose.dev", ".sharedwithexpose.com",
+                     ".instatunnel.my", ".tunnelmole.net", ".tunnelmole.com", ".pinggy.link", ".pinggy.io", ".ssh-j.com",
+                     ".localhost.direct", ".metadata.server", ".metadata.host", ".metadata.ad", ".metadata.dc", ".metadata.site",
+                     ".metadata.google.com", ".metadata.azure.internal", ".metadata.local", ".metadata.internal", ".metadata.corp", ".metadata.lan",
+                     ".metadata.home", ".metadata.private", ".instance-data", ".instance-data.ec2.internal", ".compute-metadata", ".computemetadata",
+                     ".metadata.google.internal", ".metadata.exchange")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
@@ -346,6 +399,49 @@ _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "zrok.io", "fuf.me", "ddns.net", "dyndns.org",
                   "changeip.com",
                   "metadata.goog",
+                  # Audit30 platform L2 (see suffixes).
+                  "anon", "darknet", "deepweb", "gnunet", "handshake", "ens",
+                  "unstoppable", "ada", "xlm", "op", "lens", "farcaster",
+                  "warpcast", "lemmy", "kbin", "misskey", "pleroma", "akkoma",
+                  "pixelfed", "peertube", "writefreely", "bookwyrm", "funkwhale", "owncast",
+                  "jitsi", "nextcloud", "owncloud", "seafile", "syncthing", "resilio",
+                  "opensearch", "solr", "sphinx", "manticore", "typesense", "meilisearch",
+                  "algolia", "pinecone", "weaviate", "qdrant", "milvus", "chroma",
+                  "lancedb", "cockroach", "cockroachdb", "yugabyte", "tidb", "vitess",
+                  "planetscale", "neon", "supabase", "firebase", "firestore", "dynamodb",
+                  "cosmosdb", "spanner", "bigtable", "timescale", "questdb", "druid",
+                  "pinot", "kudu", "hbase", "accumulo", "janusgraph", "tigergraph",
+                  "memgraph", "falkordb", "surrealdb", "edgedb", "gel", "prisma",
+                  "drizzle", "hasura", "postgraphile", "graphql", "grpc", "thrift",
+                  "avro", "protobuf", "zeromq", "zmq", "mqtt", "amqp",
+                  "stomp", "xmpp", "sip", "webrtc", "rtsp", "rtmp",
+                  "fritz", "fritzbox", "speedport", "easybox", "connectbox", "homehub",
+                  "superhub", "virginmedia", "talktalk", "plusnet", "freebox", "livebox",
+                  "bbox", "sfr", "movistar", "windtre", "fastweb", "hathway",
+                  "excitel", "tikona", "gtpl", "spectra", "airtelxstream", "jiogigafiber",
+                  "bsnlftth", "mtnl", "railwire", "alliance", "wishnet", "meghbela",
+                  "siti", "fastway", "intra", "office", "workgroup", "domain",
+                  "forest", "sharepoint", "owa", "vpn", "remote", "gateway",
+                  "router", "modem", "firewall", "proxy", "cache", "smtp",
+                  "imap", "pop3", "ftp", "sftp", "ssh", "telnet",
+                  "rdp", "vnc", "citrix", "vmware", "esxi", "vsphere",
+                  "hyperv", "proxmox", "xenserver", "openstack", "swarm", "marathon",
+                  "rancher", "openshift", "terraform", "ansible", "puppet", "chef",
+                  "salt", "jenkins", "gitlab", "github", "bitbucket", "jira",
+                  "confluence", "bamboo", "teamcity", "circleci", "travis", "azure",
+                  "gcp", "googlecloud", "amazonaws", "cloudfront", "azurewebsites", "herokuapp",
+                  "netlify", "vercel", "firebaseapp", "appspot", "cloudfunctions", "workers",
+                  "r2", "deta", "railway", "koyeb", "cyclic", "glitch",
+                  "repl", "replit", "codepen", "jsfiddle", "stackblitz", "codesandbox",
+                  "gitpod", "turso", "upstash", "elastic", "hls",
+                  "ddnsfree.com", "dynu.com", "dyn.com", "dyndns.com", "noip.com", "dnsdynamic.org",
+                  "zoneedit.com", "dnsmadeeasy.com", "cloudns.net", "he.net", "dynv6.net", "ipv64.net",
+                  "desec.io", "cfargotunnel.com", "tunnel.pyjam.as", "pyjam.as", "expose.dev", "sharedwithexpose.com",
+                  "instatunnel.my", "tunnelmole.net", "tunnelmole.com", "pinggy.link", "pinggy.io", "ssh-j.com",
+                  "localhost.direct", "localtest.me", "lvh.me", "vcap.me", "metadata.server", "metadata.host",
+                  "metadata.ad", "metadata.dc", "metadata.site", "metadata.google.com", "metadata.azure.internal", "metadata.local",
+                  "metadata.internal", "metadata.corp", "metadata.lan", "metadata.home", "metadata.private", "instance-data",
+                  "instance-data.ec2.internal", "compute-metadata", "computemetadata", "metadata.google.internal", "metadata.exchange",
                   # Wildcard/loopback-resolver and router
                   # hosts (exact + subdomains judged in
                   # validate_webhook_url).
@@ -608,25 +704,35 @@ def _embedded_wildcard_ip(host: str):
     for suffix in (".nip.io", ".sslip.io", ".xip.io"):
         if not host.endswith(suffix):
             continue
-        labels = host[:-len(suffix)].split(".")
-        parts = labels[-1].split("-") if labels else []
-        if len(parts) > 1 and _EMBEDDED_NUMERIC_RE.match(
-                parts[-1]):
-            run = []
-            for part in reversed(parts):
-                if _EMBEDDED_NUMERIC_RE.match(part):
-                    run.append(part)
-                else:
-                    break
-            run.reverse()
-        else:
-            run = []
-            for label in reversed(labels):
-                if _EMBEDDED_NUMERIC_RE.match(label):
-                    run.append(label)
-                else:
-                    break
-            run.reverse()
+        # Audit30 platform L2: suffix-label spellings
+        # (127.0.0.1.app.sslip.io, 127-0-0-1-app.sslip.io,
+        # int/octal/hex before a word label) embed the
+        # same address. Tokenise on "."/"-", take the
+        # last numeric run that ends the name, has 2+
+        # parts, or is a single int/hex form; a lone
+        # short number before a word (2026-report) is
+        # an ordinary name, and a public embedding
+        # stays legal.
+        tokens = re.split(r"[.-]", host[:-len(suffix)])
+        runs = []
+        current = []
+        for token in tokens:
+            if _EMBEDDED_NUMERIC_RE.match(token):
+                current.append(token)
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
+        run = []
+        for candidate in reversed(runs):
+            if candidate is runs[-1] and tokens and \
+                    _EMBEDDED_NUMERIC_RE.match(tokens[-1]) \
+                    or len(candidate) >= 2 \
+                    or candidate[0].startswith("0x") \
+                    or len(candidate[0]) >= 7:
+                run = candidate
+                break
         if not run:
             return None
         run = run[-4:]

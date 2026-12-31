@@ -18,7 +18,7 @@ class MergeV96(unittest.TestCase):
             self.assertEqual(APP.count(f'"{key}":'), 3, key)
     def test_board_404(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("412 / 10,000", board)
+        self.assertIn("414 / 10,000", board)
 if __name__ == "__main__":
     unittest.main()
 

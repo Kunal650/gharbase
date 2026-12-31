@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **414 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **416 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -643,7 +643,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 626 | QA engineer | Clean-clone v102 (UNCOUNTED) | wave106/task626-clean-clone/ | DONE-UNCOUNTED (v101, QA isolated green) | 2026-12-31 |
 | 627 | Security engineer | Audit30 Lows fix | wave106/task627-lows/ | PASS (Audit30 Lows 7/7) | 2026-12-31 |
 | 628 | QA engineer | Fuzzing round 45 (reachable only) | wave106/task628-fuzz45/ | PASS (fuzz45 reachable, 1 fixed) | 2026-12-31 |
-| 629 | Merge engineer | Merge v103 (UNCOUNTED) | wave107/task629-merge-v103/ | RUNNING | 2026-12-31 |
-| 630 | QA engineer | Clean-clone v103 (UNCOUNTED) | wave107/task630-clean-clone/ | RUNNING | 2026-12-31 |
-| 631 | Security engineer | Security audit 31 | wave107/task631-audit31/ | RUNNING | 2026-12-31 |
-| 632 | Product engineer | User milestone: tables overview 2 | wave107/task632-tables2/ | RUNNING | 2026-12-31 |
+| 629 | Merge engineer | Merge v103 (UNCOUNTED) | wave107/task629-merge-v103/ | DONE-UNCOUNTED (canonical v103 board 414) | 2026-12-31 |
+| 630 | QA engineer | Clean-clone v103 (UNCOUNTED) | wave107/task630-clean-clone/ | DONE-UNCOUNTED (v102, board timeout reproduced) | 2026-12-31 |
+| 631 | Security engineer | Security audit 31 | wave107/task631-audit31/ | PASS (Audit31 0C/0H/4M/9L) | 2026-12-31 |
+| 632 | Product engineer | User milestone: tables overview 2 | wave107/task632-tables2/ | PASS (schema overview) | 2026-12-31 |
+| 633 | Merge engineer | Merge v104 (UNCOUNTED) | wave108/task633-merge-v104/ | RUNNING | 2026-12-31 |
+| 634 | QA engineer | Clean-clone v104 (UNCOUNTED) | wave108/task634-clean-clone/ | RUNNING | 2026-12-31 |
+| 635 | Security engineer | Audit31 Mediums fix | wave108/task635-fix/ | RUNNING | 2026-12-31 |
+| 636 | Product engineer | User milestone: files overview 2 | wave108/task636-files2/ | RUNNING | 2026-12-31 |

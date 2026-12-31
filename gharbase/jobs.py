@@ -3477,7 +3477,140 @@ def _audit29_gate_triggers():
 # Merge v100: Audit29 L6 gates missed . =. separators
 # and next provider shapes (differential tests);
 # correctness wins, gates not applied.
-_RESULT_PATTERN_TRIGGERS = _RESULT_PATTERN_TRIGGERS
+
+# Audit30 platform L5: exact necessary-condition gates
+# for the dense-shape CPU costs (XML-attr/quoted-JSON
+# dense, keycap-flag runs, i18n-name dense, name-sep
+# near-miss). Unlike the Audit29 adjacency gate, each
+# gate below is derived from the pattern's own value/
+# name arms, so a match always satisfies it:
+# 5: every value arm carries a digit, a quoted 16+
+#    alpha token, or a quoted 8+ symbol token, and
+#    every name carries a letter (keycap/flag runs
+#    have none).
+# 23: spaced hex pairs. 34/48: exact name + word
+#    separator + quoted-8/token-8-digit value.
+# 43/44: hai/tha/thi resp. batao/dedo word required.
+# 46: a separator-adjacent candidate name that the
+#    pattern's own name alternation accepts whole
+#    (passwordx/passw0rd/kata sandi near-misses skip).
+# 47: closing bracket + separator required.
+# 52/53/54/57/58/61: separator-adjacent value token
+#    (8+ digit+letter, quoted 8+, 6+ digits, or 16+
+#    alpha) -- short abc values beside a separator
+#    skip. 64: every arm carries a 16+ token run with
+#    a digit/underscore/hyphen or a literal prefix
+#    (a pure alpha run cannot match).
+# 65: hash shapes (the Audit29 hash gate, exact here).
+# Differential-tested gated vs ungated; caps unchanged.
+_P5_VALUE_GATE_RE = re.compile(
+    r"[0-9]|['\"][A-Za-z]{16,}['\"]"
+    r"|['\"](?=[^\s'\"]{0,64}[!@#$%^&*~])"
+    r"[^\s'\"]{8,}['\"]")
+_LETTER_GATE_RE = re.compile(r"[^\W\d_]")
+_HEX_PAIRS_GATE_RE = re.compile(
+    r"(?:[0-9a-fA-F]{2}[ ]){7,}[0-9a-fA-F]{2}")
+_VALUE_SHAPE30 = (
+    r"(?:['\"][^'\"]{8,}['\"]"
+    r"|(?=[A-Za-z0-9_\-+/=]{0,128}?\d)"
+    r"(?=[A-Za-z0-9_\-+/=]{0,128}?[A-Za-z])"
+    r"[A-Za-z0-9_\-+/=]{8,})")
+_NAME_WS_VALUE_GATE_RE = re.compile(
+    r"\b(?:password|passwd|pwd|passphrase|secret|token"
+    r"|api[_-]?key|access[_-]?token|auth[_-]?token"
+    r"|client[_-]?secret|private[_-]?key|otp|totp|psk)"
+    r"(?:\s+(?:hai|tha|thi|\u0939\u0948)\s*[:=]?\s*|\s+)"
+    + _VALUE_SHAPE30, re.IGNORECASE)
+_NAME_IS_VALUE_GATE_RE = re.compile(
+    r"\b(?:[a-z0-9]+[_\-]?)?(?:password|passwd|pwd"
+    r"|secret|token|api[_\-]?key|passphrase|mnemonic"
+    r"|vpa|account[_\-]?no|mobile[_\-]?no|aadhar"
+    r"|residential[_\-]?address|nonce[_\-]?value)"
+    r"\s+(?:is|was|equals)\s+" + _VALUE_SHAPE30,
+    re.IGNORECASE)
+_SEP_VALUE_GATE_RE = re.compile(
+    r"(?:[:=,;|<>\uff1a\uff1d\ufe55\ufe66]\s*"
+    r"|\s(?:\.\.\.|[|/\\@#!?~^*+\-_;."
+    r"\u2026\u2014\u2013\u2212\u221d\u221e"
+    r"\u2236-\u224b\u224c-\u2265\u2254-\u225f"
+    r"\u2a75])\s+)"
+    r"(?:['\"][^'\"]{8,}['\"]"
+    r"|(?=[A-Za-z0-9_\-+/=]{0,128}?\d)"
+    r"(?=[A-Za-z0-9_\-+/=]{0,128}?[A-Za-z])"
+    r"[A-Za-z0-9_\-+/=]{8,}|[0-9]{6,}|[A-Za-z]{16,})")
+_TOKEN16_GATE_RE = re.compile(
+    r"(?=[A-Za-z0-9_\-]{0,256}?[0-9_\-])"
+    r"[A-Za-z0-9_\-]{16,}"
+    r"|(?:ABSK|KGAT|dp\.(?:st|sa|pt)\.|st\.)"
+    r"[A-Za-z0-9_\-]{16,}")
+# Marker trigger for the pattern-46 candidate gate
+# (handled in _pattern_triggered, never searched).
+_PATTERN46_GATE_RE = re.compile(r"(?!)")
+_CANDIDATE46_RE = re.compile(
+    r"([A-Za-z0-9]{1,64}(?:[_\- ][A-Za-z0-9]{1,64}){0,3})"
+    r"\s*['\"`]?\s*"
+    r"(?::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])"
+    r"\s*\S")
+_NAME46_RE = None
+
+
+def _pattern46_may_match(folded, ctx) -> bool:
+    global _NAME46_RE
+    if "pattern46" in ctx:
+        return ctx["pattern46"]
+    if _NAME46_RE is None:
+        source = _RESULT_STRING_PATTERNS[46][0].pattern
+        cut = source.index("sid))((?:") + len("sid))")
+        _NAME46_RE = re.compile(source[:cut] + r"\Z")
+    if not any(c in folded for c in ":=<>\uff1a\uff1d"):
+        ctx["pattern46"] = False
+        return False
+    cache = ctx.setdefault("pattern46_cache", {})
+    result = False
+    for match in _CANDIDATE46_RE.finditer(folded):
+        candidate = match.group(1)
+        verdict = cache.get(candidate)
+        if verdict is None:
+            verdict = False
+            suffix = candidate
+            while True:
+                if _NAME46_RE.match(suffix):
+                    verdict = True
+                    break
+                cut = re.match(r"[A-Za-z0-9]+[_\- ]", suffix)
+                if not cut:
+                    break
+                suffix = suffix[cut.end():]
+            cache[candidate] = verdict
+        if verdict:
+            result = True
+            break
+    ctx["pattern46"] = result
+    return result
+
+
+def _audit30_gate_triggers():
+    triggers = list(_RESULT_PATTERN_TRIGGERS)
+    triggers[5] = ((_P5_VALUE_GATE_RE,), (_LETTER_GATE_RE,))
+    triggers[23] = triggers[23] + ((_HEX_PAIRS_GATE_RE,),)
+    triggers[34] = ((_NAME_WS_VALUE_GATE_RE,),)
+    triggers[43] = triggers[43] + (("hai", "tha", "thi"),)
+    triggers[44] = triggers[44] + (
+        ("bata", "dedo", "de do"),)
+    triggers[46] = ((_PATTERN46_GATE_RE,),)
+    triggers[47] = triggers[47] + (
+        ("]",), (":", "=", "->", "\uff1a", "\uff1d"))
+    triggers[48] = ((_NAME_IS_VALUE_GATE_RE,),)
+    for index in (52, 54, 58, 61):
+        triggers[index] = ((_SEP_VALUE_GATE_RE,),)
+    triggers[53] = (("key",), (_SEP_VALUE_GATE_RE,))
+    triggers[57] = triggers[57] + ((_SEP_VALUE_GATE_RE,),)
+    triggers[64] = ((_TOKEN16_GATE_RE,),)
+    triggers[65] = ((_HASH_GATE_RE,),)
+    return tuple(triggers)
+
+
+_RESULT_PATTERN_TRIGGERS = _audit30_gate_triggers()
 
 
 _TRIGGER_FOLD = str.maketrans(
@@ -3580,6 +3713,9 @@ def _pattern_triggered(groups, folded: str,
                         and trigger[:2] not in bigrams:
                     continue
                 if trigger in folded:
+                    break
+            elif trigger is _PATTERN46_GATE_RE:
+                if _pattern46_may_match(folded, ctx):
                     break
             elif trigger is _VALUE_GATE_RE and (
                     "[REDACTED]" in text

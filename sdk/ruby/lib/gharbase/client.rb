@@ -985,24 +985,41 @@ module GharBase
     def embedded_private_host?(host)
       dns = host.downcase.sub(/\.\z/, "")
       # Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
-      %w[traefik.me local.gd routerlogin.net
-         tplinkwifi.net metadata.goog duckdns.org no-ip.org no-ip.com no-ip.biz no-ip.info dynu.net afraid.org mooo.com chickenkiller.com strangled.net ignorelist.com ngrok-free.app ngrok.io ngrok.app trycloudflare.com loca.lt localtunnel.me serveo.net pagekite.me bore.pub localhost.run zrok.io fuf.me ddns.net dyndns.org changeip.com].each do |name|
+      (%w[traefik.me local.gd routerlogin.net
+         tplinkwifi.net metadata.goog duckdns.org no-ip.org no-ip.com no-ip.biz no-ip.info dynu.net afraid.org mooo.com chickenkiller.com strangled.net ignorelist.com ngrok-free.app ngrok.io ngrok.app trycloudflare.com loca.lt localtunnel.me serveo.net pagekite.me bore.pub localhost.run zrok.io fuf.me ddns.net dyndns.org changeip.com] +
+         # Audit30 L2: next DDNS/tunnel + metadata.* hosts.
+         %w[ddnsfree.com dynu.com dyn.com dyndns.com noip.com dnsdynamic.org zoneedit.com dnsmadeeasy.com cloudns.net he.net dynv6.net ipv64.net desec.io cfargotunnel.com tunnel.pyjam.as pyjam.as expose.dev sharedwithexpose.com instatunnel.my tunnelmole.net tunnelmole.com pinggy.link pinggy.io ssh-j.com localhost.direct localtest.me lvh.me vcap.me metadata.server metadata.host metadata.ad metadata.dc metadata.site metadata.google.com metadata.azure.internal metadata.local metadata.internal metadata.corp metadata.lan metadata.home metadata.private instance-data instance-data.ec2.internal compute-metadata computemetadata metadata.google.internal metadata.exchange]).each do |name|
         return true if dns == name || dns.end_with?(".#{name}")
       end
       %w[.sslip.io .nip.io .xip.io].each do |suffix|
         next unless dns.end_with?(suffix)
 
-        labels = dns[0...-suffix.length].split(".")
-        return false if labels.empty?
+        # Audit30 L2: suffix-label spellings
+        # (127.0.0.1.app.sslip.io, 127-0-0-1-app.sslip.io).
+        tokens = dns[0...-suffix.length].split(/[.-]/)
+        return false if tokens.empty?
 
-        parts = labels.last.split("-")
         numeric = ->(part) { part.match?(/\A(?:0x[0-9a-f]+|[0-9]+)\z/) }
-        source = parts.length > 1 && numeric.call(parts.last) ? parts : labels
+        runs = []
+        current = []
+        tokens.each do |token|
+          if numeric.call(token)
+            current << token
+          elsif !current.empty?
+            runs << current
+            current = []
+          end
+        end
+        runs << current unless current.empty?
         run = []
-        source.reverse_each do |part|
-          break unless numeric.call(part)
-
-          run.unshift(part)
+        runs.reverse_each.with_index do |candidate, idx|
+          if (idx.zero? && numeric.call(tokens.last)) ||
+             candidate.length >= 2 ||
+             candidate.first.start_with?("0x") ||
+             candidate.first.length >= 7
+            run = candidate
+            break
+          end
         end
         return false if run.empty?
 
@@ -1134,10 +1151,16 @@ module GharBase
         }
         if !ipv4 && (last_label.match?(
                        /\A(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\z/i) ||
-                     %w[gnu zkey bazar coin emc lib ncp
+                     (%w[gnu zkey bazar coin emc lib ncp
                         root tor freenet ipfs p2p web3 nft x dao blockchain bitcoin sol hns kred luxe bbs chan cyb epic fur geek gopher indy libre micro neo null o oss oz parody pirate ti uu ku te velo dns glue onion-service hidden-service i2p-service garlic meshnet yggdrasil cjdns hyperboria dn42 chaosnet uucp bitnet
                         mesh ygg chaos earn pod node namespace cluster svc k8s kubernetes mesos nomad vault etcd zookeeper rabbitmq kafka redis postgres mysql mongo elasticsearch
-                        avax bnb matic polygon arb base sui apt near dot ksm atom osmo inj sei tia hbar algo xtz tezos flow icp kas ton trx xrp doge ltc bch zec xmr dash fil storj sia lokinet loki snode oxen hyphanet retroshare tribler ipns libp2p multiaddr peer dweb dat hyper ssb scuttlebutt nostr npub relay matrix mastodon fediverse activitypub atproto bsky bluesky deployment ingress endpoint configmap statefulset daemonset replicaset cronjob container sidecar istio envoy linkerd memcached nats pulsar activemq artemis cassandra scylla couchdb couchbase neo4j arangodb influxdb clickhouse duckdb sqlite mariadb percona oracle sqlserver mssql db2 sybase informix firebird telekom vodafone airtel jio bsnl tplink dlink netgear asus linksys zyxel mikrotik ubiquiti unifi openwrt pfsense opnsense synology qnap mycloud seagate buffalo drobo].include?(last_label))
+                        avax bnb matic polygon arb base sui apt near dot ksm atom osmo inj sei tia hbar algo xtz tezos flow icp kas ton trx xrp doge ltc bch zec xmr dash fil storj sia lokinet loki snode oxen hyphanet retroshare tribler ipns libp2p multiaddr peer dweb dat hyper ssb scuttlebutt nostr npub relay matrix mastodon fediverse activitypub atproto bsky bluesky deployment ingress endpoint configmap statefulset daemonset replicaset cronjob container sidecar istio envoy linkerd memcached nats pulsar activemq artemis cassandra scylla couchdb couchbase neo4j arangodb influxdb clickhouse duckdb sqlite mariadb percona oracle sqlserver mssql db2 sybase informix firebird telekom vodafone airtel jio bsnl tplink dlink netgear asus linksys zyxel mikrotik ubiquiti unifi openwrt pfsense opnsense synology qnap mycloud seagate buffalo drobo] +
+                        # Audit30 L2 next roots/services
+                        # (real/public .sky/.ee/.orange/.site/
+                        # .vet/.sc/.aws/.sites/.etc/.ad/.three/
+                        # .o2/.tim/.act/.den/.dc/.exchange/
+                        # .mail/.fly/.render/.pages legal).
+                        %w[anon darknet deepweb gnunet handshake ens unstoppable ada xlm op lens farcaster warpcast lemmy kbin misskey pleroma akkoma pixelfed peertube writefreely bookwyrm funkwhale owncast jitsi nextcloud owncloud seafile syncthing resilio opensearch solr sphinx manticore typesense meilisearch algolia pinecone weaviate qdrant milvus chroma lancedb cockroach cockroachdb yugabyte tidb vitess planetscale neon supabase firebase firestore dynamodb cosmosdb spanner bigtable timescale questdb druid pinot kudu hbase accumulo janusgraph tigergraph memgraph falkordb surrealdb edgedb gel prisma drizzle hasura postgraphile graphql grpc thrift avro protobuf zeromq zmq mqtt amqp stomp xmpp sip webrtc rtsp rtmp fritz fritzbox speedport easybox connectbox homehub superhub virginmedia talktalk plusnet freebox livebox bbox sfr movistar windtre fastweb hathway excitel tikona gtpl spectra airtelxstream jiogigafiber bsnlftth mtnl railwire alliance wishnet meghbela siti fastway intra office workgroup domain forest sharepoint owa vpn remote gateway router modem firewall proxy cache smtp imap pop3 ftp sftp ssh telnet rdp vnc citrix vmware esxi vsphere hyperv proxmox xenserver openstack swarm marathon rancher openshift terraform ansible puppet chef salt jenkins gitlab github bitbucket jira confluence bamboo teamcity circleci travis azure gcp googlecloud amazonaws cloudfront azurewebsites herokuapp netlify vercel firebaseapp appspot cloudfunctions workers r2 deta railway koyeb cyclic glitch repl replit codepen jsfiddle stackblitz codesandbox gitpod turso upstash elastic hls]).include?(last_label))
           raise bad.call("host sahi nahi hai")
         end
         if !ipv4 && embedded_private_host?(dns)

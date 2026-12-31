@@ -199,6 +199,13 @@ Future<void> main() async {
     'https://x.ngrok-free.app', 'https://x.trycloudflare.com', 'https://metadata.goog',
     'https://0177.0.0.1.sslip.io', 'https://2130706433.sslip.io', 'https://0x7f000001.sslip.io',
     'https://127.1.sslip.io', 'https://127.0.0.1.xip.io',
+    // Audit30 L2: next suffixes/DDNS/metadata/embedded suffix-label.
+    'https://x.anon', 'https://x.nextcloud', 'https://x.supabase',
+    'https://x.fritzbox', 'https://x.intra', 'https://x.vpn',
+    'https://x.github', 'https://x.azurewebsites', 'https://x.ddnsfree.com',
+    'https://x.pinggy.link', 'https://x.cfargotunnel.com', 'https://metadata.server',
+    'https://metadata.google.com', 'https://instance-data', 'https://127.0.0.1.app.sslip.io',
+    'https://127-0-0-1-app.sslip.io', 'https://2130706433.app.sslip.io', 'https://0x7f000001.app.sslip.io',
     'https://example.com..',
     r'https://example.com\evil.example',
   ]) {

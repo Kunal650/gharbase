@@ -62,10 +62,11 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         # Editor-backup spellings classify by core name.
         "kubeconfig.bak", "secret.json~", "sub/credentials.orig",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
         "id_rsa.pub", "notes.txt", "keep/notes.txt.bak",
         "myconfig.json", "config.example.json",
-        "credentials.txt", ".aws/config", "other/config",
+        "credentials.txt", "other/config",
         "other/credentials.db", "other/accessTokens.json",
         "storage/files/a.txt",
     ]

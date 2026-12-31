@@ -140,7 +140,19 @@ _RESOLVER_HOSTS = ("traefik.me", "local.gd",
                    "loca.lt", "localtunnel.me", "serveo.net",
                    "pagekite.me", "bore.pub", "localhost.run",
                    "zrok.io", "fuf.me", "ddns.net",
-                   "dyndns.org", "changeip.com")
+                   "dyndns.org", "changeip.com",
+                   # Audit30 L2: next DDNS/tunnel suffixes
+                   # and metadata.* hostnames (SDK LAN
+                   # names .local/.test/.example/.invalid
+                   # stay deliberate for self-hosting).
+                   "ddnsfree.com", "dynu.com", "dyn.com", "dyndns.com", "noip.com", "dnsdynamic.org",
+                   "zoneedit.com", "dnsmadeeasy.com", "cloudns.net", "he.net", "dynv6.net", "ipv64.net",
+                   "desec.io", "cfargotunnel.com", "tunnel.pyjam.as", "pyjam.as", "expose.dev", "sharedwithexpose.com",
+                   "instatunnel.my", "tunnelmole.net", "tunnelmole.com", "pinggy.link", "pinggy.io", "ssh-j.com",
+                   "localhost.direct", "localtest.me", "lvh.me", "vcap.me", "metadata.server", "metadata.host",
+                   "metadata.ad", "metadata.dc", "metadata.site", "metadata.google.com", "metadata.azure.internal", "metadata.local",
+                   "metadata.internal", "metadata.corp", "metadata.lan", "metadata.home", "metadata.private", "instance-data",
+                   "instance-data.ec2.internal", "compute-metadata", "computemetadata", "metadata.google.internal", "metadata.exchange")
 
 _EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
 
@@ -153,19 +165,31 @@ def _embedded_private_host(host: str) -> bool:
     for suffix in (".sslip.io", ".nip.io", ".xip.io"):
         if not dns.endswith(suffix):
             continue
-        labels = dns[:-len(suffix)].split(".")
-        parts = labels[-1].split("-") if labels else []
+        # Audit30 L2: suffix-label spellings
+        # (127.0.0.1.app.sslip.io, 127-0-0-1-app.sslip.io)
+        # embed the same address; see webhooks.
+        tokens = re.split(r"[.-]", dns[:-len(suffix)])
+        runs, current = [], []
+        for token in tokens:
+            if _EMBEDDED_NUMERIC_RE.match(token):
+                current.append(token)
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
         run = []
-        source = parts if len(parts) > 1 and \
-            _EMBEDDED_NUMERIC_RE.match(parts[-1]) else labels
-        for part in reversed(source):
-            if _EMBEDDED_NUMERIC_RE.match(part):
-                run.append(part)
-            else:
+        for candidate in reversed(runs):
+            if candidate is runs[-1] and tokens and \
+                    _EMBEDDED_NUMERIC_RE.match(tokens[-1]) \
+                    or len(candidate) >= 2 \
+                    or candidate[0].startswith("0x") \
+                    or len(candidate[0]) >= 7:
+                run = candidate
                 break
         if not run:
             return False
-        run = list(reversed(run))[-4:]
+        run = run[-4:]
         values = []
         for part in run:
             if part.startswith("0x"):
@@ -492,7 +516,49 @@ def _parse_base_url(base_url):
                                   "asus", "linksys", "zyxel", "mikrotik",
                                   "ubiquiti", "unifi", "openwrt", "pfsense",
                                   "opnsense", "synology", "qnap", "mycloud",
-                                  "seagate", "buffalo", "drobo",)):
+                                  "seagate", "buffalo", "drobo",
+                                  # Audit30 L2 next roots/
+                                  # services (real .sky/.ee/
+                                  # .orange/.site/.vet/.sc/
+                                  # .aws/.sites/.etc/.ad and
+                                  # public .three/.o2/.tim/
+                                  # .act/.den/.dc/.exchange/
+                                  # .mail/.fly/.render/.pages
+                                  # stay legal).
+                                  "anon", "darknet", "deepweb", "gnunet", "handshake", "ens",
+                                  "unstoppable", "ada", "xlm", "op", "lens", "farcaster",
+                                  "warpcast", "lemmy", "kbin", "misskey", "pleroma", "akkoma",
+                                  "pixelfed", "peertube", "writefreely", "bookwyrm", "funkwhale", "owncast",
+                                  "jitsi", "nextcloud", "owncloud", "seafile", "syncthing", "resilio",
+                                  "opensearch", "solr", "sphinx", "manticore", "typesense", "meilisearch",
+                                  "algolia", "pinecone", "weaviate", "qdrant", "milvus", "chroma",
+                                  "lancedb", "cockroach", "cockroachdb", "yugabyte", "tidb", "vitess",
+                                  "planetscale", "neon", "supabase", "firebase", "firestore", "dynamodb",
+                                  "cosmosdb", "spanner", "bigtable", "timescale", "questdb", "druid",
+                                  "pinot", "kudu", "hbase", "accumulo", "janusgraph", "tigergraph",
+                                  "memgraph", "falkordb", "surrealdb", "edgedb", "gel", "prisma",
+                                  "drizzle", "hasura", "postgraphile", "graphql", "grpc", "thrift",
+                                  "avro", "protobuf", "zeromq", "zmq", "mqtt", "amqp",
+                                  "stomp", "xmpp", "sip", "webrtc", "rtsp", "rtmp",
+                                  "fritz", "fritzbox", "speedport", "easybox", "connectbox", "homehub",
+                                  "superhub", "virginmedia", "talktalk", "plusnet", "freebox", "livebox",
+                                  "bbox", "sfr", "movistar", "windtre", "fastweb", "hathway",
+                                  "excitel", "tikona", "gtpl", "spectra", "airtelxstream", "jiogigafiber",
+                                  "bsnlftth", "mtnl", "railwire", "alliance", "wishnet", "meghbela",
+                                  "siti", "fastway", "intra", "office", "workgroup", "domain",
+                                  "forest", "sharepoint", "owa", "vpn", "remote", "gateway",
+                                  "router", "modem", "firewall", "proxy", "cache", "smtp",
+                                  "imap", "pop3", "ftp", "sftp", "ssh", "telnet",
+                                  "rdp", "vnc", "citrix", "vmware", "esxi", "vsphere",
+                                  "hyperv", "proxmox", "xenserver", "openstack", "swarm", "marathon",
+                                  "rancher", "openshift", "terraform", "ansible", "puppet", "chef",
+                                  "salt", "jenkins", "gitlab", "github", "bitbucket", "jira",
+                                  "confluence", "bamboo", "teamcity", "circleci", "travis", "azure",
+                                  "gcp", "googlecloud", "amazonaws", "cloudfront", "azurewebsites", "herokuapp",
+                                  "netlify", "vercel", "firebaseapp", "appspot", "cloudfunctions", "workers",
+                                  "r2", "deta", "railway", "koyeb", "cyclic", "glitch",
+                                  "repl", "replit", "codepen", "jsfiddle", "stackblitz", "codesandbox",
+                                  "gitpod", "turso", "upstash", "elastic", "hls",)):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):
             raise bad("host sahi nahi hai")

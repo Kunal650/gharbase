@@ -1467,6 +1467,112 @@ def _gate29_may_match(index, lowered) -> bool:
     return True
 
 
+# Audit30 platform L5 gate regexes (see _pattern_may_match).
+_VALUE30 = (
+    r"(?:(?=[a-z0-9_\-+/=.]{0,128}?[0-9])"
+    r"(?=[a-z0-9_\-+/=.]{0,128}?[a-z])"
+    r"[a-z0-9_\-+/=.]{7,}|[0-9]{4,}"
+    r"|[0-9]+(?:[.\-][0-9]+)+"
+    r"|['\"][^'\"]{8,}['\"]|[a-z]{8,}"
+    r"|[a-z]{2,}(?:-[a-z]{2,}){2,})")
+_GATE30_SEP_VALUE_RE = re.compile(
+    r"(?:\.{2,}|[:=/\[*<>`"
+    r"\uff1a\uff1d\ufe55\ufe66\u2192\u21d2\u27f6"
+    r"\u21aa\u2794\u279c\u29d6\u2a75\u2026\u2014\u2013\ua789\u02f8\u2236\u2982\u205a\u2025]"
+    r"\s*[({\[<\"'`)\]}>*#@$!?~^+\-_;,.]*\s*|[,;|]\s*"
+    r"|[:=]\s*&[a-z0-9_\-]+\s+"
+    r"|\s(?:\.\.\.|\.{2,}|[|/\\@#!?~^*+\-_;."
+    r"\u2026\u2014\u2013\u2212\u221d\u221e"
+    r"\u2236-\u224b\u224c-\u2265\u2254-\u225f"
+    r"\u2a75])\s+)" + _VALUE30)
+_GATE30_WORD_VALUE_RE = re.compile(
+    r"\s(?:hai|batao|is|was|equals|equal\s+to|set\s+to)"
+    r"\s+" + _VALUE30)
+_GATE30_STEM_VALUE_RE = re.compile(
+    r"(?:password|passwd|pass|pwd|secret|token|api|access"
+    r"|auth|client|private|cookie|session|csrf|xsrf|jwt"
+    r"|mnemonic|seed|recovery|backup|dsn|database"
+    r"|connection|magic|key|code|aws|encryption|master"
+    r"|license|licence|signing|otp|totp|credential"
+    r"|service|pin|vpa|virtual|payment|address|account"
+    r"|acct|aadhar|aadhaar|gst|mobile|phone|contact"
+    r"|whatsapp|email|mail|coordinates|lat|serial|nonce"
+    r"|bank|wallet|balance|security|maiden|pet|first|psk"
+    r"|xprv|chain|entropy|iccid|msisdn|national|cif|loan"
+    r"|policy|vehicle|chassis|epf|uan|esic|micr|dl|ration"
+    r"|sim|bluetooth|tax|value|mpin|cvv|upi|passport"
+    r"|voter|epic|date|birth|latitude|longitude|mac|ssn"
+    r"|routing|decryption|consumer|merchant|salt|answer"
+    r"|sid|hint|question|words|bytes|header|file|path"
+    r"|pem|json|number|name|school|blood|kunci|senha"
+    r"|parola|haslo|sifre|contrasena|lozinka|geslo|heslo"
+    r"|jelszo|salasana|parool|parole|slaptazodis"
+    r"|adgangskode|passord|losenord|nenosiri|nywila)"
+    r"[a-z0-9_\-]{0,24}\s+" + _VALUE30)
+_GATE30_PHRASE_RE = re.compile(
+    r"(?:seed phrase|mnemonic|recovery phrase"
+    r"|backup phrase|seed[_\-]phrase|backup words|words)"
+    r"\s+(?:is|was|equals)\s+[a-z]{3,}"
+    r"(?:\s+[a-z]{3,}){2,}")
+_GATE30_CLI_RE = re.compile(
+    r"(?:^|\s)--?[a-z][a-z0-9_\-]*\s+" + _VALUE30)
+_GATE30_QUOTED8_RE = re.compile(r"['\"][^'\"]{8,}['\"]")
+_GATE30_ALPHA16_RE = re.compile(
+    r"[a-z]{16,}|[a-z]{2,}(?:-[a-z]{2,}){2,}")
+_GATE30_MAC_RE = re.compile(
+    r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+_GATE30_SPACED_HEX_RE = re.compile(
+    r"(?:[0-9a-f]{2}[ ]){3,}[0-9a-f]{2}")
+_GATE30_TOKEN16_RE = re.compile(
+    r"(?=[a-z0-9_\-.]{0,256}?[0-9_\-])"
+    r"[a-z0-9_\-.]{16,}"
+    r"|(?:absk|kgat|dp\.(?:st|sa|pt)\.|st\.)"
+    r"[a-z0-9_\-]{16,}")
+_GATE30_HASH_RE = re.compile(
+    r"private key|\$|\{ssha|\{sha\}|aqaaaa"
+    r"|\*[0-9a-f]{40}|md5[0-9a-f]{32}"
+    r"|0x[0-9a-f]{64}|[yztv]prv|xprv"
+    r"|[5kl][1-9a-hj-np-za-km-z]{50}")
+_STRUCTURED30_MARKERS = _STRUCTURED_MARKERS + (
+    "/secret/", "/api-key/", "/api_key/", "/apikey/",
+    "/auth/", "/otp/", "/pin/", "/cvv/", "/reset/",
+    "/magic-link/", "/magic_link/", "/magiclink/",
+    "/session/", "/credential/", "<meta", "xn--")
+
+
+def _gate30_value_may_match(lowered) -> bool:
+    if "<input" in lowered or "!!binary" in lowered \
+            or chr(34) * 3 in lowered \
+            or chr(39) * 3 in lowered \
+            or "content-disposition" in lowered:
+        return True
+    # No bare quoted-8/alpha-16 arm: a quoted NAME
+    # ("password":) satisfies it on quoted-JSON/XML
+    # dense lines; quoted/alpha values are judged
+    # beside their separator/name below.
+    return bool(
+        _GATE30_MAC_RE.search(lowered)
+        or _GATE30_SPACED_HEX_RE.search(lowered)
+        or _GATE30_SEP_VALUE_RE.search(lowered)
+        or _GATE30_PHRASE_RE.search(lowered)
+        or _GATE30_WORD_VALUE_RE.search(lowered)
+        or _GATE30_STEM_VALUE_RE.search(lowered)
+        or _GATE30_CLI_RE.search(lowered))
+
+
+def _gate30_54_may_match(lowered) -> bool:
+    if _GATE30_TOKEN16_RE.search(lowered):
+        return True
+    if any(marker in lowered
+           for marker in _STRUCTURED30_MARKERS):
+        return True
+    return _gate30_value_may_match(lowered)
+
+
+def _gate30_0_may_match(lowered) -> bool:
+    return _GATE30_HASH_RE.search(lowered) is not None
+
+
 def _pattern_may_match(index, lowered, bigrams=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
@@ -1487,6 +1593,26 @@ def _pattern_may_match(index, lowered, bigrams=None):
     # MAC/YAML-binary and next provider shapes on padded
     # lines (differential tests); correctness wins, the
     # gate is not applied. Other L6 prefilters stay.
+    # Audit30 platform L5: exact value-shape gates for
+    # credential-assignment (35), structured/provider
+    # (54) and private-key-block (0) on dense lines
+    # (XML-attr/quoted-JSON/i18n-name/name-sep near-miss
+    # shapes carry only short abc-class values beside
+    # their separators, so they skip the 51k/8k/1k-char
+    # regexes). Every arm of 35 needs a digit-bearing
+    # or quoted-8/alpha-16/hyphen-passphrase value
+    # beside a separator/word-separator/name, a MAC,
+    # spaced hex, YAML-binary, triple-quote, <input or
+    # multipart marker; 54 additionally needs a 16+
+    # token run or a structured marker; 0 needs a PEM/
+    # hash shape. Differential-tested gated vs ungated
+    # (prefilters None disables these gates too).
+    if index == 35:
+        return _gate30_value_may_match(lowered)
+    if index == 54:
+        return _gate30_54_may_match(lowered)
+    if index == 0:
+        return _gate30_0_may_match(lowered)
     gate = _PATTERN_GATES.get(index)
     if gate is not None:
         if index == 35 and not _gate35_may_match(

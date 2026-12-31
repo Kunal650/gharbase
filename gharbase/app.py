@@ -4580,6 +4580,52 @@ def _make_handler(app: GharBaseApp):
                             400, "validation",
                             "Is route par query parameter "
                             "nahi chalta.")
+                # Fuzz round 45 (Task 628): semantic request
+                # headers were silently ignored on API routes --
+                # Content-Encoding: gzip/br with a plain body was
+                # accepted and parsed as-is (a proxy/WAF that
+                # decompresses disagrees on the same bytes),
+                # X-HTTP-Method-Override: DELETE on a POST still
+                # inserted, X-Original-URL/X-Rewrite-URL were
+                # dropped, and conditional headers on mutating
+                # routes (If-Match/If-Unmodified-Since with a
+                # stale value) still mutated/deleted -- the
+                # caller's precondition never ran. Refuse the
+                # shapes instead of ignoring them; identity
+                # encoding and GET/HEAD conditionals (board/doc
+                # ETag revalidation) keep working.
+                if parts[:2] == ["api", "v1"]:
+                    _enc = self.headers.get_all(
+                        "Content-Encoding") or []
+                    if _enc:
+                        _tokens = [t.strip().lower()
+                                   for v in _enc
+                                   for t in v.split(",")]
+                        if _tokens != ["identity"]:
+                            raise _err(
+                                415, "bad_content_type",
+                                "Content-Encoding nahi chalta; "
+                                "body seedha bhejo.")
+                    for _name in ("X-HTTP-Method-Override",
+                                  "X-Method-Override",
+                                  "X-HTTP-Method",
+                                  "X-Original-URL",
+                                  "X-Rewrite-URL"):
+                        if self.headers.get_all(_name):
+                            raise _err(
+                                400, "bad_request",
+                                f"{_name} header nahi chalta.")
+                    if mutating:
+                        for _name in ("If-Match", "If-None-Match",
+                                      "If-Modified-Since",
+                                      "If-Unmodified-Since",
+                                      "If-Range"):
+                            if self.headers.get_all(_name):
+                                raise _err(
+                                    400, "bad_request",
+                                    "Conditional header "
+                                    f"{_name} is route par "
+                                    "nahi chalta.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

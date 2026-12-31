@@ -68,8 +68,9 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "sub/.bash_history", ".bash_history.bak",
         "sub/secret.gpg.old",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
-        "notes.txt", "id_rsa.pub", ".aws/config",
+        "notes.txt", "id_rsa.pub", 
         "keys.txt", "token.json", "config.example.json",
     ]
 

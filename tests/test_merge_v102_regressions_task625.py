@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV102(unittest.TestCase):
-    def test_board_412(self):
+    def test_board_414(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("412 / 10,000", board)
+        self.assertIn("414 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 

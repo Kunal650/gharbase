@@ -62,8 +62,9 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "outbox.bak/x.eml", "reports.bak/report.txt",
         "sub/email.db.old",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
-        "notes.txt", "id_rsa.pub", ".aws/config",
+        "notes.txt", "id_rsa.pub", 
         "config.example.json", "credentials.txt",
         "keep/notes.txt.bak", "other/config",
         "other/settings.xml", "other/hosts.yml",

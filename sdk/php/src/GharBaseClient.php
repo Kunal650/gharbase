@@ -252,7 +252,15 @@ class GharBaseClient
         // Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
         foreach (['traefik.me', 'local.gd',
                   'routerlogin.net', 'tplinkwifi.net',
-                  'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com'] as $name) {
+                  'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com',
+                  // Audit30 L2: next DDNS/tunnel +
+                  // metadata.* hostnames.
+                  'ddnsfree.com', 'dynu.com', 'dyn.com', 'dyndns.com', 'noip.com', 'dnsdynamic.org', 'zoneedit.com', 'dnsmadeeasy.com',
+                  'cloudns.net', 'he.net', 'dynv6.net', 'ipv64.net', 'desec.io', 'cfargotunnel.com', 'tunnel.pyjam.as', 'pyjam.as',
+                  'expose.dev', 'sharedwithexpose.com', 'instatunnel.my', 'tunnelmole.net', 'tunnelmole.com', 'pinggy.link', 'pinggy.io', 'ssh-j.com',
+                  'localhost.direct', 'localtest.me', 'lvh.me', 'vcap.me', 'metadata.server', 'metadata.host', 'metadata.ad', 'metadata.dc',
+                  'metadata.site', 'metadata.google.com', 'metadata.azure.internal', 'metadata.local', 'metadata.internal', 'metadata.corp', 'metadata.lan', 'metadata.home',
+                  'metadata.private', 'instance-data', 'instance-data.ec2.internal', 'compute-metadata', 'computemetadata', 'metadata.google.internal', 'metadata.exchange'] as $name) {
             if ($dns === $name
                 || str_ends_with($dns, '.' . $name)) {
                 return true;
@@ -262,20 +270,37 @@ class GharBaseClient
             if (!str_ends_with($dns, $suffix)) {
                 continue;
             }
-            $labels = explode(
-                '.', substr($dns, 0, -strlen($suffix)));
-            $parts = explode('-', $labels[count($labels) - 1]);
+            // Audit30 L2: suffix-label spellings
+            // (127.0.0.1.app.sslip.io,
+            // 127-0-0-1-app.sslip.io).
+            $tokens = preg_split(
+                '/[.-]/', substr($dns, 0, -strlen($suffix)));
             $numeric = static fn ($part) =>
                 preg_match('/^(?:0x[0-9a-f]+|[0-9]+)$/', $part) === 1;
-            $source = count($parts) > 1
-                && $numeric($parts[count($parts) - 1])
-                ? $parts : $labels;
+            $runs = [];
+            $current = [];
+            foreach ($tokens as $token) {
+                if ($numeric($token)) {
+                    $current[] = $token;
+                } elseif ($current !== []) {
+                    $runs[] = $current;
+                    $current = [];
+                }
+            }
+            if ($current !== []) {
+                $runs[] = $current;
+            }
             $run = [];
-            for ($i = count($source) - 1; $i >= 0; $i--) {
-                if (!$numeric($source[$i])) {
+            for ($i = count($runs) - 1; $i >= 0; $i--) {
+                $candidate = $runs[$i];
+                if (($i === count($runs) - 1 && $tokens !== []
+                        && $numeric($tokens[count($tokens) - 1]))
+                    || count($candidate) >= 2
+                    || str_starts_with($candidate[0], '0x')
+                    || strlen($candidate[0]) >= 7) {
+                    $run = $candidate;
                     break;
                 }
-                array_unshift($run, $source[$i]);
             }
             if ($run === []) {
                 return false;
@@ -462,7 +487,39 @@ class GharBaseClient
                          'sqlserver', 'mssql', 'db2', 'sybase', 'informix', 'firebird', 'telekom',
                          'vodafone', 'airtel', 'jio', 'bsnl', 'tplink', 'dlink', 'netgear', 'asus',
                          'linksys', 'zyxel', 'mikrotik', 'ubiquiti', 'unifi', 'openwrt', 'pfsense',
-                         'opnsense', 'synology', 'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',],
+                         'opnsense', 'synology', 'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',
+                         // Audit30 L2 next roots/services
+                         // (real/public .sky/.ee/.orange/
+                         // .site/.vet/.sc/.aws/.sites/.etc/
+                         // .ad/.three/.o2/.tim/.act/.den/
+                         // .dc/.exchange/.mail/.fly/
+                         // .render/.pages stay legal).
+                         'anon', 'darknet', 'deepweb', 'gnunet', 'handshake', 'ens', 'unstoppable', 'ada',
+                         'xlm', 'op', 'lens', 'farcaster', 'warpcast', 'lemmy', 'kbin', 'misskey',
+                         'pleroma', 'akkoma', 'pixelfed', 'peertube', 'writefreely', 'bookwyrm', 'funkwhale', 'owncast',
+                         'jitsi', 'nextcloud', 'owncloud', 'seafile', 'syncthing', 'resilio', 'opensearch', 'solr',
+                         'sphinx', 'manticore', 'typesense', 'meilisearch', 'algolia', 'pinecone', 'weaviate', 'qdrant',
+                         'milvus', 'chroma', 'lancedb', 'cockroach', 'cockroachdb', 'yugabyte', 'tidb', 'vitess',
+                         'planetscale', 'neon', 'supabase', 'firebase', 'firestore', 'dynamodb', 'cosmosdb', 'spanner',
+                         'bigtable', 'timescale', 'questdb', 'druid', 'pinot', 'kudu', 'hbase', 'accumulo',
+                         'janusgraph', 'tigergraph', 'memgraph', 'falkordb', 'surrealdb', 'edgedb', 'gel', 'prisma',
+                         'drizzle', 'hasura', 'postgraphile', 'graphql', 'grpc', 'thrift', 'avro', 'protobuf',
+                         'zeromq', 'zmq', 'mqtt', 'amqp', 'stomp', 'xmpp', 'sip', 'webrtc',
+                         'rtsp', 'rtmp', 'fritz', 'fritzbox', 'speedport', 'easybox', 'connectbox', 'homehub',
+                         'superhub', 'virginmedia', 'talktalk', 'plusnet', 'freebox', 'livebox', 'bbox', 'sfr',
+                         'movistar', 'windtre', 'fastweb', 'hathway', 'excitel', 'tikona', 'gtpl', 'spectra',
+                         'airtelxstream', 'jiogigafiber', 'bsnlftth', 'mtnl', 'railwire', 'alliance', 'wishnet', 'meghbela',
+                         'siti', 'fastway', 'intra', 'office', 'workgroup', 'domain', 'forest', 'sharepoint',
+                         'owa', 'vpn', 'remote', 'gateway', 'router', 'modem', 'firewall', 'proxy',
+                         'cache', 'smtp', 'imap', 'pop3', 'ftp', 'sftp', 'ssh', 'telnet',
+                         'rdp', 'vnc', 'citrix', 'vmware', 'esxi', 'vsphere', 'hyperv', 'proxmox',
+                         'xenserver', 'openstack', 'swarm', 'marathon', 'rancher', 'openshift', 'terraform', 'ansible',
+                         'puppet', 'chef', 'salt', 'jenkins', 'gitlab', 'github', 'bitbucket', 'jira',
+                         'confluence', 'bamboo', 'teamcity', 'circleci', 'travis', 'azure', 'gcp', 'googlecloud',
+                         'amazonaws', 'cloudfront', 'azurewebsites', 'herokuapp', 'netlify', 'vercel', 'firebaseapp', 'appspot',
+                         'cloudfunctions', 'workers', 'r2', 'deta', 'railway', 'koyeb', 'cyclic', 'glitch',
+                         'repl', 'replit', 'codepen', 'jsfiddle', 'stackblitz', 'codesandbox', 'gitpod', 'turso',
+                         'upstash', 'elastic', 'hls',],
                         true))) {
                 throw $bad();
             }

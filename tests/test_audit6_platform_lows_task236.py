@@ -126,7 +126,7 @@ class TestReports(TmpCase):
             {"last_backup": {"created_at": "2026-12-27T00:00:00"}})
         self.assertIsNone(report["backup"]["last_backup_age_hours"])
         report = self._build(
-            {"scheduled_count": 1,
+            {"enabled": True, "scheduled_count": 1,
              "last_backup": {"created_at": "2026-12-27T00:00:00",
                              "size_bytes": 500}})
         self.assertIsNotNone(report["backup"]["last_backup_age_hours"])

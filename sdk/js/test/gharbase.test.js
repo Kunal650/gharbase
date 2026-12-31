@@ -1063,6 +1063,13 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://x.a!b", "https://x.a$b", "https://x.a|b",
     "https://x.+", "https://x.1,000", "https://x.١٢٣",
     "https://x.१२३",
+    // Audit30 L2: next suffixes/DDNS/metadata/embedded suffix-label.
+    "https://x.anon", "https://x.nextcloud", "https://x.supabase",
+    "https://x.fritzbox", "https://x.intra", "https://x.vpn",
+    "https://x.github", "https://x.azurewebsites", "https://x.ddnsfree.com",
+    "https://x.pinggy.link", "https://x.cfargotunnel.com", "https://metadata.server",
+    "https://metadata.google.com", "https://instance-data", "https://127.0.0.1.app.sslip.io",
+    "https://127-0-0-1-app.sslip.io", "https://2130706433.app.sslip.io", "https://0x7f000001.app.sslip.io",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

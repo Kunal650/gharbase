@@ -269,11 +269,27 @@ def verdict(data: dict, today: date | None = None) -> dict:
                    <= date.fromisoformat(e["date"])
                    <= event_deadline]
 
+    # Audit30 platform L3: the combined assembly (10/14
+    # used, help on 4/10 used days, restore/export/
+    # feedback all in the grace week after the last
+    # recorded day) read "safal". Positive restore/
+    # export demos count only on/before the last
+    # recorded day -- the 7-day grace is for feedback
+    # only. A later failed demo inside the grace still
+    # decides (ok-then-fail stays beech-ka): the latest
+    # event of the kind must be ok AND inside its own
+    # deadline.
+    last_day = day_dates[-1] if day_dates else None
+
     def _latest_ok(kind):
         same = [e for e in done_events if e["kind"] == kind]
         if not same:
             return False
         latest = max(e["date"] for e in same)
+        if kind != "feedback" and (
+                last_day is None
+                or date.fromisoformat(latest) > last_day):
+            return False
         return all(e["ok"] is True for e in same
                    if e["date"] == latest)
 
@@ -286,9 +302,13 @@ def verdict(data: dict, today: date | None = None) -> dict:
         "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),
+        # Audit30 platform L3: help on more than a third
+        # of used days is not "basic kaam bina madad"
+        # (4/10 used days with help read safal beside
+        # the grace-week events above).
         "bina_madad_basic_kaam": bool(used_day_rows)
             and used_day_rows[-1]["help_needed"] is False
-            and help_used * 2 < len(used_day_rows),
+            and help_used * 3 <= len(used_day_rows),
         "restore_dikhaya": _latest_ok("restore-demo"),
         "export_dikhaya": _latest_ok("export-demo"),
         "feedback_mila": _latest_ok("feedback"),

@@ -93,8 +93,8 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         "notes.txt", "credentials.txt", "other/settings.json",
         "other/config.yaml", "other/mcp.json",
         "other/hosts.json", "other/account.json",
-        "other/contacts.db", "other/data.sqlite",
-        "other/root-state.json", "other/vault.json",
+        "other/contacts.db",  # Audit30 L1: other/data.sqlite now secret
+        "other/root-state.json",  # Audit30 L1: other/vault.json now secret
         "other/configuration.yml", "other/db.sqlite3",
         "photo.png", "report.pdf", ".vscode/settings.json",
         "id_rsa.pub",
@@ -323,10 +323,13 @@ class L4PilotWindowAnchorTest(unittest.TestCase):
 
     def test_grace_and_hard_fail_unchanged(self):
         days = [f"2026-01-{i + 1:02d}" for i in range(14)]
+        # Audit30 L3 supersedes: grace week is
+        # feedback-only; restore/export at grace+7 no
+        # longer read safal.
         v = tracker.verdict(
             _tracker_data(days, self._events("2026-01-21")),
             today="2026-01-25")
-        self.assertEqual(v["verdict"], "safal")
+        self.assertNotEqual(v["verdict"], "safal")
         events = self._events("2026-01-14") + [
             {"date": "2026-03-01",
              "kind": "data-loss-unrecovered", "ok": True}]
@@ -425,7 +428,12 @@ class L5ReportDuplicateScheduleTest(unittest.TestCase):
                 "next_run": "2026-01-09T00:00:00+00:00"})
             self.assertEqual(validate_report(report), report)
             # recent_failures at the producer cap.
-            report = self._legit(td)
+            # Audit30 L4 supersedes: failures beside a
+            # disabled schedule refuse (field agreement);
+            # the cap itself stays valid when enabled.
+            report = self._legit(td, status={
+                "enabled": True, "cadence": "daily",
+                "next_run": "2026-01-02T05:00:00+00:00"})
             report["backup"]["recent_failures"] = 5
             self.assertIsNotNone(validate_report(report))
 

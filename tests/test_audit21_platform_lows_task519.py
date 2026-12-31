@@ -57,9 +57,10 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "keystore.jks", "app.keystore", "key.ppk", "private.der",
         "id_rsa.orig", "config.json.bak~",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
         "keep/note.txt", "myconfig.json", "config.example.json",
-        "id_rsa.pub", "notes.txt.bak", ".aws/config",
+        "id_rsa.pub", "notes.txt.bak", 
         "env.example.txt", "credentials.txt", "cert.der",
         "storage/files/a.txt",
     ]

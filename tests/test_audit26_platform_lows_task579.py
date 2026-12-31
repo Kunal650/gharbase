@@ -98,14 +98,15 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "sub/.pgpass", ".pgpass.bak", "sub/wallet.json.old",
         "sub/Local State.bak",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
         "notes.txt", ".gitconfig", ".vscode/settings.json",
-        "profiles.yml", "config.toml", "id.json",
+        "profiles.yml", "config.toml",  # Audit30 L1: bare id.json now secret
         # Audit27 L1 supersedes: bare gradle.properties /
         # NuGet.Config carry cleartext credentials and now
         # exclude (see test_audit27_platform_lows_task591).
         "settings.xml",
-        "id_rsa.pub", ".aws/config", "history.txt",
+        "id_rsa.pub", "history.txt",
         "sales.txt",
     ]
 
@@ -379,6 +380,11 @@ class L5ReportFreshnessTest(unittest.TestCase):
             self.assertIsNone(validate_report(ok))
             ok["backup"].update(last_backup_size_bytes=500,
                                 scheduled_count=1)
+            # Audit30 L4 supersedes: trio beside a
+            # disabled schedule refuses; enable it.
+            self.assertIsNone(validate_report(ok))
+            ok["backup"].update(schedule_enabled=True,
+                                schedule_cadence="daily")
             self.assertIsNotNone(validate_report(ok))
 
     def test_poisoned_status_normalises_and_round_trips(self):

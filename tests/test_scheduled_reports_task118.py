@@ -233,8 +233,12 @@ class ScheduledReportsTest(unittest.TestCase):
         self.assertEqual(table["updated_rows"], 0)
         self.assertEqual(latest["users"]["total"], 2)
         self.assertEqual(latest["users"]["admins"], 1)
-        self.assertEqual(latest["backup"]["scheduled_count"], 1)
-        self.assertIsNotNone(latest["backup"]["last_backup_age_hours"])
+        # Audit30 L4 supersedes: scheduled-backup fields
+        # agree with schedule_enabled; the backup schedule
+        # is disabled here, so the report carries no
+        # scheduled_count/age/size trio.
+        self.assertEqual(latest["backup"]["scheduled_count"], 0)
+        self.assertIsNone(latest["backup"]["last_backup_age_hours"])
         self.assertRegex(latest["text_hi"], DEVANAGARI)
         self.assertIn("dukaan_items", latest["text_hi"])
         # No PII anywhere: not in the API payload, not on disk.

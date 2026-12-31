@@ -76,23 +76,49 @@ bool _embeddedPrivateHost(String host) {
   // Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
   for (final name in const [
     'traefik.me', 'local.gd', 'routerlogin.net',
-    'tplinkwifi.net', 'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com'
+    'tplinkwifi.net', 'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com',
+    // Audit30 L2: next DDNS/tunnel + metadata.* hosts.
+    'ddnsfree.com', 'dynu.com', 'dyn.com', 'dyndns.com', 'noip.com', 'dnsdynamic.org', 'zoneedit.com', 'dnsmadeeasy.com',
+    'cloudns.net', 'he.net', 'dynv6.net', 'ipv64.net', 'desec.io', 'cfargotunnel.com', 'tunnel.pyjam.as', 'pyjam.as',
+    'expose.dev', 'sharedwithexpose.com', 'instatunnel.my', 'tunnelmole.net', 'tunnelmole.com', 'pinggy.link', 'pinggy.io', 'ssh-j.com',
+    'localhost.direct', 'localtest.me', 'lvh.me', 'vcap.me', 'metadata.server', 'metadata.host', 'metadata.ad', 'metadata.dc',
+    'metadata.site', 'metadata.google.com', 'metadata.azure.internal', 'metadata.local', 'metadata.internal', 'metadata.corp', 'metadata.lan', 'metadata.home',
+    'metadata.private', 'instance-data', 'instance-data.ec2.internal', 'compute-metadata', 'computemetadata', 'metadata.google.internal', 'metadata.exchange'
   ]) {
     if (dns == name || dns.endsWith('.$name')) return true;
   }
   for (final suffix in const ['.sslip.io', '.nip.io', '.xip.io']) {
     if (!dns.endsWith(suffix)) continue;
-    final labels =
-        dns.substring(0, dns.length - suffix.length).split('.');
-    final parts = labels.last.split('-');
+    // Audit30 L2: suffix-label spellings
+    // (127.0.0.1.app.sslip.io, 127-0-0-1-app.sslip.io).
+    final tokens =
+        dns.substring(0, dns.length - suffix.length)
+            .split(RegExp(r'[.-]'));
     bool numeric(String part) =>
         RegExp(r'^(?:0x[0-9a-f]+|[0-9]+)$').hasMatch(part);
-    final source =
-        parts.length > 1 && numeric(parts.last) ? parts : labels;
-    final run = <String>[];
-    for (var i = source.length - 1; i >= 0; i--) {
-      if (!numeric(source[i])) break;
-      run.insert(0, source[i]);
+    final runs = <List<String>>[];
+    var current = <String>[];
+    for (final token in tokens) {
+      if (numeric(token)) {
+        current.add(token);
+      } else if (current.isNotEmpty) {
+        runs.add(current);
+        current = <String>[];
+      }
+    }
+    if (current.isNotEmpty) runs.add(current);
+    var run = <String>[];
+    for (var i = runs.length - 1; i >= 0; i--) {
+      final candidate = runs[i];
+      if ((i == runs.length - 1 &&
+              tokens.isNotEmpty &&
+              numeric(tokens.last)) ||
+          candidate.length >= 2 ||
+          candidate.first.startsWith('0x') ||
+          candidate.first.length >= 7) {
+        run = candidate;
+        break;
+      }
     }
     if (run.isEmpty) return false;
     final tail = run.length > 4 ? run.sublist(run.length - 4) : run;
@@ -237,7 +263,37 @@ String _validateBaseUrl(String raw) {
               'sqlserver', 'mssql', 'db2', 'sybase', 'informix', 'firebird', 'telekom', 'vodafone',
               'airtel', 'jio', 'bsnl', 'tplink', 'dlink', 'netgear', 'asus', 'linksys', 'zyxel',
               'mikrotik', 'ubiquiti', 'unifi', 'openwrt', 'pfsense', 'opnsense', 'synology',
-              'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',}
+              'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',
+              // Audit30 L2 next roots/services (real/public
+              // .sky/.ee/.orange/.site/.vet/.sc/.aws/.sites/
+              // .etc/.ad/.three/.o2/.tim/.act/.den/.dc/
+              // .exchange/.mail/.fly/.render/.pages legal).
+              'anon', 'darknet', 'deepweb', 'gnunet', 'handshake', 'ens', 'unstoppable', 'ada',
+              'xlm', 'op', 'lens', 'farcaster', 'warpcast', 'lemmy', 'kbin', 'misskey',
+              'pleroma', 'akkoma', 'pixelfed', 'peertube', 'writefreely', 'bookwyrm', 'funkwhale', 'owncast',
+              'jitsi', 'nextcloud', 'owncloud', 'seafile', 'syncthing', 'resilio', 'opensearch', 'solr',
+              'sphinx', 'manticore', 'typesense', 'meilisearch', 'algolia', 'pinecone', 'weaviate', 'qdrant',
+              'milvus', 'chroma', 'lancedb', 'cockroach', 'cockroachdb', 'yugabyte', 'tidb', 'vitess',
+              'planetscale', 'neon', 'supabase', 'firebase', 'firestore', 'dynamodb', 'cosmosdb', 'spanner',
+              'bigtable', 'timescale', 'questdb', 'druid', 'pinot', 'kudu', 'hbase', 'accumulo',
+              'janusgraph', 'tigergraph', 'memgraph', 'falkordb', 'surrealdb', 'edgedb', 'gel', 'prisma',
+              'drizzle', 'hasura', 'postgraphile', 'graphql', 'grpc', 'thrift', 'avro', 'protobuf',
+              'zeromq', 'zmq', 'mqtt', 'amqp', 'stomp', 'xmpp', 'sip', 'webrtc',
+              'rtsp', 'rtmp', 'fritz', 'fritzbox', 'speedport', 'easybox', 'connectbox', 'homehub',
+              'superhub', 'virginmedia', 'talktalk', 'plusnet', 'freebox', 'livebox', 'bbox', 'sfr',
+              'movistar', 'windtre', 'fastweb', 'hathway', 'excitel', 'tikona', 'gtpl', 'spectra',
+              'airtelxstream', 'jiogigafiber', 'bsnlftth', 'mtnl', 'railwire', 'alliance', 'wishnet', 'meghbela',
+              'siti', 'fastway', 'intra', 'office', 'workgroup', 'domain', 'forest', 'sharepoint',
+              'owa', 'vpn', 'remote', 'gateway', 'router', 'modem', 'firewall', 'proxy',
+              'cache', 'smtp', 'imap', 'pop3', 'ftp', 'sftp', 'ssh', 'telnet',
+              'rdp', 'vnc', 'citrix', 'vmware', 'esxi', 'vsphere', 'hyperv', 'proxmox',
+              'xenserver', 'openstack', 'swarm', 'marathon', 'rancher', 'openshift', 'terraform', 'ansible',
+              'puppet', 'chef', 'salt', 'jenkins', 'gitlab', 'github', 'bitbucket', 'jira',
+              'confluence', 'bamboo', 'teamcity', 'circleci', 'travis', 'azure', 'gcp', 'googlecloud',
+              'amazonaws', 'cloudfront', 'azurewebsites', 'herokuapp', 'netlify', 'vercel', 'firebaseapp', 'appspot',
+              'cloudfunctions', 'workers', 'r2', 'deta', 'railway', 'koyeb', 'cyclic', 'glitch',
+              'repl', 'replit', 'codepen', 'jsfiddle', 'stackblitz', 'codesandbox', 'gitpod', 'turso',
+              'upstash', 'elastic', 'hls',}
                 .contains(lastLabel))) {
       throw bad();
     }

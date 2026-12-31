@@ -740,6 +740,195 @@ DEFAULT_SECRET_EXCLUDES = (
     "*/.config/*/settings.json",
     ".config/*/*/settings.json",
     "*/.config/*/*/settings.json",
+    # Audit30 platform L1: the 615-surviving shipped set
+    # (174/428) -- password-manager/remote-access/wallet/
+    # chain/messenger/Indian-document/browser/datastore
+    # shapes below. Classifier parity in _is_excluded is
+    # the source; these mirror the basename shapes.
+    # Supersedes the Audit21-28 legit pins for
+    # .aws/config, other/vault.json and other/data.sqlite
+    # (SSO/role config, vault export and a named plain
+    # database are secret material). notes.txt control,
+    # other/settings.json, other/db.sqlite3, id_rsa.pub,
+    # photo.png and report.pdf still ship.
+    "keychain.db", "*/keychain.db",
+    "cert.cer", "*/cert.cer",
+    "winscp.ini", "*/winscp.ini",
+    "mobaxterm.ini", "*/mobaxterm.ini",
+    "securecrt.ini", "*/securecrt.ini",
+    "teamviewer.ini", "*/teamviewer.ini",
+    "anydesk.ini", "*/anydesk.ini",
+    "msgstore.db", "*/msgstore.db",
+    "wa.db", "*/wa.db",
+    "signal.db", "*/signal.db",
+    "element.json", "*/element.json",
+    "metamask-vault.json", "*/metamask-vault.json",
+    "phantom-wallet.json", "*/phantom-wallet.json",
+    "bluewallet.json", "*/bluewallet.json",
+    "trustwallet.json", "*/trustwallet.json",
+    "ledger-live.json", "*/ledger-live.json",
+    "trezor.json", "*/trezor.json",
+    "coldcard.json", "*/coldcard.json",
+    "hs_ed25519_secret_key", "*/hs_ed25519_secret_key",
+    "hs_ed25519_public_key", "*/hs_ed25519_public_key",
+    "torrc", "*/torrc",
+    "openvpn.conf", "*/openvpn.conf",
+    "arweave-keyfile.json", "*/arweave-keyfile.json",
+    "id.json", "*/id.json",
+    "keypair.json", "*/keypair.json",
+    "priv_validator_key.json", "*/priv_validator_key.json",
+    "priv_validator_state.json", "*/priv_validator_state.json",
+    "node_key.json", "*/node_key.json",
+    "validator_key.json", "*/validator_key.json",
+    "sui_config.yaml", "*/sui_config.yaml",
+    "secret_keys", "*/secret_keys",
+    "public_keys", "*/public_keys",
+    "wallet.keys", "*/wallet.keys",
+    "plot-keys.json", "*/plot-keys.json",
+    "profile.tox", "*/profile.tox",
+    "web_data", "*/web_data",
+    "current_tabs", "*/current_tabs",
+    "last_tabs", "*/last_tabs",
+    "favicons", "*/favicons",
+    "visited_links", "*/visited_links",
+    "storage.sqlite", "*/storage.sqlite",
+    "permissions.sqlite", "*/permissions.sqlite",
+    "content-prefs.sqlite", "*/content-prefs.sqlite",
+    "protections.sqlite", "*/protections.sqlite",
+    "kdewallet.salt", "*/kdewallet.salt",
+    "identity.txt", "*/identity.txt",
+    "age-identity.txt", "*/age-identity.txt",
+    "rage-identity.txt", "*/rage-identity.txt",
+    "mongo.archive.gz", "*/mongo.archive.gz",
+    "redis.rdb.gz", "*/redis.rdb.gz",
+    "neostore.db", "*/neostore.db",
+    "app.sqlite", "*/app.sqlite",
+    "prod.sqlite", "*/prod.sqlite",
+    "data.sqlite", "*/data.sqlite",
+    "main.sqlite", "*/main.sqlite",
+    "users.sqlite", "*/users.sqlite",
+    "auth.sqlite", "*/auth.sqlite",
+    "sessions.sqlite", "*/sessions.sqlite",
+    "settings.json.bak", "*/settings.json.bak",
+    "secrets.ini", "*/secrets.ini",
+    "vault.json", "*/vault.json",
+    "ansible-vault.yaml", "*/ansible-vault.yaml",
+    "ansible-vault.yml", "*/ansible-vault.yml",
+    "stack-state.json", "*/stack-state.json",
+    "cdk.context.json", "*/cdk.context.json",
+    "samconfig.toml", "*/samconfig.toml",
+    "serverless.yml", "*/serverless.yml",
+    "serverless.yaml", "*/serverless.yaml",
+    "npmrc", "*/npmrc",
+    "bazelrc", "*/bazelrc",
+    ".bazelrc", "*/.bazelrc",
+    "password.png", "*/password.png",
+    "abha-card.png", "*/abha-card.png",
+    "kisan-card.pdf", "*/kisan-card.pdf",
+    "pm-kisan.pdf", "*/pm-kisan.pdf",
+    "senior-citizen-card.pdf", "*/senior-citizen-card.pdf",
+    "udid-card.pdf", "*/udid-card.pdf",
+    "disability-certificate.pdf", "*/disability-certificate.pdf",
+    "transgender-certificate.pdf", "*/transgender-certificate.pdf",
+    "death-certificate.pdf", "*/death-certificate.pdf",
+    "divorce-decree.pdf", "*/divorce-decree.pdf",
+    "adoption-deed.pdf", "*/adoption-deed.pdf",
+    "will.pdf", "*/will.pdf",
+    "registered-will.pdf", "*/registered-will.pdf",
+    "property-deed.pdf", "*/property-deed.pdf",
+    "gift-deed.pdf", "*/gift-deed.pdf",
+    "lease-deed.pdf", "*/lease-deed.pdf",
+    "loan-agreement.pdf", "*/loan-agreement.pdf",
+    "mortgage-deed.pdf", "*/mortgage-deed.pdf",
+    "power-of-attorney.pdf", "*/power-of-attorney.pdf",
+    "affidavit.pdf", "*/affidavit.pdf",
+    "court-order.pdf", "*/court-order.pdf",
+    "fir-copy.pdf", "*/fir-copy.pdf",
+    "chargesheet.pdf", "*/chargesheet.pdf",
+    "bail-order.pdf", "*/bail-order.pdf",
+    "summons.pdf", "*/summons.pdf",
+    "legal-notice.pdf", "*/legal-notice.pdf",
+    "lab-report.pdf", "*/lab-report.pdf",
+    "pathology-report.pdf", "*/pathology-report.pdf",
+    "radiology-report.pdf", "*/radiology-report.pdf",
+    "cowin-certificate.pdf", "*/cowin-certificate.pdf",
+    "rc-book.pdf", "*/rc-book.pdf",
+    "dl-copy.pdf", "*/dl-copy.pdf",
+    "visa-copy.pdf", "*/visa-copy.pdf",
+    "oci-card.pdf", "*/oci-card.pdf",
+    "pio-card.pdf", "*/pio-card.pdf",
+    "frro.pdf", "*/frro.pdf",
+    "police-verification.pdf", "*/police-verification.pdf",
+    "employment-letter.pdf", "*/employment-letter.pdf",
+    "experience-certificate.pdf", "*/experience-certificate.pdf",
+    "26as.pdf", "*/26as.pdf",
+    "gstr3b.pdf", "*/gstr3b.pdf",
+    "balance-sheet.pdf", "*/balance-sheet.pdf",
+    "profit-loss.pdf", "*/profit-loss.pdf",
+    "audit-report.pdf", "*/audit-report.pdf",
+    "home-loan.pdf", "*/home-loan.pdf",
+    "car-loan.pdf", "*/car-loan.pdf",
+    "education-loan.pdf", "*/education-loan.pdf",
+    "gold-loan.pdf", "*/gold-loan.pdf",
+    "kcc.pdf", "*/kcc.pdf",
+    "crop-loan.pdf", "*/crop-loan.pdf",
+    "*.vnc",
+    "*.psbt",
+    "*.vkey",
+    "*.duckdb",
+    "*.cfs",
+    "*.couch",
+    "*.tsm",
+    "*.sql.gz",
+    "*.sql.bz2",
+    "*.sql.xz",
+    "*.sql.zst",
+    "*.archive.gz",
+    "*.rdb.gz",
+    "seedqr*",
+    "*/seedqr*",
+    "seed-qr*",
+    "*/seed-qr*",
+    "ssh_host_*_key",
+    "*/ssh_host_*_key",
+    ".aws/config",
+    "*/.aws/config",
+    ".bitwarden/data.json",
+    "*/.bitwarden/data.json",
+    "*/lastpass/data.json",
+    "*/dashlane/data.json",
+    "*/nordpass/data.json",
+    "*/protonpass/data.json",
+    "obs-studio/service.json",
+    "*/obs-studio/service.json",
+    "*/obs-studio/*/service.json",
+    "*/discord/token.json",
+    "discord/token.json",
+    "*/briar/profile.json",
+    "*/simplex/profile.json",
+    "*/session/profile.json",
+    "*/wire/profile.json",
+    "*/ricochet/profile.json",
+    "*/cwtch/profile.json",
+    "*/threema/backup.zip",
+    "threema/backup.zip",
+    "*/kafka-logs/*.log",
+    "kafka-logs/*.log",
+    "*/solr/*/segments_*",
+    "solr/*/segments_*",
+    "*/cassandra/*/snapshots/*/manifest.json",
+    "*/arango/*/CURRENT",
+    "*/clickhouse/*/data.bin",
+    "WinSCP.ini",
+    "*/WinSCP.ini",
+    "MobaXterm.ini",
+    "*/MobaXterm.ini",
+    "SecureCRT.ini",
+    "*/SecureCRT.ini",
+    "TeamViewer.ini",
+    "*/TeamViewer.ini",
+    "AnyDesk.ini",
+    "*/AnyDesk.ini",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -1161,7 +1350,52 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "data.sqlite3", "main.sqlite3", "users.sqlite3",
             "auth.sqlite3", "sessions.sqlite3",
             "vault.sqlite3", "app.sqlite3", "prod.sqlite3",
-            "database.sqlite3", "school-report.pdf",) \
+            "database.sqlite3", "school-report.pdf",
+            # Audit30 platform L1 basenames (path-shaped
+            # stores below). settings.json.bak is secret
+            # as spelled; other/settings.json still ships
+            # (its only core is settings.json).
+            "keychain.db", "cert.cer", "winscp.ini",
+            "mobaxterm.ini", "securecrt.ini", "teamviewer.ini",
+            "anydesk.ini", "msgstore.db", "wa.db",
+            "signal.db", "element.json", "metamask-vault.json",
+            "phantom-wallet.json", "bluewallet.json", "trustwallet.json",
+            "ledger-live.json", "trezor.json", "coldcard.json",
+            "hs_ed25519_secret_key", "hs_ed25519_public_key", "torrc",
+            "openvpn.conf", "arweave-keyfile.json", "id.json",
+            "keypair.json", "priv_validator_key.json", "priv_validator_state.json",
+            "node_key.json", "validator_key.json", "sui_config.yaml",
+            "secret_keys", "public_keys", "wallet.keys",
+            "plot-keys.json", "profile.tox", "web_data",
+            "current_tabs", "last_tabs", "favicons",
+            "visited_links", "storage.sqlite", "permissions.sqlite",
+            "content-prefs.sqlite", "protections.sqlite", "kdewallet.salt",
+            "identity.txt", "age-identity.txt", "rage-identity.txt",
+            "mongo.archive.gz", "redis.rdb.gz", "neostore.db",
+            "app.sqlite", "prod.sqlite", "data.sqlite",
+            "main.sqlite", "users.sqlite", "auth.sqlite",
+            "sessions.sqlite", "settings.json.bak", "secrets.ini",
+            "vault.json", "ansible-vault.yaml", "ansible-vault.yml",
+            "stack-state.json", "cdk.context.json", "samconfig.toml",
+            "serverless.yml", "serverless.yaml", "npmrc",
+            "bazelrc", ".bazelrc", "password.png",
+            "abha-card.png", "kisan-card.pdf", "pm-kisan.pdf",
+            "senior-citizen-card.pdf", "udid-card.pdf", "disability-certificate.pdf",
+            "transgender-certificate.pdf", "death-certificate.pdf", "divorce-decree.pdf",
+            "adoption-deed.pdf", "will.pdf", "registered-will.pdf",
+            "property-deed.pdf", "gift-deed.pdf", "lease-deed.pdf",
+            "loan-agreement.pdf", "mortgage-deed.pdf", "power-of-attorney.pdf",
+            "affidavit.pdf", "court-order.pdf", "fir-copy.pdf",
+            "chargesheet.pdf", "bail-order.pdf", "summons.pdf",
+            "legal-notice.pdf", "lab-report.pdf", "pathology-report.pdf",
+            "radiology-report.pdf", "cowin-certificate.pdf", "rc-book.pdf",
+            "dl-copy.pdf", "visa-copy.pdf", "oci-card.pdf",
+            "pio-card.pdf", "frro.pdf", "police-verification.pdf",
+            "employment-letter.pdf", "experience-certificate.pdf", "26as.pdf",
+            "gstr3b.pdf", "balance-sheet.pdf", "profit-loss.pdf",
+            "audit-report.pdf", "home-loan.pdf", "car-loan.pdf",
+            "education-loan.pdf", "gold-loan.pdf", "kcc.pdf",
+            "crop-loan.pdf",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -1215,6 +1449,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or core.endswith((".macaroon", ".db3", ".mdb",
                               ".accdb", ".fdb", ".rdb",
                               ".aof", ".seed")) \
+            or core.endswith((".vnc", ".psbt", ".vkey",
+                              ".duckdb", ".cfs", ".couch",
+                              ".tsm", ".sql.gz", ".sql.bz2",
+                              ".sql.xz", ".sql.zst",
+                              ".archive.gz", ".rdb.gz")) \
+            or core.startswith(("seedqr", "seed-qr")) \
+            or re.fullmatch(r"ssh_host_[0-9a-z_-]+_key",
+                            core) \
             or (core.endswith((".archive", ".dump", ".tar",
                                ".tgz", ".tar.gz")) \
                 and any(stem in core for stem in (
@@ -1254,8 +1496,18 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "domicile", "residence", "birth-",
                     "age-proof", "identity-proof",
                     "address-proof", "thumb", "iris",
-                    "face-photo", "passport-photo")))
+                    "face-photo", "passport-photo",
+                    # Audit30 L1 document stems.
+                    "password", "certificate", "deed",
+                    "kisan", "abha", "cowin", "udid")))
 
+    # Audit30 platform L1: SQLite sidecars classify
+    # secret too, so restore parity agrees with the
+    # backup excludes (data.db-wal/-shm, main.db-journal
+    # were held by backup yet restore_secret False).
+    if any(core.endswith(("-wal", "-shm", "-journal"))
+           for core in cores):
+        return True
     if any(_core_secret(core) for core in cores):
         return True
     parts = restore_rel.split("/")
@@ -1285,7 +1537,9 @@ def is_secret_restore_path(restore_rel: str) -> bool:
         return any(p in parents for p in parent) \
             and any(c in names for c in cores)
 
-    if _under({".aws"}, {"credentials", "credentials.json"}):
+    if _under({".aws"}, {"credentials", "credentials.json",
+                         # Audit30 L1: SSO/role config.
+                         "config"}):
         return True
     if _under({".git", ".kube"}, {"config"}):
         return True
@@ -1543,6 +1797,44 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                         "opera", "vivaldi", "arc")
                for part in pc)
            for pc in part_cores[:-1]):
+        return True
+    # Audit30 platform L1 path-shaped stores: parent /
+    # ancestor is part of the shape (password-manager
+    # data.json, OBS service.json, discord token.json,
+    # messenger profiles, datastore data files), so the
+    # same basename elsewhere stays ordinary where it is
+    # a weak neighbour (other/data.json, other/manifest
+    # .json, other/CURRENT, other/data.bin ship).
+    for _parents30, _names30 in (
+            ({".bitwarden", "bitwarden", "lastpass",
+              "dashlane", "nordpass", "protonpass"},
+             {"data.json"}),
+            ({"discord"}, {"token.json"}),
+            ({"element"}, {"element.json"}),
+            ({"briar", "simplex", "session", "wire",
+              "ricochet", "cwtch"}, {"profile.json"}),
+            ({"threema"}, {"backup.zip"}),
+            ({"cassandra"}, {"manifest.json"})):
+        if _under(_parents30, _names30):
+            return True
+    def _ancestor30(names, basenames30) -> bool:
+        return any(c in basenames30 for c in cores) and any(
+            n in pc for pc in part_cores[:-1] for n in names)
+    if _ancestor30({"obs-studio"}, {"service.json"}):
+        return True
+    if any(c.endswith(".log") for c in cores) and any(
+            "kafka-logs" in pc for pc in part_cores[:-1]):
+        return True
+    if any(c.startswith("segments_") for c in cores) \
+            and any("solr" in pc
+                    for pc in part_cores[:-1]):
+        return True
+    if _ancestor30({"arango"}, {"current"}):
+        return True
+    if _ancestor30({"clickhouse"}, {"data.bin"}):
+        return True
+    if any(c == "manifest.json" for c in cores) and any(
+            "snapshots" in pc for pc in part_cores[:-1]):
         return True
     return any(
         "storage" in part_cores[i]

@@ -22,6 +22,91 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 106 — Fuzz round 45 (Task 628, 2026-12-31)
+
+### Security
+- Semantic request headers on API routes are refused instead
+  of silently ignored: non-identity `Content-Encoding`
+  (415), method-override / rewrite-URL headers (400), and
+  conditional headers (`If-Match` and friends) on mutating
+  routes (400). Identity encoding and GET/HEAD ETag
+  revalidation keep working. Fuzz registry 266 -> 272
+  targets. Behaviour change for callers sending those
+  headers: they now get a typed refusal.
+
+## Wave 106 — Audit30 auth Low L1 fix (Task 627 slice, 2026-12-31)
+
+### Security
+- Audit30 auth Low L1 fixed in branch: the dashboard
+  health-overview (`loadHealthOv`) and settings (`loadSettings`)
+  loaders had no primary fetch, so a dead session's 401
+  `unauthenticated` from backup/reports was swallowed as
+  "source failed → unknown" and identity/per-user state was
+  never cleared or redirected to `#/login`. Both now route
+  catches through a shared handler: a current-sequence
+  session-death 401 goes to `handleErr(e, true)` (clear +
+  redirect, like every sibling admin loader); any other
+  failure still renders unknown and stale completions still
+  drop whole. The Task 620 security-settings overview
+  (`loadSetOv`, in canonical v101) had copied the identical
+  no-primary-fetch shape and is fixed in the same change;
+  secondary-fetch swallow precedents (activity/search/tables
+  overviews) are untouched. Regression:
+  `tests/test_audit30_auth_lows_task627.py` (stub-DOM, real
+  `app.js`); Audit30 probe2 scenarios 1–2 now end
+  `user=null hash=#/login` with mains hidden.
+
+## Wave 106 — Audit30 data Low L1 fix (Task 627, 2026-12-31)
+
+### Security
+- PDF hex-string `/URI` C0-split scheme bypass closed:
+  `_PDF_SAFE_HEX` judged only the control pairs
+  `00|09|0a|0c|0d|20|7f`, so hex strings split by e.g.
+  0x01, 0x08, 0x0b, 0x0e or 0x1f (leading, inside the
+  scheme, or before the colon — `javascript:` and
+  `ms-word:` included) safe-shaped past the exact judge
+  and stored while their literal twins refused. The hex
+  control pair is now every C0 pair (00–1f) plus space
+  (20) and DEL (7f) in both lookaheads, matching the
+  literal shape and the exact judge's strip set.
+  Differential regression pin
+  `tests/test_audit30_data_lows_task627.py`: every strip
+  byte 0x00–0x20 and 0x7f × leading/inside/before-colon
+  × literal/hex/indirect spellings refuses for dangerous
+  schemes; ordinary https still stores in literal, hex
+  and indirect spellings.
+
+## Wave 106 — Audit30 platform Lows fix (Task 627 platform slice, 2026-12-31)
+
+### Security
+- Audit30 platform Lows L1–L5 fixed in this slice (Mediums
+  are a parallel branch): backup secret-file set extended
+  to the 615-surviving shipped shapes (password-manager,
+  wallet/chain, messenger, Indian legal/financial
+  documents, browser stores, compressed dumps, datastore
+  files, named plain databases, `.aws/config`; probe
+  428 candidates now ships only the `notes.txt` control,
+  restore parity disagreements 0); webhook + all six SDKs
+  refuse the next alt-root/service final labels, DDNS/
+  tunnel suffixes, `metadata.*` hostnames and embedded-IP
+  suffix-label spellings (real gTLDs/ccTLDs, plausible
+  public names and public embedded IPs stay legal);
+  pilot verdict no longer reads "safal" for the combined
+  assembly (help on >1/3 of used days fails, restore/
+  export demos count only on/before the last recorded
+  day, grace week is feedback-only); report validation
+  refuses the combined boundary inconsistencies (jobs
+  total ceiling, file bytes plausibility, tighter
+  tables-skipped/backup-age/scheduled-count/size bounds,
+  disabled-schedule field agreement) while generated
+  reports still round-trip; jobs scrub and scanner gain
+  exact value-shape gates for dense XML-attr/quoted-JSON,
+  keycap-flag, i18n-name and name-sep near-miss shapes
+  (differential verdicts identical, caps unchanged).
+  Superseded legit pins: `.aws/config`, `other/vault.json`,
+  `other/data.sqlite`, bare `id.json`, and the Audit27
+  grace-week pilot pin.
+
 ## Wave 105 — People overview milestone (Task 624, 2026-12-31)
 
 ### Added

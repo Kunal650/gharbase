@@ -981,6 +981,12 @@ SEEDS: dict[str, list[bytes]] = {
     "ctype_malformed_param": [b"ok", b"trail", b"noeq", b""],
     "ctype_quoted_shapes": [b"ok", b"quote", b"single", b""],
     "ctype_zip_param": [b"ok", b"charset", b"name", b""],
+    "content_encoding_shapes": [b"ok", b"gzip", b"br", b""],
+    "content_encoding_list": [b"ok", b"list", b"dup", b""],
+    "method_override_header": [b"ok", b"delete", b"put", b""],
+    "rewrite_url_header": [b"ok", b"original", b"rewrite", b""],
+    "conditional_write_header": [b"ok", b"match", b"unmod", b""],
+    "conditional_delete_header": [b"ok", b"match", b"star", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9691,6 +9697,8 @@ class _UnknownKeysTarget:
             headers["Cookie"] = self.cookie
         if self.csrf and method != "GET":
             headers["X-CSRF-Token"] = self.csrf
+        if extra:
+            headers.update(extra)
         conn.request(method, path, body=data, headers=headers)
         resp = conn.getresponse()
         raw = resp.read()
@@ -9932,7 +9940,7 @@ class _AdminShapesTarget:
             self.tmp.cleanup()
 
     def _req(self, method, path, body=None, cookie=True,
-             raw=None, ctype="application/json"):
+             raw=None, ctype="application/json", extra=None):
         conn = self._http.HTTPConnection(
             self.app.host, self.app.port, timeout=10)
         headers = {}
@@ -9946,6 +9954,8 @@ class _AdminShapesTarget:
             headers["Cookie"] = self.cookie
         if self.csrf and method != "GET":
             headers["X-CSRF-Token"] = self.csrf
+        if extra:
+            headers.update(extra)
         conn.request(method, path, body=data, headers=headers)
         resp = conn.getresponse()
         raw = resp.read()
@@ -9962,8 +9972,10 @@ class _AdminShapesTarget:
         method, path, body = case[:3]
         raw = case[3] if len(case) > 3 else None
         ctype = case[4] if len(case) > 4 else "application/json"
+        extra = case[5] if len(case) > 5 else None
         status, _, payload = self._req(
-            method, path, body, raw=raw, ctype=ctype)
+            method, path, body, raw=raw, ctype=ctype,
+            extra=extra)
         if status >= 500:
             raise Crash(f"HTTP {status} on {label} shape")
         if status < 400:
@@ -10430,6 +10442,97 @@ class _AdminShapesTarget:
              b"notzip", "application/zip;"),
         ]
         return self._check(cases, data, "ctype-zip")
+
+    # Fuzz round 45 (Task 628): semantic request headers were
+    # silently ignored -- Content-Encoding gzip/br on a plain
+    # body accepted, method-override/rewrite-URL dropped,
+    # stale conditional headers on mutating routes still
+    # mutated/deleted.
+    def content_encoding(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json",
+             {"Content-Encoding": "gzip"}),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json",
+             {"Content-Encoding": "br"}),
+            ("POST", "/api/v1/auth/login", None,
+             b'{"email": "fuzz@example.com", "password": "'
+             + PW.encode() + b'"}', "application/json",
+             {"Content-Encoding": "deflate"}),
+        ]
+        return self._check(cases, data, "content-encoding")
+
+    def content_encoding_list(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json",
+             {"Content-Encoding": "gzip, identity"}),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json",
+             {"Content-Encoding": "identity, identity"}),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json",
+             {"Content-Encoding": "identity;q=0"}),
+        ]
+        return self._check(cases, data, "content-encoding-list")
+
+    def method_override(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-HTTP-Method-Override": "DELETE"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-HTTP-Method-Override": "DELETE"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Method-Override": "PUT"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-HTTP-Method": "PATCH"}),
+        ]
+        return self._check(cases, data, "method-override")
+
+    def rewrite_url(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Original-URL": "/api/v1/auth/users"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Rewrite-URL": "/api/v1/auth/users"}),
+        ]
+        return self._check(cases, data, "rewrite-url")
+
+    def conditional_write(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("PATCH", f"/api/v1/tables/notes/rows/{rid}",
+             {"title": "y"}, None, "application/json",
+             {"If-Match": '"stale-etag"'}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{rid}",
+             {"title": "y"}, None, "application/json",
+             {"If-Unmodified-Since":
+              "Wed, 01 Jan 2020 00:00:00 GMT"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"If-None-Match": "*"}),
+        ]
+        return self._check(cases, data, "conditional-write")
+
+    def conditional_delete(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"If-Match": '"stale-etag"'}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"If-Modified-Since":
+              "Wed, 01 Jan 2098 00:00:00 GMT"}),
+        ]
+        return self._check(cases, data, "conditional-delete")
 
 
 def _target_sort_shapes(data: bytes) -> str:
@@ -11304,7 +11407,13 @@ def _build_targets(names):
                     "ctype_unknown_param",
                     "ctype_malformed_param",
                     "ctype_quoted_shapes",
-                    "ctype_zip_param")
+                    "ctype_zip_param",
+                    "content_encoding_shapes",
+                    "content_encoding_list",
+                    "method_override_header",
+                    "rewrite_url_header",
+                    "conditional_write_header",
+                    "conditional_delete_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11413,6 +11522,24 @@ def _build_targets(names):
         if "ctype_zip_param" in names:
             targets["ctype_zip_param"] = (
                 admin_target.ctype_zip, ())
+        if "content_encoding_shapes" in names:
+            targets["content_encoding_shapes"] = (
+                admin_target.content_encoding, ())
+        if "content_encoding_list" in names:
+            targets["content_encoding_list"] = (
+                admin_target.content_encoding_list, ())
+        if "method_override_header" in names:
+            targets["method_override_header"] = (
+                admin_target.method_override, ())
+        if "rewrite_url_header" in names:
+            targets["rewrite_url_header"] = (
+                admin_target.rewrite_url, ())
+        if "conditional_write_header" in names:
+            targets["conditional_write_header"] = (
+                admin_target.conditional_write, ())
+        if "conditional_delete_header" in names:
+            targets["conditional_delete_header"] = (
+                admin_target.conditional_delete, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

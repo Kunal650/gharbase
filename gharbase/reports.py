@@ -89,15 +89,36 @@ _NEXT_RUN_HORIZONS = {"daily": timedelta(hours=25),
 # totals stay valid by design (aggregate cap).
 _MAX_JOB_COUNT = 1_000_000
 _MAX_FILES_TOTAL = 10_000_000
-_MAX_SCHEDULED_COUNT = 10_000
-_MAX_BACKUP_SIZE_BYTES = 16 * 1024 ** 3
-_MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 31,
-                                 "weekly": 24 * 62}
+# Audit30 platform L4: the combined boundary report
+# (skipped 5 beside 1 table, jobs 1,000,000 per status,
+# 10,000,000 files / 1 byte, backup age 31d under a
+# daily schedule, 16 GiB last backup, scheduled_count
+# 10,000, failures 5) validated. Bounds now track the
+# producers: jobs share one 1,000,000 total ceiling,
+# file bytes are at least 1/file and at most 1 GiB/file
+# (storage max_file_bytes defaults to 10 MiB),
+# scheduled_count is retained files (app retention max
+# 100), last-backup size cannot exceed the backup
+# writer cap (backup.DEFAULT_MAX_TOTAL_BYTES, 10 GiB),
+# and an enabled daily/weekly schedule's last backup
+# is at most ~a week / ~two weeks old. A disabled
+# schedule carries no scheduled-backup fields at all
+# (age/size/scheduled_count/recent_failures agree with
+# schedule_enabled). failures=5, admins=total and huge
+# consistent row totals stay valid by design.
+_MAX_BYTES_PER_FILE = 1024 ** 3
+_MAX_SCHEDULED_COUNT = 100
+_MAX_BACKUP_SIZE_BYTES = 10 * 1024 ** 3
+_MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 8,
+                                 "weekly": 24 * 15}
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
 def _max_tables_skipped(table_count: int) -> int:
-    return max(5, table_count)
+    # Audit30 L4: skipped cannot exceed the tables
+    # reported (5 skipped beside 1 table is planted);
+    # an empty registry may still skip a couple.
+    return table_count if table_count else 2
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -301,8 +322,13 @@ def _file_aggregates(data_dir: Path, period_start_iso: str) -> dict:
             # to a 1-byte-per-file floor, no files to 0.
             if total == 0:
                 total_bytes = 0
-            elif total_bytes == 0:
-                total_bytes = total
+            else:
+                # Audit30 L4: bytes plausibility beside
+                # the count (1 byte for 10,000,000 files
+                # or 10^12 bytes for 4 files is planted).
+                total_bytes = min(
+                    max(total_bytes, total),
+                    total * _MAX_BYTES_PER_FILE)
             out = {"total": total,
                    "total_bytes": total_bytes,
                    "new_in_period": min(
@@ -325,6 +351,12 @@ def _job_aggregates(data_dir: Path) -> dict:
             if row["status"] in out:
                 out[row["status"]] = min(
                     _aggregate_int(row["n"]), _MAX_JOB_COUNT)
+        # Audit30 L4: one total ceiling across statuses
+        # (1,000,000 each beside each other is planted).
+        remaining = _MAX_JOB_COUNT
+        for status in out:
+            out[status] = min(out[status], remaining)
+            remaining -= out[status]
     except sqlite3.Error:
         pass
     finally:
@@ -464,6 +496,14 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     elif scheduled_count == 0:
         last_backup_age_hours = None
         last_backup_size = None
+    # Audit30 L4: scheduled-backup fields only while the
+    # schedule is enabled (validate_report refuses a
+    # disabled schedule carrying them).
+    if not backup_status.get("enabled"):
+        last_backup_age_hours = None
+        last_backup_size = None
+        scheduled_count = 0
+        recent_failures = 0
     report = {
         "kind": "summary",
         "cadence": cadence,
@@ -1124,6 +1164,12 @@ def validate_report(data) -> dict | None:
                 next_run is not None
                 or schedule_cadence is not None):
             return None
+        # Audit30 L4: disabled schedule carrying the
+        # scheduled-backup fields is planted.
+        if not schedule_enabled and (
+                age is not None or size is not None
+                or scheduled > 0 or failures > 0):
+            return None
         if totals["tables"] != len(tables) \
                 or totals["rows"] != sum(t["total_rows"] for t in tables) \
                 or totals["new_rows"] != sum(t["new_rows"] for t in tables) \
@@ -1144,11 +1190,15 @@ def validate_report(data) -> dict | None:
         if skipped > _max_tables_skipped(len(tables)):
             return None
         if any(count > _MAX_JOB_COUNT
-               for count in jobs.values()):
+               for count in jobs.values()) \
+                or sum(jobs.values()) > _MAX_JOB_COUNT:
             return None
         if files["total"] > _MAX_FILES_TOTAL \
                 or (files["total"] == 0) \
-                != (files["total_bytes"] == 0):
+                != (files["total_bytes"] == 0) \
+                or files["total_bytes"] < files["total"] \
+                or files["total_bytes"] \
+                > files["total"] * _MAX_BYTES_PER_FILE:
             return None
         if users["new_in_period"] > users["active"]:
             return None

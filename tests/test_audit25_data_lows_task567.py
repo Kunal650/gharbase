@@ -182,7 +182,7 @@ class TestL2InnerSecretNames(JailCase):
 
     def test_legit_neighbours_stored(self):
         for name in (
-                "notes.txt", "credentials.txt", ".aws/config",
+                "notes.txt", "credentials.txt",  # Audit30 L1: .aws/config now secret
                 "other/config", "other/hosts.yml", "my_id_ed25519.txt",
                 "docs/readme.md", "data.csv", "config.json"):
             with self.subTest(name=name):

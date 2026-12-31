@@ -128,11 +128,12 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "fingerprint.png", ".npmrc.bak2",
         "sub/password.txt", "sub/.bashrc",
     ]
+    # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
         "notes.txt", "credentials.txt", ".gitconfig",
         ".vscode/settings.json", "profiles.yml",
-        "config.toml", "id.json", "settings.xml",
-        "id_rsa.pub", ".aws/config", "history.txt",
+        "config.toml", "settings.xml",  # Audit30 L1: bare id.json now secret
+        "id_rsa.pub", "history.txt",
         "sales.txt",
         # Audit29 L1 supersedes the Audit27 Bookmarks
         # legit neighbour: Chrome profile stores ship
@@ -342,9 +343,21 @@ class L4PilotLateEventTest(unittest.TestCase):
 
     def test_grace_week_still_safal(self):
         # Last day Jan 14; feedback within 7 din counts.
+        # Audit30 L3 supersedes: restore/export demos in
+        # the grace week no longer count (grace is for
+        # feedback only), so all-events-at-grace+7 is
+        # beech-ka; restore/export on the last day with
+        # feedback in grace still reads safal.
         v = tracker.verdict(
             _tracker_data(self.DAYS,
                           self._events("2026-01-21")),
+            today="2026-01-25")
+        self.assertNotEqual(v["verdict"], "safal")
+        events = self._events("2026-01-14")
+        events[-1] = {"date": "2026-01-21",
+                      "kind": "feedback", "ok": True}
+        v = tracker.verdict(
+            _tracker_data(self.DAYS, events),
             today="2026-01-25")
         self.assertEqual(v["verdict"], "safal")
         v = tracker.verdict(

@@ -7113,23 +7113,34 @@ function loadSettings() {
     if (!(state.user && state.user.role === "admin")) return;
     renderSettings();
   }
+  /* Audit30 auth L1 (Task 627): no primary fetch here, so a dead
+     session must not be swallowed as "source failed -> unknown".
+     A current-sequence session-death 401 clears identity and
+     redirects like every sibling loader; any other failure
+     still renders unknown, stale completions still drop. */
+  function fail(e) {
+    if (seq === state.settingsSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/health").then(function (health) {
     /* Admin detail only: a bare liveness answer (no version)
        stays unknown rather than posing as detail. */
     if (health && health.version) data.health = health;
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/backup").then(function (backup) {
     if (backup && backup.schedule) data.backupSched = backup.schedule;
     if (backup && backup.encryption_available != null) {
       data.encryptionAvailable = !!backup.encryption_available;
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/reports").then(function (rep) {
     if (rep && rep.schedule) data.reportSched = rep.schedule;
     done();
-  }).catch(done);
+  }).catch(fail);
 }
 el("settings-refresh-btn").addEventListener("click", function () {
   busy(el("settings-refresh-btn"), loadSettings());
@@ -8445,20 +8456,32 @@ function loadHealthOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderHealthOv();
   }
+  /* Audit30 auth L1 (Task 627): no primary fetch here, so a dead
+     session must not be swallowed as "source failed -> unknown"
+     (/health never signals death). A current-sequence
+     session-death 401 clears identity and redirects like every
+     sibling loader; any other failure still renders unknown,
+     stale completions still drop. */
+  function fail(e) {
+    if (seq === state.healthOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/health").then(function (health) {
     /* Admin detail only: a bare liveness answer (no version)
        stays unknown rather than posing as detail. */
     if (health && health.version) data.health = health;
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/backup").then(function (backup) {
     if (backup) data.backup = backup;
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/reports").then(function (rep) {
     if (rep && rep.schedule) data.reportSched = rep.schedule;
     done();
-  }).catch(done);
+  }).catch(fail);
 }
 el("healthov-refresh-btn").addEventListener("click", function () {
   busy(el("healthov-refresh-btn"), loadHealthOv());
@@ -8588,6 +8611,19 @@ function loadSetOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderSetOv();
   }
+  /* Audit30 auth L1 twin (Task 627): Task 620 copied the
+     no-primary-fetch swallow-everything shape, so a dead session
+     was swallowed as "source failed -> unknown" here too. A
+     current-sequence session-death 401 clears identity and
+     redirects; any other failure still renders unknown,
+     stale completions still drop. The per-table describe
+     catch below stays a secondary-fetch swallow. */
+  function fail(e) {
+    if (seq === state.setOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/health").then(function (health) {
     /* Admin detail only: bare liveness stays unknown. */
     if (health && health.version) {
@@ -8598,7 +8634,7 @@ function loadSetOv() {
         ? null : !!health.needs_setup;
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/auth/users").then(function (data) {
     var users = Array.isArray(data) ? data : (data && data.users);
     if (Array.isArray(users)) {
@@ -8617,7 +8653,7 @@ function loadSetOv() {
       });
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/webhooks").then(function (data) {
     var hooks = data && Array.isArray(data.webhooks)
       ? data.webhooks : null;
@@ -8636,7 +8672,7 @@ function loadSetOv() {
       });
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/backup").then(function (backup) {
     if (backup) {
       if (backup.schedule) d.backupSched = !!backup.schedule.enabled;
@@ -8651,11 +8687,11 @@ function loadSetOv() {
       }
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   api("GET", "/api/v1/reports").then(function (rep) {
     if (rep && rep.schedule) d.reportSched = !!rep.schedule.enabled;
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/tables").then(function (resp) {
     if (seq !== state.setOvSeq) return null;
     var names = (Array.isArray(resp) ? resp : (resp.tables || []))
@@ -8688,7 +8724,7 @@ function loadSetOv() {
       });
     });
     return chain;
-  }).catch(done);
+  }).catch(fail);
 }
 el("setov-refresh-btn").addEventListener("click", function () {
   busy(el("setov-refresh-btn"), loadSetOv());

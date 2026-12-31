@@ -3506,8 +3506,15 @@ _PDF_SAFE_LITERAL = (
     rb"(?:\\.|[^()\\]{1,1024}+"
     rb"|\((?:\\.|[^()\\]{1,1024}+"
     rb"|\((?:\\.|[^()\\]{1,1024}+)*+\))*+\))*+\)")
+# Audit30 data-L1 (Task 627): the hex control pair is
+# every C0 pair (00-1f, spelled [01][0-9a-f]) plus space
+# (20) and DEL (7f) -- the exact judge's strip set
+# (bytes <= 0x20 / 0x7f) and the literal shape's set.
+# The old 00|09|0a|0c|0d|20|7f subset let hex strings
+# split by e.g. 0x01/0x08/0x0b/0x0e/0x1f safe-shape past
+# the judge while their literal twins refused.
 _PDF_SAFE_HEX = (
-    rb"<[ \t\n\r\f\v]*+(?!(?:00|09|0a|0c|0d|20|7f)*+"
+    rb"<[ \t\n\r\f\v]*+(?!(?:[01][0-9a-f]|20|7f)*+"
     rb"(?:"
     + b"|".join(target.encode().hex().encode()
                 for target in _PDF_URI_SCHEME_TARGETS)
@@ -3515,9 +3522,9 @@ _PDF_SAFE_HEX = (
     # Merge v99 (Task 613): a control pair inside the
     # scheme-decision span (tab-split scheme, hex
     # spelling) is a candidate, never safe-shaped.
-    rb"(?!(?:00|09|0a|0c|0d|20|7f)*+"
+    rb"(?!(?:[01][0-9a-f]|20|7f)*+"
     rb"(?:[0-9A-Fa-f]{2}){0,20}"
-    rb"(?:00|09|0a|0c|0d|20|7f))"
+    rb"(?:[01][0-9a-f]|20|7f))"
     rb"[0-9A-Fa-f]*+[ \t\n\r\f\v]*+>")
 _PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
                                     _PDF_SAFE_HEX)
