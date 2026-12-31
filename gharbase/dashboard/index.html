@@ -57,6 +57,7 @@
   <a href="#/users-overview" data-nav="users-overview" data-i18n="nav_usov" hidden>लोगों का हाल</a>
   <a href="#/schema-overview" data-nav="schema-overview" data-i18n="nav_schov" hidden>ढाँचे का हाल</a>
   <a href="#/storage-overview" data-nav="storage-overview" data-i18n="nav_stov" hidden>जगह का हाल</a>
+  <a href="#/jobs-health-overview" data-nav="jobs-health-overview" data-i18n="nav_jhov" hidden>काम की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1124,6 +1125,30 @@
     </div>
   </section>
 
+
+
+  <!-- Jobs-health overview (Task 644, admin, counts-only): how
+       healthy background jobs are -- success/failure rate, retry
+       depth, queue wait age, distinct/unregistered kinds and
+       schedule overdue/invalid posture, from the existing jobs
+       aggregate (latest 50) + admin health + latest report job
+       totals. Job/schedule names and error text are never
+       rendered. Distinct from Task 576 #/jobs-overview.
+       Non-admins: honest note, no fetch. -->
+  <section id="view-jobs-health-overview" class="view" aria-labelledby="jhov-title" hidden>
+    <h2 id="jhov-title" tabindex="-1" data-i18n="jhov_title">काम की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="jhov_note">पीछे चलने वाले काम कितने स्वस्थ हैं: सफलता की दर, कितनी बार दोबारा कोशिश हुई, कतार में कितनी देर से रुके हैं और तय समय वाले काम समय पर हैं या नहीं। सिर्फ़ गिनती दिखती है — किसी काम का नाम, data या गलती का ब्योरा नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="jhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="jhov-main" hidden>
+      <p class="note" id="jhov-verdict" aria-live="polite"></p>
+      <ul id="jhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/jobs" data-i18n="jhov_open_jobs">काम (Jobs) page खोलो</a>
+        <a class="btn ghost" href="#/health" data-i18n="jhov_open_health">मशीन की हालत खोलो</a>
+        <button type="button" id="jhov-refresh-btn" class="btn ghost" data-i18n="jhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
        The signing secret exists only in the create/rotate response and

@@ -22,6 +22,28 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 110 — Jobs-health overview milestone (Task 644, 2026-12-31)
+
+### Added
+- Hindi "काम की सेहत" (`#/jobs-health-overview`, admin-only,
+  counts-only) over the existing aggregates: jobs aggregate
+  (latest 50), admin health detail and latest report job totals
+  — success/failure rate, retry depth, queue wait age,
+  distinct/unregistered kinds and schedule overdue/invalid
+  posture. Job/schedule names and error text are never stored
+  in state or rendered; non-admins get an honest note and no
+  fetch. Distinct from the Task 576 jobs overview. Zero backend
+  changes.
+
+## Wave 110 — Audit32 recorded (Task 643, 2026-12-31)
+
+### Security
+- Audit32 recorded open: 0 Critical / 0 High / 5 Medium /
+  9 Low (auth 0/0/0/2, data 0/0/4/1, platform 0/0/1/6) on
+  canonical v105, see `docs/audits/AUDIT32.md`. Findings
+  open; Mediums fix is Wave 111 Task 647. Audit31 is fully
+  fixed canonical.
+
 ## Wave 109 — Fuzz round 46 (Task 640, 2026-12-31)
 
 ### Security

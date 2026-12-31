@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **422 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **424 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -659,7 +659,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 642 | QA engineer | Clean-clone v106 (UNCOUNTED) | wave110/task642-clean-clone/ | DONE-UNCOUNTED (v105, failures isolated green) | 2026-12-31 |
 | 643 | Security engineer | Security audit 32 | wave110/task643-audit32/ | PASS (Audit32 0C/0H/5M/9L) | 2026-12-31 |
 | 644 | Product engineer | User milestone: jobs overview 2 | wave110/task644-jobs2/ | PASS (jobs health overview) | 2026-12-31 |
-| 645 | Merge engineer | Merge v107 (UNCOUNTED) | wave111/task645-merge-v107/ | RUNNING | 2026-12-31 |
-| 646 | QA engineer | Clean-clone v107 (UNCOUNTED) | wave111/task646-clean-clone/ | RUNNING | 2026-12-31 |
-| 647 | Security engineer | Audit32 Mediums fix | wave111/task647-fix/ | RUNNING | 2026-12-31 |
-| 648 | Product engineer | User milestone: backups overview 2 | wave111/task648-backups2/ | RUNNING | 2026-12-31 |
+| 645 | Merge engineer | Merge v107 (UNCOUNTED) | wave111/task645-merge-v107/ | DONE-UNCOUNTED (canonical v107 board 422) | 2026-12-31 |
+| 646 | QA engineer | Clean-clone v107 (UNCOUNTED) | wave111/task646-clean-clone/ | DONE-UNCOUNTED (v106, failures isolated green) | 2026-12-31 |
+| 647 | Security engineer | Audit32 Mediums fix | wave111/task647-fix/ | PASS (Audit32 Mediums 5/5) | 2026-12-31 |
+| 648 | Product engineer | User milestone: backups overview 2 | wave111/task648-backups2/ | PASS (backup health overview) | 2026-12-31 |
+| 649 | Merge engineer | Merge v108 (UNCOUNTED) | wave112/task649-merge-v108/ | RUNNING | 2027-01-01 |
+| 650 | QA engineer | Clean-clone v108 (UNCOUNTED) | wave112/task650-clean-clone/ | RUNNING | 2027-01-01 |
+| 651 | Security engineer | Audit32 Lows fix | wave112/task651-lows/ | RUNNING | 2027-01-01 |
+| 652 | Security engineer | Fuzzing round 47 | wave112/task652-fuzz47/ | RUNNING | 2027-01-01 |
