@@ -9685,7 +9685,7 @@ class _UnknownKeysTarget:
         finally:
             self.tmp.cleanup()
 
-    def _req(self, method, path, body=None, cookie=True):
+    def _req(self, method, path, body=None, cookie=True, extra=None):
         conn = http.client.HTTPConnection(
             self.app.host, self.app.port, timeout=10)
         headers = {}

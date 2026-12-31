@@ -55,6 +55,7 @@
   <a href="#/health-overview" data-nav="health-overview" data-i18n="nav_healthov" hidden>सेहत का हाल</a>
   <a href="#/settings-overview" data-nav="settings-overview" data-i18n="nav_setov" hidden>सुरक्षा-सेटिंग का हाल</a>
   <a href="#/users-overview" data-nav="users-overview" data-i18n="nav_usov" hidden>लोगों का हाल</a>
+  <a href="#/schema-overview" data-nav="schema-overview" data-i18n="nav_schov" hidden>ढाँचे का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1076,6 +1077,26 @@
         <a class="btn ghost" href="#/users" data-i18n="usov_open_users">Users का हाल खोलो</a>
         <a class="btn ghost" href="#/account" data-i18n="usov_open_account">सुरक्षा (Account) page खोलो</a>
         <button type="button" id="usov-refresh-btn" class="btn ghost" data-i18n="usov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+<!-- Schema overview (Task 632, admin): counts-only summary over
+       the existing table list + per-table describe (first 50:
+       column kinds, required/unique posture, reference links) +
+       latest report table total. Table/column names and row data
+       are never stored or rendered. Non-admins: note, no fetch. -->
+  <section id="view-schema-overview" class="view" aria-labelledby="schov-title" hidden>
+    <h2 id="schov-title" tabindex="-1" data-i18n="schov_title">तालिका-ढाँचे का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="schov_note">एक नज़र में तालिकाओं का ढाँचा: column किस तरह के हैं, कितने ज़रूरी/अलग (unique) हैं, और तालिकाएँ आपस में कैसे जुड़ी हैं। सिर्फ़ गिनती दिखती है — किसी तालिका या column का नाम और row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="schov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="schov-main" hidden>
+      <p class="note" id="schov-verdict" aria-live="polite"></p>
+      <ul id="schov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/tables" data-i18n="schov_open_tables">तालिकाएँ page खोलो</a>
+        <a class="btn ghost" href="#/tables-overview" data-i18n="schov_open_overview">तालिकाओं का हाल खोलो</a>
+        <button type="button" id="schov-refresh-btn" class="btn ghost" data-i18n="schov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

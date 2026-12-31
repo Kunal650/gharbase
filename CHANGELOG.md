@@ -22,6 +22,33 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 107 — Schema overview milestone (Task 632, 2026-12-31)
+
+### Added
+
+- Hindi table-schema overview (`#/schema-overview`, admin-only,
+  counts-only) over the existing table list + per-table describe
+  (first 50) + latest report table total: column kinds
+  (text/number/bool/datetime/JSON/reference), required/unique/
+  indexed/searchable/hidden/server-managed/default posture,
+  widest/narrowest/average table width, reference-link shape
+  (linked and self-linked tables, set-null vs restrict) and
+  plain-language warnings. Distinct from Task 564
+  `#/tables-overview` rules/totals. Describe payloads are reduced
+  to counts at load; table/column names and row data are never
+  stored or rendered; a failed source reads unknown and a 401
+  session death is handed to the error handler, never swallowed.
+  Zero backend changes.
+
+## Wave 107 — Audit31 recorded (Task 631, 2026-12-31)
+
+### Security
+- Audit31 recorded open: 0 Critical / 0 High / 4 Medium /
+  9 Low (auth 0/0/0/2, data 0/0/3/1, platform 0/0/1/6) on
+  canonical v102, see `docs/audits/AUDIT31.md`. Findings
+  open; Mediums fix is Wave 108 Task 635. Audit30 is fully
+  fixed canonical.
+
 ## Wave 106 — Fuzz round 45 (Task 628, 2026-12-31)
 
 ### Security
