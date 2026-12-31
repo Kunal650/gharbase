@@ -272,21 +272,37 @@ def _parse_base_url(base_url):
         # Audit25 platform L7: numeric final label is not a
         # DNS TLD (example.123; JS refuses it). A valid IPv4
         # literal stays legal.
+        # Audit27 platform L2: canonical IPv4 only -- a
+        # leading-zero/octal/hex/binary/scientific spelling
+        # (0177.0.0.1, 0x7f.1, 127.1) is refused, never
+        # reinterpreted by a resolver. Single-label numeric
+        # spellings (0b1111111, 1e3) refuse the same way.
         is_ipv4 = len(labels) == 4 and all(
             label.isascii() and label.isdigit()
-            and int(label) <= 255 for label in labels)
+            and int(label) <= 255
+            and (len(label) == 1 or not label.startswith("0"))
+            for label in labels)
+        _numeric_label = re.compile(
+            r"(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+"
+            r"|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\Z",
+            re.IGNORECASE)
+        if not is_ipv4 and all(
+                _numeric_label.match(label)
+                for label in labels):
+            raise bad("host sahi nahi hai")
         # Audit26 platform L3: hex-numeric final label
         # (example.0x7f) and alternative-root suffixes
         # (.gnu/.zkey/.bazar/.coin/.emc/.lib/.ncp/.root)
         # refuse too, like webhooks. (.local LAN names
         # stay legal; only alternative roots refuse.)
+        # Audit27 platform L2: next alternative roots and
+        # binary/octal/scientific/plus final labels.
         last_label = labels[-1].lower()
         if not is_ipv4 and labels[-1].isascii() and (
-                labels[-1].isdigit()
-                or re.fullmatch(r"0x[0-9a-f]+", last_label)
+                _numeric_label.match(last_label)
                 or last_label in ("gnu", "zkey", "bazar",
                                   "coin", "emc", "lib",
-                                  "ncp", "root")):
+                                  "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet")):
             raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(

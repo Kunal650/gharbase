@@ -961,6 +961,12 @@ SEEDS: dict[str, list[bytes]] = {
     "row_delete_unknown_query": [b"ok", b"forc", b"yes", b""],
     "audit_query_unknown_params": [b"ok", b"actoin", b"limt", b""],
     "list_query_unknown_params": [b"ok", b"limt", b"ownr", b""],
+    "duplicate_json_keys": [b"ok", b"dup", b"nested", b""],
+    "duplicate_query_params": [b"ok", b"limit", b"force", b""],
+    "files_query_unknown_params": [b"ok", b"limt", b"overwrite", b""],
+    "export_unknown_query": [b"ok", b"limit", b"filter", b""],
+    "file_delete_body": [b"ok", b"force", b"huge", b""],
+    "blank_query_values": [b"ok", b"limit", b"force", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -9897,6 +9903,12 @@ class _AdminShapesTarget:
         if status != 201:
             raise Crash("legit row insert broken")
         self.row_id = payload["data"]["row"]["id"]
+        status, _, payload = self._req(
+            "POST", "/api/v1/files?filename=fuzz.txt",
+            raw=b"hello", ctype="text/plain")
+        if status != 201:
+            raise Crash("legit file upload broken")
+        self.file_id = payload["data"]["file"]["id"]
 
     def close(self):
         try:
@@ -9905,11 +9917,14 @@ class _AdminShapesTarget:
         finally:
             self.tmp.cleanup()
 
-    def _req(self, method, path, body=None, cookie=True):
+    def _req(self, method, path, body=None, cookie=True,
+             raw=None, ctype="application/json"):
         conn = self._http.HTTPConnection(
             self.app.host, self.app.port, timeout=10)
         headers = {}
-        data = None
+        data = raw
+        if raw is not None:
+            headers["Content-Type"] = ctype
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
@@ -9929,8 +9944,12 @@ class _AdminShapesTarget:
         return resp.status, out, parsed
 
     def _check(self, cases, data, label):
-        method, path, body = _pick(data, cases, 0)
-        status, _, payload = self._req(method, path, body)
+        case = _pick(data, cases, 0)
+        method, path, body = case[:3]
+        raw = case[3] if len(case) > 3 else None
+        ctype = case[4] if len(case) > 4 else "application/json"
+        status, _, payload = self._req(
+            method, path, body, raw=raw, ctype=ctype)
         if status >= 500:
             raise Crash(f"HTTP {status} on {label} shape")
         if status < 400:
@@ -10163,6 +10182,83 @@ class _AdminShapesTarget:
             ("GET", "/api/v1/events?tabel=notes", None),
         ]
         return self._check(cases, data, "list-query-unknown")
+
+    # Fuzz round 42 (Task 592): duplicate JSON keys were
+    # last-wins, duplicate query parameters first-wins,
+    # blank query values dropped to defaults, files/export
+    # unknown parameters ignored, file-delete body discarded.
+    def duplicate_json(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "a", "title": "b"}'),
+            ("POST", "/api/v1/tables", None,
+             b'{"name": "t9", "columns": '
+             b'[{"name": "a", "name": "b", "type": "text"}]}'),
+            ("POST", "/api/v1/auth/login", None,
+             b'{"email": "x@example.com", '
+             b'"email": "fuzz@example.com", "password": "'
+             + PW.encode() + b'"}'),
+            ("PATCH", f"/api/v1/webhooks/{self.webhook_id}", None,
+             b'{"enabled": true, "enabled": false, '
+             b'"admin_password": "' + PW.encode() + b'"}'),
+        ]
+        return self._check(cases, data, "duplicate-json")
+
+    def duplicate_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows?limit=1&limit=50",
+             None),
+            ("GET", "/api/v1/audit?action=auth.login"
+             "&action=user.create", None),
+            ("GET", "/api/v1/files?limit=1&limit=50", None),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}"
+             "?force=0&force=1", None),
+            ("GET", "/api/v1/events?table=notes&table=notes",
+             None),
+        ]
+        return self._check(cases, data, "duplicate-query")
+
+    def files_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/files?limt=1", None),
+            ("POST", "/api/v1/files?filename=a.txt&overwrite=true",
+             None, b"hello", "text/plain"),
+            ("GET", f"/api/v1/files/{self.file_id}?inline=1", None),
+            ("GET", f"/api/v1/files/{self.file_id}/preview?bogus=1",
+             None),
+        ]
+        return self._check(cases, data, "files-query-unknown")
+
+    def export_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/export?limit=1", None),
+            ("GET", "/api/v1/tables/notes/export.csv"
+             "?filter=title:eq:x", None),
+            ("GET", "/api/v1/tables/notes/export?bogus=", None),
+        ]
+        return self._check(cases, data, "export-query-unknown")
+
+    def file_delete_body(self, data: bytes) -> str:
+        huge = "x" * 50000
+        cases = [
+            ("DELETE", f"/api/v1/files/{self.file_id}",
+             {"force": True}),
+            ("DELETE", f"/api/v1/files/{self.file_id}", {huge: 1}),
+            ("DELETE", f"/api/v1/files/{self.file_id}?force=true",
+             None),
+        ]
+        return self._check(cases, data, "file-delete-body")
+
+    def blank_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows?limit=", None),
+            ("GET", "/api/v1/files?limit=", None),
+            ("GET", "/api/v1/audit?bogus=", None),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}"
+             "?force=", None),
+            ("GET", "/api/v1/tables/notes/rows?filter=", None),
+        ]
+        return self._check(cases, data, "blank-query")
 
 
 def _target_sort_shapes(data: bytes) -> str:
@@ -11019,7 +11115,13 @@ def _build_targets(names):
                     "user_admin_unknown_keys",
                     "row_delete_unknown_query",
                     "audit_query_unknown_params",
-                    "list_query_unknown_params")
+                    "list_query_unknown_params",
+                    "duplicate_json_keys",
+                    "duplicate_query_params",
+                    "files_query_unknown_params",
+                    "export_unknown_query",
+                    "file_delete_body",
+                    "blank_query_values")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11074,6 +11176,24 @@ def _build_targets(names):
         if "list_query_unknown_params" in names:
             targets["list_query_unknown_params"] = (
                 admin_target.list_query, ())
+        if "duplicate_json_keys" in names:
+            targets["duplicate_json_keys"] = (
+                admin_target.duplicate_json, ())
+        if "duplicate_query_params" in names:
+            targets["duplicate_query_params"] = (
+                admin_target.duplicate_query, ())
+        if "files_query_unknown_params" in names:
+            targets["files_query_unknown_params"] = (
+                admin_target.files_query, ())
+        if "export_unknown_query" in names:
+            targets["export_unknown_query"] = (
+                admin_target.export_query, ())
+        if "file_delete_body" in names:
+            targets["file_delete_body"] = (
+                admin_target.file_delete_body, ())
+        if "blank_query_values" in names:
+            targets["blank_query_values"] = (
+                admin_target.blank_query, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

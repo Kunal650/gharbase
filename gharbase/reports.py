@@ -53,6 +53,22 @@ PERIOD_HOURS = {"daily": 24, "weekly": 24 * 7}
 # backup age past ~100 years is planted, not a backup.
 _MAX_FUTURE_SKEW = timedelta(days=1)
 _MAX_NEXT_RUN_HORIZON = timedelta(days=8)
+# Audit27 platform L5: period/freshness edges beside the
+# Audit26 bounds -- a generated_at at the Unix epoch (or
+# any pre-2020 stamp), a tz offset outside the real
+# -12:00..+14:00 range, a next_run before generated_at,
+# and schedule-inconsistent backup fields (disabled yet
+# carrying next_run/cadence) are planted shapes, not
+# reports build_report writes. build_report normalises
+# the same edges (absurd-offset clock converted to UTC,
+# stale next_run dropped, cadence only when enabled) so
+# its own report always round-trips. Enabled-but-no-
+# next_run stays valid: a poisoned status degrades to
+# "unknown" there (Audit26), it is not inconsistency.
+_MIN_GENERATED_AT = datetime(2020, 1, 1, tzinfo=timezone.utc)
+_MIN_TZ_OFFSET = timedelta(hours=-12)
+_MAX_TZ_OFFSET = timedelta(hours=14)
+_NEXT_RUN_PAST_SLACK = timedelta(hours=1)
 _MAX_BACKUP_AGE_HOURS = 24 * 365 * 100
 REPORT_NAME_RE = re.compile(
     r"^gharbase-report-(daily|weekly)-[0-9TZ.\-]+\.(json|txt)\Z")
@@ -267,6 +283,10 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
+    elif not _MIN_TZ_OFFSET <= now.utcoffset() \
+            <= _MAX_TZ_OFFSET:
+        # Audit27 platform L5: same instant, real offset.
+        now = now.astimezone(timezone.utc)
     try:
         period_start = now - timedelta(hours=PERIOD_HOURS[cadence])
     except OverflowError:
@@ -328,8 +348,10 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         try:
             _next_dt = datetime.fromisoformat(_next_run)
             if _next_dt.tzinfo is None or not (
-                    now - _MAX_NEXT_RUN_HORIZON <= _next_dt
-                    <= now + _MAX_NEXT_RUN_HORIZON):
+                    now - _NEXT_RUN_PAST_SLACK <= _next_dt
+                    <= now + _MAX_NEXT_RUN_HORIZON) or not (
+                    _MIN_TZ_OFFSET <= _next_dt.utcoffset()
+                    <= _MAX_TZ_OFFSET):
                 _next_run = None
         except ValueError:
             _next_run = None
@@ -356,7 +378,9 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         "backup": {
             "schedule_enabled": bool(backup_status.get("enabled")),
             "schedule_cadence": backup_status.get("cadence")
-            if backup_status.get("cadence") in CADENCES else None,
+            if backup_status.get("enabled")
+            and backup_status.get("cadence") in CADENCES
+            else None,
             "next_run": _next_run,
             "scheduled_count": scheduled_count,
             "last_backup_age_hours": last_backup_age_hours,
@@ -911,6 +935,15 @@ def validate_report(data) -> dict | None:
         if generated_dt > datetime.now(timezone.utc) \
                 + _MAX_FUTURE_SKEW:
             return None
+        # Audit27 platform L5: epoch/pre-2020 generated_at
+        # and absurd tz offsets refuse (span alone passed
+        # both when period_start carried the same shape).
+        if generated_dt < _MIN_GENERATED_AT:
+            return None
+        if not all(_MIN_TZ_OFFSET <= dt.utcoffset()
+                   <= _MAX_TZ_OFFSET
+                   for dt in (generated_dt, period_dt)):
+            return None
         _span = generated_dt - period_dt
         _period = timedelta(hours=PERIOD_HOURS[data["cadence"]])
         if not _period - timedelta(hours=1) <= _span \
@@ -920,13 +953,28 @@ def validate_report(data) -> dict | None:
         if next_run is not None:
             next_dt = _iso(next_run)
             if next_dt is None or not (
-                    generated_dt - _MAX_NEXT_RUN_HORIZON
+                    generated_dt - _NEXT_RUN_PAST_SLACK
                     <= next_dt
-                    <= generated_dt + _MAX_NEXT_RUN_HORIZON):
+                    <= generated_dt + _MAX_NEXT_RUN_HORIZON) \
+                    or not (_MIN_TZ_OFFSET
+                            <= next_dt.utcoffset()
+                            <= _MAX_TZ_OFFSET):
                 return None
         schedule_cadence = raw_backup.get("schedule_cadence")
         if schedule_cadence is not None \
                 and schedule_cadence not in CADENCES:
+            return None
+        # Audit27 platform L5: schedule fields must agree
+        # -- a disabled schedule carrying a next_run or
+        # cadence is planted (build_report never writes
+        # it), and schedule_enabled must be a real bool,
+        # not a truthy string.
+        schedule_enabled = raw_backup.get("schedule_enabled")
+        if not isinstance(schedule_enabled, bool):
+            return None
+        if not schedule_enabled and (
+                next_run is not None
+                or schedule_cadence is not None):
             return None
         if totals["tables"] != len(tables) \
                 or totals["rows"] != sum(t["total_rows"] for t in tables) \
@@ -955,8 +1003,7 @@ def validate_report(data) -> dict | None:
             "files": files,
             "jobs": jobs,
             "backup": {
-                "schedule_enabled":
-                    bool(raw_backup.get("schedule_enabled")),
+                "schedule_enabled": schedule_enabled,
                 "schedule_cadence": schedule_cadence,
                 "next_run": next_run,
                 "scheduled_count": scheduled,

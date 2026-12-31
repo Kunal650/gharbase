@@ -59,8 +59,10 @@ class StaticStepTwoTest(unittest.TestCase):
         self.assertIn("total > 0 || rows.length > 0", probe)
         # A refused/failed probe is "not proven", never "done":
         # it moves on, and exhausting the queue resolves False.
-        self.assertIn(".catch(function () { return next(i + 1); })",
-                      probe)
+        # Merge v94: Audit27 auth L3 epoch-guards the chain;
+        # a stale probe stops instead of moving on.
+        self.assertIn("return perUserStale(epoch) ? false : "
+                      "next(i + 1);", probe)
         self.assertIn("return Promise.resolve(false)", probe)
         # Row contents are never rendered by the probe.
         self.assertNotIn("textContent", probe)

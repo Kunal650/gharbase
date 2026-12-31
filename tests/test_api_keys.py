@@ -203,12 +203,14 @@ class TestScopes(ApiKeyTestBase):
         self.assertFalse(has_scope(["admin:orders"], "read", "customers"))
 
     def test_scope_normalization_and_validation(self):
-        # Action is case-insensitive; table reach keeps its case and must
-        # match the table name exactly.
+        # Audit27 auth L5: action AND reach are case-insensitive;
+        # reach lowercases to the real (lowercase-only) table name,
+        # so Write:Orders is the live write:orders, not a dead key.
         self.assertEqual(normalize_scopes(["READ", "read:*", "Write:Orders"]),
-                         ("read:*", "write:Orders"))
-        self.assertTrue(has_scope(["write:Orders"], "write", "Orders"))
-        self.assertFalse(has_scope(["write:Orders"], "write", "orders"))
+                         ("read:*", "write:orders"))
+        self.assertTrue(has_scope(["write:Orders"], "write", "orders"))
+        with self.assertRaises(ValidationError):
+            has_scope(["write:orders"], "write", "Orders")
         for bad in [[], ["delete"], ["read:bad-table!"], ["read:"],
                     [""], "read", [123],
                     [f"read:table_{i}" for i in range(60)]]:  # >50 distinct

@@ -560,6 +560,13 @@ overview Task 588) into this canonical v93 tree, appended PASS
 synced ledger/board to 394/10,000 with Blocked: 1, Rejected: 24.
 Audit27 Mediums are fixed here; the 12 Lows are open.
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
+Task 593 (Wave 98, uncounted routine merge) merged the Wave 97
+counted branches (Audit27 Lows fix Task 591; fuzzing round 42
+Task 592) into this canonical v94 tree, appended PASS
+591, 592 (Tasks 589 and 590 uncounted, no PASS entries), and
+synced ledger/board to 396/10,000 with Blocked: 1, Rejected: 24.
+Audit27 is fully fixed here.
+Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -648,8 +655,8 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (394/10,000, 0 users,
-      Revenue ₹0, Cost ₹0, 2026-12-31, synced at Task 589; Task 100
+- [x] Board block matches the ledger+books (396/10,000, 0 users,
+      Revenue ₹0, Cost ₹0, 2026-12-31, synced at Task 593; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +
       `public/open-books.jsonl` (`build_public.py --check` green), and

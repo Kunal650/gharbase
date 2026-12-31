@@ -2253,6 +2253,63 @@ _YAML_NAMES = ("password", "passwd", "pwd", "secret",
 _SHORT_NAMES = ("password", "passwd", "pwd", "secret",
                 "token", "otp", "totp", "pin", "mpin",
                 "psk")
+# Audit27 platform L6: value/separator necessary
+# conditions for the name+separator assignment patterns
+# (25/31/32/33/36/37/40). Their value arm is always a
+# digit-bearing token, a quoted 8+ token, or 6+ digits,
+# and their separator arm always carries an operator/
+# symbol character -- so combining-mark, RTL-control,
+# i18n-name and control-word text (no digit, no quoted
+# token, often no separator) skips the 1-5k-char regexes
+# whole. Exact necessary conditions, differential-tested
+# against the ungated patterns.
+_VALUE_GATE_RE = re.compile(
+    r"[0-9]|['\"][A-Za-z0-9_\-+/=]{8,}['\"]"
+    # An earlier pattern's [REDACTED] placeholder is a
+    # value these patterns still rewrite around (the
+    # Audit26-pinned "password: [REDACTED] [REDACTED]"
+    # YAML/anchor outputs); keep them running then.
+    r"|\[REDACTED\]"
+    # Merge v94: Audit27 Mediums widened these patterns
+    # to alpha passphrase values; name/separator
+    # adjacency is the other necessary condition.
+    r"|(?i:(?:password|passwd|pass|pwd|secret|token|api|access|auth|client|private|cookie|session|csrf|xsrf|jwt|mnemonic|seed|recovery|backup|dsn|database|connection|magic|key|code|aws|encryption|master|license|licence|signing|otp|totp|credential|service|pin|vpa|virtual|payment|address|account|acct|aadhar|aadhaar|gst|mobile|phone|contact|whatsapp|email|mail|coordinates|lat|serial|nonce|bank|wallet|balance|security|maiden|pet|first|psk|xprv|chain|entropy|iccid|msisdn|national|cif|loan|policy|vehicle|chassis|epf|uan|esic|micr|dl|ration|sim|bluetooth|tax|value|mpin|cvv|upi|passport|voter|epic|date|birth|latitude|longitude|mac|ssn|routing|decryption|consumer|merchant|salt|answer|sid|hint|question|words|bytes|header|file|path|pem|json|number|name|school|q)[a-z0-9_\- ]{0,24}\\?['\"`]?\s*(?::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d]|\s+(?:is|was|equals|equal\s+to|set\s+to)\s+))")
+_SEPARATOR_GATE_RE = re.compile(
+    r"[:=<>!~+\-*/%&|^?.,;@#\\_"
+    r"\uff1a\uff1d\ufe55\ufe66\u2026\u2014\u2013"
+    r"\u2212\u221d\u221e\u2236-\u224b\u224c-\u2265"
+    r"\u2254-\u225f\u2a75]")
+# Pattern 25's value arm needs no digit (password=
+# abcdefgh redacts), so its gate is name/separator
+# adjacency instead: a credential name stem, up to 24
+# name characters, then the separator operator. URL
+# /token/ and i18n-name near-misses have no such
+# adjacency; every name alternative in the pattern
+# contains one of these stems within 24 chars of its
+# separator. (Task 587: a new name family added to
+# pattern 25 needs its stem here too.)
+_NAME_SEPARATOR_GATE_RE = re.compile(
+    r"(?:password|passwd|pass|pwd|secret|token|api|"
+    r"access|auth|client|private|cookie|session|csrf|"
+    r"xsrf|jwt|mnemonic|seed|recovery|backup|dsn|"
+    r"database|connection|magic|key|code|aws|"
+    r"encryption|master|license|licence|signing|otp|"
+    r"totp|credential|service|pin|vpa|virtual|"
+    r"payment|address|account|acct|aadhar|aadhaar|"
+    r"gst|mobile|phone|contact|whatsapp|email|mail|"
+    r"coordinates|lat|serial|nonce|bank|wallet|"
+    r"balance|security|maiden|pet|first|psk|xprv|"
+    r"chain|entropy|iccid|msisdn|national|cif|loan|"
+    r"policy|vehicle|chassis|epf|uan|esic|micr|dl|"
+    r"ration|sim|bluetooth|tax|value|mpin|cvv|upi|"
+    r"passport|voter|epic|date|birth|latitude|"
+    r"longitude|mac|ssn|routing|decryption|consumer|"
+    r"merchant|salt|answer|sid|hint|question|words|"
+    r"bytes|header|file|path|pem|json|number|name|"
+    r"school|q)"
+    r"[a-z0-9_\- ]{0,24}\\?['\"`]?\s*"
+    r"(?::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])",
+    re.IGNORECASE)
 _RESULT_PATTERN_TRIGGERS = (
     (("private key",),),                       # PEM block
     (("bearer",),),
@@ -2281,7 +2338,8 @@ _RESULT_PATTERN_TRIGGERS = (
     (),
     (),
     (),
-    (_YAML_NAMES, (":", "\uff1a")),            # YAML scalar
+    (_YAML_NAMES,
+     (re.compile(r"[:\uff1a]\s*(?:[|>]|!!str)"),)),  # 5
     (("--",),),                                # CLI flags
     (("-p",),),                                # -p <value>
     (("--user", "-u"),),
@@ -2320,27 +2378,7 @@ _RESULT_PATTERN_TRIGGERS = (
       "\u0c2a\u0c3e\u0c38\u0c4d\u0c35\u0c30\u0c4d\u0c21\u0c4d",
       "\u0b2a\u0b3e\u0b38\u0b71\u0b3e\u0b30\u0b4d\u0b21"),),
     # Credential assignments: a name stem AND a separator.
-    (("pass", "pwd", "secret", "token", "api", "access",
-      "auth", "client", "private", "cookie", "session",
-      "csrf", "xsrf", "jwt", "mnemonic", "seed",
-      "recovery", "backup", "dsn", "database",
-      "connection", "magic", "key", "code", "aws",
-      "encryption", "master", "license", "licence",
-      "signing", "otp", "totp", "credential", "service",
-      "pin", "vpa", "virtual", "payment", "address",
-      "account", "acct", "aadhar", "aadhaar", "gst",
-      "mobile", "phone", "contact", "whatsapp", "email",
-      "mail", "coordinates", "lat", "serial", "nonce",
-      "bank", "wallet", "balance", "security", "maiden",
-      "pet", "first", "psk", "xprv", "chain", "entropy",
-      "iccid", "msisdn", "national", "cif", "loan",
-      "policy", "vehicle", "chassis", "epf", "uan",
-      "esic", "micr", "dl", "ration", "sim", "bluetooth",
-      "tax", "value", "mpin", "cvv", "upi", "passport",
-      "voter", "epic", "date", "birth", "latitude",
-      "longitude", "mac", "ssn", "routing", "decryption",
-      "consumer", "merchant", "salt", "answer", "sid"),
-     (":", "=", "\uff1a", "\uff1d")),
+    ((_NAME_SEPARATOR_GATE_RE,),),             # 25 cred
     (("[",), _YAML_NAMES),                     # db[password]=
     (_YAML_NAMES, ("is", "was", "equals")),
     (("mnemonic", "seed", "recovery", "backup",
@@ -2378,19 +2416,32 @@ _RESULT_PATTERN_TRIGGERS = (
     # (v90 behaviour) where a trigger could miss a disguised
     # or unicode-only separator/name. Detection unchanged.
     (("account", "shared"), ("=",)),          # 30 conn-string
-    (),                                        # 31 name+sep
-    (("key",), (":", "=", "-")),               # 32 *_key sep
-    (),                                        # 33 name+sep
-    (("(", "[", "{", "<", ")", "]", "}"),),    # 34 bracket
-    (("**", "__", "~~", "`", '"', "'"),),      # 35 markdown
-    (("?", "&", "#", ";"), ("=",)),            # 36 query
-    ((":",),),                                 # 37 header
+    ((_VALUE_GATE_RE,), (_SEPARATOR_GATE_RE,)),  # 31
+    (("key",), (":", "=", "-"),
+     (_VALUE_GATE_RE,)),                       # 32 *_key
+    ((_VALUE_GATE_RE,), (_SEPARATOR_GATE_RE,)),  # 33
+    # 34/35: name, whitespace, then the bracket /
+    # markdown marker itself (Audit27 L6 exact gate).
+    ((re.compile(r"\s[(\[{<)\]}]"),),),
+    ((re.compile(r'\s(?:\*\*|__|~~|`|"|\')'),),),
+    (("?", "&", "#", ";"), ("=",),
+     (_VALUE_GATE_RE,)),                       # 36 query
+    ((":",), (_VALUE_GATE_RE,)),               # 37 header
     (("ldapsearch", "snmpwalk", "auth"),),     # 38 CLI
     (("://",), ("@",)),                        # 39 URI token
-    (),                                        # 40 disguised
+    ((_VALUE_GATE_RE,), (_SEPARATOR_GATE_RE,)),  # 40
     (("drowssap", "terces", "nekot"),),        # 41 reversed
     (("!!binary",),),                          # 42 yaml binary
-    (),                                        # 43 provider bare
+    # 43 provider bare: a literal prefix, or a digit
+    # (every structural arm carries one).
+    (("sntryu_", "nrak-", "dp.st.", "dp.sa.", "dp.pt.",
+      "tskey-", "ops_eyj", "wandb_v1_", "kgat_", "absk",
+      "cfat_", "pdl_live_apikey_", "polar_oat_",
+      "hcaik_", "sdk-", "api-", "secret-", "glc_eyj",
+      "ak-", "as-", "secret-token-live-", "xaat-",
+      "st.", "sk_car_", "sk_", "sk_test_", "rk_test_",
+      "glcbt-", "glagent-",
+      re.compile(r"[0-9]")),),
     (("$", "{", "*", "md5", "0x", "yprv", "zprv",
       "tprv", "vprv", "5", "k", "l"),),         # 44 hashes/WIF
 )
@@ -2767,6 +2818,25 @@ _INVISIBLE_RE = re.compile(
     "\U00013430]")
 
 
+# Audit27 platform L6: same invisible set as a translate
+# table -- str.translate is C-speed where the regex sub
+# paid per RTL-control char. Set identical to
+# _INVISIBLE_RE above (test asserts parity per codepoint
+# in the swept ranges).
+_INVISIBLE_TABLE = dict.fromkeys(
+    [*range(0x200B, 0x2010), *range(0x202A, 0x202F),
+     *range(0x2060, 0x2065), *range(0x2066, 0x2070),
+     0xFEFF, *range(0x115F, 0x1161), 0xFFA0, 0x3164,
+     0x180E, 0x2800, 0x00AD, 0x034F, 0x061C,
+     *range(0x180B, 0x1810), 0x17B4, 0x17B5,
+     *range(0xFE00, 0xFE10),
+     *range(0xE0100, 0xE01F0),
+     0x2065, *range(0xFFF0, 0xFFFD),
+     *range(0xE0000, 0xE0080),
+     *range(0x1BCA0, 0x1BCA4),
+     *range(0x1D173, 0x1D17B), 0x13430], None)
+
+
 # Audit26 platform M1: grouped encodings (split base64,
 # colon-hex), mirror of audit_log.
 _GROUPED_B64_RE = re.compile(
@@ -2799,8 +2869,12 @@ def _grouped_encoded_scrub(text: str, scrub) -> str:
             return token
         return _RESULT_REDACTED if scrub(plain) != plain else token
 
-    text = _COLON_HEX_RE.sub(
-        lambda m: decode(m.group(0), "hex"), text)
+    # Audit27 platform L6: colon-hex cannot match
+    # without a colon (combining-mark text paid the
+    # regex whole); grouped base64 keeps its pass.
+    if ":" in text:
+        text = _COLON_HEX_RE.sub(
+            lambda m: decode(m.group(0), "hex"), text)
     return _GROUPED_B64_RE.sub(
         lambda m: decode(m.group(0), "b64"), text)
 
@@ -2860,7 +2934,7 @@ def _variant_scrub(text: str, scrub) -> str:
     if not text.isascii():
         folded = unicodedata.normalize(
             "NFKC", text.translate(_CREDENTIAL_CONFUSABLES))
-        folded = _INVISIBLE_RE.sub("", folded)
+        folded = folded.translate(_INVISIBLE_TABLE)
         folded = folded.translate(_CREDENTIAL_CONFUSABLES)
         folded = "".join(
             ch for ch in unicodedata.normalize("NFD", folded)

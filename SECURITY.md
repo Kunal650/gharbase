@@ -100,7 +100,8 @@ fixed in canonical v90, Task 575; Lows fixed in
 canonical v91, Task 579 —
 `docs/audits/AUDIT26.md`), and Wave 95 Task 583 Audit27
 (19 findings: 0 Critical, 0 High, 7 Medium, 12 Low; Mediums
-fixed in canonical v93, Task 587; Lows open —
+fixed in canonical v93, Task 587; Lows fixed in
+canonical v94, Task 591 —
 `docs/audits/AUDIT27.md`).
 None is an external
 audit, and no real

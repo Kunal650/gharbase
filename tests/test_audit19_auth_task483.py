@@ -523,7 +523,7 @@ class TestMutationCrossInstance(Base):
         entered, release = self.pause_before(
             app.auth, "actor_write_guard")
         t, box = self.spawn(lambda: admin.request(
-            "DELETE", f"/api/v1/files/{file_id}", {}))
+            "DELETE", f"/api/v1/files/{file_id}"))
         self.assertTrue(entered.wait(10))
         self.evict(app, change_password=False)
         release.set()

@@ -384,6 +384,214 @@ DEFAULT_SECRET_EXCLUDES = (
     "storage/extracts", "storage/extracts/*",
     "*/storage/extracts", "*/storage/extracts/*",
     "backups", "backups/*", "*/backups", "*/backups/*",
+    # Audit27 platform L1: next secret files (cloud/SSO and
+    # kube/helm/op stores, password-manager exports, browser
+    # session/leveldb stores, remote-access configs, VPN/
+    # network credentials, DB/service configs, HF/Kaggle/
+    # Jupyter tokens, package-manager rc files, shell rc
+    # files, ssh/gpg public-side stores, and plain-text
+    # secret/PII names). Basenames/extensions/shapes at any
+    # depth; path-shaped stores below; editor copies caught
+    # by the classifier parity check in _is_excluded. Weak
+    # neighbours stay: notes.txt, credentials.txt,
+    # .gitconfig, .vscode/settings.json, Bookmarks/
+    # Preferences, *.crt public certs, jwks.json, photo
+    # images. Bare gradle.properties/NuGet.Config now
+    # exclude too (Audit27 supersedes the Audit26 weak-
+    # neighbour call: both carry cleartext credentials).
+    "kubeconfig.yaml", "*/kubeconfig.yaml",
+    "kubeconfig.json", "*/kubeconfig.json",
+    "terraform.rc", "*/terraform.rc",
+    ".consul-token", "*/.consul-token",
+    ".nomad-token", "*/.nomad-token",
+    ".boundary-token", "*/.boundary-token",
+    "1password.sqlite", "*/1password.sqlite",
+    "op.sqlite", "*/op.sqlite",
+    "keepass.kdb", "*/keepass.kdb",
+    "keepass.xml", "*/keepass.xml",
+    "bitwarden.json", "*/bitwarden.json",
+    "bitwarden.csv", "*/bitwarden.csv",
+    "lastpass.csv", "*/lastpass.csv",
+    "dashlane.csv", "*/dashlane.csv",
+    "nordpass.csv", "*/nordpass.csv",
+    "protonpass.json", "*/protonpass.json",
+    "sessionstore.jsonlz4", "*/sessionstore.jsonlz4",
+    "places.sqlite", "*/places.sqlite",
+    "formhistory.sqlite", "*/formhistory.sqlite",
+    "current session", "*/current session",
+    "last session", "*/last session",
+    "sitemanager.xml", "*/sitemanager.xml",
+    "recentservers.xml", "*/recentservers.xml",
+    "confcons.xml", "*/confcons.xml",
+    "datasources.xml", "*/datasources.xml",
+    "putty.reg", "*/putty.reg",
+    "passwd", "*/passwd",
+    "ngrok.yml", "*/ngrok.yml",
+    "cloudflared-credentials.json",
+    "*/cloudflared-credentials.json",
+    "tailscaled.state", "*/tailscaled.state",
+    "wireguard-client.conf", "*/wireguard-client.conf",
+    "openvpn-client.conf", "*/openvpn-client.conf",
+    "wpa_supplicant.conf", "*/wpa_supplicant.conf",
+    "hostapd.conf", "*/hostapd.conf",
+    ".mylogin.cnf", "*/.mylogin.cnf",
+    "redis.conf", "*/redis.conf",
+    "my.cnf", "*/my.cnf",
+    "mysqld.cnf", "*/mysqld.cnf",
+    "postgresql.conf", "*/postgresql.conf",
+    "pg_hba.conf", "*/pg_hba.conf",
+    ".pg_service.conf", "*/.pg_service.conf",
+    "pg_service.conf", "*/pg_service.conf",
+    ".odbc.ini", "*/.odbc.ini",
+    "odbc.ini", "*/odbc.ini",
+    ".freetds.conf", "*/.freetds.conf",
+    "mongosh.conf", "*/mongosh.conf",
+    "airflow.cfg", "*/airflow.cfg",
+    "kaggle.json", "*/kaggle.json",
+    "jupyter_server_config.py",
+    "*/jupyter_server_config.py",
+    "jupyter_notebook_config.json",
+    "*/jupyter_notebook_config.json",
+    "jupyter_server_config.json",
+    "*/jupyter_server_config.json",
+    "ipython_config.py", "*/ipython_config.py",
+    ".bunfig.toml", "*/.bunfig.toml",
+    "bunfig.toml", "*/bunfig.toml",
+    ".pnpmrc", "*/.pnpmrc",
+    "gradle.properties", "*/gradle.properties",
+    ".credentials", "*/.credentials",
+    "credentials.properties", "*/credentials.properties",
+    "nuget.config", "*/nuget.config",
+    "pip.ini", "*/pip.ini",
+    "mambarc", "*/mambarc",
+    ".bashrc", "*/.bashrc", ".zshrc", "*/.zshrc",
+    ".profile", "*/.profile",
+    ".bash_profile", "*/.bash_profile",
+    ".zprofile", "*/.zprofile",
+    "config.fish", "*/config.fish",
+    "config.nu", "*/config.nu",
+    "microsoft.powershell_profile.ps1",
+    "*/microsoft.powershell_profile.ps1",
+    "authorized_keys", "*/authorized_keys",
+    "known_hosts", "*/known_hosts",
+    "known_hosts2", "*/known_hosts2",
+    "pubring.kbx", "*/pubring.kbx",
+    "trustdb.gpg", "*/trustdb.gpg",
+    "random_seed", "*/random_seed",
+    "sshcontrol", "*/sshcontrol",
+    "seed-phrase", "*/seed-phrase",
+    "mnemonic", "*/mnemonic",
+    "env.local", "*/env.local",
+    "bluetooth-info", "*/bluetooth-info",
+    "slack-settings", "*/slack-settings",
+    "rustdesk.toml", "*/rustdesk.toml",
+    "rustdesk2.toml", "*/rustdesk2.toml",
+    "azureprofile.json", "*/azureprofile.json",
+    "signature.png", "*/signature.png",
+    "fingerprint.png", "*/fingerprint.png",
+    "*.nmconnection", "*.remmina", "*.jwk", "*.psk",
+    "*.pkcs8", "*.rdp", "*.vscdb", "*.kdb",
+    # Plain-text secret/PII basename shapes (fnmatch "*"
+    # crosses "/", so these cover every depth).
+    "*password*.txt", "*passwd*.txt", "*secret*.txt",
+    "*token*.txt", "*session*.txt", "*cookie*.txt",
+    "cookies.json", "*/cookies.json",
+    "pass.txt", "*/pass.txt", "pwd.txt", "*/pwd.txt",
+    "login.txt", "*/login.txt",
+    "logins.txt", "*/logins.txt",
+    "account.txt", "*/account.txt",
+    "accounts.txt", "*/accounts.txt",
+    "api-key.txt", "*/api-key.txt",
+    "api_key.txt", "*/api_key.txt",
+    "apikey.txt", "*/apikey.txt",
+    "otp.txt", "*/otp.txt",
+    "otp-codes.txt", "*/otp-codes.txt",
+    "backup-codes.txt", "*/backup-codes.txt",
+    "recovery.txt", "*/recovery.txt",
+    "recovery-key.txt", "*/recovery-key.txt",
+    "master-key.txt", "*/master-key.txt",
+    "master_password.txt", "*/master_password.txt",
+    "wallet.txt", "*/wallet.txt",
+    "wallet-seed.txt", "*/wallet-seed.txt",
+    "secret-key.txt", "*/secret-key.txt",
+    "secret_key.txt", "*/secret_key.txt",
+    "signing-key.txt", "*/signing-key.txt",
+    "encryption-key.txt", "*/encryption-key.txt",
+    "database-url.txt", "*/database-url.txt",
+    "db-url.txt", "*/db-url.txt",
+    "connection-string.txt", "*/connection-string.txt",
+    "dsn.txt", "*/dsn.txt", "smtp.txt", "*/smtp.txt",
+    "aadhaar.txt", "*/aadhaar.txt",
+    "pan.txt", "*/pan.txt",
+    "passport.txt", "*/passport.txt",
+    "voter-id.txt", "*/voter-id.txt",
+    "ration-card.txt", "*/ration-card.txt",
+    "bank-account.txt", "*/bank-account.txt",
+    "account-number.txt", "*/account-number.txt",
+    "salary.txt", "*/salary.txt",
+    "payslip.pdf", "*/payslip.pdf",
+    "bank-statement.pdf", "*/bank-statement.pdf",
+    "statement.pdf", "*/statement.pdf",
+    "itr.pdf", "*/itr.pdf",
+    "form16.pdf", "*/form16.pdf",
+    "id-card.pdf", "*/id-card.pdf",
+    "aadhaar-card.pdf", "*/aadhaar-card.pdf",
+    "pan-card.pdf", "*/pan-card.pdf",
+    "passport.pdf", "*/passport.pdf",
+    "driving-licence.pdf", "*/driving-licence.pdf",
+    "driving-license.pdf", "*/driving-license.pdf",
+    "voter-card.pdf", "*/voter-card.pdf",
+    "ration-card.pdf", "*/ration-card.pdf",
+    # Path-shaped stores (parent dir is part of the shape;
+    # the classifier below is the parity source and also
+    # covers case-folded twins like .config/Bitwarden/).
+    ".aws/sso/cache", ".aws/sso/cache/*",
+    "*/.aws/sso/cache", "*/.aws/sso/cache/*",
+    ".config/kube/config", "*/.config/kube/config",
+    "kube/config", "*/kube/config",
+    ".helm/registry.json", "*/.helm/registry.json",
+    "helm/registry.json", "*/helm/registry.json",
+    "helm/repositories.yaml", "*/helm/repositories.yaml",
+    ".config/op/config", "*/.config/op/config",
+    "op/config", "*/op/config",
+    "bitwarden/data.json", "*/bitwarden/data.json",
+    "leveldb", "leveldb/*", "*/leveldb", "*/leveldb/*",
+    "sessions", "sessions/*", "*/sessions", "*/sessions/*",
+    "tdata", "tdata/*", "*/tdata", "*/tdata/*",
+    "signal/sql/db.sqlite", "*/signal/sql/db.sqlite",
+    "signal/ephemeral.json", "*/signal/ephemeral.json",
+    "filezilla", "filezilla/*",
+    "*/filezilla", "*/filezilla/*",
+    "putty/sessions", "putty/sessions/*",
+    "*/putty/sessions", "*/putty/sessions/*",
+    "anydesk/service.conf", "*/anydesk/service.conf",
+    "rustdesk", "rustdesk/*", "*/rustdesk", "*/rustdesk/*",
+    "cloudflared/config.yml", "*/cloudflared/config.yml",
+    "cloudflared/config.yaml",
+    "*/cloudflared/config.yaml",
+    "openvpn/client.conf", "*/openvpn/client.conf",
+    "bluetooth/keys", "*/bluetooth/keys",
+    "huggingface/token", "*/huggingface/token",
+    "huggingface/stored_tokens",
+    "*/huggingface/stored_tokens",
+    "vault/token", "*/vault/token",
+    "vault/config.hcl", "*/vault/config.hcl",
+    "streamlit/config.toml", "*/streamlit/config.toml",
+    "gradio/config.json", "*/gradio/config.json",
+    "pnpm/rc", "*/pnpm/rc",
+    "cargo/config.toml", "*/cargo/config.toml",
+    "mill/mill.properties", "*/mill/mill.properties",
+    "micromamba/config.yaml",
+    "*/micromamba/config.yaml",
+    "prefect/profiles.toml", "*/prefect/profiles.toml",
+    "dagster/dagster.yaml", "*/dagster/dagster.yaml",
+    "mlflow/config", "*/mlflow/config",
+    "wandb/settings", "*/wandb/settings",
+    "hub/config", "*/hub/config",
+    ".config/hub", "*/.config/hub",
+    "direnv/allow", "direnv/allow/*",
+    "*/direnv/allow", "*/direnv/allow/*",
+    ".azure/clouds.config", "*/.azure/clouds.config",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -526,7 +734,11 @@ def _editor_cores(name: str) -> list:
                 stripped = core[:-len(suffix)]
                 break
         if stripped is None:
-            match = re.search(r"\.(?:tmp[0-9]+|sw[a-p])\Z", core)
+            # Audit27 platform L1: numbered editor backups
+            # (.npmrc.bak2) classify by their core too.
+            match = re.search(
+                r"\.(?:tmp[0-9]+|sw[a-p]|bak[0-9]+|old[0-9]+)\Z",
+                core)
             if match and match.start() > 0:
                 stripped = core[:match.start()]
         if not stripped:
@@ -676,7 +888,71 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "datasources.local.xml", "state.vscdb",
             "kdewallet.kwl", "local state", "cert9.db",
             "login.keychain", "wallet.json",
-            "keyfile.json") \
+            "keyfile.json",
+            # Audit27 platform L1 basenames (path-shaped
+            # stores below; weak neighbours stay).
+            "kubeconfig.yaml", "kubeconfig.json",
+            "terraform.rc", ".consul-token",
+            ".nomad-token", ".boundary-token",
+            "1password.sqlite", "op.sqlite",
+            "keepass.kdb", "keepass.xml",
+            "bitwarden.json", "bitwarden.csv",
+            "lastpass.csv", "dashlane.csv",
+            "nordpass.csv", "protonpass.json",
+            "sessionstore.jsonlz4", "places.sqlite",
+            "formhistory.sqlite", "current session",
+            "last session", "sitemanager.xml",
+            "recentservers.xml", "filezilla.xml",
+            "confcons.xml", "datasources.xml",
+            "putty.reg", "passwd", "ngrok.yml",
+            "cloudflared-credentials.json",
+            "tailscaled.state", "wireguard-client.conf",
+            "openvpn-client.conf", "wpa_supplicant.conf",
+            "hostapd.conf", ".mylogin.cnf", "redis.conf",
+            "my.cnf", "mysqld.cnf", "postgresql.conf",
+            "pg_hba.conf", ".pg_service.conf",
+            "pg_service.conf", ".odbc.ini", "odbc.ini",
+            ".freetds.conf", "mongosh.conf",
+            "airflow.cfg", "kaggle.json",
+            "jupyter_server_config.py",
+            "jupyter_notebook_config.json",
+            "jupyter_server_config.json",
+            "ipython_config.py", ".bunfig.toml",
+            "bunfig.toml", ".pnpmrc",
+            "gradle.properties", ".credentials",
+            "credentials.properties", "nuget.config",
+            "pip.ini", "mambarc", ".bashrc", ".zshrc",
+            ".profile", ".bash_profile", ".zprofile",
+            "config.fish", "config.nu",
+            "microsoft.powershell_profile.ps1",
+            "authorized_keys", "known_hosts",
+            "known_hosts2", "pubring.kbx", "trustdb.gpg",
+            "random_seed", "sshcontrol", "seed-phrase",
+            "mnemonic", "env.local", "bluetooth-info",
+            "slack-settings", "rustdesk.toml",
+            "rustdesk2.toml", "azureprofile.json",
+            "signature.png", "fingerprint.png",
+            "cookies.json", "pass.txt", "pwd.txt",
+            "login.txt", "logins.txt", "account.txt",
+            "accounts.txt", "api-key.txt", "api_key.txt",
+            "apikey.txt", "otp.txt", "otp-codes.txt",
+            "backup-codes.txt", "recovery.txt",
+            "recovery-key.txt", "master-key.txt",
+            "master_password.txt", "wallet.txt",
+            "wallet-seed.txt", "secret-key.txt",
+            "secret_key.txt", "signing-key.txt",
+            "encryption-key.txt", "database-url.txt",
+            "db-url.txt", "connection-string.txt",
+            "dsn.txt", "smtp.txt", "aadhaar.txt",
+            "pan.txt", "passport.txt", "voter-id.txt",
+            "ration-card.txt", "bank-account.txt",
+            "account-number.txt", "salary.txt",
+            "payslip.pdf", "bank-statement.pdf",
+            "statement.pdf", "itr.pdf", "form16.pdf",
+            "id-card.pdf", "aadhaar-card.pdf",
+            "pan-card.pdf", "passport.pdf",
+            "driving-licence.pdf", "driving-license.pdf",
+            "voter-card.pdf", "ration-card.pdf") \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -709,7 +985,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or core.startswith("krb5cc_") \
             or re.fullmatch(r"utc--.*--[0-9a-f]+", core) \
             or (core.startswith("bitwarden_export")
-                and core.endswith(".json"))
+                and core.endswith(".json")) \
+            or core.endswith((".nmconnection", ".remmina",
+                              ".jwk", ".psk", ".pkcs8",
+                              ".rdp", ".vscdb", ".kdb")) \
+            or (core.endswith(".txt") and any(
+                stem in core for stem in (
+                    "password", "passwd", "secret",
+                    "token", "session", "cookie")))
 
     if any(_core_secret(core) for core in cores):
         return True
@@ -718,7 +1001,13 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     if any(core in (".ssh", ".gnupg", "backups", "wireguard",
                     # Audit25 L1: password-store / electrum
                     # trees are secret material whole.
-                    ".password-store", ".electrum")
+                    ".password-store", ".electrum",
+                    # Audit27 platform L1: browser/app
+                    # session + leveldb stores, Telegram
+                    # tdata, FileZilla and RustDesk trees
+                    # are credential material whole.
+                    "leveldb", "sessions", "tdata",
+                    "filezilla", "rustdesk")
            for pc in part_cores for core in pc):
         return True
     # Path-shaped token stores: the parent dir is part of
@@ -787,6 +1076,85 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     if any(".subversion" in part_cores[i]
            and "auth" in part_cores[i + 1]
            for i in range(len(parts) - 1)):
+        return True
+    # Audit27 platform L1 path-shaped stores: parent dir
+    # is part of the shape (folded, so the capitalised
+    # Bitwarden/1Password/Signal twins classify too).
+    if _under({"kube", ".kube"}, {"config"}):
+        return True
+    if _under({"helm", ".helm"},
+              {"registry.json", "repositories.yaml",
+               "repositories.yml"}):
+        return True
+    if _under({"op", ".op"}, {"config"}):
+        return True
+    if _under({"bitwarden"}, {"data.json"}):
+        return True
+    if _under({"signal"}, {"ephemeral.json"}):
+        return True
+    if _under({"anydesk", ".anydesk"}, {"service.conf"}):
+        return True
+    if _under({"cloudflared", ".cloudflared"},
+              {"config.yml", "config.yaml"}):
+        return True
+    if _under({"openvpn"}, {"client.conf"}):
+        return True
+    if _under({"bluetooth"}, {"keys"}):
+        return True
+    if _under({"huggingface", ".huggingface"},
+              {"token", "stored_tokens"}):
+        return True
+    if _under({"vault", ".vault"},
+              {"token", "config.hcl"}):
+        return True
+    if _under({"streamlit", ".streamlit"}, {"config.toml"}):
+        return True
+    if _under({"gradio"}, {"config.json"}):
+        return True
+    if _under({"pnpm"}, {"rc"}):
+        return True
+    if _under({"cargo", ".cargo"}, {"config.toml"}):
+        return True
+    if _under({"mill", ".mill"}, {"mill.properties"}):
+        return True
+    if _under({"micromamba", ".micromamba"}, {"config.yaml"}):
+        return True
+    if _under({"prefect", ".prefect"},
+              {"profiles.toml"}):
+        return True
+    if _under({"dagster", ".dagster"},
+              {"dagster.yaml", "dagster.yml"}):
+        return True
+    if _under({"mlflow", ".mlflow"}, {"config"}):
+        return True
+    if _under({"wandb"}, {"settings"}):
+        return True
+    if _under({"hub"}, {"config"}):
+        return True
+    if _under({".azure"}, {"clouds.config"}):
+        return True
+    if any(c == "config" for c in cores) and any(
+            ".config" in pc for pc in part_cores[:-1]) \
+            and any("hub" in pc for pc in part_cores[:-1]):
+        return True
+    if any(c == "hub" for c in cores) and any(
+            ".config" in pc for pc in part_cores[:-1]):
+        return True
+    if any(c == "db.sqlite" for c in cores) and any(
+            "signal" in pc for pc in part_cores[:-1]):
+        return True
+    # AWS SSO cache + direnv allow trees: any file under
+    # the named parent chain is a live token/approval.
+    if any("sso" in part_cores[i]
+           and "cache" in part_cores[i + 1]
+           for i in range(len(parts) - 1)):
+        return True
+    if any(("direnv" in part_cores[i]
+                or ".direnv" in part_cores[i])
+           and "allow" in part_cores[i + 1]
+           for i in range(len(parts) - 1)):
+        return True
+    if any("1password" in pc for pc in part_cores[:-1]):
         return True
     return any(
         "storage" in part_cores[i]

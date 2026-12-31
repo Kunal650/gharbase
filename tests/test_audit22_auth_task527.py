@@ -290,7 +290,7 @@ class TestM2BackupConsistency(AppBase):
         thread.start()
         self.assertTrue(entered.wait(10))
         status, _, payload = self.admin.req(
-            "DELETE", f"/api/v1/files/{fid}", {})
+            "DELETE", f"/api/v1/files/{fid}")
         self.assertEqual(status, 200, payload)
         release.set()
         thread.join(30)
@@ -324,7 +324,7 @@ class TestM2BackupConsistency(AppBase):
         thread.start()
         self.assertTrue(entered.wait(10))
         status, _, payload = self.admin.req(
-            "DELETE", f"/api/v1/files/{fid}", {})
+            "DELETE", f"/api/v1/files/{fid}")
         self.assertEqual(status, 200, payload)
         release.set()
         thread.join(30)

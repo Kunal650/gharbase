@@ -341,13 +341,19 @@ class GharBaseClient
             // suffixes refuse too, like webhooks.
             $lastLabel = strtolower(
                 $labels[count($labels) - 1]);
+            // Audit27 platform L2: next alternative
+            // roots, binary/octal/scientific/plus final
+            // labels, and non-canonical IPv4 spellings
+            // (leading-zero octets).
+            $isIpv4 = $isIpv4 && !array_filter($labels,
+                fn ($o) => strlen($o) > 1 && $o[0] === '0');
             if (!$isIpv4
-                && (ctype_digit($lastLabel)
-                    || preg_match('/^0x[0-9a-f]+$/',
+                && (preg_match('/^(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)$/i',
                         $lastLabel) === 1
                     || in_array($lastLabel,
                         ['gnu', 'zkey', 'bazar', 'coin',
-                         'emc', 'lib', 'ncp', 'root'],
+                         'emc', 'lib', 'ncp', 'root',
+                         'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet'],
                         true))) {
                 throw $bad();
             }

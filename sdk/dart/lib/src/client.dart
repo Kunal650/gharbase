@@ -134,11 +134,14 @@ String _validateBaseUrl(String raw) {
     // (example.0x7f) and alternative-root suffixes
     // refuse too, like webhooks.
     final lastLabel = labels.last.toLowerCase();
+    // Audit27 platform L2: next alternative roots and
+    // binary/octal/scientific/plus final labels.
     if (InternetAddress.tryParse(dns) == null &&
-        (RegExp(r'^[0-9]+$').hasMatch(lastLabel) ||
-            RegExp(r'^0x[0-9a-f]+$').hasMatch(lastLabel) ||
+        (RegExp(r'^(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)$', caseSensitive: false)
+                .hasMatch(lastLabel) ||
             const {'gnu', 'zkey', 'bazar', 'coin', 'emc',
-              'lib', 'ncp', 'root'}.contains(lastLabel))) {
+              'lib', 'ncp', 'root', 'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet'}
+                .contains(lastLabel))) {
       throw bad();
     }
     if (dns.length > 253 ||

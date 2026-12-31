@@ -184,10 +184,50 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 					}
 				}
 			}
+			// Audit27 platform L2: binary/octal/
+			// scientific/plus final labels beside
+			// hex/decimal, and next alternative roots.
+			if !numeric && !hexNumeric {
+				rest := last
+				for _, prefix := range []string{
+					"0b", "0o", "00x", "+"} {
+					if strings.HasPrefix(rest, prefix) {
+						rest = rest[len(prefix):]
+						hexNumeric = rest != "" ||
+							prefix != "+"
+						for _, r := range rest {
+							if !(r >= '0' && r <= '9' ||
+								r >= 'a' && r <= 'f') {
+								hexNumeric = false
+							}
+						}
+					}
+				}
+				if strings.Contains(last, "e") {
+					parts := strings.SplitN(last, "e", 2)
+					digits := func(v string) bool {
+						v = strings.TrimPrefix(
+							strings.TrimPrefix(v, "+"), "-")
+						if v == "" {
+							return false
+						}
+						for _, r := range v {
+							if r < '0' || r > '9' {
+								return false
+							}
+						}
+						return true
+					}
+					if digits(parts[0]) &&
+						(parts[1] == "" || digits(parts[1])) {
+						hexNumeric = true
+					}
+				}
+			}
 			altRoot := false
 			for _, suffix := range []string{
 				"gnu", "zkey", "bazar", "coin",
-				"emc", "lib", "ncp", "root"} {
+				"emc", "lib", "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet"} {
 				if last == suffix {
 					altRoot = true
 				}

@@ -215,15 +215,52 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      # Audit26 platform L3: next alternative
                      # roots (Namecoin/GNUnet-style).
                      ".gnu", ".zkey", ".bazar", ".coin",
-                     ".emc", ".lib", ".ncp", ".root")
+                     ".emc", ".lib", ".ncp", ".root",
+                     # Audit27 platform L2: next alternative
+                     # roots (OpenNIC/blockchain/overlay) and
+                     # cluster-service naming suffixes, plus
+                     # router/loopback-resolver host suffixes
+                     # (exact hosts in _BLOCKED_HOSTS below).
+                     ".tor", ".freenet", ".ipfs", ".p2p", ".web3", ".nft",
+                     ".x", ".dao", ".blockchain", ".bitcoin", ".sol", ".hns",
+                     ".kred", ".luxe", ".bbs", ".chan", ".cyb", ".epic",
+                     ".fur", ".geek", ".gopher", ".indy", ".libre", ".micro",
+                     ".neo", ".null", ".o", ".oss", ".oz", ".parody",
+                     ".pirate", ".ti", ".uu", ".ku", ".te", ".velo",
+                     ".dns", ".glue", ".onion-service", ".hidden-service", ".i2p-service", ".garlic",
+                     ".meshnet", ".yggdrasil", ".cjdns", ".hyperboria", ".dn42", ".chaosnet",
+                     ".uucp", ".bitnet", ".svc", ".k8s", ".kubernetes", ".mesos",
+                     ".nomad", ".vault", ".etcd", ".zookeeper",
+                     ".lvh.me", ".localtest.me", ".vcap.me",
+                     ".fritz.box", ".speedport.ip",
+                     ".mshome.net")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
                   "dyn", "free",
                   # Audit26 platform L3 alternative roots.
                   "gnu", "zkey", "bazar", "coin", "emc",
-                  "lib", "ncp", "root")
-_NUMERIC_LABEL_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)\Z", re.IGNORECASE)
+                  "lib", "ncp", "root",
+                  # Audit27 platform L2 (see suffixes above).
+                  "tor", "freenet", "ipfs", "p2p", "web3", "nft",
+                  "x", "dao", "blockchain", "bitcoin", "sol", "hns",
+                  "kred", "luxe", "bbs", "chan", "cyb", "epic",
+                  "fur", "geek", "gopher", "indy", "libre", "micro",
+                  "neo", "null", "o", "oss", "oz", "parody",
+                  "pirate", "ti", "uu", "ku", "te", "velo",
+                  "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic",
+                  "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet",
+                  "uucp", "bitnet", "svc", "k8s", "kubernetes", "mesos",
+                  "nomad", "vault", "etcd", "zookeeper",
+                  "lvh.me", "localtest.me", "vcap.me",
+                  "fritz.box", "speedport.ip", "mshome.net")
+# Audit27 platform L2: binary/octal/scientific/plus numeric
+# label spellings beside hex/decimal (x.0b111, x.0o177,
+# x.1e3, x.+123, x.0x, x.00x7f) -- resolvers may
+# reinterpret them as IP spellings, never a DNS TLD.
+_NUMERIC_LABEL_RE = re.compile(
+    r"^(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+"
+    r"|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\Z", re.IGNORECASE)
 # Audit4 L1: IDNA maps these ideographic/fullwidth dots to ".", so a
 # host like "foo.localhost\u3002" used to slip past the trailing-dot
 # and blocked-suffix checks. Reject them outright in a host.
@@ -651,6 +688,30 @@ def validate_webhook_url(url) -> ParsedUrl:
                     code="webhook_invalid_url")
             ascii_labels.append(ascii_label)
         host = ".".join(ascii_labels)
+        # Audit27 platform L2: wildcard-resolver names that
+        # embed an IP (127.0.0.1.nip.io, 127-0-0-1.sslip.io)
+        # resolve to that IP; a non-public embedded address
+        # refuses at config time, not only at delivery.
+        for _resolver_suffix in (".nip.io", ".sslip.io"):
+            if host.endswith(_resolver_suffix):
+                _embedded = host[:-len(_resolver_suffix)]
+                _parts = _embedded.rsplit(".", 4)[-4:] \
+                    if _embedded.count(".") >= 3 else \
+                    [_embedded.rsplit(".", 1)[-1]]
+                _candidate = ".".join(_parts) \
+                    if len(_parts) == 4 else \
+                    _parts[0].replace("-", ".")
+                try:
+                    _embedded_ip = ipaddress.ip_address(
+                        _candidate)
+                except ValueError:
+                    _embedded_ip = None
+                if _embedded_ip is not None and not \
+                        is_public_ip(str(_embedded_ip)):
+                    raise WebhookError(
+                        "Webhook kisi private/local naam par "
+                        "nahi jayega.",
+                        code="webhook_blocked_address")
         # Audit4 L1 defence in depth: re-check on the IDNA-encoded
         # host, not only the raw spelling.
         if len(host) > 253 or host == "localhost" \

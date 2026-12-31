@@ -370,6 +370,11 @@ class GharBaseClientTest < Minitest::Test
      # Audit26 L3: hex TLD + alternative roots.
      "https://example.0x7f", "https://x.gnu",
      "https://x.root",
+     # Audit27 L2: next alt roots + numeric final labels.
+     "https://x.tor", "https://x.ipfs", "https://x.dao",
+     "https://x.0b111", "https://x.0o177", "https://x.1e3",
+     "https://x.+123", "https://x.0x", "https://x.00x7f",
+     "https://0177.0.0.1",
      "https://example.com\\evil.example"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)

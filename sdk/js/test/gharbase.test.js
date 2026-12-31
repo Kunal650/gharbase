@@ -1041,6 +1041,14 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     // Audit26 L3: hex TLD + alternative roots.
     "https://example.0x7f", "https://x.gnu",
     "https://x.root",
+    // Audit27 L2: next alt roots, numeric final labels,
+    // non-canonical IP spellings (raw-host judged).
+    "https://x.tor", "https://x.ipfs", "https://x.dao",
+    "https://x.0b111", "https://x.0o177", "https://x.1e3",
+    "https://x.+123", "https://x.0x", "https://x.00x7f",
+    "https://0x7f.0.0.1", "http://0177.0.0.1",
+    "http://2130706433", "http://127.1",
+    "https://0x7f000001", "https://0b1111111",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

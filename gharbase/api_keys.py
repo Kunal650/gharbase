@@ -142,7 +142,12 @@ _ACTIONS = ("read", "write", "admin")
 _ACTION_RANK = {"read": 1, "write": 2, "admin": 3}
 # Fuzz round 9 (Task 368): unbounded table reach stored a
 # 100k-char scope; real table names cap at 63 chars.
-_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+# Audit27 auth L5: table names are lowercase-only
+# (table_api ^[a-z][a-z0-9_]{0,62}$), so a scope reach must be
+# that exact shape after lowercasing -- read:DUKAAN canonicalises
+# to the live read:dukaan, read:_dukaan refuses typed instead of
+# minting a silently dead key.
+_TABLE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _LOOKUP_RE = re.compile(r"^[0-9a-f]{16}$")
 
 # Dummy hash compared against for unknown/malformed keys (timing shape).
@@ -316,7 +321,8 @@ def normalize_scopes(scopes: Iterable[str]) -> tuple:
     Accepted: ``read`` / ``write`` / ``admin`` (global, stored as
     ``read:*`` etc.), ``read:*`` / ``write:*`` / ``admin:*``, and
     ``read:<table>`` / ``write:<table>`` / ``admin:<table>`` where
-    ``<table>`` matches ``^[A-Za-z_][A-Za-z0-9_]*$``.
+    ``<table>`` lowercases to ``^[a-z][a-z0-9_]{0,62}$`` (the real
+    table-name shape; Audit27 auth L5).
     Returns a sorted, de-duplicated tuple of canonical ``action:reach``.
     """
     if isinstance(scopes, (str, bytes, dict)) or scopes is None:
@@ -350,7 +356,7 @@ def normalize_scopes(scopes: Iterable[str]) -> tuple:
             raise ValidationError("empty scope")
         if ":" in s:
             action, _, reach = s.partition(":")
-            action, reach = action.strip().lower(), reach.strip()
+            action, reach = action.strip().lower(), reach.strip().lower()
         else:
             action, reach = s.lower(), "*"
         if action not in _ACTION_RANK:

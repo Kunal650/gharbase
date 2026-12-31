@@ -536,18 +536,35 @@ function parseBaseUrl(baseUrl) {
     // agrees. A valid IPv4 literal stays legal.
     const isIpv4 = dnsLabels.length === 4 && dnsLabels.every(
       (label) => /^\d{1,3}$/.test(label) && Number(label) <= 255);
+    // Audit27 platform L2: WHATWG URL canonicalises
+    // non-canonical IP spellings (0x7f.0.0.1, 0177.0.0.1,
+    // 2130706433, 127.1, 0x7f000001) onto 127.0.0.1 --
+    // judge the RAW labels and refuse any all-numeric
+    // spelling that is not canonical dotted decimal,
+    // like the Python SDK/webhooks.
+    const numericLabel =
+      /^(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)$/i;
+    const rawCanonicalIpv4 = rawLabels.length === 4
+      && rawLabels.every((label) =>
+        /^\d{1,3}$/.test(label) && Number(label) <= 255
+        && (label.length === 1 || !label.startsWith("0")));
+    if (!rawCanonicalIpv4 && rawLabels.every(
+        (label) => numericLabel.test(label))) {
+      throw bad("host sahi nahi hai");
+    }
     // Audit26 platform L3: hex-numeric final label
     // (example.0x7f) and alternative-root suffixes
     // (.gnu/.zkey/.bazar/.coin/.emc/.lib/.ncp/.root)
     // refuse too, like webhooks. (.local LAN names stay
     // legal for a self-hosted server; only the
     // alternative roots are refused here.)
+    // Audit27 platform L2: next alternative roots and
+    // binary/octal/scientific/plus final labels.
     const lastLabel = dnsLabels[dnsLabels.length - 1]
       .toLowerCase();
-    if (!isIpv4 && (/^\d+$/.test(lastLabel)
-        || /^0x[0-9a-f]+$/.test(lastLabel)
+    if (!isIpv4 && (numericLabel.test(lastLabel)
         || ["gnu", "zkey", "bazar", "coin", "emc", "lib",
-            "ncp", "root"].includes(lastLabel))) {
+            "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet"].includes(lastLabel))) {
       throw bad("host sahi nahi hai");
     }
   }

@@ -1271,6 +1271,13 @@ _PATTERN_PREFILTERS[35] = _PATTERN_PREFILTERS[35] + tuple(
                 "salt", "hash", "ifsc", "pan", "voter", "maiden",
                 "webhook", "addr", "user")
     if t not in _PATTERN_PREFILTERS[35])
+# Merge v94: Task 591 replaced the "_" / ":" triggers
+# with digit/hyphen triggers; that runs this large
+# pattern on every digit-bearing bulk text (the
+# grouped-bulk budget shape went 2.2s -> 10.8s). The
+# structural arms are 00... (own trigger), digit..._...
+# (underscore) and uuid:hex (colon), so "_" / ":" are
+# the exact necessary triggers; restored.
 _PATTERN_PREFILTERS[54] = _PATTERN_PREFILTERS[54] + ("sk_",)
 
 def _bigrams(text):
@@ -1284,12 +1291,46 @@ def _bigrams(text):
     return {a + b for a, b in zip(text, text[1:])}
 
 
+# Audit27 platform L6: second necessary-condition gates
+# for the slowest patterns, whose name triggers are
+# present in the near-miss shapes (NFKC password=, URL
+# /token/, ?oauth_verifier=, password equal to) while no
+# value shape is. credential-assignment (35) matches
+# only a value carrying a digit, a quoted 8+ token, or
+# the reversed-name arm (drowssap/terces/nekot, itself
+# digit-or-quoted gated by its [A-Za-z0-9]{8,}= shape
+# only when a digit/quote is present -- the bare
+# reversed arm is kept by its trigger words below).
+# yaml-block-scalar-secret (26) additionally requires
+# the ": |" / ": >" block marker and a digit value.
+# Gates are exact necessary conditions, differential-
+# tested; disabling prefilters (parts None, the
+# differential harness) disables the gates too.
+_PATTERN_GATES = {
+    26: re.compile(r":[ \t]*[|>]"),
+    # Merge v94: Audit27 Mediums (Task 587) widened
+    # credential-assignment to alpha passphrase values
+    # (password: correcthorsebatterystaple; backup words
+    # is alpha bravo ...), so the Task 591 digit/quoted
+    # gate is no longer exact alone; name/separator
+    # adjacency (the jobs pattern-25 gate) is the other
+    # necessary condition.
+    35: re.compile(
+        r"[0-9]|['\"][A-Za-z0-9_\-+/=]{8,}['\"]"
+        r"|drowssap|terces|nekot|(?:password|passwd|pass|pwd|secret|token|api|access|auth|client|private|cookie|session|csrf|xsrf|jwt|mnemonic|seed|recovery|backup|dsn|database|connection|magic|key|code|aws|encryption|master|license|licence|signing|otp|totp|credential|service|pin|vpa|virtual|payment|address|account|acct|aadhar|aadhaar|gst|mobile|phone|contact|whatsapp|email|mail|coordinates|lat|serial|nonce|bank|wallet|balance|security|maiden|pet|first|psk|xprv|chain|entropy|iccid|msisdn|national|cif|loan|policy|vehicle|chassis|epf|uan|esic|micr|dl|ration|sim|bluetooth|tax|value|mpin|cvv|upi|passport|voter|epic|date|birth|latitude|longitude|mac|ssn|routing|decryption|consumer|merchant|salt|answer|sid|hint|question|words|bytes|header|file|path|pem|json|number|name|school|q)[a-z0-9_\- ]{0,24}\\?['\"`]?\s*(?::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d]|\s+(?:is|was|equals|equal\s+to|set\s+to)\s+)"),
+}
+_DIGIT_RE = re.compile(r"[0-9]")
+
+
 def _pattern_may_match(index, lowered, bigrams=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
     parts = _PATTERN_PREFILTERS[index]
     if parts is None:
         return True
+    gate = _PATTERN_GATES.get(index)
+    if gate is not None and not gate.search(lowered):
+        return False
     if bigrams is None:
         return any(p in lowered for p in parts)
     return any(p in lowered for p in parts

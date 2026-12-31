@@ -101,7 +101,10 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     LEGIT_FILES = [
         "notes.txt", ".gitconfig", ".vscode/settings.json",
         "profiles.yml", "config.toml", "id.json",
-        "gradle.properties", "nuget.config", "settings.xml",
+        # Audit27 L1 supersedes: bare gradle.properties /
+        # NuGet.Config carry cleartext credentials and now
+        # exclude (see test_audit27_platform_lows_task591).
+        "settings.xml",
         "id_rsa.pub", ".aws/config", "history.txt",
         "sales.txt",
     ]

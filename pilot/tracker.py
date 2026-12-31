@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,31}$")
@@ -172,6 +172,17 @@ def add_event(path, kind: str, ok: bool) -> dict:
     if date.today().isoformat() < data["started_on"]:
         raise TrackerError(
             "Pilot abhi shuru nahi hua — event nahi likhega.")
+    # Audit27 platform L4: a positive demo/feedback event
+    # long after the pilot window (30 din + 7 din grace)
+    # cannot assemble safal later -- refuse at write time
+    # too. Hard-fail events always record, whenever dated.
+    if kind in ("restore-demo", "export-demo", "feedback") \
+            and date.today() > date.fromisoformat(
+                data["started_on"]) + timedelta(
+                    days=MAX_DAYS + 6):
+        raise TrackerError(
+            "Pilot window khatm ho chuka hai — ye event "
+            "ab safalta me nahi gina jayega.")
     data["events"].append({"date": date.today().isoformat(),
                            "kind": kind, "ok": ok})
     _save(path, data)
@@ -216,9 +227,19 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # Future/pre-start positive events do not count as
     # shown/done; hard-fail events still fail whenever
     # dated (conservative, as with future ones).
+    # Audit27 platform L4: late positive events do not
+    # count either -- restore/export/feedback dated
+    # weeks after the last pilot day read "safal". The
+    # window closes 7 din (grace) after the last recorded
+    # day; feedback within that week still counts.
+    event_deadline = today
+    if day_dates:
+        event_deadline = min(
+            today, day_dates[-1] + timedelta(days=7))
     done_events = [e for e in events
                    if started
-                   <= date.fromisoformat(e["date"]) <= today]
+                   <= date.fromisoformat(e["date"])
+                   <= event_deadline]
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window,

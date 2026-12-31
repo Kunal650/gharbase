@@ -22,6 +22,56 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 97 — Fuzzing round 42 (Task 592, 2026-12-31)
+
+### Security
+
+- Duplicate JSON keys (any nesting level) now refuse typed
+  `bad_json` instead of last-wins; duplicate query parameters
+  refuse typed 400 instead of first-wins (`filter` excepted);
+  blank query values (`?limit=`) are no longer dropped to
+  defaults. Files list/upload/download/preview and table
+  export/export.csv refuse unknown query parameters
+  (`?limt=`, `?overwrite=true`, `?limit=` on export silently
+  exported everything); file delete refuses any body/query.
+  Six new fuzz targets (registry 248 -> 254), reachable
+  surface only. Behaviour change for callers sending
+  duplicate/blank/extra parameters: now typed 400.
+
+
+## Wave 97 — Audit27 platform Lows fixed (Task 591 platform slice, 2026-12-31)
+
+### Security
+- Audit27 platform Lows L1–L6 fixed (canonical v94): backup secret-file excludes
+  extended to the next credential/PII set (cloud SSO/
+  kube/helm/op stores, password-manager exports, browser
+  session/leveldb stores, remote-access/VPN/network
+  configs, DB/service configs, HF/Kaggle/Jupyter tokens,
+  package-manager and shell rc files, ssh/gpg stores,
+  plain-text secret/PII names; bare gradle.properties/
+  NuGet.Config now exclude, weak neighbours like
+  notes.txt/credentials.txt/settings.json still ship);
+  webhook + all six SDKs refuse next alternative-root
+  suffixes and binary/octal/scientific/plus numeric
+  final labels, non-canonical IP spellings refuse
+  (JS raw-host judged), webhook also refuses embedded-
+  private-IP resolver names (nip.io/sslip.io), router/
+  loopback-resolver hosts and cluster-service suffixes;
+  markdown twins strip every Unicode format (Cf) char
+  plus the tag plane; pilot restore/export/feedback
+  events after the last pilot day + 7-day grace no
+  longer read safal (hard-fail events still fail
+  whenever dated); stored-report validation refuses
+  epoch/pre-2020 generated_at, absurd tz offsets,
+  next_run before generated_at and schedule-
+  inconsistent backup fields (producer normalises the
+  same edges, own reports round-trip); scanner/jobs
+  scrub exact necessary-condition gates cut the
+  combining/RTL/i18n/NFKC/control slow-constant shapes
+  with differential-identical verdicts/redactions.
+  Audit27 is now fully fixed canonical.
+
+
 ## Wave 96 — Webhooks overview milestone (Task 588, 2026-12-31)
 
 ### Added
@@ -45,7 +95,7 @@ Honesty notes that apply to every entry below:
   (dashboard), CSV/PDF/OOXML dense-shape linear paths (storage),
   next leak shapes closed on audit/scanner/board/jobs, IDNA NFKC
   collapse refused in JS/Python SDKs and webhooks. Audit27 Lows 12
-  remain open. Gate BLOCKED 17/24; users 0; revenue/cost ₹0/₹0.
+  fixed in Wave 97 Task 591 (canonical v94). Gate BLOCKED 17/24; users 0; revenue/cost ₹0/₹0.
 
 ## Wave 95 — Backups overview milestone (Task 584, 2026-12-30)
 
@@ -5792,3 +5842,7 @@ Nothing published, pushed, or spent.
   registry/domain/GitHub availability was and remains unverified,
   nothing registered. Wave 1 reports written before the rename
   still say NeenvCloud and are kept as-is for transparency.
+
+### Task 591 — Audit27 Lows 12/12 (branch)
+
+Auth epoch guards, API-key scope case, dense formula bulk, backup/markdown/pilot/report/SDK lows.

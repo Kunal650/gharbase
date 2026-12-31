@@ -9,14 +9,14 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-Tasks passed: 394 / 10,000 (3.94%)
+Tasks passed: 396 / 10,000 (3.96%)
 Users: 0 · Revenue: ₹0 · Cost: ₹0
-Updated: 2026-12-30 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
+Updated: 2026-12-31 (IST) · Sources: public/ledger.jsonl + public/open-books.jsonl (generated board: public/BOARD.md; the running app folds the same files at GET /api/v1/board)
 ```
 
 That number is generated, not typed: `public/BOARD.md` and the in-app
 board both fold the hash-chained `public/ledger.jsonl` (boss PASS
-entries through Task 580, Wave 94, including 24 padding-audit
+entries through Task 592, Wave 97, including 24 padding-audit
 CORRECTION de-counts that moved the count down; Task 100 is recorded
 BLOCKED, not passed) and `public/open-books.jsonl`. One
 caveat stays plain: Waves 1–5 were seeded retroactively as PASS events
@@ -276,13 +276,13 @@ hardening (M1–M3), platform fixes (M4/M14/M15), jobs/permissions
 fixed (2 partial, documented in `MERGE-NOTES.md`). The second audit
 report is in `docs/audits/AUDIT2.md` (0 Critical / 2 High /
 17 Medium / 19 Low), with the ledger/board synced to the boss count
-(394/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
+(396/10,000 after the Task 120 + Task 224 + Task 304 + Task 401 + Task 500 padding-audit de-counts, with
 Task 100 BLOCKED). Audit3 (Wave 15 Task 114) found 0 Critical /
 1 High / 12 Medium / 27 Low — Wave 16 fixes are merged in this
 tree; the closure re-audit (Task 138) proved the High fixed in
 canonical v13 (10 Medium fixed, 2 partial — restrict oracle and
 `search_hi` perf, the latter fixed in Task 140). Merge decisions are
-recorded in `MERGE-NOTES.md` (v2–v90 notes kept alongside). Audit4
+recorded in `MERGE-NOTES.md` (v2–v93 notes kept alongside). Audit4
 (0 Critical / 1 High / 17 Medium / 29 Low) High and Mediums are
 fixed in this tree (Tasks 179–182); server and SDK Lows are fixed
 (Tasks 187–188, Ruby parity Task 190) and the board/public-docs
@@ -519,7 +519,7 @@ pushed repo).
   Wave 92 Task 571 Audit26: 0 Critical / 0 High / 6 Medium /
   13 Low, Mediums fixed Task 575, Lows fixed Task 579, see `docs/audits/AUDIT26.md`; and
   Wave 95 Task 583 Audit27: 0 Critical / 0 High / 7 Medium /
-  12 Low, Mediums fixed Task 587, Lows open, see `docs/audits/AUDIT27.md`). None is
+  12 Low, Mediums fixed Task 587, Lows fixed Task 591, see `docs/audits/AUDIT27.md`). None is
   an external audit. This is
   a new codebase; treat it accordingly.
 - Name availability: deep check done (keep "GharBase — Ek laptop, pura

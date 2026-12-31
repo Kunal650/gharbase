@@ -3461,6 +3461,17 @@ _MD_INVISIBLE = dict.fromkeys(
      0x2065, *range(0xFFF0, 0xFFFD),
      *range(0x1BCA0, 0x1BCA4), *range(0x1D173, 0x1D17B),
      0x1D165, 0x13430,
+     # Audit27 platform L3: the remaining Unicode format
+     # (Cf) chars -- Arabic/Syriac/Kaithi format marks and
+     # Egyptian hieroglyph joiner/format controls. With
+     # the sets above this covers every Cf codepoint in
+     # the runtime Unicode data plus the tag plane
+     # (U+E0000-E007F below); the test sweeps category Cf
+     # whole so a Unicode-data bump cannot silently
+     # reopen the class.
+     *range(0x0600, 0x0606), 0x06DD, 0x070F,
+     0x0890, 0x0891, 0x08E2, 0x110BD, 0x110CD,
+     *range(0x13431, 0x13440),
      *range(0xE0000, 0xE0080),
      *range(0xE0100, 0xE01F0)], None)
 

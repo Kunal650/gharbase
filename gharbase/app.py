@@ -742,6 +742,20 @@ def _reject_json_constant(name):
     raise ValueError(f"invalid JSON constant: {shown}")
 
 
+def _no_duplicate_keys(pairs):
+    """Fuzz round 42 (Task 592): duplicate JSON keys were
+    last-wins ({"title": "a", "title": "b"} stored "b",
+    a duplicated "enabled"/"admin_password" judged only the
+    last spelling) -- proxies/other parsers may judge the
+    first. Refuse as bad JSON; never echo the key."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate JSON key")
+        out[key] = value
+    return out
+
+
 def _err(status, code, en, hinglish=None, hi=None, headers=None):
     return ApiError(status, code, en, hinglish, hi, headers=headers)
 
@@ -756,6 +770,14 @@ def _refuse_unknown_query(query, allowed, what):
     if set(query) - set(allowed):
         raise _err(400, "validation",
                    f"{what} me ajnabi (unknown) parameter hai.")
+    # Fuzz round 42 (Task 592): a repeated parameter was
+    # first-wins (?limit=1&limit=50, ?force=0&force=1) --
+    # two callers/proxies can disagree on which value ran.
+    # "filter" is the one legitimately repeated parameter.
+    if any(len(values) > 1 for key, values in query.items()
+           if key != "filter"):
+        raise _err(400, "validation",
+                   f"{what} me ek parameter do baar aaya hai.")
 
 
 def _refuse_unknown_keys(body, allowed, what):
@@ -3622,8 +3644,10 @@ def _make_handler(app: GharBaseApp):
             if not body:
                 return {}
             try:
-                payload = json.loads(body.decode("utf-8"),
-                                     parse_constant=_reject_json_constant)
+                payload = json.loads(
+                    body.decode("utf-8"),
+                    parse_constant=_reject_json_constant,
+                    object_pairs_hook=_no_duplicate_keys)
             except (ValueError, UnicodeDecodeError, RecursionError):
                 raise _err(400, "bad_json",
                            "Request body is not valid JSON.") from None
@@ -4343,7 +4367,10 @@ def _make_handler(app: GharBaseApp):
                     self.close_connection = True
                 split = urlsplit(self.path)
                 path = unquote(split.path)
-                query = parse_qs(split.query)
+                # Fuzz round 42: blank values (?limit=, ?force=,
+                # ?bogus=) were dropped by parse_qs and silently
+                # became defaults; keep them so validators refuse.
+                query = parse_qs(split.query, keep_blank_values=True)
                 method = self.command
                 parts = [p for p in path.split("/") if p != ""]
                 mutating = method in ("POST", "PATCH", "PUT", "DELETE")
@@ -5970,6 +5997,9 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
+                    # Fuzz round 42: ?limit=1 silently exported
+                    # everything.
+                    _refuse_unknown_query(query, set(), "Export")
                     # Audit12 L2: judge table read permission BEFORE
                     # charging csv_export -- denied key exports used
                     # to burn the owner's session export budget
@@ -6106,6 +6136,9 @@ def _make_handler(app: GharBaseApp):
                     user, actor = self._actor(mutating=False,
                                               key_action="read",
                                               key_table=name)
+                    # Fuzz round 42: ?filter=... silently exported
+                    # everything.
+                    _refuse_unknown_query(query, set(), "CSV export")
                     # Audit12 L2: csv_export is charged inside the
                     # try below, after describe + first page prove
                     # read permission -- denied exports must not
@@ -6534,8 +6567,10 @@ def _make_handler(app: GharBaseApp):
                             raise _err(400, "validation",
                                        "filter must be column:op:value")
                         try:
-                            value = json.loads(bits[2],
-                                               parse_constant=_reject_json_constant)
+                            value = json.loads(
+                                bits[2],
+                                parse_constant=_reject_json_constant,
+                                object_pairs_hook=_no_duplicate_keys)
                         except (ValueError, RecursionError):
                             value = bits[2]
                         filters.append((bits[0], bits[1], value))
@@ -6798,6 +6833,8 @@ def _make_handler(app: GharBaseApp):
         def _files_route(self, rest, method, query, started):
             if len(rest) == 1 and method == "POST":
                 user, actor = self._actor(mutating=True)
+                # Fuzz round 42: ?overwrite=true was ignored.
+                _refuse_unknown_query(query, {"filename"}, "Upload")
                 # Upload preset checked before the body is read/stored.
                 app.rate_check("upload", ip=self._client_ip(),
                                user_id=user["id"])
@@ -6850,6 +6887,9 @@ def _make_handler(app: GharBaseApp):
                 return self._ok(201, {"file": _file_dict(record)}, started)
             if len(rest) == 1 and method == "GET":
                 user, actor = self._actor(mutating=False)
+                # Fuzz round 42: ?limt=1 returned the default page.
+                _refuse_unknown_query(
+                    query, {"limit", "offset"}, "Files")
                 records = app.storage.list_files(
                     str(user["id"]),
                     limit=_int_query(query, "limit", 100),
@@ -6857,6 +6897,7 @@ def _make_handler(app: GharBaseApp):
                 return self._ok(200, {"files": [_file_dict(r)
                                                 for r in records]}, started)
             if len(rest) == 3 and rest[2] == "preview" and method == "GET":
+                _refuse_unknown_query(query, set(), "File preview")
                 # Task 94: header-only preview metadata, owner-only
                 # (same NotFound for "not yours" as download), session
                 # only like every file route. Nothing is decoded.
@@ -6877,6 +6918,8 @@ def _make_handler(app: GharBaseApp):
                     200, {"preview": preview}, started,
                     chunk_revalidate=self._chunk_revalidator(user))
             if len(rest) == 2 and method == "GET":
+                # Fuzz round 42: ?inline=1 was ignored.
+                _refuse_unknown_query(query, set(), "File download")
                 self._check_origin_rated("file.download")  # Audit2 Low 12
                 user, actor = self._actor(mutating=False)
                 info = app.storage.serving_info(str(user["id"]), rest[1])
@@ -6937,7 +6980,12 @@ def _make_handler(app: GharBaseApp):
                 return None
             if len(rest) == 2 and method == "DELETE":
                 user, actor = self._actor(mutating=True)
-                self._read_body(cfg.max_body_bytes)
+                _refuse_unknown_query(query, set(), "File delete")
+                # Fuzz round 42: a {"force": true} body was read
+                # and discarded; this route takes no body at all.
+                if self._read_body(cfg.max_body_bytes):
+                    raise _err(400, "validation",
+                               "File delete me body nahi chalta.")
                 with app._write_lock:
                     # Audit17 auth M1: revalidate inside the lock
                     # before the delete. Audit19 auth M2: the

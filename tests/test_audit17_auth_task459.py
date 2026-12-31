@@ -361,15 +361,14 @@ class Audit17M1TableRowFileTest(Audit17AuthBase):
         responder = self.login_admin(app)
         s, _, p, _ = self.evict_then_attempt(
             lambda: stolen.request(
-                "DELETE", f"/api/v1/files/{file_id}", {}),
+                "DELETE", f"/api/v1/files/{file_id}"),
             self.logout_all(responder), app, "rate_check", after=True)
         self.assertEqual(s, 401, p)
         admin = self.login_admin(app)
         s, _, p, _ = admin.request("GET", "/api/v1/files")
         self.assertEqual([f["id"] for f in p["data"]["files"]],
                          [file_id])
-        s, _, p, _ = admin.request("DELETE", f"/api/v1/files/{file_id}",
-                                   {})
+        s, _, p, _ = admin.request("DELETE", f"/api/v1/files/{file_id}")
         self.assertEqual(s, 200, p)
         s, _, p, _ = admin.request("GET", "/api/v1/files")
         self.assertEqual(p["data"]["files"], [])

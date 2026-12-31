@@ -889,6 +889,14 @@ class SdkTestCase(unittest.TestCase):
             # Audit26 L3: hex TLD + alternative roots.
             "https://example.0x7f", "https://x.gnu",
             "https://x.root",
+            # Audit27 L2: next alt roots, numeric final
+            # labels, non-canonical IP spellings.
+            "https://x.tor", "https://x.ipfs",
+            "https://x.dao", "https://x.0b111",
+            "https://x.0o177", "https://x.1e3",
+            "https://x.+123", "https://x.0x",
+            "https://x.00x7f", "https://0177.0.0.1",
+            "https://0b1111111", "https://1e3",
         ]
         for bad in bad_urls:
             with self.assertRaises(ValidationError) as ctx:

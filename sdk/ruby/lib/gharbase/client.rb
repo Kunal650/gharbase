@@ -1058,10 +1058,16 @@ module GharBase
         # (example.0x7f) and alternative-root suffixes
         # refuse too, like webhooks.
         last_label = labels.last.to_s.downcase
-        if !ipv4 && (last_label.match?(/\A\d+\z/) ||
-                     last_label.match?(/\A0x[0-9a-f]+\z/) ||
+        # Audit27 platform L2: next alternative roots,
+        # binary/octal/scientific/plus final labels, and
+        # non-canonical IPv4 spellings (leading zeros).
+        ipv4 = ipv4 && labels.none? { |label|
+          label.length > 1 && label.start_with?("0")
+        }
+        if !ipv4 && (last_label.match?(
+                       /\A(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\z/i) ||
                      %w[gnu zkey bazar coin emc lib ncp
-                        root].include?(last_label))
+                        root tor freenet ipfs p2p web3 nft x dao blockchain bitcoin sol hns kred luxe bbs chan cyb epic fur geek gopher indy libre micro neo null o oss oz parody pirate ti uu ku te velo dns glue onion-service hidden-service i2p-service garlic meshnet yggdrasil cjdns hyperboria dn42 chaosnet uucp bitnet].include?(last_label))
           raise bad.call("host sahi nahi hai")
         end
         if dns.length > 253 ||

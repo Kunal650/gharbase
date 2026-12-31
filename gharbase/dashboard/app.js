@@ -1450,7 +1450,16 @@ var state = {
    backup/report schedule-save handlers, whose completions
    render admin schedule metadata (last backup/failures,
    report history) and chain loadBackups; capture at handler
-   start, recheck after askSecret, discard stale whole. */
+   start, recheck after askSecret, discard stale whole.
+   activate). Audit27 auth L1/L2/L3: the remaining mutation
+   completions (webhook enable/disable/test/delete, API-key
+   revoke, row create/patch/delete, file delete/upload,
+   create-table, MFA disable), their askSecret step-ups
+   (re-checked before send), and the poll/timer/probe chains
+   (report-run poll, backup schedule-run timer,
+   probeStartFirstRow) capture the epoch the same way; a stale
+   completion flashes/reloads/resets nothing and a stale chain
+   stops before its next request. */
 var perUserGeneration = 0;
 function perUserEpoch() { return perUserGeneration; }
 function perUserStale(epoch) { return epoch !== perUserGeneration; }
@@ -2876,16 +2885,21 @@ function probeStartFirstRow(names) {
      probe proves nothing, so it counts as "not done" and the next
      table is tried; row contents are never rendered here. */
   var queue = names.slice(0, 20);
+  var epoch = perUserEpoch(); /* Audit27 auth L3 */
   function next(i) {
+    if (perUserStale(epoch)) return Promise.resolve(false);
     if (i >= queue.length) return Promise.resolve(false);
     return api("GET", "/api/v1/tables/" + encodeURIComponent(queue[i]) +
         "/rows?limit=1&offset=0")
       .then(function (data) {
+        if (perUserStale(epoch)) return false;
         var rows = Array.isArray(data) ? data : ((data && data.rows) || []);
         var total = data && typeof data.total === "number"
           ? data.total : rows.length;
         return total > 0 || rows.length > 0 ? true : next(i + 1);
-      }).catch(function () { return next(i + 1); });
+      }).catch(function () {
+        return perUserStale(epoch) ? false : next(i + 1);
+      });
   }
   return next(0);
 }
@@ -3285,12 +3299,16 @@ el("create-table-form").addEventListener("submit", function (event) {
     if (seen[columns[j].name]) { showError(t("duplicate_column")); return; }
     seen[columns[j].name] = true;
   }
+  var epoch = perUserEpoch(); /* Audit27 auth L1 */
   busy(el("create-table-submit"),
     api("POST", "/api/v1/tables", { name: name, columns: columns })).then(function () {
+    if (perUserStale(epoch)) return;
     flash("saved"); el("table-name").value = "";
     clear(el("column-rows")); addColumnRow();
     return loadTables();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 });
 
 /* ---------------- rows ---------------- */
@@ -3385,14 +3403,19 @@ function renderRows(rows) {
     delBtn.setAttribute("aria-label", t("delete") + " row " + cellText(row.id));
     delBtn.addEventListener("click", function () {
       if (!window.confirm(t("confirm_delete_row"))) return;
+      var epoch = perUserEpoch(); /* Audit27 auth L1 */
       busy(delBtn, api("DELETE", "/api/v1/tables/" + encodeURIComponent(table.name) +
           "/rows/" + encodeURIComponent(row.id))
         .then(function () {
+          if (perUserStale(epoch)) return;
           flash("deleted");
           if (state.lastRows.length === 1 && state.rowsPage > 1) state.rowsPage -= 1;
-          return loadRows().then(function () { el("rows-title").focus(); });
+          return loadRows().then(function () {
+            if (!perUserStale(epoch)) el("rows-title").focus();
+          });
         })
         .catch(function (e) {
+          if (perUserStale(epoch)) return;
           /* Task 156: referenced row (409) + admin -> offer the
              force path with its own warnings; members just see
              the generic refusal (no oracle detail). */
@@ -3778,11 +3801,13 @@ el("row-form").addEventListener("submit", function (event) {
     }
   }
   var path = "/api/v1/tables/" + encodeURIComponent(table.name) + "/rows";
+  var epoch = perUserEpoch(); /* Audit27 auth L1 */
   var creating = state.editingRowId === null;
   var request = creating
     ? api("POST", path, values)
     : api("PATCH", path + "/" + encodeURIComponent(state.editingRowId), values);
   busy(el("row-submit-btn"), request).then(function () {
+    if (perUserStale(epoch)) return;
     flash("saved"); resetRowForm();
     if (creating && !state.rowsSearchQuery) {
       /* New rows sort last by id: jump to the page that will hold it. */
@@ -3791,7 +3816,9 @@ el("row-form").addEventListener("submit", function (event) {
       state.rowsOffsets = [0];
     }
     return loadRows();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 });
 
 
@@ -4009,10 +4036,18 @@ function renderFiles(files) {
     delBtn.setAttribute("aria-label", t("delete") + ": " + (file.original_name || file.name || file.id || ""));
     delBtn.addEventListener("click", function () {
       if (!window.confirm(t("confirm_delete_file"))) return;
+      var epoch = perUserEpoch(); /* Audit27 auth L1 */
       api("DELETE", "/api/v1/files/" + encodeURIComponent(file.id))
-        .then(function () { flash("deleted"); return loadFiles()
-          .then(function () { el("files-title").focus(); }); })
-        .catch(function (e) { handleErr(e, true); });
+        .then(function () {
+          if (perUserStale(epoch)) return;
+          flash("deleted"); return loadFiles()
+            .then(function () {
+              if (!perUserStale(epoch)) el("files-title").focus();
+            });
+        })
+        .catch(function (e) {
+          if (!perUserStale(epoch)) handleErr(e, true);
+        });
     });
     item.appendChild(delBtn);
     list.appendChild(item);
@@ -4100,11 +4135,15 @@ el("upload-form").addEventListener("submit", function (event) {
   if (!input.files || !input.files.length) { showError(t("pick_file"));
     markInvalid(input); return; }
   var picked = input.files[0];
+  var epoch = perUserEpoch(); /* Audit27 auth L1 */
   busy(el("upload-submit"),
     api("POST", "/api/v1/files?filename=" + encodeURIComponent(picked.name),
       picked, true)).then(function () {
+    if (perUserStale(epoch)) return;
     flash("uploaded"); input.value = ""; return loadFiles();
-  }).catch(function (e) { handleErr(e, true); });
+  }).catch(function (e) {
+    if (!perUserStale(epoch)) handleErr(e, true);
+  });
 });
 
 /* ---------------- backup ---------------- */
@@ -4251,12 +4290,18 @@ el("sched-save-btn").addEventListener("click", function () {
   });
 });
 el("sched-run-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit27 auth L3 */
   busy(el("sched-run-btn"),
        api("POST", "/api/v1/backup/schedule/run", {}))
     .then(function () {
+      if (perUserStale(epoch)) return;
       flash("sched_run_queued");
-      setTimeout(function () { loadBackups(); }, 1500);
-    }).catch(function (e) { handleErr(e, true); });
+      setTimeout(function () {
+        if (!perUserStale(epoch)) loadBackups();
+      }, 1500);
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 /* Task 118 + Task 150: scheduled Hindi summary reports (admin only,
    aggregates only). Structured counts render via textContent; the
@@ -4630,6 +4675,7 @@ el("report-save-btn").addEventListener("click", function () {
   });
 });
 el("report-run-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit27 auth L3 */
   var before = state.lastReportSchedule
     && state.lastReportSchedule.history
     && state.lastReportSchedule.history.length
@@ -4637,13 +4683,16 @@ el("report-run-btn").addEventListener("click", function () {
   busy(el("report-run-btn"),
        api("POST", "/api/v1/reports/schedule/run", {}))
     .then(function () {
+      if (perUserStale(epoch)) return;
       flash("report_waiting");
       /* Poll (bounded) until the new report lands in history;
          a slow job must not leave a stale "queued" forever. */
       var tries = 0;
       (function poll() {
+        if (perUserStale(epoch)) return;
         tries += 1;
         loadReports().then(function (data) {
+          if (perUserStale(epoch)) return;
           var hist = data && data.schedule && data.schedule.history;
           var newest = hist && hist.length ? hist[0].filename : null;
           if (newest && newest !== before) {
@@ -4657,7 +4706,9 @@ el("report-run-btn").addEventListener("click", function () {
           }
         });
       })();
-    }).catch(function (e) { handleErr(e, true); });
+    }).catch(function (e) {
+      if (!perUserStale(epoch)) handleErr(e, true);
+    });
 });
 /* Audit11 L3: password headers travel base64url(UTF-8) in the -B64
    form. A plain X-Admin-Password / X-Backup-Password header is
@@ -4964,6 +5015,7 @@ function renderKeys(keys) {
       revokeBtn.setAttribute("aria-label", t("key_revoke") + ": " + (key.name || ""));
       revokeBtn.addEventListener("click", async function () {
         if (!window.confirm(t("confirm_revoke_key"))) return;
+        var epoch = perUserEpoch(); /* Audit27 auth L1/L2 */
         var payload = null;
         if (state.user &&
             String(key.owner_id) !== String(state.user.id)) {
@@ -4971,10 +5023,16 @@ function renderKeys(keys) {
           if (!pw) return;
           payload = { admin_password: pw };
         }
+        if (perUserStale(epoch)) return; /* stale: never send */
         busy(revokeBtn, api("DELETE",
             "/api/v1/api-keys/" + encodeURIComponent(key.id), payload))
-          .then(function () { flash("key_revoked_done"); return loadKeys(); })
-          .catch(function (e) { handleErr(e, true); });
+          .then(function () {
+            if (perUserStale(epoch)) return;
+            flash("key_revoked_done"); return loadKeys();
+          })
+          .catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
       });
       item.appendChild(revokeBtn);
     }
@@ -5787,15 +5845,18 @@ el("mfa-disable-form").addEventListener("submit", function (event) {
     markInvalid(firstEmpty(["mfa-disable-password", "mfa-disable-code"]));
     return; }
   if (!window.confirm(t("mfa_disable_confirm"))) return;
+  var epoch = perUserEpoch(); /* Audit27 auth L1 */
   busy(el("mfa-disable-submit"),
     api("POST", "/api/v1/auth/mfa/disable",
         { password: password, code: code }))
     .then(function () {
+      if (perUserStale(epoch)) return;
       el("mfa-disable-password").value = ""; el("mfa-disable-code").value = "";
       el("mfa-recovery-codes").value = "";
       el("mfa-recovery-reveal").hidden = true;
       flash("mfa_disabled_done"); return loadAccount();
     }).catch(function (e) {
+      if (perUserStale(epoch)) return;
       el("mfa-disable-password").value = ""; el("mfa-disable-code").value = "";
       handleErr(e, true);
     });
@@ -5964,27 +6025,36 @@ function renderWebhooks(data) {
             !window.confirm(t("webhook_confirm_disable"))) return;
         /* Audit8 M1: switching an endpoint back ON needs the
            admin password again; disabling never does. */
+        var epoch = perUserEpoch(); /* Audit27 auth L1/L2 */
         var send = function (payload) {
+          if (perUserStale(epoch)) return; /* stale: never send */
           return busy(btn, api("PATCH", base, payload))
           .then(function () {
+            if (perUserStale(epoch)) return;
             flash(hook.enabled
               ? "webhook_disabled_done" : "webhook_enabled_done");
             return loadWebhooks();
-          }).catch(function (e) { handleErr(e, true); });
+          }).catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
         };
         if (hook.enabled) { send({ enabled: false }); return; }
         askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-          if (pw) send({ enabled: true, admin_password: pw });
+          if (pw && !perUserStale(epoch)) {
+            send({ enabled: true, admin_password: pw });
+          }
         });
       }));
     item.appendChild(webhookButton("webhook_test", "btn ghost", hook,
       function (btn) {
         /* Audit9 L6: test ping needs the admin password again. */
+        var epoch = perUserEpoch(); /* Audit27 auth L1/L2 */
         askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-          if (!pw) return;
+          if (!pw || perUserStale(epoch)) return;
           busy(btn, api("POST", base + "/test",
               { admin_password: pw }))
           .then(function (result) {
+            if (perUserStale(epoch)) return;
             var d = (result && result.delivery) || {};
             if (d.status === "delivered") {
               flashText(t("webhook_test_delivered")
@@ -5998,7 +6068,9 @@ function renderWebhooks(data) {
                 .replace("{status}", webhookDeliveryStatus(d.status)));
             }
             return loadWebhooks();
-          }).catch(function (e) { handleErr(e, true); });
+          }).catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
         });
       }));
     var deliveriesBtn = webhookButton("webhook_deliveries", "btn ghost",
@@ -6044,14 +6116,18 @@ function renderWebhooks(data) {
       function (btn) {
         if (!window.confirm(t("webhook_confirm_delete"))) return;
         /* Audit9 L6: delete needs the admin password again. */
+        var epoch = perUserEpoch(); /* Audit27 auth L1/L2 */
         askSecret(t("mfa_admin_password_prompt")).then(function (pw) {
-          if (!pw) return;
+          if (!pw || perUserStale(epoch)) return;
           busy(btn, api("DELETE", base,
               { admin_password: pw })).then(function () {
+            if (perUserStale(epoch)) return;
             if (state.editingWebhookId === hook.id) resetWebhookForm();
             flash("webhook_deleted");
             return loadWebhooks();
-          }).catch(function (e) { handleErr(e, true); });
+          }).catch(function (e) {
+            if (!perUserStale(epoch)) handleErr(e, true);
+          });
         });
       }));
     list.appendChild(item);

@@ -2307,6 +2307,27 @@ _FORMULA_ACTIVE_FN_RE = re.compile(
     # ordinary CELL("width") stays allowed.
     r"|PY|COPILOT|FIELDVALUE)"
     r"\s*\(", re.IGNORECASE)
+# Audit27 data-L1: the _formula_has_active fast-path name
+# substrings as data, so the dense-formula bulk proof below
+# cannot drift from the judge it summarises. "py" as a
+# substring only costs the full scan, never a refusal
+# (Audit20 data-L3). The call pattern is the same vocabulary
+# in call shape (plus the DDEAUTO / REGISTER.ID spellings
+# _FORMULA_ACTIVE_FN_RE admits), searched on lowered text:
+# with no gate-bypass character present (the bulk proof's
+# precondition) a lowered call match is exactly a call the
+# case-insensitive judge could refuse on.
+_FORMULA_ACTIVE_NAME_SUBSTRINGS = (
+    "dde", "webservice", "rtd", "call", "register",
+    "sql.request", "indirect", "image", "stockhistory",
+    "translate", "detectlanguage", "importdata",
+    "importxml", "importhtml", "importfeed", "importrange",
+    "googlefinance", "hyperlink", "py", "copilot",
+    "fieldvalue", "cell", "info")
+_FORMULA_ACTIVE_CALL_RE = re.compile(
+    r"\b(?:ddeauto|register\.id|"
+    + _ooxml_name_trie(_FORMULA_ACTIVE_NAME_SUBSTRINGS)
+    + r")\s*\(")
 # Audit15 data-L1: IMAGE(url), STOCKHISTORY(...) and
 # TRANSLATE(...) fetch from the network / a remote service at
 # calc time, the same remote-fetch class as WEBSERVICE above
@@ -5819,19 +5840,8 @@ def _formula_has_active(content: str) -> bool:
     if "|" not in content and "[" not in content \
             and "'" not in content \
             and "&" not in content and not any(
-                name in lowered for name in (
-                    "dde", "webservice", "rtd", "call",
-                    "register", "sql.request", "indirect",
-                    "image", "stockhistory", "translate",
-                    "detectlanguage", "importdata", "importxml",
-                    "importhtml", "importfeed", "importrange",
-                    "googlefinance", "hyperlink",
-                    # Audit20 data-L3: PY/COPILOT/FIELDVALUE
-                    # and the CELL/INFO info types defeat the
-                    # fast path too ("py" as a substring only
-                    # costs the full scan, never a refusal).
-                    "py", "copilot", "fieldvalue", "cell",
-                    "info")):
+                name in lowered
+                for name in _FORMULA_ACTIVE_NAME_SUBSTRINGS):
         return False
     text = _xml_unescape_value(content).strip()
     if text.startswith("="):
@@ -6407,6 +6417,229 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
             judged_tags[tag_key] = False
 
 
+# Audit27 data-L1: dense formula/content tags walked per tag
+# even when identical (zip of 4 inner .xlsx, ~2.1 MB sheet XML
+# of <f>SUM(...)</f> cells: 1.372 s store identical /
+# 1.799 s distinct, extract re-paid it, vs 0.367 s paragraph
+# control; bounded by the 16 MiB XML budget). The bulk proof
+# below summarises the common dense shapes in C instead of
+# the per-tag Python walk, without changing any verdict:
+#
+# * A stripped element is a plain-spelling formula element
+#   (<f>, <f t="shared" ...>, <formula1>, <definedName ...>,
+#   ...) whose content carries no "<" (no nested tag the walk
+#   would skip over), no | [ ' trigger and no entity except
+#   &gt;/&lt;/&amp; (comparison/concatenation operators --
+#   &apos;/&quot;/numeric references, which could unescape
+#   into a quoted-path or string boundary, are not stripped),
+#   bounded well inside the walk's tag/content caps, or an
+#   https <hyperlink href="..."> element judged benign by
+#   _ooxml_attr_shape_has_active on its only attribute.
+# * Stripping happens only outside windows around every
+#   active-call match (_FORMULA_ACTIVE_CALL_RE on the lowered
+#   part), so a stripped formula's content holds no call the
+#   judge could refuse on; with the trigger characters above
+#   also absent, _formula_has_active on it is False (its
+#   remaining refusal shapes all need a pipe, a bracket, a
+#   quoted path, an entity or an active/HYPERLINK/CELL/INFO
+#   call). One hostile formula at the end therefore lands in
+#   a residual window and is judged exactly, not re-armed
+#   into the slow walk, and a trigger word elsewhere in the
+#   part (copy/cell/info prose) costs at most a window.
+# * Completeness is a count proof, as in the Audit25 PDF
+#   bulk passes: stripped elements plus content-tag openings
+#   inside the residual windows must equal every content-tag
+#   opening in the part (gate regex on the lowered text).
+#   Any other content tag -- refuse tag, instrText/fldChar
+#   field state, attr-shape tag, prefixed/upper-case/
+#   single-quoted spelling, unclosed/oversized/nested
+#   formula, structured-reference or quoted-sheet content --
+#   breaks the count and the original walk decides, so the
+#   transformed text is never walked and no adjacency or
+#   nesting shape can change a verdict.
+# * Residual windows are judged tag by tag below; a window
+#   holding anything but formula/hyperlink tags, or a tag
+#   that does not close inside the window, falls back.
+#
+# Preconditions are load-bearing: lowered text must exist
+# (a gate-bypass character -- Audit27 data-M4's parallel
+# branch -- takes the original walk, so lowered call/gate
+# matches are exact) and align index-for-index with the
+# part. Dense CELL("width")/HYPERLINK("https://...") formula
+# calls past the window cap, and the fallback shapes above,
+# still take the per-tag walk.
+_OOXML_BULK_FORMULA_NAMES = frozenset({
+    "f", "formula", "formula1", "formula2", "definedname",
+    "calculatedcolumnformula", "totalsrowformula"})
+_OOXML_BULK_CONTENT = (
+    r"(?:[^<|'[&]{1,256}+|&(?:gt|lt|amp);){0,32}")
+_OOXML_BULK_STRIP_RES = (
+    re.compile(r'<f(?: [a-zA-Z:]+="[^"<>]{0,64}"){0,8}>'
+               + _OOXML_BULK_CONTENT + r"</f>"),
+    re.compile(r"<(formula1|formula2|formula"
+               r"|calculatedColumnFormula|totalsRowFormula)>"
+               + _OOXML_BULK_CONTENT + r"</\1>"),
+    re.compile(r'<definedName(?: [a-zA-Z:]+="[^"<>]{0,64}")'
+               r"{0,8}>" + _OOXML_BULK_CONTENT
+               + r"</definedName>"),
+    re.compile(r'<hyperlink href="https://[^"<>]{0,512}">'
+               r"[^<]{0,128}</hyperlink>"),
+    re.compile(r'<hyperlink href="https://[^"<>]{0,512}"/>'),
+)
+_OOXML_BULK_MIN_CHARS = 16384
+_OOXML_BULK_MIN_TAGS = 32
+_OOXML_BULK_MAX_WINDOWS = 16
+_OOXML_BULK_WINDOW_RADIUS = 8192
+
+
+def _ooxml_dense_content_bulk_verdict(text: str, lowered):
+    """Audit27 data-L1 bulk verdict for a dense formula part:
+    True/False when the count proof above accounts for every
+    content tag, else None and the original walk decides."""
+    if lowered is None or len(lowered) != len(text) \
+            or len(text) < _OOXML_BULK_MIN_CHARS:
+        return None
+    dense = lowered.count("<f") \
+        + lowered.count("<hyperlink ") \
+        + lowered.count("<definedname") \
+        + lowered.count("formula")
+    if dense < _OOXML_BULK_MIN_TAGS:
+        return None
+    # Windows around active-call matches, located by C
+    # substring finds plus an anchored call check at each
+    # occurrence (a call-regex scan of the whole part cost
+    # more than the walk it replaces on the active-at-end
+    # shape). Occurrence/window caps keep dense active-name
+    # calls (CELL("width") cells) on the original walk.
+    windows: list[list] = []
+    present = [name for name in _FORMULA_ACTIVE_NAME_SUBSTRINGS
+               if name in lowered]
+    examined = 0
+    for name in present:
+        pos = lowered.find(name)
+        while pos >= 0:
+            examined += 1
+            if examined > 65536:
+                return None
+            match = _FORMULA_ACTIVE_CALL_RE.match(lowered, pos)
+            if match is not None:
+                start = max(0, pos - _OOXML_BULK_WINDOW_RADIUS)
+                end = min(len(text), match.end()
+                          + _OOXML_BULK_WINDOW_RADIUS)
+                windows.append([start, end])
+            pos = lowered.find(name, pos + 1)
+    # Align window edges to element boundaries, so an element
+    # crossing an edge is judged whole in the residual window
+    # instead of breaking the count proof into the slow walk.
+    aligned: list[list] = []
+    for start, end in windows:
+        back = lowered.rfind(
+            "<f", max(0, start - _OOXML_BULK_WINDOW_RADIUS),
+            start)
+        for marker in ("<hyperlink", "<definedname",
+                       "<calculatedcolumnformula",
+                       "<totalsrowformula"):
+            back = max(back, lowered.rfind(
+                marker,
+                max(0, start - _OOXML_BULK_WINDOW_RADIUS),
+                start))
+        if back >= 0:
+            start = back
+        forward = None
+        for marker in ("</f>", "</hyperlink>",
+                       "</definedname>", "</formula>",
+                       "</formula1>", "</formula2>",
+                       "</calculatedcolumnformula>",
+                       "</totalsrowformula>"):
+            found = lowered.find(
+                marker, end,
+                min(len(text),
+                    end + _OOXML_BULK_WINDOW_RADIUS))
+            if found >= 0:
+                candidate = found + len(marker)
+                if forward is None or candidate < forward:
+                    forward = candidate
+        if forward is not None:
+            end = forward
+        aligned.append([start, end])
+    aligned.sort()
+    merged: list[list] = []
+    for start, end in aligned:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    windows = merged
+    if len(windows) > _OOXML_BULK_MAX_WINDOWS or sum(
+            end - start for start, end in windows) \
+            > max(_OOXML_BULK_WINDOW_RADIUS * 4, len(text) // 2):
+        return None  # dense active-name calls: walk decides
+    stripped = 0
+    segment_start = 0
+    for start, end in windows + [[len(text), len(text)]]:
+        segment = text[segment_start:start]
+        for pattern in _OOXML_BULK_STRIP_RES:
+            segment, count = pattern.subn(" ", segment)
+            stripped += count
+        segment_start = end
+    window_tags = sum(
+        len(_OOXML_CONTENT_GATE_RE.findall(lowered[start:end]))
+        for start, end in windows)
+    if stripped + window_tags != len(
+            _OOXML_CONTENT_GATE_RE.findall(lowered)):
+        return None  # unaccounted content tag: walk decides
+    content_cache: dict = {}
+    for start, end in windows:
+        window = text[start:end]
+        pos = 0
+        while True:
+            match = _OOXML_CONTENT_TAG_RE.search(window, pos)
+            if match is None:
+                break
+            name = match.group(1).casefold()
+            if name not in _OOXML_BULK_FORMULA_NAMES \
+                    and name != "hyperlink":
+                return None  # field/refuse/attr state: walk
+            limit = min(len(window), match.start()
+                        + _MAX_OOXML_TAG_CHARS)
+            i = _ooxml_tag_end_fast(window, match.end(), limit)
+            if i >= limit:
+                return None  # tag crosses the window: walk
+            pos = i + 1
+            if name == "hyperlink":
+                attrs = {key.rsplit(":", 1)[-1].casefold():
+                         _xml_unescape_value(value)
+                         for key, value in _OOXML_ATTR_RE.findall(
+                             window[match.end():i])}
+                if _ooxml_attr_shape_has_active(name, attrs):
+                    return True
+                continue
+            if window[match.end():i].rstrip().endswith("/"):
+                continue
+            close_re = _OOXML_CLOSE_RES.get(name)
+            if close_re is None:
+                close_re = re.compile(
+                    r"</(?:" + _XML_PREFIX + r":)?"
+                    + re.escape(name) + r"\s*>", re.IGNORECASE)
+                _OOXML_CLOSE_RES[name] = close_re
+            close = close_re.search(
+                window, pos,
+                min(len(window),
+                    pos + _MAX_OOXML_CONTENT_CHARS + 64))
+            if close is None:
+                return None  # close crosses the window: walk
+            content = window[pos:close.start()]
+            active = content_cache.get(content)
+            if active is None:
+                active = _formula_has_active(content)
+                if len(content_cache) < 8192:
+                    content_cache[content] = active
+            if active:
+                return True
+            pos = close.end()
+    return False
+
+
 def _ooxml_xml_has_active(text: str) -> bool:
     """Active formula/field content in one OOXML XML part
     (Audit11 data-L3). Bounded, linear walk: each opening tag is
@@ -6457,6 +6690,11 @@ def _ooxml_xml_has_active(text: str) -> bool:
     bulk_ends, bulk_clean = _ooxml_content_bulk(text)
     if bulk_clean:
         return False
+    # Audit27 data-L1: dense benign formula cells summarised
+    # by count proof; None takes the original walk below.
+    bulk = _ooxml_dense_content_bulk_verdict(text, lowered)
+    if bulk is not None:
+        return bulk
     pos = 0
     field_stack: list[list] = []  # [instruction, separated]
     standalone: list[str] = []
@@ -7007,6 +7245,15 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
         if gate_hit and not dense_clean else ({}, False)
     content_possible = gate_hit and not bulk_clean \
         and not dense_clean
+    if content_possible:
+        # Audit27 data-L1: same dense-formula bulk proof as
+        # the XML walk; a proven-benign content tier still
+        # takes the relationship-marker walk below.
+        bulk = _ooxml_dense_content_bulk_verdict(text, lowered)
+        if bulk:
+            return True
+        if bulk is False:
+            content_possible = False
     while content_possible:
         match = _OOXML_CONTENT_TAG_RE.search(text, pos)
         if match is None:
