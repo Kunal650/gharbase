@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Task 280 Browser QA6: masked step-up at ALL sites, canonical v30
-(board 422, synced at merge v107). Headless Chromium via CDP, stdlib only, against ./repo.
+(board 424, synced at merge v108). Headless Chromium via CDP, stdlib only, against ./repo.
 Real UI clicks/typing for every askSecret site; seed users/member key
 via API. Fake data, localhost only, nothing pushed/spent."""
 import base64, json, os, re, shutil, socket, struct, subprocess
@@ -291,9 +291,9 @@ def main():
         cdp.call("Emulation.setDeviceMetricsOverride", width=1280,
                  height=900, deviceScaleFactor=1, mobile=False)
         cdp.call("Page.navigate", url=BASE + "/")
-        check("board loads logged out, passed=422 (v107)", cdp.wait(
+        check("board loads logged out, passed=424 (v108)", cdp.wait(
             "!document.getElementById('view-board').hidden && "
-            "document.getElementById('tasks-passed').textContent.trim()==='422'"))
+            "document.getElementById('tasks-passed').textContent.trim()==='424'"))
         cdp.ev("location.hash = '#/setup'")
         cdp.wait("!document.getElementById('view-setup').hidden")
         cdp.fill("#setup-email", EMAIL)

@@ -1,85 +1,93 @@
-# Merge v107 notes — Task 645 (Wave 111, 2026-12-31, UNCOUNTED)
+# Merge v108 notes — Task 649 (Wave 112, 2027-01-01, UNCOUNTED)
 
-Canonical v107 built from canonical v106
-(`wave110/task641-merge-v106/repo`, board 420/10,000, Blocked: 1,
-Rejected: 24), merging Wave 110 counted branches Task 643
-(Audit32) and Task 644 (jobs-health overview). Both branches
-were based on canonical v105, so both were merged 3-way against
-that base. Tasks 641 (merge v106) and 642 (clean-clone)
-uncounted, no PASS entries. Routine merge, **uncounted**.
-Nothing pushed by this task (boss pushes); repo is LIVE at
-https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2–v106 notes alongside.
+Canonical v108 built from canonical v107
+(`wave111/task645-merge-v107/repo`, board 422/10,000, Blocked: 1,
+Rejected: 24), merging Wave 111 counted branches Task 647
+(Audit32 Mediums fix) and Task 648 (backup-health overview).
+Both branches were based on canonical v106, so both were merged
+3-way against that base. Tasks 645 (merge v107) and 646
+(clean-clone) uncounted, no PASS entries. Routine merge,
+**uncounted**. Nothing pushed by this task (boss pushes); repo
+is LIVE at https://github.com/Kunal650/gharbase. Users 0,
+revenue ₹0, cost ₹0. v2–v107 notes alongside. 1,115 files,
+artefacts cleaned (`__pycache__`, ledger lock).
 
 ## Board (generated, not typed)
 
-**422 / 10,000 tasks passed (4.22%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 880 entries,
-head `fe4972931a24`. Tasks 643 and 644 appended
-ASSIGNED+PASS via `ledger.append_entry` from
-`WAVE110-REPORT.md` boss verdicts (420 + 2 = 422).
+**424 / 10,000 tasks passed (4.24%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 884 entries,
+head `ea05015cc90b`; open-books head `52bae3bb7347`. Tasks 647
+and 648 appended ASSIGNED+PASS via `ledger.append_entry` from
+`WAVE111-REPORT.md` boss verdicts (422 + 2 = 424; seq 881–884).
 BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS
 regenerated; generate_public --check/--verify OK.
-Audit32 recorded open; Audit31 fully fixed canonical.
+Audit32 Mediums fixed canonical; Lows 9 open (Wave 112
+Task 651).
 
 ## Merged
 
-- **643 Audit32** (report-only, branch diff-identical to v105;
-  `docs/audits/AUDIT32.md` recorded — 0 Critical / 0 High /
-  5 Medium / 9 Low, findings **open**, Mediums fix Wave 111
-  Task 647).
-- **644 jobs-health overview** (Hindi `#/jobs-health-overview`,
-  admin-only, counts-only, job/schedule names and error text
-  never stored/rendered, zero backend changes).
-- Docs synced 420→422 (README/SECURITY/LAUNCH-GATE/VERSIONING/
+- **647 Audit32 Mediums 5/5** (PDF hex `/URI` uppercase-scheme
+  and NUL-separator bypasses closed, PDF `(an object)`/fake-
+  header exact-walk re-arm removed, OOXML entity hrefs
+  bulk-judged, next leak shapes closed across the four
+  audit/scanner/board/jobs mirrors, jobs scrub gate bounded
+  linear).
+- **648 backup-health overview** (Hindi
+  `#/backup-health-overview`, admin-only, counts/sizes/times-
+  only, backup names and error text never stored/rendered,
+  zero backend changes).
+- Docs synced 422→424 (README/SECURITY/LAUNCH-GATE/VERSIONING/
   release-notes/tag-checklist/Hindi FAQ, `qa_browser6.py`
-  board expectation; README/SECURITY Audit32 status recorded
-  open). Boss scanner-comment fix in v94
-  `tools/scanner.py` kept. No check weakened.
+  board expectation; README/SECURITY Audit32 status now
+  Mediums fixed canonical, Lows open). Boss scanner-comment
+  fix in v94 `tools/scanner.py` kept. No check weakened.
 
 ## Conflicts / merge fixes
 
-- CHANGELOG ordering only (644, then 643 Audit32 entry, above
-  Wave 109); dashboard `app.js`/`index.html` clean 3-way
-  (34/34 sections, one VIEWS, clearJhOv in
-  `clearPerUserState` alongside clearSchOv/clearStOv), pinned
-  by `tests/test_merge_v107_regressions_task645.py`. Stale
-  board pins 420→422; dashboard section pin 33→34.
-- App suite in 4 parallel chunks: **3815 tests** — 928 with
-  3 failures, 994 with 1 failure + 7 errors, 901 OK, 992
-  with 7 failures. All are timing bounds (PDF/OOXML/xlsx/
-  scanner shapes) or board cold-fold timeouts (audit4 board
-  etag module, fuzz small-run board warm-up) under shared-VM
-  parallel load — v95–v106 same, not a merge regression.
-  Isolated timing sample still exceeded bounds under load;
-  no bound raised. First chunk run was killed by a runtime
-  restart, logs lost; reported run is the complete re-run.
+- Dashboard rebuilt sequentially on v107 (naive 3-way union
+  interleaved the two similar health-overview function
+  blocks): bhov i18n keys (62 × hi/hinglish/en), state, nav,
+  section (35/35 balanced), route after jobs-health
+  counterparts; `clearBhOv();` inside `clearPerUserState()`
+  alongside clearJhOv/clearSchOv/clearStOv; `node --check`
+  OK, no conflict markers. Pinned by
+  `tests/test_merge_v108_regressions_task649.py`.
+- CHANGELOG ordering 648, then 647 (data + platform slice
+  entries), above Wave 110. Stale board pins 422→424;
+  dashboard section pin 34→35; Audit32 "findings open" pin
+  updated to Mediums-fixed-canonical.
+- App suite in 4 parallel chunks: **3,848 tests** — 929/5
+  failures, 964/5, 908/1, 1,047/4 failures + 7 errors. Apart
+  from the section pin above (fixed, re-run green), all are
+  timing bounds (PDF/OOXML/xlsx/scanner shapes) or board
+  cold-fold timeouts (audit4 board etag module, fuzz
+  small-run board warm-up) under shared-VM parallel load —
+  v95–v107 same, not a merge regression. Isolated timing
+  sample re-ran green; no bound raised.
 
 ## Suites
 
-New 644 + regressions + related 20/20 · static ALL
-PASSED · `node --check` OK · tools 134/134 · pilot 19/19 ·
-Python SDK 52/52 · JS 78 pass · conformance rc=0 ·
-Dart/Go/PHP/Ruby unchanged from v106 (no local toolchains,
-CI runs them) · templates 78 ALL VALID · claims 0/426 docs ·
-generate/build verify+check OK · decisions 10 OK ·
-open-books ₹0/₹0/0 · **scanner clean incl.
-`--no-exemptions` full tree, exit code 0 checked (4-worker
-parallel, both modes)** · browser QA6 33/34 (only
-board-load check failed) · pilot restore-proof PASS ·
-CI jobs exactly
+New 647/648 + regressions + related 37/37 · static ALL
+PASSED · `node --check` OK · tools 134/134 · pilot 19/19 +
+restore-proof PASS · Python SDK 52/52 · JS 78 pass ·
+conformance rc=0 · Dart/Go/PHP/Ruby unchanged from v107
+(no local toolchains, CI runs them) · templates 78 ALL
+VALID · claims 0/427 docs · generate/build verify+check
+OK · decisions 10 OK · open-books ₹0/₹0/0 · **scanner clean
+incl. `--no-exemptions` full tree, exit code 0 checked
+(4-worker parallel, both modes)** · CI jobs exactly
 `[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`.
-Live QA and fuzz seed 645 timed out on board cold-fold
-(10s client timeout,
-v95–v106 same, not a merge regression); no bound raised.
+Live QA and fuzz seed 649 timed out on board cold-fold
+(10s client timeout, v95–v107 same, not a merge
+regression); no bound raised. Browser QA not re-run this
+merge (board-load check is the known failure class).
 
 ## Remaining blockers
 
 Launch gate BLOCKED 17/24 (IP India, contact/conduct
 emails, phone/screen-reader, boss clean-clone of final
 tree, launch decision, no tag); Task 100 BLOCKED;
-Audit32 findings open (Mediums fix Wave 111 Task 647);
-pilot startable, not
-started; users 0, revenue ₹0, cost ₹0. Padding Audit 6
+Audit32 Lows 9 open (Wave 112 Task 651); pilot startable,
+not started; users 0, revenue ₹0, cost ₹0. Padding Audit 6
 overdue (Task 550/600 triggers passed, gate unchanged).
-**Nothing pushed — boss syncs/pushes v107 and verifies CI.**
+**Nothing pushed — boss syncs/pushes v108 and verifies CI.**

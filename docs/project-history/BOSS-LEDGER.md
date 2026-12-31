@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **424 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **426 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -663,7 +663,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 646 | QA engineer | Clean-clone v107 (UNCOUNTED) | wave111/task646-clean-clone/ | DONE-UNCOUNTED (v106, failures isolated green) | 2026-12-31 |
 | 647 | Security engineer | Audit32 Mediums fix | wave111/task647-fix/ | PASS (Audit32 Mediums 5/5) | 2026-12-31 |
 | 648 | Product engineer | User milestone: backups overview 2 | wave111/task648-backups2/ | PASS (backup health overview) | 2026-12-31 |
-| 649 | Merge engineer | Merge v108 (UNCOUNTED) | wave112/task649-merge-v108/ | RUNNING | 2027-01-01 |
-| 650 | QA engineer | Clean-clone v108 (UNCOUNTED) | wave112/task650-clean-clone/ | RUNNING | 2027-01-01 |
-| 651 | Security engineer | Audit32 Lows fix | wave112/task651-lows/ | RUNNING | 2027-01-01 |
-| 652 | Security engineer | Fuzzing round 47 | wave112/task652-fuzz47/ | RUNNING | 2027-01-01 |
+| 649 | Merge engineer | Merge v108 (UNCOUNTED) | wave112/task649-merge-v108/ | DONE-UNCOUNTED (canonical v108 board 424) | 2027-01-01 |
+| 650 | QA engineer | Clean-clone v108 (UNCOUNTED) | wave112/task650-clean-clone/ | DONE-UNCOUNTED (v107, failures isolated green) | 2027-01-01 |
+| 651 | Security engineer | Audit32 Lows fix | wave112/task651-lows/ | PASS (Audit32 Lows 9/9) | 2027-01-01 |
+| 652 | Security engineer | Fuzzing round 47 | wave112/task652-fuzz47/ | PASS (fuzz47 reachable, 1 fixed) | 2027-01-01 |
+| 653 | Merge engineer | Merge v109 (UNCOUNTED) | wave113/task653-merge-v109/ | RUNNING | 2027-01-01 |
+| 654 | QA engineer | Clean-clone v109 (UNCOUNTED) | wave113/task654-clean-clone/ | RUNNING | 2027-01-01 |
+| 655 | Security engineer | Security audit 33 | wave113/task655-audit33/ | RUNNING | 2027-01-01 |
+| 656 | Product engineer | User milestone: webhooks overview 2 | wave113/task656-webhooks2/ | RUNNING | 2027-01-01 |

@@ -58,6 +58,7 @@
   <a href="#/schema-overview" data-nav="schema-overview" data-i18n="nav_schov" hidden>ढाँचे का हाल</a>
   <a href="#/storage-overview" data-nav="storage-overview" data-i18n="nav_stov" hidden>जगह का हाल</a>
   <a href="#/jobs-health-overview" data-nav="jobs-health-overview" data-i18n="nav_jhov" hidden>काम की सेहत</a>
+  <a href="#/backup-health-overview" data-nav="backup-health-overview" data-i18n="nav_bhov" hidden>बैकअप की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1146,6 +1147,28 @@
         <a class="btn ghost" href="#/jobs" data-i18n="jhov_open_jobs">काम (Jobs) page खोलो</a>
         <a class="btn ghost" href="#/health" data-i18n="jhov_open_health">मशीन की हालत खोलो</a>
         <button type="button" id="jhov-refresh-btn" class="btn ghost" data-i18n="jhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 648: backup-health overview (admin, counts-only) over
+       the existing backup aggregate + health disk state + latest
+       report backup figures + latest-50 audit backup events:
+       freshness vs cadence, schedule timeliness, retention fill,
+       encrypted share, failures. Backup names and error text are
+       never rendered. Distinct from Task 584 #/backups-overview.
+       Non-admins: honest note, no fetch. -->
+  <section id="view-backup-health-overview" class="view" aria-labelledby="bhov-title" hidden>
+    <h2 id="bhov-title" tabindex="-1" data-i18n="bhov_title">बैकअप की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="bhov_note">एक नज़र में backup कितना ताज़ा और भरोसेमंद है: आख़िरी scheduled backup की उम्र, schedule समय पर है या नहीं, retention कितना भरा है, हाल की नाकामियाँ और आख़िरी रिपोर्ट के backup आँकड़े। सिर्फ़ गिनती, आकार और समय दिखता है — किसी backup का नाम या error का text नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="bhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="bhov-main" hidden>
+      <p class="note" id="bhov-verdict" aria-live="polite"></p>
+      <ul id="bhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/backup" data-i18n="bhov_open_backup">Backup page खोलो</a>
+        <a class="btn ghost" href="#/reports" data-i18n="bhov_open_reports">रिपोर्ट page खोलो</a>
+        <button type="button" id="bhov-refresh-btn" class="btn ghost" data-i18n="bhov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

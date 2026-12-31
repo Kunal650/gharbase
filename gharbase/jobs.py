@@ -852,7 +852,7 @@ _AUDIT27_JOINED_LENGTHS = tuple(sorted(
     {len(name) for name in _AUDIT27_JOINED if len(name) >= 10}))
 _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'guptshabd', 'haslo', 'hasło', 'mot_de_passe', 'motdepasse', 'paasword', 'parola_chiave', 'passwort', 'senha', 'sifre', 'şifre', 'пapoль', 'пароль', 'كلمة المرور', 'كلمة_المرور', 'پاس ورڈ', 'پاسورڈ', 'गपतशबद', 'गुप्तशब्द', 'पासवरड', 'पासवर्ड', 'পাসওয়ার্ড', 'পাসওযারড', 'ਪਾਸਵਰਡ', 'પાસવરડ', 'પાસવર્ડ', 'ପାସୱାରଡ', 'ପାସୱାର୍ଡ', 'கடவுசசொல', 'கடவுச்சொல்', 'పసవరడ', 'పాస్వర్డ్', 'పాస్\u200cవర్డ్', 'ಪಾಸವರಡ', 'ಪಾಸ್ವರ್ಡ್', 'ಪಾಸ್\u200cವರ್ಡ್', 'പാസവേഡ', 'പാസ്വേഡ്', 'പാസ്\u200cവേഡ്', '비밀번호', 'ハスワート', 'パスワード', '密码', '비밀번호'))
 
-# Audit28+29+30+31 platform M1: next leak shapes across audit/
+# Audit28+29+30+31+32 platform M1: next leak shapes across audit/
 # scanner/board/jobs -- biometric/health/sensitive-attribute/
 # Indian-ID names (Audit29: nostr nsec, *_macaroon,
 # channel_backup, rh_factor/cd4/viral_load/hba1c/genotype,
@@ -899,6 +899,32 @@ _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'gupt
 # whsec_ plus shorter tails for the Audit31 set), next
 # i18n names and the name_V underscore tail for every
 # i18n name.
+# Audit32 (Task 647): biometric/health-score/Indian-
+# scheme/UTR-RRN/passkey next names, hyphenation-
+# point/tag/deprecated-format/eye-shield-emoji and
+# << >> <- =< separators, bracketed-holder colon,
+# reversed drowssap, login-credentials/creds pair
+# and pin/security/totp/2fa/mfa code phrasings,
+# /pmjay/-class URL paths, next command forms
+# (htpasswd -i / cryptsetup echo pipes, rar -hp,
+# lftp -u user,value, bw unlock, ansible-vault
+# --vault-password-file <(echo ...)), distinct
+# provider prefixes (pscale_tkn_/pscale_pw_/
+# secret-test-/secret-live-/tgp_v1_ shorter tails),
+# next i18n names (incl. possessives) and the
+# - . / | # @ ~ ; tails for every i18n name.
+# Deliberate benign exclusions (Audit32): generic
+# or short invented provider prefixes with no
+# distinct shape (K2/QN-/bg_/co_/ms_/dg_/aai_/gl_/
+# leo_/fal-/loops_/pm_/cio_/td_/miro_/dd_/pd_/og_/
+# rb_/bs_/hb_/mp_/amp_/seg_/heap_/lr_/hj_ and bare
+# dG9r/1//eyJ token starts) are not flagged, like
+# earlier generic prefixes; customer_code /
+# vendor_code are business labels in shipped
+# templates, weight_kg / height_cm are parcel/
+# product dimension labels, and instagram_handle /
+# twitter_handle / linkedin_profile are public
+# handles -- none is a credential/PII name here.
 # Deliberate benign exclusions (Audit31): generic provider
 # shapes with no distinct prefix (bare sk<token> Sanity
 # shape, upstash_ word prefix) are not flagged, like the
@@ -1210,6 +1236,53 @@ _AUDIT28_NAMES = (
     'genome', 'ecg', 'eeg', 'allergy', 'vaccination', 'diagnosis',
     'kundli', 'horoscope', 'cin', 'din', 'gstin', 'folio', 'demat',
     'vin', 'udyam', 'fssai',
+    # Audit32 platform M1 names (see header comment).
+    'palm_vein_pattern', 'ear_geometry', 'lip_pattern',
+    'mouse_dynamics', 'gait_signature', 'face_geometry',
+    'voice_spectrogram', 'sleep_apnea_index', 'snoring_index',
+    'pregnancy_status', 'testosterone_level', 'thyroid_level',
+    'vitamin_d_level', 'blood_donation_record', 'dialysis_schedule',
+    'insulin_dose', 'seizure_history', 'migraine_history',
+    'depression_score', 'anxiety_score', 'phq9_score', 'gad7_score',
+    'iq_score', 'personality_profile', 'caste_category',
+    'household_income', 'monthly_expense', 'rent_amount',
+    'credit_utilization', 'loan_outstanding', 'gold_loan_amount',
+    'vehicle_loan_amount', 'education_loan_amount', 'home_loan_amount',
+    'ayushman_id', 'health_id_number', 'cowin_id', 'umang_id',
+    'parivahan_id', 'sarathi_id', 'vahan_id', 'eshram_id', 'pmjdy_id',
+    'atal_pension_id', 'sukanya_account', 'scss_account',
+    'water_connection_number', 'gas_connection_number',
+    'school_udise_code', 'board_roll_number', 'admit_card_number',
+    'hostel_allotment', 'multisig_policy', 'timelock_hash',
+    'hashlock_value', 'shamir_share', 'slip39_share',
+    'social_recovery_guardian', 'guardian_address',
+    'passkey_credential', 'fido_credential', 'attestation_object',
+    'authenticator_data', 'credential_public_key',
+    'close_friends_list', 'story_viewers', 'profile_visitors',
+    'watch_history', 'deleted_messages', 'archived_chats',
+    'notification_history', 'cheque_number', 'demand_draft_number',
+    'neft_utr', 'rtgs_utr', 'imps_rrn', 'upi_rrn',
+    'transaction_reference', 'arn_number', 'chargeback_id',
+    'dispute_id', 'refund_id', 'settlement_id', 'payout_id',
+    'device_serial_number', 'ethernet_mac', 'iccid_number',
+    'msisdn_number', 'subscriber_id', 'blood_oxygen_level',
+    'spo2_level', 'pulse_rate', 'respiratory_rate', 'body_temperature',
+    'bmi_value', 'waist_circumference', 'hip_circumference',
+    'neck_circumference', 'father_dob', 'mother_dob', 'sibling_dob',
+    'guardian_dob', 'alternate_mobile_number', 'whatsapp_number',
+    'telegram_id', 'signal_id', 'employee_id_number',
+    'staff_id_number', 'contractor_id_number', 'supplier_gstin',
+    'buyer_gstin', 'seller_gstin', 'transporter_id',
+    'eway_bill_number', 'lorry_receipt_number', 'bilty_number',
+    'consignment_number', 'airway_bill_number',
+    'bill_of_lading_number', 'shipping_bill_number',
+    'customs_duty_amount', 'excise_duty_amount', 'stamp_duty_amount',
+    'registration_fee_amount', 'court_fee_amount',
+    'advocate_id_number', 'notary_id_number', 'stamp_vendor_id',
+    'house_tax_id', 'water_tax_id', 'professional_tax_id',
+    'entertainment_tax_id', 'eway_bill', 'property_tax', 'pin_code',
+    'security_code', 'totp_code', '2fa_code', 'mfa_code',
+    'login_credentials', 'creds',
 )
 _AUDIT28_I18N = (
     'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
@@ -1260,6 +1333,25 @@ _AUDIT28_I18N = (
     'ktien buhrieh', 'thuruk thu', 'ꯑꯔꯣꯟꯕ ꯋꯥꯍꯩ', 'गुप्त सोदोब',
     'ᱥᱚᱨᱟᱥ ᱠᱟᱛᱷᱟ', 'രഹസ്യപദം', 'இரகசியம்', 'kennwort', 'passwort',
     'haslo',
+    # Audit32 platform M1 i18n names.
+    'गुप्तपदम्', 'परवलीचा शब्द', 'गुप्त उतर', 'गुप್ತ ಪಾತೆರ',
+    'ọ̀rọ̀ ìgbaniwọlé', 'erayga sirta ah', 'jecha icciitii', 'ቃል ምስጢር',
+    'iphasiwedi', 'igama lokugqithisa', 'izwi repasiwedhi',
+    'pakasqa simi', "ñe'ẽ ñemi", 'imantata aru', 'tlahtolli ichtac',
+    'lea fufuu', 'vosa vuni', 'parau huna', 'tok hait', 'gupt shabd',
+    'rahasya shabd', 'khufiya lafz', 'gopon shobdo',
+    'rahasiya varthai', 'guptha padam', 'rahasyapadam',
+    'gupt shabd hai', 'mera password', 'मेरा पासवर्ड',
+    'मेरा गुप्त शब्द', 'আমার পাসওয়ার্ড', 'என் கடவுச்சொல்',
+    'నా పాస్\u200cవర్డ్', 'ನನ್ನ ಪಾಸ್\u200cವರ್ಡ್',
+    'എന്റെ പാസ്\u200cവേഡ്', 'ਮੇਰਾ ਪਾਸਵਰਡ', 'મારો પાસવર્ડ',
+    'ମୋ ପାସୱାର୍ଡ', 'මගේ මුරපදය', 'میرا پاس ورڈ', 'زما پټ نوم',
+    'رمز عبور من', 'كلمة سري', 'סיסמתי', 'мой пароль', 'мій пароль',
+    'моя парола', 'moje heslo', 'moje geslo', 'moja lozinka',
+    'moj password', 'mon mot de passe', 'mi contraseña', 'minha senha',
+    'mein Passwort', 'mijn wachtwoord', 'mitt lösenord', 'mit passord',
+    'min adgangskode', 'salasanani', 'minu parool', 'mana parole',
+    'mano slaptažodis', 'jelszavam', 'parola mea',
 )
 def _audit28_i18n_variant(name):
     # Scanner/board normalisation strips combining
@@ -1294,7 +1386,9 @@ _AUDIT28_CORE_JOINED = frozenset({
     "session", "cookie", "bearer", "signature",
     "authorization", "seedphrase", "secretphrase",
     "recoveryphrase", "backupphrase", "passcode", "otp",
-    "pin", "cvv", "auth", "key"})
+    "pin", "cvv", "auth", "key",
+    # Audit32: reversed password spellings.
+    "drowssap", "dwssap"})
 _AUDIT28_JOINED_LENGTHS = tuple(sorted(
     {len(name) for name in _AUDIT28_JOINED if len(name) >= 6}))
 _AUDIT28_CORE_JOINED_LENGTHS = tuple(sorted(
@@ -1447,8 +1541,10 @@ _AUDIT28_SEP = (
     r"|[ \t]*[:=][\u2010-\u2015][ \t]*"
     r"|\s*=(?:[ \t]*=)+[ \t]*"
     r"|\s+(?:\(|\[|\{|<)[A-Za-z][A-Za-z0-9_.\-]{0,31}"
-    r"(?:\)|\]|\}|>)\s+"
-    r"|\s+[\"'`][A-Za-z][A-Za-z0-9_.\-]{0,31}[\"'`]\s+"
+    # Audit32: bracketed holder plus colon/equals
+    # (password (admin): value).
+    r"(?:\)|\]|\}|>)[ \t]*[:=]?[ \t]+"
+    r"|\s+[\"'`][A-Za-z][A-Za-z0-9_.\-]{0,31}[\"'`][ \t]*[:=]?[ \t]+"
     r"|[\^~`]"
     # Audit31: key/lock emoji, division/broken-bar/bullet/
     # fullwidth-underscore/fraction-slash/macron/overline,
@@ -1464,8 +1560,21 @@ _AUDIT28_SEP = (
     r"\u20e3]+[ \t]*"
     r"|[ \t]*(?:<--|===>|==>|-:-|_:_|=\|=|\|:\|"
     r"|; ;|, ,|//+|\\+|\|\||&&|@@|##|%%|\^\^"
-    r"|~~|``|''|\"\")[ \t]*"
+    # Audit32: << >> <- =< without spaces.
+    r"|~~|``|''|\"\"|<<|>>|<-|=<)[ \t]*"
     r"|[ \t]*:[ \t]*the[ \t]+value[ \t]+is[ \t]+"
+    # Audit32: hyphenation point / katakana and
+    # halfwidth middle dots / one-dot leader /
+    # multiplication / asterism / double asterisk /
+    # soft hyphen / deprecated format chars /
+    # interlinear annotation / object replacement /
+    # modifier-letter and runic punctuation, tag
+    # characters, and shield/eye emoji separators.
+    r"|[ \t]*[\u2027\u30fb\uff65\u2024\u00d7\u2042"
+    r"\u2051\u00ad\u206a-\u206f\ufff9-\ufffb\ufffc"
+    r"\u02f8-\u02ff\u16eb]+[ \t]*"
+    r"|[ \t]*[\U000e0000-\U000e007f]+[ \t]*"
+    r"|[ \t]*(?:\U0001f6e1|\U0001f441)\ufe0f?[ \t]*"
     r"|[ \t]+)")
 
 
@@ -1485,7 +1594,9 @@ _AUDIT28_I18N_RE = re.compile(
         re.escape(name) for name in sorted(
             _AUDIT28_I18N_ALL, key=len, reverse=True)) + r")"
     # Audit31: name_V underscore tail judges like =/space.
-    r"(?:\s*[:=]\s*|[ \t]+|_[ \t]*)"
+    # Audit32: - . / | # @ ~ ; tails likewise.
+    r"(?:\s*[:=]\s*|[ \t]+|_[ \t]*"
+    r"|[|./#@~;-][ \t]*)"
     r"(?P<value>" + _AUDIT28_VALUE + r")",
     re.IGNORECASE)
 _AUDIT28_PROVIDER_RE = re.compile(
@@ -1540,7 +1651,12 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"|(?<![A-Za-z0-9_])(?:dp\.(?:st|pt)\.|hvs\.|hvr\.|"
     r"fw_|csk-|ak-|as-|rpa_|sbp_|nfp_|cfut_|rnd_|HRKU-|"
     r"gldt-|glsoat-|ATATT3xFfGF0|bpk-|xapp-|rk_live_|"
-    r"whsec_|SCWSECRET-|oauth:)"
+    # Audit32 distinct prefixes, same short tail:
+    # PlanetScale, Stytch secret-test/live (the
+    # main arm tail was one char too long), and
+    # Together tgp_v1_. Generic prefixes stay out.
+    r"whsec_|SCWSECRET-|oauth:|pscale_(?:tkn|pw)_|"
+    r"secret-(?:test|live)-|tgp_v1_)"
     r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
     r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
     r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
@@ -1585,7 +1701,22 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"vaccination|allergy|diagnosis|xpub|bolt12|"
         r"kundli|horoscope|chassis|engine|vin|khata|"
         r"khasra|mutation|registry|probate|succession|"
-        r"nach|mandate|emandate)/(?P<value>"
+        r"nach|mandate|emandate|"
+        # Audit32 /pmjay/-class path words.
+        r"pmjay|ayushman|eshram|pmkisan|jan-dhan|"
+        r"sukanya|scholarship|admit-card|roll-number|"
+        r"mac-address|iccid|imsi|msisdn|iris|"
+        r"fingerprint|menstrual|pregnancy|abortion|"
+        r"ivf|dialysis|insulin|seizure|depression|"
+        r"anxiety|political|sexual-orientation|"
+        r"household-income|emi|cheque|utr|rrn|"
+        r"chargeback|dispute|refund|payout|settlement|"
+        r"webauthn|shamir|guardian|search-history|"
+        r"watch-history|location-history|call-history|"
+        r"chat-history|spo2|bmi|eway-bill|lorry-receipt|"
+        r"consignment|airway-bill|customs-duty|"
+        r"stamp-duty|property-tax|professional-tax)"
+        r"/(?P<value>"
         + _AUDIT28_VALUE + r")",
         r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
         r"[\"']\s*,\s*(?P<value>" + _AUDIT28_VALUE + r")",
@@ -1621,7 +1752,11 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"az[ \t]+keyvault|kubectl\b[^\r\n]{0,32}?secret|"
         # Audit31 echo-pipe password setters.
         r"passwd\b[^\r\n]{0,32}?--stdin|gpasswd\b|"
-        r"smbpasswd\b)",
+        # Audit32 echo-pipe setters: htpasswd -i
+        # reads the password from stdin, cryptsetup
+        # open - likewise.
+        r"smbpasswd\b|htpasswd\b[^\r\n]{0,32}?[ \t]-i\b|"
+        r"cryptsetup\b)",
         r"\bansible-vault[ \t]+encrypt_string[ \t]+"
         r"(?P<value>" + _AUDIT28_VALUE + r")",
         r"\b(?:gcloud[ \t]+secrets|pass[ \t]+insert|sudo|"
@@ -1713,6 +1848,27 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"[ \t]*(?:passwd\b[^\r\n]{0,32}?--stdin|"
         r"gpasswd\b|smbpasswd\b|chpasswd\b|"
         r"sudo[ \t]+-S)",
+        # Audit32 command/phrasing forms.
+        r"\b(?:login[ \t]+credentials|credentials|"
+        r"creds)\b[^\r\n]{0,16}?"
+        r"(?:[:=]|[ \t]+(?:are|is)[ \t]+)[ \t]*"
+        r"[A-Za-z0-9_.\-]{1,64}[ \t]*[/:][ \t]*"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"(?<![A-Za-z0-9_])(?:2fa|mfa|totp)"
+        r"[ \t_\-]*code\b[ \t]*"
+        r"(?:is[ \t]+|[:=][ \t]*)?"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\brar\b[^\r\n]{0,64}?[ \t]-h?p"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\blftp\b[^\r\n]{0,96}?[ \t]-u[ \t]*"
+        r"[A-Za-z0-9_.\-]{1,64},"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bbw[ \t]+unlock[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bansible-vault\b[^\r\n]{0,96}?"
+        r"--vault-password-file[= \t]+<\([ \t]*"
+        r"(?:echo|printf)[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
     ))
 # Redis AUTH is uppercase-only above via the AUTH arm being
 # case-insensitive in the tuple; narrow it in the judge:
@@ -1741,7 +1897,10 @@ _AUDIT28_PROVIDER_TRIGGERS = (
     # Audit31 provider triggers.
     "dp.st.", "dp.pt.", "hvs.", "hvr.", "fw_", "sbp_",
     "nfp_", "cfut_", "rnd_", "atatt3xffgf0", "sl.",
-    "bpk-", "xapp-", "rk_live_", "whsec_")
+    "bpk-", "xapp-", "rk_live_", "whsec_",
+    # Audit32 provider triggers.
+    "pscale_", "secret-test-", "secret-live-",
+    "tgp_v1_")
 # Audit29: bare "pat" is too common a substring (path) to
 # trigger the provider arm; require the token shape after it.
 _AUDIT28_PAT_TRIGGER_RE = re.compile(
@@ -1792,7 +1951,28 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      "/chassis/", "/engine/", "/vin/", "/khata/",
      "/khasra/", "/mutation/", "/registry/",
      "/probate/", "/succession/", "/nach/",
-     "/mandate/", "/emandate/"),
+     "/mandate/", "/emandate/",
+     # Audit32 /pmjay/-class path triggers.
+     "/pmjay/", "/ayushman/", "/eshram/",
+     "/pmkisan/", "/jan-dhan/", "/sukanya/",
+     "/scholarship/", "/admit-card/",
+     "/roll-number/", "/mac-address/", "/iccid/",
+     "/imsi/", "/msisdn/", "/iris/",
+     "/fingerprint/", "/menstrual/", "/pregnancy/",
+     "/abortion/", "/ivf/", "/dialysis/",
+     "/insulin/", "/seizure/", "/depression/",
+     "/anxiety/", "/political/",
+     "/sexual-orientation/", "/household-income/",
+     "/emi/", "/cheque/", "/utr/", "/rrn/",
+     "/chargeback/", "/dispute/", "/refund/",
+     "/payout/", "/settlement/", "/webauthn/",
+     "/shamir/", "/guardian/", "/search-history/",
+     "/watch-history/", "/location-history/",
+     "/call-history/", "/chat-history/", "/spo2/",
+     "/bmi/", "/eway-bill/", "/lorry-receipt/",
+     "/consignment/", "/airway-bill/",
+     "/customs-duty/", "/stamp-duty/",
+     "/property-tax/", "/professional-tax/"),
     ("[",), ("name",), ("set", "password"), ("AUTH",),
     ("secrets.",), ("authorization",),
     ("ssh-keygen", "zip", "unzip"), ("openssl",),
@@ -1812,7 +1992,11 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
     ("mkpasswd",), ("ldap",), ("sqlcmd",), ("isql",),
     ("drush",), ("vault login",), ('" ', '"\t'),
     ("pass is", "pass=", "pass:", "pass =", "pass :"),
-    ("echo", "printf"))
+    ("echo", "printf"),
+    # Audit32 command-form triggers (parallel).
+    ("credentials", "creds"), ("2fa", "mfa", "totp"),
+    ("rar",), ("lftp",), ("bw unlock",),
+    ("ansible-vault",))
 
 
 # Audit29 platform L6: every Audit28 arm carries an
@@ -3850,6 +4034,24 @@ def _name_alternation_re(index):
     return _NAME_RES[index]
 
 
+_NAME_ANCHORS = {}
+
+
+def _name_anchors(index):
+    # Audit32: literal words (3+ letters) in the name
+    # alternation. A matching window always contains
+    # one as a segment, or inside a joined segment
+    # (apikey, panno: the [_-]? separator is optional),
+    # so windows with no anchor segment cannot match.
+    if index not in _NAME_ANCHORS:
+        words = frozenset(re.findall(
+            r"[a-z]{3,}",
+            _name_alternation_re(index).pattern.lower()))
+        _NAME_ANCHORS[index] = (words, re.compile(
+            "|".join(sorted(words, key=len, reverse=True))))
+    return _NAME_ANCHORS[index]
+
+
 def _candidate_name_may_match(index, folded, ctx) -> bool:
     key = f"candidate{index}"
     if key in ctx:
@@ -3871,8 +4073,37 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
         if verdict is None:
             verdict = False
             segments = re.split(r"[_-]", candidate)
-            for lo in range(len(segments)):
-                for hi in range(len(segments), lo, -1):
+            # Audit32: bound the window scan. The old
+            # all-windows loop was superlinear on
+            # underscore-dense text (one token, thousands
+            # of segments: 992 chars ~4 s). Verdicts are
+            # identical: patterns 48/54/55 name
+            # alternatives are at most 3 segments / 33
+            # chars, and pattern 52 is either a specific
+            # name of at most 3 segments or
+            # prefix{0,4}+core+tail*, where the core
+            # segment alone already matches -- so any
+            # matching window contains a matching
+            # sub-window of at most 3 segments. The
+            # 6-segment / 64-char bound is wider than
+            # that; raise it if a longer name is ever
+            # added to those patterns.
+            anchors, anchor_re = _name_anchors(index)
+            starts = set()
+            for pos, segment in enumerate(segments):
+                if segment in anchors or (
+                        len(segment) >= 5
+                        and anchor_re.search(segment)):
+                    starts.update(range(
+                        max(0, pos - 5), pos + 1))
+            for lo in sorted(starts):
+                width = 0
+                for hi in range(
+                        lo + 1,
+                        min(len(segments), lo + 6) + 1):
+                    width += len(segments[hi - 1]) + 1
+                    if width > 64:
+                        break
                     window = "_".join(segments[lo:hi])
                     if name_re.match(window):
                         verdict = True

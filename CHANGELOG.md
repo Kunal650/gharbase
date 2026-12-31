@@ -22,6 +22,73 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 111 — Backup-health overview (Task 648, 2026-12-31)
+
+### Added
+
+- Hindi backup-health overview (`#/backup-health-overview`,
+  admin-only, counts-only) over the existing backup aggregate,
+  admin health disk state, latest report backup figures and
+  latest-50 audit backup events: freshness age vs cadence,
+  schedule timeliness/overdue, retention fill, encrypted share,
+  manual-backup estimate and failure counts. Backup names and
+  error text are never stored or rendered; non-admins get an
+  honest note and no fetch. Distinct from Task 584
+  `#/backups-overview`. Zero backend changes.
+
+## Wave 111 — Audit32 data Mediums fix (Task 647, data slice, 2026-12-31)
+
+### Security
+
+- PDF hex-string `/URI` uppercase-scheme bypass fixed:
+  Javascript:/JAVASCRIPT:/DATA:TEXT/HTML/FILE:/MS-WORD:
+  hex spellings now refuse like their lowercase-hex and
+  uppercase-literal twins (each scheme letter byte
+  alternates its two hex spellings in the safe-shape
+  lookahead); benign https/mailto hex targets still store.
+- PDF NUL separator fixed: NUL is spec whitespace and
+  now joins every separator class, so NUL-only
+  `/OpenAction`, header, `/S`, `/Next` and annot-`/URI`
+  separator spellings refuse like their TAB/FF twins;
+  VT stays a separator fail-closed, and benign
+  NUL-separated GoTo/page dictionaries still store.
+- PDF bulk proofs: ordinary `(an object)` /
+  `(my object file)` titles, `% an object` comments and
+  fake headers in titles no longer re-arm the exact
+  walks (cover proof plus obj-token accounting), and a
+  plain comment inside a dense OpenAction dict
+  bulk-judges; overlong OpenAction dicts take the
+  exact walk's capped refusal.
+- OOXML entity hyphen/letter hrefs (`page&#45;1.html`,
+  `p&#97;ge.html`, image/animate twins) bulk-judge;
+  entity-split dangerous schemes and handler smuggling
+  after an inner quote still refuse.
+
+## Wave 111 — Audit32 Mediums fix, platform slice (Task 647, 2026-12-31)
+
+### Security
+
+- Platform M1: the shared redaction shape table (audit
+  log, scanner, board, jobs scrub, mirrored identically)
+  now covers the Audit32 next leak shapes —
+  biometric/health-score/Indian-scheme/UTR-RRN/passkey
+  names, hyphenation-point/tag/deprecated-format/
+  eye-shield-emoji separators, `/pmjay/`-class URL
+  paths, next command forms, distinct provider prefixes
+  (PlanetScale/Stytch/Together), next i18n password
+  names and the `- . / | # @ ~ ;` tails for every i18n
+  name. Probe leak counts: names 109 imperfect / 56
+  all-leak of 192 to 7/5 (deliberate business/dimension/
+  public-handle labels only), separators/phrasings/
+  paths/query/headers/CLI/commands/i18n to zero,
+  providers to deliberate generic prefixes only; live
+  job payloads that stored verbatim are now refused,
+  results screened, scheduler refused. The jobs
+  candidate-name gate is bounded (window + anchor
+  segments, same verdicts): underscore-dense scrub was
+  superlinear (992 chars ~4 s), now linear. Boss
+  verification owed; not a PASS claim.
+
 ## Wave 110 — Jobs-health overview milestone (Task 644, 2026-12-31)
 
 ### Added

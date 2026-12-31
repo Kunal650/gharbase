@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **422 / 10,000 tasks passed (4.22%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **424 / 10,000 tasks passed (4.24%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-31 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -454,6 +454,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 640 | QA engineer | Fuzzing round 46 \(reachable only\) | wave109/task640-fuzz46/ | PASS | 2026-12-31 |
 | 643 | Security engineer | Security audit 32 | wave110/task643-audit32/ | PASS | 2026-12-31 |
 | 644 | Product engineer | User milestone\: jobs overview 2 | wave110/task644-jobs2/ | PASS | 2026-12-31 |
+| 647 | Security engineer | Audit32 Mediums fix | wave111/task647-fix/ | PASS | 2026-12-31 |
+| 648 | Product engineer | User milestone\: backups overview 2 | wave111/task648-backups2/ | PASS | 2026-12-31 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2518,8 +2520,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000879` 2026-12-31 · attempt 1 · ASSIGNED
 - `L-000880` 2026-12-31 · attempt 1 · PASS
 
+### Task 647 — standing state: PASS
+
+- `L-000881` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000882` 2026-12-31 · attempt 1 · PASS
+
+### Task 648 — standing state: PASS
+
+- `L-000883` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000884` 2026-12-31 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (880 entries, head `fe4972931a24`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (884 entries, head `ea05015cc90b`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
