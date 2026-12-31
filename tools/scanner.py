@@ -1310,8 +1310,8 @@ _PATTERN_GATES = {
     26: re.compile(r":[ \t]*[|>]"),
     # Merge v94: Audit27 Mediums (Task 587) widened
     # credential-assignment to alpha passphrase values
-    # (password: correcthorsebatterystaple; backup words
-    # is alpha bravo ...), so the Task 591 digit/quoted
+    # (alpha passphrase values; backup-words prose),
+    # so the Task 591 digit/quoted
     # gate is no longer exact alone; name/separator
     # adjacency (the jobs pattern-25 gate) is the other
     # necessary condition.
