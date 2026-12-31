@@ -370,7 +370,33 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".freeddns.org", ".ddns.me", ".dynu.org", ".changeip.net", ".changeip.org",
                      ".dnsdynamic.net", ".zoneedit.net", ".cloudns.org", ".metadata.azure.com",
                      ".imds.azure.com", ".instance-metadata", ".cloud-metadata", ".openstack-metadata",
-                     ".metadata-service", ".instance-data-compute", ".metadata-compute",)
+                     ".metadata-service", ".instance-data-compute", ".metadata-compute",
+                     # Audit32 L2: next service/device suffixes, router/NAS/No-IP-legacy DDNS + tunnel suffixes, metadata.google/metadata.<cloud>.com + metadata.openstack.org (CMS/brand final labels appwrite/pocketbase/directus/strapi/keystone/sanity/contentful/wordpress/drupal/joomla/magento/shopify/woocommerce/prestashop/opencart and SDK LAN .localdomain/home.arpa/.example/private IPs stay deliberate legal).
+                     ".lpd", ".printer", ".scanner", ".fax", ".voip", ".sips", ".h323", ".mgcp",
+                     ".rtp", ".srtp", ".turn", ".stun", ".ice", ".dtls", ".quic", ".capnp",
+                     ".msgpack", ".bson", ".cbor", ".soap", ".websocket", ".socketio",
+                     ".postgresql", ".mongodb", ".duplicati", ".restic", ".borg", ".rsync",
+                     ".rclone", ".minio", ".ceph", ".gluster", ".iscsi", ".esphome", ".tasmota",
+                     ".shelly", ".sonoff", ".tuya", ".smartlife", ".yeelight", ".lifx",
+                     ".nanoleaf", ".govee", ".wiz", ".hue", ".tradfri", ".ring", ".nest", ".arlo",
+                     ".wyze", ".blink", ".eufy", ".reolink", ".hikvision", ".dahua", ".axis",
+                     ".frigate", ".blueiris", ".zoneminder", ".motioneye", ".shinobi", ".scrypted",
+                     ".homebridge", ".hoobs", ".hyperion", ".wled", ".ledfx", ".xlights",
+                     ".falcon", ".kulp", ".ddnss.de", ".hopto.org", ".zapto.org", ".sytes.net",
+                     ".myftp.org", ".myvnc.com", ".dlinkddns.com", ".tplinkdns.com",
+                     ".asuscomm.com", ".mynetgear.com", ".synology.me", ".quickconnect.to",
+                     ".myqnapcloud.com", ".qnapcloud.com", ".wd2go.com", ".mycloud.com",
+                     ".ngrok.dev", ".netbird.cloud", ".zerotier.one", ".twingate.com",
+                     ".tailscale.com", ".tailscale.net", ".headscale.net", ".metadata.google",
+                     ".metadata.aliyun.com", ".metadata.alibabacloud.com", ".metadata.tencent.com",
+                     ".metadata.baidu.com", ".metadata.huawei.com", ".metadata.digitalocean.com",
+                     ".metadata.linode.com", ".metadata.vultr.com", ".metadata.hetzner.com",
+                     ".metadata.ovh.com", ".metadata.scaleway.com", ".metadata.upcloud.com",
+                     ".metadata.oraclecloud.com", ".metadata.ibm.com", ".metadata.sap.com",
+                     ".metadata.vmware.com", ".metadata.nutanix.com", ".metadata.openstack.org",
+                     ".ec2-metadata", ".ecs-metadata", ".task-metadata", ".container-metadata",
+                     ".metadata.ecs.internal", ".metadata.aks.internal", ".metadata.gke.internal",
+                     ".metadata.eks.internal", ".imds.azure.internal",)
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
@@ -508,7 +534,31 @@ _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   # hosts (exact + subdomains judged in
                   # validate_webhook_url).
                   "traefik.me", "local.gd",
-                  "routerlogin.net", "tplinkwifi.net")
+                  "routerlogin.net", "tplinkwifi.net",
+                  # Audit32 L2: next service/device suffixes, router/NAS/No-IP-legacy DDNS + tunnel suffixes, metadata.google/metadata.<cloud>.com + metadata.openstack.org (CMS/brand final labels appwrite/pocketbase/directus/strapi/keystone/sanity/contentful/wordpress/drupal/joomla/magento/shopify/woocommerce/prestashop/opencart and SDK LAN .localdomain/home.arpa/.example/private IPs stay deliberate legal).
+                  "lpd", "printer", "scanner", "fax", "voip", "sips", "h323", "mgcp", "rtp",
+                  "srtp", "turn", "stun", "ice", "dtls", "quic", "capnp", "msgpack", "bson",
+                  "cbor", "soap", "websocket", "socketio", "postgresql", "mongodb", "duplicati",
+                  "restic", "borg", "rsync", "rclone", "minio", "ceph", "gluster", "iscsi",
+                  "esphome", "tasmota", "shelly", "sonoff", "tuya", "smartlife", "yeelight",
+                  "lifx", "nanoleaf", "govee", "wiz", "hue", "tradfri", "ring", "nest", "arlo",
+                  "wyze", "blink", "eufy", "reolink", "hikvision", "dahua", "axis", "frigate",
+                  "blueiris", "zoneminder", "motioneye", "shinobi", "scrypted", "homebridge",
+                  "hoobs", "hyperion", "wled", "ledfx", "xlights", "falcon", "kulp", "ddnss.de",
+                  "hopto.org", "zapto.org", "sytes.net", "myftp.org", "myvnc.com", "dlinkddns.com",
+                  "tplinkdns.com", "asuscomm.com", "mynetgear.com", "synology.me",
+                  "quickconnect.to", "myqnapcloud.com", "qnapcloud.com", "wd2go.com",
+                  "mycloud.com", "ngrok.dev", "netbird.cloud", "zerotier.one", "twingate.com",
+                  "tailscale.com", "tailscale.net", "headscale.net", "metadata.google",
+                  "metadata.aliyun.com", "metadata.alibabacloud.com", "metadata.tencent.com",
+                  "metadata.baidu.com", "metadata.huawei.com", "metadata.digitalocean.com",
+                  "metadata.linode.com", "metadata.vultr.com", "metadata.hetzner.com",
+                  "metadata.ovh.com", "metadata.scaleway.com", "metadata.upcloud.com",
+                  "metadata.oraclecloud.com", "metadata.ibm.com", "metadata.sap.com",
+                  "metadata.vmware.com", "metadata.nutanix.com", "metadata.openstack.org",
+                  "ec2-metadata", "ecs-metadata", "task-metadata", "container-metadata",
+                  "metadata.ecs.internal", "metadata.aks.internal", "metadata.gke.internal",
+                  "metadata.eks.internal", "imds.azure.internal")
 # Audit27 platform L2: binary/octal/scientific/plus numeric
 # label spellings beside hex/decimal (x.0b111, x.0o177,
 # x.1e3, x.+123, x.0x, x.00x7f) -- resolvers may
@@ -796,7 +846,13 @@ def _embedded_wildcard_ip(host: str):
                 run = candidate
                 break
         if not run:
-            return None
+            # Audit32 L2: a bare wildcard-DNS name with
+            # no numeric token at all (x.sslip.io,
+            # fe80-a9fe-a9fe.sslip.io) is a DDNS-style
+            # name, not an embedded address; refuse.
+            # A lone short number before a word
+            # (2026-report.sslip.io) stays legal.
+            return "invalid" if not runs else None
         run = run[-4:]
         values = []
         for part in run:
@@ -987,6 +1043,56 @@ def validate_webhook_url(url) -> ParsedUrl:
                         or 0x1E800 <= ord(ch) <= 0x1E8DF
                         # Audit31 L6: Hanifi Rohingya.
                         or 0x10D00 <= ord(ch) <= 0x10D8F
+                        # Audit32 L6: Devanagari Ext-B /
+                        # Gurung Khema / Sidetic / Beria
+                        # Erfe / Khitan Small (JS refuses
+                        # or case-folds to a different
+                        # domain; refuse typed, xn-- works).
+                        or 0x11B60 <= ord(ch) <= 0x11B8F
+                        or 0x16100 <= ord(ch) <= 0x1613F
+                        or 0x10940 <= ord(ch) <= 0x1097F
+                        or 0x16EA0 <= ord(ch) <= 0x16EDF
+                        or 0x18B00 <= ord(ch) <= 0x18DFF
+                        # Audit32 L6: Devanagari Ext-B /
+                        # Gurung Khema / Sidetic / Beria
+                        # Erfe / Khitan Small (JS refuses
+                        # or case-folds to a different
+                        # domain; refuse typed, xn-- works).
+                        or 0x11B60 <= ord(ch) <= 0x11B8F
+                        or 0x16100 <= ord(ch) <= 0x1613F
+                        or 0x10940 <= ord(ch) <= 0x1097F
+                        or 0x16EA0 <= ord(ch) <= 0x16EDF
+                        or 0x18B00 <= ord(ch) <= 0x18DFF
+                        # Audit32 L6: Devanagari Ext-B /
+                        # Gurung Khema / Sidetic / Beria
+                        # Erfe / Khitan Small (JS refuses
+                        # or case-folds to a different
+                        # domain; refuse typed, xn-- works).
+                        or 0x11B60 <= ord(ch) <= 0x11B8F
+                        or 0x16100 <= ord(ch) <= 0x1613F
+                        or 0x10940 <= ord(ch) <= 0x1097F
+                        or 0x16EA0 <= ord(ch) <= 0x16EDF
+                        or 0x18B00 <= ord(ch) <= 0x18DFF
+                        # Audit32 L6: Devanagari Ext-B /
+                        # Gurung Khema / Sidetic / Beria
+                        # Erfe / Khitan Small (JS refuses
+                        # or case-folds to a different
+                        # domain; refuse typed, xn-- works).
+                        or 0x11B60 <= ord(ch) <= 0x11B8F
+                        or 0x16100 <= ord(ch) <= 0x1613F
+                        or 0x10940 <= ord(ch) <= 0x1097F
+                        or 0x16EA0 <= ord(ch) <= 0x16EDF
+                        or 0x18B00 <= ord(ch) <= 0x18DFF
+                        # Audit32 L6: Devanagari Ext-B /
+                        # Gurung Khema / Sidetic / Beria
+                        # Erfe / Khitan Small (JS refuses
+                        # or case-folds to a different
+                        # domain; refuse typed, xn-- works).
+                        or 0x11B60 <= ord(ch) <= 0x11B8F
+                        or 0x16100 <= ord(ch) <= 0x1613F
+                        or 0x10940 <= ord(ch) <= 0x1097F
+                        or 0x16EA0 <= ord(ch) <= 0x16EDF
+                        or 0x18B00 <= ord(ch) <= 0x18DFF
                         or 0xE0000 <= ord(ch) <= 0xE007F
                         or 0xFE00 <= ord(ch) <= 0xFE0F
                         or 0xE0100 <= ord(ch) <= 0xE01EF

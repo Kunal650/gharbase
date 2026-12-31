@@ -106,11 +106,18 @@ _MAX_FILES_TOTAL = 10_000_000
 # (age/size/scheduled_count/recent_failures agree with
 # schedule_enabled). failures=5, admins=total and huge
 # consistent row totals stay valid by design.
-_MAX_BYTES_PER_FILE = 1024 ** 3
+# Audit32 platform L4: 1 GiB/file let 1,000 files /
+# 1 TB (all new in a daily period) validate; storage
+# max_file_bytes defaults to 10 MiB, so 16 MiB/file
+# is the plausibility ceiling. Weekly backup age
+# 359h/failures=5 sat inside the old 15d bound;
+# two weekly periods (14d) is the ceiling now
+# (daily keeps its Audit30 8d).
+_MAX_BYTES_PER_FILE = 16 * 1024 ** 2
 _MAX_SCHEDULED_COUNT = 100
 _MAX_BACKUP_SIZE_BYTES = 10 * 1024 ** 3
 _MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 8,
-                                 "weekly": 24 * 15}
+                                 "weekly": 24 * 14}
 # Audit31 platform L4: the combined inconsistency
 # (users total=1,000,000 beside active=1/admins=1/
 # new=1, backup age 7d under a daily schedule with
@@ -126,8 +133,37 @@ _MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 8,
 # age 8d with failures=0 stays valid per Audit30).
 # build_report normalises the same edges (producer
 # caps below) so its own report always round-trips.
-_MAX_USERS_PER_ACTIVE = 100
+# Audit32 platform L4: the next combined inconsistency
+# (200 tables x 1e9 all-new rows beside skipped=200,
+# users 10100/100 active/100 admins/100 new, files
+# 1000/1TB/1000 new, jobs done 1,000,000 daily,
+# backup age 191h/failures=4/scheduled=100/size=1)
+# validated inside every Audit31 bound. Cross-field
+# plausibility now: user total <= 20x active (was
+# 100x; the 100x boundary shape itself was planted),
+# admins <= 10 + active/10 and new users <= half the
+# active roster (small-install floors keep
+# admins=total=5 and new=active=3 valid), files new
+# <= 100/day + total/10, table new/updated rows
+# <= 1,000,000/day across tables, completed jobs
+# (done+dead) <= 100,000, skipped <= tables/10,
+# backup size at least 256 bytes, at least the file
+# count, and within 1000x of total file bytes (a
+# 1-byte backup beside 1 TB of files is planted;
+# a 10 GiB backup beside 4 small files stays valid
+# by design, Audit30), and age beside >=4 recent
+# failures <= one period per failure plus three
+# periods (daily age 191h/failures=4 refuses;
+# age 144h/failures=5 stays the Audit31 boundary).
+# build_report normalises the same edges below.
+_MAX_USERS_PER_ACTIVE = 20
 _USERS_TOTAL_FLOOR = 100
+_MAX_ADMINS_FLOOR = 10
+_MAX_NEW_USERS_FLOOR = 10
+_MAX_NEW_FILES_PER_DAY = 100
+_MAX_NEW_ROWS_PER_DAY = 1_000_000
+_MAX_COMPLETED_JOBS = 100_000
+_MIN_BACKUP_SIZE_BYTES = 256
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -135,7 +171,12 @@ def _max_tables_skipped(table_count: int) -> int:
     # Audit30 L4: skipped cannot exceed the tables
     # reported (5 skipped beside 1 table is planted);
     # an empty registry may still skip a couple.
-    return table_count if table_count else 2
+    # Audit32 L4: skipped=200 beside 200 reported
+    # tables validated; a tenth of the reported
+    # tables is the plausibility bound.
+    if not table_count:
+        return 2
+    return max(1, table_count // 10)
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -237,8 +278,13 @@ def _connect_ro(db_path: Path) -> sqlite3.Connection | None:
     return conn
 
 
-def _table_aggregates(conn, period_start_iso: str) -> tuple[list[dict], int]:
+def _table_aggregates(conn, period_start_iso: str,
+                      period_days: int = 1) -> tuple[list[dict], int]:
     tables, skipped = [], 0
+    # Audit32 L4 producer cap: new/updated rows across
+    # tables <= 1,000,000/day (validate_report bound).
+    _row_cap = _MAX_NEW_ROWS_PER_DAY * max(1, period_days)
+    _new_left = _updated_left = _row_cap
     try:
         names = [r["name"] for r in conn.execute(
             'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
@@ -276,15 +322,19 @@ def _table_aggregates(conn, period_start_iso: str) -> tuple[list[dict], int]:
             skipped += 1
             continue
         total_rows = _aggregate_int(row["total"])
+        # Sub-counts can never exceed the total; a poisoned
+        # aggregate that claims otherwise reads bounded.
+        _new = min(_aggregate_int(row["new_rows"]),
+                   total_rows, _new_left)
+        _updated = min(_aggregate_int(row["updated_rows"]),
+                       total_rows - _new, _updated_left)
+        _new_left -= _new
+        _updated_left -= _updated
         tables.append({
             "name": name,
             "total_rows": total_rows,
-            # Sub-counts can never exceed the total; a poisoned
-            # aggregate that claims otherwise reads bounded.
-            "new_rows": min(_aggregate_int(row["new_rows"]),
-                            total_rows),
-            "updated_rows": min(_aggregate_int(row["updated_rows"]),
-                                total_rows),
+            "new_rows": _new,
+            "updated_rows": _updated,
         })
     if len(names) > MAX_TABLES_IN_REPORT:
         skipped += len(names) - MAX_TABLES_IN_REPORT
@@ -312,20 +362,25 @@ def _user_aggregates(conn, period_start_epoch: float) -> dict:
     _active = min(_aggregate_int(row["active"]), total)
     total = min(total, _active * _MAX_USERS_PER_ACTIVE
                 + _USERS_TOTAL_FLOOR)
+    _active = min(_active, total)
     out = {"total": total,
            # SUM(is_active) over poisoned values (inf, 5, -3)
            # bounds to [0, total] instead of crashing/lying.
-           "active": min(_active, total),
-           "admins": min(_aggregate_int(row["admins"]), total),
+           "active": _active,
+           # Audit32 L4 producer caps matching
+           # validate_report (admins/new plausibility).
+           "admins": min(_aggregate_int(row["admins"]), total,
+                         _MAX_ADMINS_FLOOR + _active // 10),
            # Audit29 L5: new cannot exceed active in a
            # validated report; cap at the producer.
            "new_in_period": min(
-               _aggregate_int(row["new_users"]),
-               min(_aggregate_int(row["active"]), total))}
+               _aggregate_int(row["new_users"]), _active,
+               max(_MAX_NEW_USERS_FLOOR, _active // 2))}
     return out
 
 
-def _file_aggregates(data_dir: Path, period_start_iso: str) -> dict:
+def _file_aggregates(data_dir: Path, period_start_iso: str,
+                     period_days: int = 1) -> dict:
     out = {"total": 0, "total_bytes": 0, "new_in_period": 0}
     conn = _connect_ro(data_dir / "storage" / "metadata.sqlite3")
     if conn is None:
@@ -354,8 +409,12 @@ def _file_aggregates(data_dir: Path, period_start_iso: str) -> dict:
                     total * _MAX_BYTES_PER_FILE)
             out = {"total": total,
                    "total_bytes": total_bytes,
+                   # Audit32 L4 producer cap (new files
+                   # plausibility, validate_report bound).
                    "new_in_period": min(
-                       _aggregate_int(row["new_files"]), total)}
+                       _aggregate_int(row["new_files"]), total,
+                       _MAX_NEW_FILES_PER_DAY
+                       * max(1, period_days) + total // 10)}
     except sqlite3.Error:
         pass
     finally:
@@ -374,6 +433,12 @@ def _job_aggregates(data_dir: Path) -> dict:
             if row["status"] in out:
                 out[row["status"]] = min(
                     _aggregate_int(row["n"]), _MAX_JOB_COUNT)
+        # Audit32 L4 producer cap: completed jobs
+        # (done+dead) <= 100,000 (validate bound;
+        # queued 1,000,000 stays valid, Audit30).
+        out["done"] = min(out["done"], _MAX_COMPLETED_JOBS)
+        out["dead"] = min(out["dead"],
+                          _MAX_COMPLETED_JOBS - out["done"])
         # Audit30 L4: one total ceiling across statuses
         # (1,000,000 each beside each other is planted).
         remaining = _MAX_JOB_COUNT
@@ -420,13 +485,19 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
 
     tables, skipped = [], 0
     users = {"total": 0, "active": 0, "admins": 0, "new_in_period": 0}
+    _period_days = PERIOD_HOURS[cadence] // 24
     conn = _connect_ro(db_path)
     if conn is not None:
         try:
-            tables, skipped = _table_aggregates(conn, start_iso)
+            tables, skipped = _table_aggregates(
+                conn, start_iso, _period_days)
             users = _user_aggregates(conn, period_start.timestamp())
         finally:
             conn.close()
+    # Audit32 L4: files aggregates before backup
+    # normalisation (backup size vs files cross-check).
+    files_agg = _file_aggregates(data_dir, start_iso,
+                                 _period_days)
 
     # Audit29 L5: producer-side tables_skipped bound.
     skipped = min(skipped, _max_tables_skipped(len(tables)))
@@ -514,10 +585,24 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
                 and recent_failures >= _MAX_RECENT_FAILURES
                 and last_backup_age_hours
                 > PERIOD_HOURS[backup_status["cadence"]]
-                * (recent_failures + 1))):
+                * (recent_failures + 1))
+            # Audit32 L4: >=4 failures tighten too
+            # (daily age 191h/failures=4 is planted).
+            or (backup_status.get("enabled")
+                and backup_status.get("cadence") in CADENCES
+                and recent_failures >= 4
+                and last_backup_age_hours
+                > PERIOD_HOURS[backup_status["cadence"]]
+                * (recent_failures + 3))):
         last_backup_age_hours = None
-    if last_backup_size is not None \
-            and last_backup_size > _MAX_BACKUP_SIZE_BYTES:
+    if last_backup_size is not None and (
+            last_backup_size > _MAX_BACKUP_SIZE_BYTES
+            # Audit32 L4: size vs files magnitude
+            # (1-byte backup beside 1 TB of files).
+            or last_backup_size < _MIN_BACKUP_SIZE_BYTES
+            or last_backup_size < files_agg["total"]
+            or last_backup_size * 1000
+            < files_agg["total_bytes"]):
         last_backup_size = None
     if last_backup_age_hours is None \
             or last_backup_size is None:
@@ -550,7 +635,7 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             "updated_rows": sum(t["updated_rows"] for t in tables),
         },
         "users": users,
-        "files": _file_aggregates(data_dir, start_iso),
+        "files": files_agg,
         "jobs": _job_aggregates(data_dir),
         "backup": {
             "schedule_enabled": bool(backup_status.get("enabled")),
@@ -1238,9 +1323,35 @@ def validate_report(data) -> dict | None:
         if users["total"] > users["active"] \
                 * _MAX_USERS_PER_ACTIVE + _USERS_TOTAL_FLOOR:
             return None
+        # Audit32 L4 cross-field plausibility (see the
+        # constants note): admins/new vs roster, files
+        # new vs period, table row churn vs period,
+        # completed jobs, backup size vs files.
+        _period_days = PERIOD_HOURS[data["cadence"]] // 24
+        if users["admins"] > _MAX_ADMINS_FLOOR \
+                + users["active"] // 10 \
+                or users["new_in_period"] > max(
+                    _MAX_NEW_USERS_FLOOR,
+                    users["active"] // 2):
+            return None
+        if files["new_in_period"] > _MAX_NEW_FILES_PER_DAY \
+                * _period_days + files["total"] // 10:
+            return None
+        if totals["new_rows"] > _MAX_NEW_ROWS_PER_DAY \
+                * _period_days \
+                or totals["updated_rows"] \
+                > _MAX_NEW_ROWS_PER_DAY * _period_days:
+            return None
+        if jobs["done"] + jobs["dead"] \
+                > _MAX_COMPLETED_JOBS:
+            return None
         if scheduled > _MAX_SCHEDULED_COUNT:
             return None
-        if size is not None and size > _MAX_BACKUP_SIZE_BYTES:
+        if size is not None and (
+                size > _MAX_BACKUP_SIZE_BYTES
+                or size < _MIN_BACKUP_SIZE_BYTES
+                or size < files["total"]
+                or size * 1000 < files["total_bytes"]):
             return None
         if age is not None:
             epoch_age = max(
@@ -1262,6 +1373,16 @@ def validate_report(data) -> dict | None:
                     and failures >= _MAX_RECENT_FAILURES \
                     and age > PERIOD_HOURS[schedule_cadence] \
                     * (failures + 1):
+                return None
+            # Audit32 L4: >=4 failures tighten too
+            # (daily age 191h/failures=4/scheduled=100
+            # is planted; age 144h/failures=5 remains
+            # the Audit31 boundary, valid by design).
+            if schedule_enabled \
+                    and schedule_cadence in CADENCES \
+                    and failures >= 4 \
+                    and age > PERIOD_HOURS[schedule_cadence] \
+                    * (failures + 3):
                 return None
         report = {
             "kind": "summary",

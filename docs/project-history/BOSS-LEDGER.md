@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **426 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **428 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -667,7 +667,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 650 | QA engineer | Clean-clone v108 (UNCOUNTED) | wave112/task650-clean-clone/ | DONE-UNCOUNTED (v107, failures isolated green) | 2027-01-01 |
 | 651 | Security engineer | Audit32 Lows fix | wave112/task651-lows/ | PASS (Audit32 Lows 9/9) | 2027-01-01 |
 | 652 | Security engineer | Fuzzing round 47 | wave112/task652-fuzz47/ | PASS (fuzz47 reachable, 1 fixed) | 2027-01-01 |
-| 653 | Merge engineer | Merge v109 (UNCOUNTED) | wave113/task653-merge-v109/ | RUNNING | 2027-01-01 |
-| 654 | QA engineer | Clean-clone v109 (UNCOUNTED) | wave113/task654-clean-clone/ | RUNNING | 2027-01-01 |
-| 655 | Security engineer | Security audit 33 | wave113/task655-audit33/ | RUNNING | 2027-01-01 |
-| 656 | Product engineer | User milestone: webhooks overview 2 | wave113/task656-webhooks2/ | RUNNING | 2027-01-01 |
+| 653 | Merge engineer | Merge v109 (UNCOUNTED) | wave113/task653-merge-v109/ | DONE-UNCOUNTED (canonical v109 board 426) | 2027-01-01 |
+| 654 | QA engineer | Clean-clone v109 (UNCOUNTED) | wave113/task654-clean-clone/ | DONE-UNCOUNTED (v108, failures isolated green) | 2027-01-01 |
+| 655 | Security engineer | Security audit 33 | wave113/task655-audit33/ | PASS (Audit33 0C/0H/1M/9L) | 2027-01-01 |
+| 656 | Product engineer | User milestone: webhooks overview 2 | wave113/task656-webhooks2/ | PASS (webhook health overview) | 2027-01-01 |
+| 657 | Merge engineer | Merge v110 (UNCOUNTED) | wave114/task657-merge-v110/ | RUNNING | 2027-01-01 |
+| 658 | QA engineer | Clean-clone v110 (UNCOUNTED) | wave114/task658-clean-clone/ | RUNNING | 2027-01-01 |
+| 659 | Security engineer | Audit33 Mediums fix | wave114/task659-fix/ | RUNNING | 2027-01-01 |
+| 660 | Product engineer | User milestone: reports overview 2 | wave114/task660-reports2/ | RUNNING | 2027-01-01 |

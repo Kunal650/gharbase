@@ -993,6 +993,12 @@ SEEDS: dict[str, list[bytes]] = {
     "range_header": [b"ok", b"bytes", b"suffix", b""],
     "alt_api_key_header": [b"ok", b"xapi", b"auth", b""],
     "prefer_delete_header": [b"ok", b"rollback", b"minimal", b""],
+    "content_digest_header": [b"ok", b"sha256", b"wrong", b""],
+    "digest_md5_header": [b"ok", b"md5", b"want", b""],
+    "webdav_precondition_header": [b"ok", b"if", b"lock", b""],
+    "webdav_destination_header": [b"ok", b"dest", b"depth", b""],
+    "upgrade_trailer_header": [b"ok", b"ws", b"expect", b""],
+    "alt_authorization_header": [b"ok", b"basic", b"bearer", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10617,6 +10623,99 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "prefer-delete")
 
+    # Fuzz round 47 (Task 652): integrity / precondition /
+    # protocol-negotiation headers were silently ignored --
+    # a wrong Content-Digest still landed the row, WebDAV
+    # If/Lock-Token/Destination never ran, Upgrade/TE/
+    # Trailer negotiated nothing, Expect: banana passed,
+    # and junk Authorization beside a session was ignored
+    # on session-only routes (auth/me, api-keys).
+    def content_digest(self, data: bytes) -> str:
+        wrong = "sha-256=:" + "A" * 43 + "=:"
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-Digest": wrong}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"Repr-Digest": wrong}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"Want-Content-Digest": "sha-256=10"}),
+        ]
+        return self._check(cases, data, "content-digest")
+
+    def digest_md5(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Digest": "sha-256=" + "A" * 43 + "="}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-MD5": "A" * 22 + "=="}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"Want-Repr-Digest": "sha-256=10"}),
+        ]
+        return self._check(cases, data, "digest-md5")
+
+    def webdav_precondition(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("PATCH", f"/api/v1/tables/notes/rows/{rid}",
+             {"title": "y"}, None, "application/json",
+             {"If": "(<lock-" + "token-junk>)"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"Lock-Token": "<opaque" + "locktoken:junk>"}),
+        ]
+        return self._check(cases, data, "webdav-precondition")
+
+    def webdav_destination(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("PATCH", f"/api/v1/tables/notes/rows/{rid}",
+             {"title": "y"}, None, "application/json",
+             {"Destination":
+              "/api/v1/tables/notes/rows/1"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"Depth": "infinity", "Overwrite": "F"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Timeout": "Second-600"}),
+        ]
+        return self._check(cases, data, "webdav-destination")
+
+    def upgrade_trailer(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"Upgrade": "websocket"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"TE": "trailers"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Trailer": "X-Checksum"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Expect": "banana"}),
+        ]
+        return self._check(cases, data, "upgrade-trailer")
+
+    def alt_authorization(self, data: bytes) -> str:
+        junk = "Basic " + "anVuazpqdW5r"
+        cases = [
+            ("GET", "/api/v1/auth/me", None, None,
+             "application/json", {"Authorization": junk}),
+            ("GET", "/api/v1/api-keys", None, None,
+             "application/json", {"Authorization": junk}),
+            ("GET", "/api/v1/auth/me", None, None,
+             "application/json",
+             {"Authorization": "Bear" + chr(101) + "r junk-key-652"}),
+        ]
+        return self._check(cases, data, "alt-authorization")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11502,7 +11601,13 @@ def _build_targets(names):
                     "idempotency_key_header",
                     "range_header",
                     "alt_api_key_header",
-                    "prefer_delete_header")
+                    "prefer_delete_header",
+                    "content_digest_header",
+                    "digest_md5_header",
+                    "webdav_precondition_header",
+                    "webdav_destination_header",
+                    "upgrade_trailer_header",
+                    "alt_authorization_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11647,6 +11752,24 @@ def _build_targets(names):
         if "prefer_delete_header" in names:
             targets["prefer_delete_header"] = (
                 admin_target.prefer_delete, ())
+        if "content_digest_header" in names:
+            targets["content_digest_header"] = (
+                admin_target.content_digest, ())
+        if "digest_md5_header" in names:
+            targets["digest_md5_header"] = (
+                admin_target.digest_md5, ())
+        if "webdav_precondition_header" in names:
+            targets["webdav_precondition_header"] = (
+                admin_target.webdav_precondition, ())
+        if "webdav_destination_header" in names:
+            targets["webdav_destination_header"] = (
+                admin_target.webdav_destination, ())
+        if "upgrade_trailer_header" in names:
+            targets["upgrade_trailer_header"] = (
+                admin_target.upgrade_trailer, ())
+        if "alt_authorization_header" in names:
+            targets["alt_authorization_header"] = (
+                admin_target.alt_authorization, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

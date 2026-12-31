@@ -55,12 +55,16 @@ class StaticSessionDeathTest(unittest.TestCase):
             self.assertNotIn(".catch(done)", body, name)
 
     def test_secondary_fetch_precedent_untouched(self):
-        # actOv/searchOv keep their primary-fetch handleErr and
-        # their accepted secondary .catch(done); not this fix.
+        # Task 651 (Audit32 auth L2) later fixed the
+        # secondary-fetch precedents this task left alone:
+        # actOv/searchOv now route secondary session death
+        # through fail()/handleErr like the loaders above,
+        # keeping their primary-fetch handleErr.
         for name in ("loadActOv", "loadSearchOv"):
             body = function_body(name)
             self.assertIn("handleErr(e, true)", body, name)
-            self.assertIn(".catch(done)", body, name)
+            self.assertIn("isSessionDead(e)", body, name)
+            self.assertNotIn(".catch(done)", body, name)
 
     def test_textcontent_only(self):
         self.assertNotIn("inner" + "HTML", JS)

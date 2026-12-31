@@ -4647,6 +4647,52 @@ def _make_handler(app: GharBaseApp):
                         raise _err(
                             400, "bad_request",
                             "Idempotency-Key header nahi chalta.")
+                    # Fuzz round 47 (Task 652): integrity /
+                    # precondition / protocol-negotiation
+                    # headers were silently ignored too -- a
+                    # wrong Content-Digest still landed the
+                    # row (caller believed the body was
+                    # verified), WebDAV If/Lock-Token/
+                    # Destination preconditions never ran,
+                    # Upgrade/TE/Trailer negotiated nothing,
+                    # and Expect: banana was accepted (only
+                    # 100-continue means anything here).
+                    # Authorization beside a session was
+                    # refused on _actor routes but ignored on
+                    # session-only routes (auth/me, api-keys
+                    # answered 200) -- keys work on table
+                    # routes only, everywhere else refuse.
+                    for _name in ("Content-Digest",
+                                  "Repr-Digest", "Digest",
+                                  "Content-MD5",
+                                  "Want-Content-Digest",
+                                  "Want-Repr-Digest",
+                                  "If", "Lock-Token",
+                                  "Destination", "Depth",
+                                  "Overwrite", "Timeout",
+                                  "Upgrade", "TE", "Trailer"):
+                        if self.headers.get_all(_name):
+                            raise _err(
+                                400, "bad_request",
+                                f"{_name} header nahi chalta.")
+                    _expect = self.headers.get_all("Expect") or []
+                    if _expect and [v.strip().lower()
+                                     for v in _expect] != \
+                            ["100-continue"]:
+                        raise _err(
+                            400, "bad_request",
+                            "Expect header nahi chalta; sirf "
+                            "100-continue chalta hai.")
+                    if self.headers.get("Authorization") \
+                            is not None and not (
+                                len(parts) >= 3
+                                and parts[2] == "tables"):
+                        self._charge_auth_failure()
+                        raise _err(
+                            403, "api_key_not_allowed_here",
+                            "API keys work on table routes "
+                            "only; login session chahiye "
+                            "yahan.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

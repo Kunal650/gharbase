@@ -1075,6 +1075,15 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://x.fidonet", "https://x.systat2", "https://x.cloudflareaccess.com", "https://x.ts.net",
     "https://x.dyndns-home.com", "https://x.servehttp.com", "https://metadata.azure.com",
     "https://imds.azure.com", "https://instance-metadata", "https://\u{10d00}\u00fc.example.com",
+    // Audit32 L2/L6: service/DDNS/metadata + next IDNA blocks.
+    "https://x.lpd", "https://x.printer", "https://x.postgresql", "https://x.hikvision",
+    "https://x.homebridge", "https://x.kulp", "https://x.ddnss.de", "https://x.hopto.org",
+    "https://x.tplinkdns.com", "https://x.synology.me", "https://x.ngrok.dev",
+    "https://x.sslip.io", "https://x.netbird.cloud", "https://x.tailscale.net",
+    "https://metadata.google", "https://metadata.aliyun.com", "https://metadata.openstack.org",
+    "https://ec2-metadata", "https://metadata.ecs.internal", "https://\u{11b60}\u00fc.example.com",
+    "https://\u{16120}\u00fc.example.com", "https://\u{10960}\u00fc.example.com",
+    "https://\u{16ea0}\u00fc.example.com", "https://\u{18d20}\u00fc.example.com",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

@@ -4138,8 +4138,14 @@ _CANDIDATE_GATES = {_CANDIDATE52_GATE_RE: 52,
 # arm needs a provider prefix followed by a >=12-char
 # token run; the old trigger list matched bare substrings
 # (re_ inside faire_abc) on i18n-underscore dense text.
+# Audit32 L5: every provider arm is word-boundary
+# anchored, so the gate prefix must not be glued to a
+# preceding alnum/underscore inside a token (the bare
+# sk arm matched inside base64-ish runs, paying the
+# full pattern per dense token). Exact: a pattern
+# match always has that boundary before its prefix.
 _PROVIDER7_GATE_RE = re.compile(
-    r"(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
+    r"(?<![a-z0-9_])(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
     r"cfsk_|tr_prod_|tr_dev_|signkey-|fw_|apa91b|sntryu_|"
     r"nrak-|dp\.(?:st|sa|pt)\.|tskey-|ops_eyj|wandb_v1_|"
     r"kgat_|absk|cfat_|pdl_live_apikey_|polar_oat_|hcaik_|"
@@ -4154,8 +4160,11 @@ _PROVIDER7_GATE_RE = re.compile(
     r"[a-z0-9_\-+/=.]{12,}")
 # Merge v106: colon included so the prod: provider arm
 # can occur inside a token (it never could before).
+# Audit32 L5: tokens from 12 chars (hf_ + 12 arm is
+# 15 chars whole; the old 16-char floor gated it out,
+# differential corpus caught the leak).
 _PROVIDER_TOKEN_RE = re.compile(
-    r"[a-z0-9][a-z0-9_\-+/=.:]{15,}")
+    r"[a-z0-9][a-z0-9_\-+/=.:]{11,}")
 
 
 def _provider7_may_match(folded, ctx) -> bool:
@@ -4169,6 +4178,39 @@ def _provider7_may_match(folded, ctx) -> bool:
         for token in dict.fromkeys(
             _PROVIDER_TOKEN_RE.findall(folded)))
     ctx["provider7"] = result
+    return result
+
+
+# Audit32 L5: pattern 64 gate. The old token-16 gate
+# ((?=[...]{0,256}?[0-9_-])[...]{16,}) rescanned a
+# 256-char lookahead at every position of a pure-alpha
+# run (password-repeat / trigger-substring shapes).
+# Every pattern-64 arm is a provider prefix plus a
+# >=16-char run, a digit-led long run (00.../digit
+# arms), or a uuid:hex shape (digit-led, with
+# colon), so distinct-run prefix/digit checks are
+# an exact necessary condition. Separable from the
+# candidate-name gates (Task 647 merge area): this
+# gate touches only pattern 64's trigger.
+_PROVIDER64_GATE_RE = re.compile(
+    r"(?<![a-z0-9_])(?:sntryu_|nrak-|dp\.(?:st|sa|pt)\."
+    r"|tskey-|ops_eyj|wandb_v1_|kgat_|absk|cfat_"
+    r"|pdl_live_apikey_|polar_oat_|hcaik_|sdk-|api-"
+    r"|secret-|glc_eyj|ak-|as-|secret-token-live-"
+    r"|xaat-|st\.|sk_car_|sk_|sk_test_|rk_test_"
+    r"|glcbt-|glagent-)[a-z0-9_\-]{12,}")
+_PATTERN64_GATE_RE = re.compile(r"(?!x)x64")
+
+
+def _pattern64_may_match(folded, ctx) -> bool:
+    if "pattern64" in ctx:
+        return ctx["pattern64"]
+    result = any(
+        token[0].isdigit()
+        or _PROVIDER64_GATE_RE.search(token)
+        for token in dict.fromkeys(
+            _PROVIDER_TOKEN_RE.findall(folded)))
+    ctx["pattern64"] = result
     return result
 
 
@@ -4198,7 +4240,7 @@ def _audit30_gate_triggers():
         + triggers[55]
     triggers[53] = (("key",), (_SEP_VALUE_GATE_RE,))
     triggers[57] = triggers[57] + ((_SEP_VALUE_GATE_RE,),)
-    triggers[64] = ((_TOKEN16_GATE_RE,),)
+    triggers[64] = ((_PATTERN64_GATE_RE,),)
     triggers[65] = ((_HASH_GATE_RE,),)
     return tuple(triggers)
 
@@ -4312,6 +4354,9 @@ def _pattern_triggered(groups, folded: str,
                     break
             elif trigger is _PROVIDER7_GATE_RE:
                 if _provider7_may_match(folded, ctx):
+                    break
+            elif trigger is _PATTERN64_GATE_RE:
+                if _pattern64_may_match(folded, ctx):
                     break
             elif trigger in _CANDIDATE_GATES:
                 if _candidate_name_may_match(

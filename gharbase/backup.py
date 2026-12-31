@@ -1048,6 +1048,78 @@ DEFAULT_SECRET_EXCLUDES = (
     "*/local_storage", "*/local_storage/*",
     "sync_storage", "sync_storage/*",
     "*/sync_storage", "*/sync_storage/*",
+    # Audit32 platform L1: next secret files (KeePass/
+    # note-app/wallet-app/messaging data.json paths,
+    # diary/therapy/health/hiv/std/fertility/pregnancy/
+    # abortion document names, epic/pmjay/eshram/
+    # scholarship/admit-card/transcript, emi/gold-loan/
+    # demand-draft/neft/upi/lpg/property-tax/water-tax/
+    # stamp-paper, vakalatnama/judgement/decree/
+    # injunction/stay/arrest/search/remand/custody/
+    # maintenance/alimony orders, board-resolution,
+    # FD/RD/SCSS/PMVVY, wallet.mnemonic, keys.json,
+    # backup.tar.bz2/.xz/.zst, archive/export/data-
+    # export/notes-export/diary-export archives).
+    # Classifier parity in _is_excluded is the source;
+    # these mirror the basename/path shapes. Deliberate
+    # remainders ship: notes.txt and generic data
+    # exports (users/customers/payroll/salary/patients/
+    # students.xlsx, contacts/address-book/calendar.csv)
+    # -- ordinary user content / intended backup content,
+    # same decision as the Audit31 generic-export set.
+    "diary.pdf", "*/diary.pdf", "journal.pdf", "*/journal.pdf", "personal-diary.pdf",
+    "*/personal-diary.pdf", "therapy-notes.pdf", "*/therapy-notes.pdf", "counselling-notes.pdf",
+    "*/counselling-notes.pdf", "health-record.pdf", "*/health-record.pdf", "patient-record.pdf",
+    "*/patient-record.pdf", "biopsy-report.pdf", "*/biopsy-report.pdf", "endoscopy-report.pdf",
+    "*/endoscopy-report.pdf", "colonoscopy-report.pdf", "*/colonoscopy-report.pdf",
+    "mammogram.pdf", "*/mammogram.pdf", "pap-smear.pdf", "*/pap-smear.pdf", "hiv-report.pdf",
+    "*/hiv-report.pdf", "std-report.pdf", "*/std-report.pdf", "fertility-report.pdf",
+    "*/fertility-report.pdf", "semen-analysis.pdf", "*/semen-analysis.pdf", "pregnancy-report.pdf",
+    "*/pregnancy-report.pdf", "abortion-record.pdf", "*/abortion-record.pdf", "iq-test.pdf",
+    "*/iq-test.pdf", "personality-test.pdf", "*/personality-test.pdf", "epic-card.pdf",
+    "*/epic-card.pdf", "pmjay-card.pdf", "*/pmjay-card.pdf", "eshram-card.pdf",
+    "*/eshram-card.pdf", "scholarship-letter.pdf", "*/scholarship-letter.pdf", "admit-card.pdf",
+    "*/admit-card.pdf", "transcript.pdf", "*/transcript.pdf", "emi-schedule.pdf",
+    "*/emi-schedule.pdf", "gold-loan-receipt.pdf", "*/gold-loan-receipt.pdf", "demand-draft.pdf",
+    "*/demand-draft.pdf", "neft-receipt.pdf", "*/neft-receipt.pdf", "upi-transaction.pdf",
+    "*/upi-transaction.pdf", "lpg-receipt.pdf", "*/lpg-receipt.pdf", "property-tax.pdf",
+    "*/property-tax.pdf", "water-tax.pdf", "*/water-tax.pdf", "stamp-paper.pdf",
+    "*/stamp-paper.pdf", "vakalatnama.pdf", "*/vakalatnama.pdf", "judgement-copy.pdf",
+    "*/judgement-copy.pdf", "decree.pdf", "*/decree.pdf", "injunction.pdf", "*/injunction.pdf",
+    "stay-order.pdf", "*/stay-order.pdf", "arrest-warrant.pdf", "*/arrest-warrant.pdf",
+    "search-warrant.pdf", "*/search-warrant.pdf", "remand-order.pdf", "*/remand-order.pdf",
+    "custody-order.pdf", "*/custody-order.pdf", "maintenance-order.pdf", "*/maintenance-order.pdf",
+    "alimony-order.pdf", "*/alimony-order.pdf", "child-custody.pdf", "*/child-custody.pdf",
+    "board-resolution.pdf", "*/board-resolution.pdf", "fixed-deposit-receipt.pdf",
+    "*/fixed-deposit-receipt.pdf", "recurring-deposit.pdf", "*/recurring-deposit.pdf",
+    "senior-citizen-savings.pdf", "*/senior-citizen-savings.pdf", "pmvvy-policy.pdf",
+    "*/pmvvy-policy.pdf", "wallet.mnemonic", "*/wallet.mnemonic", "keys.json", "*/keys.json",
+    "backup.tar.bz2", "*/backup.tar.bz2", "backup.tar.xz", "*/backup.tar.xz", "backup.tar.zst",
+    "*/backup.tar.zst", "archive.tar.gz", "*/archive.tar.gz", "export.tar.gz", "*/export.tar.gz",
+    "data-export.zip", "*/data-export.zip", "notes-export.zip", "*/notes-export.zip",
+    "diary-export.zip", "*/diary-export.zip", "keepass/data.json", "*/keepass/data.json",
+    "standardnotes/data.json", "*/standardnotes/data.json", "joplin/data.json",
+    "*/joplin/data.json", "obsidian/data.json", "*/obsidian/data.json", "logseq/data.json",
+    "*/logseq/data.json", "notion/data.json", "*/notion/data.json", "evernote/data.json",
+    "*/evernote/data.json", "onenote/data.json", "*/onenote/data.json", "bear/data.json",
+    "*/bear/data.json", "dayone/data.json", "*/dayone/data.json", "exodus/data.json",
+    "*/exodus/data.json", "electrum/data.json", "*/electrum/data.json", "sparrow/data.json",
+    "*/sparrow/data.json", "wasabi/data.json", "*/wasabi/data.json", "bluewallet/data.json",
+    "*/bluewallet/data.json", "green/data.json", "*/green/data.json", "nunchuk/data.json",
+    "*/nunchuk/data.json", "specter/data.json", "*/specter/data.json", "coldcard/data.json",
+    "*/coldcard/data.json", "ledgerlive/data.json", "*/ledgerlive/data.json",
+    "trezorsuite/data.json", "*/trezorsuite/data.json", "keplr/data.json", "*/keplr/data.json",
+    "leap/data.json", "*/leap/data.json", "cosmostation/data.json", "*/cosmostation/data.json",
+    "solflare/data.json", "*/solflare/data.json", "rabby/data.json", "*/rabby/data.json",
+    "frame/data.json", "*/frame/data.json", "bravewallet/data.json", "*/bravewallet/data.json",
+    "trustwallet/data.json", "*/trustwallet/data.json", "atomic/data.json", "*/atomic/data.json",
+    "guarda/data.json", "*/guarda/data.json", "teams/data.json", "*/teams/data.json",
+    "slack/data.json", "*/slack/data.json", "discord/data.json", "*/discord/data.json",
+    "telegram/data.json", "*/telegram/data.json", "whatsapp/data.json", "*/whatsapp/data.json",
+    "signal/data.json", "*/signal/data.json", "element/data.json", "*/element/data.json",
+    "matrix/data.json", "*/matrix/data.json", "briar/data.json", "*/briar/data.json",
+    "session/data.json", "*/session/data.json", "threema/data.json", "*/threema/data.json",
+    "wire/data.json", "*/wire/data.json", "simplex/data.json", "*/simplex/data.json",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -1538,7 +1610,26 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "rent-receipt.pdf", "loan-sanction.pdf",
             "bank-mandate.pdf", "nach-mandate.pdf",
             "emandate.pdf", "premium-receipt.pdf",
-            "drug-licence.pdf", "chassis-report.pdf",) \
+            "drug-licence.pdf", "chassis-report.pdf",
+            # Audit32 platform L1 basenames (path-shaped
+            # data.json stores below; generic exports and
+            # notes.txt ship, see DEFAULT_SECRET_EXCLUDES).
+            "diary.pdf", "journal.pdf", "personal-diary.pdf", "therapy-notes.pdf",
+            "counselling-notes.pdf", "health-record.pdf", "patient-record.pdf",
+            "biopsy-report.pdf", "endoscopy-report.pdf", "colonoscopy-report.pdf", "mammogram.pdf",
+            "pap-smear.pdf", "hiv-report.pdf", "std-report.pdf", "fertility-report.pdf",
+            "semen-analysis.pdf", "pregnancy-report.pdf", "abortion-record.pdf", "iq-test.pdf",
+            "personality-test.pdf", "epic-card.pdf", "pmjay-card.pdf", "eshram-card.pdf",
+            "scholarship-letter.pdf", "admit-card.pdf", "transcript.pdf", "emi-schedule.pdf",
+            "gold-loan-receipt.pdf", "demand-draft.pdf", "neft-receipt.pdf", "upi-transaction.pdf",
+            "lpg-receipt.pdf", "property-tax.pdf", "water-tax.pdf", "stamp-paper.pdf",
+            "vakalatnama.pdf", "judgement-copy.pdf", "decree.pdf", "injunction.pdf",
+            "stay-order.pdf", "arrest-warrant.pdf", "search-warrant.pdf", "remand-order.pdf",
+            "custody-order.pdf", "maintenance-order.pdf", "alimony-order.pdf", "child-custody.pdf",
+            "board-resolution.pdf", "fixed-deposit-receipt.pdf", "recurring-deposit.pdf",
+            "senior-citizen-savings.pdf", "pmvvy-policy.pdf", "wallet.mnemonic", "keys.json",
+            "backup.tar.bz2", "backup.tar.xz", "backup.tar.zst", "archive.tar.gz", "export.tar.gz",
+            "data-export.zip", "notes-export.zip", "diary-export.zip",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -1617,9 +1708,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                             core) \
             or (core.endswith((".archive", ".dump", ".tar",
                                ".tgz", ".tar.gz",
+                               ".tar.bz2", ".tar.xz",
+                               ".tar.zst",
                                ".zip", ".7z")) \
                 and any(stem in core for stem in (
-                    "dump", "snapshot", "backup", "logs"))) \
+                    "dump", "snapshot", "backup", "logs",
+                    # Audit32 L1 archive/export stems
+                    # (data.tar.gz still ships: no stem).
+                    "archive", "export"))) \
             or re.fullmatch(r"\.(?:netrc|pgpass)[0-9]+", core) \
             or (core.endswith(".txt") and any(
                 stem in core for stem in (
@@ -2029,6 +2125,12 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             ({"sui"}, {"aliases.json"})):
         if _under(_parents31, _names31):
             return True
+    # Audit32 platform L1 path-shaped stores: KeePass/
+    # note-app/wallet-app/messaging data.json (parent is
+    # part of the shape, folded; other/data.json ships).
+    if _under({"keepass", "standardnotes", "joplin", "obsidian", "logseq", "notion", "evernote", "onenote", "bear", "dayone", "exodus", "electrum", "sparrow", "wasabi", "bluewallet", "green", "nunchuk", "specter", "coldcard", "ledgerlive", "trezorsuite", "keplr", "leap", "cosmostation", "solflare", "rabby", "frame", "bravewallet", "trustwallet", "atomic", "guarda", "teams", "slack", "discord", "telegram", "whatsapp", "signal", "element", "matrix", "briar", "session", "threema", "wire", "simplex"},
+              {"data.json"}):
+        return True
     if any(core in ("web_storage", "session_storage",
                     "local_storage", "sync_storage")
            for pc in part_cores[:-1] for core in pc):

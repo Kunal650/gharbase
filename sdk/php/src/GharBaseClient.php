@@ -283,7 +283,22 @@ class GharBaseClient
                   'metadata.ec2.internal', 'metadata.aws.internal', 'metadata.gcp.internal',
                   'metadata.openstack.internal', 'metadata.alibaba.internal', 'metadata.oracle.internal',
                   'metadata.oci.internal', 'metadata.compute.internal', 'imds.local', 'imds.internal',
-                  'imds.corp', 'imds.lan', 'metadata2.google.internal'] as $name) {
+                  'imds.corp', 'imds.lan', 'metadata2.google.internal',
+                  // Audit32 L2: next service/device suffixes, router/NAS/No-IP-legacy DDNS + tunnel suffixes, metadata.google/metadata.<cloud>.com + metadata.openstack.org (CMS/brand final labels appwrite/pocketbase/directus/strapi/keystone/sanity/contentful/wordpress/drupal/joomla/magento/shopify/woocommerce/prestashop/opencart and SDK LAN .localdomain/home.arpa/.example/private IPs stay deliberate legal).
+                  'ddnss.de', 'hopto.org', 'zapto.org', 'sytes.net', 'myftp.org', 'myvnc.com',
+                  'dlinkddns.com', 'tplinkdns.com', 'asuscomm.com', 'mynetgear.com', 'synology.me',
+                  'quickconnect.to', 'myqnapcloud.com', 'qnapcloud.com', 'wd2go.com',
+                  'mycloud.com', 'ngrok.dev', 'netbird.cloud', 'zerotier.one', 'twingate.com',
+                  'tailscale.com', 'tailscale.net', 'headscale.net', 'metadata.google',
+                  'metadata.aliyun.com', 'metadata.alibabacloud.com', 'metadata.tencent.com',
+                  'metadata.baidu.com', 'metadata.huawei.com', 'metadata.digitalocean.com',
+                  'metadata.linode.com', 'metadata.vultr.com', 'metadata.hetzner.com',
+                  'metadata.ovh.com', 'metadata.scaleway.com', 'metadata.upcloud.com',
+                  'metadata.oraclecloud.com', 'metadata.ibm.com', 'metadata.sap.com',
+                  'metadata.vmware.com', 'metadata.nutanix.com', 'metadata.openstack.org',
+                  'ec2-metadata', 'ecs-metadata', 'task-metadata', 'container-metadata',
+                  'metadata.ecs.internal', 'metadata.aks.internal', 'metadata.gke.internal',
+                  'metadata.eks.internal', 'imds.azure.internal'] as $name) {
             if ($dns === $name
                 || str_ends_with($dns, '.' . $name)) {
                 return true;
@@ -326,7 +341,8 @@ class GharBaseClient
                 }
             }
             if ($run === []) {
-                return false;
+                // Audit32 L2: bare wildcard-DNS, no numeric token.
+                return $runs === [];
             }
             $run = array_slice($run, -4);
             $values = [];
@@ -554,7 +570,18 @@ class GharBaseClient
                          'element', 'signal', 'telegram', 'whatsapp', 'threema', 'briar', 'session',
                          'simplex', 'tox', 'jami', 'bigbluebutton', 'fidonet', 'gemini', 'spartan', 'nex',
                          'finger', 'whois', 'daytime', 'chargen', 'echo', 'discard', 'quote', 'systat',
-                         'netstat', 'systat2', 'time2',],
+                         'netstat', 'systat2', 'time2',
+                         // Audit32 L2 service/device suffixes.
+                         'lpd', 'printer', 'scanner', 'fax', 'voip', 'sips', 'h323', 'mgcp', 'rtp',
+                         'srtp', 'turn', 'stun', 'ice', 'dtls', 'quic', 'capnp', 'msgpack', 'bson',
+                         'cbor', 'soap', 'websocket', 'socketio', 'postgresql', 'mongodb',
+                         'duplicati', 'restic', 'borg', 'rsync', 'rclone', 'minio', 'ceph',
+                         'gluster', 'iscsi', 'esphome', 'tasmota', 'shelly', 'sonoff', 'tuya',
+                         'smartlife', 'yeelight', 'lifx', 'nanoleaf', 'govee', 'wiz', 'hue',
+                         'tradfri', 'ring', 'nest', 'arlo', 'wyze', 'blink', 'eufy', 'reolink',
+                         'hikvision', 'dahua', 'axis', 'frigate', 'blueiris', 'zoneminder',
+                         'motioneye', 'shinobi', 'scrypted', 'homebridge', 'hoobs', 'hyperion',
+                         'wled', 'ledfx', 'xlights', 'falcon', 'kulp',],
                         true))) {
                 throw $bad();
             }

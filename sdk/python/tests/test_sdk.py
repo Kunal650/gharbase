@@ -924,6 +924,16 @@ class SdkTestCase(unittest.TestCase):
             "https://x.fidonet", "https://x.systat2", "https://x.cloudflareaccess.com", "https://x.ts.net",
             "https://x.dyndns-home.com", "https://x.servehttp.com", "https://metadata.azure.com",
             "https://imds.azure.com", "https://instance-metadata", "https://\U00010d00\u00fc.example.com",
+            # Audit32 L2/L6: service/DDNS/metadata + IDNA.
+            "https://x.lpd", "https://x.printer", "https://x.postgresql", "https://x.hikvision",
+            "https://x.homebridge", "https://x.kulp", "https://x.ddnss.de", "https://x.hopto.org",
+            "https://x.tplinkdns.com", "https://x.synology.me", "https://x.ngrok.dev",
+            "https://x.sslip.io", "https://x.netbird.cloud", "https://x.tailscale.net",
+            "https://metadata.google", "https://metadata.aliyun.com",
+            "https://metadata.openstack.org", "https://ec2-metadata",
+            "https://metadata.ecs.internal", "https://\U00011b60\u00fc.example.com",
+            "https://\U00016120\u00fc.example.com", "https://\U00010960\u00fc.example.com",
+            "https://\U00016ea0\u00fc.example.com", "https://\U00018d20\u00fc.example.com",
         ]
         for bad in bad_urls:
             with self.assertRaises(ValidationError) as ctx:

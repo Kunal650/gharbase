@@ -7483,7 +7483,11 @@ _OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
 _OOXML_BULK_NAME = r"[\w:.-]++"
 _OOXML_BULK_INNER_EXCLUDED = (
     r"(?!(?:[\w.-]*+:)*?"
-    r"(?:on[a-z][a-z0-9]*|href|src|location)"
+    # Audit32 data-L1 (Task 651): srcset is judged in the
+    # walk now, so an inner-quote smuggled srcset is no
+    # benign further attribute either.
+    r"(?:on[a-z][a-z0-9]*|href|src|location|srcset"
+    r"|imagesrcset)"
     r"(?![\w:.-]))")
 
 
@@ -7782,7 +7786,23 @@ def _ooxml_bulk_link_content(kind: str,
             + tab + r")?(?::|" + _OOXML_ENT_COLON + r")"
             + scheme_rest)
         parts.append(https)
-    content = guard + r"(?:" + r"|".join(parts) + r")"
+    # Audit32 data-L1 (Task 651): an HTML named reference
+    # (&Tab; / &NewLine; / &colon;) before the scheme
+    # decision is scheme-transparent / a colon to an
+    # HTML consumer of the extracted part, and the walk
+    # now decodes it -- so it is never bulk (the generic
+    # &(?!#) break above would have bulk-cleaned
+    # java&Tab;script: and javascript&colon;). The scan
+    # stops at the first literal colon (and, for animate
+    # segments, the segment separator), so an ordinary
+    # https value carrying one later stays bulk; these
+    # are undefined XML entities, so no benign OOXML
+    # value pays the walk for one in scheme position.
+    named_guard = (
+        r"(?![^\"';:]*?&(?:[Tt]ab|[Nn]ew[Ll]ine|colon);?)"
+        if animate else
+        r"(?![^\"':]*?&(?:[Tt]ab|[Nn]ew[Ll]ine|colon);?)")
+    content = guard + named_guard + r"(?:" + r"|".join(parts) + r")"
     return (content + r"(?:"
             + re.escape(other)
             + _ooxml_bulk_inner_segment(quote, animate)
@@ -7845,6 +7865,16 @@ def _ooxml_bulk_attrs(excluded: str, link: str = "https",
     name is none of ``excluded`` (a regex alternation).
     Animate generic values are segment-safe quoted
     values or the no-colon/no-entity inner-quote form.
+    Audit32 data-L1 (Task 651): the walk captures
+    unquoted values and judges src/srcset on image-like
+    locals, so unquoted link values are bulk only in
+    the judgement-safe spelling of their kind (no
+    colon/entity/protocol-relative lead, plus an
+    http(s) token on https/animate kinds), animate
+    generic unquoted values only as colon/entity-free
+    segments, and srcset only with a colon/entity-free
+    candidate list (an https/data candidate stays
+    non-bulk for the walk's per-candidate judgement).
     Audit31 data-M2: attributes may abut a quoted value
     with no whitespace (x="1"y="2" -- the walk's
     attribute regex reads both, and the excluded-name
@@ -7859,14 +7889,31 @@ def _ooxml_bulk_attrs(excluded: str, link: str = "https",
     else:
         value = _OOXML_BULK_VALUE
     unquoted = r"[^\s>\"'=<]+"
+    if animate:
+        generic_unquoted = (
+            r"[^\s>\"'=<:&]+(?:;[^\s>\"'=<:&]*)*")
+    else:
+        generic_unquoted = unquoted
+    if link == "safe":
+        link_unquoted = r"(?!//)[^\s>\"'=<:&]+"
+    else:
+        link_unquoted = (
+            r"(?:https?://[^\s>\"'=<&]+"
+            r"|(?!//)[^\s>\"'=<:&]+)")
+    srcset_value = (
+        r"(?:\"[^\"'&:]*\"|'[^\"'&:]*'"
+        r"|[^\s>\"'=<:&]+)")
     link_value = _ooxml_bulk_link_value(link)
     return (
         r"(?:\s*(?:[\w.-]*+:)*?(?:href|src|location)"
-        r"(?:\s*=\s*(?:" + link_value + r"|" + unquoted
+        r"(?:\s*=\s*(?:" + link_value + r"|" + link_unquoted
         + r")|(?=[\s/>]))"
+        + r"|\s*(?:[\w.-]*+:)*?(?:srcset|imagesrcset)"
+        r"(?:\s*=\s*" + srcset_value + r"|(?=[\s/>]))"
         + r"|\s*(?!(?:[\w.-]*+:)*?(?:" + excluded
-        + r")(?=[\s=/>]))" + _OOXML_BULK_NAME
-        + r"(?:\s*=\s*(?:" + value + r"|" + unquoted
+        + r"|srcset|imagesrcset)(?=[\s=/>]))"
+        + _OOXML_BULK_NAME
+        + r"(?:\s*=\s*(?:" + value + r"|" + generic_unquoted
         + r"))?)*+")
 
 _OOXML_BULK_ANIMATE_TAG = (
@@ -7898,13 +7945,20 @@ _OOXML_SVG_BULK_TAG_RE = re.compile(
     + _OOXML_BULK_ANIMATE_TAG
     # image/use/feImage: external-target judgement, so
     # link values are the safe kind only (Audit30 M2).
-    + r"|(?:[\w.-]*+:)*?(?:image|use|feimage)(?=[\s/>])"
+    # Audit32 data-L1 (Task 651): the HTML image-like
+    # locals (img/input/video/audio/source/track) carry
+    # the same src/srcset external judgement in the
+    # walk, so they take the safe kind too, not the
+    # generic https kind.
+    + r"|(?:[\w.-]*+:)*?(?:image|use|feimage|img|input"
+    r"|video|audio|source|track)(?=[\s/>])"
     + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src",
                         link="safe")
     + r"\s*/?>"
     + r"|(?!(?:[\w.-]*+:)*?"
     r"(?:foreignobject|animate(?:transform|motion|color)?"
-    r"|set|image|use|feimage)(?=[\s/>]))"
+    r"|set|image|use|feimage|img|input|video|audio"
+    r"|source|track)(?=[\s/>]))"
     r"[A-Za-z][\w:.-]*+"
     + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src",
                         link="https")
@@ -8010,6 +8064,87 @@ def _ooxml_attr_values(attrs, name: str) -> list:
     """All values carried by ``name`` in an occurrence
     tuple, in order (Audit31 data-L1)."""
     return [value for key, value in attrs if key == name]
+
+
+# Audit32 data-L1 (Task 651): HTML-consumer spellings in
+# an SVG-shaped part. Undefined XML entities and
+# unquoted attributes are XML parse errors, but the
+# extracted part read as HTML decodes &Tab; / &NewLine;
+# / &colon; and semicolon-less numeric references
+# (&#106avascript:) and honours unquoted values, so
+# href="java&Tab;script:...", javascript&colon;,
+# &#106avascript: and href=javascript:... stored while
+# their txt twins refused. The SVG walk therefore
+# captures quoted and unquoted occurrences and judges
+# each value both XML-decoded (the old verdict) and
+# HTML-decoded (the extracted-as-HTML reading); either
+# reading firing refuses, neither reading loosens the
+# other. The content/relationships walks keep the
+# quoted XML reading only: their consumers are XML
+# parsers, for whom these spellings are parse errors,
+# not alternate values.
+_OOXML_SVG_ATTR_RE = re.compile(
+    r"""([\w:.-]+)\s*=\s*(?:["']([^"']*)["']"""
+    r"""|([^\s>"']+))""")
+_OOXML_HTML_NAMED_REF_RE = re.compile(
+    r"&([Tt]ab|[Nn]ew[Ll]ine|colon);?")
+_OOXML_HTML_NAMED_REFS = {"tab": "\t", "newline": "\n",
+                          "colon": ":"}
+# Locals whose src/srcset load an external resource in
+# an HTML consumer, judged like image/use href: the
+# SVG image family plus the HTML media elements.
+_OOXML_EXTERNAL_SRC_TAGS = frozenset({
+    "image", "use", "feimage", "img", "input", "video",
+    "audio", "source", "track",
+})
+
+
+def _ooxml_html_unescape_value(value: str) -> str:
+    """HTML-consumer reading of one attribute value:
+    &Tab;/&NewLine;/&colon; (the spellings the text
+    tier's lowercased decoder misses in original
+    case), semicolon-less numeric references, and the
+    XML named references at their literal characters
+    (an isolated value, unlike a tag scan, is not
+    ended by a decoded quote or ampersand, so
+    &amp;javascript:... stays a non-scheme). Order is
+    single-pass honest: a reference formed by decoding
+    another (&amp;Tab;, &#38;colon;) is not decoded
+    again."""
+    def char_ref(match):
+        code = _char_ref_code(match)
+        if code is None:
+            return "\ufffd"
+        char = chr(code)
+        # Decoded C0/C1 controls are URL lead junk a
+        # browser strips before a scheme (Audit16
+        # data-L3); tab/CR/LF keep their spelling.
+        if (code < 0x20 or 0x7F <= code <= 0x9F) \
+                and char not in "\t\r\n":
+            return " "
+        return char
+    value = _OOXML_HTML_NAMED_REF_RE.sub(
+        lambda m: _OOXML_HTML_NAMED_REFS[
+            m.group(1).casefold()], _scan_text(value))
+    value = _HTML_CHAR_REF_RE.sub(char_ref, value)
+    return _XML_NAMED_REF_RE.sub(
+        lambda m: _XML_NAMED_REFS[m.group(1)], value)
+
+
+def _ooxml_svg_attr_occurrences(tag_text: str) -> tuple:
+    """Every quoted/unquoted attribute occurrence in
+    one SVG-tier tag as (local name, XML-decoded value,
+    HTML-decoded value) triples, in document order
+    (Audit31 data-L1 duplicates, Audit32 data-L1
+    spellings)."""
+    if not isinstance(tag_text, str):
+        return (("onload", "x", "x"),)  # fail closed
+    return tuple(
+        (key.rsplit(":", 1)[-1].casefold(),
+         _xml_unescape_value(quoted or unquoted),
+         _ooxml_html_unescape_value(quoted or unquoted))
+        for key, quoted, unquoted
+        in _OOXML_SVG_ATTR_RE.findall(tag_text))
 
 
 def _ooxml_attr_shape_has_active(name: str, attrs) -> bool:
@@ -8160,7 +8295,11 @@ _OOXML_DENSE_SHAPE_TAG_RE = re.compile(
         r"on[a-z][a-z0-9]*|href|src|location",
         link="safe")
     + r"\s*/?>"
-    + r"|(?:[\w.-]*+:)*?(?:use|feimage)(?=[\s/>])"
+    # Audit32 data-L1 (Task 651): HTML image-like locals
+    # beside use/feImage, safe kind as in the SVG bulk
+    # pattern above.
+    + r"|(?:[\w.-]*+:)*?(?:use|feimage|img|input|video"
+    r"|audio|source|track)(?=[\s/>])"
     + _ooxml_bulk_attrs(
         r"on[a-z][a-z0-9]*|href|src|location",
         link="safe")
@@ -8172,7 +8311,8 @@ _OOXML_DENSE_SHAPE_TAG_RE = re.compile(
     # (a:b:rect, a:b:frame) is generic in both tiers.
     + r"|(?!(?:[\w.-]*+:)*?"
     r"(?:foreignobject|animate(?:transform|motion|color)?"
-    r"|set|image|use|feimage)(?=[\s/>]))"
+    r"|set|image|use|feimage|img|input|video|audio"
+    r"|source|track)(?=[\s/>]))"
     r"(?!(?:[\w.-]+:)?"
     r"(?:frame|dataref|webpublishitem"
     r"|updatefields|fldsimple|fldchar|instrtext|f"
@@ -8327,28 +8467,58 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
         # The bulk grammar above already judges each
         # occurrence (a dangerous duplicate value is never
         # bulk-shaped), so bulk and walk verdicts agree.
-        attrs = _ooxml_attr_occurrences(text[match.end():i])
+        # Audit32 data-L1 (Task 651): quoted and unquoted
+        # occurrences, each judged XML- and HTML-decoded;
+        # src/srcset on image-like locals judged like
+        # href (external target included), and location
+        # judged as the link attribute the bulk grammar
+        # already treats it as.
+        attrs = _ooxml_svg_attr_occurrences(
+            text[match.end():i])
         pos = i + 1
         if local == "foreignobject":
             return True  # embedded HTML inside the SVG
-        for attr_name, attr_value in attrs:
+        for attr_name, xml_value, html_value in attrs:
             if _OOXML_HANDLER_NAME_RE.match(attr_name):
                 return True
-            if attr_name in ("href", "src") \
-                    and _active_url_scheme(attr_value):
+            values = (xml_value,) if html_value == xml_value \
+                else (xml_value, html_value)
+            if attr_name in ("href", "src", "location") \
+                    and any(_active_url_scheme(value)
+                            for value in values):
+                return True
+            if attr_name in ("srcset", "imagesrcset") \
+                    and any(_srcset_value_has_active(value)
+                            for value in values):
                 return True
             if local in ("animate", "animatetransform",
                          "animatemotion", "animatecolor", "set") \
                     and any(_active_url_scheme(segment)
-                            for segment in attr_value.split(";")):
+                            for value in values
+                            for segment in value.split(";")):
                 return True
-        if local in ("image", "use", "feimage"):
-            for href in _ooxml_attr_values(attrs, "href"):
-                target = _strip_url_controls(
-                    href).strip().casefold()
-                if target.startswith(
-                        ("http://", "https://", "//", "file:")):
-                    return True
+        if local in _OOXML_EXTERNAL_SRC_TAGS:
+            for attr_name, xml_value, html_value in attrs:
+                values = (xml_value,) \
+                    if html_value == xml_value \
+                    else (xml_value, html_value)
+                if attr_name in ("href", "src"):
+                    targets = values
+                elif attr_name in ("srcset", "imagesrcset"):
+                    targets = tuple(
+                        candidate.split()[0].strip("\"'")
+                        for value in values
+                        for candidate in value.split(",")
+                        if candidate.split())
+                else:
+                    continue
+                for target0 in targets:
+                    target = _strip_url_controls(
+                        target0).strip().casefold()
+                    if target.startswith(
+                            ("http://", "https://", "//",
+                             "file:")):
+                        return True
         if tag_key is not None and len(judged_tags) < 8192:
             judged_tags[tag_key] = False
 

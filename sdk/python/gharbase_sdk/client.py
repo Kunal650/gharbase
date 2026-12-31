@@ -175,7 +175,22 @@ _RESOLVER_HOSTS = ("traefik.me", "local.gd",
                    "compute-metadata.internal", "metadata.ec2.internal", "metadata.aws.internal",
                    "metadata.gcp.internal", "metadata.openstack.internal", "metadata.alibaba.internal",
                    "metadata.oracle.internal", "metadata.oci.internal", "metadata.compute.internal",
-                   "imds.local", "imds.internal", "imds.corp", "imds.lan", "metadata2.google.internal",)
+                   "imds.local", "imds.internal", "imds.corp", "imds.lan", "metadata2.google.internal",
+                   # Audit32 L2: next service/device suffixes, router/NAS/No-IP-legacy DDNS + tunnel suffixes, metadata.google/metadata.<cloud>.com + metadata.openstack.org (CMS/brand final labels appwrite/pocketbase/directus/strapi/keystone/sanity/contentful/wordpress/drupal/joomla/magento/shopify/woocommerce/prestashop/opencart and SDK LAN .localdomain/home.arpa/.example/private IPs stay deliberate legal).
+                   "ddnss.de", "hopto.org", "zapto.org", "sytes.net", "myftp.org", "myvnc.com",
+                   "dlinkddns.com", "tplinkdns.com", "asuscomm.com", "mynetgear.com",
+                   "synology.me", "quickconnect.to", "myqnapcloud.com", "qnapcloud.com",
+                   "wd2go.com", "mycloud.com", "ngrok.dev", "netbird.cloud", "zerotier.one",
+                   "twingate.com", "tailscale.com", "tailscale.net", "headscale.net",
+                   "metadata.google", "metadata.aliyun.com", "metadata.alibabacloud.com",
+                   "metadata.tencent.com", "metadata.baidu.com", "metadata.huawei.com",
+                   "metadata.digitalocean.com", "metadata.linode.com", "metadata.vultr.com",
+                   "metadata.hetzner.com", "metadata.ovh.com", "metadata.scaleway.com",
+                   "metadata.upcloud.com", "metadata.oraclecloud.com", "metadata.ibm.com",
+                   "metadata.sap.com", "metadata.vmware.com", "metadata.nutanix.com",
+                   "metadata.openstack.org", "ec2-metadata", "ecs-metadata", "task-metadata",
+                   "container-metadata", "metadata.ecs.internal", "metadata.aks.internal",
+                   "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",)
 
 _EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
 
@@ -211,7 +226,10 @@ def _embedded_private_host(host: str) -> bool:
                 run = candidate
                 break
         if not run:
-            return False
+            # Audit32 L2: bare wildcard-DNS name with no
+            # numeric token (x.sslip.io) refuses; a lone
+            # short number before a word stays legal.
+            return not runs
         run = run[-4:]
         values = []
         for part in run:
@@ -363,6 +381,24 @@ def _parse_base_url(base_url):
                     # Audit31 L6: Hanifi Rohingya JS (UTS46)
                     # refuses typed; refuse here too.
                     or 0x10D00 <= ord(ch) <= 0x10D8F
+                    # Audit32 L6: Devanagari Ext-B / Gurung
+                    # Khema / Sidetic / Beria Erfe / Khitan
+                    # Small (JS refuses or case-folds to a
+                    # different domain; refuse typed).
+                    or 0x11B60 <= ord(ch) <= 0x11B8F
+                    or 0x16100 <= ord(ch) <= 0x1613F
+                    or 0x10940 <= ord(ch) <= 0x1097F
+                    or 0x16EA0 <= ord(ch) <= 0x16EDF
+                    or 0x18B00 <= ord(ch) <= 0x18DFF
+                    # Audit32 L6: Devanagari Ext-B / Gurung
+                    # Khema / Sidetic / Beria Erfe / Khitan
+                    # Small (JS refuses or case-folds to a
+                    # different domain; refuse typed).
+                    or 0x11B60 <= ord(ch) <= 0x11B8F
+                    or 0x16100 <= ord(ch) <= 0x1613F
+                    or 0x10940 <= ord(ch) <= 0x1097F
+                    or 0x16EA0 <= ord(ch) <= 0x16EDF
+                    or 0x18B00 <= ord(ch) <= 0x18DFF
                     or 0xE0000 <= ord(ch) <= 0xE007F
                     or 0xFE00 <= ord(ch) <= 0xFE0F
                     or 0xE0100 <= ord(ch) <= 0xE01EF
@@ -597,7 +633,20 @@ def _parse_base_url(base_url):
                                   "element", "signal", "telegram", "whatsapp", "threema", "briar", "session",
                                   "simplex", "tox", "jami", "bigbluebutton", "fidonet", "gemini", "spartan",
                                   "nex", "finger", "whois", "daytime", "chargen", "echo", "discard", "quote",
-                                  "systat", "netstat", "systat2", "time2",)):
+                                  "systat", "netstat", "systat2", "time2",
+                                  # Audit32 L2 service/device suffixes.
+                                  "lpd", "printer", "scanner", "fax", "voip", "sips", "h323",
+                                  "mgcp", "rtp", "srtp", "turn", "stun", "ice", "dtls", "quic",
+                                  "capnp", "msgpack", "bson", "cbor", "soap", "websocket",
+                                  "socketio", "postgresql", "mongodb", "duplicati", "restic",
+                                  "borg", "rsync", "rclone", "minio", "ceph", "gluster", "iscsi",
+                                  "esphome", "tasmota", "shelly", "sonoff", "tuya", "smartlife",
+                                  "yeelight", "lifx", "nanoleaf", "govee", "wiz", "hue", "tradfri",
+                                  "ring", "nest", "arlo", "wyze", "blink", "eufy", "reolink",
+                                  "hikvision", "dahua", "axis", "frigate", "blueiris",
+                                  "zoneminder", "motioneye", "shinobi", "scrypted", "homebridge",
+                                  "hoobs", "hyperion", "wled", "ledfx", "xlights", "falcon",
+                                  "kulp",)):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):
             raise bad("host sahi nahi hai")

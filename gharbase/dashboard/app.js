@@ -2734,8 +2734,13 @@ function afterAuth(data) {
     if (perUserStale(epoch)) return;
     var names = Array.isArray(data) ? data : (data.tables || []);
     location.hash = names.length ? "#/tables" : "#/start";
-  }).catch(function () {
-    if (!perUserStale(epoch)) location.hash = "#/tables";
+  }).catch(function (e) {
+    if (perUserStale(epoch)) return;
+    /* Audit32 auth L2 sweep (Task 651): a session that died
+       between login and this probe must clear + redirect,
+       not land as a zombie logged-in SPA on #/tables. */
+    if (isSessionDead(e)) { handleErr(e, true); return; }
+    location.hash = "#/tables";
   });
 }
 el("login-form").addEventListener("submit", function (event) {
@@ -2961,8 +2966,13 @@ function probeStartFirstRow(names) {
         var total = data && typeof data.total === "number"
           ? data.total : rows.length;
         return total > 0 || rows.length > 0 ? true : next(i + 1);
-      }).catch(function () {
-        return perUserStale(epoch) ? false : next(i + 1);
+      }).catch(function (e) {
+        if (perUserStale(epoch)) return false;
+        /* Audit32 auth L2 sweep (Task 651): session death
+           stops the probe chain instead of trying every
+           remaining table into a dead session. */
+        if (isSessionDead(e)) { handleErr(e, true); return false; }
+        return next(i + 1);
       });
   }
   return next(0);
@@ -3014,8 +3024,10 @@ function loadStart() {
         if (renderStartSteps(names.length > 0, hasRow, count)) {
           el("start-result").textContent = t("start_all_done");
         }
-      }).catch(function () {
+      }).catch(function (e) {
         if (perUserStale(epoch)) return;
+        /* Audit32 auth L2 sweep (Task 651). */
+        if (isSessionDead(e)) { handleErr(e, true); return; }
         el("start-backup-note").textContent = t("start_backup_unknown");
         renderStartSteps(names.length > 0, hasRow, 0);
       });
@@ -3222,8 +3234,14 @@ function loadQuota() {
   return api("GET", "/api/v1/quota").then(function (data) {
     if (perUserStale(epoch)) return;
     state.quota = data.quota; renderQuota(data.quota);
-  }).catch(function () {
-    if (!perUserStale(epoch)) renderQuota(null);
+  }).catch(function (e) {
+    if (perUserStale(epoch)) return;
+    /* Audit32 auth L2 sweep (Task 651): quota is a per-user
+       source with no primary fetch behind it, so a dead
+       session must clear + redirect, not render unknown
+       under a zombie logged-in SPA. */
+    if (isSessionDead(e)) { handleErr(e, true); return; }
+    renderQuota(null);
   });
 }
 function loadTables() {
@@ -3686,8 +3704,10 @@ function loadReferenceOptions(table, col, select, search, status) {
       status.textContent = t("reference_hint");
     }
     referenceStatus(select, status);
-  }).catch(function () {
+  }).catch(function (e) {
     if (perUserStale(epoch)) return; /* Audit24 auth M1 */
+    /* Audit32 auth L2 sweep (Task 651). */
+    if (isSessionDead(e)) { handleErr(e, true); return; }
     if (select.dataset.requestSeq !== String(seq)) return;
     clear(select);
     var empty = make("option", null,
@@ -5169,7 +5189,14 @@ function loadKeyTables() {
       select.appendChild(opt);
     });
     select.value = current;
-  }).catch(function () { /* scope picker still offers all-tables */ });
+  }).catch(function (e) {
+    /* Audit32 auth L2 sweep (Task 651): non-death failures
+       keep the all-tables scope picker; session death
+       clears + redirects like the primary keys fetch. */
+    if (!perUserStale(epoch) && isSessionDead(e)) {
+      handleErr(e, true);
+    }
+  });
 }
 function loadKeys() {
   /* Admin scope option only for admins; the server refuses regardless. */
@@ -6724,7 +6751,13 @@ el("gsearch-form").addEventListener("submit", function (event) {
       var name = typeof entry === "string" ? entry : entry.name;
       return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
         .then(function (d) { return d.table || d; })
-        .catch(function () { return null; });
+        .catch(function (e) {
+          /* Audit32 auth L2 sweep (Task 651). */
+          if (!perUserStale(epoch) && isSessionDead(e)) {
+            handleErr(e, true);
+          }
+          return null;
+        });
     })).then(function (tables) {
       if (perUserStale(epoch)) return null;
       tables = tables.filter(Boolean);
@@ -6742,7 +6775,13 @@ el("gsearch-form").addEventListener("submit", function (event) {
           return api("GET", path).then(function (d) {
             return { rows: Array.isArray(d) ? d : (d.rows || []),
                      total: typeof d.total === "number" ? d.total : 0 };
-          }).catch(function () { return { rows: [], total: 0 }; });
+          }).catch(function (e) {
+            /* Audit32 auth L2 sweep (Task 651). */
+            if (!perUserStale(epoch) && isSessionDead(e)) {
+              handleErr(e, true);
+            }
+            return { rows: [], total: 0 };
+          });
         })).then(function (perCol) {
           var seen = {}, rows = [], more = false;
           perCol.forEach(function (r) {
@@ -6905,7 +6944,14 @@ function loadActivity() {
       var hist = rep && rep.schedule && rep.schedule.history;
       state.lastActivity.reports = hist || [];
       renderActivity();
-    }).catch(function () { /* strip already says no report */ });
+    }).catch(function (e) {
+      /* Audit32 auth L2 (Task 651): mid-load session death
+         clears + redirects; other failures keep the
+         no-report strip exactly as before. */
+      if (!perUserStale(epoch) && isSessionDead(e)) {
+        handleErr(e, true);
+      }
+    });
   }).catch(function (e) {
     if (!perUserStale(epoch)) handleErr(e, true);
   });
@@ -7040,7 +7086,12 @@ function loadHealthPage() {
       if (perUserStale(epoch) || !state.lastHealth) return;
       state.lastHealth.schedule = rep && rep.schedule ? rep.schedule : null;
       renderHealth();
-    }).catch(function () { /* stats already say unknown */ });
+    }).catch(function (e) {
+      /* Audit32 auth L2 (Task 651): as loadActivity. */
+      if (!perUserStale(epoch) && isSessionDead(e)) {
+        handleErr(e, true);
+      }
+    });
   }).catch(function (e) {
     if (!perUserStale(epoch)) handleErr(e, true);
   });
@@ -7364,11 +7415,24 @@ function loadTablesOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderTablesOv();
   }
+  /* Audit32 auth L2 (Task 651): secondary/describe session
+     death was swallowed as unknown/unread, leaving a zombie
+     logged-in SPA on partial counts. Route a current-
+     sequence death to handleErr(e, true) like the newest
+     loaders; other failures render unknown as before, and
+     the describe chain stops instead of firing up to 50
+     doomed describes. */
+  function fail(e) {
+    if (seq === state.tablesOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/api/v1/reports").then(function (rep) {
     var sched = rep && rep.schedule ? rep.schedule : null;
     if (sched && sched.latest) data.latest = sched.latest;
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/tables").then(function (resp) {
     if (seq !== state.tablesOvSeq) return null;
     var names = (Array.isArray(resp) ? resp : (resp.tables || []))
@@ -7377,16 +7441,23 @@ function loadTablesOv() {
     data.total = names.length;
     done();
     var chain = Promise.resolve();
+    var chainDead = false;
     names.slice(0, 50).forEach(function (name) {
       chain = chain.then(function () {
-        if (seq !== state.tablesOvSeq) return null;
+        if (chainDead || seq !== state.tablesOvSeq) return null;
         return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
           .then(function (d) {
             if (seq !== state.tablesOvSeq) return;
             var desc = d && d.table ? d.table : d;
             if (desc && desc.columns) data.descs.push(desc);
             done();
-          }).catch(function () { /* unread count says so */ });
+          }).catch(function (e) {
+            if (seq !== state.tablesOvSeq) return; /* stale */
+            if (isSessionDead(e)) {
+              chainDead = true; handleErr(e, true); return;
+            }
+            /* unread count says so */
+          });
       });
     });
     return chain;
@@ -7487,12 +7558,21 @@ function loadFilesOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderFilesOv();
   }
+  /* Audit32 auth L2 (Task 651): as loadTablesOv. */
+  function fail(e) {
+    if (seq === state.filesOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/api/v1/reports").then(function (rep) {
     var sched = rep && rep.schedule ? rep.schedule : null;
     if (sched && sched.latest) data.latest = sched.latest;
     data.reportChecked = true;
     done();
-  }).catch(function () { data.reportChecked = true; done(); });
+  }).catch(function (e) {
+    data.reportChecked = true; fail(e);
+  });
   return api("GET", "/api/v1/files?limit=100").then(function (resp) {
     if (seq !== state.filesOvSeq) return;
     data.files = Array.isArray(resp) ? resp : (resp.files || []);
@@ -8170,11 +8250,18 @@ function loadSearchOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderSearchOv();
   }
+  /* Audit32 auth L2 (Task 651): as loadTablesOv. */
+  function fail(e) {
+    if (seq === state.searchOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/api/v1/reports").then(function (rep) {
     var sched = rep && rep.schedule ? rep.schedule : null;
     if (sched && sched.latest) data.latest = sched.latest;
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/tables").then(function (resp) {
     if (seq !== state.searchOvSeq) return null;
     var names = (Array.isArray(resp) ? resp : (resp.tables || []))
@@ -8183,9 +8270,10 @@ function loadSearchOv() {
     data.total = names.length;
     done();
     var chain = Promise.resolve();
+    var chainDead = false;
     names.slice(0, 50).forEach(function (name) {
       chain = chain.then(function () {
-        if (seq !== state.searchOvSeq) return null;
+        if (chainDead || seq !== state.searchOvSeq) return null;
         return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
           .then(function (d) {
             if (seq !== state.searchOvSeq) return;
@@ -8194,7 +8282,13 @@ function loadSearchOv() {
               data.descs.push(desc);
             }
             done();
-          }).catch(done);
+          }).catch(function (e) {
+            if (seq !== state.searchOvSeq) return; /* stale */
+            if (isSessionDead(e)) {
+              chainDead = true; handleErr(e, true); return;
+            }
+            done(); /* unread count says so */
+          });
       });
     });
     return chain;
@@ -8295,6 +8389,13 @@ function loadActOv() {
     if (!(state.user && state.user.role === "admin")) return;
     renderActOv();
   }
+  /* Audit32 auth L2 (Task 651): as loadTablesOv. */
+  function fail(e) {
+    if (seq === state.actOvSeq && isSessionDead(e)) {
+      handleErr(e, true); return;
+    }
+    done();
+  }
   api("GET", "/api/v1/reports").then(function (rep) {
     var hist = rep && rep.schedule ? rep.schedule.history : null;
     if (Array.isArray(hist)) {
@@ -8304,7 +8405,7 @@ function loadActOv() {
       }
     }
     done();
-  }).catch(done);
+  }).catch(fail);
   return api("GET", "/api/v1/audit?limit=50").then(function (data) {
     if (seq !== state.actOvSeq) return null;
     var events = (data && data.events) || [];

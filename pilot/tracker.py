@@ -263,11 +263,22 @@ def verdict(data: dict, today: date | None = None) -> dict:
     used_dates = [date.fromisoformat(d["date"])
                   for d in days if d["used"] is True]
     first_used = min(used_dates) if used_dates else None
+    # Audit32 platform L3: a FAILED demo/feedback dated
+    # just past the grace deadline (ok feedback inside
+    # grace, failed feedback the day after) was ignored
+    # whole, so the assembly still read safal. Failed
+    # positive-kind events count as the latest word up
+    # to the outer window bound (started_on+37d); an ok
+    # event past its deadline still never counts (see
+    # _latest_ok below).
+    fail_deadline = min(
+        today, started + timedelta(days=MAX_DAYS + 7))
     done_events = [e for e in events
                    if first_used is not None
                    and first_used
                    <= date.fromisoformat(e["date"])
-                   <= event_deadline]
+                   <= (event_deadline if e["ok"] is True
+                       else fail_deadline)]
 
     # Audit30 platform L3: the combined assembly (10/14
     # used, help on 4/10 used days, restore/export/
@@ -292,18 +303,60 @@ def verdict(data: dict, today: date | None = None) -> dict:
     used_dates_sorted = sorted(used_dates)
     event_floor = used_dates_sorted[6] \
         if len(used_dates_sorted) >= 7 else None
+    # Audit32 platform L3: the combined assembly (30
+    # recorded days, 20 used, help on 6/20, restore/
+    # export/feedback all on day 7 -- the Audit31 floor
+    # -- verdict read a year later) read safal, as did
+    # day-7 events beside help on/around day 7 and
+    # use clustered in the first 10 of 14 days. A
+    # positive event now counts only in the final
+    # portion of the window (final week of recorded
+    # days; feedback grace is past that, so it counts)
+    # or sandwiched by sustained unaided use (>=7
+    # unaided used days on/before it and >=4 unaided
+    # used days after it -- the Audit31 genuine
+    # mid-pilot demo followed by continued unaided
+    # use). Day-7 events beside early help, clustered
+    # use, or a long unused tail satisfy neither.
+    unaided_dates = sorted(
+        date.fromisoformat(d["date"]) for d in days
+        if d["used"] is True
+        and d["help_needed"] is False)
+
+    def _position_ok(latest_date):
+        if last_day is not None and latest_date >= \
+                last_day - timedelta(days=6):
+            return True
+        # Demo at/near the end of actual use counts
+        # even when unused days were recorded after it.
+        if used_dates_sorted and latest_date >= \
+                used_dates_sorted[-1] - timedelta(days=2):
+            return True
+        before = sum(1 for d in unaided_dates
+                     if d <= latest_date)
+        after = sum(1 for d in unaided_dates
+                    if d > latest_date)
+        return before >= 7 and after >= 4
 
     def _latest_ok(kind):
         same = [e for e in done_events if e["kind"] == kind]
         if not same:
             return False
         latest = max(e["date"] for e in same)
+        latest_date = date.fromisoformat(latest)
         if event_floor is None \
-                or date.fromisoformat(latest) < event_floor:
+                or latest_date < event_floor:
+            return False
+        if not _position_ok(latest_date):
+            return False
+        # Audit32 L3: an ok event past the grace
+        # deadline never counts, even though a failed
+        # one there now decides (see done_events).
+        if latest_date > event_deadline:
             return False
         if kind != "feedback" and (
                 last_day is None
-                or date.fromisoformat(latest) > last_day):
+                or latest_date > last_day):
             return False
         return all(e["ok"] is True for e in same
                    if e["date"] == latest)
@@ -311,9 +364,16 @@ def verdict(data: dict, today: date | None = None) -> dict:
     used_day_rows = [d for d in days if d["used"] is True]
     help_used = sum(1 for d in used_day_rows
                     if d["help_needed"] is True)
+    # Audit32 platform L3: verdict freshness -- a safal
+    # claim read 1/5 years after the pilot is stale
+    # assembly, not a pilot result. The verdict must
+    # be read within 180 din of the last recorded day
+    # (window + grace + reporting lag fit easily).
+    fresh = last_day is not None and \
+        today <= last_day + timedelta(days=180)
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
-        and span_ok and no_future and in_window,
+        and span_ok and no_future and in_window and fresh,
         "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),

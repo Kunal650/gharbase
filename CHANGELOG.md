@@ -22,6 +22,52 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 112 — Fuzz round 47 (Task 652, 2027-01-01)
+
+### Security
+
+- Integrity / precondition / protocol-negotiation headers
+  on API routes are now typed-refused instead of silently
+  ignored: `Content-Digest` / `Repr-Digest` / `Digest` /
+  `Content-MD5` / `Want-*-Digest` (a wrong digest still
+  landed the row), WebDAV `If` / `Lock-Token` /
+  `Destination` / `Depth` / `Overwrite` / `Timeout`
+  (preconditions never ran), `Upgrade` / `TE` / `Trailer`
+  (nothing negotiated), and `Expect` values other than
+  `100-continue`. Junk `Authorization` beside a session
+  is now refused on session-only routes too (auth/me,
+  api-keys answered 200); keys work on table routes only.
+  Six new fuzz targets (registry 278 → 284).
+
+## Wave 112 — Audit32 Lows fixed (Task 651, 2027-01-01)
+
+### Security
+- Audit32 Lows 9/9 addressed on this branch (board unchanged
+  at 422/10,000; Mediums are Task 647). Auth L1
+  (`clearSchOv()` in `clearPerUserState()`) was already fixed
+  canonical by Task 639 and is pinned live. Auth L2:
+  secondary/describe session death in the older overview
+  loaders now clears identity and redirects to login instead
+  of rendering partial counts under a zombie session. Data
+  L1: OOXML HTML-consumer shapes refuse — HTML
+  named-reference / semicolon-less / unquoted href spellings
+  and external `src`/`srcset` loads on image-like elements.
+  Platform L1: backup secret excludes extended (shipped
+  probe candidates 116/276 to 10/276, deliberate remainders
+  only, restore parity kept). Platform L2: webhook and all
+  six SDKs refuse next service/device suffixes, router/NAS/
+  No-IP-legacy DDNS and tunnel suffixes, bare wildcard-DNS
+  names and cloud metadata hostnames at config time.
+  Platform L3: pilot positive events count only in the
+  final portion of the window; stale verdicts read
+  beech-ka. Platform L4: report cross-field plausibility
+  validation, producer-normalised. Platform L5:
+  jobs/scanner scrub CPU gates, differential verdicts
+  identical, caps unchanged. Platform L6: Devanagari
+  Extended-B, Gurung Khema, Sidetic, Beria Erfe and Khitan
+  Small IDNA labels typed-refused consistently (divergent
+  12/184 to 0/184).
+
 ## Wave 111 — Backup-health overview (Task 648, 2026-12-31)
 
 ### Added

@@ -1469,6 +1469,13 @@ def _gate29_may_match(index, lowered) -> bool:
 
 
 # Audit30 platform L5 gate regexes (see _pattern_may_match).
+_VALUE30_STRONG = (
+    r"(?:(?=[a-z0-9_\-+/=.]{0,128}?[0-9])"
+    r"(?=[a-z0-9_\-+/=.]{0,128}?[a-z])"
+    r"[a-z0-9_\-+/=.]{7,}|[0-9]{4,}"
+    r"|[0-9]+(?:[.\-][0-9]+)+"
+    r"|['\"][^'\"]{8,}['\"]"
+    r"|[a-z]{2,}(?:-[a-z]{2,}){2,})")
 _VALUE30 = (
     r"(?:(?=[a-z0-9_\-+/=.]{0,128}?[0-9])"
     r"(?=[a-z0-9_\-+/=.]{0,128}?[a-z])"
@@ -1476,16 +1483,39 @@ _VALUE30 = (
     r"|[0-9]+(?:[.\-][0-9]+)+"
     r"|['\"][^'\"]{8,}['\"]|[a-z]{8,}"
     r"|[a-z]{2,}(?:-[a-z]{2,}){2,})")
+# Audit32 L5: the punctuation run after a separator
+# no longer crosses , ; } ] -- quoted-JSON-next lines
+# ({"lip_pattern":"abc",...}) satisfied the gate by
+# reading : "ghi"}, {"lip_pattern as separator +
+# punctuation + alpha value, paying the 51k-char
+# pattern per line. A real assignment value follows
+# its separator after at most quote/bracket noise.
+# Placeholder values (password=<redacted> dense) are
+# likewise not a value shape for this gate; a real
+# assignment elsewhere on the line still matches.
+# Audit32 L5: a bare alpha-8 value counts only beside
+# a :=-class separator; beside > , ; | / etc it is the
+# next word/name (password=<redacted> read >password
+# as separator+alpha value). Other separators need a
+# strong (digit/quoted/hyphen) value shape.
+_GATE30_PLACEHOLDER = (
+    r"(?!(?:redacted|placeholder|example|changeme"
+    r"|your[-_ ]?(?:password|secret|token|key))"
+    r"(?![a-z0-9]))")
 _GATE30_SEP_VALUE_RE = re.compile(
-    r"(?:\.{2,}|[:=/\[*<>`"
-    r"\uff1a\uff1d\ufe55\ufe66\u2192\u21d2\u27f6"
-    r"\u21aa\u2794\u279c\u29d6\u2a75\u2026\u2014\u2013\ua789\u02f8\u2236\u2982\u205a\u2025]"
-    r"\s*[({\[<\"'`)\]}>*#@$!?~^+\-_;,.]*\s*|[,;|]\s*"
-    r"|[:=]\s*&[a-z0-9_\-]+\s+"
+    r"(?:(?:->|=>|[:=\uff1a\uff1d\ufe55\ufe66\u2192\u21d2"
+    r"\u27f6\u21aa\u2794\u279c\u29d6\u2a75]"
+    r"\s*[({\[<\"'`)>*#@$!?~^+\-_.]*\s*"
+    r"|[:=]\s*&[a-z0-9_\-]+\s+)"
+    + _GATE30_PLACEHOLDER + _VALUE30
+    + r"|(?:\.{2,}|[/\[*<>`"
+    r"\u2026\u2014\u2013\ua789\u02f8\u2236\u2982\u205a\u2025]"
+    r"\s*[({\[<\"'`)>*#@$!?~^+\-_.]*\s*|[,;|]\s*"
     r"|\s(?:\.\.\.|\.{2,}|[|/\\@#!?~^*+\-_;."
     r"\u2026\u2014\u2013\u2212\u221d\u221e"
     r"\u2236-\u224b\u224c-\u2265\u2254-\u225f"
-    r"\u2a75])\s+)" + _VALUE30)
+    r"\u2a75])\s+)"
+    + _GATE30_PLACEHOLDER + _VALUE30_STRONG + r")")
 _GATE30_WORD_VALUE_RE = re.compile(
     r"\s(?:hai|batao|is|was|equals|equal\s+to|set\s+to)"
     r"\s+" + _VALUE30)
@@ -1571,8 +1601,10 @@ def _gate30_value_may_match(lowered) -> bool:
 # can occur inside a token (it never could before).
 _PROVIDER_TOKEN_RE = re.compile(
     r"[a-z0-9][a-z0-9_\-+/=.:]{15,}")
+# Audit32 L5: word-boundary before the prefix, as in
+# jobs (bare sk matched inside base64-ish runs).
 _PROVIDER54_GATE_RE = re.compile(
-    r"(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
+    r"(?<![a-z0-9_])(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
     r"cfsk_|tr_prod_|tr_dev_|signkey-|fw_|apa91b|sntryu_|"
     r"nrak-|dp\.(?:st|sa|pt)\.|tskey-|ops_eyj|wandb_v1_|"
     r"kgat_|absk|cfat_|pdl_live_apikey_|polar_oat_|hcaik_|"
@@ -1591,9 +1623,19 @@ _COLON_DB_GATE_RE = re.compile(
     r":\d{2,5}:[^\s:'\"]{1,64}:[^\s:'\"]{1,64}:")
 
 
+# Audit32 L5: pattern 54 token gate. The old token-16
+# gate rescanned a 256-char lookahead at every position
+# of a pure-alpha run (password-repeat shape). Every
+# pattern-54 arm is a provider prefix plus a run,
+# a digit-led long run (00.../digit/uuid arms), a
+# structured marker, spaced hex, or the colon-db arm,
+# so distinct-run prefix/digit checks are an exact
+# necessary condition (runs from 12 chars: hf_ arms).
+_PROVIDER54_TOKEN_RE = re.compile(
+    r"[a-z0-9][a-z0-9_\-+/=.:]{11,}")
+
+
 def _gate30_54_may_match(lowered) -> bool:
-    if _GATE30_TOKEN16_RE.search(lowered):
-        return True
     if any(marker in lowered
            for marker in _STRUCTURED30_MARKERS):
         return True
@@ -1607,9 +1649,10 @@ def _gate30_54_may_match(lowered) -> bool:
         return True
     # Search only inside distinct long tokens (see jobs).
     return any(
-        _PROVIDER54_GATE_RE.search(token)
+        token[0].isdigit()
+        or _PROVIDER54_GATE_RE.search(token)
         for token in dict.fromkeys(
-            _PROVIDER_TOKEN_RE.findall(lowered)))
+            _PROVIDER54_TOKEN_RE.findall(lowered)))
 
 
 # Audit31 L5: candidate-name gate for pattern 35, ANDed
@@ -1706,10 +1749,16 @@ def _candidate35_may_match(lowered) -> bool:
         f"{a}_{b}" for a, b in zip(tokens, tokens[1:]))
     for candidate in candidates:
         segments = re.split(r"[_-]", candidate)
+        # Audit32 L5: 1-2 char windows (id/iv/no) match
+        # name alternations only as fragments of longer
+        # names, whose whole span is another window of
+        # the same candidate; eshram_id quoted-JSON
+        # lines passed the gate on the id fragment.
         windows = {
             "_".join(segments[lo:hi])
             for lo in range(len(segments))
-            for hi in range(len(segments), lo, -1)}
+            for hi in range(len(segments), lo, -1)
+            if hi - lo > 1 or len(segments[lo]) >= 3}
         for window in windows:
             for name_re in name_res:
                 if name_re.match(window):

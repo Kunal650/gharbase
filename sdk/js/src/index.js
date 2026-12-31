@@ -428,7 +428,22 @@ function embeddedPrivateHost(host) {
                       "metadata.ec2.internal", "metadata.aws.internal", "metadata.gcp.internal",
                       "metadata.openstack.internal", "metadata.alibaba.internal", "metadata.oracle.internal",
                       "metadata.oci.internal", "metadata.compute.internal", "imds.local", "imds.internal",
-                      "imds.corp", "imds.lan", "metadata2.google.internal",]) {
+                      "imds.corp", "imds.lan", "metadata2.google.internal",
+                      // Audit32 L2: next service/device suffixes, router/NAS/No-IP-legacy DDNS + tunnel suffixes, metadata.google/metadata.<cloud>.com + metadata.openstack.org (CMS/brand final labels appwrite/pocketbase/directus/strapi/keystone/sanity/contentful/wordpress/drupal/joomla/magento/shopify/woocommerce/prestashop/opencart and SDK LAN .localdomain/home.arpa/.example/private IPs stay deliberate legal).
+                      "ddnss.de", "hopto.org", "zapto.org", "sytes.net", "myftp.org", "myvnc.com",
+                      "dlinkddns.com", "tplinkdns.com", "asuscomm.com", "mynetgear.com",
+                      "synology.me", "quickconnect.to", "myqnapcloud.com", "qnapcloud.com",
+                      "wd2go.com", "mycloud.com", "ngrok.dev", "netbird.cloud", "zerotier.one",
+                      "twingate.com", "tailscale.com", "tailscale.net", "headscale.net",
+                      "metadata.google", "metadata.aliyun.com", "metadata.alibabacloud.com",
+                      "metadata.tencent.com", "metadata.baidu.com", "metadata.huawei.com",
+                      "metadata.digitalocean.com", "metadata.linode.com", "metadata.vultr.com",
+                      "metadata.hetzner.com", "metadata.ovh.com", "metadata.scaleway.com",
+                      "metadata.upcloud.com", "metadata.oraclecloud.com", "metadata.ibm.com",
+                      "metadata.sap.com", "metadata.vmware.com", "metadata.nutanix.com",
+                      "metadata.openstack.org", "ec2-metadata", "ecs-metadata", "task-metadata",
+                      "container-metadata", "metadata.ecs.internal", "metadata.aks.internal",
+                      "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",]) {
     if (dns === name || dns.endsWith("." + name)) return true;
   }
   for (const suffix of [".sslip.io", ".nip.io", ".xip.io"]) {
@@ -453,7 +468,9 @@ function embeddedPrivateHost(host) {
           || candidate[0].startsWith("0x")
           || candidate[0].length >= 7) { run = candidate; break; }
     }
-    if (!run.length) return false;
+    // Audit32 L2: bare wildcard-DNS name with no numeric
+    // token (x.sslip.io) refuses; lone short number legal.
+    if (!run.length) return !runs.length;
     const values = run.slice(-4).map((part) =>
       part.startsWith("0x") ? parseInt(part, 16)
         : part.length > 1 && part.startsWith("0")
@@ -644,6 +661,15 @@ function parseBaseUrl(baseUrl) {
           // Audit31 L6: Hanifi Rohingya (explicit pin;
           // UTS46 already refused it here).
           || (cp >= 0x10d00 && cp <= 0x10d8f)
+          // Audit32 L6: Devanagari Ext-B / Gurung Khema /
+          // Sidetic / Beria Erfe / Khitan Small (explicit
+          // pin; Beria Erfe case-folds to a different
+          // domain here, the rest UTS46 already refused).
+          || (cp >= 0x11b60 && cp <= 0x11b8f)
+          || (cp >= 0x16100 && cp <= 0x1613f)
+          || (cp >= 0x10940 && cp <= 0x1097f)
+          || (cp >= 0x16ea0 && cp <= 0x16edf)
+          || (cp >= 0x18b00 && cp <= 0x18dff)
           || (cp >= 0xe0000 && cp <= 0xe007f)
           || (cp >= 0xfe00 && cp <= 0xfe0f)
           || (cp >= 0xe0100 && cp <= 0xe01ef)
@@ -817,7 +843,17 @@ function parseBaseUrl(baseUrl) {
             "pihole", "adguard", "unbound", "powerdns", "adhoc", "dht", "bittorrent", "hypercore", "element",
             "signal", "telegram", "whatsapp", "threema", "briar", "session", "simplex", "tox", "jami",
             "bigbluebutton", "fidonet", "gemini", "spartan", "nex", "finger", "whois", "daytime", "chargen",
-            "echo", "discard", "quote", "systat", "netstat", "systat2", "time2"].includes(lastLabel))) {
+            "echo", "discard", "quote", "systat", "netstat", "systat2", "time2",
+            // Audit32 L2 service/device suffixes.
+            "lpd", "printer", "scanner", "fax", "voip", "sips", "h323", "mgcp", "rtp", "srtp",
+            "turn", "stun", "ice", "dtls", "quic", "capnp", "msgpack", "bson", "cbor", "soap",
+            "websocket", "socketio", "postgresql", "mongodb", "duplicati", "restic", "borg",
+            "rsync", "rclone", "minio", "ceph", "gluster", "iscsi", "esphome", "tasmota", "shelly",
+            "sonoff", "tuya", "smartlife", "yeelight", "lifx", "nanoleaf", "govee", "wiz", "hue",
+            "tradfri", "ring", "nest", "arlo", "wyze", "blink", "eufy", "reolink", "hikvision",
+            "dahua", "axis", "frigate", "blueiris", "zoneminder", "motioneye", "shinobi",
+            "scrypted", "homebridge", "hoobs", "hyperion", "wled", "ledfx", "xlights", "falcon",
+            "kulp"].includes(lastLabel))) {
       throw bad("host sahi nahi hai");
     }
     if (!isIpv4 && embeddedPrivateHost(dns)) {
