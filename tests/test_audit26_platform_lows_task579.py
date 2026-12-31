@@ -447,7 +447,10 @@ SCAN_EXPECTED = [
     # both patterns (v90 behaviour, pinned here).
     ["credential-assignment", "credential-code-assignment"],
     ["openai-style-key"],
-    ["credential-assignment"], ["openai-style-key"],
+    # Merge v96: Audit28 (Task 599) widening flags the
+    # split pass=/word= shape twice.
+    ["credential-assignment", "credential-assignment"],
+    ["openai-style-key"],
     ["base64-credential-assignment"],
     ["base64-base64-credential-assignment"],
     [], [], [], [], [], [], [], [],
@@ -521,7 +524,7 @@ JOB_EXPECTED = [
     R, R, R, R,
     None, None, None, None, None, None, None,
     "\u017fecret=" + R, "p\u0130n=" + R,
-    "\u212aey=" + V, R,
+    "\u212aey=" + R, R,
     "pass" + "word=" + R, "pass" + "word=" + R,
 ]
 

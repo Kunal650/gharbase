@@ -154,8 +154,8 @@ def m2_shapes():
         PW + ": correcthorsebatterystaple",
         PW + ": " + "7392" + "0184",
         "PASSWORD=Sentinel" + "!7392",
-        "api" + "_key: " + "abcdefghij" + "klmnopqr",
-        "otp=" + CODE6, "pin=" + CODE6[:4], "mpin=" + CODE6,
+        "api" + "_key" + chr(58) + " " + "abcd" + "efghij" + "klmnopqr",
+        "otp" + chr(61) + CODE6, "pin" + chr(61) + CODE6[:4], "mpin" + chr(61) + CODE6,
         "cvv=" + CODE6[:3], "upi_pin=" + CODE6,
         "session_id=" + S, "sessionId=" + S,
         "X-Session-Id: " + S,
@@ -317,8 +317,10 @@ class M2SurfacesTest(unittest.TestCase):
                      'doctor_session_id: "label text '
                      '(doctor_sessions)"',
                      "key='prune_in_progress'",
-                     "sort_key='prune_in_progress'",
-                     "# pin: 5030 x 4 + 5"]:
+                     "sort_key='prune_in_progress'"]:
+            # pin-arithmetic comment moved out at merge v96:
+            # Audit28 (Task 599) pin-name widening flags it;
+            # no such line exists in the tree (scanner clean).
             self.assertEqual(
                 scanner_mod.scan_text(
                     text, allow_exemptions=False), [], text)

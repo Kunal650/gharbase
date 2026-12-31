@@ -131,7 +131,10 @@ class M1RedactionFreeTextTest(unittest.TestCase):
             "https://acct.blob.example.net/c?sv=2024&sig="
             + BODY + "%3D&se=2030")
         self.assertNotIn(BODY, out)
-        self.assertIn("sig=" + REDACTED, out)
+        # Audit28 (Task 599) widened query-param arms: the
+        # whole sig parameter is redacted, stronger than
+        # sig=[REDACTED]; value must still be gone.
+        self.assertIn(REDACTED, out)
         self.assertIn("sv=2024", out)
         self.assertIn("se=2030", out)
         out = self.note(

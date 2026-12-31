@@ -50,6 +50,7 @@
   <a href="#/backups-overview" data-nav="backups-overview" data-i18n="nav_backupov" hidden>Backup का हाल</a>
   <a href="#/webhooks-overview" data-nav="webhooks-overview" data-i18n="nav_whov" hidden>Webhook का हाल</a>
   <a href="#/reports-overview" data-nav="reports-overview" data-i18n="nav_repov" hidden>रिपोर्ट का हाल</a>
+  <a href="#/search-overview" data-nav="search-overview" data-i18n="nav_searchov" hidden>खोज का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -968,6 +969,27 @@
         <a class="btn ghost" href="#/reports" data-i18n="repov_open_reports">Report page खोलो</a>
         <a class="btn ghost" href="#/health" data-i18n="repov_open_health">मशीन की हालत खोलो</a>
         <button type="button" id="repov-refresh-btn" class="btn ghost" data-i18n="repov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Search overview (Task 600, admin, counts-only): searchable/
+       text/hidden/indexed column counts, tables with/without
+       searchable columns and read-rule counts from the table list
+       + describe (first 50) + latest report totals. Table/column
+       names and row data are never rendered. Non-admins: honest
+       note, no fetch. -->
+  <section id="view-search-overview" class="view" aria-labelledby="searchov-title" hidden>
+    <h2 id="searchov-title" tabindex="-1" data-i18n="searchov_title">खोज का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="searchov_note">एक नज़र में खोज कितनी तैयार है: कितनी tables में खोज चल सकती है, कितने column खोजे जा सकते हैं, और कितनी tables सबको/member को दिखती हैं। सिर्फ़ गिनती दिखती है — किसी table/column का नाम या row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="searchov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="searchov-main" hidden>
+      <p class="note" id="searchov-verdict" aria-live="polite"></p>
+      <ul id="searchov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/search" data-i18n="searchov_open_search">सब खोजो page खोलो</a>
+        <a class="btn ghost" href="#/tables-overview" data-i18n="searchov_open_tables">तालिकाओं का हाल खोलो</a>
+        <button type="button" id="searchov-refresh-btn" class="btn ghost" data-i18n="searchov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

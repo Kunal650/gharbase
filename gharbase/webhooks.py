@@ -609,6 +609,50 @@ def validate_webhook_url(url) -> ParsedUrl:
                 "(xn--) roop likho; ye spelling dusre "
                 "domain par ja sakti hai.",
                 code="webhook_invalid_url")
+        # Audit28 platform M2: IDNA mapping divergence, next
+        # class. Cherokee labels encode to a DIFFERENT domain
+        # under IDNA2003 nameprep (here) than under UTS46 (JS
+        # SDK); Adlam/Old Hungarian labels are accepted here
+        # and refused there; format/tag characters (Cf/Zl/Zp,
+        # variation selectors, tag plane) are accepted here
+        # in an IDN label and refused there; a leading
+        # combining mark and RTL+ASCII-digit labels diverge
+        # the same way, as do non-ASCII digit labels (final
+        # label especially). Refuse the divergent classes
+        # typed on every surface -- write the xn-- form.
+        # Legit IDN letters, ASCII digits inside an IDN
+        # label, ASCII and xn-- hosts keep working.
+        if ":" not in _raw_host27:
+            for _label28 in re.split(
+                    r"[.\u3002\uff0e\uff61]", _raw_host27):
+                if not _label28:
+                    continue
+                _rtl28 = any(
+                    0x590 <= ord(ch) <= 0x8FF
+                    or 0xFB1D <= ord(ch) <= 0xFEFF
+                    for ch in _label28)
+                if unicodedata.category(_label28[0]) in (
+                        "Mn", "Mc", "Me") or any(
+                        0x13A0 <= ord(ch) <= 0x13FF
+                        or 0xAB70 <= ord(ch) <= 0xABBF
+                        or 0x1E900 <= ord(ch) <= 0x1E95F
+                        or 0x10C80 <= ord(ch) <= 0x10CFF
+                        or 0xE0000 <= ord(ch) <= 0xE007F
+                        or 0xFE00 <= ord(ch) <= 0xFE0F
+                        or 0xE0100 <= ord(ch) <= 0xE01EF
+                        or unicodedata.category(ch) in (
+                            "Cf", "Zl", "Zp")
+                        or (ord(ch) > 0x7F and unicodedata.category(
+                            ch) == "Nd")
+                        for ch in _label28) or (
+                        _rtl28 and any(
+                            ch.isascii() and ch.isalnum()
+                            for ch in _label28)):
+                    raise WebhookError(
+                        "Webhook host ke is akshar ka punycode "
+                        "(xn--) roop likho; ye spelling dusre "
+                        "domain par ja sakti hai.",
+                        code="webhook_invalid_url")
         labels = host_raw.replace(
             "\u03a3", "\u03c3").lower().split(".")
         # Decimal/octal/hex IP spellings (2130706433, 0177.0.0.1,

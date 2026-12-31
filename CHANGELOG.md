@@ -22,6 +22,38 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 99 — Search overview milestone (Task 600, 2026-12-31)
+
+### Added
+
+- Hindi "खोज का हाल" (`#/search-overview`, admin-only,
+  counts-only) over the existing table list + per-table describe
+  (first 50) + latest report totals: tables with/without
+  searchable columns, searchable/text/hidden/indexed column
+  counts, read-rule and owner-only counts, latest report rows.
+  Table/column names and row data are never rendered; non-admins
+  get an honest note and no fetch; state/DOM clear on logout,
+  session death, user switch and non-admin, with a sequence
+  guard. Zero backend changes. Read-only; detail covers the
+  first 50 tables only; real phone/screen-reader test still
+  owed, launch gate still BLOCKED 17/24.
+
+## Wave 99 — Audit28 Mediums fix (Task 599, 2026-12-31)
+
+### Security
+
+- Keep-alive API-key identity (`_key_scopes`/`_key_id`) is reset
+  per request; a member key on a pooled connection no longer
+  poisons later session API-key acts (mint/revoke/rotate).
+- Next leak shapes closed across audit/scanner/board/jobs
+  (names, word separators, path/query/CLI/provider/i18n forms);
+  IDNA divergence classes (Cherokee/Adlam/Old-Hungarian,
+  format/tag chars, leading combining mark, RTL+ASCII,
+  non-ASCII digits) typed-refused in JS/Python SDKs + webhooks.
+- PDF/OOXML/CSV dense-shape validation is bulk/linear again
+  (non-simple PDF dicts, OOXML attr grammar, many-column CSV);
+  verdicts unchanged, differential-tested.
+
 ## Wave 98 — Reports overview milestone (Task 596, 2026-12-31)
 
 ### Added

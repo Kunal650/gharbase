@@ -316,6 +316,17 @@ func TestBaseURLValidationAudit4(t *testing.T) {
 		"https://\u212a.example.com",
 		"https://fa\u00df.example.com",
 		"https://m\u00fcnchen.de",
+		// Audit28 M2: Cherokee/Adlam/Old Hungarian, format
+		// char, leading combining, RTL+digit, unicode-digit
+		// hosts refuse (all non-ASCII typed hosts do here).
+		"https://\u13a0\u00fc.example.com",
+		"https://\U0001e900\u00fc.example.com",
+		"https://\U00010c80\u00fc.example.com",
+		"https://a\u0600\u00fc.example.com",
+		"https://\u0301\u00fc.example.com",
+		"https://\u05d01.example.com",
+		"https://\u0661a.example.com",
+		"https://x.\u0967\u0968\u0969",
 		// Audit24 L6 parity vectors.
 		"https://bad_host.example.com",
 		"https://@example.com",

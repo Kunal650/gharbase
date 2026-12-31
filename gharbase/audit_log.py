@@ -661,6 +661,443 @@ _AUDIT27_JOINED = frozenset(
     name.replace("_", "") for name in _AUDIT27_NAMES)
 _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'guptshabd', 'haslo', 'hasło', 'mot_de_passe', 'motdepasse', 'paasword', 'parola_chiave', 'passwort', 'senha', 'sifre', 'şifre', 'пapoль', 'пароль', 'كلمة المرور', 'كلمة_المرور', 'پاس ورڈ', 'پاسورڈ', 'गपतशबद', 'गुप्तशब्द', 'पासवरड', 'पासवर्ड', 'পাসওয়ার্ড', 'পাসওযারড', 'ਪਾਸਵਰਡ', 'પાસવરડ', 'પાસવર્ડ', 'ପାସୱାରଡ', 'ପାସୱାର୍ଡ', 'கடவுசசொல', 'கடவுச்சொல்', 'పసవరడ', 'పాస్వర్డ్', 'పాస్\u200cవర్డ్', 'ಪಾಸವರಡ', 'ಪಾಸ್ವರ್ಡ್', 'ಪಾಸ್\u200cವರ್ಡ್', 'പാസവേഡ', 'പാസ്വേഡ്', 'പാസ്\u200cവേഡ്', '비밀번호', 'ハスワート', 'パスワード', '密码', '비밀번호'))
 
+# Audit28 platform M1: next leak shapes across audit/scanner/
+# board/jobs -- biometric/health/sensitive-attribute/Indian-ID
+# names, word/bracketed/symbol/arrow separators, bare two-word
+# names, /pass/-class URL paths, leet names, k8s/JSON-array/
+# Redis/MySQL/gh-actions shapes, query/header/CLI next sets,
+# distinct provider prefixes, next i18n password names. One
+# shared shape table, mirrored in the other three surfaces.
+# Token-shaped values only in free text (digit+letter, digit
+# run, date, or quoted secret-like), so legit prose and code
+# idioms stay visible; dict/payload keys judge by name alone.
+# Deliberate benign exclusions: survey_number / plot_number
+# (public land-parcel ids) and isin_number (public security
+# id) are not sensitive names. Generic hex/base58 tokens and
+# invented provider prefixes are not flagged. Already-
+# redacted values never re-match (idempotent).
+_AUDIT28_NAMES = (
+    'vein_pattern', 'vein_template', 'iris_code', 'face_embedding',
+    'voice_embedding', 'fingerprint_template', 'palm_print',
+    'retina_template', 'dna_sequence', 'blood_type', 'hiv_test_result',
+    'hepatitis_b_status', 'syphilis_status', 'gonorrhea_status',
+    'chlamydia_status', 'herpes_status', 'hpv_status', 'dengue_status',
+    'malaria_status', 'typhoid_status', 'asthma_status', 'diabetes_status',
+    'hypertension_status', 'epilepsy_status', 'autism_status',
+    'adhd_status', 'depression_status', 'anxiety_status',
+    'schizophrenia_status', 'bipolar_status', 'ptsd_status',
+    'suicidal_ideation', 'self_harm_history', 'substance_use_history',
+    'opioid_use', 'cannabis_use', 'tobacco_use', 'pregnancy_test_result',
+    'abortion_history', 'infertility_treatment', 'ivf_status',
+    'sperm_donor', 'egg_donor', 'surrogacy_status', 'organ_recipient',
+    'bone_marrow_match', 'stem_cell_record', 'genetic_disorder',
+    'carrier_status', 'thalassemia_status', 'sickle_cell_status',
+    'hemophilia_status', 'sexual_orientation', 'gender_identity',
+    'marital_history', 'divorce_status', 'domestic_violence_record',
+    'abuse_history', 'caste_name', 'sub_caste', 'gotra_name',
+    'religion_name', 'religious_affiliation', 'political_affiliation',
+    'political_party', 'union_membership', 'criminal_charge',
+    'arrest_record', 'conviction_record', 'probation_status',
+    'parole_status', 'immigration_status', 'citizenship_status',
+    'refugee_status', 'asylum_status', 'abha_address', 'health_account_id',
+    'jan_dhan_account', 'pmjdy_account', 'kisan_card_number',
+    'farmer_id_number', 'land_record_number', 'khata_number',
+    'khasra_number', 'gata_number', 'property_tax_id',
+    'electricity_consumer_number', 'electricity_account_number',
+    'gas_consumer_number', 'lpg_consumer_number', 'water_consumer_number',
+    'broadband_account_number', 'dth_account_number',
+    'cable_account_number', 'consumer_number', 'customer_account_id',
+    'subscriber_id_number', 'connection_number', 'meter_number',
+    'smart_meter_id', 'birth_certificate_number',
+    'death_certificate_number', 'marriage_certificate_number',
+    'divorce_decree_number', 'adoption_record', 'caste_certificate_number',
+    'income_certificate_number', 'domicile_certificate_number',
+    'residence_certificate_number', 'migration_certificate_number',
+    'transfer_certificate_number', 'school_leaving_certificate',
+    'character_certificate', 'medical_certificate_number',
+    'fitness_certificate', 'disability_certificate_number', 'udid_number',
+    'unique_disability_id', 'vehicle_rc_number', 'rc_book_number',
+    'registration_certificate_number', 'fitness_certificate_vehicle',
+    'pollution_certificate_number', 'pucc_number',
+    'insurance_certificate_number', 'permit_number',
+    'national_permit_number', 'goods_permit_number', 'taxi_permit_number',
+    'driving_school_licence', 'conductor_licence', 'imei2_number',
+    'meid_number', 'esn_number', 'device_imei2', 'sim_serial_number',
+    'iccid_number2', 'eim_number', 'eid_number', 'euicc_id', 'mac_address',
+    'wifi_mac_address', 'bluetooth_mac_address', 'ethernet_mac_address',
+    'device_mac_address', 'router_mac_address', 'bank_customer_id',
+    'customer_information_file', 'cif_id', 'ucic_number',
+    'customer_id_number', 'relationship_number', 'client_id_number',
+    'investor_id_number', 'trading_client_id', 'dp_id_number',
+    'depository_participant_id', 'beneficiary_id_number',
+    'demat_client_id', 'security_id_number', 'credit_card_last4',
+    'debit_card_last4', 'card_bin_number', 'card_first6',
+    'card_last4_digits', 'masked_card_number', 'masked_account_number',
+    'masked_pan', 'masked_mobile', 'masked_email', 'private_exponent',
+    'signing_exponent', 'decryption_exponent', 'rsa_private_exponent',
+    'ec_private_scalar', 'dsa_private_value', 'ed25519_seed',
+    'x25519_private_value', 'curve25519_secret', 'noise_private_value',
+    'wireguard_private_value', 'wg_private_value', 'ssh_private_value',
+    'gpg_private_value', 'pgp_private_value', 'age_secret_value',
+    'age_identity_value', 'minisign_secret_value', 'signify_secret_value',
+    'master_key_value', 'root_key_value', 'data_key_value',
+    'data_encryption_key_value', 'key_encryption_key_value',
+    'wrapped_key_value', 'unwrapped_key_value', 'derived_key_value',
+    'session_key_value', 'ephemeral_key_value', 'static_key_value',
+    'pre_shared_value', 'shared_secret_value', 'dh_shared_value',
+    'ecdh_shared_value', 'handshake_secret_value', 'traffic_secret_value',
+    'exporter_secret_value', 'resumption_secret_value', 'psk_value',
+    'ticket_key_value', 'pass_phrase_value', 'secret_phrase_value',
+    'recovery_phrase_value', 'mnemonic_phrase_value', 'seed_phrase_value',
+    'backup_phrase_value', 'wallet_phrase_value', 'private_phrase_value',
+    'auth_cookie_value', 'session_cookie_value', 'remember_cookie_value',
+    'login_cookie_value', 'csrf_cookie_value', 'xsrf_cookie_value',
+    'remember_token_value', 'persistent_token_value', 'device_token_value',
+    'push_token_value', 'fcm_token_value', 'apns_token_value',
+    'notification_token_value', 'verification_token_value',
+    'password_reset_token_value', 'reset_password_token_value',
+    'email_verification_token_value', 'phone_verification_token_value',
+    'activation_token_value', 'invitation_token_value',
+    'invite_token_value', 'share_token_value', 'download_token_value',
+    'upload_token_value', 'presigned_token_value', 'signed_token_value',
+    'totp_secret_value', 'mfa_secret_value', 'two_factor_secret_value',
+    'authenticator_secret_value', 'otp_secret_value', 'seed_secret_value',
+    'shared_otp_value', 'hotp_secret_value', 'salary_slip_number',
+    'payslip_number', 'payroll_id_number', 'employee_salary_value',
+    'gross_salary_value', 'net_salary_value', 'basic_salary_value',
+    'hra_value', 'allowance_value', 'deduction_value',
+    'provident_fund_value', 'gratuity_value', 'pension_amount_value',
+    'retirement_amount_value', 'loan_account_value', 'home_loan_number',
+    'personal_loan_number', 'car_loan_number', 'education_loan_number',
+    'gold_loan_number', 'mortgage_account_number', 'credit_line_number',
+    'overdraft_account_number', 'cash_credit_number',
+    'working_capital_number', 'child_aadhaar', 'child_pan',
+    'child_passport', 'minor_aadhaar', 'student_pan', 'student_passport',
+    'parent_pan', 'father_pan', 'mother_pan', 'nominee_pan',
+    'guardian_pan', 'spouse_mobile_number', 'child_mobile_number',
+    'minor_mobile_number', 'exact_address_value', 'full_address_value',
+    'complete_address_value', 'residential_detail',
+    'present_address_detail', 'permanent_address_detail',
+    'correspondence_detail', 'gps_coordinate_value',
+    'geo_coordinate_value', 'location_coordinate_value', 'latitude_value',
+    'longitude_value', 'lat_value', 'long_value', 'lng_value',
+    'coordinates_value', 'photo_id_number', 'identity_proof_number',
+    'address_proof_number', 'age_proof_number', 'income_proof_number',
+    'residence_proof_number', 'fingerprint_id', 'iris_id', 'face_id_value',
+    'voice_id_value', 'palm_id', 'retina_value', 'gait_id', 'keystroke_id',
+    'typing_id', 'heartbeat_id', 'odor_id', 'lip_id', 'tongue_id',
+    'ear_id', 'health_insurance_id', 'medical_insurance_id',
+    'life_insurance_id', 'vehicle_insurance_id', 'travel_insurance_id',
+    'home_insurance_id', 'policy_holder_id', 'insured_id_number',
+    'blood_donor_id', 'organ_donor_id', 'bone_marrow_donor_id',
+    'stem_cell_donor_id', 'sperm_donor_id', 'egg_donor_id', 'passphrase',
+    'secret_phrase', 'seed_phrase', 'master_key', 'root_key', 'data_key',
+    'csrf_token', 'xsrf_token', 'session_cookie', 'remember_token',
+    'verification_token', 'reset_password_token', 'totp_secret',
+    'mfa_secret', 'domicile_number', 'aws_access_key_id',
+    'aws_secret_access_key', 'abha', 'khata', 'khasra', 'domicile', 'udid',
+    'pucc', 'cif', 'rc_number', 'birth_certificate', 'caste_certificate',
+    'income_certificate', 'masked_card', 'hiv_status', 'api_key',
+    'access_key', 'private_key', 'client_secret', 'auth_token',
+    'access_token', 'refresh_token', 'session_token', 'bearer_token',
+    'password_value', 'secret_value', 'token_value',
+)
+_AUDIT28_I18N = (
+    'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
+    'গোপন কোড', 'ரகசிய குறியீடு', 'రహస్య కోడ్', 'ರಹಸ್ಯ ಕೋಡ್', 'രഹസ്യ കോഡ്',
+    'गुप्तशब्द', 'ગુપ્ત શબ્દ', 'ਗੁਪਤ ਸ਼ਬਦ', 'ଗୁପ୍ତ ଶବ୍ଦ', 'গোপন শব্দ',
+    'गुप्त शब्द', 'මුරපදය', 'စကားဝှက်', 'ពាក្យសម្ងាត់', 'ລະຫັດຜ່ານ',
+    'รหัสผ่าน', 'mật_khẩu', 'kata_sandi', 'kata_laluan', 'password_ng',
+    'nenosiri', 'kalmar_sirri', 'ọrọ_igbaniwọle', 'okwuntughe', 'የይለፍ_ቃል',
+    'erayga_sirta', 'mot_de_passe_secret', 'clave_secreta',
+    'senha_secreta', 'geheimwort', 'wachtwoord', 'lösenord', 'passord',
+    'adgangskode', 'salasana', 'lykilorð', 'pasfhocal', 'cyfrinair',
+    'pasahitza', 'contrasenya', 'contrasinal', 'heslo', 'heslo_tajne',
+    'jelszó', 'parolă', 'парола', 'лозинка', 'lozinka', 'geslo',
+    'лозинка_тајна', 'fjalëkalimi', 'κωδικός', 'գաղտնաբառ', 'პაროლი',
+    'şifrə', 'құпия_сөз', 'maxfiy_soz', 'сыр_сөз', 'калимаи_махфӣ',
+    'parol_gizlin', 'нууц_үг', 'གསང་ཚིག', 'གསང་བའི་ཚིག', 'סיסמה',
+    'פּאַראָל', 'password_sigriet', 'parool', 'parole', 'slaptažodis',
+)
+def _audit28_i18n_variant(name):
+    # Scanner/board normalisation strips combining
+    # marks; judge that spelling too.
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", name)
+        if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
+
+
+_AUDIT28_I18N_ALL = tuple(dict.fromkeys(
+    list(_AUDIT28_I18N) + [
+        _audit28_i18n_variant(name) for name in _AUDIT28_I18N]))
+_AUDIT28_I18N_SET = frozenset(
+    name.casefold() for name in _AUDIT28_I18N_ALL)
+_AUDIT28_NAME_SEGMENTS = frozenset(
+    tuple(name.split("_")) for name in _AUDIT28_NAMES)
+_AUDIT28_JOINED = frozenset(
+    name.replace("_", "") for name in _AUDIT28_NAMES)
+_AUDIT28_CORE_JOINED = frozenset({
+    "password", "passwd", "passphrase", "secret", "token",
+    "credential", "credentials", "mnemonic", "apikey",
+    "privatekey", "accesstoken", "authtoken", "clientsecret",
+    "session", "cookie", "bearer", "signature",
+    "authorization", "seedphrase", "secretphrase",
+    "recoveryphrase", "backupphrase", "passcode", "otp",
+    "pin", "cvv", "auth", "key"})
+_AUDIT28_LEET = str.maketrans({
+    "4": "a", "5": "s", "0": "o", "3": "e", "1": "i",
+    "7": "t", "@": "a", "$": "s"})
+
+
+def _audit28_segments(raw):
+    folded = unicodedata.normalize("NFKC", raw)
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFD", folded)
+        if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
+    spaced = re.sub(
+        r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
+        "_", folded)
+    return [seg for seg in re.split(
+        r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
+
+
+def _audit28_name_hit(raw):
+    if not isinstance(raw, str) or not raw:
+        return False
+    if raw.strip().casefold() in _AUDIT28_I18N_SET:
+        return True
+    segments = _audit28_segments(raw)
+    if not segments:
+        return False
+    if len(segments) > 1 and segments[0] == "x":
+        segments = segments[1:]
+    orig = list(segments)
+    while segments and segments[-1] in (
+            "value", "values", "text", "string", "data"):
+        segments.pop()
+    if not segments:
+        return False
+    for segs in (orig, segments):
+        if any(tuple(segs[at:]) in _AUDIT28_NAME_SEGMENTS
+               for at in range(len(segs))):
+            return True
+    joined = "".join(segments)
+    if joined in _AUDIT28_JOINED or joined in _AUDIT28_CORE_JOINED:
+        return True
+    if any(joined[-at:] in _AUDIT28_JOINED
+           for at in range(10, len(joined) + 1)):
+        return True
+    if any(joined[-at:] in _AUDIT28_CORE_JOINED
+           for at in range(6, len(joined) + 1)):
+        return True
+    leet = joined.translate(_AUDIT28_LEET)
+    return leet != joined and leet in _AUDIT28_CORE_JOINED
+
+
+_AUDIT28_VALUE = (
+    r"(?:\"(?=[^\"\r\n|()<>[\]{}|\\]{0,128}?\d)"
+    r"[^\"\r\n|()<>[\]{}|\\]{8,128}\""
+    r"|'(?=[^'\r\n|()<>[\]{}|\\]{0,128}?\d)"
+    r"[^'\r\n|()<>[\]{}|\\]{8,128}'"
+    r"|\"[A-Za-z]{16,128}\"|'[A-Za-z]{16,128}'"
+    r"|\d{4}-\d{2}-\d{2}(?!\d)"
+    r"|(?=[A-Za-z0-9_.\-+/=~]{0,128}?\d)"
+    r"(?=[A-Za-z0-9_.\-+/=~]{0,128}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_.\-+/=~]{7,127}"
+    r"|\d{4,}(?!\d))")
+_AUDIT28_SEP = (
+    r"(?:\s+(?:known\s+as|recorded\s+as|given\s+as|"
+    r"entered\s+as|typed\s+as|chosen\s+as|changed\s+to|"
+    r"reset\s+to|defaults\s+to|stored\s+as|kept\s+as|"
+    r"saved\s+as|noted\s+as|listed\s+as|written\s+as|"
+    r"printed\s+as|displayed\s+as|equal\s+to|set\s+to|"
+    r"value\s+is|reads|shows|contains|holds|stored|"
+    r"is|was|equals)(?:\s*[:=])?\s+"
+    r"|\s+(?:\(is\)|\[is\]|\{is\}|<is>|\*\*is\*\*|\*is\*|"
+    r"_is_|`is`|'is'|\"is\")\s+"
+    r"|\s+(?:\(|\[|\{|<|\*\*|\*|_|`|'|\")"
+    r"(?:is|\[REDACTED\])"
+    r"(?:\)|\]|\}|>|\*\*|\*|_|`|'|\")\s+"
+    r"|\s*(?:<<|>>|<>|><|\|\||&&|\?\?|--|__|\*\*|##|@@|"
+    r"\$\$|%%|\^\^|\+\+|//|\\\\|=>|->|-->|::|===|!==|==|"
+    r"=~|:~|~=|=/|/=|==:|:=|:==|:-:|-:|:-|=:=|:-=|=-:|"
+    r"\.:\.|:.:|\|:\||=\|=|<->|<=>|<=|>=|<==|==>|<--)\s+"
+    r"|\s*[\u2190-\u2bff]\s*"
+    r"|\s*[:=\uff1a\uff1d]\s*"
+    r"|[ \t]*[$%&\)\]\}>'\"`][ \t]+"
+    r"|[ \t]+[$%&\)\]\}>'\"`~|/\\@#\^&*+\-_. ,;!?()\[\]{}<>][ \t]*"
+    r"|[\r\n\v\f\x85\u2028\u2029]+"
+    r"|[ \t]+)")
+_AUDIT28_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?P<name>[A-Za-z][A-Za-z0-9@$_.\-]{0,63}"
+    r"(?:[ ][A-Za-z][A-Za-z0-9_\-]{0,31}){0,3}?)"
+    r"(?P<sep>" + _AUDIT28_SEP + r")"
+    r"(?P<value>" + _AUDIT28_VALUE + r")",
+    re.IGNORECASE)
+_AUDIT28_CLI_RE = re.compile(
+    r"(?<![\w-])--(?P<name>[A-Za-z][A-Za-z0-9_\-]{0,63})"
+    r"(?:=|:|[ \t]+)(?P<value>" + _AUDIT28_VALUE + r")",
+    re.IGNORECASE)
+_AUDIT28_I18N_RE = re.compile(
+    r"(?P<name>" + "|".join(
+        re.escape(name) for name in sorted(
+            _AUDIT28_I18N_ALL, key=len, reverse=True)) + r")"
+    r"(?:\s*[:=]\s*|[ \t]+)"
+    r"(?P<value>" + _AUDIT28_VALUE + r")",
+    re.IGNORECASE)
+_AUDIT28_PROVIDER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:"
+    r"csk-|e2b_|fal_|bb_live_|secret-(?:test|live)-|"
+    r"lin_oauth_|HRKU-|NRAL-|glc_|phc_|cfk_|npg_|"
+    r"gho_|ghu_|ghs_|ghr_|sk_|key_|pk_(?!live_|test_)|ck-|ak-|as-)"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_\-]{15,127}"
+    r"|(?<![A-Za-z0-9_])mfa\."
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)[A-Za-z0-9_\-]{16,127}"
+    r"|(?<![A-Za-z0-9_])EAAB?"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)[A-Za-z0-9_\-]{24,255}"
+    r"|(?<![A-Za-z0-9_])oauth:"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)[A-Za-z0-9_\-]{16,127}"
+    r"|(?<![A-Za-z0-9_])u\+"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9_\-]{16,127}"
+    r"|(?<![A-Za-z0-9_])FQoGZXIvYXdzE"
+    r"[A-Za-z0-9+/=_\-]{16,255}"
+    r"|(?<![A-Za-z0-9_])[0-9a-f]{32}-us\d{1,2}(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9_])sig="
+    r"(?=[A-Za-z0-9%+/=_\-]{0,128}?\d)"
+    r"[A-Za-z0-9%+/=_\-]{16,255}",
+    re.IGNORECASE)
+_AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"(?:://[^\s/]{1,253}"
+        r"|[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}"
+        r"|(?<![A-Za-z0-9_.\-]))"
+        r"/(?:pass|key|verify|magic|invite|token|secret|"
+        r"auth|session|reset|otp|pin|code|credential|"
+        r"private|seed|mnemonic|passphrase|api-key|"
+        r"access-token|refresh-token|reset-token|"
+        r"magic-link|invite-code)/(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
+        r"[\"']\s*,\s*(?P<value>" + _AUDIT28_VALUE + r")",
+        r"(?<![A-Za-z0-9_])name\s*:\s*"
+        r"(?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})\s+"
+        r"value\s*:\s*(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bSET\s+PASSWORD\b[^=\r\n]{0,64}=\s*"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bAUTH[ \t]+(?:[A-Za-z0-9_.\-]{1,64}[ \t]+)?"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bsecrets\.[A-Za-z0-9_]{1,64}\s*\}\}\s*"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bAuthorization[ \t:]+(?:Basic|Bearer|Token)[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:ssh-keygen|zip|unzip)\b[^\r\n]{0,64}?"
+        r"[ \t]-P[ \t]*(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bopenssl\b[^\r\n]{0,64}?[ \t]-pass[ \t]+pass:"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+    ))
+# Redis AUTH is uppercase-only above via the AUTH arm being
+# case-insensitive in the tuple; narrow it in the judge:
+_AUDIT28_AUTH_INDEX = 4
+
+
+_AUDIT28_I18N_LATIN = tuple(
+    name for name in _AUDIT28_I18N_ALL if name.isascii())
+_AUDIT28_PROVIDER_TRIGGERS = (
+    "csk-", "e2b_", "fal_", "bb_live_", "secret-test-",
+    "secret-live-", "lin_oauth_", "hrku-", "nral-", "glc_",
+    "phc_", "cfk_", "npg_", "gho_", "ghu_", "ghs_", "ghr_",
+    "sk_", "key_", "pk_", "ck-", "ak-", "as-", "mfa.",
+    "eaa", "oauth:", "u+", "fqogzx", "sig=", "-us")
+_AUDIT28_STRUCTURED_TRIGGERS = (
+    ("/pass/", "/key/", "/verify/", "/magic/", "/invite/",
+     "/token/", "/secret/", "/auth/", "/session/", "/reset/",
+     "/otp/", "/pin/", "/code/", "/credential/", "/private/",
+     "/seed/", "/mnemonic/", "/passphrase/", "/api-key/",
+     "/access-token/", "/refresh-token/", "/reset-token/",
+     "/magic-link/", "/invite-code/"),
+    ("[",), ("name",), ("set", "password"), ("AUTH",),
+    ("secrets.",), ("authorization",),
+    ("ssh-keygen", "zip", "unzip"), ("openssl",))
+
+
+def _audit28_matches(text):
+    """Yield (value_start, value_end) for Audit28 shapes.
+
+    Trigger prefilters are necessary conditions for each
+    arm, keeping long-text cost linear-ish (Audit28 L6
+    shapes are not made worse than a substring scan)."""
+    if not text:
+        return
+    if not any(ch.isdigit() for ch in text) and \
+            "\"" not in text and "'" not in text:
+        # Every arm needs a digit in the value except the
+        # quoted letters-only arm; that needs a quote too.
+        return
+    lowered = text.lower()
+    patterns = [_AUDIT28_CANDIDATE_RE]
+    if "--" in text:
+        patterns.append(_AUDIT28_CLI_RE)
+    if any(name in lowered for name in _AUDIT28_I18N_LATIN) or (
+            not text.isascii() and any(
+                name in lowered for name in _AUDIT28_I18N_ALL)):
+        patterns.append(_AUDIT28_I18N_RE)
+    for pattern, triggers in zip(
+            _AUDIT28_STRUCTURED_RES,
+            _AUDIT28_STRUCTURED_TRIGGERS):
+        if any(trigger in text if trigger == "AUTH"
+               else trigger in lowered for trigger in triggers):
+            patterns.append(pattern)
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            groups = match.groupdict()
+            name = groups.get("name")
+            if name is not None and not _audit28_name_hit(name):
+                continue
+            if pattern is _AUDIT28_STRUCTURED_RES[
+                    _AUDIT28_AUTH_INDEX] and not match.group(
+                    0).startswith("AUTH"):
+                continue
+            _sep28 = groups.get("sep") or ""
+            if _sep28.strip() in ("&", "|", "+", "-", "_",
+                                  ".", ",", ";") and re.match(
+                    r"[A-Za-z]+20\d\d-\d\d-\d\d",
+                    match.group("value")):
+                # Prose category + date ("Auth & security"
+                # then a date field), not a token value.
+                continue
+            # Merge v96: function-call values are code, not
+            # leaked tokens (key = base64.b64encode(...),
+            # secret = decode_secret_b32(...)).
+            if text[match.end("value"):match.end("value") + 1] == "(":
+                continue
+            if match.group("value").startswith("data-i18n"):
+                continue
+            yield match.start("value"), match.end("value")
+    if any(trigger in lowered
+           for trigger in _AUDIT28_PROVIDER_TRIGGERS):
+        for match in _AUDIT28_PROVIDER_RE.finditer(text):
+            yield match.start(), match.end()
+def _audit28_scrub(text: str) -> str:
+    spans = sorted(_audit28_matches(text))
+    if not spans:
+        return text
+    out = []
+    pos = 0
+    for start, end in spans:
+        if start < pos:
+            continue
+        out.append(text[pos:start])
+        out.append(REDACTED)
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
 # Audit23 platform M1: disguised key spellings segment like
 # the plain one -- fullwidth letters (NFKC), zero-width /
 # soft-hyphen / combining-mark inserts, Cyrillic/Greek
@@ -768,6 +1205,11 @@ def _is_sensitive_key(raw_key: str) -> bool:
     except UnicodeEncodeError:
         return True
     folded = _fold_key_name(raw_key)
+    # Audit28 platform M1 names/i18n (see the shape table
+    # above); metadata tails stay visible there.
+    if _audit28_name_hit(raw_key) \
+            or _audit28_name_hit(folded):
+        return True
     segments = [s.lower() for s in _KEY_SEGMENT_RE.findall(folded)]
     if not segments:
         return False
@@ -2795,9 +3237,13 @@ _REDACTED_TAIL_RE = re.compile(
 
 
 def _scrub_value_patterns(text: str) -> str:
+    # Audit28 shapes first: older arms rewrite some of
+    # them (bracketed-is, k8s newline) past recognition.
+    text = _audit28_scrub(text)
     for pattern, replacement in _VALUE_PATTERNS:
         text = pattern.sub(replacement, text)
     text = _REDACTED_TAIL_RE.sub(r"\1", text)
+    text = _audit28_scrub(text)
     return _audit27_csv_redact(text)
 
 
@@ -2975,6 +3421,7 @@ def _redact_string(value: str) -> str:
     _pre27 = value[:MAX_STR_LEN]
     for _pattern27, _replacement27 in _AUDIT27_VALUE_PATTERNS:
         _pre27 = _pattern27.sub(_replacement27, _pre27)
+    _pre27 = _audit28_scrub(_pre27)
     out = _flatten_controls(_audit27_csv_redact(_pre27))
     out = _scrub_value_patterns(out)
     out = _variant_scrub(out, _scrub_value_patterns)

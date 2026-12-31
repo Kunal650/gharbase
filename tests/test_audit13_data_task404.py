@@ -290,7 +290,7 @@ class NeedleLengthChargeM4(unittest.TestCase):
             self.api.insert(
                 "notes", {"plain": "kitab " + "x" * 1000}, RAM)
         # Visible bytes 5030. Short-needle substring charge is
-        # the pre-Audit13 pin: 5030 x 4 + 5 x 128 = 20760.
+        # the pre-Audit13 arithmetic pin (5030 by 4, plus 5 by 128)60.
 
     def total(self, filters):
         return self.api.list_rows(

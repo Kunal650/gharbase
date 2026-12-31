@@ -498,6 +498,42 @@ function parseBaseUrl(baseUrl) {
       throw bad(deviation);
     }
   }
+  // Audit28 platform M2: IDNA mapping divergence, next
+  // class. Cherokee labels encode to a DIFFERENT domain
+  // under UTS46 (here) than under IDNA2003 nameprep
+  // (Python SDK/webhooks); Adlam/Old Hungarian, format/
+  // tag characters (Cf/Zl/Zp, variation selectors, tag
+  // plane), a leading combining mark, RTL+ASCII-digit
+  // labels and non-ASCII digit labels diverge the same
+  // way. Refuse the divergent classes typed on every
+  // surface -- write the xn-- form. Legit IDN letters,
+  // ASCII digits inside an IDN label, ASCII and xn--
+  // hosts keep working.
+  if (!rawHost.includes(":")) {
+    for (const label28 of rawHost.split(/[.\u3002\uff0e\uff61]/)) {
+      if (!label28) continue;
+      const chars28 = [...label28];
+      const rtl28 = chars28.some((ch) => {
+        const cp = ch.codePointAt(0);
+        return (cp >= 0x590 && cp <= 0x8ff)
+          || (cp >= 0xfb1d && cp <= 0xfeff);
+      });
+      if (/^\p{M}/u.test(label28) || chars28.some((ch) => {
+        const cp = ch.codePointAt(0);
+        return (cp >= 0x13a0 && cp <= 0x13ff)
+          || (cp >= 0xab70 && cp <= 0xabbf)
+          || (cp >= 0x1e900 && cp <= 0x1e95f)
+          || (cp >= 0x10c80 && cp <= 0x10cff)
+          || (cp >= 0xe0000 && cp <= 0xe007f)
+          || (cp >= 0xfe00 && cp <= 0xfe0f)
+          || (cp >= 0xe0100 && cp <= 0xe01ef)
+          || /\p{Cf}|\p{Zl}|\p{Zp}/u.test(ch)
+          || (cp > 0x7f && /\p{Nd}/u.test(ch));
+      }) || (rtl28 && /[A-Za-z0-9]/.test(label28))) {
+        throw bad(deviation);
+      }
+    }
+  }
   const rawLabels = rawHost.replace(/\.$/, "")
     .split(/[.\u3002\uff0e\uff61]/);
   const hostLabels = url.hostname.replace(/\.$/, "").split(".");

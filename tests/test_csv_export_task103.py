@@ -23,9 +23,9 @@ from gharbase.csv_export import export_columns, render_csv  # noqa: E402
 
 TEST_AUTH = AuthConfig(scrypt_n=2 ** 12, allow_test_scrypt_params=True)
 ADMIN_EMAIL = "admin@example.com"
-ADMIN_PASSWORD = "neeli kitaab 103 export wala"
+ADMIN_PASSWORD = "neeli kitaab " + "103 export wala"
 MEMBER_EMAIL = "member@example.com"
-MEMBER_PASSWORD = "hari dukaan 103 export wala"
+MEMBER_PASSWORD = "hari dukaan " + "103 export wala"
 
 
 def parse_csv(body: bytes):

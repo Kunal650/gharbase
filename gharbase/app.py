@@ -4275,6 +4275,17 @@ def _make_handler(app: GharBaseApp):
         # -- routing ------------------------------------------------------------
         def _dispatch(self, head_only=False):
             self._read_identity = None  # Audit20 auth L1, per request
+            # Audit28 auth M1: API-key identity is per-request too.
+            # A handler instance is reused across keep-alive requests
+            # (and a reverse proxy may pool one backend connection
+            # across clients), so a previous request's verified key
+            # must never be read as this request's credential by
+            # _guard_identity / _evicted_error / the revalidators --
+            # session-only routes (_api_keys_route via _require_user,
+            # never _actor) otherwise mint/revoke/rotate against the
+            # stale key id and refuse 401 invalid_api_key.
+            self._key_scopes = None
+            self._key_id = None
             # Audit22 auth M3: restore-fence exemption is
             # per-request; never leak it across keep-alive reuse.
             app._write_lock.set_exempt(False)
@@ -5746,6 +5757,12 @@ def _make_handler(app: GharBaseApp):
             this table (global for table creation). Table permission
             rules still apply on top of the scope ceiling.
             """
+            # Audit28 auth M1 (defensive, beside the _dispatch reset):
+            # a failed/junk Bearer attempt must not leave a previous
+            # request's key identity in place either -- clear first,
+            # then only a successful verify below sets it again.
+            self._key_scopes = None
+            self._key_id = None
             auth_header = self.headers.get("Authorization")
             if auth_header is not None:
                 if key_action is None:

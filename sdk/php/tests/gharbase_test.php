@@ -177,6 +177,17 @@ foreach ([
     "https://\u{212a}.example.com",
     "https://fa\u{00df}.example.com",
     "https://m\u{00fc}nchen.de",
+    // Audit28 M2: Cherokee/Adlam/Old Hungarian, format
+    // char, leading combining, RTL+digit, unicode-digit
+    // hosts refuse (all non-ASCII typed hosts do here).
+    "https://\u{13a0}\u{00fc}.example.com",
+    "https://\u{1e900}\u{00fc}.example.com",
+    "https://\u{10c80}\u{00fc}.example.com",
+    "https://a\u{0600}\u{00fc}.example.com",
+    "https://\u{0301}\u{00fc}.example.com",
+    "https://\u{05d0}1.example.com",
+    "https://\u{0661}a.example.com",
+    "https://x.\u{0967}\u{0968}\u{0969}",
     // Audit24 L6 parity vectors.
     'https://bad_host.example.com',
     'https://@example.com',
