@@ -43,9 +43,9 @@ class MergeV94Test(unittest.TestCase):
                         text.index("Wave 96 — Webhooks overview"))
         self.assertNotIn("<<<<<<<", text)
 
-    def test_board_396(self):
+    def test_board_398(self):
         board = (ROOT / "public" / "BOARD.md").read_text()
-        self.assertIn("396 / 10,000", board)
+        self.assertIn("398 / 10,000", board)
 
 
 if __name__ == "__main__":

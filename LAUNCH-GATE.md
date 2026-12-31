@@ -567,6 +567,13 @@ Task 592) into this canonical v94 tree, appended PASS
 synced ledger/board to 396/10,000 with Blocked: 1, Rejected: 24.
 Audit27 is fully fixed here.
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
+Task 597 (Wave 99, uncounted routine merge) merged the Wave 98
+counted branches (security audit 28 Task 595; reports overview
+Task 596) into this canonical v95 tree, appended PASS
+595, 596 (Tasks 593 and 594 uncounted, no PASS entries), and
+synced ledger/board to 398/10,000 with Blocked: 1, Rejected: 24.
+Audit28 is recorded open here; the 6 Mediums and 9 Lows are open.
+Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
 closure re-audit (Task 138) proved the High fixed in canonical
 v13 (10 Medium fixed, 2 partial). **Repo-live update (2026-12-27,
@@ -655,7 +662,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (396/10,000, 0 users,
+- [x] Board block matches the ledger+books (398/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-31, synced at Task 593; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

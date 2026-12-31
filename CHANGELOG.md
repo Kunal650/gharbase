@@ -22,6 +22,33 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 98 — Reports overview milestone (Task 596, 2026-12-31)
+
+### Added
+- Hindi "Report ka haal" dashboard page (`#/reports-overview`,
+  admin-only) over the existing admin reports status: schedule
+  on/off, cadence/time, retention, outbox copy, next/last run,
+  kept-report counts by cadence with total size and oldest/
+  newest, last report totals (tables/rows/new/updated/skipped,
+  users, files, jobs, backup aggregates) and recent failure
+  counts. Counts only -- no report name or error text is
+  rendered; missing data says "pata nahi chala". Plain-language
+  warnings (no report yet, schedule off, on but none made,
+  failures, latest-20 partial count, retention full).
+  Trilingual, textContent-only, cleared on logout/non-admin
+  with a sequence guard. Zero backend changes.
+
+## Wave 98 — Security audit 28 (Task 595, 2026-12-31)
+
+### Security
+- Audit28 recorded open (`docs/audits/AUDIT28.md`):
+  0 Critical / 0 High / 6 Medium / 9 Low on canonical
+  v93. Mediums: keep-alive API-key scope carry-over
+  poisons session acts; PDF non-simple dicts, OOXML
+  bulk grammar and CSV many-cols long-line CPU; next
+  leak shapes on audit/scanner/board/jobs; IDNA
+  divergence next class. Fix Wave 99 Task 599.
+
 ## Wave 97 — Fuzzing round 42 (Task 592, 2026-12-31)
 
 ### Security

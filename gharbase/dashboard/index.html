@@ -49,6 +49,7 @@
   <a href="#/jobs-overview" data-nav="jobs-overview" data-i18n="nav_jobsov" hidden>कामों का हाल</a>
   <a href="#/backups-overview" data-nav="backups-overview" data-i18n="nav_backupov" hidden>Backup का हाल</a>
   <a href="#/webhooks-overview" data-nav="webhooks-overview" data-i18n="nav_whov" hidden>Webhook का हाल</a>
+  <a href="#/reports-overview" data-nav="reports-overview" data-i18n="nav_repov" hidden>रिपोर्ट का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -946,6 +947,27 @@
         <a class="btn ghost" href="#/webhooks" data-i18n="whov_open_webhooks">Webhook page खोलो</a>
         <a class="btn ghost" href="#/health" data-i18n="whov_open_health">मशीन की हालत खोलो</a>
         <button type="button" id="whov-refresh-btn" class="btn ghost" data-i18n="whov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Reports overview (Task 596, admin, counts-only): schedule
+       state, kept-report counts by cadence, last report totals
+       and recent failure counts from the existing admin reports
+       status. Report names and error text are never rendered
+       here; managing reports stays on the Reports page.
+       Non-admins: honest note, no fetch. -->
+  <section id="view-reports-overview" class="view" aria-labelledby="repov-title" hidden>
+    <h2 id="repov-title" tabindex="-1" data-i18n="repov_title">रिपोर्ट का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="repov_note">एक नज़र में अपने-आप बनने वाली रिपोर्ट: चालू है या नहीं, कितनी रिपोर्ट रखी हैं, आख़िरी रिपोर्ट कब बनी और उसमें कुल गिनती क्या थी। सिर्फ़ गिनती दिखती है — किसी रिपोर्ट का नाम या गलती का ब्योरा नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="repov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="repov-main" hidden>
+      <p class="note" id="repov-verdict" aria-live="polite"></p>
+      <ul id="repov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/reports" data-i18n="repov_open_reports">Report page खोलो</a>
+        <a class="btn ghost" href="#/health" data-i18n="repov_open_health">मशीन की हालत खोलो</a>
+        <button type="button" id="repov-refresh-btn" class="btn ghost" data-i18n="repov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

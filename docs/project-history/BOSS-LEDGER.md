@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **398 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **400 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -611,7 +611,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 594 | QA engineer | Clean-clone v94 (UNCOUNTED) | wave98/task594-clean-clone/ | DONE-UNCOUNTED (v93, failures isolated green) | 2026-12-31 |
 | 595 | Security engineer | Security audit 28 | wave98/task595-audit28/ | PASS (Audit28 0C/0H/6M/9L) | 2026-12-31 |
 | 596 | Product engineer | User milestone: reports overview | wave98/task596-reports/ | PASS (reports overview) | 2026-12-31 |
-| 597 | Merge engineer | Merge v95 (UNCOUNTED) | wave99/task597-merge-v95/ | RUNNING | 2026-12-31 |
-| 598 | QA engineer | Clean-clone v95 (UNCOUNTED) | wave99/task598-clean-clone/ | RUNNING | 2026-12-31 |
-| 599 | Security engineer | Audit28 Mediums fix | wave99/task599-fix/ | RUNNING | 2026-12-31 |
-| 600 | Product engineer | User milestone: search overview | wave99/task600-search/ | RUNNING | 2026-12-31 |
+| 597 | Merge engineer | Merge v95 (UNCOUNTED) | wave99/task597-merge-v95/ | DONE-UNCOUNTED (canonical v95 board 398) | 2026-12-31 |
+| 598 | QA engineer | Clean-clone v95 (UNCOUNTED) | wave99/task598-clean-clone/ | DONE-UNCOUNTED (v94, board QA timeout reproduced) | 2026-12-31 |
+| 599 | Security engineer | Audit28 Mediums fix | wave99/task599-fix/ | PASS (Audit28 Mediums 6/6) | 2026-12-31 |
+| 600 | Product engineer | User milestone: search overview | wave99/task600-search/ | PASS (search overview) | 2026-12-31 |
+| 601 | Merge engineer | Merge v96 (UNCOUNTED) | wave100/task601-merge-v96/ | RUNNING | 2026-12-31 |
+| 602 | QA engineer | Clean-clone v96 (UNCOUNTED) | wave100/task602-clean-clone/ | RUNNING | 2026-12-31 |
+| 603 | Security engineer | Audit28 Lows fix | wave100/task603-lows/ | RUNNING | 2026-12-31 |
+| 604 | QA engineer | Fuzzing round 43 (reachable only) | wave100/task604-fuzz43/ | RUNNING | 2026-12-31 |
