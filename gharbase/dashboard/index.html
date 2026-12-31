@@ -51,6 +51,7 @@
   <a href="#/webhooks-overview" data-nav="webhooks-overview" data-i18n="nav_whov" hidden>Webhook का हाल</a>
   <a href="#/reports-overview" data-nav="reports-overview" data-i18n="nav_repov" hidden>रिपोर्ट का हाल</a>
   <a href="#/search-overview" data-nav="search-overview" data-i18n="nav_searchov" hidden>खोज का हाल</a>
+  <a href="#/activity-overview" data-nav="activity-overview" data-i18n="nav_actov" hidden>गतिविधि का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -990,6 +991,26 @@
         <a class="btn ghost" href="#/search" data-i18n="searchov_open_search">सब खोजो page खोलो</a>
         <a class="btn ghost" href="#/tables-overview" data-i18n="searchov_open_tables">तालिकाओं का हाल खोलो</a>
         <button type="button" id="searchov-refresh-btn" class="btn ghost" data-i18n="searchov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Activity overview (Task 608, admin, counts-only): event
+       counts by result/kind/window from the admin audit query
+       (latest 50) + report history. Actor/target names are
+       never rendered. Non-admins: honest note, no fetch. -->
+  <section id="view-activity-overview" class="view" aria-labelledby="actov-title" hidden>
+    <h2 id="actov-title" tabindex="-1" data-i18n="actov_title">गतिविधि का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="actov_note">एक नज़र में हाल की गतिविधि की गिनती: कितनी घटनाएँ, कितनी नहीं हुईं, किस तरह की। सिर्फ़ गिनती दिखती है — किसी का नाम/email या target नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="actov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="actov-main" hidden>
+      <p class="note" id="actov-verdict" aria-live="polite"></p>
+      <ul id="actov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/activity" data-i18n="actov_open_activity">हाल की गतिविधि page खोलो</a>
+        <a class="btn ghost" href="#/reports-overview" data-i18n="actov_open_reports">रिपोर्ट का हाल खोलो</a>
+        <button type="button" id="actov-refresh-btn" class="btn ghost" data-i18n="actov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

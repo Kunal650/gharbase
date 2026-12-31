@@ -1,85 +1,82 @@
-# Merge v97 notes — Task 605 (Wave 101, 2026-12-31, UNCOUNTED)
+# Merge v98 notes — Task 609 (Wave 102, 2026-12-31, UNCOUNTED)
 
-Canonical v97 built from canonical v96
-(`wave100/task601-merge-v96/repo`, board 400/10,000, Blocked: 1,
-Rejected: 24), merging Wave 100 counted branches Task 603
-(Audit28 Lows fix) and Task 604 (fuzzing round 43). Both
-branches were based on canonical v95, so both were merged
-3-way against that base. Tasks 601 (merge v96) and 602
-(clean-clone) uncounted, no PASS entries. Routine merge,
+Canonical v98 built from canonical v97
+(`wave101/task605-merge-v97/repo`, board 402/10,000, Blocked: 1,
+Rejected: 24), merging Wave 101 counted branches Task 607
+(security audit 29) and Task 608 (activity overview milestone).
+Both branches were based on canonical v96, so Task 608 was
+merged 3-way against that base; Task 607 is report-only
+(`docs/audits/AUDIT29.md` recorded). Tasks 605 (merge v97) and
+606 (clean-clone) uncounted, no PASS entries. Routine merge,
 **uncounted**. Nothing pushed by this task (boss pushes);
 repo is LIVE at https://github.com/Kunal650/gharbase.
-Users 0, revenue ₹0, cost ₹0. v2–v96 notes alongside.
+Users 0, revenue ₹0, cost ₹0. v2–v97 notes alongside.
 
 ## Board (generated, not typed)
 
-**402 / 10,000 tasks passed (4.02%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 840 entries,
-head `20c972590c9f`. Tasks 603 and 604 appended
+**404 / 10,000 tasks passed (4.04%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 844 entries,
+head `142e9b4a973f`. Tasks 607 and 608 appended
 ASSIGNED+PASS via `ledger.append_entry` from
-`WAVE100-REPORT.md` boss verdicts (400 + 2 = 402).
+`WAVE101-REPORT.md` boss verdicts (402 + 2 = 404).
 BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS
-regenerated. Audit28 fully fixed canonical v97.
+regenerated. Audit29 findings open; Mediums fix Wave 102
+Task 611, Lows open.
 
 ## Merged
 
-- **603 Audit28 Lows 9/9**: clipboard-copy and
-  reference-picker debounce epoch guards; txt/md
-  comma/semicolon/pipe-cell formula refusal with prose
-  preserved; backup next secret-file excludes with restore
-  parity; webhook/SDK next suffix, embedded-private-IP
-  resolver-name and punctuation-label refusal; markdown
-  private-use/noncharacter/enclosing-mark strip in both
-  twins; pilot window anchored; report duplicate/schedule
-  cross-checks; scanner/jobs scrub CPU prefilters with
-  identical verdicts.
-- **604 fuzz43** (reachable-surface only, registry 260
-  targets): query parameters on API routes that take none,
-  and empty query segments, refuse typed 400 instead of
-  being silently ignored.
-- Docs synced 400→402, qa_browser6 board synced. Boss
-  scanner-comment fix in v94 `tools/scanner.py` kept.
-  No check weakened.
+- **607 Audit29**: 0 Critical / 0 High / 3 Medium / 8 Low,
+  recorded open in `docs/audits/AUDIT29.md`. Mediums: PDF
+  simple-dict proof exclusions re-arm exact walk; OOXML bulk
+  grammar shapes; next leak shapes across
+  audit/scanner/board/jobs. Audit28 fully fixed canonical.
+- **608 activity overview**: Hindi `#/activity-overview`,
+  admin-only, counts-only over the existing admin audit query
+  (latest 50) + report history; actor/target names never
+  stored or rendered; zero backend changes.
+- Docs synced 402→404 (README/SECURITY/LAUNCH-GATE/VERSIONING/
+  release-notes/tag-checklist/Hindi FAQ, `qa_browser6.py`
+  board expectation; README/SECURITY Audit28 status corrected
+  to fixed, Audit29 recorded open). Boss scanner-comment fix
+  in v94 `tools/scanner.py` kept. No check weakened.
 
 ## Conflicts / merge fixes
 
-- CHANGELOG ordering (604, then 603, above Wave 99).
-- Python SDK `client.py`: Audit28 Mediums (599, in v96)
-  and Lows (603) both added host-validation blocks at the
-  same anchor — conflict resolved by keeping both checks
-  sequentially. Pinned by
-  `tests/test_merge_v97_regressions_task605.py`.
-- App suite full run: **3572 tests, 3 failures** — one
-  stale board pin (`test_board_400` in merge-v94
-  regressions; updated to 402, re-run green with the
-  v96/v97 regression files, 14/14) and two timing/slow
-  failures under shared-VM load (grouped-bulk scanner
-  budget 5.65s vs 5s bound — the same test fails isolated
-  on the v96 tree at 5.53s, pre-existing, not a merge
-  regression; fuzz small-run slow cases on
-  `jobs_credential_key`). No bound raised. A first full
-  run was killed by a runtime restart with its log lost;
-  the run above is the complete re-run.
+- CHANGELOG ordering only (608, then 607 Audit29 entry, above
+  Wave 100); dashboard `app.js`/`index.html` clean 3-way.
+- Stale board pins updated 402→404 in merge-v94, merge-v96
+  and merge-v97 regression tests.
+- App suite in 4 parallel chunks: **3576 tests** (1166 OK;
+  1033 with 6 timing failures + 6 board-timeout errors; 755
+  with 1 fuzz slow-case failure; 622 with the 2 stale board
+  pins). Timing/board failures are the known board cold-fold
+  and scanner/PDF timing bounds under shared-VM parallel load
+  (cold `build_board` measured ~18.9s here vs the 10s client
+  timeout; v95–v97 same, not a merge regression). No bound
+  raised.
 
 ## Suites
 
-New 603/604 suites + merge regressions 44/44 · static ALL
-PASSED · `node --check` OK · tools 134/134 · pilot 19/19 +
-demo/rehearsal/restore-proof PASS · Python SDK 52/52 ·
-JS 78 pass · conformance rc=0 (JS 82/82) · Dart/Go/PHP/Ruby
-changed by 603 parity (no local toolchains, CI runs them) ·
-browser 35/35+44/44+34/34 (board 402; QA2 first run 43/44,
-re-run 44/44) · templates 78 ALL VALID · claims 0/412 docs ·
+New 608 + related 16/16 · static ALL PASSED · `node --check`
+OK · tools 134/134 · pilot 19/19 + demo/rehearsal/
+restore-proof PASS · Python SDK 52/52 · JS 78 pass ·
+conformance rc=0 · Dart/Go/PHP/Ruby unchanged from v97
+(CI runs them) · browser 35/35+44/44+34/34 (board 404) ·
+templates 78 ALL VALID · claims 0/414 docs ·
 generate/build verify+check OK · decisions 10 OK ·
-open-books ₹0/₹0/0 · scanner clean incl. `--no-exemptions`
-full tree (exit code checked) · CI jobs exactly
-`[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`.
-Live QA and fuzz seed 605 did not complete: board
-cold-fold exceeds the 10s client/warm-up timeout on this
-VM under parallel load (reproduced twice for live QA;
-v95/v96 same, not a merge regression); no bound raised.
+open-books ₹0/₹0/0 · scanner `--no-exemptions` full tree:
+only findings were browser-QA chrome-profile artefacts,
+removed; changed files re-scanned clean (exit code checked) ·
+CI jobs exactly `[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`.
+Live QA and fuzz seed 609 did not complete: board cold-fold
+exceeds the 10s client/warm-up timeout on this VM under
+parallel load (v95–v97 same, not a merge regression); no
+bound raised.
 
-## Blockers unchanged
+## Remaining blockers
 
-Launch gate BLOCKED 17/24, Task 100 BLOCKED, Audit28 fully
-fixed canonical, pilot startable not started, users 0, ₹0/₹0.
+Launch gate BLOCKED 17/24 (IP India, contact/conduct emails,
+phone/screen-reader, boss clean-clone of final tree, launch
+decision, no tag); Task 100 BLOCKED; Audit29 findings open;
+pilot startable, not started; users 0, revenue ₹0, cost ₹0.
+**Nothing pushed — boss syncs/pushes v98 and verifies CI.**

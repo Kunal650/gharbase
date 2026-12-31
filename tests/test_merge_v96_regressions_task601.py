@@ -16,9 +16,9 @@ class MergeV96(unittest.TestCase):
     def test_i18n_keys_three_locales(self):
         for key in ("nav_searchov", "searchov_title", "nav_repov", "repov_title"):
             self.assertEqual(APP.count(f'"{key}":'), 3, key)
-    def test_board_402(self):
+    def test_board_404(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("402 / 10,000", board)
+        self.assertIn("404 / 10,000", board)
 if __name__ == "__main__":
     unittest.main()
 

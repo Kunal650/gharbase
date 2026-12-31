@@ -22,6 +22,35 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 101 — Activity overview milestone (Task 608, 2026-12-31)
+
+### Added
+
+- Hindi "गतिविधि का हाल" (`#/activity-overview`, admin-only,
+  counts-only) over the existing admin audit query (latest 50)
+  + report history: total/checked/ok/failed, distinct
+  actor/kind counts, last-24h/7d, newest/oldest, counts by
+  kind (auth/backup/data/file/user/report/webhook/other),
+  reports kept + latest report time, plain-language warnings.
+  Actor/target names are never stored in state or rendered;
+  non-admins get an honest note and no fetch; state/DOM clear
+  on logout/session-death/user-switch with a sequence guard.
+  Trilingual (35 keys x hi/hinglish/en), textContent-only.
+  Zero backend changes. Read-only; counts cover the latest-50
+  window (partial warning when the log is longer).
+
+## Wave 101 — Audit29 recorded (Task 607, 2026-12-31)
+
+### Security
+- Audit29 (`docs/audits/AUDIT29.md`): 0 Critical / 0 High /
+  3 Medium / 8 Low, findings open. Mediums: PDF simple-dict
+  proof exclusions re-arm exact walk (nested dicts, long
+  objnums, nested-paren strings, multi-ref Next); OOXML bulk
+  grammar (relative hrefs, apostrophe+spaced-equals title,
+  two-colon attr names); next leak shapes across
+  audit/scanner/board/jobs with live jobs storing next shapes
+  verbatim. Fix in Wave 102 Task 611; Lows open.
+
 ## Wave 100 — Fuzzing round 43 (Task 604, 2026-12-31)
 
 ### Fixed

@@ -103,8 +103,12 @@ canonical v91, Task 579 —
 fixed in canonical v93, Task 587; Lows fixed in
 canonical v94, Task 591 —
 `docs/audits/AUDIT27.md`), and Wave 98 Task 595 Audit28
-(15 findings: 0 Critical, 0 High, 6 Medium, 9 Low; recorded
-open — `docs/audits/AUDIT28.md`).
+(15 findings: 0 Critical, 0 High, 6 Medium, 9 Low; Mediums
+fixed in canonical v96, Task 599; Lows fixed in
+canonical v97, Task 603 —
+`docs/audits/AUDIT28.md`), and Wave 101 Task 607 Audit29
+(11 findings: 0 Critical, 0 High, 3 Medium, 8 Low; recorded
+open — `docs/audits/AUDIT29.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is
