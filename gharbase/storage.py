@@ -3133,6 +3133,34 @@ _PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
 #   dict is still never an oversized-span object.
 # * Object/generation/reference numbers widen to 32
 #   digits everywhere the bulk patterns capture them.
+# Audit29 data-M1: the next exclusions re-armed the exact
+# walk (zip4 x 20,000 /Next objects, 0.386 s control:
+# 17 sibling nested dicts -- one past the 16-atom body
+# allowance -- 18.511 s store / 27.615 s extract, 33-digit
+# object numbers 12.399 s, a nested-paren title string
+# 4.858 s, depth-3 nesting 4.187 s, a /Next array with
+# two references 4.500 s). The grammar widens again
+# without weakening what it proves:
+# * Body/dict atom allowances and nesting depth grow
+#   (63 body atoms, 32 atoms per nested dict, six nested
+#   dict levels, four literal-string paren levels); every
+#   atom is possessive and first-byte deterministic, and
+#   the count proof's explicit body-length guard still
+#   keeps a simple dict inside the span cap, so it is
+#   still never an oversized-span object. A body past
+#   any allowance takes the original walk unchanged.
+# * Numbers widen to 128 digits everywhere the bulk
+#   patterns capture them (int() stays far inside its
+#   conversion limit; longer numbers take the exact
+#   walk exactly as before).
+# * A /Next array of plain references (any count,
+#   empty included) is well-formed for the count proof
+#   and captured whole -- brackets included -- by the
+#   judged/index extraction, which collects every
+#   reference in it exactly as _pdf_next_refs does for
+#   that shape (comments inside the array included).
+#   An array carrying a string, nested array or inline
+#   dict is not well-formed and takes the exact walk.
 _PDF_SIMPLE_SEP_TOKEN = (
     rb"(?:[ \t\n\r\f\v]{1,64}"
     rb"|%[^\r\n]{0,61}(?:\r\n|[\r\n]))")
@@ -3149,40 +3177,87 @@ _PDF_SIMPLE_SEP_STAR = (
 _PDF_SIMPLE_SEP_PLUS = (
     rb"(?:[ \t\n\r\f\v]{1,64}"
     rb"|%[^\r\n]{0,4093}(?:\r\n|[\r\n])){1,64}+")
-_PDF_SIMPLE_STRING = rb"\((?:\\.|[^()\\]){0,4096}+\)"
-_PDF_SIMPLE_HEXSTR = rb"<[0-9A-Fa-f \t\n\r\f\v]{0,4096}+>"
+def _pdf_simple_string() -> bytes:
+    """Literal string with balanced nested parens, four
+    levels deep (Audit29 data-M1): each level's atoms are
+    first-byte deterministic (escape, plain run, nested
+    string) and possessive, so matching stays linear."""
+    string = rb"\((?:\\.|[^()\\]{1,1024}+){0,4096}+\)"
+    for _level in range(3):
+        string = (rb"\((?:\\.|[^()\\]{1,1024}+|" + string
+                  + rb"){0,4096}+\)")
+    return string
+
+
+_PDF_SIMPLE_STRING = _pdf_simple_string()
+_PDF_SIMPLE_HEXSTR = rb"<[0-9A-Fa-f \t\n\r\f\v]{0,16380}+>"
 _PDF_SIMPLE_FLAT_ATOM = rb"[^<>()]{1,1024}+"
-_PDF_SIMPLE_ATOM2 = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
-                     + rb"|" + _PDF_SIMPLE_STRING
-                     + rb"|" + _PDF_SIMPLE_HEXSTR + rb")")
-_PDF_SIMPLE_DICT2 = rb"<<" + _PDF_SIMPLE_ATOM2 + rb"{0,16}+>>"
-_PDF_SIMPLE_ATOM1 = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
-                     + rb"|" + _PDF_SIMPLE_STRING
-                     + rb"|" + _PDF_SIMPLE_HEXSTR
-                     + rb"|" + _PDF_SIMPLE_DICT2 + rb")")
-_PDF_SIMPLE_DICT1 = rb"<<" + _PDF_SIMPLE_ATOM1 + rb"{0,16}+>>"
+
+
+def _pdf_simple_dict() -> bytes:
+    """Nested dict, six levels deep (Audit29 data-M1):
+    each level's atoms are a flat run, a string, a hex
+    string or the next level down, first-byte
+    deterministic and possessive throughout."""
+    atom = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
+            + rb"|" + _PDF_SIMPLE_STRING
+            + rb"|" + _PDF_SIMPLE_HEXSTR + rb")")
+    dict_pattern = rb"<<" + atom + rb"{0,32}+>>"
+    for _level in range(5):
+        atom = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
+                + rb"|" + _PDF_SIMPLE_STRING
+                + rb"|" + _PDF_SIMPLE_HEXSTR
+                + rb"|" + dict_pattern + rb")")
+        dict_pattern = rb"<<" + atom + rb"{0,32}+>>"
+    return dict_pattern
+
+
 _PDF_SIMPLE_SPECIAL = (rb"(?:" + _PDF_SIMPLE_STRING
                        + rb"|" + _PDF_SIMPLE_HEXSTR
-                       + rb"|" + _PDF_SIMPLE_DICT1 + rb")")
+                       + rb"|" + _pdf_simple_dict() + rb")")
 _PDF_SIMPLE_ATOM0 = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
                      + rb"|" + _PDF_SIMPLE_SPECIAL + rb")")
 _PDF_SIMPLE_BODY = (
     rb"(?:[^<>()]{0,16380}+"
-    rb"|[^<>()]{0,4096}<<[^<>()]{0,4096}>>"
-    rb"[^<>()]{0,4096}"
-    rb"|[^<>()]{0,4096}+" + _PDF_SIMPLE_SPECIAL
-    + _PDF_SIMPLE_ATOM0 + rb"{0,31}+)")
+    rb"|[^<>()]{0,4096}+<<[^<>()]{0,4096}+>>"
+    rb"[^<>()]{0,4096}+"
+    rb"|[^<>()]{0,16380}+" + _PDF_SIMPLE_SPECIAL
+    + _PDF_SIMPLE_ATOM0 + rb"{0,63}+)")
 _PDF_SIMPLE_HEAD = (
-    rb"(?:^|[^\d])(\d{1,32})" + _PDF_SIMPLE_SEP_PLUS
-    + rb"(\d{1,32})" + _PDF_SIMPLE_SEP_PLUS
+    rb"(?:^|[^\d])(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
+    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
     + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR + rb"<<")
 _PDF_SIMPLE_OBJ_RE = re.compile(
     _PDF_SIMPLE_HEAD + rb"(" + _PDF_SIMPLE_BODY + rb")>>")
+
+
+def _pdf_next_ref_fragment(sep_plus: bytes) -> bytes:
+    return (rb"\d{1,128}" + sep_plus + rb"\d{1,128}"
+            + sep_plus + rb"R(?![A-Za-z0-9])")
+
+
+def _pdf_next_array_fragment(sep_star: bytes,
+                             sep_plus: bytes,
+                             capture: bool = False) -> bytes:
+    """A /Next array of plain references (Audit29
+    data-M1): any count, empty included, separators only
+    between references. Captured whole, brackets
+    included, so an empty array is distinguishable from
+    no /Next in findall rows and every reference inside
+    -- comment text included, exactly as _pdf_next_refs
+    collects them -- is recovered by _PDF_REF_RE."""
+    ref = _pdf_next_ref_fragment(sep_plus)
+    array = (rb"\[" + sep_star + rb"(?:" + ref
+             + rb"(?:" + sep_plus + ref + rb")*+)?"
+             + sep_star + rb"\]")
+    return rb"(" + array + rb")" if capture else array
+
+
 # Audit26 data-M3: count-proof patterns for deferring
 # simple-dict edge extraction (see _pdf_window_openaction).
 # A /Next name count equal to the well-formed /Next count
-# proves every /Next in the prefix is a single-reference
-# or one-element-array reference (each well-formed match
+# proves every /Next in the prefix is a single reference
+# or a plain-reference array (each well-formed match
 # contains exactly one /Next name, matches do not
 # overlap, and a malformed /Next anywhere breaks the
 # equality); the URI-action count bounds the distinct
@@ -3192,14 +3267,12 @@ _PDF_NEXT_WELLFORMED_RES = {
         rb"/Next(?![A-Za-z0-9])"
         + (sep_star := _PDF_SEP_STAR if sep_is_sep
            else rb"[ \t\n\r\f\v]*")
-        + rb"(?:\d{1,32}"
-        + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
-           else rb"[ \t\n\r\f\v]+")
-        + rb"\d{1,32}" + sep_plus
-        + rb"R(?![A-Za-z0-9])|\[" + sep_star
-        + rb"\d{1,32}" + sep_plus + rb"\d{1,32}"
-        + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
-        + rb"\])")
+        + rb"(?:"
+        + _pdf_next_ref_fragment(
+            sep_plus := _PDF_SEP_PLUS if sep_is_sep
+            else rb"[ \t\n\r\f\v]+")
+        + rb"|" + _pdf_next_array_fragment(
+            sep_star, sep_plus) + rb")")
     for sep_is_sep in (False, True)}
 _PDF_URI_ACTION_COUNT_RES = {
     sep_is_sep: re.compile(
@@ -3222,8 +3295,9 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
                           head: bytes = _PDF_SIMPLE_HEAD):
     """Simple dicts whose URI//Next outcomes are fully
     captured (Audit25 data-M1): at most one /Next, in
-    single-reference or one-element-array form, and the
-    URI/Named action flag. Dicts with a second or
+    single-reference or plain-reference-array form
+    (captured as number, generation, array text), and
+    the URI/Named action flag. Dicts with a second or
     malformed /Next do not match and take the fallback
     walk, so a match count equal to the header count
     proves the bulk pass judged every object."""
@@ -3233,12 +3307,10 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
             rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])"
             rb"[^<>()#]*?/Next(?![A-Za-z0-9]))"
             rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])(?!"
-            + sep_star + rb"(?:\d{1,32}" + sep_plus
-            + rb"\d{1,32}" + sep_plus
-            + rb"R(?![A-Za-z0-9])|\[" + sep_star
-            + rb"\d{1,32}" + sep_plus + rb"\d{1,32}"
-            + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
-            + rb"\])))")
+            + sep_star + rb"(?:"
+            + _pdf_next_ref_fragment(sep_plus)
+            + rb"|" + _pdf_next_array_fragment(
+                sep_star, sep_plus) + rb")))")
     if want_uri:
         pattern += (
             rb"(?=([^<>()#]*?/S" + sep_star
@@ -3246,11 +3318,11 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
     if want_next:
         pattern += (
             rb"(?=[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
-            + rb"(?:(\d{1,32})" + sep_plus + rb"(\d{1,32})"
-            + sep_plus + rb"R(?![A-Za-z0-9])|\[" + sep_star
-            + rb"(\d{1,32})" + sep_plus + rb"(\d{1,32})"
-            + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
-            + rb"\]))?")
+            + rb"(?:(\d{1,128})" + sep_plus + rb"(\d{1,128})"
+            + sep_plus + rb"R(?![A-Za-z0-9])|"
+            + _pdf_next_array_fragment(
+                sep_star, sep_plus, capture=True)
+            + rb"))?")
     body = _PDF_SIMPLE_BODY if not want_next \
         and not want_uri else rb"[^<>()#]{0,16380}+"
     return re.compile(pattern + body + rb">>")
@@ -3265,8 +3337,8 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
 _PDF_OPENACTION_BULK_REF_RE = re.compile(
     rb"/OpenAction(?![A-Za-z0-9])"
     + _PDF_SIMPLE_SEP_TOKEN + rb"{0,16}+"
-    + rb"(\d{1,32})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
-    + rb"(\d{1,32})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
     + rb"R(?![A-Za-z0-9])")
 _PDF_OPENACTION_BULK_DICT_RES = {
     (sep_is_sep, want_next, want_uri):
@@ -3327,24 +3399,47 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # dangerous, escape/BOM-spelled, whitespace-split hex,
 # nested parens, truncated -- is a candidate and takes the
 # exact Python judge at the same verdicts.
+# Audit29 data-M1: the safe literal's tail admits
+# balanced nested parens (three levels) -- the scheme
+# judgement is the two prefix lookaheads, which a nested
+# paren later in the string cannot change, so a dense
+# /URI (https://... (note)) annotation no longer pays
+# the candidate walk per unit. Merge v99 (Task 613): the
+# second lookahead also refuses a control/whitespace
+# inside the scheme-decision span -- a tab-split scheme
+# (java<TAB>script:) was only caught before because the
+# old tail could not cross the nested paren in
+# alert(1); with the nested tail it safe-shaped past
+# the judge. A control that early makes it a candidate
+# for the exact judge instead (verdicts unchanged for
+# ordinary URLs, which carry no control that early).
 _PDF_SAFE_LITERAL = (
     rb"\((?![\x00-\x20\x7f]*(?:"
     + b"|".join(target.encode()
                 for target in _PDF_URI_SCHEME_TARGETS)
     + rb"))"
-    rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}[\x00\\])"
-    rb"(?:\\.|[^()\\])*+\)")
+    rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}"
+    rb"[\x00-\x20\x7f\\])"
+    rb"(?:\\.|[^()\\]{1,1024}+"
+    rb"|\((?:\\.|[^()\\]{1,1024}+"
+    rb"|\((?:\\.|[^()\\]{1,1024}+)*+\))*+\))*+\)")
 _PDF_SAFE_HEX = (
     rb"<[ \t\n\r\f\v]*+(?!(?:00|09|0a|0c|0d|20|7f)*+"
     rb"(?:"
     + b"|".join(target.encode().hex().encode()
                 for target in _PDF_URI_SCHEME_TARGETS)
     + rb"|feff|fffe))"
+    # Merge v99 (Task 613): a control pair inside the
+    # scheme-decision span (tab-split scheme, hex
+    # spelling) is a candidate, never safe-shaped.
+    rb"(?!(?:00|09|0a|0c|0d|20|7f)*+"
+    rb"(?:[0-9A-Fa-f]{2}){0,20}"
+    rb"(?:00|09|0a|0c|0d|20|7f))"
     rb"[0-9A-Fa-f]*+[ \t\n\r\f\v]*+>")
 _PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
                                     _PDF_SAFE_HEX)
 _PDF_URI_REF_TAIL = (
-    rb"\d{1,32}" + _PDF_SEP_PLUS + rb"\d{1,32}"
+    rb"\d{1,128}" + _PDF_SEP_PLUS + rb"\d{1,128}"
     + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
 _PDF_URI_CANDIDATE_RE = re.compile(
     rb"/URI(?![A-Za-z0-9])(?!" + _PDF_SEP_STAR
@@ -3357,14 +3452,14 @@ _PDF_URI_CANDIDATE_ESCAPED_RE = re.compile(
     re.IGNORECASE)
 _PDF_URI_REF_RE = re.compile(
     rb"/URI(?![A-Za-z0-9])" + _PDF_SEP_STAR
-    + rb"(\d{1,32})" + _PDF_SEP_PLUS + rb"(\d{1,32})"
+    + rb"(\d{1,128})" + _PDF_SEP_PLUS + rb"(\d{1,128})"
     + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
 _PDF_URI_REF_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"URI") + _PDF_NOT_ALNUM
-    + _PDF_WS + rb"(\d{1,32})" + _PDF_SEP_PLUS + rb"(\d{1,32})"
+    + _PDF_WS + rb"(\d{1,128})" + _PDF_SEP_PLUS + rb"(\d{1,128})"
     + _PDF_SEP_STAR + rb"R(?![A-Za-z0-9])")
 _PDF_STRING_OBJ_CANDIDATE_RE = re.compile(
-    rb"(?:^|[^\d])(\d{1,32})" + _PDF_SEP_PLUS + rb"(\d{1,32})"
+    rb"(?:^|[^\d])(\d{1,128})" + _PDF_SEP_PLUS + rb"(\d{1,128})"
     + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])(?!"
     + _PDF_SEP_STAR + rb"(?:<<|%s))" % _PDF_SAFE_STRING
     + _PDF_SEP_STAR + rb"[(<]",
@@ -3375,7 +3470,7 @@ _PDF_STRING_OBJ_CANDIDATE_RE = re.compile(
 # arrives, so the object is marked dangerous fail-closed
 # (it only refuses if a /URI actually references it).
 _PDF_STRING_OBJ_UNSEEN_RE = re.compile(
-    rb"(?:^|[^\d])(\d{1,32})" + _PDF_SEP_PLUS + rb"(\d{1,32})"
+    rb"(?:^|[^\d])(\d{1,128})" + _PDF_SEP_PLUS + rb"(\d{1,128})"
     + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])"
     + _PDF_SEP_STAR + rb"\Z")
 
@@ -3994,9 +4089,7 @@ def _pdf_window_openaction(window: bytes,
             if want_next:
                 for found in set(dict_found):
                     rest = found[1:] if want_uri else found
-                    if rest[0] or rest[2]:
-                        refs.add((int(rest[0] or rest[2]),
-                                  int(rest[1] or rest[3])))
+                    refs |= _pdf_captured_next_edges(rest)
             matched = oa_count
             bulk_openaction = True
     if bulk_openaction:
@@ -4192,13 +4285,14 @@ def _pdf_window_openaction(window: bytes,
                                     uri_objects.add(
                                         (int(num), int(gen)))
                                 rest = rest[1:]
-                            if want_next and (rest[0]
-                                              or rest[2]):
-                                next_edges.setdefault(
-                                    (int(num), int(gen)),
-                                    set()).add(
-                                    (int(rest[0] or rest[2]),
-                                     int(rest[1] or rest[3])))
+                            if want_next:
+                                edges = \
+                                    _pdf_captured_next_edges(
+                                        rest)
+                                if edges:
+                                    next_edges.setdefault(
+                                        (int(num), int(gen)),
+                                        set()).update(edges)
                         scan_windows = [
                             part for part in
                             (window[:head_end],
@@ -4412,15 +4506,31 @@ _PDF_NEXT_CAPTURE_RES = {
         rb"/Next(?![A-Za-z0-9])"
         + (sep_star := _PDF_SEP_STAR if sep_is_sep
            else rb"[ \t\n\r\f\v]*")
-        + rb"(?:(\d{1,32})"
+        + rb"(?:(\d{1,128})"
         + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
            else rb"[ \t\n\r\f\v]+")
-        + rb"(\d{1,32})" + sep_plus
-        + rb"R(?![A-Za-z0-9])|\[" + sep_star
-        + rb"(\d{1,32})" + sep_plus + rb"(\d{1,32})"
-        + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
-        + rb"\])")
+        + rb"(\d{1,128})" + sep_plus
+        + rb"R(?![A-Za-z0-9])|"
+        + _pdf_next_array_fragment(
+            sep_star, sep_plus, capture=True) + rb")")
     for sep_is_sep in (False, True)}
+
+
+def _pdf_captured_next_edges(capture) -> set:
+    """Edges from one captured /Next value: (number,
+    generation, array text) with exactly one form
+    present. An array's references are collected whole,
+    as _pdf_next_refs collects them for that shape."""
+    num, gen, array = capture
+    if array:
+        return {(int(ref_num), int(ref_gen))
+                for ref_num, ref_gen
+                in _PDF_REF_RE.findall(array)}
+    if num:
+        return {(int(num), int(gen))}
+    return set()
+
+
 # Escape codes that could spell a letter of /S/URI, /S/Named
 # or /Next (or the slash): a # body carrying none of them
 # cannot hide an escaped action/edge, so the index judges
@@ -4447,19 +4557,19 @@ _PDF_INDEX_EXTRACT_RES = {
            else rb"[ \t\n\r\f\v]*")
         + rb"/(?:URI|Named)(?![A-Za-z0-9])))?"
         + rb"(?:[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
-        + rb"(?:(\d{1,32})"
+        + rb"(?:(\d{1,128})"
         + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
            else rb"[ \t\n\r\f\v]+")
-        + rb"(\d{1,32})" + sep_plus
-        + rb"R(?![A-Za-z0-9])|\[" + sep_star
-        + rb"(\d{1,32})" + sep_plus + rb"(\d{1,32})"
-        + sep_plus + rb"R(?![A-Za-z0-9])" + sep_star
-        + rb"\])[^<>()#]*|[^<>()#]*)>>")
+        + rb"(\d{1,128})" + sep_plus
+        + rb"R(?![A-Za-z0-9])|"
+        + _pdf_next_array_fragment(
+            sep_star, sep_plus, capture=True)
+        + rb")[^<>()#]*|[^<>()#]*)>>")
     for sep_is_sep in (False, True)}
 _PDF_BODY_OBJ_RE = re.compile(rb"<<[^<>()#]*?obj")
 _PDF_DEFERRED_DEF_RE = re.compile(
-    rb"(\d{1,32})" + _PDF_SIMPLE_SEP_PLUS
-    + rb"(\d{1,32})" + _PDF_SIMPLE_SEP_PLUS
+    rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
+    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
     + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR
     + rb"<<(" + _PDF_SIMPLE_BODY + rb")>>")
 
@@ -4513,9 +4623,9 @@ def _pdf_deferred_index(batch):
             index = {
                 (int(num), int(gen)): (
                     bool(uri),
-                    ((int(n1 or n3), int(n2 or n4)),)
-                    if (n1 or n3) else ())
-                for num, gen, uri, n1, n2, n3, n4 in rows}
+                    frozenset(_pdf_captured_next_edges(
+                        (n1, n2, array))))
+                for num, gen, uri, n1, n2, array in rows}
             if len(index) == len(rows):
                 cache[None] = index
                 return index
@@ -4554,18 +4664,9 @@ def _pdf_deferred_index(batch):
                     span = b"<<" + body + b">>"
                 edges = frozenset(_pdf_next_refs(span))
             elif b"/Next" in body:
-                if body.count(b"/Next") == 1:
-                    found = capture_re.search(body)
-                    edges = frozenset({(
-                        int(found.group(1) or found.group(3)),
-                        int(found.group(2)
-                            or found.group(4)))}) \
-                        if found else frozenset()
-                else:
-                    edges = frozenset(
-                        (int(found[0] or found[2]),
-                         int(found[1] or found[3]))
-                        for found in capture_re.findall(body))
+                edges = frozenset().union(*(
+                    _pdf_captured_next_edges(found)
+                    for found in capture_re.findall(body)))
             else:
                 edges = frozenset()
             outcome = (is_uri, edges)
@@ -6416,30 +6517,68 @@ _OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
 #   walk jumps over. It runs only when the count
 #   shortfall is no larger than the "<" count inside bulk
 #   spans, so ordinary shapes pay nothing for it.
-_OOXML_BULK_NAME = r"[\w.-]++(?::[\w.-]++)?"
+# Audit29 data-M2: the next ordinary spellings paid the
+# per-tag walk (zip4 docx x 20,000 tags, 0.517 s rect
+# control: a relative link href 4.369 s, a relative
+# image href 3.704 s, an apostrophe plus spaced equals
+# in a title 3.786 s, a two-colon attribute name
+# 3.519 s). The grammar widens only where the walk's
+# judgement is provably unchanged:
+# * href/src/location with a plain relative value are
+#   bulk: no colon and no "&" anywhere, no leading "//"
+#   and no leading control/space, so neither the
+#   dangerous-scheme judgement nor the image/use
+#   external-target judgement (http/https///file:) can
+#   fire, entity decoding included. Anything else --
+#   a scheme, an entity, a protocol-relative target --
+#   stays non-bulk and the walk judges it exactly.
+# * After an inner quote, "=" may be spaced as long as
+#   no quote follows it (after optional whitespace):
+#   the walk's attribute regex re-reads a further
+#   attribute only from a name="value" shape, so
+#   title="it's a = b" stays one benign attribute while
+#   title="x' onload = 'evil" stays non-bulk and the
+#   walk refuses it. The handler-smuggling guard holds.
+# * Attribute names take any number of colon segments;
+#   the excluded-local lookahead and the link-attribute
+#   alternative both account for every prefix segment,
+#   so a:b:onload / a:b:href judge by their local name
+#   exactly as the walk's rsplit(":", 1) does. Tag names
+#   keep their one-colon grammar, so a two-colon judged
+#   local (a:b:foreignObject) stays non-bulk.
+_OOXML_BULK_NAME = r"[\w.-]++(?::[\w.-]++)*+"
 _OOXML_BULK_VALUE = (
-    r"(?:\"[^\"']*+(?:'(?:[^\"'=]++|=(?![\"'\s]))*+)*+\""
-    r"|'[^\"']*+(?:\"(?:[^\"'=]++|=(?![\"'\s]))*+)*+')")
+    r"(?:\"[^\"']*+(?:'(?:[^\"'=]++|=(?!\s*[\"']))*+)*+\""
+    r"|'[^\"']*+(?:\"(?:[^\"'=]++|=(?!\s*[\"']))*+)*+')")
 _OOXML_BULK_FRAG_VALUE = (
-    r"(?:\"#[^\"']*+(?:'(?:[^\"'=]++|=(?![\"'\s]))*+)*+\""
-    r"|'#[^\"']*+(?:\"(?:[^\"'=]++|=(?![\"'\s]))*+)*+')")
+    r"(?:\"#[^\"']*+(?:'(?:[^\"'=]++|=(?!\s*[\"']))*+)*+\""
+    r"|'#[^\"']*+(?:\"(?:[^\"'=]++|=(?!\s*[\"']))*+)*+')")
 _OOXML_BULK_ANIMATE_VALUE = (
-    r"(?:\"[^\"':&]*+(?:'(?:[^\"'=:&]++|=(?![\"'\s]))*+)*+\""
-    r"|'[^\"':&]*+(?:\"(?:[^\"'=:&]++|=(?![\"'\s]))*+)*+')")
+    r"(?:\"[^\"':&]*+(?:'(?:[^\"'=:&]++|=(?!\s*[\"']))*+)*+\""
+    r"|'[^\"':&]*+(?:\"(?:[^\"'=:&]++|=(?!\s*[\"']))*+)*+')")
+_OOXML_BULK_REL_VALUE = (
+    r"(?:\"(?:[\w.~%+?-]|\.(?=[\w.~%/-])"
+    r"|/(?![/]))[\w.~%/?#=;,+@-]*+\"|\"\""
+    r"|'(?:[\w.~%+?-]|\.(?=[\w.~%/-])"
+    r"|/(?![/]))[\w.~%/?#=;,+@-]*+'|'')")
 
 
 def _ooxml_bulk_attrs(excluded: str, animate: bool = False) -> str:
     """Attribute-run fragment for the bulk tag patterns:
-    fragment href/src, then generic attributes whose local
-    name is none of ``excluded`` (a regex alternation)."""
+    fragment/relative href/src/location, then generic
+    attributes whose local name is none of ``excluded``
+    (a regex alternation)."""
     value = _OOXML_BULK_ANIMATE_VALUE if animate \
         else _OOXML_BULK_VALUE
     unquoted = r"[^\s>\"'=<:&]+" if animate \
         else r"[^\s>\"'=<]+"
+    link_value = _OOXML_BULK_FRAG_VALUE if animate else (
+        r"(?:" + _OOXML_BULK_FRAG_VALUE
+        + r"|" + _OOXML_BULK_REL_VALUE + r")")
     return (
-        r"(?:\s+(?:[\w.-]++:)?(?:href|src)\s*=\s*"
-        + _OOXML_BULK_FRAG_VALUE
-        + r"|\s+(?!(?:[\w.-]+:)?(?:" + excluded
+        r"(?:\s+(?:[\w.-]++:)*+(?:href|src|location)"
+        r"\s*=\s*" + link_value
+        + r"|\s+(?!(?:[\w.-]+:)*(?:" + excluded
         + r")(?=[\s=/>]))" + _OOXML_BULK_NAME
         + r"(?:\s*=\s*(?:" + value + r"|" + unquoted
         + r"))?)*+")

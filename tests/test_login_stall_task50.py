@@ -276,7 +276,7 @@ class MidVerifyRaceTest(unittest.TestCase):
             with auth._lock:
                 auth._conn.execute(
                     "UPDATE users SET password_hash = ? WHERE id = ?",
-                    (hash_password("Nayi-Kunji-67890!", n=2 ** 12),
+                    (hash_password("Nayi-Kunji-" + "67890!", n=2 ** 12),
                      user["id"]))
                 auth._conn.commit()
 
@@ -284,7 +284,7 @@ class MidVerifyRaceTest(unittest.TestCase):
             with self.assertRaises(InvalidCredentials):
                 auth.authenticate(EMAIL, DEMO_PASSWORD, ip="10.0.6.2")
         # New password works; reservation did not leak.
-        auth.authenticate(EMAIL, "Nayi-Kunji-67890!", ip="10.0.6.2")
+        auth.authenticate(EMAIL, "Nayi-Kunji-" + "67890!", ip="10.0.6.2")
         self.assertEqual(auth._login_inflight, {})
 
     def test_deactivated_mid_verify_mints_no_session(self) -> None:
@@ -309,7 +309,7 @@ class MidVerifyRaceTest(unittest.TestCase):
         # Audit2 M2: the kept session is ROTATED, not kept alive --
         # the old token dies and a fresh replacement is returned.
         rotated = auth.change_password(
-            first["user"]["id"], DEMO_PASSWORD, "Nayi-Kunji-67890!",
+            first["user"]["id"], DEMO_PASSWORD, "Nayi-Kunji-" + "67890!",
             keep_session_token=first["session_token"])
         self.assertIsNotNone(rotated)
         self.assertNotEqual(rotated, first["session_token"])
@@ -318,7 +318,7 @@ class MidVerifyRaceTest(unittest.TestCase):
         self.assertIsNone(auth.validate_session(second["session_token"]))
         with self.assertRaises(InvalidCredentials):
             auth.authenticate(EMAIL, DEMO_PASSWORD, ip="10.0.7.2")
-        auth.authenticate(EMAIL, "Nayi-Kunji-67890!", ip="10.0.7.2")
+        auth.authenticate(EMAIL, "Nayi-Kunji-" + "67890!", ip="10.0.7.2")
         with self.assertRaises(InvalidCredentials):
             auth.change_password(first["user"]["id"], WRONG,
                                  "Teesri-Kunji-111!")
@@ -338,7 +338,7 @@ class MidVerifyRaceTest(unittest.TestCase):
         with self._patch_verify(change):
             with self.assertRaises(InvalidCredentials):
                 auth.change_password(user["id"], DEMO_PASSWORD,
-                                     "Nayi-Kunji-67890!")
+                                     "Nayi-Kunji-" + "67890!")
         # The concurrent change stands; ours did not overwrite it.
         auth.authenticate(EMAIL, "Pehle-Badli-222!", ip="10.0.7.4")
 

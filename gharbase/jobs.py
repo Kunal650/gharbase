@@ -850,21 +850,38 @@ _AUDIT27_JOINED = frozenset(
     name.replace("_", "") for name in _AUDIT27_NAMES)
 _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'guptshabd', 'haslo', 'hasło', 'mot_de_passe', 'motdepasse', 'paasword', 'parola_chiave', 'passwort', 'senha', 'sifre', 'şifre', 'пapoль', 'пароль', 'كلمة المرور', 'كلمة_المرور', 'پاس ورڈ', 'پاسورڈ', 'गपतशबद', 'गुप्तशब्द', 'पासवरड', 'पासवर्ड', 'পাসওয়ার্ড', 'পাসওযারড', 'ਪਾਸਵਰਡ', 'પાસવરડ', 'પાસવર્ડ', 'ପାସୱାରଡ', 'ପାସୱାର୍ଡ', 'கடவுசசொல', 'கடவுச்சொல்', 'పసవరడ', 'పాస్వర్డ్', 'పాస్\u200cవర్డ్', 'ಪಾಸವರಡ', 'ಪಾಸ್ವರ್ಡ್', 'ಪಾಸ್\u200cವರ್ಡ್', 'പാസവേഡ', 'പാസ്വേഡ്', 'പാസ്\u200cവേഡ്', '비밀번호', 'ハスワート', 'パスワード', '密码', '비밀번호'))
 
-# Audit28 platform M1: next leak shapes across audit/scanner/
-# board/jobs -- biometric/health/sensitive-attribute/Indian-ID
-# names, word/bracketed/symbol/arrow separators, bare two-word
-# names, /pass/-class URL paths, leet names, k8s/JSON-array/
-# Redis/MySQL/gh-actions shapes, query/header/CLI next sets,
-# distinct provider prefixes, next i18n password names. One
-# shared shape table, mirrored in the other three surfaces.
+# Audit28+29 platform M1: next leak shapes across audit/
+# scanner/board/jobs -- biometric/health/sensitive-attribute/
+# Indian-ID names (Audit29: nostr nsec, *_macaroon,
+# channel_backup, rh_factor/cd4/viral_load/hba1c/genotype,
+# apaar/samagra/parivar, whistleblower/witness/victim,
+# keytab, snmp_community, xprv/bip39, epic/ration/cibil/uan,
+# gps/fingerprint/advertising ids, family mobiles), word/
+# bracketed/symbol/arrow/CSV/semicolon/pipe separators,
+# bare two-word names, /pass/- and /login/-class URL paths,
+# leet names, k8s/JSON-array/Redis/MySQL/gh-actions and
+# Audit29 command shapes (htpasswd, openssl passwd,
+# rabbitmqctl, docker-secret/sudo echo pipe, ansible-vault,
+# herestring secret create, az keyvault, bw, redis-cli -a,
+# uppercase PASS/LOGIN, smbclient, net use, runas), query/
+# header/CLI next sets, distinct provider prefixes, next
+# i18n password names (space/underscore/joined spellings).
+# One shared shape table, mirrored in the other three
+# surfaces; keep the four copies byte-identical.
 # Token-shaped values only in free text (digit+letter, digit
 # run, date, or quoted secret-like), so legit prose and code
 # idioms stay visible; dict/payload keys judge by name alone.
 # Deliberate benign exclusions: survey_number / plot_number
-# (public land-parcel ids) and isin_number (public security
-# id) are not sensitive names. Generic hex/base58 tokens and
-# invented provider prefixes are not flagged. Already-
-# redacted values never re-match (idempotent).
+# (public land-parcel ids), isin_number (public security id)
+# and denomination (currency denomination, public/prose)
+# are not sensitive names; npub (public nostr key) and bare
+# person labels (victim/informant/prisoner without _id) are
+# not flagged. Generic hex/base58 tokens, invented provider
+# prefixes and generic provider prefixes (cu_/sdk-/secret-/
+# live_/KEY/fn/K2/account-/luma-) are not flagged; lowercase
+# pass/login command prose is not flagged (uppercase
+# PASS/LOGIN protocol forms are). Already-redacted values
+# never re-match (idempotent).
 _AUDIT28_NAMES = (
     'vein_pattern', 'vein_template', 'iris_code', 'face_embedding',
     'voice_embedding', 'fingerprint_template', 'palm_print',
@@ -990,6 +1007,70 @@ _AUDIT28_NAMES = (
     'access_key', 'private_key', 'client_secret', 'auth_token',
     'access_token', 'refresh_token', 'session_token', 'bearer_token',
     'password_value', 'secret_value', 'token_value',
+    # Audit29 platform M1 names (see header comment).
+    'nostr_nsec', 'nostr_private', 'xprv', 'extended_private',
+    'bip39_phrase', 'hd_seed', 'solana_private', 'aptos_private',
+    'sui_private', 'ton_mnemonic', 'cosmos_mnemonic',
+    'polkadot_mnemonic', 'monero_spend_key', 'monero_view_key',
+    'zcash_spending_key', 'lightning_macaroon', 'lnd_macaroon',
+    'admin_macaroon', 'invoice_macaroon', 'readonly_macaroon',
+    'channel_backup', 'static_channel_backup', 'hsm_pin',
+    'yubikey_pin', 'piv_pin', 'fido_pin', 'smartcard_pin', 'sim_pin2',
+    'puk_number', 'blood_group', 'rh_factor', 'cd4_count',
+    'viral_load', 'hba1c', 'fasting_glucose', 'diagnosis_code',
+    'icd10_code', 'prescription', 'medication_list', 'allergy_list',
+    'vaccination_record', 'mental_health_record', 'therapy_notes',
+    'counselling_notes', 'disability_percentage', 'genotype',
+    'genome_sequence', 'ancestry_result', 'dna_marker',
+    'chromosome_result', 'blood_pressure', 'ecg_report', 'mri_report',
+    'biopsy_result', 'covid_test_result', 'dengue_antigen',
+    'epic_number', 'voter_epic', 'ration_card_number',
+    'bpl_card_number', 'aay_card_number', 'mnrega_job_card',
+    'nrega_job_card', 'kisan_credit_card', 'soil_health_card',
+    'pm_kisan_id', 'apaar_id', 'abc_id', 'digilocker_id', 'samagra_id',
+    'parivar_id', 'family_id_number', 'jan_aadhaar', 'bhamashah_id',
+    'ladli_behna_id', 'ews_certificate', 'obc_certificate',
+    'sc_certificate', 'st_certificate', 'minority_certificate',
+    'senior_citizen_card', 'widow_pension', 'chassis_number',
+    'engine_number', 'vin_number', 'fastag_id', 'etc_tag',
+    'imsi_number', 'msisdn', 'upi_id', 'vpa_id', 'upi_pin', 'mpin',
+    'atm_pin', 'card_pin', 'netbanking_id', 'crn_number', 'urn_number',
+    'cibil_score', 'credit_score', 'pf_uan', 'uan_number',
+    'esic_number', 'epf_number', 'nps_pran', 'pran_number',
+    'ppf_account', 'ssy_account', 'folio_number', 'mutual_fund_folio',
+    'passport_file_number', 'visa_number', 'oci_number', 'tan_number',
+    'din_number', 'cin_number', 'udyam_number', 'msme_number',
+    'iec_number', 'fssai_number', 'drug_licence', 'trade_licence',
+    'gumasta_number', 'sexual_history', 'contraceptive_use',
+    'menstrual_history', 'fertility_status', 'dating_profile',
+    'affair_history', 'virginity_status', 'circumcision_status',
+    'tribe_name', 'clan_name', 'sect_name', 'political_donation',
+    'protest_record', 'strike_record', 'whistleblower_id',
+    'witness_protection', 'informant_id', 'victim_id', 'survivor_id',
+    'fir_number', 'chargesheet_number', 'prisoner_id', 'undertrial_id',
+    'home_gps', 'live_location', 'realtime_location', 'current_gps',
+    'device_location', 'cell_tower_id', 'lac_cid', 'advertising_id',
+    'idfa', 'gaid', 'android_id', 'device_fingerprint',
+    'browser_fingerprint', 'canvas_fingerprint', 'audio_fingerprint',
+    'device_serial', 'motherboard_serial', 'bios_serial',
+    'disk_serial', 'webhook_signing', 'jwt_signing', 'hmac_key',
+    'encryption_password', 'archive_password', 'zip_password',
+    'pdf_password', 'excel_password', 'bios_password', 'grub_password',
+    'luks_passphrase', 'bitlocker_key', 'filevault_key',
+    'recovery_key', 'backup_code', 'backup_codes', 'scratch_code',
+    'emergency_code', 'one_time_code', 'verification_code',
+    'login_code', 'magic_link', 'passkey', 'webauthn_credential',
+    'saml_assertion', 'id_token', 'bearer', 'basic_auth', 'ntlm_hash',
+    'lm_hash', 'kerberos_ticket', 'keytab', 'radius_secret',
+    'tacacs_secret', 'snmp_community', 'community_string', 'ipsec_psk',
+    'wifi_psk', 'wpa_key', 'hotspot_password', 'router_password',
+    'broadband_password', 'pppoe_password', 'wife_aadhaar',
+    'husband_pan', 'daughter_aadhaar', 'son_pan', 'brother_pan',
+    'sister_aadhaar', 'father_mobile', 'mother_mobile', 'wife_mobile',
+    'husband_mobile', 'emergency_contact_number', 'nominee_mobile',
+    'guardian_mobile', 'doctor_mobile', 'nsec', 'macaroon', 'imsi',
+    'uan', 'epic', 'chassis', 'apaar', 'samagra', 'parivar',
+    'whistleblower', 'cibil', 'counseling_notes',
 )
 _AUDIT28_I18N = (
     'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
@@ -1007,6 +1088,17 @@ _AUDIT28_I18N = (
     'şifrə', 'құпия_сөз', 'maxfiy_soz', 'сыр_сөз', 'калимаи_махфӣ',
     'parol_gizlin', 'нууц_үг', 'གསང་ཚིག', 'གསང་བའི་ཚིག', 'סיסמה',
     'פּאַראָל', 'password_sigriet', 'parool', 'parole', 'slaptažodis',
+    # Audit29 platform M1 i18n names.
+    'कूट शब्द', 'संकेत शब्द', 'रहस्य शब्द', 'ಗುಪ್ತಪದ', 'രഹസ്യവാക്ക്',
+    'ଗୋପନ ଶବ୍ଦ', 'கடவுச்சொல்', 'రహస్యపదం', 'lihim na salita',
+    'kalmar sirri', 'ọrọ igbaniwọle', 'okwu nzuzo', 'የይለፍ ቃል',
+    'erayga sirta', 'igama lokungena', 'igama lokugqitha',
+    'tenimiafina', "ñe'ẽñemi", 'facal-faire', 'fjalëkalim', 'hasło',
+    'пароль', 'mot de passe', 'contraseña', 'senha', "parola d'ordine",
+    'şifre', 'сырсөз', 'калимаи махфӣ', 'پټ نوم', 'ڳجهو لفظ', 'şîfre',
+    'كلمة المرور', 'серсүз', 'кистэлэҥ тыл', 'нюуса үгэ',
+    'مەخپىي نومۇر', 'kata kunci', 'frasa laluan', 'salitang lihim',
+    'izwi eliyimfihlo', 'phasewete',
 )
 def _audit28_i18n_variant(name):
     # Scanner/board normalisation strips combining
@@ -1017,8 +1109,17 @@ def _audit28_i18n_variant(name):
 
 
 _AUDIT28_I18N_ALL = tuple(dict.fromkeys(
-    list(_AUDIT28_I18N) + [
-        _audit28_i18n_variant(name) for name in _AUDIT28_I18N]))
+    list(_AUDIT28_I18N)
+    + [_audit28_i18n_variant(name) for name in _AUDIT28_I18N]
+    # Audit29: underscore and joined spellings of multiword
+    # i18n names (kata_kunci / katakunci) judge like the
+    # spaced spelling, mark-stripped copies included.
+    + [name.replace(" ", "_") for name in _AUDIT28_I18N]
+    + [name.replace(" ", "") for name in _AUDIT28_I18N]
+    + [_audit28_i18n_variant(name).replace(" ", "_")
+       for name in _AUDIT28_I18N]
+    + [_audit28_i18n_variant(name).replace(" ", "")
+       for name in _AUDIT28_I18N]))
 _AUDIT28_I18N_SET = frozenset(
     name.casefold() for name in _AUDIT28_I18N_ALL)
 _AUDIT28_NAME_SEGMENTS = frozenset(
@@ -1061,20 +1162,35 @@ def _audit28_name_hit(raw):
     if len(segments) > 1 and segments[0] == "x":
         segments = segments[1:]
     orig = list(segments)
-    while segments and segments[-1] in (
-            "value", "values", "text", "string", "data"):
+    # Judge every trailing-strip stage: community_string_value
+    # must hit community_string before string itself is
+    # stripped as a metadata tail.
+    variants = [list(segments)]
+    while segments and re.fullmatch(
+            r"value\d*|values|text|string|data", segments[-1]):
         segments.pop()
+        variants.append(list(segments))
     if not segments:
         return False
-    for segs in (orig, segments):
+    for segs in variants:
         if any(tuple(segs[at:]) in _AUDIT28_NAME_SEGMENTS
                for at in range(len(segs))):
+            return True
+    # Audit29: "password for admin is ..." -- a sensitive
+    # prefix, then for/of + holder, is still the credential
+    # name (the candidate regex captures the whole phrase).
+    for at in range(1, len(segments)):
+        if segments[at] in ("for", "of") and (
+                tuple(segments[:at]) in _AUDIT28_NAME_SEGMENTS
+                or "".join(segments[:at]) in _AUDIT28_JOINED
+                or "".join(segments[:at])
+                in _AUDIT28_CORE_JOINED):
             return True
     joined = "".join(segments)
     if joined in _AUDIT28_JOINED or joined in _AUDIT28_CORE_JOINED:
         return True
     if any(joined[-at:] in _AUDIT28_JOINED
-           for at in range(10, len(joined) + 1)):
+           for at in range(6, len(joined) + 1)):
         return True
     if any(joined[-at:] in _AUDIT28_CORE_JOINED
            for at in range(6, len(joined) + 1)):
@@ -1099,9 +1215,15 @@ _AUDIT28_SEP = (
     r"entered\s+as|typed\s+as|chosen\s+as|changed\s+to|"
     r"reset\s+to|defaults\s+to|stored\s+as|kept\s+as|"
     r"saved\s+as|noted\s+as|listed\s+as|written\s+as|"
-    r"printed\s+as|displayed\s+as|equal\s+to|set\s+to|"
+    r"printed\s+as|displayed\s+as|has\s+been\s+set\s+to|"
+    r"is\s+currently|equals\s+to|equates\s+to|equal\s+to|"
+    r"set\s+to|reads\s+as|shown\s+as|appears\s+as|"
+    r"listed\s+below|belongs\s+to|belonging\s+to|"
+    r"i\.e\.|viz\.|namely|being|currently|matches|"
     r"value\s+is|reads|shows|contains|holds|stored|"
     r"is|was|equals)(?:\s*[:=])?\s+"
+    r"|\s+\(value\)\s*(?:[:=]\s*)?"
+    r"|[ \t]*-[ \t]*is[ \t]*-[ \t]*"
     r"|\s+(?:\(is\)|\[is\]|\{is\}|<is>|\*\*is\*\*|\*is\*|"
     r"_is_|`is`|'is'|\"is\")\s+"
     r"|\s+(?:\(|\[|\{|<|\*\*|\*|_|`|'|\")"
@@ -1112,11 +1234,15 @@ _AUDIT28_SEP = (
     r"=~|:~|~=|=/|/=|==:|:=|:==|:-:|-:|:-|=:=|:-=|=-:|"
     r"\.:\.|:.:|\|:\||=\|=|<->|<=>|<=|>=|<==|==>|<--)\s+"
     r"|\s*[\u2190-\u2bff]\s*"
+    r"|\s*[\u02d0\u205b-\u205e\u2e2c-\u2e7f]\s*"
     r"|\s*[:=\uff1a\uff1d]\s*"
-    r"|[ \t]*[$%&\)\]\}>'\"`][ \t]+"
-    r"|[ \t]+[$%&\)\]\}>'\"`~|/\\@#\^&*+\-_. ,;!?()\[\]{}<>][ \t]*"
+    r"|[\"']?\s*[,;|]\s*[\"']?"
+    r"|[ \t]*[$%&\]\)\}\>'\"`][ \t]+"
+    r"|[ \t]+[$%&\]\)\}\>'\"`~|/\\@#\^&*+\-_. ,;!?()\[\]{}<>][ \t]*"
     r"|[\r\n\v\f\x85\u2028\u2029]+"
     r"|[ \t]+)")
+
+
 _AUDIT28_CANDIDATE_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
     r"(?P<name>[A-Za-z][A-Za-z0-9@$_.\-]{0,63}"
@@ -1139,10 +1265,18 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
     r"csk-|e2b_|fal_|bb_live_|secret-(?:test|live)-|"
     r"lin_oauth_|HRKU-|NRAL-|glc_|phc_|cfk_|npg_|"
-    r"gho_|ghu_|ghs_|ghr_|sk_|key_|pk_(?!live_|test_)|ck-|ak-|as-)"
+    r"gho_|ghu_|ghs_|ghr_|sk_|key_|pk_(?!live_|test_)|ck-|ak-|as-|"
+    r"ATTA|ATBB|glsoat-|glrt-|gldt-|NRJS-|xaat-|sec-c-|"
+    r"E21AA|AQEx|APP_USR-|rpa_|SCWSECRET-|CG-|sq0atp-|sq0csp-)"
     r"(?=[A-Za-z0-9_\-]{0,96}?\d)"
     r"(?=[A-Za-z0-9_\-]{0,96}?[A-Za-z])"
     r"[A-Za-z0-9][A-Za-z0-9_\-]{15,127}"
+    r"|(?<![A-Za-z0-9_])pat"
+    r"(?:[A-Za-z0-9]{14}\.[A-Za-z0-9]{16,127}"
+    r"|(?=[A-Za-z0-9]{0,96}?\d)"
+    r"(?=[A-Za-z0-9]{0,96}?[A-Za-z])[A-Za-z0-9]{16,127})"
+    r"|(?<![A-Za-z0-9_])access_token\$production\$"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)[A-Za-z0-9_\-]{16,127}"
     r"|(?<![A-Za-z0-9_])mfa\."
     r"(?=[A-Za-z0-9_\-]{0,96}?\d)[A-Za-z0-9_\-]{16,127}"
     r"|(?<![A-Za-z0-9_])EAAB?"
@@ -1160,6 +1294,8 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"(?=[A-Za-z0-9%+/=_\-]{0,128}?\d)"
     r"[A-Za-z0-9%+/=_\-]{16,255}",
     re.IGNORECASE)
+
+
 _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
     for pattern in (
         r"(?:://[^\s/]{1,253}"
@@ -1169,7 +1305,11 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"auth|session|reset|otp|pin|code|credential|"
         r"private|seed|mnemonic|passphrase|api-key|"
         r"access-token|refresh-token|reset-token|"
-        r"magic-link|invite-code)/(?P<value>"
+        r"magic-link|invite-code|login|signin|signup|"
+        r"activate|confirm|recover|unlock|access|download|"
+        r"share|callback|webhook|oauth|sso|saml|mfa|2fa|"
+        r"totp|backup-code|recovery-key|passkey|macaroon|"
+        r"nsec|upi-pin)/(?P<value>"
         + _AUDIT28_VALUE + r")",
         r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
         r"[\"']\s*,\s*(?P<value>" + _AUDIT28_VALUE + r")",
@@ -1188,10 +1328,53 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"[ \t]-P[ \t]*(?P<value>" + _AUDIT28_VALUE + r")",
         r"\bopenssl\b[^\r\n]{0,64}?[ \t]-pass[ \t]+pass:"
         r"(?P<value>" + _AUDIT28_VALUE + r")",
+        # Audit29 command forms.
+        r"\bhtpasswd\b(?:[ \t]+-[A-Za-z]+)?"
+        r"(?:[ \t]+\S+){1,2}[ \t]+(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\bopenssl[ \t]+passwd\b"
+        r"(?:[ \t]+(?:-apr1|-1|-5|-6|-crypt|-md5|-sha256|"
+        r"-sha512|-aixmd5))?(?:[ \t]+-salt[ \t]+\S+)?"
+        r"[ \t]+(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\brabbitmqctl[ \t]+(?:add_user|change_password)"
+        r"[ \t]+\S+[ \t]+(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:echo|printf)[ \t]+(?P<value>"
+        + _AUDIT28_VALUE + r")[ \t]*\|[ \t]*"
+        r"(?:sudo[ \t]+-S|docker[ \t]+secret|"
+        r"pass[ \t]+insert|gcloud[ \t]+secrets|"
+        r"az[ \t]+keyvault|kubectl\b[^\r\n]{0,32}?secret)",
+        r"\bansible-vault[ \t]+encrypt_string[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:gcloud[ \t]+secrets|pass[ \t]+insert|sudo|"
+        r"docker[ \t]+secret|kubectl\b[^\r\n]{0,32}?secret)"
+        r"[^\r\n]{0,80}?<<<[ \t]*(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b"
+        r"[^\r\n]{0,96}?--value[= \t]+(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\bbw[ \t]+create[ \t]+item[ \t]+(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\bredis-cli\b[^\r\n]{0,64}?[ \t]"
+        r"(?:-a[ \t]*|--pass[= \t]+)(?P<value>"
+        + _AUDIT28_VALUE + r")",
+        r"\bPASS[ \t]+(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bLOGIN[ \t]+[A-Za-z0-9_.\-]{1,64}[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bsmbclient\b[^\r\n]{0,96}?-U[ \t]*"
+        r"[A-Za-z0-9_.\-\\]{1,64}%"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bnet[ \t]+use[ \t]+\S+[ \t]+\S+[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\brunas\b[^\r\n]{0,64}?/user:\S+[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
     ))
 # Redis AUTH is uppercase-only above via the AUTH arm being
 # case-insensitive in the tuple; narrow it in the judge:
 _AUDIT28_AUTH_INDEX = 4
+# Audit29: FTP/POP3 PASS and IMAP LOGIN are uppercase-only
+# protocol forms; lowercase pass/login prose stays visible.
+_AUDIT28_UPPER_RES = frozenset((
+    _AUDIT28_STRUCTURED_RES[18], _AUDIT28_STRUCTURED_RES[19]))
 
 
 _AUDIT28_I18N_LATIN = tuple(
@@ -1201,17 +1384,36 @@ _AUDIT28_PROVIDER_TRIGGERS = (
     "secret-live-", "lin_oauth_", "hrku-", "nral-", "glc_",
     "phc_", "cfk_", "npg_", "gho_", "ghu_", "ghs_", "ghr_",
     "sk_", "key_", "pk_", "ck-", "ak-", "as-", "mfa.",
-    "eaa", "oauth:", "u+", "fqogzx", "sig=", "-us")
+    "eaa", "oauth:", "u+", "fqogzx", "sig=", "-us",
+    "atta", "atbb", "glsoat-", "glrt-", "gldt-", "nrjs-",
+    "xaat-", "sec-c-", "e21aa", "aqex", "app_usr-", "rpa_",
+    "scwsecret-", "cg-", "sq0atp-", "sq0csp-",
+    "access_token$production$")
+# Audit29: bare "pat" is too common a substring (path) to
+# trigger the provider arm; require the token shape after it.
+_AUDIT28_PAT_TRIGGER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])pat(?=[A-Za-z0-9]{14,})", re.IGNORECASE)
 _AUDIT28_STRUCTURED_TRIGGERS = (
     ("/pass/", "/key/", "/verify/", "/magic/", "/invite/",
      "/token/", "/secret/", "/auth/", "/session/", "/reset/",
      "/otp/", "/pin/", "/code/", "/credential/", "/private/",
      "/seed/", "/mnemonic/", "/passphrase/", "/api-key/",
      "/access-token/", "/refresh-token/", "/reset-token/",
-     "/magic-link/", "/invite-code/"),
+     "/magic-link/", "/invite-code/", "/login/", "/signin/",
+     "/signup/", "/activate/", "/confirm/", "/recover/",
+     "/unlock/", "/access/", "/download/", "/share/",
+     "/callback/", "/webhook/", "/oauth/", "/sso/", "/saml/",
+     "/mfa/", "/2fa/", "/totp/", "/backup-code/",
+     "/recovery-key/", "/passkey/", "/macaroon/", "/nsec/",
+     "/upi-pin/"),
     ("[",), ("name",), ("set", "password"), ("AUTH",),
     ("secrets.",), ("authorization",),
-    ("ssh-keygen", "zip", "unzip"), ("openssl",))
+    ("ssh-keygen", "zip", "unzip"), ("openssl",),
+    ("htpasswd",), ("openssl",), ("rabbitmqctl",),
+    ("echo", "printf"), ("ansible-vault",), ("<<<",),
+    ("keyvault",), ("bw create",), ("redis-cli",),
+    ("PASS",), ("LOGIN",), ("smbclient",), ("net use",),
+    ("runas",))
 
 
 def _audit28_matches(text):
@@ -1238,7 +1440,8 @@ def _audit28_matches(text):
     for pattern, triggers in zip(
             _AUDIT28_STRUCTURED_RES,
             _AUDIT28_STRUCTURED_TRIGGERS):
-        if any(trigger in text if trigger == "AUTH"
+        if any(trigger in text
+               if trigger in ("AUTH", "PASS", "LOGIN")
                else trigger in lowered for trigger in triggers):
             patterns.append(pattern)
     for pattern in patterns:
@@ -1251,7 +1454,63 @@ def _audit28_matches(text):
                     _AUDIT28_AUTH_INDEX] and not match.group(
                     0).startswith("AUTH"):
                 continue
+            if pattern in _AUDIT28_UPPER_RES:
+                # Uppercase protocol forms only, at a line
+                # start (IMAP tag allowed before LOGIN):
+                # ledger prose "PASS entries..." is a noun,
+                # not an FTP/POP3 password command.
+                if not match.group(0).startswith(
+                        ("PASS", "LOGIN")):
+                    continue
+                _before28 = text[:match.start()]
+                if _before28 and _before28[-1] not in \
+                        "\n\r;" and not (
+                        match.group(0).startswith("LOGIN")
+                        and re.search(
+                            r"(?:^|[\n\r])[A-Za-z0-9]{1,4}"
+                            r"[ \t]+$", _before28)):
+                    continue
             _sep28 = groups.get("sep") or ""
+            if any(ch in _sep28 for ch in ",;|"):
+                # Audit29 CSV separator, clean-tree guard:
+                # quoted code lists of names/ids
+                # ('conductor_licence', 'imei2_number'),
+                # "enc-backup-password2" label lists and
+                # slash-joined name lists in comments are
+                # not credential values. Unquoted CSV and
+                # mixed-case token values still match.
+                _val28 = match.group("value").strip("\"'")
+                if _audit28_name_hit(_val28) or (
+                        ("\"" in _sep28 or "'" in _sep28)
+                        and re.fullmatch(
+                            r"[a-z][a-z0-9_.\-]*", _val28)) or (
+                        "/" in _val28 and all(
+                            re.fullmatch(r"[a-z][a-z0-9_]*", part)
+                            for part in _val28.split("/"))):
+                    continue
+                # Merge v99: code shapes the Audit29 arm
+                # flagged in the clean tree -- a quoted list
+                # of header/function/path names, a kwarg or
+                # cookie pair after a comma, and a digit
+                # argument (tuple cap / OTP test code). A
+                # bare CSV token value still matches.
+                if "," in _sep28 and (
+                        re.fullmatch(r"[a-z][a-z0-9_]*=\d+",
+                                     _val28)
+                        or ("cookie" in (groups.get("name")
+                                         or "").casefold()
+                            and "=" in _val28)
+                        or (_val28.isdigit() and (
+                            "\"" in _sep28 or "'" in _sep28
+                            or text[:match.start()].rstrip()
+                            .endswith(("(", ","))))
+                        or (_sep28.lstrip()[:1] in ("\"", "'")
+                            and re.fullmatch(
+                                r"\.?[A-Za-z][A-Za-z0-9_]*"
+                                r"(?:[-/.][A-Za-z0-9_]+)+"
+                                r"|[A-Za-z]+"
+                                r"|[0-9a-f]+", _val28))):
+                    continue
             if _sep28.strip() in ("&", "|", "+", "-", "_",
                                   ".", ",", ";") and re.match(
                     r"[A-Za-z]+20\d\d-\d\d-\d\d",
@@ -1268,7 +1527,8 @@ def _audit28_matches(text):
                 continue
             yield match.start("value"), match.end("value")
     if any(trigger in lowered
-           for trigger in _AUDIT28_PROVIDER_TRIGGERS):
+           for trigger in _AUDIT28_PROVIDER_TRIGGERS) or \
+            _AUDIT28_PAT_TRIGGER_RE.search(text):
         for match in _AUDIT28_PROVIDER_RE.finditer(text):
             yield match.start(), match.end()
 def _audit28_scrub(text: str) -> str:

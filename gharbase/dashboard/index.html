@@ -52,6 +52,7 @@
   <a href="#/reports-overview" data-nav="reports-overview" data-i18n="nav_repov" hidden>रिपोर्ट का हाल</a>
   <a href="#/search-overview" data-nav="search-overview" data-i18n="nav_searchov" hidden>खोज का हाल</a>
   <a href="#/activity-overview" data-nav="activity-overview" data-i18n="nav_actov" hidden>गतिविधि का हाल</a>
+  <a href="#/health-overview" data-nav="health-overview" data-i18n="nav_healthov" hidden>सेहत का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1011,6 +1012,26 @@
         <a class="btn ghost" href="#/activity" data-i18n="actov_open_activity">हाल की गतिविधि page खोलो</a>
         <a class="btn ghost" href="#/reports-overview" data-i18n="actov_open_reports">रिपोर्ट का हाल खोलो</a>
         <button type="button" id="actov-refresh-btn" class="btn ghost" data-i18n="actov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Health overview (Task 612, admin, counts-only): server,
+       disk, jobs, backup/report schedules, webhooks and totals
+       from the existing admin health detail + backup/report
+       aggregates. Names, addresses and data are never rendered.
+       Non-admins: honest note, no fetch. -->
+  <section id="view-health-overview" class="view" aria-labelledby="healthov-title" hidden>
+    <h2 id="healthov-title" tabindex="-1" data-i18n="healthov_title">सेहत का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="healthov_note">एक नज़र में पूरी machine की सेहत: server, disk, काम, backup और report schedule, webhook और कुल गिनती। सिर्फ़ गिनती दिखती है — किसी का नाम, पता या data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="healthov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="healthov-main" hidden>
+      <p class="note" id="healthov-verdict" aria-live="polite"></p>
+      <ul id="healthov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/health" data-i18n="healthov_open_health">मशीन की हालत खोलो</a>
+        <a class="btn ghost" href="#/backups-overview" data-i18n="healthov_open_backups">Backup का हाल खोलो</a>
+        <button type="button" id="healthov-refresh-btn" class="btn ghost" data-i18n="healthov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

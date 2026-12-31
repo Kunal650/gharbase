@@ -22,6 +22,66 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 102 — Health overview (Task 612, 2026-12-31)
+
+### Added
+- Hindi "सेहत का हाल" (`#/health-overview`, admin-only,
+  counts-only) over the existing admin health detail
+  (`GET /health`) + backup aggregate (`GET /api/v1/backup`) +
+  report schedule/latest (`GET /api/v1/reports`): server,
+  version, uptime, bind, disk, jobs queued/running/done/dead,
+  stuck threads, registered job/hook kinds, activity events,
+  webhooks, backup/report schedules, backup total and age,
+  last report and totals. Plain-language warnings (setup
+  pending, low disk, dead/stuck jobs, public bind, schedules
+  off, no/stale backup, backup failures); missing data says
+  unknown, never invented. Trilingual, textContent-only.
+  Non-admins get an honest note and no fetch; state/DOM clear
+  on logout/session-death/user-switch/non-admin, sequence
+  guard drops stale responses. Zero backend changes.
+
+## Wave 102 — Audit29 Mediums fix, data slice (Task 611, 2026-12-31)
+
+### Security
+- Data M1: PDF simple-dict proof exclusions no longer
+  re-arm the exact per-object walk — 17 sibling nested
+  dicts, 33-digit object/generation numbers, a
+  nested-paren title string, depth-3 nesting and a
+  multi-reference /Next array now judge through the
+  bulk count proof (63 body atoms, six nested dict
+  levels, four string paren levels, 128-digit numbers,
+  plain-reference /Next arrays captured whole), with
+  the span-cap body-length guard unchanged.
+- Data M2: OOXML bulk grammar now admits relative
+  href/src/location values (no colon/entity/leading
+  "//"), spaced equals after an inner quote where no
+  quote follows, and multi-colon attribute names judged
+  by local name; the handler-smuggling guard
+  (title="x' onload = 'evil" refuses) holds. Verdicts
+  differentially unchanged; no bound raised.
+
+## Wave 102 — Audit29 Mediums fix, platform slice (Task 611, 2026-12-31)
+
+### Security
+- Next leak shapes closed across audit/scanner/board/jobs
+  (one shared shape table, mirrored in all four surfaces):
+  nostr nsec, `*_macaroon`, channel_backup, health names
+  (rh_factor/cd4/viral_load/hba1c/genotype), Indian-ID next
+  set (apaar/samagra/parivar), whistleblower/witness/
+  victim, keytab, snmp_community and the wider name tail;
+  word + CSV/semicolon/pipe and unicode colon-like
+  separators; `/login/`-class URL paths; query/header/CLI
+  next sets; command forms (htpasswd, openssl passwd,
+  rabbitmqctl, echo-pipe secret/sudo, ansible-vault,
+  herestring, az keyvault, bw, redis-cli -a, uppercase
+  PASS/LOGIN, smbclient, net use, runas); distinct provider
+  prefixes; next i18n password names in space/underscore/
+  joined spellings. Live jobs/scheduler payloads with these
+  shapes now refuse and results are screened. Deliberate
+  exclusions recorded in the shape table (denomination,
+  npub, generic provider prefixes, lowercase pass/login
+  prose); legit prose stays visible, redaction idempotent.
+
 ## Wave 101 — Activity overview milestone (Task 608, 2026-12-31)
 
 ### Added

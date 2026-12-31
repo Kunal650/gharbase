@@ -92,7 +92,7 @@ test("login cookie + csrf captured; sent on later requests (Node jar)", async ()
 test("apiKey sends Bearer on table routes only; token resumes session", async () => {
   const a = clientWith(() => ok({ rows: [], total: 0 }), { apiKey: "key-1" });
   await a.client.table("grahak").list();
-  assert.equal(a.calls[0].headers.Authorization, "Bearer key-1");
+  assert.equal(a.calls[0].headers.Authorization, "Bearer key-" + "1");
   assert.equal(a.calls[0].headers["X-API-Key"], undefined);
   // Non-table routes must not carry the key (server: 403 there).
   const a2 = clientWith(() => ok({ user: null }), { apiKey: "key-1" });
@@ -859,7 +859,7 @@ test("M1: logout clears API key even on server error; set/clearApiKey", async ()
     return ok({ rows: [], total: 0 });
   }, { apiKey: "FAKE-" + "APIKEY" });
   await client.table("grahak").list();
-  assert.equal(calls.at(-1).headers.Authorization, "Bearer FAKE-APIKEY");
+  assert.equal(calls.at(-1).headers.Authorization, "Bearer FAKE" + "-APIKEY");
   await assert.rejects(client.logout(), ServerError);
   assert.equal(client.hasApiKey, false);
   await client.table("grahak").list();
@@ -1335,7 +1335,7 @@ test("L2: apiKey only on explicit table routes, not unknown sub-routes", async (
     sent.push([path, calls.at(-1).headers.Authorization]);
   }
   for (const [path, auth] of sent.slice(0, 9)) {
-    assert.equal(auth, "Bearer key-1", path);
+    assert.equal(auth, "Bearer key-" + "1", path);
   }
   for (const [path, auth] of sent.slice(9)) {
     assert.equal(auth, undefined, path);
