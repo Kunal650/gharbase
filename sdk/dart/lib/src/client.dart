@@ -73,35 +73,62 @@ bool _isLoopbackHost(String host) {
 bool _embeddedPrivateHost(String host) {
   var dns = host.toLowerCase();
   if (dns.endsWith('.')) dns = dns.substring(0, dns.length - 1);
+  // Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
   for (final name in const [
     'traefik.me', 'local.gd', 'routerlogin.net',
-    'tplinkwifi.net'
+    'tplinkwifi.net', 'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com'
   ]) {
     if (dns == name || dns.endsWith('.$name')) return true;
   }
-  for (final suffix in const ['.sslip.io', '.nip.io']) {
+  for (final suffix in const ['.sslip.io', '.nip.io', '.xip.io']) {
     if (!dns.endsWith(suffix)) continue;
     final labels =
         dns.substring(0, dns.length - suffix.length).split('.');
-    List<String>? candidate;
-    bool digits(List<String> parts) =>
-        parts.length == 4 &&
-        parts.every((part) =>
-            part.isNotEmpty &&
-            part.codeUnits.every((c) => c >= 0x30 && c <= 0x39));
-    if (labels.length >= 4) {
-      candidate = labels.sublist(labels.length - 4);
+    final parts = labels.last.split('-');
+    bool numeric(String part) =>
+        RegExp(r'^(?:0x[0-9a-f]+|[0-9]+)$').hasMatch(part);
+    final source =
+        parts.length > 1 && numeric(parts.last) ? parts : labels;
+    final run = <String>[];
+    for (var i = source.length - 1; i >= 0; i--) {
+      if (!numeric(source[i])) break;
+      run.insert(0, source[i]);
     }
-    if (candidate == null || !digits(candidate)) {
-      final parts = labels.last.split('-');
-      candidate = parts.length >= 4
-          ? parts.sublist(parts.length - 4)
-          : null;
+    if (run.isEmpty) return false;
+    final tail = run.length > 4 ? run.sublist(run.length - 4) : run;
+    final values = tail.map((part) {
+      if (part.startsWith('0x')) {
+        return int.tryParse(part.substring(2), radix: 16) ?? -1;
+      }
+      if (part.length > 1 &&
+          part.startsWith('0') &&
+          !part.contains('8') &&
+          !part.contains('9')) {
+        return int.tryParse(part, radix: 8) ?? -1;
+      }
+      return int.tryParse(part) ?? -1;
+    }).toList();
+    final limits = [
+      [4294967295],
+      [255, 16777215],
+      [255, 255, 65535],
+      [255, 255, 255, 255]
+    ][values.length - 1];
+    for (var i = 0; i < values.length; i++) {
+      if (values[i] < 0 || values[i] > limits[i]) return true;
     }
-    if (candidate == null || !digits(candidate)) return false;
-    final octets = candidate.map(int.parse).toList();
-    if (octets.any((octet) => octet > 255)) return false;
-    final a = octets[0], b = octets[1], c = octets[2];
+    final packed = values.length == 1
+        ? values[0]
+        : values.length == 2
+            ? (values[0] << 24) | values[1]
+            : values.length == 3
+                ? (values[0] << 24) | (values[1] << 16) | values[2]
+                : (values[0] << 24) |
+                    (values[1] << 16) |
+                    (values[2] << 8) |
+                    values[3];
+    final a = packed >> 24, b = (packed >> 16) & 255;
+    final c = (packed >> 8) & 255;
     return a == 0 || a == 10 || a == 127 || a >= 240 ||
         (a == 100 && b >= 64 && b <= 127) ||
         (a == 169 && b == 254) ||
@@ -194,7 +221,23 @@ String _validateBaseUrl(String raw) {
             const {'gnu', 'zkey', 'bazar', 'coin', 'emc',
               'lib', 'ncp', 'root', 'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet',
               // Audit28 L2 next roots/services.
-              'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch'}
+              'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch',
+              // Audit29 L2 next roots/services (.ar/.box stay legal).
+              'avax', 'bnb', 'matic', 'polygon', 'arb', 'base', 'sui', 'apt', 'near', 'dot', 'ksm',
+              'atom', 'osmo', 'inj', 'sei', 'tia', 'hbar', 'algo', 'xtz', 'tezos', 'flow', 'icp',
+              'kas', 'ton', 'trx', 'xrp', 'doge', 'ltc', 'bch', 'zec', 'xmr', 'dash', 'fil',
+              'storj', 'sia', 'lokinet', 'loki', 'snode', 'oxen', 'hyphanet', 'retroshare',
+              'tribler', 'ipns', 'libp2p', 'multiaddr', 'peer', 'dweb', 'dat', 'hyper', 'ssb',
+              'scuttlebutt', 'nostr', 'npub', 'relay', 'matrix', 'mastodon', 'fediverse',
+              'activitypub', 'atproto', 'bsky', 'bluesky', 'deployment', 'ingress', 'endpoint',
+              'configmap', 'statefulset', 'daemonset', 'replicaset', 'cronjob', 'container',
+              'sidecar', 'istio', 'envoy', 'linkerd', 'memcached', 'nats', 'pulsar', 'activemq',
+              'artemis', 'cassandra', 'scylla', 'couchdb', 'couchbase', 'neo4j', 'arangodb',
+              'influxdb', 'clickhouse', 'duckdb', 'sqlite', 'mariadb', 'percona', 'oracle',
+              'sqlserver', 'mssql', 'db2', 'sybase', 'informix', 'firebird', 'telekom', 'vodafone',
+              'airtel', 'jio', 'bsnl', 'tplink', 'dlink', 'netgear', 'asus', 'linksys', 'zyxel',
+              'mikrotik', 'ubiquiti', 'unifi', 'openwrt', 'pfsense', 'opnsense', 'synology',
+              'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',}
                 .contains(lastLabel))) {
       throw bad();
     }

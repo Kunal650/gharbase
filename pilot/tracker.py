@@ -250,27 +250,48 @@ def verdict(data: dict, today: date | None = None) -> dict:
         event_deadline = min(
             event_deadline,
             day_dates[-1] + timedelta(days=7))
+    # Audit29 platform L4: the combined assembly -- events
+    # dated before any actual use, an ok demo followed by
+    # a failed one, and help on every used day except the
+    # last recorded (unused) day -- read "safal". Positive
+    # events count only on/after the first used day, the
+    # LATEST event of each kind decides (ok-then-fail
+    # fails; a same-day fail beside an ok also fails),
+    # and the help check runs over USED days: the last
+    # used day unaided and a majority of used days
+    # unaided.
+    used_dates = [date.fromisoformat(d["date"])
+                  for d in days if d["used"] is True]
+    first_used = min(used_dates) if used_dates else None
     done_events = [e for e in events
-                   if started
+                   if first_used is not None
+                   and first_used
                    <= date.fromisoformat(e["date"])
                    <= event_deadline]
+
+    def _latest_ok(kind):
+        same = [e for e in done_events if e["kind"] == kind]
+        if not same:
+            return False
+        latest = max(e["date"] for e in same)
+        return all(e["ok"] is True for e in same
+                   if e["date"] == latest)
+
+    used_day_rows = [d for d in days if d["used"] is True]
+    help_used = sum(1 for d in used_day_rows
+                    if d["help_needed"] is True)
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window,
         "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),
-        "bina_madad_basic_kaam": bool(days)
-            and days[-1]["help_needed"] is False,
-        "restore_dikhaya": any(e["kind"] == "restore-demo"
-                               and e["ok"] is True
-                               for e in done_events),
-        "export_dikhaya": any(e["kind"] == "export-demo"
-                              and e["ok"] is True
-                              for e in done_events),
-        "feedback_mila": any(e["kind"] == "feedback"
-                             and e["ok"] is True
-                             for e in done_events),
+        "bina_madad_basic_kaam": bool(used_day_rows)
+            and used_day_rows[-1]["help_needed"] is False
+            and help_used * 2 < len(used_day_rows),
+        "restore_dikhaya": _latest_ok("restore-demo"),
+        "export_dikhaya": _latest_ok("export-demo"),
+        "feedback_mila": _latest_ok("feedback"),
         "zero_unrecovered_loss": not any(
             e["kind"] == "data-loss-unrecovered" for e in events),
         "zero_privacy_ghatna": not any(

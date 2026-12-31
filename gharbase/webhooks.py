@@ -246,7 +246,48 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".pod", ".node", ".namespace",
                      ".cluster", ".rabbitmq", ".kafka",
                      ".redis", ".postgres", ".mysql",
-                     ".mongo", ".elasticsearch")
+                     ".mongo", ".elasticsearch",
+                     # Audit29 platform L2: next alternative-
+                     # root / service / chain / router suffixes
+                     # (123 probed; .ar ccTLD and .box gTLD are
+                     # real public roots and stay legal), DDNS/
+                     # tunnel suffixes, and the GCP metadata
+                     # alias metadata.goog (exact host below).
+                     ".avax", ".bnb", ".matic", ".polygon", ".arb", ".base",
+                     ".sui", ".apt", ".near", ".dot", ".ksm", ".atom",
+                     ".osmo", ".inj", ".sei", ".tia", ".hbar", ".algo",
+                     ".xtz", ".tezos", ".flow", ".icp", ".kas", ".ton",
+                     ".trx", ".xrp", ".doge", ".ltc", ".bch", ".zec", ".xmr",
+                     ".dash", ".fil", ".storj", ".sia", ".lokinet", ".loki",
+                     ".snode", ".oxen", ".hyphanet", ".retroshare",
+                     ".tribler", ".ipns", ".libp2p", ".multiaddr", ".peer",
+                     ".dweb", ".dat", ".hyper", ".ssb", ".scuttlebutt",
+                     ".nostr", ".npub", ".relay", ".matrix", ".mastodon",
+                     ".fediverse", ".activitypub", ".atproto", ".bsky",
+                     ".bluesky", ".deployment", ".ingress", ".endpoint",
+                     ".configmap", ".statefulset", ".daemonset",
+                     ".replicaset", ".cronjob", ".container", ".sidecar",
+                     ".istio", ".envoy", ".linkerd", ".memcached", ".nats",
+                     ".pulsar", ".activemq", ".artemis", ".cassandra",
+                     ".scylla", ".couchdb", ".couchbase", ".neo4j",
+                     ".arangodb", ".influxdb", ".clickhouse", ".duckdb",
+                     ".sqlite", ".mariadb", ".percona", ".oracle",
+                     ".sqlserver", ".mssql", ".db2", ".sybase", ".informix",
+                     ".firebird", ".telekom", ".vodafone", ".airtel", ".jio",
+                     ".bsnl", ".tplink", ".dlink", ".netgear", ".asus",
+                     ".linksys", ".zyxel", ".mikrotik", ".ubiquiti",
+                     ".unifi", ".openwrt", ".pfsense", ".opnsense",
+                     ".synology", ".qnap", ".mycloud", ".seagate",
+                     ".buffalo", ".drobo",
+                     ".duckdns.org", ".no-ip.org", ".no-ip.com",
+                     ".no-ip.biz", ".no-ip.info", ".dynu.net", ".afraid.org",
+                     ".mooo.com", ".chickenkiller.com", ".strangled.net",
+                     ".ignorelist.com", ".ngrok-free.app", ".ngrok.io",
+                     ".ngrok.app", ".trycloudflare.com", ".loca.lt",
+                     ".localtunnel.me", ".serveo.net", ".pagekite.me",
+                     ".bore.pub", ".localhost.run", ".zrok.io", ".fuf.me",
+                     ".ddns.net", ".dyndns.org", ".changeip.com",
+                     ".metadata.goog")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
@@ -273,6 +314,38 @@ _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "rabbitmq", "kafka", "redis",
                   "postgres", "mysql", "mongo",
                   "elasticsearch",
+                  # Audit29 platform L2 (see suffixes).
+                  "avax", "bnb", "matic", "polygon", "arb", "base", "sui",
+                  "apt", "near", "dot", "ksm", "atom", "osmo", "inj", "sei",
+                  "tia", "hbar", "algo", "xtz", "tezos", "flow", "icp",
+                  "kas", "ton", "trx", "xrp", "doge", "ltc", "bch", "zec",
+                  "xmr", "dash", "fil", "storj", "sia", "lokinet", "loki",
+                  "snode", "oxen", "hyphanet", "retroshare", "tribler",
+                  "ipns", "libp2p", "multiaddr", "peer", "dweb", "dat",
+                  "hyper", "ssb", "scuttlebutt", "nostr", "npub", "relay",
+                  "matrix", "mastodon", "fediverse", "activitypub",
+                  "atproto", "bsky", "bluesky", "deployment", "ingress",
+                  "endpoint", "configmap", "statefulset", "daemonset",
+                  "replicaset", "cronjob", "container", "sidecar", "istio",
+                  "envoy", "linkerd", "memcached", "nats", "pulsar",
+                  "activemq", "artemis", "cassandra", "scylla", "couchdb",
+                  "couchbase", "neo4j", "arangodb", "influxdb", "clickhouse",
+                  "duckdb", "sqlite", "mariadb", "percona", "oracle",
+                  "sqlserver", "mssql", "db2", "sybase", "informix",
+                  "firebird", "telekom", "vodafone", "airtel", "jio", "bsnl",
+                  "tplink", "dlink", "netgear", "asus", "linksys", "zyxel",
+                  "mikrotik", "ubiquiti", "unifi", "openwrt", "pfsense",
+                  "opnsense", "synology", "qnap", "mycloud", "seagate",
+                  "buffalo", "drobo",
+                  "duckdns.org", "no-ip.org", "no-ip.com", "no-ip.biz",
+                  "no-ip.info", "dynu.net", "afraid.org", "mooo.com",
+                  "chickenkiller.com", "strangled.net", "ignorelist.com",
+                  "ngrok-free.app", "ngrok.io", "ngrok.app",
+                  "trycloudflare.com", "loca.lt", "localtunnel.me",
+                  "serveo.net", "pagekite.me", "bore.pub", "localhost.run",
+                  "zrok.io", "fuf.me", "ddns.net", "dyndns.org",
+                  "changeip.com",
+                  "metadata.goog",
                   # Wildcard/loopback-resolver and router
                   # hosts (exact + subdomains judged in
                   # validate_webhook_url).
@@ -515,6 +588,76 @@ def is_public_ip(value: str) -> bool:
                 and not ip.is_unspecified)
 
 
+
+# Audit29 platform L2: non-canonical embedded-IP wildcard
+# spellings (0177.0.0.1, 2130706433, 0x7f000001, 127.1,
+# hyphen forms, xip.io beside nip.io/sslip.io) bypassed
+# the canonical dotted-quad check. Parse the trailing
+# numeric run with inet_aton semantics (decimal/octal/
+# hex parts, 1-4 parts) and judge the address it names;
+# a public embedded address stays legal.
+_EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
+
+
+def _embedded_wildcard_ip(host: str):
+    """IPv4 embedded in a wildcard-DNS host, or None.
+
+    Returns the address, "invalid" for a numeric embedded
+    shape out of range, or None when no numeric embedded
+    shape is present."""
+    for suffix in (".nip.io", ".sslip.io", ".xip.io"):
+        if not host.endswith(suffix):
+            continue
+        labels = host[:-len(suffix)].split(".")
+        parts = labels[-1].split("-") if labels else []
+        if len(parts) > 1 and _EMBEDDED_NUMERIC_RE.match(
+                parts[-1]):
+            run = []
+            for part in reversed(parts):
+                if _EMBEDDED_NUMERIC_RE.match(part):
+                    run.append(part)
+                else:
+                    break
+            run.reverse()
+        else:
+            run = []
+            for label in reversed(labels):
+                if _EMBEDDED_NUMERIC_RE.match(label):
+                    run.append(label)
+                else:
+                    break
+            run.reverse()
+        if not run:
+            return None
+        run = run[-4:]
+        values = []
+        for part in run:
+            if part.startswith("0x"):
+                values.append(int(part, 16))
+            elif len(part) > 1 and part.startswith("0") \
+                    and all(c in "01234567" for c in part):
+                values.append(int(part, 8))
+            else:
+                values.append(int(part, 10))
+        limits = {1: (0xFFFFFFFF,), 2: (255, 0xFFFFFF),
+                  3: (255, 255, 0xFFFF),
+                  4: (255, 255, 255, 255)}[len(values)]
+        if any(v > limit for v, limit in zip(values, limits)):
+            return "invalid"
+        if len(values) == 1:
+            packed = values[0]
+        elif len(values) == 2:
+            packed = (values[0] << 24) | values[1]
+        elif len(values) == 3:
+            packed = (values[0] << 24) | (values[1] << 16) \
+                | values[2]
+        else:
+            packed = (values[0] << 24) | (values[1] << 16) \
+                | (values[2] << 8) | values[3]
+        return ipaddress.IPv4Address(packed)
+    return None
+
+
 def validate_webhook_url(url) -> ParsedUrl:
     """Validate an admin-supplied webhook URL or raise WebhookError.
 
@@ -661,6 +804,19 @@ def validate_webhook_url(url) -> ParsedUrl:
                         or 0xAB70 <= ord(ch) <= 0xABBF
                         or 0x1E900 <= ord(ch) <= 0x1E95F
                         or 0x10C80 <= ord(ch) <= 0x10CFF
+                        # Audit29 platform L3: ancient-RTL /
+                        # Cyrillic-Ext-C / Mende scripts JS
+                        # (UTS46) refuses typed; refuse here
+                        # too, write the xn-- form.
+                        or 0x1C80 <= ord(ch) <= 0x1C8F
+                        or 0x10800 <= ord(ch) <= 0x1093F
+                        or 0x10980 <= ord(ch) <= 0x10AFF
+                        or 0x10B00 <= ord(ch) <= 0x10BAF
+                        or 0x10C00 <= ord(ch) <= 0x10C4F
+                        or 0x10E80 <= ord(ch) <= 0x10EBF
+                        or 0x10F00 <= ord(ch) <= 0x10F6F
+                        or 0x10FB0 <= ord(ch) <= 0x10FFF
+                        or 0x1E800 <= ord(ch) <= 0x1E8DF
                         or 0xE0000 <= ord(ch) <= 0xE007F
                         or 0xFE00 <= ord(ch) <= 0xFE0F
                         or 0xE0100 <= ord(ch) <= 0xE01EF
@@ -764,30 +920,20 @@ def validate_webhook_url(url) -> ParsedUrl:
                     code="webhook_invalid_url")
             ascii_labels.append(ascii_label)
         host = ".".join(ascii_labels)
-        # Audit27 platform L2: wildcard-resolver names that
-        # embed an IP (127.0.0.1.nip.io, 127-0-0-1.sslip.io)
-        # resolve to that IP; a non-public embedded address
+        # Audit27 platform L2 + Audit29 L2: wildcard-
+        # resolver names that embed an IP (canonical,
+        # octal/int/hex/short/hyphen spellings, nip.io/
+        # sslip.io/xip.io) resolve to that IP; a
+        # non-public or out-of-range embedded address
         # refuses at config time, not only at delivery.
-        for _resolver_suffix in (".nip.io", ".sslip.io"):
-            if host.endswith(_resolver_suffix):
-                _embedded = host[:-len(_resolver_suffix)]
-                _parts = _embedded.rsplit(".", 4)[-4:] \
-                    if _embedded.count(".") >= 3 else \
-                    [_embedded.rsplit(".", 1)[-1]]
-                _candidate = ".".join(_parts) \
-                    if len(_parts) == 4 else \
-                    _parts[0].replace("-", ".")
-                try:
-                    _embedded_ip = ipaddress.ip_address(
-                        _candidate)
-                except ValueError:
-                    _embedded_ip = None
-                if _embedded_ip is not None and not \
-                        is_public_ip(str(_embedded_ip)):
-                    raise WebhookError(
-                        "Webhook kisi private/local naam par "
-                        "nahi jayega.",
-                        code="webhook_blocked_address")
+        _embedded_ip = _embedded_wildcard_ip(host)
+        if _embedded_ip is not None and (
+                _embedded_ip == "invalid"
+                or not is_public_ip(str(_embedded_ip))):
+            raise WebhookError(
+                "Webhook kisi private/local naam par "
+                "nahi jayega.",
+                code="webhook_blocked_address")
         # Audit28 platform L2: loopback/router resolver
         # hosts (traefik.me -> 127.0.0.1, local.gd,
         # routerlogin.net, tplinkwifi.net) refuse at

@@ -22,6 +22,39 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 103 — Fuzzing round 44 (Task 616, 2026-12-31)
+
+### Fixed
+
+- Content-Type parameters are judged, not silently ignored:
+  `application/json; charset=utf-16` was accepted with the
+  body decoded as UTF-8 anyway, and duplicate/unknown/
+  malformed parameters (charset twice, `foo=bar`, trailing
+  `;`) passed on JSON routes and the backup zip upload.
+  Only the bare media type, plus one `charset=utf-8` on
+  JSON (quoted/case variants kept), is honoured; the rest
+  refuse typed 415 `bad_content_type`.
+
+## Wave 103 — Audit29 Lows fix (Task 615, 2026-12-31)
+
+### Security
+
+- Audit29 Lows 8/8 fixed in branch: enabled backup/report schedule
+  postponement by weekday/daily_at now needs step-up when the next
+  run moves later; txt/md many-column formula judging is
+  lead-anchored like CSV (verdicts identical, refusal no longer
+  7-10x benign); backup secret excludes extended (probe: 6/503
+  deliberate benign files ship, strong subset held, restore parity);
+  webhook + all six SDKs refuse next alternative-root/DDNS/tunnel
+  suffixes, metadata.goog, and non-canonical embedded-IP wildcard
+  spellings (.ar/.box gTLD/ccTLD stay legal); typed IDN labels in
+  ancient-RTL/Cyrillic-Ext-C/Mende ranges refused on webhook/Python
+  (xn-- form works); pilot verdict requires events on/after first
+  used day, latest demo decides, help judged over used days; report
+  validation cross-checks skipped/jobs/files/users/backup-age/
+  schedule cadence; jobs scrub + scanner prefilters cut script/URL
+  CPU with identical verdicts.
+
 ## Wave 102 — Health overview (Task 612, 2026-12-31)
 
 ### Added

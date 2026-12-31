@@ -71,6 +71,33 @@ _MAX_NEXT_RUN_HORIZON = timedelta(days=8)
 _MAX_RECENT_FAILURES = 5
 _NEXT_RUN_HORIZONS = {"daily": timedelta(hours=25),
                       "weekly": timedelta(days=7, hours=1)}
+# Audit29 platform L5: cross-field bounds beside the
+# Audit28 schedule checks. tables_skipped is bounded by
+# the tables actually reported (99 skipped beside 1
+# table is planted; the producer caps its own count to
+# the same bound), job counts by a stated per-status
+# ceiling (10^12 queued/running/done/dead is planted),
+# files total/bytes are both-or-neither, users
+# new_in_period cannot exceed active, a last-backup age
+# cannot predate the 2020 epoch floor (and an enabled
+# daily/weekly schedule cannot claim a year-old last
+# backup), a weekly schedule's next_run is more than
+# two days out (daily horizon above), and retained
+# scheduled backups / backup size carry stated ceilings.
+# build_report normalises the same edges so its own
+# report always round-trips; huge-but-consistent row
+# totals stay valid by design (aggregate cap).
+_MAX_JOB_COUNT = 1_000_000
+_MAX_FILES_TOTAL = 10_000_000
+_MAX_SCHEDULED_COUNT = 10_000
+_MAX_BACKUP_SIZE_BYTES = 16 * 1024 ** 3
+_MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 31,
+                                 "weekly": 24 * 62}
+_WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
+
+
+def _max_tables_skipped(table_count: int) -> int:
+    return max(5, table_count)
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -246,8 +273,11 @@ def _user_aggregates(conn, period_start_epoch: float) -> dict:
            # bounds to [0, total] instead of crashing/lying.
            "active": min(_aggregate_int(row["active"]), total),
            "admins": min(_aggregate_int(row["admins"]), total),
-           "new_in_period": min(_aggregate_int(row["new_users"]),
-                                total)}
+           # Audit29 L5: new cannot exceed active in a
+           # validated report; cap at the producer.
+           "new_in_period": min(
+               _aggregate_int(row["new_users"]),
+               min(_aggregate_int(row["active"]), total))}
     return out
 
 
@@ -262,10 +292,19 @@ def _file_aggregates(data_dir: Path, period_start_iso: str) -> dict:
             "SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_files "
             "FROM files", (period_start_iso,)).fetchone()
         if row is not None:
-            total = _aggregate_int(row["total"])
+            total = min(_aggregate_int(row["total"]),
+                        _MAX_FILES_TOTAL)
+            total_bytes = _aggregate_int(
+                row["bytes"], _MAX_AGGREGATE_BYTES)
+            # Audit29 L5: files total/bytes both-or-neither
+            # in a validated report; zero-size rows degrade
+            # to a 1-byte-per-file floor, no files to 0.
+            if total == 0:
+                total_bytes = 0
+            elif total_bytes == 0:
+                total_bytes = total
             out = {"total": total,
-                   "total_bytes": _aggregate_int(
-                       row["bytes"], _MAX_AGGREGATE_BYTES),
+                   "total_bytes": total_bytes,
                    "new_in_period": min(
                        _aggregate_int(row["new_files"]), total)}
     except sqlite3.Error:
@@ -284,7 +323,8 @@ def _job_aggregates(data_dir: Path) -> dict:
         for row in conn.execute(
                 "SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
             if row["status"] in out:
-                out[row["status"]] = _aggregate_int(row["n"])
+                out[row["status"]] = min(
+                    _aggregate_int(row["n"]), _MAX_JOB_COUNT)
     except sqlite3.Error:
         pass
     finally:
@@ -333,6 +373,8 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         finally:
             conn.close()
 
+    # Audit29 L5: producer-side tables_skipped bound.
+    skipped = min(skipped, _max_tables_skipped(len(tables)))
     # Audit6 L4: backup_status may come from a restored/poisoned
     # source -- malformed shapes degrade to "unknown", never crash
     # the report job.
@@ -359,7 +401,8 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
         except (ValueError, OverflowError):
             last_backup_age_hours = None
     _scheduled = backup_status.get("scheduled_count")
-    scheduled_count = _scheduled if isinstance(_scheduled, int) \
+    scheduled_count = min(_scheduled, _MAX_SCHEDULED_COUNT) \
+        if isinstance(_scheduled, int) \
         and not isinstance(_scheduled, bool) and _scheduled >= 0 else 0
     _failures = backup_status.get("recent_failures")
     recent_failures = min(len(_failures),
@@ -382,7 +425,9 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             if _next_dt.tzinfo is None or not (
                     now - _NEXT_RUN_PAST_SLACK <= _next_dt
                     <= now + _NEXT_RUN_HORIZONS[
-                        backup_status["cadence"]]) or not (
+                        backup_status["cadence"]]) or (
+                    backup_status["cadence"] == "weekly"
+                    and _next_dt < now + _WEEKLY_NEXT_RUN_MIN) or not (
                     _MIN_TZ_OFFSET <= _next_dt.utcoffset()
                     <= _MAX_TZ_OFFSET):
                 _next_run = None
@@ -396,6 +441,21 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     # refuses the planted one-sided shapes; a poisoned
     # status must still round-trip). A 0-byte "backup"
     # is not a backup.
+    # Audit29 L5: age/size ceilings degrade with the trio.
+    if last_backup_age_hours is not None and (
+            last_backup_age_hours > max(
+                0.0, (now - _MIN_GENERATED_AT).total_seconds()
+                / 3600)
+            or (backup_status.get("enabled")
+                and backup_status.get("cadence")
+                in _MAX_ENABLED_BACKUP_AGE_HOURS
+                and last_backup_age_hours
+                > _MAX_ENABLED_BACKUP_AGE_HOURS[
+                    backup_status["cadence"]])):
+        last_backup_age_hours = None
+    if last_backup_size is not None \
+            and last_backup_size > _MAX_BACKUP_SIZE_BYTES:
+        last_backup_size = None
     if last_backup_age_hours is None \
             or last_backup_size is None:
         last_backup_age_hours = None
@@ -1032,6 +1092,9 @@ def validate_report(data) -> dict | None:
                     <= next_dt
                     <= generated_dt + _NEXT_RUN_HORIZONS[
                         schedule_cadence]) \
+                    or (schedule_cadence == "weekly"
+                        and next_dt < generated_dt
+                        + _WEEKLY_NEXT_RUN_MIN) \
                     or not (_MIN_TZ_OFFSET
                             <= next_dt.utcoffset()
                             <= _MAX_TZ_OFFSET):
@@ -1075,6 +1138,36 @@ def validate_report(data) -> dict | None:
                 or users["new_in_period"] > users["total"] \
                 or files["new_in_period"] > files["total"]:
             return None
+        # Audit29 platform L5 cross-field bounds (see the
+        # constants note): skipped/jobs/files/users/
+        # backup-age/schedule ceilings.
+        if skipped > _max_tables_skipped(len(tables)):
+            return None
+        if any(count > _MAX_JOB_COUNT
+               for count in jobs.values()):
+            return None
+        if files["total"] > _MAX_FILES_TOTAL \
+                or (files["total"] == 0) \
+                != (files["total_bytes"] == 0):
+            return None
+        if users["new_in_period"] > users["active"]:
+            return None
+        if scheduled > _MAX_SCHEDULED_COUNT:
+            return None
+        if size is not None and size > _MAX_BACKUP_SIZE_BYTES:
+            return None
+        if age is not None:
+            epoch_age = max(
+                0.0, (generated_dt - _MIN_GENERATED_AT)
+                .total_seconds() / 3600)
+            if age > epoch_age:
+                return None
+            if schedule_enabled \
+                    and schedule_cadence \
+                    in _MAX_ENABLED_BACKUP_AGE_HOURS \
+                    and age > _MAX_ENABLED_BACKUP_AGE_HOURS[
+                        schedule_cadence]:
+                return None
         report = {
             "kind": "summary",
             "cadence": data["cadence"],

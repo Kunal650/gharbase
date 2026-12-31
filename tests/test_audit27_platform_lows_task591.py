@@ -133,7 +133,10 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         ".vscode/settings.json", "profiles.yml",
         "config.toml", "id.json", "settings.xml",
         "id_rsa.pub", ".aws/config", "history.txt",
-        "sales.txt", ".config/google-chrome/Default/Bookmarks",
+        "sales.txt",
+        # Audit29 L1 supersedes the Audit27 Bookmarks
+        # legit neighbour: Chrome profile stores ship
+        # no longer (see test_audit29_platform_lows).
         "client.crt", "jwks.json", "photo.jpg",
     ]
 

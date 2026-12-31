@@ -385,6 +385,67 @@ REPORT_SCHEDULE_JOB = "report.scheduled"
 REPORT_RETENTION_DEFAULT = 30
 REPORT_RETENTION_MAX = 100
 _DAILY_AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)\Z")
+
+
+def _schedule_retiming_postpones(status: dict, body: dict, *,
+                                 default_daily_at: str) -> bool:
+    """Audit29 auth L1: does this save move an enabled existing
+    schedule's next run later by retiming it?
+
+    Policy (next-run, not any-change): step-up is required only
+    when the prospective next run -- computed exactly as
+    set_backup_schedule()/set_report_schedule() would arm it --
+    is later than the stored next_run by more than 30 s (both
+    are minute-aligned, so the smallest real postponement, one
+    minute, still counts and cannot be ratcheted in sub-tolerance
+    steps). First creation / enabling a disabled schedule,
+    cadence changes (daily->weekly is already destructive;
+    weekly->daily strengthening stays session-only), unchanged
+    timing (the dashboard always sends daily_at/weekday), and
+    sooner/equal retiming stay session-only. Ill-typed values
+    return False here and fall through to the typed 400 in the
+    setter, changing nothing. An enabled schedule whose stored
+    next_run is missing/unparseable fails closed: any relevant
+    timing change needs step-up. Callers judge inside the
+    existing _write_lock + _actor_write_guard re-judgement path,
+    so a concurrent enable cannot race this."""
+    if not status.get("enabled") or body.get("enabled") is not True:
+        return False
+    cadence = body.get("cadence", "daily")
+    if cadence not in ("daily", "weekly") \
+            or cadence != status.get("cadence"):
+        return False
+    daily_at = body.get("daily_at", default_daily_at)
+    weekday = body.get("weekday", 0)
+    match = _DAILY_AT_RE.match(daily_at) \
+        if isinstance(daily_at, str) else None
+    if not match or isinstance(weekday, bool) \
+            or not isinstance(weekday, int) \
+            or not (0 <= weekday <= 6):
+        return False
+    # Unchanged relevant timing never triggers (weekday is
+    # irrelevant to a daily schedule's next run).
+    if daily_at == status.get("daily_at") and (
+            cadence == "daily" or weekday == status.get("weekday")):
+        return False
+    try:
+        existing = datetime.fromisoformat(status.get("next_run") or "")
+    except ValueError:
+        return True  # enabled but unarmed/corrupt: fail closed
+    if existing.tzinfo is None:
+        existing = existing.replace(
+            tzinfo=datetime.now().astimezone().tzinfo)
+    now = datetime.now().astimezone()
+    candidate = now.replace(hour=int(match.group(1)),
+                            minute=int(match.group(2)),
+                            second=0, microsecond=0)
+    if cadence == "weekly":
+        candidate += timedelta(days=(weekday - now.weekday()) % 7)
+        if candidate <= now:
+            candidate += timedelta(days=7)
+    elif candidate <= now:
+        candidate += timedelta(days=1)
+    return candidate > existing + timedelta(seconds=30)
 # Per-request audit context (ip + request id), set by the handler.
 _AUDIT_CTX: contextvars.ContextVar = contextvars.ContextVar(
     "gharbase_audit_ctx", default={})
@@ -778,6 +839,42 @@ def _refuse_unknown_query(query, allowed, what):
            if key != "filter"):
         raise _err(400, "validation",
                    f"{what} me ek parameter do baar aaya hai.")
+
+
+def _media_type_ok(raw, allowed, *, charset_utf8=False):
+    """Fuzz round 44 (Task 616): Content-Type parameters were
+    silently ignored -- "application/json; charset=utf-16"
+    was accepted and the body decoded as UTF-8 anyway,
+    duplicate/unknown/malformed parameters (charset twice,
+    foo=bar, trailing ";") all passed, and the zip upload
+    ignored parameters too. A proxy/WAF decoding by the
+    declared charset and this app decoding UTF-8 disagree
+    on the same bytes. Only the bare media type, plus for
+    JSON one charset=utf-8 (quoted/case variants, the SDK
+    spelling), is honoured; everything else refuses."""
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    parts = raw.split(";")
+    if parts[0].strip().lower() not in allowed:
+        return False
+    seen = set()
+    for part in parts[1:]:
+        part = part.strip()
+        name, sep, value = part.partition("=")
+        name = name.strip().lower()
+        value = value.strip()
+        if not sep or not name or name in seen:
+            return False
+        seen.add(name)
+        if len(value) >= 2 and value.startswith('"') \
+                and value.endswith('"'):
+            value = value[1:-1]
+        if not value or any(c in value for c in ' \t"'):
+            return False
+        if not charset_utf8 or name != "charset" \
+                or value.lower() not in ("utf-8", "utf8"):
+            return False
+    return True
 
 
 def _refuse_unknown_keys(body, allowed, what):
@@ -3591,10 +3688,10 @@ def _make_handler(app: GharBaseApp):
             if self.headers.get("Transfer-Encoding"):
                 raise _err(400, "bad_request",
                            "Chunked request bodies are not supported.")
-            ctype = (self.headers.get("Content-Type") or "") \
-                .split(";")[0].strip().lower()
-            if ctype not in ("application/zip", "application/octet-stream",
-                             "application/x-zip-compressed"):
+            if not _media_type_ok(
+                    self.headers.get("Content-Type"),
+                    ("application/zip", "application/octet-stream",
+                     "application/x-zip-compressed")):
                 raise _err(415, "bad_content_type",
                            "Backup upload must be application/zip.")
             raw = self.headers.get("Content-Length")
@@ -3635,9 +3732,11 @@ def _make_handler(app: GharBaseApp):
         def _read_json(self) -> dict:
             # Audit21 auth L8: media types are case-insensitive
             # (RFC 9110) -- Application/JSON is application/json.
-            ctype = (self.headers.get("Content-Type") or "") \
-                .split(";")[0].strip().lower()
-            if ctype != "application/json":
+            # Fuzz round 44: parameters are judged, not ignored
+            # (see _media_type_ok).
+            if not _media_type_ok(
+                    self.headers.get("Content-Type"),
+                    ("application/json",), charset_utf8=True):
                 raise _err(415, "bad_content_type",
                            "Content-Type must be application/json.")
             body = self._read_body(cfg.max_body_bytes)
@@ -7196,6 +7295,12 @@ def _make_handler(app: GharBaseApp):
                             or (_status["enabled"]
                                 and _status["cadence"] == "daily"
                                 and body.get("cadence") == "weekly")
+                            # Audit29 auth L1: retiming an enabled
+                            # schedule so its next run moves later
+                            # (weekday/daily_at) is weakening too.
+                            or _schedule_retiming_postpones(
+                                _status, body,
+                                default_daily_at="08:00")
                             or (_has_row
                                 and body.get("deliver_outbox") is True
                                 and not _status["deliver_outbox"])
@@ -7224,6 +7329,8 @@ def _make_handler(app: GharBaseApp):
                             target=REPORT_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
                                      "cadence": body.get("cadence"),
+                                     "daily_at": body.get("daily_at"),
+                                     "weekday": body.get("weekday"),
                                      "deliver_outbox":
                                          body.get("deliver_outbox"),
                                      "retention": _ret},
@@ -7425,6 +7532,12 @@ def _make_handler(app: GharBaseApp):
                             or (_status["enabled"]
                                 and _status["cadence"] == "daily"
                                 and body.get("cadence") == "weekly")
+                            # Audit29 auth L1: retiming an enabled
+                            # schedule so its next run moves later
+                            # (weekday/daily_at) is weakening too.
+                            or _schedule_retiming_postpones(
+                                _status, body,
+                                default_daily_at="02:30")
                             or (isinstance(_ret, int)
                                 and not isinstance(_ret, bool)
                                 and 1 <= _ret <= BACKUP_RETENTION_MAX
@@ -7450,6 +7563,8 @@ def _make_handler(app: GharBaseApp):
                             target=BACKUP_SCHEDULE_NAME,
                             details={"enabled": body.get("enabled"),
                                      "cadence": body.get("cadence"),
+                                     "daily_at": body.get("daily_at"),
+                                     "weekday": body.get("weekday"),
                                      "retention": _ret},
                             failure_surface="backup_proof")
                     app.rate_check("backup_manage",

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **408 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **410 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -631,7 +631,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 614 | QA engineer | Clean-clone v99 (UNCOUNTED) | wave103/task614-clean-clone/ | DONE-UNCOUNTED (v98, slow-case reproduced) | 2026-12-31 |
 | 615 | Security engineer | Audit29 Lows fix | wave103/task615-lows/ | PASS (Audit29 Lows 8/8) | 2026-12-31 |
 | 616 | QA engineer | Fuzzing round 44 (reachable only) | wave103/task616-fuzz44/ | PASS (fuzz44 reachable, 1 fixed) | 2026-12-31 |
-| 617 | Merge engineer | Merge v100 (UNCOUNTED) | wave104/task617-merge-v100/ | RUNNING | 2026-12-31 |
-| 618 | QA engineer | Clean-clone v100 (UNCOUNTED) | wave104/task618-clean-clone/ | RUNNING | 2026-12-31 |
-| 619 | Security engineer | Security audit 30 | wave104/task619-audit30/ | RUNNING | 2026-12-31 |
-| 620 | Product engineer | User milestone: settings overview 2 | wave104/task620-settings2/ | RUNNING | 2026-12-31 |
+| 617 | Merge engineer | Merge v100 (UNCOUNTED) | wave104/task617-merge-v100/ | DONE-UNCOUNTED (canonical v100 board 408) | 2026-12-31 |
+| 618 | QA engineer | Clean-clone v100 (UNCOUNTED) | wave104/task618-clean-clone/ | DONE-UNCOUNTED (v99, slow cases reproduced) | 2026-12-31 |
+| 619 | Security engineer | Security audit 30 | wave104/task619-audit30/ | PASS (Audit30 0C/0H/3M/7L) | 2026-12-31 |
+| 620 | Product engineer | User milestone: settings overview 2 | wave104/task620-settings2/ | PASS (settings overview) | 2026-12-31 |
+| 621 | Merge engineer | Merge v101 (UNCOUNTED) | wave105/task621-merge-v101/ | RUNNING | 2026-12-31 |
+| 622 | QA engineer | Clean-clone v101 (UNCOUNTED) | wave105/task622-clean-clone/ | RUNNING | 2026-12-31 |
+| 623 | Security engineer | Audit30 Mediums fix | wave105/task623-fix/ | RUNNING | 2026-12-31 |
+| 624 | Product engineer | User milestone: users overview 2 | wave105/task624-users2/ | RUNNING | 2026-12-31 |

@@ -38,7 +38,7 @@
 
 ```
 10,000 Agents, Ek Cloud — Honest Board
-This tree (canonical v99, generated board): 406 / 10,000 tasks passed
+This tree (canonical v100, generated board): 408 / 10,000 tasks passed
 (Task 100 recorded BLOCKED, 17/24 gate criteria at Task 295;
 Audit3 High proved fixed in canonical v13 at Task 138; Audit4
 High — SDK redirect credential leak — fixed in this tree,

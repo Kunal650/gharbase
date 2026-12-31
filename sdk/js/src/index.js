@@ -391,28 +391,48 @@ function isLoopbackHost(hostname) {
 // like webhooks; a public embedded IP stays legal.
 function embeddedPrivateHost(host) {
   const dns = host.toLowerCase().replace(/\.$/, "");
+  // Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
   for (const name of ["traefik.me", "local.gd",
-                      "routerlogin.net", "tplinkwifi.net"]) {
+                      "routerlogin.net", "tplinkwifi.net",
+                      "metadata.goog", "duckdns.org", "no-ip.org", "no-ip.com", "no-ip.biz", "no-ip.info", "dynu.net", "afraid.org", "mooo.com", "chickenkiller.com", "strangled.net", "ignorelist.com", "ngrok-free.app", "ngrok.io", "ngrok.app", "trycloudflare.com", "loca.lt", "localtunnel.me", "serveo.net", "pagekite.me", "bore.pub", "localhost.run", "zrok.io", "fuf.me", "ddns.net", "dyndns.org", "changeip.com"]) {
     if (dns === name || dns.endsWith("." + name)) return true;
   }
-  for (const suffix of [".sslip.io", ".nip.io"]) {
+  for (const suffix of [".sslip.io", ".nip.io", ".xip.io"]) {
     if (!dns.endsWith(suffix)) continue;
     const labels = dns.slice(0, -suffix.length).split(".");
-    let candidate = null;
-    if (labels.length >= 4
-        && labels.slice(-4).every((part) => /^\d+$/.test(part))) {
-      candidate = labels.slice(-4).map(Number);
+    const parts = labels[labels.length - 1].split("-");
+    const numeric = /^(?:0x[0-9a-f]+|[0-9]+)$/;
+    const source = parts.length > 1
+        && numeric.test(parts[parts.length - 1]) ? parts : labels;
+    const run = [];
+    for (let i = source.length - 1; i >= 0; i--) {
+      if (!numeric.test(source[i])) break;
+      run.unshift(source[i]);
+    }
+    if (!run.length) return false;
+    const values = run.slice(-4).map((part) =>
+      part.startsWith("0x") ? parseInt(part, 16)
+        : part.length > 1 && part.startsWith("0")
+            && /^[0-7]+$/.test(part) ? parseInt(part, 8)
+          : parseInt(part, 10));
+    const limits = [[4294967295], [255, 16777215],
+                    [255, 255, 65535],
+                    [255, 255, 255, 255]][values.length - 1];
+    if (values.some((v, i) => v > limits[i])) return true;
+    let packed;
+    if (values.length === 1) packed = values[0];
+    else if (values.length === 2) {
+      packed = values[0] * 16777216 + values[1];
+    } else if (values.length === 3) {
+      packed = values[0] * 16777216 + values[1] * 65536
+        + values[2];
     } else {
-      const parts = labels[labels.length - 1].split("-");
-      if (parts.length >= 4
-          && parts.slice(-4).every((part) => /^\d+$/.test(part))) {
-        candidate = parts.slice(-4).map(Number);
-      }
+      packed = values[0] * 16777216 + values[1] * 65536
+        + values[2] * 256 + values[3];
     }
-    if (!candidate || candidate.some((octet) => octet > 255)) {
-      return false;
-    }
-    const [a, b, c] = candidate;
+    const a = Math.floor(packed / 16777216);
+    const b = Math.floor(packed / 65536) % 256;
+    const c = Math.floor(packed / 256) % 256;
     return a === 0 || a === 10 || a === 127 || a >= 240
       || (a === 100 && b >= 64 && b <= 127)
       || (a === 169 && b === 254)
@@ -567,6 +587,16 @@ function parseBaseUrl(baseUrl) {
           || (cp >= 0xab70 && cp <= 0xabbf)
           || (cp >= 0x1e900 && cp <= 0x1e95f)
           || (cp >= 0x10c80 && cp <= 0x10cff)
+          // Audit29 L3 ancient-RTL/Cyrillic-Ext-C/Mende.
+          || (cp >= 0x1c80 && cp <= 0x1c8f)
+          || (cp >= 0x10800 && cp <= 0x1093f)
+          || (cp >= 0x10980 && cp <= 0x10aff)
+          || (cp >= 0x10b00 && cp <= 0x10baf)
+          || (cp >= 0x10c00 && cp <= 0x10c4f)
+          || (cp >= 0x10e80 && cp <= 0x10ebf)
+          || (cp >= 0x10f00 && cp <= 0x10f6f)
+          || (cp >= 0x10fb0 && cp <= 0x10fff)
+          || (cp >= 0x1e800 && cp <= 0x1e8df)
           || (cp >= 0xe0000 && cp <= 0xe007f)
           || (cp >= 0xfe00 && cp <= 0xfe0f)
           || (cp >= 0xe0100 && cp <= 0xe01ef)
@@ -670,7 +700,29 @@ function parseBaseUrl(baseUrl) {
             "kubernetes", "mesos", "nomad", "vault",
             "etcd", "zookeeper", "rabbitmq", "kafka",
             "redis", "postgres", "mysql", "mongo",
-            "elasticsearch"].includes(lastLabel))) {
+            "elasticsearch",
+            // Audit29 L2 next roots/services (.ar/.box
+            // real public roots stay legal).
+            "avax", "bnb", "matic", "polygon", "arb", "base", "sui", "apt",
+            "near", "dot", "ksm", "atom", "osmo", "inj", "sei", "tia",
+            "hbar", "algo", "xtz", "tezos", "flow", "icp", "kas", "ton",
+            "trx", "xrp", "doge", "ltc", "bch", "zec", "xmr", "dash", "fil",
+            "storj", "sia", "lokinet", "loki", "snode", "oxen", "hyphanet",
+            "retroshare", "tribler", "ipns", "libp2p", "multiaddr", "peer",
+            "dweb", "dat", "hyper", "ssb", "scuttlebutt", "nostr", "npub",
+            "relay", "matrix", "mastodon", "fediverse", "activitypub",
+            "atproto", "bsky", "bluesky", "deployment", "ingress",
+            "endpoint", "configmap", "statefulset", "daemonset",
+            "replicaset", "cronjob", "container", "sidecar", "istio",
+            "envoy", "linkerd", "memcached", "nats", "pulsar", "activemq",
+            "artemis", "cassandra", "scylla", "couchdb", "couchbase",
+            "neo4j", "arangodb", "influxdb", "clickhouse", "duckdb",
+            "sqlite", "mariadb", "percona", "oracle", "sqlserver", "mssql",
+            "db2", "sybase", "informix", "firebird", "telekom", "vodafone",
+            "airtel", "jio", "bsnl", "tplink", "dlink", "netgear", "asus",
+            "linksys", "zyxel", "mikrotik", "ubiquiti", "unifi", "openwrt",
+            "pfsense", "opnsense", "synology", "qnap", "mycloud", "seagate",
+            "buffalo", "drobo"].includes(lastLabel))) {
       throw bad("host sahi nahi hai");
     }
     if (!isIpv4 && embeddedPrivateHost(dns)) {

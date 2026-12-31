@@ -243,7 +243,8 @@ class L3ReportsPoisonedAggregatesTest(unittest.TestCase):
                 (-50, "2020-01-01"),
             ])
             self.assertEqual(report["files"]["total"], 3)
-            self.assertEqual(report["files"]["total_bytes"], 0)
+            # Audit29 L5: both-or-neither floor, 1 byte/file.
+            self.assertEqual(report["files"]["total_bytes"], 3)
             self.assertLessEqual(
                 report["files"]["new_in_period"], 3)
 

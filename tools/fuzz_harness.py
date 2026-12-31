@@ -975,6 +975,12 @@ SEEDS: dict[str, list[bytes]] = {
     "public_unknown_query": [b"ok", b"bogus", b"huge", b""],
     "schedule_detail_unknown_query": [b"ok", b"bogus", b"limt", b""],
     "empty_query_segment": [b"ok", b"amp", b"trail", b""],
+    "ctype_charset_shapes": [b"ok", b"utf16", b"latin", b""],
+    "ctype_duplicate_param": [b"ok", b"dup", b"same", b""],
+    "ctype_unknown_param": [b"ok", b"foo", b"boundary", b""],
+    "ctype_malformed_param": [b"ok", b"trail", b"noeq", b""],
+    "ctype_quoted_shapes": [b"ok", b"quote", b"single", b""],
+    "ctype_zip_param": [b"ok", b"charset", b"name", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10336,6 +10342,95 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "empty-segment")
 
+    # Fuzz round 44 (Task 616): Content-Type parameters were
+    # silently ignored -- charset=utf-16 accepted with the
+    # body decoded UTF-8 anyway, duplicate/unknown/malformed
+    # parameters passed, zip upload parameters ignored.
+    def ctype_charset(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset=utf-16"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset=iso-8859-1"),
+            ("POST", "/api/v1/auth/login", None,
+             b'{"email": "fuzz@example.com", "password": "'
+             + PW.encode() + b'"}',
+             "application/json; charset=utf-7"),
+        ]
+        return self._check(cases, data, "ctype-charset")
+
+    def ctype_duplicate(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset=utf-8; "
+             "charset=iso-8859-1"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset=utf-8; charset=utf-8"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; CHARSET=utf-8; charset=utf-8"),
+        ]
+        return self._check(cases, data, "ctype-duplicate")
+
+    def ctype_unknown(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json; foo=bar"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset=utf-8; boundary=x"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json; version=1"),
+        ]
+        return self._check(cases, data, "ctype-unknown")
+
+    def ctype_malformed(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json;"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json; charset"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json; =utf-8"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}', "application/json; charset="),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json;; charset=utf-8"),
+        ]
+        return self._check(cases, data, "ctype-malformed")
+
+    def ctype_quoted(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             'application/json; charset="utf-16"'),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             "application/json; charset='utf-8'"),
+            ("POST", "/api/v1/tables/notes/rows", None,
+             b'{"title": "x"}',
+             'application/json; charset=utf-8"x"'),
+        ]
+        return self._check(cases, data, "ctype-quoted")
+
+    def ctype_zip(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/backup/restore/verify", None,
+             b"notzip", "application/zip; charset=utf-8"),
+            ("POST", "/api/v1/backup/restore/verify", None,
+             b"notzip", "application/octet-stream; foo=bar"),
+            ("POST", "/api/v1/backup/restore/verify", None,
+             b"notzip", "application/zip; name=x.zip"),
+            ("POST", "/api/v1/backup/restore/verify", None,
+             b"notzip", "application/zip;"),
+        ]
+        return self._check(cases, data, "ctype-zip")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11203,7 +11298,13 @@ def _build_targets(names):
                     "mutating_unknown_query",
                     "public_unknown_query",
                     "schedule_detail_unknown_query",
-                    "empty_query_segment")
+                    "empty_query_segment",
+                    "ctype_charset_shapes",
+                    "ctype_duplicate_param",
+                    "ctype_unknown_param",
+                    "ctype_malformed_param",
+                    "ctype_quoted_shapes",
+                    "ctype_zip_param")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11294,6 +11395,24 @@ def _build_targets(names):
         if "empty_query_segment" in names:
             targets["empty_query_segment"] = (
                 admin_target.empty_segment, ())
+        if "ctype_charset_shapes" in names:
+            targets["ctype_charset_shapes"] = (
+                admin_target.ctype_charset, ())
+        if "ctype_duplicate_param" in names:
+            targets["ctype_duplicate_param"] = (
+                admin_target.ctype_duplicate, ())
+        if "ctype_unknown_param" in names:
+            targets["ctype_unknown_param"] = (
+                admin_target.ctype_unknown, ())
+        if "ctype_malformed_param" in names:
+            targets["ctype_malformed_param"] = (
+                admin_target.ctype_malformed, ())
+        if "ctype_quoted_shapes" in names:
+            targets["ctype_quoted_shapes"] = (
+                admin_target.ctype_quoted, ())
+        if "ctype_zip_param" in names:
+            targets["ctype_zip_param"] = (
+                admin_target.ctype_zip, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

@@ -93,58 +93,100 @@ func isLoopbackHost(host string) bool {
 // like webhooks; a public embedded IP stays legal.
 func embeddedPrivateHost(host string) bool {
 	dns := strings.ToLower(strings.TrimSuffix(host, "."))
+	// Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
 	for _, name := range []string{"traefik.me", "local.gd",
-		"routerlogin.net", "tplinkwifi.net"} {
+		"routerlogin.net", "tplinkwifi.net", "metadata.goog",
+		"duckdns.org", "no-ip.org", "no-ip.com", "no-ip.biz", "no-ip.info", "dynu.net", "afraid.org", "mooo.com", "chickenkiller.com", "strangled.net", "ignorelist.com", "ngrok-free.app", "ngrok.io", "ngrok.app", "trycloudflare.com", "loca.lt", "localtunnel.me", "serveo.net", "pagekite.me", "bore.pub", "localhost.run", "zrok.io", "fuf.me", "ddns.net", "dyndns.org", "changeip.com"} {
 		if dns == name || strings.HasSuffix(dns, "."+name) {
 			return true
 		}
 	}
-	for _, suffix := range []string{".sslip.io", ".nip.io"} {
+	for _, suffix := range []string{".sslip.io", ".nip.io", ".xip.io"} {
 		if !strings.HasSuffix(dns, suffix) {
 			continue
 		}
 		labels := strings.Split(
 			dns[:len(dns)-len(suffix)], ".")
-		var candidate []string
-		if len(labels) >= 4 {
-			candidate = labels[len(labels)-4:]
-		}
-		digits := func(parts []string) bool {
-			if len(parts) != 4 {
+		parts := strings.Split(labels[len(labels)-1], "-")
+		numeric := func(part string) bool {
+			if part == "" {
 				return false
 			}
-			for _, part := range parts {
-				if part == "" {
+			if strings.HasPrefix(part, "0x") {
+				if len(part) == 2 {
 					return false
 				}
-				for _, r := range part {
-					if r < '0' || r > '9' {
+				for _, r := range part[2:] {
+					if !(r >= '0' && r <= '9' ||
+						r >= 'a' && r <= 'f') {
 						return false
 					}
+				}
+				return true
+			}
+			for _, r := range part {
+				if r < '0' || r > '9' {
+					return false
 				}
 			}
 			return true
 		}
-		if !digits(candidate) {
-			parts := strings.Split(labels[len(labels)-1], "-")
-			if len(parts) >= 4 {
-				candidate = parts[len(parts)-4:]
-			} else {
-				candidate = nil
-			}
+		source := labels
+		if len(parts) > 1 && numeric(parts[len(parts)-1]) {
+			source = parts
 		}
-		if !digits(candidate) {
+		var run []string
+		for i := len(source) - 1; i >= 0; i-- {
+			if !numeric(source[i]) {
+				break
+			}
+			run = append([]string{source[i]}, run...)
+		}
+		if len(run) == 0 {
 			return false
 		}
-		octets := make([]int, 4)
-		for i, part := range candidate {
-			n, err := strconv.Atoi(part)
-			if err != nil || n > 255 {
-				return false
-			}
-			octets[i] = n
+		if len(run) > 4 {
+			run = run[len(run)-4:]
 		}
-		a, b, c := octets[0], octets[1], octets[2]
+		values := make([]uint64, len(run))
+		for i, part := range run {
+			var v uint64
+			var err error
+			if strings.HasPrefix(part, "0x") {
+				v, err = strconv.ParseUint(part[2:], 16, 64)
+			} else if len(part) > 1 && part[0] == '0' &&
+				!strings.ContainsAny(part, "89") {
+				v, err = strconv.ParseUint(part, 8, 64)
+			} else {
+				v, err = strconv.ParseUint(part, 10, 64)
+			}
+			if err != nil {
+				return true
+			}
+			values[i] = v
+		}
+		limits := [][]uint64{{4294967295}, {255, 16777215},
+			{255, 255, 65535}, {255, 255, 255, 255}}[len(values)-1]
+		for i, v := range values {
+			if v > limits[i] {
+				return true
+			}
+		}
+		var packed uint64
+		switch len(values) {
+		case 1:
+			packed = values[0]
+		case 2:
+			packed = values[0]<<24 | values[1]
+		case 3:
+			packed = values[0]<<24 | values[1]<<16 | values[2]
+		default:
+			packed = values[0]<<24 | values[1]<<16 |
+				values[2]<<8 | values[3]
+		}
+		a := packed >> 24
+		b := packed >> 16 & 255
+		c := packed >> 8 & 255
 		return a == 0 || a == 10 || a == 127 || a >= 240 ||
 			(a == 100 && b >= 64 && b <= 127) ||
 			(a == 169 && b == 254) ||
@@ -302,7 +344,21 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 				"gnu", "zkey", "bazar", "coin",
 				"emc", "lib", "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet",
 				// Audit28 L2 next roots/services.
-				"mesh", "ygg", "chaos", "earn", "pod", "node", "namespace", "cluster", "svc", "k8s", "kubernetes", "mesos", "nomad", "vault", "etcd", "zookeeper", "rabbitmq", "kafka", "redis", "postgres", "mysql", "mongo", "elasticsearch"} {
+				"mesh", "ygg", "chaos", "earn", "pod", "node", "namespace", "cluster", "svc", "k8s", "kubernetes", "mesos", "nomad", "vault", "etcd", "zookeeper", "rabbitmq", "kafka", "redis", "postgres", "mysql", "mongo", "elasticsearch",
+				// Audit29 L2 next roots/services (.ar/.box stay legal).
+				"avax", "bnb", "matic", "polygon", "arb", "base", "sui", "apt", "near", "dot", "ksm", "atom",
+				"osmo", "inj", "sei", "tia", "hbar", "algo", "xtz", "tezos", "flow", "icp", "kas", "ton",
+				"trx", "xrp", "doge", "ltc", "bch", "zec", "xmr", "dash", "fil", "storj", "sia", "lokinet",
+				"loki", "snode", "oxen", "hyphanet", "retroshare", "tribler", "ipns", "libp2p", "multiaddr",
+				"peer", "dweb", "dat", "hyper", "ssb", "scuttlebutt", "nostr", "npub", "relay", "matrix",
+				"mastodon", "fediverse", "activitypub", "atproto", "bsky", "bluesky", "deployment", "ingress",
+				"endpoint", "configmap", "statefulset", "daemonset", "replicaset", "cronjob", "container",
+				"sidecar", "istio", "envoy", "linkerd", "memcached", "nats", "pulsar", "activemq", "artemis",
+				"cassandra", "scylla", "couchdb", "couchbase", "neo4j", "arangodb", "influxdb", "clickhouse",
+				"duckdb", "sqlite", "mariadb", "percona", "oracle", "sqlserver", "mssql", "db2", "sybase",
+				"informix", "firebird", "telekom", "vodafone", "airtel", "jio", "bsnl", "tplink", "dlink",
+				"netgear", "asus", "linksys", "zyxel", "mikrotik", "ubiquiti", "unifi", "openwrt", "pfsense",
+				"opnsense", "synology", "qnap", "mycloud", "seagate", "buffalo", "drobo",} {
 				if last == suffix {
 					altRoot = true
 				}

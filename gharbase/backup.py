@@ -694,6 +694,52 @@ DEFAULT_SECRET_EXCLUDES = (
     "evolution/*/contacts.db", "*/evolution/*/contacts.db",
     "evolution/*/account.source",
     "*/evolution/*/account.source",
+    # Audit29 platform L1: next secret files (Chrome
+    # Login_Data/session/bookmarks, macaroons, channel
+    # backups, plain DB/dump extensions, seed/phrase/
+    # pin/code text, .copy twins, wallet.db.*, hf/dbt
+    # parity, age/rage keys, certbot/jenkins/gitea/
+    # pgpass/mongorc/sentry configs, editor settings,
+    # Indian PII document names, generic .config tool
+    # configs). Classifier parity in _is_excluded is
+    # the source; these mirror the basename shapes.
+    # Legit neighbours stay: notes.txt, credentials.txt,
+    # other/config.yaml, other/db.sqlite3, photo.png,
+    # report.pdf, marriage/family photos.
+    "login_data*", "*/login_data*",
+    "current_session", "*/current_session",
+    "last_session", "*/last_session",
+    "secure_preferences", "*/secure_preferences",
+    "bookmarks", "*/bookmarks",
+    "top_sites", "*/top_sites",
+    "*.macaroon", "channel.backup", "*/channel.backup",
+    "static-channel.backup", "*/static-channel.backup",
+    "*.db3", "*.mdb", "*.accdb", "*.fdb", "*.rdb",
+    "*.aof", "*.seed", "*dump*.archive", "*dump*.tar",
+    "*snapshot*.tar", "*backup*.tar",
+    "wallet.db", "*/wallet.db", "wallet.db.*",
+    "*/wallet.db.*", "*.copy",
+    "credentials.xml", "*/credentials.xml",
+    "credentials.ini", "*/credentials.ini",
+    ".mongorc.js", "*/.mongorc.js",
+    ".sentryclirc", "*/.sentryclirc",
+    "pgpass.conf", "*/pgpass.conf",
+    "*seed*.txt", "*mnemonic*.txt", "*wallet*.txt",
+    "*pin*.txt", "*otp*.txt", "*code*.txt",
+    "private.txt", "*/private.txt",
+    "priv.txt", "*/priv.txt",
+    "words.txt", "*/words.txt",
+    "magic-link.txt", "*/magic-link.txt",
+    "nsec.txt", "*/nsec.txt",
+    "hf/token", "*/hf/token", ".hf/token", "*/.hf/token",
+    "dbt/profiles.yml", "*/dbt/profiles.yml",
+    "age/keys.txt", "*/age/keys.txt",
+    "rage/keys.txt", "*/rage/keys.txt",
+    ".config/*/config.*", "*/.config/*/config.*",
+    ".config/*/settings.json",
+    "*/.config/*/settings.json",
+    ".config/*/*/settings.json",
+    "*/.config/*/*/settings.json",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -803,8 +849,10 @@ def fold_restore_path(restore_rel: str) -> str:
 # only the final spelling. ".txt" strips only for known
 # key/secret cores (id_rsa.txt), never generically --
 # credentials.txt and notes.txt stay ordinary files.
+# Audit29 platform L1: .copy twins join the editor set
+# (wallet.db.copy, credentials.json.copy, id_rsa.copy).
 _EDITOR_SUFFIXES = (".bak", ".orig", ".save", ".old", ".backup",
-                    ".swp", ".swo", ".tmp", "~")
+                    ".swp", ".swo", ".tmp", ".copy", "~")
 _TXT_SECRET_CORES = frozenset({
     "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
     "id_ed25519_sk", "id_ecdsa_sk", "id_xmss",
@@ -839,7 +887,7 @@ def _editor_cores(name: str) -> list:
             # Audit27 platform L1: numbered editor backups
             # (.npmrc.bak2) classify by their core too.
             match = re.search(
-                r"\.(?:tmp[0-9]+|sw[a-p]|bak[0-9]+|old[0-9]+)\Z",
+                r"\.(?:tmp[0-9]+|sw[a-p]|bak[0-9]+|old[0-9]+|copy[0-9]+)\Z",
                 core)
             if match and match.start() > 0:
                 stripped = core[:match.start()]
@@ -937,6 +985,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     cores = _editor_cores(name)
 
     def _core_secret(core: str) -> bool:
+        # Audit29 platform L1 shapes: macaroons,
+        # plain databases/dumps, seed/phrase/pin/code
+        # text, Indian PII documents, numbered rc
+        # twins. Legit neighbours stay: notes.txt,
+        # credentials.txt, history.txt, sales.txt,
+        # photo.png, report.pdf, other/db.sqlite3
+        # (named credential databases only, no blanket
+        # *.sqlite3), marriage/family photos.
         return core in (
             "config.json", "config.json.tmp", ".config.json",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
@@ -1082,7 +1138,30 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "aegis-vault.json", "freeotp-tokens.xml", "andotp-backup.json", "authy-backup.json",
             ".wgetrc", "wgetrc", ".ftpconfig", "_netrc",
             ".hgrc", "hgrc", ".p4config", "env.txt",
-            "credential.json", "tokens.json",) \
+            "credential.json", "tokens.json",
+            # Audit29 platform L1 basenames.
+            "wallet.db", "channel.backup",
+            "static-channel.backup", "credentials.xml",
+            "credentials.ini", "config.local", "app.ini",
+            "eksctl.yaml", "ansible.cfg", ".ansible.cfg", ".mongorc.js",
+            ".sentryclirc", "pgpass.conf", "local.ini",
+            "login_data", "login_data_for_account",
+            "current_session", "last_session",
+            "secure_preferences", "bookmarks", "top_sites",
+            "shortcuts", "words.txt", "seeds.txt",
+            "mnemonics.txt", "recoveries.txt",
+            "paper-wallet.txt", "paper-wallet.png",
+            "brain-wallet.txt", "private.txt", "priv.txt",
+            "pin.txt", "pins.txt", "otps.txt", "code.txt",
+            "codes.txt", "magic-link.txt", "nostr-key.txt",
+            "nsec.txt", "npub.txt", "macaroon.txt",
+            "seed-backup.txt", "wallet.seed",
+            "vimrc", "init.el", "init.lua", "kakrc",
+            "nanorc", "joerc", "duckdb.db", "sqlite.db",
+            "data.sqlite3", "main.sqlite3", "users.sqlite3",
+            "auth.sqlite3", "sessions.sqlite3",
+            "vault.sqlite3", "app.sqlite3", "prod.sqlite3",
+            "database.sqlite3", "school-report.pdf",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -1131,7 +1210,51 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or (core.endswith(".txt") and any(
                 stem in core for stem in (
                     "password", "passwd", "secret",
-                    "token", "session", "cookie")))
+                    "token", "session", "cookie"))) \
+            or core.startswith("login_data") \
+            or core.endswith((".macaroon", ".db3", ".mdb",
+                              ".accdb", ".fdb", ".rdb",
+                              ".aof", ".seed")) \
+            or (core.endswith((".archive", ".dump", ".tar",
+                               ".tgz", ".tar.gz")) \
+                and any(stem in core for stem in (
+                    "dump", "snapshot", "backup", "logs"))) \
+            or re.fullmatch(r"\.(?:netrc|pgpass)[0-9]+", core) \
+            or (core.endswith(".txt") and any(
+                stem in core for stem in (
+                    "seed", "mnemonic", "wallet", "private",
+                    "priv", "pin", "otp", "code",
+                    "magic-link", "nostr", "nsec",
+                    "macaroon", "recover"))) \
+            or (core.endswith((".pdf", ".png", ".jpg",
+                               ".jpeg")) \
+                and any(stem in core for stem in (
+                    "aadhaar", "pan-", "pan_", "passport",
+                    "voter", "driving-licen", "ration",
+                    "passbook", "cheque", "statement",
+                    "credit-card", "debit-card", "atm-card",
+                    "upi-qr", "payment-qr", "salary",
+                    "pf-", "epf-", "nps-", "ppf-",
+                    "fd-receipt", "rd-receipt", "sip-",
+                    "mf-", "demat", "portfolio", "pnl",
+                    "tax-", "tax_", "itr", "form-16",
+                    "form16", "tds", "gst-", "udyam",
+                    "msme", "fssai", "trade-licen",
+                    "shop-act", "gumasta", "vehicle-",
+                    "house-tax", "land-tax",
+                    "puc-", "fitness-", "permit",
+                    "medical", "blood-", "xray", "mri-",
+                    "ct-scan", "ultrasound", "ecg-",
+                    "prescription", "discharge",
+                    "vaccination", "covid", "health-card",
+                    "insurance", "policy-", "claim-",
+                    "hospital", "pharmacy", "marksheet",
+                    "degree", "diploma", "bonafide",
+                    "character-cert", "caste", "income-",
+                    "domicile", "residence", "birth-",
+                    "age-proof", "identity-proof",
+                    "address-proof", "thumb", "iris",
+                    "face-photo", "passport-photo")))
 
     if any(_core_secret(core) for core in cores):
         return True
@@ -1365,6 +1488,61 @@ def is_secret_restore_path(restore_rel: str) -> bool:
            for i in range(len(parts) - 1)):
         return True
     if any("1password" in pc for pc in part_cores[:-1]):
+        return True
+    # Audit29 platform L1 path-shaped stores: hf/dbt
+    # spelling parity, age/rage keys, editor settings,
+    # gitea/databricks/pass/dehydrated/step configs, and
+    # generic .config/<tool>/ config-shape files (the
+    # same basename outside .config stays ordinary:
+    # other/config.yaml, .vscode/settings.json ship).
+    for _parents29, _names29 in (
+            ({"hf", ".hf"}, {"token", "stored_tokens"}),
+            ({"dbt", ".dbt"}, {"profiles.yml",
+                               "profiles.yaml"}),
+            ({"age", ".age", "rage", ".rage"},
+             {"keys.txt"}),
+            ({"gitea", ".gitea", "forgejo", ".forgejo"},
+             {"app.ini", "config.ini"}),
+            ({"databricks", ".databricks"}, {"config"}),
+            ({"pass", "gopass"}, {"config", "config.yml",
+                                  "config.yaml"}),
+            ({"dehydrated"}, {"config"}),
+            ({"step", ".step"}, {"defaults.json"}),
+            ({"postgres"}, {"pgpass.conf"}),
+            ({"couchdb"}, {"local.ini"}),
+            ({"jenkins", ".jenkins"},
+             {"credentials.xml", "config.xml"}),
+            ({"code", "cursor", "windsurf", "zed",
+              "vscode"}, {"settings.json"})):
+        if _under(_parents29, _names29):
+            return True
+    if any(".config" in pc for pc in part_cores[:-1]) and any(
+            c == "config" or c.startswith("config.")
+            or c.startswith("settings.")
+            or c.endswith((".cfg", ".ini", ".conf", ".hcl",
+                           ".toml", ".yaml", ".yml", ".xml",
+                           ".properties", ".rc", ".cf",
+                           ".cson", ".conf.py"))
+            for c in cores):
+        return True
+    # Dot-tool config dirs beside .config (.eksctl/,
+    # .istioctl/, .nomad/ config shapes), salt minion,
+    # step defaults, and whole Chrome-family profiles.
+    if any(any(part.startswith(".") for part in pc)
+           for pc in part_cores[:-1]) and any(
+            c.startswith("config.") for c in cores):
+        return True
+    if _under({"salt"}, {"minion"}):
+        return True
+    if any(c == "defaults.json" for c in cores) and any(
+            "step" in pc or ".step" in pc
+            for pc in part_cores[:-1]):
+        return True
+    if any(any(part in ("google-chrome", "chromium",
+                        "brave-browser", "microsoft-edge",
+                        "opera", "vivaldi", "arc")
+               for part in pc)
+           for pc in part_cores[:-1]):
         return True
     return any(
         "storage" in part_cores[i]

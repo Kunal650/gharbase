@@ -249,39 +249,69 @@ class GharBaseClient
     private static function embeddedPrivateHost(string $host): bool
     {
         $dns = strtolower(rtrim($host, '.'));
+        // Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
         foreach (['traefik.me', 'local.gd',
-                  'routerlogin.net', 'tplinkwifi.net'] as $name) {
+                  'routerlogin.net', 'tplinkwifi.net',
+                  'metadata.goog', 'duckdns.org', 'no-ip.org', 'no-ip.com', 'no-ip.biz', 'no-ip.info', 'dynu.net', 'afraid.org', 'mooo.com', 'chickenkiller.com', 'strangled.net', 'ignorelist.com', 'ngrok-free.app', 'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'loca.lt', 'localtunnel.me', 'serveo.net', 'pagekite.me', 'bore.pub', 'localhost.run', 'zrok.io', 'fuf.me', 'ddns.net', 'dyndns.org', 'changeip.com'] as $name) {
             if ($dns === $name
                 || str_ends_with($dns, '.' . $name)) {
                 return true;
             }
         }
-        foreach (['.sslip.io', '.nip.io'] as $suffix) {
+        foreach (['.sslip.io', '.nip.io', '.xip.io'] as $suffix) {
             if (!str_ends_with($dns, $suffix)) {
                 continue;
             }
             $labels = explode(
                 '.', substr($dns, 0, -strlen($suffix)));
-            $candidate = count($labels) >= 4
-                ? array_slice($labels, -4) : null;
-            $digits = static fn ($parts) => $parts !== null
-                && count($parts) === 4
-                && array_reduce($parts,
-                    fn ($ok, $part) => $ok && $part !== ''
-                        && ctype_digit($part), true);
-            if (!$digits($candidate)) {
-                $parts = explode('-', $labels[count($labels) - 1]);
-                $candidate = count($parts) >= 4
-                    ? array_slice($parts, -4) : null;
+            $parts = explode('-', $labels[count($labels) - 1]);
+            $numeric = static fn ($part) =>
+                preg_match('/^(?:0x[0-9a-f]+|[0-9]+)$/', $part) === 1;
+            $source = count($parts) > 1
+                && $numeric($parts[count($parts) - 1])
+                ? $parts : $labels;
+            $run = [];
+            for ($i = count($source) - 1; $i >= 0; $i--) {
+                if (!$numeric($source[$i])) {
+                    break;
+                }
+                array_unshift($run, $source[$i]);
             }
-            if (!$digits($candidate)) {
+            if ($run === []) {
                 return false;
             }
-            $octets = array_map('intval', $candidate);
-            if (max($octets) > 255) {
-                return false;
+            $run = array_slice($run, -4);
+            $values = [];
+            foreach ($run as $part) {
+                if (str_starts_with($part, '0x')) {
+                    $values[] = hexdec(substr($part, 2));
+                } elseif (strlen($part) > 1 && $part[0] === '0'
+                    && strpos($part, '8') === false
+                    && strpos($part, '9') === false) {
+                    $values[] = octdec($part);
+                } else {
+                    $values[] = (int) $part;
+                }
             }
-            [$a, $b, $c] = $octets;
+            $limits = [[4294967295], [255, 16777215],
+                       [255, 255, 65535],
+                       [255, 255, 255, 255]][count($values) - 1];
+            foreach ($values as $i => $value) {
+                if ($value > $limits[$i]) {
+                    return true;
+                }
+            }
+            $packed = count($values) === 1 ? $values[0]
+                : (count($values) === 2
+                    ? ($values[0] << 24) | $values[1]
+                    : (count($values) === 3
+                        ? ($values[0] << 24) | ($values[1] << 16)
+                            | $values[2]
+                        : ($values[0] << 24) | ($values[1] << 16)
+                            | ($values[2] << 8) | $values[3]));
+            $a = $packed >> 24;
+            $b = ($packed >> 16) & 255;
+            $c = ($packed >> 8) & 255;
             return $a === 0 || $a === 10 || $a === 127
                 || $a >= 240
                 || ($a === 100 && $b >= 64 && $b <= 127)
@@ -414,7 +444,25 @@ class GharBaseClient
                          'emc', 'lib', 'ncp', 'root',
                          'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet',
                          // Audit28 L2 next roots/services.
-                         'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch'],
+                         'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch',
+                         // Audit29 L2 next roots/services (.ar/.box stay legal).
+                         'avax', 'bnb', 'matic', 'polygon', 'arb', 'base', 'sui', 'apt', 'near',
+                         'dot', 'ksm', 'atom', 'osmo', 'inj', 'sei', 'tia', 'hbar', 'algo', 'xtz',
+                         'tezos', 'flow', 'icp', 'kas', 'ton', 'trx', 'xrp', 'doge', 'ltc', 'bch',
+                         'zec', 'xmr', 'dash', 'fil', 'storj', 'sia', 'lokinet', 'loki', 'snode',
+                         'oxen', 'hyphanet', 'retroshare', 'tribler', 'ipns', 'libp2p',
+                         'multiaddr', 'peer', 'dweb', 'dat', 'hyper', 'ssb', 'scuttlebutt',
+                         'nostr', 'npub', 'relay', 'matrix', 'mastodon', 'fediverse',
+                         'activitypub', 'atproto', 'bsky', 'bluesky', 'deployment', 'ingress',
+                         'endpoint', 'configmap', 'statefulset', 'daemonset', 'replicaset',
+                         'cronjob', 'container', 'sidecar', 'istio', 'envoy', 'linkerd',
+                         'memcached', 'nats', 'pulsar', 'activemq', 'artemis', 'cassandra',
+                         'scylla', 'couchdb', 'couchbase', 'neo4j', 'arangodb', 'influxdb',
+                         'clickhouse', 'duckdb', 'sqlite', 'mariadb', 'percona', 'oracle',
+                         'sqlserver', 'mssql', 'db2', 'sybase', 'informix', 'firebird', 'telekom',
+                         'vodafone', 'airtel', 'jio', 'bsnl', 'tplink', 'dlink', 'netgear', 'asus',
+                         'linksys', 'zyxel', 'mikrotik', 'ubiquiti', 'unifi', 'openwrt', 'pfsense',
+                         'opnsense', 'synology', 'qnap', 'mycloud', 'seagate', 'buffalo', 'drobo',],
                         true))) {
                 throw $bad();
             }

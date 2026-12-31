@@ -984,30 +984,53 @@ module GharBase
     # stays legal.
     def embedded_private_host?(host)
       dns = host.downcase.sub(/\.\z/, "")
+      # Audit29 L2: DDNS/tunnel suffixes + metadata.goog.
       %w[traefik.me local.gd routerlogin.net
-         tplinkwifi.net].each do |name|
+         tplinkwifi.net metadata.goog duckdns.org no-ip.org no-ip.com no-ip.biz no-ip.info dynu.net afraid.org mooo.com chickenkiller.com strangled.net ignorelist.com ngrok-free.app ngrok.io ngrok.app trycloudflare.com loca.lt localtunnel.me serveo.net pagekite.me bore.pub localhost.run zrok.io fuf.me ddns.net dyndns.org changeip.com].each do |name|
         return true if dns == name || dns.end_with?(".#{name}")
       end
-      %w[.sslip.io .nip.io].each do |suffix|
+      %w[.sslip.io .nip.io .xip.io].each do |suffix|
         next unless dns.end_with?(suffix)
 
         labels = dns[0...-suffix.length].split(".")
         return false if labels.empty?
-        digits = lambda do |parts|
-          !parts.nil? && parts.length == 4 &&
-            parts.all? { |part| part.match?(/\A[0-9]+\z/) }
-        end
-        candidate = labels.length >= 4 ? labels.last(4) : nil
-        unless digits.call(candidate)
-          parts = labels.last.split("-")
-          candidate = parts.length >= 4 ? parts.last(4) : nil
-        end
-        return false unless digits.call(candidate)
 
-        octets = candidate.map(&:to_i)
-        return false if octets.any? { |octet| octet > 255 }
+        parts = labels.last.split("-")
+        numeric = ->(part) { part.match?(/\A(?:0x[0-9a-f]+|[0-9]+)\z/) }
+        source = parts.length > 1 && numeric.call(parts.last) ? parts : labels
+        run = []
+        source.reverse_each do |part|
+          break unless numeric.call(part)
 
-        a, b, c = octets
+          run.unshift(part)
+        end
+        return false if run.empty?
+
+        values = run.last(4).map do |part|
+          if part.start_with?("0x")
+            part[2..].to_i(16)
+          elsif part.length > 1 && part.start_with?("0") &&
+                !part.include?("8") && !part.include?("9")
+            part.to_i(8)
+          else
+            part.to_i(10)
+          end
+        end
+        limits = [[4_294_967_295], [255, 16_777_215],
+                  [255, 255, 65_535],
+                  [255, 255, 255, 255]][values.length - 1]
+        return true if values.each_index.any? { |i| values[i] > limits[i] }
+
+        packed = case values.length
+                 when 1 then values[0]
+                 when 2 then (values[0] << 24) | values[1]
+                 when 3 then (values[0] << 24) | (values[1] << 16) | values[2]
+                 else (values[0] << 24) | (values[1] << 16) |
+                      (values[2] << 8) | values[3]
+                 end
+        a = packed >> 24
+        b = (packed >> 16) & 255
+        c = (packed >> 8) & 255
         return a.zero? || a == 10 || a == 127 || a >= 240 ||
                (a == 100 && (64..127).cover?(b)) ||
                (a == 169 && b == 254) ||
@@ -1113,7 +1136,8 @@ module GharBase
                        /\A(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\z/i) ||
                      %w[gnu zkey bazar coin emc lib ncp
                         root tor freenet ipfs p2p web3 nft x dao blockchain bitcoin sol hns kred luxe bbs chan cyb epic fur geek gopher indy libre micro neo null o oss oz parody pirate ti uu ku te velo dns glue onion-service hidden-service i2p-service garlic meshnet yggdrasil cjdns hyperboria dn42 chaosnet uucp bitnet
-                        mesh ygg chaos earn pod node namespace cluster svc k8s kubernetes mesos nomad vault etcd zookeeper rabbitmq kafka redis postgres mysql mongo elasticsearch].include?(last_label))
+                        mesh ygg chaos earn pod node namespace cluster svc k8s kubernetes mesos nomad vault etcd zookeeper rabbitmq kafka redis postgres mysql mongo elasticsearch
+                        avax bnb matic polygon arb base sui apt near dot ksm atom osmo inj sei tia hbar algo xtz tezos flow icp kas ton trx xrp doge ltc bch zec xmr dash fil storj sia lokinet loki snode oxen hyphanet retroshare tribler ipns libp2p multiaddr peer dweb dat hyper ssb scuttlebutt nostr npub relay matrix mastodon fediverse activitypub atproto bsky bluesky deployment ingress endpoint configmap statefulset daemonset replicaset cronjob container sidecar istio envoy linkerd memcached nats pulsar activemq artemis cassandra scylla couchdb couchbase neo4j arangodb influxdb clickhouse duckdb sqlite mariadb percona oracle sqlserver mssql db2 sybase informix firebird telekom vodafone airtel jio bsnl tplink dlink netgear asus linksys zyxel mikrotik ubiquiti unifi openwrt pfsense opnsense synology qnap mycloud seagate buffalo drobo].include?(last_label))
           raise bad.call("host sahi nahi hai")
         end
         if !ipv4 && embedded_private_host?(dns)

@@ -10296,6 +10296,553 @@ class UploadJail:
                 text)
         return UploadJail._TXT_NEAR_MISS_RE.sub("x", text)
 
+    # Audit29 data-L1: txt/md many-column long line. The
+    # Audit28 candidate-position judging only covered the
+    # CSV path; a .txt/.md line of many comma/semicolon/
+    # tab/pipe cells with one formula cell at the end
+    # re-scanned every delimiter through the candidate
+    # regexes in _bulk_candidate_positions/_exists and
+    # again (twice, plus a per-cell tab split) in
+    # _txt_line_check, ~7-10x the benign control (tab
+    # +/- far worse). Candidates are now anchored on the
+    # formula lead itself, as in the CSV fix: few leads
+    # verify directly over a memchr lead scan; lead-dense
+    # runs take C gates that filter the dense benign
+    # shapes (pipe delimiters, signed numbers, bullets,
+    # a=b) before any Python verification, and a run
+    # whose gate hits are themselves dense falls back to
+    # the exact delimiter-anchored regex passes below,
+    # so no dense shape regresses. A verified lead is
+    # exactly a candidate of the old passes: =/@/| with
+    # a quote?/junk* cell prefix after a delimiter or
+    # line start (_TXT_CANDIDATE_RE), +/- tab-cell with
+    # a junk* prefix after a tab or line start and the
+    # _TAB_CANDIDATE_RE plain-number refinement, or
+    # +/- after ,;|/line start with a quote?/junk*/
+    # quote? prefix and the formula-shaped grammar
+    # suffix (_TXT_CELL_CANDIDATE_RE, near-miss segments
+    # excluded by the Audit28 data-L2 proof). The same
+    # lead judging with line (not bulk) prefix/suffix
+    # classes is exactly _txt_line_check's raw/effective
+    # verdict, tab cells judged by cell_is_formula on
+    # the whole cell as before.
+    _TXT_LEAD_RE = re.compile(r"[@=|+-]")
+    _TXT_A_LEAD_RE = re.compile(r"[@=|]")
+    _TXT_SIGN_LEAD_RE = re.compile(r"[+-]")
+    # Grammar-head refinement for the sign gates: a
+    # formula-shaped +/- cell starts (after lead junk)
+    # with a function/DDE/reference/cellref name, a
+    # number with an operator/percent or 65+ digits, a
+    # $cellref, a paren, a quoted/sheetref operand or a
+    # unary sign -- the _TXT_CELL_GATE_RE head, so plain
+    # signed numbers, bullets and bare names are not
+    # gate hits at all.
+    _TXT_CELL_HEAD = (
+        r"(?:(?=[A-Za-z_])(?:[A-Za-z_][A-Za-z0-9_.]*+"
+        r"[ ]*(?:\(|\||!|[-+*/^&<>=])"
+        r"|[A-Za-z]{1,3}\$?\d++)"
+        r"|(?=[\d.])(?:\d{65,}|" + _F_NUMBER
+        + r"[ ]*(?:%|[-+*/^&<>=]))"
+        r"|\$[A-Za-z]{1,3}\$?\d++|\(|\"[^\"]*+\""
+        r"[ ]*[-+*/^&<>=]|'[^']*+'!"
+        r"|\[[^\]]*+\][A-Za-z0-9_.]*+!|[+-])")
+    # Tab-cell refinement: the remainder after the sign
+    # is 64+ chars or not a plain number ending the
+    # cell, exactly _TAB_CANDIDATE_RE's lookahead.
+    _TXT_TAB_HEAD = (
+        r"(?=[^\t\n]{64,}|(?!" + _PLAIN_NUMBER
+        + r"(?:\t|\r?\n|$)))")
+    # =/@/| gates: a candidate lead's predecessor is a
+    # delimiter, quote or lead junk, or it starts a
+    # line. The match ends at the lead in both branches
+    # (predecessor consumed, lead only looked ahead to,
+    # so an adjacent pipe lead is still found).
+    _TXT_A_GATE_PLAIN_RE = re.compile(
+        r"[,;\t|\"'\r ](?=[@=|])|(?m:^)(?=[@=|])")
+    _TXT_A_GATE_RE = re.compile(
+        r"[,;\t|\"'" + _JUNK_LINE[1:-1]
+        + r"](?=[@=|])|(?m:^)(?=[@=|])")
+    # +/- gates, predecessor-specific so a signed comma
+    # cell is judged by the grammar head alone (the tab
+    # refinement would call "-5,-5" non-plain) and a
+    # signed tab cell by the tab refinement alone.
+    # Without a tab anywhere the tab refinement is owed
+    # nothing and every predecessor takes the head.
+    _TXT_SIGN_GATE_PLAIN_NOTAB_RE = re.compile(
+        r"[,;\t|\"' \r]([+-])[ \r]*" + _TXT_CELL_HEAD
+        + r"|(?m:^)([+-])[ \r]*" + _TXT_CELL_HEAD)
+    _TXT_SIGN_GATE_PLAIN_TAB_RE = re.compile(
+        r"[,;|\"']([+-])[ \r]*" + _TXT_CELL_HEAD
+        + r"|\t([+-])" + _TXT_TAB_HEAD
+        + r"|[ \r]([+-])(?:[ \r]*" + _TXT_CELL_HEAD
+        + r"|" + _TXT_TAB_HEAD + r")"
+        + r"|(?m:^)([+-])(?:[ \r]*" + _TXT_CELL_HEAD
+        + r"|" + _TXT_TAB_HEAD + r")")
+    _TXT_SIGN_GATE_NOTAB_RE = re.compile(
+        r"[,;\t|\"'" + _JUNK_LINE[1:-1] + r"]([+-])"
+        + _SCAN_LEAD_JUNK + r"*" + _TXT_CELL_HEAD
+        + r"|(?m:^)([+-])" + _SCAN_LEAD_JUNK + r"*"
+        + _TXT_CELL_HEAD)
+    _TXT_SIGN_GATE_TAB_RE = re.compile(
+        r"[,;|\"']([+-])" + _SCAN_LEAD_JUNK + r"*"
+        + _TXT_CELL_HEAD
+        + r"|\t([+-])" + _TXT_TAB_HEAD
+        + r"|[" + _JUNK_LINE[1:-1] + r"]([+-])(?:"
+        + _SCAN_LEAD_JUNK + r"*" + _TXT_CELL_HEAD
+        + r"|" + _TXT_TAB_HEAD + r")"
+        + r"|(?m:^)([+-])(?:"
+        + _SCAN_LEAD_JUNK + r"*" + _TXT_CELL_HEAD
+        + r"|" + _TXT_TAB_HEAD + r")")
+    # Cell prefixes before a lead, bulk (line-junk) and
+    # line (scan/formula junk) spellings, with anchored
+    # twins for the long-junk-run window proof.
+    _TXT_A_PREFIX_RE = re.compile(
+        r"[\"']?" + _JUNK_LINE + r"*")
+    _TXT_A_PREFIX_LINE_RE = re.compile(
+        r"[\"']?" + _SCAN_LEAD_JUNK + r"*")
+    _TXT_B_PREFIX_RE = re.compile(_JUNK_LINE + r"*")
+    _TXT_B_PREFIX_LINE_RE = re.compile(
+        FORMULA_LEAD_JUNK + r"*")
+    _TXT_C_PREFIX_RE = re.compile(
+        r"[\"']?" + _JUNK_LINE + r"*[\"']?")
+    _TXT_C_PREFIX_LINE_RE = re.compile(
+        r"[\"']?" + _SCAN_LEAD_JUNK + r"*[\"']?")
+    _TXT_A_ANCHOR_RE = re.compile(
+        r"(?:(?m:^)|[,;\t|])([\"']?" + _JUNK_LINE
+        + r"*)\Z")
+    _TXT_A_ANCHOR_LINE_RE = re.compile(
+        r"(?:\A|[,;\t|])([\"']?" + _SCAN_LEAD_JUNK
+        + r"*)\Z")
+    _TXT_B_ANCHOR_RE = re.compile(
+        r"(?:(?m:^)|\t)(" + _JUNK_LINE + r"*)\Z")
+    _TXT_B_ANCHOR_LINE_RE = re.compile(
+        r"(?:\A|\t)(" + FORMULA_LEAD_JUNK + r"*)\Z")
+    _TXT_C_ANCHOR_RE = re.compile(
+        r"(?:(?m:^)|[,;|])([\"']?" + _JUNK_LINE
+        + r"*[\"']?)\Z")
+    _TXT_C_ANCHOR_LINE_RE = re.compile(
+        r"(?:\A|[,;|])([\"']?" + _SCAN_LEAD_JUNK
+        + r"*[\"']?)\Z")
+    # Formula-shaped suffix from the sign itself, bulk
+    # and line junk spellings (the tail of
+    # _txt_first_formula_pattern).
+    _TXT_CELL_SUFFIX_RE = re.compile(
+        r"[+-]" + _JUNK_LINE + r"*+" + _F_PROSE_HEAD
+        + _F_GRAMMAR + _JUNK_LINE
+        + r"*+(?=$|[,;\t|\"'\r\n])")
+    _TXT_CELL_SUFFIX_LINE_RE = re.compile(
+        r"[+-]" + _SCAN_LEAD_JUNK + r"*+"
+        + _F_PROSE_HEAD + _F_GRAMMAR
+        + _SCAN_LEAD_JUNK + r"*+(?=$|[,;\t|\"'\r\n])")
+
+    @staticmethod
+    def _txt_prefix_cell_start(text: str, pos: int,
+                               delims: str, prefix_re,
+                               anchor_re, bulk: bool):
+        """Cell start for the lead at ``pos`` when the
+        text between it and the previous delimiter (or
+        line/text start) is exactly the cell prefix, or
+        None. Short prefix runs walk back in Python; a
+        long junk/quote run is judged in C over an
+        expanding window, as _csv_candidate_prefix_ok."""
+        i = pos - 1
+        steps = 0
+        while i >= 0:
+            char = text[i]
+            if char in delims or (bulk and char == "\n"):
+                cell_start = i + 1
+                break
+            if char == "\t":
+                return None  # not junk, not this delimiter
+            if char not in "\"' " and 32 <= ord(char) < 127:
+                return None  # ordinary cell content
+            if steps >= 128:
+                # Long run: judge it in C over an
+                # expanding window instead of walking it.
+                size = 8192
+                while True:
+                    start = max(0, pos - size)
+                    window = text[start:pos]
+                    match = anchor_re.search(window)
+                    if match is not None and (
+                            start == 0 or match.start() > 0
+                            or window[:1] in delims):
+                        return start + match.start(1)
+                    if start == 0 or any(
+                            delim in window
+                            for delim in delims) or (
+                            bulk and "\n" in window):
+                        return None
+                    size *= 4
+            i -= 1
+            steps += 1
+        else:
+            cell_start = 0
+        if prefix_re.fullmatch(text[cell_start:pos]):
+            return cell_start
+        return None
+
+    @staticmethod
+    def _txt_lead_candidate(text: str, pos: int,
+                            bulk: bool,
+                            has_tab: bool) -> bool:
+        """The lead at ``pos`` is a txt formula candidate
+        (bulk run) or a txt line verdict (single line),
+        exactly the old regex/predicate passes."""
+        char = text[pos]
+        if char in "=@|":
+            if bulk:
+                prefix_re = UploadJail._TXT_A_PREFIX_RE
+                anchor_re = UploadJail._TXT_A_ANCHOR_RE
+            else:
+                prefix_re = \
+                    UploadJail._TXT_A_PREFIX_LINE_RE
+                anchor_re = \
+                    UploadJail._TXT_A_ANCHOR_LINE_RE
+            return UploadJail._txt_prefix_cell_start(
+                text, pos, ",;\t|", prefix_re, anchor_re,
+                bulk) is not None
+        # +/- after ,;| or at cell start: formula-shaped
+        # grammar suffix (a long arithmetic near-miss
+        # segment is proved clean by the Audit28 data-L2
+        # strip pattern anchored at its cell, instead of
+        # parsing the whole chain to fail the terminator).
+        if bulk:
+            prefix_re = UploadJail._TXT_C_PREFIX_RE
+            anchor_re = UploadJail._TXT_C_ANCHOR_RE
+            suffix_re = UploadJail._TXT_CELL_SUFFIX_RE
+        else:
+            prefix_re = UploadJail._TXT_C_PREFIX_LINE_RE
+            anchor_re = UploadJail._TXT_C_ANCHOR_LINE_RE
+            suffix_re = \
+                UploadJail._TXT_CELL_SUFFIX_LINE_RE
+        cell_start = UploadJail._txt_prefix_cell_start(
+            text, pos, ",;|", prefix_re, anchor_re, bulk)
+        if cell_start is not None and (
+                len(text) - pos <= 4096
+                or not UploadJail._TXT_NEAR_MISS_RE.match(
+                    text, cell_start)) \
+                and suffix_re.match(text, pos):
+            return True
+        if not has_tab:
+            return False
+        # +/- tab cell: full predicate in line mode, the
+        # plain-number refinement in bulk mode, exactly
+        # as the passes they replace.
+        if bulk:
+            prefix_re = UploadJail._TXT_B_PREFIX_RE
+            anchor_re = UploadJail._TXT_B_ANCHOR_RE
+        else:
+            prefix_re = UploadJail._TXT_B_PREFIX_LINE_RE
+            anchor_re = UploadJail._TXT_B_ANCHOR_LINE_RE
+        cell_start = UploadJail._txt_prefix_cell_start(
+            text, pos, "\t", prefix_re, anchor_re, bulk)
+        if cell_start is None:
+            return False
+        if not bulk:
+            end = text.find("\t", pos)
+            cell = text[cell_start:
+                        end if end >= 0 else len(text)]
+            if end < 0:
+                # The old split judged the line with its
+                # trailing CR/LF stripped (last cell only).
+                cell = cell.rstrip("\r\n")
+            return bool(cell.strip()
+                        and cell_is_formula(cell))
+        tab_end = text.find("\t", pos + 1)
+        line_end = text.find("\n", pos + 1)
+        if tab_end < 0 or (0 <= line_end < tab_end):
+            end = line_end
+            tab_after = False
+        else:
+            end = tab_end
+            tab_after = True
+        if not tab_after and not (
+                cell_start > 0
+                and text[cell_start - 1] == "\t"):
+            return False  # no tab on this line
+        segment = text[pos + 1:
+                       end if end >= 0 else len(text)]
+        if len(segment) >= 64:
+            return True
+        if end >= 0 and text[end] == "\n" \
+                and segment.endswith("\r"):
+            segment = segment[:-1]
+        return UploadJail._PLAIN_NUMBER_RE.fullmatch(
+            segment) is None
+
+    @staticmethod
+    def _txt_lead_hits(text: str, has_tab: bool):
+        """Lead positions worth verifying: every lead
+        when leads are few, else the C-gate hits for a
+        lead-dense type and direct leads for a sparse
+        type (Audit29 data-L1)."""
+        leads = []
+        for match in UploadJail._TXT_LEAD_RE.finditer(text):
+            leads.append(match.start())
+            if len(leads) > 4096:
+                break
+        if len(leads) <= 4096:
+            yield from leads
+            return
+        plain_junk = text.isascii() and not \
+            UploadJail._RARE_JUNK_RE.search(text)
+        a_count = text.count("=") + text.count("@") \
+            + text.count("|")
+        if a_count > 4096:
+            gate = UploadJail._TXT_A_GATE_PLAIN_RE \
+                if plain_junk else UploadJail._TXT_A_GATE_RE
+            for match in gate.finditer(text):
+                yield match.end()
+        else:
+            for match in UploadJail._TXT_A_LEAD_RE \
+                    .finditer(text):
+                yield match.start()
+        s_count = text.count("+") + text.count("-")
+        if s_count > 4096:
+            if plain_junk:
+                gate = UploadJail \
+                    ._TXT_SIGN_GATE_PLAIN_TAB_RE \
+                    if has_tab else UploadJail \
+                    ._TXT_SIGN_GATE_PLAIN_NOTAB_RE
+            else:
+                gate = UploadJail._TXT_SIGN_GATE_TAB_RE \
+                    if has_tab else UploadJail \
+                    ._TXT_SIGN_GATE_NOTAB_RE
+            for match in gate.finditer(text):
+                yield next(match.start(group)
+                           for group in range(
+                               1, len(match.groups()) + 1)
+                           if match.group(group)
+                           is not None)
+        else:
+            for match in UploadJail._TXT_SIGN_LEAD_RE \
+                    .finditer(text):
+                yield match.start()
+
+    @staticmethod
+    def _txt_lead_exists(text: str, bulk: bool):
+        """Any verified txt lead, or None when gate hits
+        are dense enough that the exact old pass is the
+        cheaper judge (the caller falls back to it)."""
+        has_tab = "\t" in text
+        rejects = 0
+        for pos in UploadJail._txt_lead_hits(text, has_tab):
+            if UploadJail._txt_lead_candidate(
+                    text, pos, bulk, has_tab):
+                return True
+            rejects += 1
+            if rejects > 4096:
+                return None
+        return False
+
+    @staticmethod
+    def _txt_candidate_positions_old(complete: str) -> list:
+        """The pre-Audit29 delimiter-anchored candidate
+        passes, kept as the dense-gate-hit fallback."""
+        plain_junk = complete.isascii() and not \
+            UploadJail._RARE_JUNK_RE.search(complete)
+        positions = []
+        if any(c in complete for c in "=@|") and (
+                not plain_junk
+                or UploadJail._TXT_CANDIDATE_GATE_RE
+                .search(complete)):
+            positions = [
+                match.end() - 1 for match in
+                UploadJail._TXT_CANDIDATE_RE
+                .finditer(complete)]
+        if "\t" in complete and ("+" in complete
+                                  or "-" in complete) \
+                and (not plain_junk
+                     or UploadJail
+                     ._TAB_CANDIDATE_GATE_RE
+                     .search(complete)):
+            positions += [
+                match.end() - 1 for match in
+                UploadJail._TAB_CANDIDATE_RE
+                .finditer(complete)]
+            positions.sort()
+        if ("+" in complete or "-" in complete) \
+                and (not plain_junk
+                     or UploadJail._TXT_CELL_GATE_RE
+                     .search(complete)):
+            stripped = UploadJail._strip_txt_near_miss(
+                complete, preserve_length=True)
+            positions += [
+                match.end() - 1 for match in
+                UploadJail._TXT_CELL_CANDIDATE_RE
+                .finditer(stripped)]
+            positions.sort()
+        return positions
+
+    @staticmethod
+    def _txt_candidate_exists_old(complete: str) -> bool:
+        """Existence twin of the dense fallback above."""
+        plain_junk = complete.isascii() and not \
+            UploadJail._RARE_JUNK_RE.search(complete)
+        if any(c in complete for c in "=@|") and (
+                not plain_junk
+                or UploadJail._TXT_CANDIDATE_GATE_RE
+                .search(complete)) and \
+                UploadJail._TXT_CANDIDATE_RE.search(complete):
+            return True
+        if "\t" in complete and ("+" in complete
+                                 or "-" in complete) \
+                and (not plain_junk
+                     or UploadJail
+                     ._TAB_CANDIDATE_GATE_RE
+                     .search(complete)) and \
+                UploadJail._TAB_CANDIDATE_RE.search(
+                    complete) is not None:
+            return True
+        return bool(
+            ("+" in complete or "-" in complete)
+            and (not plain_junk
+                 or UploadJail._TXT_CELL_GATE_RE
+                 .search(complete))
+            and UploadJail._TXT_CELL_CANDIDATE_RE.search(
+                UploadJail._strip_txt_near_miss(
+                    complete)) is not None)
+
+    @staticmethod
+    def _txt_candidate_positions(complete: str) -> list:
+        """Lead positions of raw txt formula candidates
+        (Audit29 data-L1); each lies on the same line as
+        the old passes' match end for that candidate."""
+        has_tab = "\t" in complete
+        hits = []
+        for pos in UploadJail._txt_lead_hits(
+                complete, has_tab):
+            hits.append(pos)
+            if len(hits) > 4096:
+                return UploadJail \
+                    ._txt_candidate_positions_old(complete)
+        return sorted(
+            pos for pos in hits
+            if UploadJail._txt_lead_candidate(
+                complete, pos, True, has_tab))
+
+    @staticmethod
+    def _txt_candidate_exists(complete: str) -> bool:
+        """Any raw txt formula candidate (Audit29
+        data-L1), old pass only on dense gate hits."""
+        exists = UploadJail._txt_lead_exists(complete, True)
+        if exists is None:
+            return UploadJail._txt_candidate_exists_old(
+                complete)
+        return exists
+
+    @staticmethod
+    def _txt_lead_suppressed(line: str, pos: int,
+                             quotes: list) -> bool:
+        """The candidate lead at ``pos`` sits inside a
+        quoted span _suppress_safe_quoted replaces with
+        x (entering outside a quoted cell). The
+        suppressor walk is simulated over quote
+        positions only; text between quotes only owes
+        its last emitted character."""
+        cur = 0
+        last = ""
+        out_len = 0
+        for quote in quotes:
+            if quote < cur:
+                continue
+            if quote > pos:
+                break
+            if quote > cur:
+                last = line[quote - 1]
+                out_len += quote - cur
+            if out_len == 0:
+                preceding = ""
+            elif last in ",;\t|":
+                preceding = last
+            else:
+                preceding = None
+            if preceding is not None:
+                # First segment not a formula?
+                if quote + 1 >= len(line) \
+                        or line[quote + 1] in \
+                        UploadJail._ASCII_ALNUM \
+                        or line[quote + 1] in ",;\t|\r\n\"":
+                    segment_clean = True
+                else:
+                    stop = UploadJail._SEGMENT_STOP_RE \
+                        .search(line, quote + 1)
+                    segment = line[
+                        quote + 1:
+                        stop.start() if stop else len(line)]
+                    segment_clean = not cell_is_formula(
+                        segment)
+                if segment_clean:
+                    # First unescaped closing quote.
+                    closing = None
+                    i = line.find('"', quote + 1)
+                    while i != -1:
+                        if i + 1 >= len(line) \
+                                or line[i + 1] != '"':
+                            closing = i
+                            break
+                        j = i + 2
+                        while j < len(line) \
+                                and line[j] == '"':
+                            j += 1
+                        if (j - i) % 2 == 1:
+                            closing = j - 1
+                            break
+                        i = line.find('"', j)
+                    if closing is None and not preceding:
+                        return pos > quote
+                    if closing is not None and (
+                            not preceding or not any(
+                                delim != preceding and
+                                line.find(delim, quote + 1,
+                                          closing) >= 0
+                                for delim in ",;\t|")):
+                        if quote < pos < closing:
+                            return True
+                        cur = closing + 1
+                        last = "x"
+                        out_len += 1
+                        continue
+            last = '"'
+            out_len += 1
+            cur = quote + 1
+        return False
+
+    @staticmethod
+    def _txt_long_quoted_verdict(line: str):
+        """Verdict for a long quoted line entering
+        outside a quoted cell, or None to fall back to
+        suppression. With few quotes, each verified raw
+        candidate lead is checked against the safe-span
+        simulation instead of transforming the whole
+        line (Audit29 data-L1: a quoted formula cell at
+        the end of a many-column line paid the delimiter
+        span regex over every cell). An effective-line
+        candidate is already a raw candidate outside a
+        suppressed span, so unsuppressed raw candidates
+        decide the verdict exactly."""
+        if line.count('"') > 64:
+            return None
+        has_tab = "\t" in line
+        candidates = []
+        hits = 0
+        for pos in UploadJail._txt_lead_hits(line, has_tab):
+            hits += 1
+            if hits > 4096:
+                return None
+            if UploadJail._txt_lead_candidate(
+                    line, pos, False, has_tab):
+                candidates.append(pos)
+        if not candidates:
+            return False
+        quotes = [match.start() for match in
+                  re.finditer('"', line)]
+        return any(
+            not UploadJail._txt_lead_suppressed(
+                line, pos, quotes)
+            for pos in candidates)
+
     @staticmethod
     def _bulk_candidate_positions(complete: str,
                                   formula_kind: str) -> list:
@@ -10306,53 +10853,14 @@ class UploadJail:
         only through junk, which the line-junk class no
         longer crosses, but mapping by end stays correct
         for every shape."""
-        plain_junk = complete.isascii() and not \
-            UploadJail._RARE_JUNK_RE.search(complete)
-        positions = []
         if formula_kind == "csv":
             # Audit28 data-M3 lead-anchored candidates.
             if any(c in complete for c in "=@|+-"):
-                positions = UploadJail \
+                return UploadJail \
                     ._csv_candidate_positions(complete)
-        else:
-            if any(c in complete for c in "=@|") and (
-                    not plain_junk
-                    or UploadJail._TXT_CANDIDATE_GATE_RE
-                    .search(complete)):
-                positions = [
-                    match.end() - 1 for match in
-                    UploadJail._TXT_CANDIDATE_RE
-                    .finditer(complete)]
-            if "\t" in complete and ("+" in complete
-                                      or "-" in complete) \
-                    and (not plain_junk
-                         or UploadJail
-                         ._TAB_CANDIDATE_GATE_RE
-                         .search(complete)):
-                positions += [
-                    match.end() - 1 for match in
-                    UploadJail._TAB_CANDIDATE_RE
-                    .finditer(complete)]
-                positions.sort()
-            # Audit26 data-L1 + Audit28 data-L1: first-cell
-            # and ,;| cell +/- formula shapes are candidates
-            # even with no tab on the line. Audit28 data-L2:
-            # near-miss segments are stripped (length
-            # preserved) before the grammar pass, so dense
-            # arithmetic prose mixed with a real candidate
-            # does not re-pay the grammar per chain.
-            if ("+" in complete or "-" in complete) \
-                    and (not plain_junk
-                         or UploadJail._TXT_CELL_GATE_RE
-                         .search(complete)):
-                stripped = UploadJail._strip_txt_near_miss(
-                    complete, preserve_length=True)
-                positions += [
-                    match.end() - 1 for match in
-                    UploadJail._TXT_CELL_CANDIDATE_RE
-                    .finditer(stripped)]
-                positions.sort()
-        return positions
+            return []
+        # Audit29 data-L1 lead-anchored txt candidates.
+        return UploadJail._txt_candidate_positions(complete)
 
     @staticmethod
     def _bulk_candidate_exists(complete: str,
@@ -10363,38 +10871,12 @@ class UploadJail:
         or refused on the first candidate line, so the
         position list is only owed on the fallback path
         (Audit25 data-M2)."""
-        plain_junk = complete.isascii() and not \
-            UploadJail._RARE_JUNK_RE.search(complete)
         if formula_kind == "csv":
             # Audit28 data-M3 lead-anchored candidates.
             return any(c in complete for c in "=@|+-") and \
                 UploadJail._csv_candidate_exists(complete)
-        if any(c in complete for c in "=@|") and (
-                not plain_junk
-                or UploadJail._TXT_CANDIDATE_GATE_RE
-                .search(complete)) and \
-                UploadJail._TXT_CANDIDATE_RE.search(complete):
-            return True
-        if "\t" in complete and ("+" in complete
-                                 or "-" in complete) \
-                and (not plain_junk
-                     or UploadJail._TAB_CANDIDATE_GATE_RE
-                     .search(complete)) and \
-                UploadJail._TAB_CANDIDATE_RE.search(
-                    complete) is not None:
-            return True
-        # Audit26 data-L1 + Audit28 data-L1/L2: first-cell
-        # and ,;| cell +/- formula shapes, with arithmetic
-        # near-miss segments stripped before the grammar
-        # pass (dense "-1+1...+1 degrees" lines, first-cell
-        # or after a delimiter, prove clean in one C scan).
-        return ("+" in complete or "-" in complete) \
-            and (not plain_junk
-                 or UploadJail._TXT_CELL_GATE_RE
-                 .search(complete)) and \
-            UploadJail._TXT_CELL_CANDIDATE_RE.search(
-                UploadJail._strip_txt_near_miss(
-                    complete)) is not None
+        # Audit29 data-L1 lead-anchored txt candidates.
+        return UploadJail._txt_candidate_exists(complete)
 
     @staticmethod
     def _bulk_transform_clean(complete: str,
@@ -10462,7 +10944,8 @@ class UploadJail:
                     return verdict, False
             else:
                 hit, _state = UploadJail._txt_line_check(
-                    tline, False, _effective=True)
+                    tline, False, _effective=True,
+                    _candidate_known=True)
                 if hit:
                     return "formula", False
         return None, state_after
@@ -10487,6 +10970,16 @@ class UploadJail:
                 if verdict is not None:
                     return verdict, state
             return None, state
+        if formula_kind == "txt" and len(complete) > 4096 \
+                and complete.count("\n") == 1:
+            # Audit29 data-L1: one long line is judged by
+            # its leads in the per-line check directly;
+            # the bulk candidate scan plus a candidate-line
+            # re-judge paid the same scan twice, and the
+            # quote transform path paid several more.
+            hit, state = UploadJail._txt_line_check(
+                complete, in_quote)
+            return ("formula" if hit else None), state
         if in_quote and '"' not in complete:
             # The whole run sits inside a quoted cell: every
             # line's effective form is x, no formula shape in
@@ -10563,7 +11056,8 @@ class UploadJail:
                     return verdict, state
             else:
                 hit, state = UploadJail._txt_line_check(
-                    line, state)
+                    line, state,
+                    _candidate_known=not state)
                 if hit:
                     return "formula", state
             pos = line_end
@@ -10647,11 +11141,65 @@ class UploadJail:
 
     @staticmethod
     def _txt_line_check(line: str, in_quote: bool,
-                        _effective: bool = False):
+                        _effective: bool = False,
+                        _candidate_known: bool = False):
         """One text line -> (has_formula, still_in_quote). Shared
         by direct .txt/.md validation and inner-zip text-shaped
         entries (Audit9 data-L3). ``_effective`` as in
         _csv_line_check (Audit26 data-M2)."""
+        if _candidate_known:
+            # A bulk candidate on this exact line, outside
+            # a quoted cell (or on its effective form), is
+            # a line verdict: bulk prefix/grammar classes
+            # are subsets of the line classes, and the tab
+            # refinement implies cell_is_formula.
+            return True, in_quote
+        # Audit29 data-L1: a long line is judged by its
+        # formula leads alone (see _txt_lead_candidate),
+        # not by delimiter-anchored regex scans over
+        # every cell plus a per-cell tab split, repeated
+        # on the effective line. Suppression is still
+        # owed exactly when a raw candidate exists on a
+        # quoted/entering line; the effective line is
+        # then lead-judged the same way. Dense gate hits
+        # fall through to the exact old path below.
+        if len(line) > 4096:
+            if _effective:
+                if not any(c in line for c in "=@|+-"):
+                    return False, UploadJail \
+                        ._quote_transition(
+                            line, in_quote,
+                            segment_may_be_formula=False)
+                hit = UploadJail._txt_lead_exists(
+                    line, False)
+                if hit is not None:
+                    return hit, in_quote
+            elif not in_quote and '"' not in line:
+                hit = UploadJail._txt_lead_exists(
+                    line, False)
+                if hit is not None:
+                    return hit, False
+            else:
+                if not in_quote:
+                    verdict = UploadJail \
+                        ._txt_long_quoted_verdict(line)
+                    if verdict is not None:
+                        return verdict, False if verdict \
+                            else UploadJail \
+                            ._quote_transition(line, False)
+                raw_hit = UploadJail._txt_lead_exists(
+                    line, False)
+                if raw_hit is False:
+                    return False, UploadJail \
+                        ._quote_transition(line, in_quote)
+                if raw_hit:
+                    effective, state = UploadJail \
+                        ._suppress_safe_quoted(
+                            line, in_quote)
+                    hit = UploadJail._txt_lead_exists(
+                        effective, False)
+                    if hit is not None:
+                        return hit, state
         # Audit21 data-M1: same raw-line gate as _csv_line_check.
         # Suppression replaces safe quoted spans with x, which
         # blocks rather than creates a formula-regex match and

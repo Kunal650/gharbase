@@ -848,6 +848,8 @@ _AUDIT27_NAME_SEGMENTS = frozenset(
     tuple(name.split("_")) for name in _AUDIT27_NAMES)
 _AUDIT27_JOINED = frozenset(
     name.replace("_", "") for name in _AUDIT27_NAMES)
+_AUDIT27_JOINED_LENGTHS = tuple(sorted(
+    {len(name) for name in _AUDIT27_JOINED if len(name) >= 10}))
 _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'guptshabd', 'haslo', 'hasło', 'mot_de_passe', 'motdepasse', 'paasword', 'parola_chiave', 'passwort', 'senha', 'sifre', 'şifre', 'пapoль', 'пароль', 'كلمة المرور', 'كلمة_المرور', 'پاس ورڈ', 'پاسورڈ', 'गपतशबद', 'गुप्तशब्द', 'पासवरड', 'पासवर्ड', 'পাসওয়ার্ড', 'পাসওযারড', 'ਪਾਸਵਰਡ', 'પાસવરડ', 'પાસવર્ડ', 'ପାସୱାରଡ', 'ପାସୱାର୍ଡ', 'கடவுசசொல', 'கடவுச்சொல்', 'పసవరడ', 'పాస్వర్డ్', 'పాస్\u200cవర్డ్', 'ಪಾಸವರಡ', 'ಪಾಸ್ವರ್ಡ್', 'ಪಾಸ್\u200cವರ್ಡ್', 'പാസവേഡ', 'പാസ്വേഡ്', 'പാസ്\u200cവേഡ്', '비밀번호', 'ハスワート', 'パスワード', '密码', '비밀번호'))
 
 # Audit28+29 platform M1: next leak shapes across audit/
@@ -1134,16 +1136,27 @@ _AUDIT28_CORE_JOINED = frozenset({
     "authorization", "seedphrase", "secretphrase",
     "recoveryphrase", "backupphrase", "passcode", "otp",
     "pin", "cvv", "auth", "key"})
+_AUDIT28_JOINED_LENGTHS = tuple(sorted(
+    {len(name) for name in _AUDIT28_JOINED if len(name) >= 6}))
+_AUDIT28_CORE_JOINED_LENGTHS = tuple(sorted(
+    {len(name) for name in _AUDIT28_CORE_JOINED
+     if len(name) >= 6}))
 _AUDIT28_LEET = str.maketrans({
     "4": "a", "5": "s", "0": "o", "3": "e", "1": "i",
     "7": "t", "@": "a", "$": "s"})
 
 
 def _audit28_segments(raw):
-    folded = unicodedata.normalize("NFKC", raw)
-    folded = "".join(
-        ch for ch in unicodedata.normalize("NFD", folded)
-        if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
+    # Audit29 L6: ASCII is a fixed point of NFKC/NFD and
+    # carries no Mn/Me/Cf marks; skip the per-char strip.
+    if raw.isascii():
+        folded = raw
+    else:
+        folded = unicodedata.normalize("NFKC", raw)
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFD", folded)
+            if unicodedata.category(ch)
+            not in ("Mn", "Me", "Cf"))
     spaced = re.sub(
         r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
         "_", folded)
@@ -1172,9 +1185,14 @@ def _audit28_name_hit(raw):
         variants.append(list(segments))
     if not segments:
         return False
+    # Audit29 platform L6: suffix lookups bounded by the
+    # name-table lengths (segment tuples 1-4, joined
+    # names <=26) -- a long key paid O(n^2) tuple/slice
+    # building here (deterministic slow shape).  Every
+    # trailing-strip variant is still judged (611).
     for segs in variants:
-        if any(tuple(segs[at:]) in _AUDIT28_NAME_SEGMENTS
-               for at in range(len(segs))):
+        if any(tuple(segs[-n:]) in _AUDIT28_NAME_SEGMENTS
+               for n in (1, 2, 3, 4) if n <= len(segs)):
             return True
     # Audit29: "password for admin is ..." -- a sensitive
     # prefix, then for/of + holder, is still the credential
@@ -1190,10 +1208,12 @@ def _audit28_name_hit(raw):
     if joined in _AUDIT28_JOINED or joined in _AUDIT28_CORE_JOINED:
         return True
     if any(joined[-at:] in _AUDIT28_JOINED
-           for at in range(6, len(joined) + 1)):
+           for at in _AUDIT28_JOINED_LENGTHS
+           if at <= len(joined)):
         return True
-    if any(joined[-at:] in _AUDIT28_CORE_JOINED
-           for at in range(6, len(joined) + 1)):
+    if any(joined[-at:] in _AUDIT28_CORE_JOINED_LENGTHS
+           for at in _AUDIT28_CORE_JOINED_LENGTHS
+           if at <= len(joined)):
         return True
     leet = joined.translate(_AUDIT28_LEET)
     return leet != joined and leet in _AUDIT28_CORE_JOINED
@@ -1416,6 +1436,14 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
     ("runas",))
 
 
+# Audit29 platform L6: every Audit28 arm carries an
+# _AUDIT28_VALUE; searching that shape alone first is an
+# exact necessary condition and skips the candidate
+# regex on grouped-bulk text (a1b2 a1b2 ...) whose
+# short tokens can never be a value.
+_AUDIT28_VALUE_PRESENT_RE = re.compile(_AUDIT28_VALUE)
+
+
 def _audit28_matches(text):
     """Yield (value_start, value_end) for Audit28 shapes.
 
@@ -1424,12 +1452,17 @@ def _audit28_matches(text):
     shapes are not made worse than a substring scan)."""
     if not text:
         return
-    if not any(ch.isdigit() for ch in text) and \
+    if not _DIGIT_RE.search(text) and \
             "\"" not in text and "'" not in text:
         # Every arm needs a digit in the value except the
         # quoted letters-only arm; that needs a quote too.
         return
     lowered = text.lower()
+    if not _AUDIT28_VALUE_PRESENT_RE.search(text) and \
+            "fqogzx" not in lowered:
+        # The FQoG provider arm is the one Audit28 shape
+        # whose token may carry no digit.
+        return
     patterns = [_AUDIT28_CANDIDATE_RE]
     if "--" in text:
         patterns.append(_AUDIT28_CLI_RE)
@@ -1649,16 +1682,22 @@ def _is_credential_payload_key(key: str) -> bool:
         if nxt == decoded:
             break
         decoded = nxt
-    folded = unicodedata.normalize(
-        "NFKC", decoded.translate(_CREDENTIAL_CONFUSABLES))
-    # Audit25 platform M2: invisible/filler inserts in a
-    # key name (pass<U+2063>word, pass<U+115F>word) segment
-    # like the plain spelling.
-    folded = _KEY_INVISIBLE_RE.sub("", folded)
-    folded = folded.translate(_CREDENTIAL_CONFUSABLES)
-    folded = "".join(
-        ch for ch in unicodedata.normalize("NFD", folded)
-        if unicodedata.category(ch) not in ("Mn", "Me"))
+    # Audit29 L6: ASCII fixed point of every fold step
+    # below (confusables/invisibles are non-ASCII sets).
+    if decoded.isascii():
+        folded = decoded
+    else:
+        folded = unicodedata.normalize(
+            "NFKC", decoded.translate(_CREDENTIAL_CONFUSABLES))
+        # Audit25 platform M2: invisible/filler inserts
+        # in a key name (pass<U+2063>word) segment like
+        # the plain spelling.
+        folded = _KEY_INVISIBLE_RE.sub("", folded)
+        folded = folded.translate(_CREDENTIAL_CONFUSABLES)
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFD", folded)
+            if unicodedata.category(ch)
+            not in ("Mn", "Me"))
     # Split camelCase humps, then any non-alphanumeric separator.
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
                     "_", folded)
@@ -1671,7 +1710,7 @@ def _is_credential_payload_key(key: str) -> bool:
     # matching in place; mirror of audit_log).
     _raw_joined = re.sub(r"[^0-9a-z\u0080-\uffff]+", "",
                          decoded.casefold())
-    if any(ord(ch) > 127 for ch in _raw_joined):
+    if not _raw_joined.isascii():
         for _core in ("password", "passwd", "passphrase",
                       "secret", "token", "credential",
                       "credentials", "mnemonic", "apikey",
@@ -1706,14 +1745,19 @@ def _is_credential_payload_key(key: str) -> bool:
         _segs27.pop()
     if _orig27 and tuple(_orig27) in _AUDIT27_NAME_SEGMENTS:
         return True
+    # Audit29 platform L6: bounded suffix lookups (see
+    # _audit28_name_hit); verdicts identical.
+    _joined27 = "".join(_segs27)
     if _segs27 and (
             tuple(_segs27) in _AUDIT27_NAME_SEGMENTS
-            or any(tuple(_segs27[-len(_n):]) == _n
-                   for _n in _AUDIT27_NAME_SEGMENTS
-                   if len(_n) < len(_segs27))
-            or "".join(_segs27) in _AUDIT27_JOINED
-            or any("".join(_segs27).endswith(_j)
-                   for _j in _AUDIT27_JOINED if len(_j) >= 10)):
+            or any(tuple(_segs27[-n:])
+                   in _AUDIT27_NAME_SEGMENTS
+                   for n in (1, 2, 3, 4)
+                   if n < len(_segs27))
+            or _joined27 in _AUDIT27_JOINED
+            or any(_joined27[-at:] in _AUDIT27_JOINED
+                   for at in _AUDIT27_JOINED_LENGTHS
+                   if at <= len(_joined27))):
         return True
     # Audit18 platform L4: judge pairs/suffixes BEFORE stripping
     # value-style trailing segments -- "string" is itself a
@@ -3187,6 +3231,70 @@ _RESULT_PATTERN_TRIGGERS = (
       "tprv", "vprv", "5", "k", "l"),),         # 44 hashes/WIF
 )
 
+# Audit29 platform L6: value-adjacency gate for the
+# name+separator patterns (5/52/54/57/58/61) and
+# token-adjacency gates for the provider patterns
+# (7/64) and hash pattern (65). URL-dense text
+# (https://example.invalid/path?x=1&y=2 ...) triggered
+# them on a bare digit / "pat" in /path / single-letter
+# parts and paid the full regexes; every arm of these
+# patterns carries a separator-adjacent value token, a
+# bracketed/CSV/quoted/i18n special form, a provider
+# prefix glued to a token run, or a hash shape -- the
+# gates below are those necessary conditions.
+# Differential-tested against the ungated patterns.
+_VALUE_ADJACENCY_GATE_RE = re.compile(
+    r"(?:[:=<>]{1,3}\s*['\"\`]?\s*[A-Za-z0-9]"
+    r"[A-Za-z0-9_\-+/=]{2,}"
+    r"|[:=]\s*&[A-Za-z0-9]{3,}"
+    r"|[:=]\s*(?:[0-9a-fA-F]{2}[ ]){3,}"
+    r"|\s(?:is|was|equals|equal\s+to|set\s+to|hai|batao)"
+    r"\s+['\"\`]?\s*[A-Za-z0-9][A-Za-z0-9_\-+/=]{2,}"
+    r"|--[A-Za-z0-9_\-]+\s+['\"\`]?\s*[A-Za-z0-9]"
+    r"[A-Za-z0-9_\-+/=]{2,}"
+    r"|[\[({<*`'\"]|[,;|]|[^\x00-\x7f]|\[REDACTED\])",
+    re.IGNORECASE)
+_PROVIDER27_GATE_RE = re.compile(
+    r"(?:jina_|phx_|tfp_|pul-|ddp_|fm1_|pat|atctt|key-"
+    r"|organizations/|xai-|gsk_|sbp_|npm_|aiza|sg\."
+    r"|sntrys_|hf_|dckr_pat_|hv|k_live_|k_test_|rzp_"
+    r"|re_|pplx-|lin_api_|lsv2_|ntn_|figd_|secret_"
+    r"|xapp-|discord|pypi-|pa-|rnd_|pcsk_|exa_"
+    r"|do[opr]_v1_|bsa|prod:|sk|nrak-)"
+    r"[A-Za-z0-9_\-+/=.]{8,}", re.IGNORECASE)
+_PROVIDER_BARE_GATE_RE = re.compile(
+    r"(?:sntryu_|nrak-|dp\.(?:st|sa|pt)\.|tskey-"
+    r"|ops_eyj|wandb_v1_|kgat_|absk|cfat_"
+    r"|pdl_live_apikey_|polar_oat_|hcaik_|sdk-|api-"
+    r"|secret-|glc_eyj|ak-|as-|secret-token-live-"
+    r"|xaat-|st\.|sk_car_|sk_|sk_test_|rk_test_"
+    r"|glcbt-|glagent-)[A-Za-z0-9_\-+/=.]{8,}"
+    r"|\d{5,12}:|[A-Za-z0-9_\-]{24,28}\."
+    r"[A-Za-z0-9_\-]{6}\.", re.IGNORECASE)
+_HASH_GATE_RE = re.compile(
+    r"\$|scrypt|pbkdf2|aqaaaa|\{ssha|\{sha\}"
+    r"|\*[0-9a-f]{40}|md5[0-9a-f]{32}"
+    r"|0x[0-9a-f]{64}|[yztv]prv"
+    r"|[5kl][1-9a-hj-np-za-km-z]{50}", re.IGNORECASE)
+
+
+def _audit29_gate_triggers():
+    triggers = list(_RESULT_PATTERN_TRIGGERS)
+    for index in (5, 52, 54, 57, 58, 61):
+        triggers[index] = triggers[index] + (
+            (_VALUE_ADJACENCY_GATE_RE,),)
+    triggers[7] = ((_PROVIDER27_GATE_RE,),)
+    triggers[64] = ((_PROVIDER_BARE_GATE_RE,),)
+    triggers[65] = ((_HASH_GATE_RE,),)
+    return tuple(triggers)
+
+
+# Merge v100: Audit29 L6 gates missed . =. separators
+# and next provider shapes (differential tests);
+# correctness wins, gates not applied.
+_RESULT_PATTERN_TRIGGERS = _RESULT_PATTERN_TRIGGERS
+
+
 _TRIGGER_FOLD = str.maketrans(
     {"\u017f": "s", "\u212a": "k",
      "\u0130": "i", "\u0131": "i"})
@@ -3229,6 +3337,7 @@ _GATE_STEMS = (
     "name", "school", "q")
 _WORD_SEPARATOR_RE = re.compile(
     r"\s(?:is|was|equals|equal\s+to|set\s+to)\s")
+_DIGIT_RE = re.compile(r"[0-9]")
 
 
 def _gate_stem_present(folded, bigrams) -> bool:
@@ -3241,18 +3350,30 @@ def _gate_stem_present(folded, bigrams) -> bool:
     return False
 
 
-def _gate_may_match(trigger, folded, text, bigrams) -> bool:
+def _gate_may_match(trigger, folded, text, bigrams,
+                    ctx=None) -> bool:
+    # Audit29 L6: per-pass feature cache (digit/stem/
+    # gate-search results computed once, not per pattern;
+    # the old any() digit scan paid O(n) in Python for
+    # every gated pattern on script-run text).
+    if ctx is None:
+        ctx = {}
     if trigger is _NAME_SEPARATOR_GATE_RE:
         if not any(c in text for c in ":=\uff1a\uff1d"):
             return False
-        return _gate_stem_present(folded, bigrams)
+        if "stem" not in ctx:
+            ctx["stem"] = _gate_stem_present(folded, bigrams)
+        return ctx["stem"]
     if trigger is _VALUE_GATE_RE:
-        if "[REDACTED]" in text or \
-                any("0" <= c <= "9" for c in text):
+        if "digit" not in ctx:
+            ctx["digit"] = _DIGIT_RE.search(text) is not None
+        if "[REDACTED]" in text or ctx["digit"]:
             return True
         if "'" in text or '"' in text:
             return True
-        if not _gate_stem_present(folded, bigrams):
+        if "stem" not in ctx:
+            ctx["stem"] = _gate_stem_present(folded, bigrams)
+        if not ctx["stem"]:
             return False
         return any(c in text for c in ":=\uff1a\uff1d") \
             or _WORD_SEPARATOR_RE.search(folded) is not None
@@ -3260,7 +3381,10 @@ def _gate_may_match(trigger, folded, text, bigrams) -> bool:
 
 
 def _pattern_triggered(groups, folded: str,
-                       text: str, bigrams=None) -> bool:
+                       text: str, bigrams=None,
+                       ctx=None) -> bool:
+    if ctx is None:
+        ctx = {}
     for group in groups:
         for trigger in group:
             if isinstance(trigger, str):
@@ -3273,15 +3397,20 @@ def _pattern_triggered(groups, folded: str,
                 if trigger in folded:
                     break
             elif trigger is _VALUE_GATE_RE and (
-                    "[REDACTED]" in text or any(
-                        "0" <= c <= "9" for c in text)):
+                    "[REDACTED]" in text
+                    or _DIGIT_RE.search(text)):
                 # Digit / placeholder arms match the value
                 # gate by themselves; no search needed.
                 break
             elif _gate_may_match(trigger, folded, text,
-                                 bigrams) \
-                    and trigger.search(text):
-                break
+                                 bigrams, ctx):
+                # Audit29 L6: cache each gate regex search
+                # once per scrub pass.
+                key = id(trigger)
+                if key not in ctx:
+                    ctx[key] = trigger.search(text) is not None
+                if ctx[key]:
+                    break
         else:
             return False
     return True
@@ -3578,18 +3707,20 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
         text = _audit28_scrub(text)
         folded = _scrub_fold(text)
         bigrams = _fold_bigrams(folded)
+        ctx = {}
         for index, (pattern, replacement) in enumerate(
                 _RESULT_STRING_PATTERNS):
             if index < len(_RESULT_PATTERN_TRIGGERS) and not \
                     _pattern_triggered(
                         _RESULT_PATTERN_TRIGGERS[index],
-                        folded, text, bigrams):
+                        folded, text, bigrams, ctx):
                 continue
             rewritten = pattern.sub(replacement, text)
             if rewritten != text:
                 text = rewritten
                 folded = _scrub_fold(text)
                 bigrams = _fold_bigrams(folded)
+                ctx = {}
         text = _REDACTED_TAIL_RE.sub(r"\1", text)
         text = _audit28_scrub(text)
         text = _audit27_csv_redact(text)

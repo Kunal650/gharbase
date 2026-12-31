@@ -128,7 +128,21 @@ def _is_loopback_host(hostname) -> bool:
 # loopback/router resolver hosts refuse at config time,
 # like webhooks; a public embedded IP stays legal.
 _RESOLVER_HOSTS = ("traefik.me", "local.gd",
-                   "routerlogin.net", "tplinkwifi.net")
+                   "routerlogin.net", "tplinkwifi.net",
+                   # Audit29 L2: DDNS/tunnel suffixes and
+                   # the GCP metadata alias refuse too.
+                   "metadata.goog",
+                   "duckdns.org", "no-ip.org", "no-ip.com",
+                   "no-ip.biz", "no-ip.info", "dynu.net",
+                   "afraid.org", "mooo.com", "chickenkiller.com",
+                   "strangled.net", "ignorelist.com", "ngrok-free.app",
+                   "ngrok.io", "ngrok.app", "trycloudflare.com",
+                   "loca.lt", "localtunnel.me", "serveo.net",
+                   "pagekite.me", "bore.pub", "localhost.run",
+                   "zrok.io", "fuf.me", "ddns.net",
+                   "dyndns.org", "changeip.com")
+
+_EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
 
 
 def _embedded_private_host(host: str) -> bool:
@@ -136,26 +150,47 @@ def _embedded_private_host(host: str) -> bool:
     if any(dns == name or dns.endswith("." + name)
            for name in _RESOLVER_HOSTS):
         return True
-    for suffix in (".sslip.io", ".nip.io"):
+    for suffix in (".sslip.io", ".nip.io", ".xip.io"):
         if not dns.endswith(suffix):
             continue
         labels = dns[:-len(suffix)].split(".")
-        candidate = None
-        if len(labels) >= 4 and all(
-                part.isdigit() for part in labels[-4:]):
-            candidate = labels[-4:]
+        parts = labels[-1].split("-") if labels else []
+        run = []
+        source = parts if len(parts) > 1 and \
+            _EMBEDDED_NUMERIC_RE.match(parts[-1]) else labels
+        for part in reversed(source):
+            if _EMBEDDED_NUMERIC_RE.match(part):
+                run.append(part)
+            else:
+                break
+        if not run:
+            return False
+        run = list(reversed(run))[-4:]
+        values = []
+        for part in run:
+            if part.startswith("0x"):
+                values.append(int(part, 16))
+            elif len(part) > 1 and part.startswith("0") \
+                    and all(c in "01234567" for c in part):
+                values.append(int(part, 8))
+            else:
+                values.append(int(part, 10))
+        limits = {1: (0xFFFFFFFF,), 2: (255, 0xFFFFFF),
+                  3: (255, 255, 0xFFFF),
+                  4: (255, 255, 255, 255)}[len(values)]
+        if any(v > limit for v, limit in zip(values, limits)):
+            return True
+        if len(values) == 1:
+            packed = values[0]
+        elif len(values) == 2:
+            packed = (values[0] << 24) | values[1]
+        elif len(values) == 3:
+            packed = (values[0] << 24) | (values[1] << 16) \
+                | values[2]
         else:
-            parts = labels[-1].split("-")
-            if len(parts) >= 4 and all(
-                    part.isdigit() for part in parts[-4:]):
-                candidate = parts[-4:]
-        if candidate is None:
-            return False
-        try:
-            ip = ipaddress.ip_address(".".join(candidate))
-        except ValueError:
-            return False
-        return not ip.is_global
+            packed = (values[0] << 24) | (values[1] << 16) \
+                | (values[2] << 8) | values[3]
+        return not ipaddress.IPv4Address(packed).is_global
     return False
 
 
@@ -267,6 +302,17 @@ def _parse_base_url(base_url):
                     or 0xAB70 <= ord(ch) <= 0xABBF
                     or 0x1E900 <= ord(ch) <= 0x1E95F
                     or 0x10C80 <= ord(ch) <= 0x10CFF
+                    # Audit29 L3 ancient-RTL/Cyrillic-Ext-C/
+                    # Mende typed labels (xn-- still works).
+                    or 0x1C80 <= ord(ch) <= 0x1C8F
+                    or 0x10800 <= ord(ch) <= 0x1093F
+                    or 0x10980 <= ord(ch) <= 0x10AFF
+                    or 0x10B00 <= ord(ch) <= 0x10BAF
+                    or 0x10C00 <= ord(ch) <= 0x10C4F
+                    or 0x10E80 <= ord(ch) <= 0x10EBF
+                    or 0x10F00 <= ord(ch) <= 0x10F6F
+                    or 0x10FB0 <= ord(ch) <= 0x10FFF
+                    or 0x1E800 <= ord(ch) <= 0x1E8DF
                     or 0xE0000 <= ord(ch) <= 0xE007F
                     or 0xFE00 <= ord(ch) <= 0xFE0F
                     or 0xE0100 <= ord(ch) <= 0xE01EF
@@ -414,7 +460,39 @@ def _parse_base_url(base_url):
                                   "vault", "etcd", "zookeeper",
                                   "rabbitmq", "kafka", "redis",
                                   "postgres", "mysql", "mongo",
-                                  "elasticsearch")):
+                                  "elasticsearch",
+                                  # Audit29 L2 next roots/services
+                                  # (.ar/.box real roots stay legal).
+                                  "avax", "bnb", "matic", "polygon", "arb",
+                                  "base", "sui", "apt", "near", "dot", "ksm",
+                                  "atom", "osmo", "inj", "sei", "tia",
+                                  "hbar", "algo", "xtz", "tezos", "flow",
+                                  "icp", "kas", "ton", "trx", "xrp", "doge",
+                                  "ltc", "bch", "zec", "xmr", "dash", "fil",
+                                  "storj", "sia", "lokinet", "loki", "snode",
+                                  "oxen", "hyphanet", "retroshare",
+                                  "tribler", "ipns", "libp2p", "multiaddr",
+                                  "peer", "dweb", "dat", "hyper", "ssb",
+                                  "scuttlebutt", "nostr", "npub", "relay",
+                                  "matrix", "mastodon", "fediverse",
+                                  "activitypub", "atproto", "bsky",
+                                  "bluesky", "deployment", "ingress",
+                                  "endpoint", "configmap", "statefulset",
+                                  "daemonset", "replicaset", "cronjob",
+                                  "container", "sidecar", "istio", "envoy",
+                                  "linkerd", "memcached", "nats", "pulsar",
+                                  "activemq", "artemis", "cassandra",
+                                  "scylla", "couchdb", "couchbase", "neo4j",
+                                  "arangodb", "influxdb", "clickhouse",
+                                  "duckdb", "sqlite", "mariadb", "percona",
+                                  "oracle", "sqlserver", "mssql", "db2",
+                                  "sybase", "informix", "firebird",
+                                  "telekom", "vodafone", "airtel", "jio",
+                                  "bsnl", "tplink", "dlink", "netgear",
+                                  "asus", "linksys", "zyxel", "mikrotik",
+                                  "ubiquiti", "unifi", "openwrt", "pfsense",
+                                  "opnsense", "synology", "qnap", "mycloud",
+                                  "seagate", "buffalo", "drobo",)):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):
             raise bad("host sahi nahi hai")

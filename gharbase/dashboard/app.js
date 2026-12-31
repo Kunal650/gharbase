@@ -4225,6 +4225,38 @@ function loadBackups() {
 /* Task 87: backup schedule. Status (last/next/failures) is rendered
    from the server's generated truth; failures are listed, never
    hidden. Scheduled backups are plain by design (see sched_note). */
+/* Audit29 auth L1: mirror of the server rule -- retiming an
+   enabled schedule (same cadence) so its next run moves later
+   needs the admin password again. Unchanged timing (this form
+   always sends daily_at/weekday), sooner/equal retiming, first
+   creation/enabling, and weekly -> daily strengthening stay
+   session-only; daily -> weekly is already destructive above. */
+function schedulePostpones(last, payload) {
+  if (!last || !last.enabled || !payload.enabled) return false;
+  if (payload.cadence !== last.cadence) return false;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.daily_at || "")) {
+    return false;
+  }
+  if (!(payload.weekday >= 0 && payload.weekday <= 6)) return false;
+  if (payload.daily_at === last.daily_at
+      && (payload.cadence === "daily"
+          || payload.weekday === last.weekday)) return false;
+  var existing = Date.parse(last.next_run || "");
+  if (isNaN(existing)) return true; /* enabled, unarmed: fail closed */
+  var now = new Date();
+  var parts = payload.daily_at.split(":");
+  var cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
+                      Number(parts[0]), Number(parts[1]), 0, 0);
+  if (payload.cadence === "weekly") {
+    var pyWeekday = (now.getDay() + 6) % 7; /* Mon=0 .. Sun=6 */
+    cand.setDate(cand.getDate()
+                 + ((payload.weekday - pyWeekday + 7) % 7));
+    if (cand <= now) cand.setDate(cand.getDate() + 7);
+  } else if (cand <= now) {
+    cand.setDate(cand.getDate() + 1);
+  }
+  return cand.getTime() > existing + 30000;
+}
 function fmtIso(iso) {
   if (!iso) return "";
   var d = new Date(iso);
@@ -4303,15 +4335,17 @@ el("sched-save-btn").addEventListener("click", function () {
     if (!perUserStale(epoch)) handleErr(e, true);
   });
   };
-  /* Audit9 M3 + Audit18 auth L4: disabling the schedule, lowering
-     retention (immediate prune), or weakening cadence daily ->
-     weekly on a live schedule needs the admin password again,
+  /* Audit9 M3 + Audit18 auth L4 + Audit29 auth L1: disabling the
+     schedule, lowering retention (immediate prune), weakening
+     cadence daily -> weekly on a live schedule, or retiming it
+     so the next run moves later needs the admin password again,
      matching the server rule; enabling/raising/strengthening
-     stays session-only. */
+     and sooner/equal/unchanged retiming stays session-only. */
   var last = state.lastSchedule || {};
   var destructive = (!payload.enabled && last.enabled)
     || (last.enabled && last.cadence === "daily"
         && payload.cadence === "weekly")
+    || schedulePostpones(last, payload)
     || retention < (last.retention || 7)
     || retention < (last.scheduled_count || 0);
   if (!destructive) { send(); return; }
@@ -4692,17 +4726,19 @@ el("report-save-btn").addEventListener("click", function () {
     if (!perUserStale(epoch)) handleErr(e, true);
   });
   };
-  /* Audit10 auth L1 + Audit18 auth L4: disabling the report
-     schedule, lowering retention (immediate prune), weakening
-     cadence daily -> weekly on a live schedule, or turning
-     deliver_outbox on needs the admin password again, matching
-     the server rule; enabling/raising/strengthening stays
-     session-only. */
+  /* Audit10 auth L1 + Audit18 auth L4 + Audit29 auth L1:
+     disabling the report schedule, lowering retention
+     (immediate prune), weakening cadence daily -> weekly on a
+     live schedule, retiming it so the next run moves later, or
+     turning deliver_outbox on needs the admin password again,
+     matching the server rule; enabling/raising/strengthening
+     and sooner/equal/unchanged retiming stays session-only. */
   var last = state.lastReportSchedule || {};
   var historyCount = (last.history && last.history.length) || 0;
   var destructive = (!payload.enabled && last.enabled)
     || (last.enabled && last.cadence === "daily"
         && payload.cadence === "weekly")
+    || schedulePostpones(last, payload)
     || (payload.deliver_outbox && !last.deliver_outbox)
     || retention < (last.retention || 30)
     || retention < historyCount;

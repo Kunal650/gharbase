@@ -399,6 +399,12 @@ class GharBaseClientTest < Minitest::Test
      "https://local.gd", "https://routerlogin.net", "https://tplinkwifi.net",
      "https://x.a!b", "https://x.a$b", "https://x.a|b",
      "https://x.+", "https://x.1,000",
+     # Audit29 L2: next suffixes/DDNS/metadata/wildcard spellings.
+     "https://x.base", "https://x.lokinet", "https://x.mastodon", "https://x.deployment",
+     "https://x.memcached", "https://x.synology", "https://x.duckdns.org",
+     "https://x.ngrok-free.app", "https://x.trycloudflare.com", "https://metadata.goog",
+     "https://0177.0.0.1.sslip.io", "https://2130706433.sslip.io", "https://0x7f000001.sslip.io",
+     "https://127.1.sslip.io", "https://127.0.0.1.xip.io",
      "https://example.com\\evil.example"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)

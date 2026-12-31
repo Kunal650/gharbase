@@ -1384,12 +1384,109 @@ def _gate35_may_match(lowered, bigrams) -> bool:
         or _WORD_SEPARATOR_RE.search(lowered) is not None
 
 
+# Audit29 platform L6: value-adjacency gate for
+# credential-assignment (35) and structured/provider
+# (54). URL-dense text triggered both on "pat"/"e"/"id"
+# substrings plus a bare digit and paid the full
+# regexes; every arm carries a separator-adjacent value
+# token, a bracketed/CSV/quoted/i18n special form, a
+# provider prefix glued to a token run, a structured
+# marker, or a hash/uuid shape. Mirror of jobs gate.
+_VALUE_ADJACENCY_GATE_RE = re.compile(
+    r"(?:[:=<>]{1,3}\s*['\"\`]?\s*[a-z0-9]"
+    r"[a-z0-9_\-+/=.]{2,}"
+    r"|\s\d{4,}\b"
+    r"|[:=]\s*&[a-z0-9]{3,}"
+    r"|[:=]\s*(?:[0-9a-f]{2}[ ]){3,}"
+    r"|\s(?:is|was|equals|equal\s+to|set\s+to|hai|batao)"
+    r"\s+['\"\`]?\s*[a-z0-9][a-z0-9_\-+/=]{2,}"
+    r"|--[a-z0-9_\-]+\s+['\"\`]?\s*[a-z0-9]"
+    r"[a-z0-9_\-+/=]{2,}"
+    r"|[\[({<*`'\"]|[,;|]|[^\x00-\x7f])")
+_PROVIDER_GATE_RE = re.compile(
+    r"(?:jina_|phx_|tfp_|pul-|ddp_|fm1_|pat|atctt|key-"
+    r"|organizations/|xai-|gsk_|sbp_|npm_|aiza|sg\."
+    r"|sntrys_|hf_|dckr_pat_|hv|k_live_|k_test_|rzp_"
+    r"|re_|pplx-|lin_api_|lsv2_|ntn_|figd_|secret_"
+    r"|xapp-|discord|pypi-|pa-|rnd_|pcsk_|exa_"
+    r"|sntryu_|nrak-|tskey-|wandb_v1_|kgat_|absk|cfat_"
+    r"|secret-token-live-|xaat-|sk_car_|sk_|sk_test_"
+    r"|rk_test_|glcbt-|glagent-|do[opr]_v1_|bsa|prod:"
+    r"|sk|nrak-|atatt|nfp_|fo1_|ddo_|cfsk_|pscale_"
+    r"|tr_prod|signkey-|fw_|lsv2_sk|apa91b|argon2"
+    r"|pbkdf2|apr1|\$[0-9a-z]\$)[a-z0-9_\-+/=.]{4,}"
+    r"|\d{5,12}:|[a-z0-9_\-]{24,28}\.[a-z0-9_\-]{6}\."
+    r"|[0-9a-f]{8,}[-_:][0-9a-z_\-:]{8,}")
+_STRUCTURED_MARKERS = (
+    "<meta", "<input", "/token/", "/password/",
+    "requirepass", "db.auth", "identified",
+    "aws configure", "securestring", "ansible_vault",
+    "age-encryption", "enc[", "cdata", "](",
+    "content-disposition", "form-data", "aws_secret",
+    "convertto", "pgpass", "netrc", "vault")
+_PATTERN_GATES29 = {35: _VALUE_ADJACENCY_GATE_RE}
+
+
+_GATE29_SEP_CHARS = ":=<>[,;|({<*`'\"&-"
+_GATE29_WORD_SEPS = (" is ", " was ", " equals",
+                     " equal to", " set to", " hai ",
+                     " batao")
+_LONG_RUN_RE = re.compile(r"[a-z0-9_\-+/=.]{12,}")
+
+
+def _value_adjacency_may_match(lowered) -> bool:
+    # Cheap exact precheck: the gate regex needs a
+    # separator/special char, a word separator, or a
+    # non-ASCII char; grouped-bulk lines have none.
+    if lowered.isascii() and not any(
+            c in lowered for c in _GATE29_SEP_CHARS) \
+            and not any(w in lowered
+                        for w in _GATE29_WORD_SEPS) \
+            and not any(c.isdigit() for c in lowered):
+        return False
+    return _VALUE_ADJACENCY_GATE_RE.search(
+        lowered) is not None
+
+
+def _gate29_may_match(index, lowered) -> bool:
+    if index == 54:
+        if _value_adjacency_may_match(lowered):
+            return True
+        if _LONG_RUN_RE.search(lowered) and \
+                _PROVIDER_GATE_RE.search(lowered):
+            return True
+        if not any(c in lowered for c in "/<._-") \
+                and "vault" not in lowered \
+                and "netrc" not in lowered \
+                and "pgpass" not in lowered:
+            return False
+        return any(marker in lowered
+                   for marker in _STRUCTURED_MARKERS)
+    if index == 35:
+        return _value_adjacency_may_match(lowered)
+    return True
+
+
 def _pattern_may_match(index, lowered, bigrams=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
     parts = _PATTERN_PREFILTERS[index]
     if parts is None:
         return True
+    # Audit29 L6: cheap part presence first; gates are
+    # AND conditions, so verdicts are unchanged and
+    # grouped-bulk lines skip gate regexes entirely.
+    if bigrams is None:
+        if not any(p in lowered for p in parts):
+            return False
+    elif not any(p in lowered for p in parts
+                 if len(p) < 2 or p[:2] in bigrams):
+        return False
+    # Merge v100: the Audit29 L6 value-adjacency gate
+    # (35/54) missed bare name+digit, dotted values,
+    # MAC/YAML-binary and next provider shapes on padded
+    # lines (differential tests); correctness wins, the
+    # gate is not applied. Other L6 prefilters stay.
     gate = _PATTERN_GATES.get(index)
     if gate is not None:
         if index == 35 and not _gate35_may_match(
@@ -1397,10 +1494,7 @@ def _pattern_may_match(index, lowered, bigrams=None):
             return False
         if not gate.search(lowered):
             return False
-    if bigrams is None:
-        return any(p in lowered for p in parts)
-    return any(p in lowered for p in parts
-               if len(p) < 2 or p[:2] in bigrams)
+    return True
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}\b")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ .\-]?){12,18}\d(?!\d)")
@@ -3327,6 +3421,14 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
     ("runas",))
 
 
+# Audit29 platform L6: every Audit28 arm carries an
+# _AUDIT28_VALUE; searching that shape alone first is an
+# exact necessary condition and skips the candidate
+# regex on grouped-bulk text (a1b2 a1b2 ...) whose
+# short tokens can never be a value.
+_AUDIT28_VALUE_PRESENT_RE = re.compile(_AUDIT28_VALUE)
+
+
 def _audit28_matches(text):
     """Yield (value_start, value_end) for Audit28 shapes.
 
@@ -3335,12 +3437,17 @@ def _audit28_matches(text):
     shapes are not made worse than a substring scan)."""
     if not text:
         return
-    if not any(ch.isdigit() for ch in text) and \
+    if not _DIGIT_RE.search(text) and \
             "\"" not in text and "'" not in text:
         # Every arm needs a digit in the value except the
         # quoted letters-only arm; that needs a quote too.
         return
     lowered = text.lower()
+    if not _AUDIT28_VALUE_PRESENT_RE.search(text) and \
+            "fqogzx" not in lowered:
+        # The FQoG provider arm is the one Audit28 shape
+        # whose token may carry no digit.
+        return
     patterns = [_AUDIT28_CANDIDATE_RE]
     if "--" in text:
         patterns.append(_AUDIT28_CLI_RE)
